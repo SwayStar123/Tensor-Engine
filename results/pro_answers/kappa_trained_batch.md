@@ -21,7 +21,7 @@ from the measured unigram law of 41.4M FineWeb-Edu sample-100BT train-split GPT-
 | Attention kernel E[A C A^T]: joint Gaussian (q, k) over all step rows. Each held row is drawn conditionally on the step draw, which is exact in law: a block (r, r') depends only on rows r and r' | N: 64 draws (one head of a fresh group) per layer and batch |
 | out.weight: X_ac = Λ√(2/π)[(1−r_R)ρ_a(1_S) − (1−r_c)ρ_a(l_c)] (Prop F corrected), a and b closed forms, Adam eps exact by Lemma E (r(t) by quadrature) | P given the Gram |
 | norm.weight a: Stein form E ζ_a F(M) = Σ_j Cov(ζ_a, M_j) E ∂_j F, M = (m_C, M_R) a (D+1)-dim Gaussian (D ≈ 3400) | identity P; E over M is N (4000 draws, unbiased; half-split spread reported per batch) |
-| norm.weight b = b_coh + b_perp, b_perp = ((K−2)/K) vn (1 − δ_ε + λ²) K~_aa. This is `tp.kappa._perp` at the proxy shape with the CTO's fix: a gain's gradient fixes one residual direction per readout column, not K−1−D. Batches run before the fix were rescaled by (K−2)/(K−1−D) with their own D (`fix_old.py`) | P, except δ_ε (≤ 4e-4) evaluated at the median draw: H, ≤ 1e-5 relative |
+| norm.weight b = b_coh + b_perp, b_perp = ((K−1)/K) vn (1 − δ_ε + λ²) K~_aa, D-free. This is `tp.kappa._perp` at the proxy shape with the coordinator's correction: the readout's whole self-term, since under a sign step the step fixes no direction. It replaces the engine checkout's (K−1−D)/K. Batches run earlier were rescaled exactly with their own D (`fix_old.py`) | P, except δ_ε (≤ 4e-4) evaluated at the median draw: H, ≤ 1e-5 relative |
 | Stratum weights P(n) of a held token by its id's count n among the 8192 step ids (finite enumeration) | P given the law; the law's sampling error is a delete-one-shard jackknife, se ≤ 4e-4 absolute (`strata.log`) |
 | The average over the full id pattern and step targets (8192 positions) and over held rows | N: Monte Carlo over batches drawn from the law; this is the non-enumerable part |
 
@@ -66,8 +66,8 @@ batch means. b_norm carries the corrected b_perp.
 |---|---|---|---|
 | out.weight, strat. | 18.96 ± 0.10 | 99.7 ± 0.6 | **5.26 ± 0.02** |
 | out.weight, plain | 19.21 ± 0.19 | 102.0 ± 1.4 | 5.31 ± 0.03 |
-| norm.weight, strat. | 0.03311 ± 0.00031 | 0.33649 (b_coh 1.2e-5) | **10.16 ± 0.09** |
-| norm.weight, plain | 0.03355 ± 0.00037 | 0.33649 | 10.03 ± 0.11 |
+| norm.weight, strat. | 0.03311 ± 0.00031 | 0.33650 (b_coh 1.2e-5) | **10.16 ± 0.09** |
+| norm.weight, plain | 0.03355 ± 0.00037 | 0.33650 | 10.03 ± 0.11 |
 
 The plain − stratified gap is an exact identity, Σ_j (f̂_j − P_j) m̂_j: sampling noise in the held ids' stratum
 frequencies, mostly the top stratum (f̂ = 0.1213 against P = 0.1173). Post-stratification with exact weights removes
@@ -76,8 +76,8 @@ it, as a control variate does. The stratified estimator's own bias is about 1e-4
 
 κ_norm is a finite-shape quantity. b_perp is 99.996% of b_norm and is ∝ v·n = σ_W²·n ≈ 1/3 at the proxy; it vanishes
 in the width limit. The width-limit-only ratio b_coh/a_norm is 3.6e-4. κ_norm = 10.16 is the engine's convention,
-"limit a, finite-shape b" (`KAPPA_AT_INIT`), with b_perp at (K−2)/K. The uncorrected (K−1−D)/K gave 9.47, so the fix
-adds 7.3%. Per batch: the eps factor of the rest classes is r_R = 0.0058–
+"limit a, finite-shape b" (`KAPPA_AT_INIT`), with b_perp at (K−1)/K. The checkout's (K−1−D)/K gave 9.47, so the
+correction adds 7.3%. Per batch: the eps factor of the rest classes is r_R = 0.0058–
 0.0061, a 0.6% effect included exactly; D = 3338–3465. κ_out per batch is 5.19–5.43.
 
 ## 4. Validation against `tp.kappa.first_steps` (same batches, vocabulary 1024, measured law of the top 1024 ids)

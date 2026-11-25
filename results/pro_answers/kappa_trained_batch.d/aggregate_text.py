@@ -22,7 +22,7 @@ def load(d):
     out = {}
     for f in sorted(Path(d).glob("batch_*.npz")):
         z = dict(np.load(f))
-        assert "perp_fixed" in z, f
+        assert int(z.get("perp_fixed", 0)) == 2, f
         z["b_norm"] = z["b_norm_coh"] + z["b_perp"]
         z["n_in"] = z["count"]
         z["cell"] = (np.searchsorted(BG, z["n_bg"], side="right") - 1) * (len(IN) - 1) + \

@@ -112,7 +112,7 @@ def main():
             ids_step, y_step, ids_held = draw(a.rows), draw(a.rows), draw(a.held)
         res, info = evaluate(ids_step, y_step, ids_held, law, recursion, const,
                              gen if a.rep == 0 else torch.Generator().manual_seed(10 ** 6 * a.rep + seed), y_held=y_held)
-        np.savez(out / f"batch_{seed}.npz", perp_fixed=np.array(1), **{k: v.numpy() for k, v in res.items()})
+        np.savez(out / f"batch_{seed}.npz", perp_fixed=np.array(2), **{k: v.numpy() for k, v in res.items()})
         (out / f"batch_{seed}.json").write_text(json.dumps(info, indent=1))
         m = {k: float(v.double().mean()) for k, v in res.items() if k not in ("count", "pos") and not k.startswith("n_")}
         print(f"seed {seed}: " + " ".join(f"{k} {v:.6g}" for k, v in m.items()) + f"  ({info['total_s']:.0f} s)",

@@ -11,7 +11,7 @@ zeta_a: Lemma E, E psi_eps(g) zeta_a = (1 - r(eps/s)) E sign(g) zeta_a, s = |l|_
 norm.weight (gain; g_i = sum_c W_ci m_c / N over all K readout rows, m_c = l_c . zeta_S, W ~ N(0, sigma_W^2)):
     fdot_ac = -eta sqrt(2/pi) E_zeta[(1 - r) zeta_a m_c / |m|],  |m|^2 = sum_C m_c^2 + (K - D) M_R^2 / K^2,
     eta = lr n sigma_W, read by Stein: E zeta_a F(M) = sum_j Cov(zeta_a, M_j) E d_j F(M), M = (m_C, M_R) Gaussian;
-    b adds the engine's finite-shape b_perp = ((K - 2) / K) v n mean_a E[(psi + lam)^2] Kt_aa (`tp.kappa._perp`:
+    b adds the engine's finite-shape b_perp = ((K - 1) / K) v n mean_a E[(psi + lam)^2] Kt_aa (`tp.kappa._perp`:
     the readout's input z = gain * zeta is affine in c, zdot = -(lr psi + lam) zeta with lam = lr wd).
 """
 import math
@@ -122,7 +122,7 @@ def norm_weight(con, k: int, n_step: int, pi: torch.Tensor, eta: float, sigma_w:
     t = eps * n_step / (sigma_w * norms)                                  # eps / s per draw
     r_hi = max(r_eps(float(t.max())), 0.0)
     drop = psi2_drop(float(t.median()))
-    b_perp = (k - 2) / k * vn * (1 - drop + lam ** 2) * kt_aa      # `_perp` fixed: one direction per column
+    b_perp = (k - 1) / k * vn * (1 - drop + lam ** 2) * kt_aa      # `_perp` corrected: the whole self-term, D-free
     return a, b_coh, b_perp, {"lam_min_cov": lam_min, "eps_r_max": r_hi, "psi2_drop": drop,
                                "norm_m_cv": float(norms.std() / norms.mean()),
                                "a_half_diff": float((a_halves[0] - a_halves[1]).mean())}

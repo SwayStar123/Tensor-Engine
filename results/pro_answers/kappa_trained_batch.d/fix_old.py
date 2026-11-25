@@ -1,4 +1,5 @@
-"""Bring batches run before the `_perp` fix to it: b_perp x (K - 2)/(K - 1 - D) (D from the batch's json); real-text
+"""Bring batches to the corrected b_perp factor (K - 1)/K (D-free): from the engine's (K - 1 - D)/K (D from the batch's
+json) or from the interim (K - 2)/K (perp_fixed = 1); real-text
 batches also get their coincidence counts (`run_batch.coincidences`), from their windows re-drawn by seed.
 
     python fix_old.py runs/text/batch_300.npz runs/text/batch_301.npz runs/h256/batch_2*.npz
@@ -19,11 +20,18 @@ def main():
     stream = None
     for f in map(Path, sys.argv[1:]):
         z = dict(np.load(f))
-        if "perp_fixed" in z:
+        fixed = int(z.get("perp_fixed", 0))
+        if fixed == 2:
+            continue
+        if fixed == 1:
+            z["b_perp"] = z["b_perp"] * (K - 1) / (K - 2)
+            z["perp_fixed"] = np.array(2)
+            np.savez(f, **z)
+            print(f, "(K-2) -> (K-1)")
             continue
         d = json.loads(f.with_suffix(".json").read_text())["out"]["D"]
-        z["b_perp"] = z["b_perp"] * (K - 2) / (K - 1 - d)
-        z["perp_fixed"] = np.array(1)
+        z["b_perp"] = z["b_perp"] * (K - 1) / (K - 1 - d)
+        z["perp_fixed"] = np.array(2)
         if f.parent.name == "text":
             if stream is None:
                 stream = torch.from_numpy(np.load(HERE / "data" / "stream.npy").astype(np.int64))
