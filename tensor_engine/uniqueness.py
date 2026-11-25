@@ -326,8 +326,8 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
     saturating op's knee: a rescaling moves what they see), negative on ``p``, positive on some
     other objective (it is compensated: a direction that only lowers ``p`` is no symmetry), every row with two or more
     variables kept exactly (a row of one variable, a bound on one tensor's scale, may gain slack; so may the rows built
-    from the previous solve's scales, `Certificate.frozen`), one alternative of every disjunction that holds at x* kept,
-    and the smallest l1 norm (HiGHS's, made exact). None if exact Farkas witnesses show there is none."""
+    from the previous solve's scales, `Certificate.frozen`), one alternative of every disjunction that holds at x* kept:
+    HiGHS's least-l1 proposal made exact (no minimality is claimed). None if exact Farkas witnesses show there is none."""
     n, cert, x = space.n, space.cert, space.x
     held = [[row for row in d if sc._holds(row, x)] for d in cert.disjunctions]
     rows: list[Row] = []
@@ -376,7 +376,7 @@ def _witness(space: Space, unproved: Unproved, fixed_extra) -> list[Fraction]:
         fixed = {**space.fixed(fixed_extra), **near}
         chosen = sc._carriers(space.rows, space.n, fixed, cert.disjunctions)
         return sc._complete_point(space.rows + chosen, space.n, fixed)
-    except ValueError:
+    except (ValueError, CertificateValidationError):      # none found, or the carriers undecided
         return unproved.point
 
 

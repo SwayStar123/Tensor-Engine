@@ -327,7 +327,8 @@ class FeasibleRows(ValueError):
 def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
                    cost: Sequence[float]) -> list[int] | None:
     """Float support of a Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates (None when they are
-    feasible); among witnesses, one minimising ``cost``. HiGHS directly: `linprog`'s overhead dominated small LPs."""
+    feasible in floats); among witnesses, one minimising ``cost``. Only a proposal: `witness_on` decides it. HiGHS
+    directly: `linprog`'s overhead dominated small LPs."""
     model = _farkas_model(rows, n, fixed, np.array(cost, dtype=float), balanced=False)
     status = highs_status(model)
     if status == highspy.HighsModelStatus.kInfeasible:      # exactly when the rows are feasible
@@ -384,14 +385,23 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
         support = _balanced_support(rows, n, fixed)
     if support is None:
         raise FeasibleRows("the rows are feasible")
-    forms = ({r: rows[r][0][i] for r in support if i in rows[r][0]} for i in range(n) if i not in fixed)
-    equations = [(form, Fraction(0)) for form in forms if form]     # an empty one reads 0 = 0 (RREF is unique)
-    equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
-    repaired = solve_exact(equations, support)
-    if repaired is None or any(value < 0 for value in repaired.values()):
+    repaired = witness_on(rows, n, fixed, support)
+    if repaired is None:
         if balanced:        # only a proposal on rows HiGHS finds feasible: no witness found
             raise FeasibleRows("the rows are feasible (in floats; no exact witness on the proposal)")
         raise Inexact("could not repair an infeasibility witness")
+    return repaired
+
+
+def witness_on(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
+               support: Sequence[int]) -> dict[int, Fraction] | None:
+    """The exact Farkas witness on a proposed ``support`` (`farkas_support`'s floats), or None where it has none."""
+    forms = ({r: rows[r][0][i] for r in support if i in rows[r][0]} for i in range(n) if i not in fixed)
+    equations = [(form, Fraction(0)) for form in forms if form]     # an empty one reads 0 = 0 (RREF is unique)
+    equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
+    repaired = solve_exact(equations, list(support))
+    if repaired is None or any(value < 0 for value in repaired.values()):
+        return None
     return {r: value for r, value in repaired.items() if value}
 
 

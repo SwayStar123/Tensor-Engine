@@ -272,7 +272,7 @@ def test_case_split_keeps_no_node_certificate_and_its_memo_keys_share_their_part
 
 
 def _lexmax_fresh(*args):
-    """`_lexicographic_max` outside any memo: (solution, last solve's values, certificates)."""
+    """`_lexicographic_max` outside any memo: (solution, its exact attaining point, certificates)."""
     point, certificates = [], []
     memo_token, token = solve._solve_memo.set(None), solve._solve_certificates.set(certificates)
     try:
@@ -1039,14 +1039,14 @@ def test_a_missing_witness_is_visible_in_tracebacks(monkeypatch):
     assert "str() failed" not in text
 
 
-def test_a_too_small_witness_is_caught_by_the_exact_refutation(monkeypatch):
-    """A support that names only the first row lets the filter drop the second without a search; the kept row alone
-    has a point, which the final exact refutation finds."""
+def test_a_too_small_witness_is_not_trusted(monkeypatch):
+    """A proposed support naming only the first row has no exact witness on it, so the exact witness replaces it and
+    the filter keeps both rows. Before the repair the filter dropped the second row on it, and only the final exact
+    refutation (finding a point of the first alone) stopped the search."""
     monkeypatch.setattr(solve, "farkas_support",
                         lambda rows, n, pins, cost: None if farkas_support(rows, n, pins, cost) is None else [0])
     exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
-    with pytest.raises(ValueError, match="the exact refutation of the conflict finds a point"):
-        solve._minimal_conflict([[row] for row in exact], 1, {})
+    assert solve._minimal_conflict([[row] for row in exact], 1, {}) == ([0, 1], [])
 
 
 def test_an_unnamed_conflict_pickles_and_says_why(monkeypatch):

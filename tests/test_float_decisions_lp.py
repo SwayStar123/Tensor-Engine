@@ -1,9 +1,13 @@
 """Randomized differential tests of the LP verdicts HiGHS's floats used to decide, against an exact Fourier-Motzkin
-reference over small rational LPs (rows tight or within 1e-8 / 1e-10 of the anchor point, coefficients below HiGHS's
-1e-9 matrix tolerance, denominators beyond `lp.DENOMINATOR`): `uniqueness.Space` bounds without and with
-disjunctions, `uniqueness._direction`, and `solve._lexicographic_solve`'s statuses and values, certifying and not. A
-verdict agrees with the reference or is refused (`CertificateValidationError`: HiGHS's answer is not made exact)."""
+reference over small rational LPs (rows tight at the anchor point, off it by an exact amount float rounding cannot see or
+by 2^-40, inside HiGHS's tolerances; coefficients below HiGHS's 1e-9 matrix tolerance; denominators beyond
+`lp.DENOMINATOR`): `uniqueness.Space` bounds without and with disjunctions, `uniqueness._direction`, and every verdict of
+`solve._solve_axis` (values, Infeasible with its conflict, Unbounded), with desiderata, certifying and not, fresh and
+memoised. A verdict agrees with the reference or is refused (`CertificateValidationError`: HiGHS's answer is not made
+exact); constructed cases pin the regressions."""
+import math
 import random
+from collections import Counter
 from contextlib import contextmanager
 from fractions import Fraction
 from itertools import product
@@ -91,16 +95,20 @@ def union_max(rows, disjunctions, objective: dict, fixed: dict):
     return ("max", max(maxima)) if maxima else ("infeasible",)
 
 
-def lex_reference(rows, order, pins: dict):
-    """The exact lexicographic maximum: ("infeasible",), ("unbounded", t) or ("max", values)."""
+def lex_reference(rows, disjunctions, order, pins: dict):
+    """The exact lexicographic maximum over the union of the pieces one alternative of each disjunction makes:
+    ("infeasible",), ("unbounded", t) or ("max", values)."""
     fixed = dict(pins)
-    if exact_max(rows, {}, fixed)[0] == "infeasible":
+    live = [list(rows) + list(choice) for choice in product(*disjunctions)]
+    live = [piece for piece in live if exact_max(piece, {}, fixed)[0] != "infeasible"]
+    if not live:
         return ("infeasible",)
     for t in order:
-        status = exact_max(rows, {t: F(1)}, fixed)
-        if status[0] == "unbounded":
+        results = [exact_max(piece, {t: F(1)}, fixed) for piece in live]
+        if any(r[0] == "unbounded" for r in results):
             return ("unbounded", t)
-        fixed[t] = status[1]
+        fixed[t] = max(r[1] for r in results)
+        live = [piece for piece, r in zip(live, results) if r[1] == fixed[t]]
     return ("max", fixed)
 
 
@@ -117,15 +125,20 @@ def _coefficient(rng: random.Random) -> Fraction:
     return F(sign, rng.randint(10 ** 10, 2 * 10 ** 10))
 
 
-def _slack(rng: random.Random) -> Fraction:
-    """Tight, within 1e-10 or 1e-8 (inside HiGHS's tolerances), or O(1)."""
+def _slack(rng: random.Random, value: Fraction) -> Fraction:
+    """Zero (a tie), half the way from ``value`` to the nearer end of the interval rounding to its float (a tie in
+    floats, not exactly), 2^-40 (inside HiGHS's tolerances) or O(1)."""
     kind = rng.random()
     if kind < 0.3:
         return F(0)
     if kind < 0.5:
-        return F(1, rng.randint(10 ** 10, 2 * 10 ** 10))
+        f = float(value)
+        ends = [(F(math.nextafter(f, side)) + F(f)) / 2 for side in (-math.inf, math.inf)]
+        slack = min(value - ends[0], ends[1] - value) / 2
+        assert slack > 0 and float(value + slack) == float(value - slack) == f
+        return slack
     if kind < 0.7:
-        return F(1, rng.randint(10 ** 8, 2 * 10 ** 8))
+        return F(1, 2 ** 40)
     return F(rng.randint(1, 3000), rng.randint(1, 1500))
 
 
@@ -139,7 +152,7 @@ def _anchor(rng: random.Random) -> list[Fraction]:
 
 def _rows(rng: random.Random, x, count: int, sign: int = 1):
     """Rows through or near ``x`` (it satisfies them for sign 1; sign -1 may cut it off by a slack)."""
-    return [(form, dot(form, x) + sign * _slack(rng)) for form in (_form(rng) for _ in range(count))]
+    return [(form, dot(form, x) + sign * _slack(rng, dot(form, x))) for form in (_form(rng) for _ in range(count))]
 
 
 def _space(rows, disjunctions, x):
@@ -245,74 +258,161 @@ def test_gauge_directions_are_decided_exactly():
 VARIABLES = [Var("mu", f"v{i}") for i in range(N)]
 
 
-def _affine_rows(rows):
-    return [(Affine(Mono.of(width=-bound), tuple((VARIABLES[i], c) for i, c in form.items())), f"row {k}")
-            for k, (form, bound) in enumerate(rows)]
+def _affine(form: dict, bound: Fraction) -> Affine:
+    return Affine(Mono.of(width=-bound), tuple((VARIABLES[i], c) for i, c in form.items()))
 
 
 def _lp_case(rng: random.Random):
-    """Rows near an anchor (some cutting it off by a slack), an order and maybe a pin."""
+    """Rows near an anchor (some cutting it off by a slack), an order, maybe a pin, and in a third of the cases one or
+    two disjunctions near it, with a box (`enforce` raises Unbounded for a piece unbounded in a later objective even
+    where the union's maximum of an earlier one leaves that piece out: a separate finding)."""
     x = _anchor(rng)
     rows = _rows(rng, x, rng.randint(1, 3)) + _rows(rng, x, rng.randint(0, 2), -1)
+    disjunctions = []
+    if rng.random() < 0.3:
+        rows += [({i: F(sign)}, sign * x[i] + 10) for i in range(N) for sign in (1, -1)]
+        disjunctions = [_rows(rng, x, 2, -1) for _ in range(rng.randint(1, 2))]
     order = rng.sample(range(N), N)
     pins = {}
     if rng.random() < 0.3:
         pinned = order.pop()
         pins[pinned] = x[pinned]
-    return rows, order, pins
+    return rows, disjunctions, order, pins
 
 
 @contextmanager
-def _certifying(on: bool):
-    token = solve._solve_certificates.set([] if on else None)
+def _context(certifying: bool, memo: dict | None):
+    tokens = [(var, var.set(value)) for var, value in ((solve._solve_certificates, [] if certifying else None),
+                                                       (solve._solve_memo, memo))]
     try:
         yield
     finally:
-        solve._solve_certificates.reset(token)
+        for var, token in reversed(tokens):
+            var.reset(token)
 
 
-def _solve(rows, order, pins, certifying: bool):
-    with _certifying(certifying):
-        return solve._lexicographic_solve(_affine_rows(rows), VARIABLES, [VARIABLES[t] for t in order], "width",
-                                          {VARIABLES[i]: v for i, v in pins.items()})
+def _desiderata(disjunctions):
+    return tuple(solve.Desideratum("non_lazy", tuple(_affine(form, bound) for form, bound in d), f"disjunction {k}")
+                 for k, d in enumerate(disjunctions))
 
 
-def test_infeasible_and_unbounded_are_exact():
-    """`_lexicographic_solve`: Infeasible / Unbounded only where the reference says so, at the variable it says.
-    Master raised Infeasible for x0 >= 1, x0 <= 1e-10 x1 (unbounded; HiGHS drops the 1e-10)."""
-    rng = random.Random(4)
-    raised = {"infeasible": 0, "unbounded": 0}
-    for _ in range(300):
-        rows, order, pins = case = _lp_case(rng)
-        reference = lex_reference(rows, order, pins)
+def _axis(rows, desiderata, order, pins):
+    """`solve._solve_axis`'s verdict on the case: ("max", values), ("infeasible", conflict or "undecided"),
+    ("unbounded", variable) or ("undecided",)."""
+    try:
+        solution = solve._solve_axis([(_affine(form, bound), f"row {k}") for k, (form, bound) in enumerate(rows)],
+                                     VARIABLES, [VARIABLES[t] for t in order], "width",
+                                     {VARIABLES[i]: v for i, v in pins.items()}, desiderata)
+    except solve.Infeasible as error:
         try:
-            _solve(rows, order, pins, certifying=False)
-        except solve.Infeasible:
-            assert reference[0] == "infeasible", case
-            raised["infeasible"] += 1
-        except solve.Unbounded as error:
-            assert reference[0] == "unbounded", case
-            assert error.reason.startswith(f"{VARIABLES[reference[1]]} is unbounded"), case
-            raised["unbounded"] += 1
+            return ("infeasible", error.conflict)
         except CertificateValidationError:
-            pass
-    assert raised["infeasible"] and raised["unbounded"]
+            return ("infeasible", "undecided")
+    except solve.Unbounded as error:
+        return ("unbounded", error.reason.split(" is unbounded")[0])
+    except CertificateValidationError:
+        return ("undecided",)
+    return ("max", solution)
 
 
-@pytest.mark.parametrize("certifying", [True, False])
-def test_solved_values_are_attained_exactly(certifying):
-    """A returned solution is the exact lexicographic maximum, with certification off (`_probing`) too. Master, not
-    certifying, returned x0 = -1e-10 for 0 <= x0 <= -1e-10 (a dual bound within 1e-7 of HiGHS's, never attained)."""
-    rng = random.Random(5)
-    solved = 0
+def _conflict_problems(conflict, rows, disjunctions, desiderata, pins) -> list[str]:
+    """Why ``conflict`` is not an exactly infeasible, minimal set of rows, disjunctions and pins (by `union_max`)."""
+    named_rows = [rows[int(why.split()[1])] for why in conflict.rows]
+    named = [disjunctions[desiderata.index(d)] for d in conflict.desiderata]
+    named_pins = {i: v for i, v in pins.items() if str(VARIABLES[i]) in conflict.pins}
+
+    def infeasible(rows_now, disjunctions_now, pins_now) -> bool:
+        return union_max(rows_now, disjunctions_now, {}, pins_now)[0] == "infeasible"
+
+    problems = [] if infeasible(named_rows, named, named_pins) else ["feasible"]
+    problems += [f"row {k} not needed" for k in range(len(named_rows))
+                 if infeasible(named_rows[:k] + named_rows[k + 1:], named, named_pins)]
+    problems += [f"disjunction {k} not needed" for k in range(len(named))
+                 if infeasible(named_rows, named[:k] + named[k + 1:], named_pins)]
+    problems += [f"pin {i} not needed" for i in named_pins
+                 if infeasible(named_rows, named, {j: v for j, v in named_pins.items() if j != i})]
+    return problems
+
+
+@pytest.mark.parametrize("certifying", [False, True])
+@pytest.mark.parametrize("memoised", [False, True])
+def test_every_verdict_of_a_solve_is_exact(certifying, memoised):
+    """`_solve_axis`: each verdict (a value, Infeasible and its named conflict, Unbounded at the variable) is the exact
+    reference's, or undecided (counted apart). Memoised, the case is solved twice (the second a hit), its desiderata
+    solve after the plain one (warm: the root's maximum and point replayed from the memo). Master raised Infeasible for
+    x0 >= 1, x0 <= 1e-10 x1 (unbounded; HiGHS drops the 1e-10) and, not certifying, returned x0 = -1e-10 for
+    0 <= x0 <= -1e-10 (a dual bound within 1e-7 of HiGHS's, never attained)."""
+    rng = random.Random(4)
+    verdicts = Counter()        # (verdict, with desiderata)
     for _ in range(300):
-        rows, order, pins = case = _lp_case(rng)
-        reference = lex_reference(rows, order, pins)
-        try:
-            solution = _solve(rows, order, pins, certifying)
-        except (solve.Infeasible, solve.Unbounded, CertificateValidationError):
-            continue
-        assert reference[0] == "max", case
-        assert solution == {VARIABLES[i]: v for i, v in reference[1].items()}, case
-        solved += 1
-    assert solved
+        rows, disjunctions, order, pins = case = _lp_case(rng)
+        desiderata = _desiderata(disjunctions)
+        reference = lex_reference(rows, disjunctions, order, pins)
+        calls = ([(), desiderata, desiderata] if desiderata else [(), ()]) if memoised else [desiderata]
+        with _context(certifying, {} if memoised else None):
+            outcomes = [_axis(rows, d, order, pins) for d in calls]
+        for asked, outcome in zip(calls, outcomes):
+            expected = reference if asked == desiderata else lex_reference(rows, (), order, pins)
+            if outcome[0] == "undecided" or outcome[1] == "undecided":
+                verdicts["undecided" if outcome[0] == "undecided" else "conflict undecided", bool(asked)] += 1
+                continue
+            assert outcome[0] == expected[0], case
+            verdicts[outcome[0], bool(asked)] += 1
+            if outcome[0] == "max":
+                assert outcome[1] == {VARIABLES[i]: v for i, v in expected[1].items()}, case
+            elif outcome[0] == "unbounded":
+                assert outcome[1] == str(VARIABLES[expected[1]]), case
+            else:
+                assert _conflict_problems(outcome[1], rows, disjunctions if asked else [], asked, pins) == [], case
+        if memoised:
+            assert outcomes[-1] == outcomes[-2], case       # a memo hit repeats its solve
+    assert all(verdicts[kind, False] for kind in ("max", "infeasible", "unbounded")), verdicts
+    assert verdicts["max", True] and verdicts["infeasible", True], verdicts
+
+
+# ----- constructed regressions -------------------------------------------------------------------------------
+
+TINY = F(1, 10 ** 10)       # below HiGHS's 1e-9 matrix tolerance: dropped from its model
+
+
+@pytest.mark.parametrize("certifying", [False, True])
+@pytest.mark.parametrize("memoised", [False, True])
+def test_a_disjunction_holds_only_where_it_holds_exactly(certifying, memoised):
+    """Maximise x0 with x0 <= 1, x1 pinned to -10^10, and x0 + 10^-10 x1 <= -2^-40 or <= -2^-39: the exact maximum is
+    1 - 2^-40. At x0 = 1 both alternatives fail by 2^-40, which HiGHS's floats (x1's coefficient dropped) read as held.
+    Master and #451 before this check returned x0 = 1 (the float residual 2^-40 was below `enforce`'s 1e-9, and the
+    completion LP gave no exact point); memoised, the root's maximum comes from the plain solve's memo entry (warm) and
+    the desiderata solve is then repeated (a hit)."""
+    rows = [({0: F(1)}, F(1))]
+    desiderata = _desiderata([[({0: F(1), 1: TINY}, -F(1, 2 ** k)) for k in (40, 39)]])
+    pins = {1: F(-10 ** 10)}
+    expected = ("max", {VARIABLES[0]: 1 - F(1, 2 ** 40), VARIABLES[1]: pins[1]})
+    with _context(certifying, {} if memoised else None):
+        if memoised:
+            assert _axis(rows, (), [0], pins) == ("max", {VARIABLES[0]: F(1), VARIABLES[1]: pins[1]})
+        assert [_axis(rows, desiderata, [0], pins) for _ in range(1 + memoised)] == [expected] * (1 + memoised)
+
+
+def test_a_float_farkas_support_is_no_refutation():
+    """x0 >= 1, x0 <= 10^-10 x1 is feasible (x1 = 10^10); HiGHS drops the 10^-10 and proposes the Farkas support of
+    both rows. `_refute` repairs it exactly or finds no refutation (undecided, a ValueError), and caches no core. Master
+    and #451 before this repair refuted the node and cached the core, pruning every later node holding both rows;
+    `_solve_axis` on these rows is undecided (master raised Infeasible)."""
+    elements = [[({0: F(-1)}, F(-1))], [({0: F(1), 1: -TINY}, F(0))]]
+    cores = []
+    with pytest.raises(ValueError, match="could not repair an infeasibility witness"):
+        solve._refute(elements, [0, 1], N, {}, cores)
+    assert cores == []
+    assert _axis([row for (row,) in elements], (), [0], {}) == ("undecided",)
+
+
+def test_carriers_decide_each_alternative_exactly():
+    """`_carriers` keeps an alternative only where an exact point shows the piece feasible, and drops it only on an
+    exact witness. x0 >= 1 with x0 <= 1 - 2^-40 is a tie in HiGHS's tolerance but infeasible: the second alternative
+    is the carrier (master took the first). x0 >= 1 with x0 <= 10^-10 x1 is feasible though HiGHS calls it infeasible:
+    undecided (master dropped it and, the other alternative infeasible too, reported no feasible choice)."""
+    rows = [({0: F(-1)}, F(-1))]
+    tie, wide = ({0: F(1)}, 1 - F(1, 2 ** 40)), ({0: F(1)}, F(2))
+    assert sc._carriers(rows, N, {}, [[tie, wide]]) == [wide]
+    with pytest.raises(CertificateValidationError, match="is not made exact"):
+        sc._carriers(rows, N, {}, [[({0: F(1), 1: -TINY}, F(0)), ({0: F(1)}, F(0))]])
