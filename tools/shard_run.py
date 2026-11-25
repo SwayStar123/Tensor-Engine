@@ -5,6 +5,8 @@
     python tools/shard_run.py collect --sha SHA --tier T --shards K [--base BASE_SHA] [--write-times]
     python tools/shard_run.py rerun --sha SHA --tier T --shards K [--at BASE_REF]   # the failed ids, here or on a base
 
+Merge-train bars: (a) every failure passes on rerun or fails identically on master (`rerun --at BASE_REF`); (b) the
+failed and affected tests pass on rerun (`rerun`: "passed on rerun (flaky in the shard)" or "failed again").
 Results go to the lean-cache bucket (R2_* variables) under `shard-runs/<sha>/<tier>/`, or under `--store DIR`.
 Failure messages are compared after normalising object addresses (` at 0x...`) and the run's basetemp and checkout
 roots only: float noise and other paths are not normalised. The fast tier runs without `--write-file-times` (conftest
@@ -102,7 +104,8 @@ def collected_ids(tier, shard=None, cwd=ROOT):
     done = subprocess.run(argv, cwd=cwd, env=environment(tier, cwd), capture_output=True, text=True)
     if done.returncode:
         sys.exit(f"collection failed:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
-    return [line for line in done.stdout.splitlines() if line.startswith("tests/") and "::" in line]
+    listed = done.stdout.split("\n\n", 1)[0]     # the ids end at the first blank line, before the summary
+    return [line for line in listed.splitlines() if line.startswith("tests/") and "::" in line]
 
 
 def junit_key(nodeid):
@@ -114,10 +117,10 @@ def junit_key(nodeid):
 
 
 def parse_junit(path, ids, lenient=False):
-    """(failures: id -> message, durations: id -> s, ran ids) of a JUnit file; a testcase of no id raises ValueError,
+    """(failures: id -> message, ran ids) of a JUnit file; a testcase of no id raises ValueError,
     or is skipped when ``lenient`` (a rerun that had to run whole test functions)."""
     by_key = {junit_key(nodeid): nodeid for nodeid in ids}
-    failures, durations, ran = {}, {}, set()
+    failures, ran = {}, set()
     for case in ET.parse(path).getroot().iter("testcase"):
         key = (case.get("classname"), case.get("name"))
         if key not in by_key and lenient:
@@ -126,11 +129,10 @@ def parse_junit(path, ids, lenient=False):
             raise ValueError(f"JUnit testcase {key} is none of the collected ids (a collection error?)")
         nodeid = by_key[key]
         ran.add(nodeid)
-        durations[nodeid] = durations.get(nodeid, 0.0) + float(case.get("time", 0))
         bad = case.find("failure") if case.find("failure") is not None else case.find("error")
         if bad is not None and nodeid not in failures:
             failures[nodeid] = bad.get("message", "")
-    return failures, {nodeid: round(seconds, 3) for nodeid, seconds in durations.items()}, ran
+    return failures, ran
 
 
 def changed_rows(before, after):
@@ -172,10 +174,10 @@ def build_result(sha, tier, shard, argv, started, ended, code, output, ids, juni
     """The shard's result; a missing or unreadable junit (usage error, collection error, crash) leaves no failures
     or ran ids, and the exit code (never 0 then) and output tail say why."""
     try:
-        failures, durations, ran = parse_junit(junit, ids) if junit.exists() else ({}, {}, set())
+        failures, ran = parse_junit(junit, ids) if junit.exists() else ({}, set())
         problem = None if junit.exists() else "no junit.xml"
     except (ET.ParseError, ValueError) as error:
-        failures, durations, ran, problem = {}, {}, set(), f"junit unreadable: {error}"
+        failures, ran, problem = {}, set(), f"junit unreadable: {error}"
     summary, skips = SUMMARY.findall(output), LEAN_SKIPS.findall(output)
     index, count = parse_shard(shard)
     return {"sha": sha, "tier": tier, "index": index, "count": count, "argv": argv,
@@ -184,7 +186,7 @@ def build_result(sha, tier, shard, argv, started, ended, code, output, ids, juni
             "output_tail": output[-TAIL:] if problem or code else "",
             "summary": summary[-1] if summary else None, "lean_skips": skips[-1] if skips else None,
             "failures": [{"id": nodeid, "message": message} for nodeid, message in failures.items()],
-            "durations": durations, "collected": ids, "ran": sorted(ran), "root": str(ROOT), "basetemp": str(basetemp),
+            "collected": ids, "ran": sorted(ran), "root": str(ROOT), "basetemp": str(basetemp),
             **table_rows(), **machine()}
 
 
@@ -218,6 +220,9 @@ def run(args):
 
 
 def run_shard(args):
+    if dirty := git("status", "--porcelain"):
+        print(f"refusing to run: the checkout is not clean:\n{dirty}")
+        return 1
     sha, tier = git("rev-parse", "HEAD"), args.tier
     if tier == "full" and (code := subprocess.run([sys.executable, "tools/lean_cache.py", "build"], cwd=ROOT).returncode):
         return code
@@ -310,6 +315,16 @@ def load_base(store, sha, tier):
     return failure_map(results), {nodeid for result in results for nodeid in result["ran"]}
 
 
+def table_refusal(found, missing, problems):
+    """Why `--write-times` must not write, if anything: the run must be complete and clean, each shard with tables."""
+    if missing:
+        return f"shards {', '.join(f'{index}/{len(found) + len(missing)}' for index in missing)} are missing"
+    if problems:
+        return "the partition has problems"
+    unwritten = [f"{index}/{result['count']}" for index, result in sorted(found.items()) if not result["tables_written"]]
+    return f"shards {', '.join(unwritten)} wrote no tables" if unwritten else ""
+
+
 def merge_tables(results):
     """Merge the shards' changed rows into the tables (`tests.conftest.merged_shards`)."""
     from tests.conftest import merged_shards
@@ -351,6 +366,9 @@ def collect(args):
         label = f" [{classify(nodeid, message, base_failures, base_ids)}]" if args.base else ""
         print(f"  FAILED {nodeid}{label} - {message[:200]}")
     if args.write_times:
+        if refusal := table_refusal(found, missing, problems):
+            print(f"--write-times refused: {refusal}")
+            return 1
         merge_tables(found.values())
     return int(bool(problems or missing or failures or unfinished))
 
@@ -358,12 +376,13 @@ def collect(args):
 def pytest_run(tier, ids, cwd, tmp):
     """Run ``ids`` once (on all cores, by file, when many); (failures with normalised messages, ran ids). pytest
     splits a node id at every `::`, so a parameter id holding one runs its whole test function."""
-    targets = dict.fromkeys(nodeid.partition("[")[0] if "::" in nodeid.partition("[")[2] else nodeid for nodeid in ids)
+    whole = {nodeid.partition("[")[0] for nodeid in ids if "::" in nodeid.partition("[")[2]}
+    targets = dict.fromkeys(nodeid.partition("[")[0] if nodeid.partition("[")[0] in whole else nodeid for nodeid in ids)
     argv = [sys.executable, "-m", "pytest", *targets, "-p", "no:cacheprovider", f"--basetemp={tmp / 'base'}",
             f"--junitxml={tmp / 'junit.xml'}",
             *(["-n", str(os.cpu_count()), "--dist", "loadfile"] if len(ids) > SERIAL_LIMIT else []), *markers(tier)]
     stream(argv, environment(tier, cwd), cwd)
-    failures, _, ran = parse_junit(tmp / "junit.xml", ids, lenient=True)
+    failures, ran = parse_junit(tmp / "junit.xml", ids, lenient=True)
     return {nodeid: normalise(message, str(tmp / "base"), str(cwd)) for nodeid, message in failures.items()}, ran
 
 
@@ -391,10 +410,13 @@ def rerun(args):
         bad = [nodeid for nodeid, verdict in verdicts.items() if verdict != "same on base"]
     else:
         again, ran = pytest_run(args.tier, ids, ROOT, tmp)
-        verdicts = {nodeid: "failed" if nodeid in again else "passed" if nodeid in ran else "not run" for nodeid in ids}
-        bad = [nodeid for nodeid, verdict in verdicts.items() if verdict != "passed"]
+        verdicts = {nodeid: "failed again" if nodeid in again else "passed on rerun (flaky in the shard)"
+                    if nodeid in ran else "not run" for nodeid in ids}
+        bad = [nodeid for nodeid, verdict in verdicts.items() if not verdict.startswith("passed")]
     print("\n=== RERUN REPORT ===")
     print("\n".join(f"{verdict}: {nodeid}" for nodeid, verdict in verdicts.items()))
+    if flaky := [nodeid for nodeid, verdict in verdicts.items() if verdict.startswith("passed on rerun")]:
+        print("FLAKY in the shard (passed on rerun):\n" + "\n".join(f"  {nodeid}" for nodeid in flaky))
     return int(bool(bad or missing))
 
 
@@ -404,8 +426,10 @@ def shard_prompt(index, args, sha):
             f"checkout run in the foreground: git fetch origin {args.ref} && git checkout --detach {sha} && "
             f"{bootstrap}. Then start the run fully detached (a tool timeout must not kill it): setsid nohup python "
             f"tools/shard_run.py run {index}/{args.shards} --tier {args.tier} > {LOG} 2>&1 < /dev/null & "
-            f"Then wait with foreground calls of `timeout 240 sh -c 'until [ -f {MARKER} ]; do sleep 10; done'`, "
-            f"repeating until {MARKER} exists (it holds the exit code). Never kill a process you did not start, never "
+            f"Then wait with foreground calls of `timeout 240 sh -c 'until [ -f {MARKER} ] || ! pgrep -f \"[s]hard_run.py run\" "
+            f">/dev/null; do sleep 10; done'`, repeating until {MARKER} exists (it holds the exit code); if the run process "
+            f"is gone and there is no marker, it died: reply with the tail of {LOG} instead. "
+            f"Never kill a process you did not start, never "
             "edit code, never regenerate tests/golden/execution.txt. Then cat the log and reply with the text from "
             "'=== SHARD REPORT ===' through its 'local copy' line verbatim, then any error after it, and nothing else.")
 

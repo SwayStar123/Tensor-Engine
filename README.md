@@ -577,20 +577,22 @@ python tools/shard_run.py collect --sha SHA --tier full --shards 12 --base MASTE
 python tools/shard_run.py rerun --sha SHA --tier full --shards 12 [--at origin/master]   # bar (b) / bar (a)
 ```
 
+Bars: (a) every failure passes on rerun or fails identically on master (`rerun --at`); (b) the failed and affected
+tests pass on rerun (`rerun` lists each id as "passed on rerun (flaky in the shard)" or "failed again").
+
 A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
 collected and ran ids and table rows (full tier only: the fast tier's `-m` forbids `--write-file-times`). `collect`
 fails a shard that left a collected id unrun, checks that the shards together are `--collect-only -q`'s, each test
-once, classifies each failure against a complete base run, and `--write-times` merges the rows (`merged_shards`).
+once, classifies each failure against a complete base run, and `--write-times` (refused unless the run is complete,
+clean and every shard wrote tables) merges the rows.
 
 A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its
 heaviest pieces (a `shares` group, a test function, each test of a function above 300 s) peel off until the rest is
 below 300 s. A machine still takes at least its longest unit and all readers of a shared build; memory-heavy files stay
-whole on one worker. The machines must collect the same node ids and `shares` keys (compare their printed
-`--shard: collection digest`).
+whole on one worker. The machines must collect the same node ids and `shares` keys (`collect`'s partition check).
 
-`--write-file-times` records each class of such a file per test, pruned to the collection (a class without rows
-weighs its number shared evenly); a file back at or below 300 s returns to numbers. Machines' rows merge test by test
-from the machine that collected the test, and a split file's peak is the largest (a shard never lowers it).
+`--write-file-times` records such a file per test; machines' rows merge by the machine that collected the test, and a
+split file's peak is the largest.
 
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such

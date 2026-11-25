@@ -213,7 +213,7 @@ def test_junit_parse_maps_ids_failures_messages_and_durations_for_special_charac
     assert ran == set(ALL)
     assert failures == {B: "AssertionError: bad 2 at 0x?\nassert 2 == 1", C: "ValueError: boom",
                         "tests/test_a.py::test_odd[x::y]": "AssertionError: assert 'x::y' != 'x::y'"}
-    assert set(shard_run.parse_junit(tmp_path / "junit.xml", ALL)[1]) == set(ALL)
+    assert shard_run.parse_junit(tmp_path / "junit.xml", ALL)[1] == set(ALL)
 
 
 def test_a_junit_testcase_of_no_collected_id_raises(project, tmp_path):
@@ -234,10 +234,32 @@ def test_rerun_classifies_what_a_base_run_does_with_each_failed_id(project, tmp_
 def test_many_failed_ids_rerun_on_all_cores_by_file(project, tmp_path, monkeypatch, count, parallel):
     argvs = []
     monkeypatch.setattr(shard_run, "stream", lambda argv, env, cwd: argvs.append(argv) or (0, ""))
-    monkeypatch.setattr(shard_run, "parse_junit", lambda *args, **kwargs: ({}, {}, set()))
+    monkeypatch.setattr(shard_run, "parse_junit", lambda *args, **kwargs: ({}, set()))
     shard_run.pytest_run("fast", [f"tests/t.py::t{number}" for number in range(count)], project, tmp_path)
     assert ("--dist" in argvs[0] and argvs[0][argvs[0].index("--dist") + 1] == "loadfile") == parallel
     assert ("-n" in argvs[0]) == parallel
+
+
+def test_a_rerun_lists_the_flaky_ids_and_fails_only_when_one_fails_again(tmp_path, monkeypatch, capsys):
+    sha, store = head(), DirStore(tmp_path / "store")
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B], [(A, "x"), (B, "y")])])
+    args = ["rerun", "--sha", sha, "--tier", "fast", "--shards", "1", "--store", str(tmp_path / "store")]
+    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, ids, cwd, tmp: ({}, {A, B}))
+    assert shard_run.main(args) == 0
+    out = capsys.readouterr().out
+    assert f"passed on rerun (flaky in the shard): {A}" in out and f"FLAKY in the shard (passed on rerun):\n  {A}\n  {B}" in out
+    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, ids, cwd, tmp: ({B: "y"}, {A, B}))
+    assert shard_run.main(args) == 1
+    assert f"failed again: {B}" in capsys.readouterr().out
+
+
+def test_failed_ids_of_a_function_that_reruns_whole_are_dropped_from_the_targets(project, tmp_path, monkeypatch):
+    argvs = []
+    monkeypatch.setattr(shard_run, "stream", lambda argv, env, cwd: argvs.append(argv) or (0, ""))
+    monkeypatch.setattr(shard_run, "parse_junit", lambda *args, **kwargs: ({}, set()))
+    ids = ["tests/test_a.py::test_odd[x::y]", "tests/test_a.py::test_odd[a/b]", A]
+    shard_run.pytest_run("fast", ids, project, tmp_path)
+    assert [arg for arg in argvs[0] if arg.startswith("tests/")] == ["tests/test_a.py::test_odd", A]
 
 
 def test_rerun_at_a_base_fetches_it_and_runs_only_the_ids_it_has(tmp_path, monkeypatch, capsys):
@@ -277,7 +299,6 @@ def test_the_result_holds_the_run_the_tables_the_machine_and_the_raw_lines(proje
         "ran": sorted(ALL), "file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0}, "junit_problem": None,
         "basetemp": str(tmp_path / "base")}
     assert {failure["id"] for failure in result["failures"]} == {B, C, "tests/test_a.py::test_odd[x::y]"}
-    assert set(result["durations"]) == set(ALL)
     assert result["nproc"] >= 1 and result["mem_total_kb"] > 0
 
 
@@ -295,6 +316,8 @@ def test_a_run_without_usable_junit_still_yields_a_failing_result_with_the_outpu
 
 
 def patch_run(monkeypatch, tmp_path, code, output):
+    real_git = shard_run.git
+    monkeypatch.setattr(shard_run, "git", lambda *args, **kwargs: "" if args[0] == "status" else real_git(*args, **kwargs))
     monkeypatch.setattr(shard_run, "MARKER", tmp_path / "done")
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier, shard: ALL)
     monkeypatch.setattr(shard_run, "stream", lambda argv, env: (code, output))
@@ -312,6 +335,15 @@ def test_run_uploads_a_failing_result_when_pytest_leaves_no_junit(tmp_path, monk
     assert uploaded["exit_code"] == 4 and "ERROR: usage" in uploaded["output_tail"] and uploaded["ran"] == []
     assert "JUNIT PROBLEM: no junit.xml" in capsys.readouterr().out
     assert shard_run.MARKER.read_text() == "4"
+
+
+def test_run_refuses_a_dirty_checkout_before_running(tmp_path, monkeypatch, capsys):
+    patch_run(monkeypatch, tmp_path, 0, "")
+    monkeypatch.setattr(shard_run, "git", lambda *args, **kwargs: " M tests/conftest.py" if args[0] == "status" else "")
+    monkeypatch.setattr(shard_run, "stream", lambda argv, env: pytest.fail("ran in a dirty checkout"))
+    assert shard_run.main(["run", "1/2", "--tier", "fast", "--store", str(tmp_path / "store")]) == 1
+    assert "not clean" in capsys.readouterr().out
+    assert shard_run.MARKER.read_text() == "1"
 
 
 def test_run_fails_when_the_upload_does(tmp_path, monkeypatch):
@@ -333,6 +365,24 @@ def test_run_writes_a_zero_marker_after_a_successful_run(tmp_path, monkeypatch):
         "ran": ALL})
     assert shard_run.main(["run", "1/2", "--tier", "fast", "--store", str(tmp_path / "store")]) == 0
     assert shard_run.MARKER.read_text() == "0"
+
+
+def test_write_times_refuses_an_incomplete_or_unclean_run_or_a_shard_without_tables(tmp_path, monkeypatch, capsys):
+    sha, store = head(), DirStore(tmp_path / "store")
+    one, two = fake_result(sha, 1, 2, ["t.py::a"]), fake_result(sha, 2, 2, ["t.py::b"])
+    one["tables_written"], two["tables_written"] = True, False
+    store_results(store, sha, 2, [one, two])
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a", "t.py::b"])
+    monkeypatch.setattr(shard_run, "merge_tables", lambda results: pytest.fail("merged"))
+    assert shard_run.main(collect_args(tmp_path, sha, 2, "--write-times")) == 1
+    assert "--write-times refused: shards 2/2 wrote no tables" in capsys.readouterr().out
+    two["tables_written"] = True
+    store_results(store, sha, 2, [two])
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a", "t.py::b", "t.py::c"])
+    assert shard_run.main(collect_args(tmp_path, sha, 2, "--write-times")) == 1
+    assert "refused: the partition has problems" in capsys.readouterr().out
+    assert shard_run.main(collect_args(tmp_path, sha, 3, "--write-times")) == 1
+    assert "refused: shards 1/3, 2/3, 3/3 are missing" in capsys.readouterr().out
 
 
 def test_changed_rows_keep_new_and_changed_rows_only():

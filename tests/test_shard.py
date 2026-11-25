@@ -339,7 +339,7 @@ def test_a_shard_never_lowers_the_peak_of_a_file_split_across_machines(tmp_path,
         file_reports[-1].user_properties.append((PEAK_RSS, 1.0))
         for rep in file_reports:
             plugin.pytest_runtest_logreport(rep)
-    stash = {SHARD_PLAN: {"digest": "", "split": {"tests/test_split.py": ["test_a", "test_b"]}}}
+    stash = {SHARD_PLAN: {"split": {"tests/test_split.py": ["test_a", "test_b"]}}}
     plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(get_terminal_writer=lambda: None, stash=stash)),
                                 pytest.ExitCode.OK)
     assert json.loads(memory.read_text()) == {"tests/test_split.py": 5.0, "tests/test_whole.py": 1.0}
@@ -704,6 +704,15 @@ def test_a_shard_skips_the_expected_failures_of_the_other_shards_files(sharded, 
                                                   else "")
 
 
+def test_a_split_files_other_tests_are_expected_failures_of_the_machine_that_collected_them():
+    split = {"tests/test_shard.py": ["test_1", "test_other"]}
+    plugin = FileTimes(["tests/test_shard.py::test_other", "tests/test_shard.py::test_gone"], True)
+    plugin.pytest_xdist_node_collection_finished(None, ["tests/test_shard.py::test_1"])
+    plugin.pytest_runtest_logreport(report("tests/test_shard.py::test_1"))
+    assert plugin.refusal(pytest.ExitCode.OK, split) == (
+        "expected failures that did not fail ['tests/test_shard.py::test_gone']")
+
+
 FIXTURE_TESTS = "def test_ok():\n    pass\n\ndef test_bad():\n    assert False\n\ndef test_worse():\n    assert False\n"
 
 
@@ -998,13 +1007,11 @@ def test_a_long_files_tests_spread_over_the_shards_keeping_shares_groups_and_rea
     rows = {"test_a": 500.0, "test_b": 500.0, "test_s1": 150.0, "test_s2": 100.0, "test_r1": 250.0, "test_r2": 100.0,
             "test_c": 1.0}
     files = {"test_long.py": (rows, SPLIT_FILE), "test_short.py": (10.0, PLAIN + "\n\ndef test_b():\n    pass\n")}
-    shards, digests = [], set()
+    shards = []
     for index in (1, 2):
         code, out = shard_run(tmp_path, files, index)
         assert code == pytest.ExitCode.OK, out
         shards.append({line for line in out.splitlines() if line.startswith("t/")})
-        digests.update(line for line in out.splitlines() if line.startswith("--shard: collection digest "))
-    assert len(digests) == 1     # the machines compare it
     assert not shards[0] & shards[1]
     assert shards[0] | shards[1] == {f"t/test_long.py::{name}" for name in rows} | {"t/test_short.py::test_a",
                                                                                     "t/test_short.py::test_b"}
