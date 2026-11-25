@@ -331,7 +331,7 @@ class Recorder:
     def push(self, segment):
         outer = [s for s in self.stack if s.kind == "window"]
         if segment.kind == "window" and outer:
-            pass                                        # its state changes settle with the outermost import's
+            pass                                        # its changes settle with the outermost import's
         elif segment.kind != "file" and any(s.kind == "file" for s in self.stack):
             segment.pending = {key: self.state.now(key) for key in self.state.changed()}   # the enclosing file's
         elif segment.kind == "file" and self.stack[-1].kind == "session":
@@ -351,12 +351,17 @@ class Recorder:
         else:
             writers = {s.writer for s in [*self.stack, segment] if s.writer} | segment.nested
             file = next((s.name for s in reversed(self.stack) if s.kind == "file"), None)
-            changed = self.state.changed()
-            untouched = {key for key, then in segment.pending.items() if key in changed and self.state.same(key, then)}
-            for key in changed.keys() - untouched:      # the file's writes this segment changed further are accepted
-                for writer in writers | ({file} if key in segment.pending else set()):
-                    self.taint_holders(changed[key], writer)
-            self.state.accept(keep=untouched)
+            references = {}     # the file's pending writes stay to reset where they can be told apart
+            for key, holders in self.state.changed().items():
+                then = segment.pending.get(key)
+                if then is not None and self.state.same(key, then):
+                    references[key] = self.state.parts[key][4]
+                    continue
+                if then is not None and (merged := self.state.merged(key, then)) is not None:
+                    references[key] = merged
+                for writer in writers | ({file} if then is not None and key not in references else set()):
+                    self.taint_holders(holders, writer)
+            self.state.accept(references)
         self.reroute()
         if self.stack[-1].kind == "window":
             sys.monitoring.restart_events()     # what the inner import ran, the outer one ran too
@@ -498,10 +503,25 @@ class State:
                         entry[2].update(holders)
         return found
 
-    def accept(self, keep=()):
-        """Take the current state as the reference, except the parts in ``keep`` (a file's writes still to reset)."""
-        self.parts = {key: self.parts[key] if key in keep else (*entry, now(*entry))
+    def accept(self, references=None):
+        """Take the current state as the reference, except the parts ``references`` gives one for."""
+        references = references or {}
+        self.parts = {key: (*entry, references[key] if key in references else now(*entry))
                       for key, entry in self.walk().items()}
+
+    def merged(self, key, then) -> dict | None:
+        """The reference with the changes since ``then`` applied (entries or attributes), or None for a part whose
+        changes cannot be told apart (a sequence, a set, a part compared by signature)."""
+        value, part, _, depth, kept = self.parts[key]
+        if depth > RESET or part not in ("map", "attrs", "class"):
+            return None
+        current, found = copy(value, part), dict(kept)
+        for name in then.keys() - current.keys():
+            found.pop(name, None)
+        for name, item in current.items():
+            if then.get(name, found) is not item:
+                found[name] = item
+        return found
 
     def now(self, key):
         return now(*self.parts[key][:4])
