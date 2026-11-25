@@ -51,6 +51,48 @@ def size_read(node) -> bool:
     return key in SHAPE_READS or key == "getattr" and node.args[1] in METADATA_ATTRIBUTES
 
 
+ALLOCATIONS = {"zeros", "ones", "empty", "full", "new_zeros", "new_ones", "new_empty", "new_full"}
+RESHAPES = {"reshape", "view"}
+SHAPE_KEEPING = IDENTITY_METHODS | {"zeros_like", "ones_like", "empty_like", "full_like", "bool"}
+REDUCTIONS = {"sum", "mean", "amax", "amin", "max", "min"}
+
+
+def fixed_extent(node, axis: int, record) -> bool:
+    """Whether ``node``'s extent along ``axis`` is the same whatever the inputs' shapes: a stored tensor's, a literal
+    size of its own allocation or reshape, a literal top-k count, or the extent of the operand a shape-keeping op, a
+    reduction or a top-k over another axis takes it from. False where this does not prove it."""
+    while isinstance(node, fx.Node):
+        if node.op == "get_attr":
+            return True
+        key, source = op_key(node), node_argument(node, "input", 0)
+        if key in ALLOCATIONS | RESHAPES:
+            first = 0 if node.op == "call_function" and key in ALLOCATIONS else 1
+            sizes = node_argument(node, "shape" if key in RESHAPES else "size", first)
+            sizes = sizes if isinstance(sizes, (tuple, list)) else node.args[first:]
+            size = sizes[axis % len(sizes)]
+            return type(size) is int and size >= 0
+        if not isinstance(source, fx.Node):
+            return False
+        value = record[source.name]
+        if not isinstance(value, torch.Tensor):         # an item of a top-k's or reduction's (values, indices)
+            if key not in ("getitem", "getattr") or node.args[1] not in (0, 1, "values", "indices"):
+                return False
+        elif key in REDUCTIONS | {"topk"}:
+            dim = node_argument(node, "dim", 2 if key == "topk" else 1, -1 if key == "topk" else None)
+            kept = key == "topk" or node_argument(node, "keepdim", 2, False)
+            if type(dim) is not int or type(kept) is not bool:
+                return False
+            dim %= value.dim()
+            axis %= value.dim() - (not kept)
+            if kept and axis == dim:
+                return key != "topk" or type(node_argument(node, "k", 1)) is int
+            axis += not kept and axis >= dim
+        elif key not in SHAPE_KEEPING:
+            return False
+        node = source
+    return False
+
+
 def returns_input(module) -> bool:
     """Whether ``module`` returns its input unchanged: nn.Identity, or a dropout that drops nothing."""
     idle = isinstance(module, torch.nn.Dropout) and (module.p == 0 or not module.training)
