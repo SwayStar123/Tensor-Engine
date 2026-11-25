@@ -209,8 +209,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Now: the library path and the release
 
 - **Premise checks (PR #456).** Open: the refutations of findings 2026-11-24; `tap gradient independence` (no
-  planted violation fires yet); release loss-reading checks need the training objective traced; `spread_attention`
-  raises on the DeepSeek V4.1 module (pre-existing).
+  planted violation fires yet); release loss-reading checks need the training objective traced; on DeepSeek V4.1
+  `spread_attention` / `spread_pooling` are unmeasured (the mHC mix reads `embed.weight` at more than one coordinate).
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

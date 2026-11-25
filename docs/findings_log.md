@@ -12,8 +12,9 @@ inputs (~6% of units dead at init, every width), bounded Sinkhorn logits and ort
 mixed terms on the mHC stack (copied streams), centred-gradient remainder dominance behind GELU / ReLU, Adafactor's
 clip (first-step RMS 1.01-1.03 > d = 1), AdEMAMix's slow-moment bound at its default and paper betas. Resolved at the
 source: the fused key bias (derived dead), the CE head's rank (C - 1), GDN / KDA first-position rows (read under the
-integrable fallback), a mapped constant's traced value. Release models: nothing refuted; loss-reading checks are
-unmeasured there (the module returns logits), as is DeepSeek's biased routing (the bias is not recorded).
+integrable fallback), a mapped constant's traced value. Release models: Llama dense / GDN / KDA nothing refuted; the
+DeepSeek V4.1 proxy (126 sites) refutes orthogonal mixed terms at 6 of 8 mHC mixes, as the zoo mHC stack does. Loss-reading
+checks are unmeasured there (the module returns logits), as is DeepSeek's biased routing (the bias is not recorded).
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
