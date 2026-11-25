@@ -276,6 +276,13 @@ def _bent_gradient(model, inputs, outputs):
     return [outputs[0] + (square - square.detach())]
 
 
+def _spent(model, inputs, outputs):
+    """The module's outputs after a backward pass through them freed their graph's saved tensors."""
+    outputs = [model(*inputs)]
+    outputs[0].sum().backward()
+    return outputs
+
+
 def _balled(change=lambda stored: None):
     """The max_norm table's trace (`tests.test_embedding_max_norm`), ``change`` applied to the engine's stored rows
     before the constrained parameters are compared."""
@@ -355,6 +362,8 @@ PLANTS = {
     "tensor_engine.frontend:_compare_check_gradients": tuple(
         Plant(lambda outputs=outputs: _rerouted(outputs), lambda: _rerouted(lambda model, inputs, outputs: outputs),
               raises=FrontendError) for outputs in (_detached_input, _bent_gradient)),
+    "tensor_engine.frontend:_compare_check_gradients.<locals>.module_gradients_of": Plant(
+        lambda: _rerouted(_spent), lambda: _rerouted(lambda model, inputs, outputs: outputs), raises=FrontendError),
     "tensor_engine.frontend:_compare_check_constrained_parameters": Plant(
         lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError),
     "tensor_engine.frontend:_data_dependent_branch": Plant(

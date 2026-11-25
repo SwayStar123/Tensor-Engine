@@ -939,9 +939,9 @@ def decay_shift(direction) -> Fraction:
     return {crossover.LOWERS: -DECAY, crossover.RAISES: DECAY}[direction]
 
 
-def closed_starts_least(direction, power) -> bool:
-    """Whether the closed side's ρ is K's least end ratio (else its greatest): where the open side's deviation lowers y
-    (q · `decay_shift` < 0) the closed side's does not, and its null needs ρ ≤ every law's end ratio."""
+def closed_starts_least(direction, power) -> Fired:
+    """Fires where the closed side's ρ is K's least end ratio (else its greatest): where the open side's deviation
+    lowers y (q · `decay_shift` < 0) the closed side's does not, and its null needs ρ ≤ every law's end ratio."""
     return Fraction(power) * decay_shift(direction) < 0
 
 

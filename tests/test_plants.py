@@ -2,13 +2,13 @@
 
 The checks are found in the source of every module of `SOURCES` (`ast`, at any depth, private ones included): a def
 or a lambda named ``check...``; a def whose return annotation names a verdict (`VERDICT`; a bool verdict names its
-polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to judge; in `LAYER`, where
-every def states its return type, also every def returning ``bool``; in `RENDERERS`, every public function that raises.
-A case passes only through the watched call: its verdict must be what the check's own outermost call returned and its
-exception what unwound from it; a raise or assert of the check's body is credited only to an exception its own frame
-raised there. A clean reading must be silent (a `CheckReading` confirmed) and a fired reading a real bool; a verdict
-check needs a fault that fires by its verdict, and its faults together must leave it from every raise and assert of its
-own body."""
+polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to judge; in `LAYER`,
+where every def states its return type, also every def returning ``bool``; in `RENDERERS`, every public function
+that raises. A case passes only through the watched call: its verdict must be what the check's own outermost call
+returned and its exception what unwound from it; a raise or assert of the check's body is credited only to an
+exception its own frame raised there; a def nested in a check whose own body raises or asserts is a check too. A
+clean reading must be silent (a `CheckReading` confirmed) and a fired reading a real bool; a verdict check needs a
+fault that fires by its verdict, and its faults together must leave it from every raise and assert of its own body."""
 from __future__ import annotations
 
 import ast
@@ -145,7 +145,11 @@ def defs() -> tuple[Found, ...]:
 
 @cache
 def discovered() -> dict[str, Found]:
-    return {found.key: found for found in defs() if _is_check(found)}
+    """The checks, and every def nested in one whose own body raises or asserts (its guards are the check's)."""
+    checks = {found.key: found for found in defs() if _is_check(found)}
+    return checks | {found.key: found for found in defs() if found.sites() and any(
+        found.module == check.module and found.qualname.startswith(f"{check.qualname}.<locals>.")
+        for check in checks.values())}
 
 
 def _codes(obj, seen: set) -> Iterator:

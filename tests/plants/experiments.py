@@ -13,6 +13,7 @@ import shutil
 import tempfile
 from fractions import Fraction
 from functools import cache
+from itertools import product
 from pathlib import Path
 from unittest import mock
 
@@ -48,8 +49,6 @@ NOT_CHECKS = {
         "a structural pattern predicate: where a control's bug can fire on a built graph",
     "experiments.fuzz.controls:repeated_dim_summed.<locals>.hit":
         "a structural pattern predicate: where a control's bug can fire on a built graph",
-    "experiments.release.coord:closed_starts_least":
-        "which end ratio of K the closed decay bound starts from, a sign of the row's law; `decay_bound_rejects` decides",
 }
 
 ADAM = OPTIMIZERS["adam"]
@@ -334,6 +333,20 @@ def _decay_bound(shift: float, noise: bool = True) -> bool:
     rms = _power_law(0.5 + shift, seed=5)[:8] if noise else np.tile(np.asarray(LLAMA) ** (0.5 + shift), (8, 1))
     bound = coord.decay_contrast(None, None, Fraction(1, 2), LLAMA, rms, "open", None)
     return coord.decay_bound_rejects(bound, coord.pass_level(0))
+
+
+def _opens_lowering(direction, power) -> bool:
+    """Whether the open side's deviation lowers y = RMS^q's end ratio, by `decay_shift`'s definition: RMS times n^-DECAY
+    where the crossovers lower the row, n^+DECAY where they raise it."""
+    rms = 4.0 ** (-float(coord.DECAY) if direction == coord.crossover.LOWERS else float(coord.DECAY))
+    return rms ** float(power) < 1
+
+
+# (direction, power) rows whose closed decay bound must start from K's least end ratio, and from its greatest
+STARTS = tuple(product((coord.crossover.LOWERS, coord.crossover.RAISES),
+                       (Fraction(1, 2), Fraction(-1, 2), Fraction(2))))
+LEAST = tuple(row for row in STARTS if _opens_lowering(*row))
+GREATEST = tuple(row for row in STARTS if not _opens_lowering(*row))
 
 
 def _row(measured: float = 0.5, se: float | None = 0.001, bounds: bool = True, shift: float = 0.0,
@@ -947,6 +960,10 @@ PLANTS = {
         lambda: coord.check_family({"ratios": LLAMA, "mix": coord.mix_atoms(_mix_reaches(2))}), raises=ValueError),
     "experiments.release.coord:family_refusal": Plant(lambda: coord.family_refusal({6: 10 ** 4}, 6),
                                                       lambda: coord.family_refusal({1: 2}, 6)),
+    "experiments.release.coord:closed_starts_least": tuple(
+        Plant(lambda least=least: coord.closed_starts_least(*least),
+              lambda greatest=greatest: coord.closed_starts_least(*greatest))
+        for least, greatest in zip(LEAST, GREATEST, strict=True)),
     "experiments.release.coord:decay_bound_rejects": (
         Plant(lambda: _decay_bound(-2 * float(coord.DECAY)), lambda: _decay_bound(0.0)),
         Plant(lambda: _decay_bound(-2 * float(coord.DECAY), noise=False), lambda: _decay_bound(0.0, noise=False)),

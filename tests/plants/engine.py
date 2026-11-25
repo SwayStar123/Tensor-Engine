@@ -39,6 +39,7 @@ from tensor_engine.relative import LAMB
 from tensor_engine import sde
 from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_clock_carrier, schedule,
                                transform_rule_data)
+from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
 from tests.plants import Plant
 from tests.plants.engine_rest import V, _alternative
@@ -721,6 +722,11 @@ CERTIFICATES = {
     "tensor_engine.backward_scale:_uncounted": (
         Plant(lambda: _counted_uses(tied=True), _counted_uses),
         Plant(lambda: _counted_uses(detached=True), _counted_uses)),
+    # fault: the last iteration or a scheduled one (must check); clean: an off-schedule one before the last (skips)
+    "tensor_engine.tangent:_checked": tuple(
+        Plant(lambda must=must: _checked(*must), lambda may=may: _checked(*may)) for must, may in (
+            ((5, 5), (5, 6)), ((17, 17), (17, 100)), ((1, 100), (3, 100)), ((8, 100), (12, 100)),
+            ((32, 100), (40, 100)))),
 }
 
 
@@ -747,6 +753,4 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
     "tensor_engine.primitives.base:weaker": "the weakest of entry floor labels",
     "tensor_engine.primitives.norm:_feature_group": "a norm statistic's feature group label (fixed or growing)",
-    "tensor_engine.tangent:_checked": "the iterations at which `steepest` records its bounds, a cost schedule: the "
-                                      "gap test runs on what is recorded and always at the last iteration",
 }
