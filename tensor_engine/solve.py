@@ -1202,7 +1202,8 @@ def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
                      if read is UNKNOWN_POSITIONS and (id(op), i) not in branch)
 
 
-def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: dict) -> dict[str, Mono | None]:
+def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: dict,
+                  seen: dict) -> dict[str, Mono | None]:
     """By parameter whose gradient ``full`` an `unproven_edges` edge moves, its gradient through the others alone
     (None: none)."""
     edges = unproven_edges(graph)
@@ -1211,7 +1212,7 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
     uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
-                       scratch)
+                       scratch, seen)
     proven = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
     return {name: proven.get(name) for name, g in full.items() if proven.get(name) != g}
 
@@ -6817,7 +6818,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     crossovers.update(_param_crossovers(graph, ctx))
-    proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads)
+    proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry,
                               {n for n, p in graph.params.items() if p.zero_init}, seen)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
