@@ -1,0 +1,57 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1431 items]
+
+........................................................................ [  5%]
+........................................................................ [ 10%]
+........................................................................ [ 15%]
+........................................................................ [ 20%]
+........................................................................ [ 25%]
+........................................................................ [ 30%]
+........................................................................ [ 35%]
+........................................................................ [ 40%]
+........................................................................ [ 45%]
+........................................................................ [ 50%]
+........................................................................ [ 55%]
+........................................................................ [ 60%]
+........................................................................ [ 65%]
+........................................................................ [ 70%]
+........................................................................ [ 75%]
+........................................................................ [ 80%]
+........................................................................ [ 85%]
+........................................................................ [ 90%]
+........................................................................ [ 95%]
+...............................................................          [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_tp_limit.py::test_the_limit_holds_a_lookup_input_as_ids_and_runs_as_on_its_one_hot
+tests/test_muon_susceptibility.py::test_certificate_integrand_is_the_shipped_maps_response_along_the_noise_ray
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+3457.90s call     tests/test_conformance_depth_stack.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_stack-delta-up]
+762.17s call     tests/test_coupled_gate_level_cubics_negative.py::test_gate_pipeline_holds_its_level_at_negative_tau_on_cubics
+646.47s call     tests/test_release_stage1_readings.py::test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined
+446.48s call     tests/test_release_stage1_readings.py::test_coord_config_reads_every_gated_change_one_sided[deepseek]
+390.11s call     tests/test_tp_particle_noise.py::test_the_particle_noise_test_fires_on_the_dropout_residue
+274.23s call     tests/test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-muon]
+267.31s call     tests/test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-dual]
+256.84s call     tests/test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-moonlight]
+151.96s call     tests/test_lean_import_graph.py::test_project_imports_are_what_modules_use
+104.12s call     tests/test_tp_limit.py::test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width[muon]
+103.97s call     tests/test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3_residual-dual]
+100.89s call     tests/test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3_residual-muon]
+77.01s call     tests/test_tp_particle_noise.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms
+58.47s call     tests/test_crossover.py::test_terms_sum_to_the_recorded_change_of_merge_and_split
+41.50s call     tests/test_uniqueness.py::test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set[DeepTransformerAdam]
+================ 1431 passed, 2 warnings in 4261.71s (1:11:01) =================
