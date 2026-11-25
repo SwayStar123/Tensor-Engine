@@ -5,8 +5,9 @@ Role matching requires equal `MATCHED_FIELDS`, transform, manifold and forward e
 Writes align by feeding structure (`_align`); paths into them rank candidates (`AGREEMENTS`, `_embedded`). Lone pairs
 match; units interchangeable by structure pair in graph order only where the units on each side are equivalent in
 everything compared, first steps included, which a Monte Carlo kappa never shows (`_paired`): stepped groups alike by
-structure stay ambiguous, so deep models do not match layer by layer. kappa is the width limit's (`tp.kappa`, Monte
-Carlo with its standard error), and kappa_g / kappa_h is given for every match whose two kappas are determined. Factor
+structure stay ambiguous, so deep models do not match layer by layer. kappa is read at the finite virtual width 2V
+(`tp.kappa`: Monte Carlo with its standard error, its particle bias to the width limit uncertified), and kappa_g /
+kappa_h is given for every match whose two kappas are determined. Factor
 chains match through their composite under `FACTORISED_RATE_SPLIT`. Step exponents and member counts are differences.
 Axes match by name; a symmetric product cannot distinguish value from gate (reported). See
 `docs/research/cross_arch_conversion.md` for Theorem S.
@@ -37,8 +38,8 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 class SourceMatch:
     """One matched source group: its first step (`GroupPart`), the exposure ratio e_h / e_g of the target group to it,
     ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_bounds`` its paired
-    interval (`tp.kappa.ratio`; None where undetermined), for the width limit only (`FirstStep.error` has no
-    finite-width term)."""
+    approximate, model-based interval at 2V (`tp.kappa.ratio`; None where undetermined): not a width-limit
+    interval."""
     name: str
     first_step: FirstStep | Undetermined
     exposure: Exposure

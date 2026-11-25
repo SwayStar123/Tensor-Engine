@@ -19,6 +19,7 @@ All of these are Gaussian-model identities of the T3 positions model (`AdamPosit
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 import numpy as np
 
@@ -99,8 +100,18 @@ class Block:
     def __matmul__(self, other: "Block") -> "Block":
         return Block(self.e @ other.e, self.e @ other.f + self.f @ other.e + self.batch * self.f @ other.f, self.batch)
 
-    def trace(self) -> float:
-        return float(self.batch * (np.trace(self.e) + np.trace(self.f)))
+    def trace(self):
+        return self.batch * (np.trace(self.e) + np.trace(self.f))
+
+
+@dataclass(frozen=True)
+class Template:
+    """The uses' weights S Gamma (S M without a kernel) of a step's coherent logit change at the mean correlations,
+    S M (with the Jacobian Gram) and tr(S Gamma) as decided (`_variance`; 0: no aligned part, never reread), whose
+    overlap between two parameters is their cross coherence (`cross_shared`)."""
+    weights: Block
+    sm: Block
+    trace: float
 
 
 def _spread_terms(s: Uses, m: Uses, g: Uses, batch: int) -> tuple[float, float]:
@@ -127,11 +138,9 @@ class Coherence:
     inputs: Uses | None = field(default=None, compare=False, repr=False)      # the structures it was computed from
     signals: Uses | None = field(default=None, compare=False, repr=False)
     batch: int = 0
-    # S Gamma (S M without a kernel) at the mean correlations: the uses' weights of the coherent logit change, whose overlap
-    # between two parameters is their cross coherence (`cross_shared`)
-    template: "Block | None" = field(default=None, compare=False, repr=False)
+    template: "Template | None" = field(default=None, compare=False, repr=False)
     gamma: Uses | None = field(default=None, compare=False, repr=False)     # the signals' covariance Gamma it used, if given
-    sm: "Block | None" = field(default=None, compare=False, repr=False)     # S M (the template with the Jacobian Gram)
+    rounded: bool = False       # a trace within the entries' rounding read as 0 though not exactly 0 (`_variance`)
 
 
 def dense(u: Uses, batch: int) -> np.ndarray:
@@ -152,13 +161,32 @@ def finite_width(s: Uses, n: float) -> Uses:
     return Uses(s.within, s.across_matrix, spread, (1.0 + s.across_matrix ** 2) / n + s.spread_across_matrix)
 
 
-def _variance(trace: float, k: int, name: str) -> float:
-    """A trace of two use covariances, a variance (>= 0) of order K for unit-diagonal structures: a structural zero
-    (sum-zero signals on a constant input, a key bias) rounds to either side of 0 at 1e-15 K, so below 1e-9 K it is exactly
-    0; a clearly negative one is refused (not covariances)."""
-    if trace < -1e-9 * k:
-        raise ValueError(f"negative variance {name} = {trace:g}: the use structures are not covariances")
-    return 0.0 if trace <= 1e-9 * k else float(trace)
+def _block(u: Uses, batch: int, absolute: bool, exact: bool) -> Block:
+    """`Block.of`, over the exact rationals of the floats where ``exact``; ``absolute``: the bound (|within| +
+    |across|, |across|)."""
+    read = np.vectorize(Fraction, otypes=[object]) if exact else np.asarray
+    within, across = read(u.within), read(u.across_matrix)
+    return Block(abs(within) + abs(across), abs(across), batch) if absolute else Block(within - across, across, batch)
+
+
+def _variance(trace: float, a: Uses, b: Uses, batch: int, name: str) -> tuple[float, bool]:
+    """(tr(A B), whether it was read as 0 though not exactly 0): a variance (>= 0) of order K for unit-diagonal
+    structures, decided on the exact rationals of the floats given. A structural zero (sum-zero signals on a constant
+    input, a key bias) reaches here through float-computed structures, so a trace within 2^-48 of the absolute trace
+    tr(|A||B|) (a few dozen ulps) is read as 0: a true variance that small is read as 0 too, a limit the flag reports
+    (`USE_TRACE_ROUNDING`); anything beyond it is its sign, a negative one refused (not covariances). The float trace
+    decides where it lies outside the band by more than its rounding bound (gamma_m tr(|A||B|), m a generous count
+    of the products each entry sums), returning that float; only the rest is computed exactly, returning its exact value."""
+    absolute = float((_block(a, batch, True, False) @ _block(b, batch, True, False)).trace())
+    # each entry sums at most m ~ 4 T + 8 rounded products (T positions); 16 (T + 2) eps = 32 (T + 2) u is 8x slack
+    gamma = 16 * (len(a.within) + 2) * np.finfo(float).eps
+    if trace - gamma * absolute * (1 + gamma) > absolute * (1 + gamma) / 2 ** 48:     # certainly past the band
+        return float(trace), False
+    exact = (_block(a, batch, False, True) @ _block(b, batch, False, True)).trace()
+    band = (_block(a, batch, True, True) @ _block(b, batch, True, True)).trace() / 2 ** 48
+    if exact < -band:
+        raise ValueError(f"negative variance {name} = {float(exact):g}: the use structures are not covariances")
+    return (0.0, exact != 0) if exact <= band else (float(exact), False)
 
 
 def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: float | None = None,
@@ -180,25 +208,28 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     k = batch * t
     m = g if mixing is None else mixing
     bs, bg, bm = Block.of(s, batch), Block.of(g, batch), Block.of(m, batch)
-    effective = _variance((bg @ bs).trace(), k, "tr(Gamma S)")
+    effective, zeroed = _variance((bg @ bs).trace(), g, s, batch, "tr(Gamma S)")
     sm = bs @ bm
     yy, ysy_extra = _spread_terms(s, m, g, batch)
-    tr_sm = _variance(sm.trace(), k, "tr(S M)")
+    tr_sm, zeroed_sm = _variance(sm.trace(), s, m, batch, "tr(S M)")
+    rounded = zeroed or zeroed_sm
     tr_smsm = (sm @ sm).trace() + yy
     ysy = (bm @ bs @ bg @ bs).trace() + ysy_extra
     sign_action = float(ysy / (k * effective)) if effective > 0 else 1.0 / k
     shared = float(k * tr_smsm / tr_sm ** 2) if tr_sm > 0 else 1.0
     mixed = float(tr_sm / k) if tr_sm > 0 else 1.0
-    template = sm
+    template = Template(sm, sm, tr_sm)
     if gamma is not None:
         bk = Block.of(gamma, batch)
-        template = bs @ bk
-        tr_t = _variance(template.trace(), k, "tr(S Gamma)")
+        weights = bs @ bk
+        tr_t, zeroed_t = _variance(weights.trace(), s, gamma, batch, "tr(S Gamma)")
+        template = Template(weights, sm, tr_t)
+        rounded = rounded or zeroed_t
         _, kernel_extra = _spread_terms(s, m, gamma, batch)
         # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
         # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above
         shared = float(k * ((bm @ bs @ bk @ bs).trace() + kernel_extra) / tr_t ** 2) if tr_t > 0 else 1.0
-    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, sm)
+    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, rounded)
 
 
 def project(matrix: np.ndarray, batch: int) -> Block:
@@ -211,13 +242,12 @@ def project(matrix: np.ndarray, batch: int) -> Block:
     return Block(within - across, across, batch)
 
 
-def cross_shared(a: Block, b: Block, b_sm: Block, uses: float) -> float:
-    """K tr(A B'^T) / (tr A tr B) for two parameters' templates S Gamma (`Coherence.template`; B' = S' M', b's `sm`): the
-    overlap of their coherent logit changes over the uses relative to their aligned parts (for one parameter it is
-    `Coherence.shared` at the mean correlations)."""
-    bt = Block(b_sm.e.T, b_sm.f.T, b_sm.batch)
-    ta, tb = a.trace(), b.trace()
-    return float(uses * (a @ bt).trace() / (ta * tb)) if ta > 0 and tb > 0 else 1.0
+def cross_shared(a: Template, b: Template, uses: float) -> float:
+    """K tr(A B'^T) / (tr A tr B) for two parameters' templates (A = S Gamma, B' = S' M'): the overlap of their coherent
+    logit changes over the uses relative to their aligned parts (for one parameter it is `Coherence.shared` at the mean
+    correlations); 1 where either decided trace is 0 (no aligned part, as `coherence`)."""
+    bt = Block(b.sm.e.T, b.sm.f.T, b.sm.batch)
+    return float(uses * (a.weights @ bt).trace() / (a.trace * b.trace)) if min(a.trace, b.trace) > 0 else 1.0
 
 
 def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.ndarray | None = None) -> np.ndarray:

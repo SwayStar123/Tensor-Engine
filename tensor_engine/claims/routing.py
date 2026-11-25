@@ -277,7 +277,7 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
     counts=("positions", "top", "members"),
     terms_kind="identity",
     power=1,                            # M = 1 + n q, a count: its terms add linearly
-    term_constants=(1.0, 1.0),          # E M = 1 + n q exactly, n at most the base count it is read at
+    term_constants=(F(1), F(1)),          # E M = 1 + n q exactly, n at most the base count it is read at
     lean_identity="(" + PROBABILITY + """
   (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
   (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →
