@@ -10,7 +10,8 @@ from float-in-exact; on a `def` header it exempts the declaration, which mixed-b
 Limits: values are followed through names, aliases, element-wise unpacking and class attributes, not through
 containers, calls or data flow; reflection beyond `getattr` / `__import__` / `importlib` / eval / exec is unseen; a
 receiver with no resolvable binding (a parameter, a call's result) is judged by the rule's structural fallback, or not
-at all.
+at all; `super()` takes the first base defining the name, not the C3 MRO (a diamond resolves wrong); a TYPE_CHECKING
+guard in a nested class body resolves through the enclosing class's scope, which Python skips for the module global.
 """
 from __future__ import annotations
 
@@ -57,7 +58,7 @@ NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buf
 READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
 # (path, method, form) -> why it may reach around the read log (agreed with #443's lead on #449)
 READ_LOG_EXCEPTIONS = {
-    ("tensor_engine/frontend.py", "_Builder.activation_module", "vars()"):
+    ("tensor_engine/frontend.py", "_Builder.activation_module", "vars() keys"):
         "reads its module's setting names (and a default module's); each value it uses goes through the view",
     ("tensor_engine/frontend.py", "_Builder.__init__", "raw_modules"): "builds the views from the builds' own modules",
     ("tensor_engine/frontend.py", "_Builder.check_reads", "raw_modules"):
@@ -1181,7 +1182,7 @@ def read_log_reaches(project: Project, src: Source):
         elif isinstance(node, ast.Call):
             called = project.candidates(src, node.func)
             if "builtins.vars" in called:
-                form = "vars()"
+                form = "vars() keys" if keys_only(project, src, node) else "vars()"
             elif "builtins.getattr" in called and len(node.args) > 1 \
                     and project.fold(src, node.args[1]) in READ_LOG_FORMS:
                 form = project.fold(src, node.args[1])
@@ -1189,6 +1190,23 @@ def read_log_reaches(project: Project, src: Source):
             v = src.at("frontend-direct-read", node, f"{form} reaches around the read log ({ACCESSOR})")
             if not in_builder or v.scope.startswith("_Builder."):
                 yield v, form
+
+
+def keys_only(project: Project, src: Source, call: ast.Call) -> bool:
+    """The `vars()` result is used only for its names: iterated, ``.keys()``, an ``in`` test, or wrapped whole in
+    ``sorted`` / ``set`` / ``list`` / ``tuple`` / ``frozenset`` / ``len``; never indexed, ``.get``, ``.values()``,
+    ``.items()`` or bound to a name."""
+    parent = src.parent.get(call)
+    if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)):
+        return parent.iter is call
+    if isinstance(parent, ast.Attribute):
+        return parent.attr == "keys" and isinstance(src.parent.get(parent), ast.Call)
+    if isinstance(parent, ast.Compare):
+        return call in parent.comparators and all(
+            isinstance(o, (ast.In, ast.NotIn)) for c, o in zip(parent.comparators, parent.ops) if c is call)
+    return isinstance(parent, ast.Call) and parent.args == [call] and not parent.keywords and project.qualified(
+        src, parent.func) in ("builtins.sorted", "builtins.set", "builtins.list", "builtins.tuple",
+                              "builtins.frozenset", "builtins.len")
 
 
 def frontend_direct_reads(project: Project, src: Source):
