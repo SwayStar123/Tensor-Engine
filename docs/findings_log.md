@@ -25,18 +25,14 @@ on cl-train-v44 with #421 restored.
 - **A sphere layer before a zero-init MLP** (4, along width): a step-0 crossover the engine's onset orders predict
   (`onset.orders`: n^-1, n^-3/2 at step 0, then the steady init reading); the fuzzer compares with the steady one.
   A referee reading, not a coefficient.
-- **A gainless pre-norm stack** (seed 430; Adam / Lion / Adafactor): the norm's change along depth +0.6 to +0.8 over
-  three seed sets, widths 16 and 64 alike. `non_lazy` read a parameter-free op's own change as the stream's init-map
-  change alone (Sprop), so the saturated norm (or a pooled head's read) capped the embedding's init at L^-1/2: a grown
-  start whose norms' changes grow like L^1/2 below the saturation. On an identity stream (every update keeps it:
-  `Primitive.keeps_stream`, no map) every view is the start plus the blocks' writes, so the start's attained change
-  (its input's whole change at exact scales, through its rule) now joins that fallback, run through the reading op's rule at exact
-  input scales; terms reading an upper bound positively, or the previous solve's divisor, are dropped. Behind a map
-  (post-norm, nGPT) nothing is carried: a change passes once only as a bound. Where the non-lazy rows bind, the
-  blocks' writes not cancelling it is stated (`attained change not cancelled`). The embedding gets init 1 with or
-  without a gain, bias or pooled head (the 16-config grid); the plain and the biased pooled stack conform along
-  depth. Reading the grown change S itself (an upper bound)
-  instead let mean-zero gated writes go lazy.
+- **A gainless pre-norm stack** (seed 430; Adam / Lion / Adafactor): the norm's change along depth +0.6 to +0.8, widths
+  16 and 64 alike. `non_lazy` read a parameter-free op's own change as the stream's init-map change alone (Sprop), so
+  the norm (or a pooled head's read) capped the embedding's init at L^-1/2, a grown start. On an identity stream (every
+  update keeps it, `roles.identity_streams`; never behind a map, where a change passes once only as a bound) every
+  view is the start plus the blocks' writes: the start's exact change now joins that fallback through the reader's
+  rule, stated as not cancelled by the writes. Init 1 over the 16-config grid (`test_identity_streams`); the plain and
+  the biased pooled stack conform along depth. PrenormTanhHalfSgd's certificates moved (its ln rows read mu[U], not a
+  change bound), maxima unchanged. Reading S itself (an upper bound) had let mean-zero gated writes go lazy.
 Fresh runs of the 50 seeds of these buckets: the other depth / stream misses are seed 204's Lion param row (single,
 unshrunk) and sphere stacks; most other outcomes are the fuzzer referee's crashes on v44's `validate` (zero first-step
 RMS, KeyErrors outside the engine).

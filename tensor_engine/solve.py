@@ -463,7 +463,7 @@ class Derivation(DesiderataReport):
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
     uncertified_exchanges: dict[tuple[str, ...], str] = field(default_factory=dict)    # the others' params -> why
-    # the tensors whose non-lazy row read their identity stream's start change -> the stream (`Build.carried_reads`)
+    # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -1300,12 +1300,13 @@ def _uncancelled_reads(d: Derivation) -> list[Read]:
 
 def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
     """State `attained_change_uncancelled` for the `_uncancelled_reads` and, under the non-lazy desideratum, the
-    `Derivation.uncancelled_non_lazy` tensors, on the parameters nearest each."""
+    `Derivation.uncancelled_non_lazy` tensors and the `Derivation.carried_reads`, on the parameters nearest each."""
     from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
     reads = _uncancelled_reads(d)
     tensors = d.uncancelled_non_lazy() if non_lazy else []
-    # where the non-lazy rows bound, those reading a stream start's change rest on the blocks' writes not cancelling it
-    carried = d.carried_reads if non_lazy and "non_lazy" in d.enforced else {}
+    # a non-lazy row reading a stream start's change rests on the blocks' writes not cancelling it, binding or not:
+    # which fixed point the solves reach can rest on it where the last solve's row is slack (the gainless stack)
+    carried = d.carried_reads if non_lazy else {}
     if not reads and not tensors and not carried:
         return
     statement = attained_change_uncancelled([f"{read.tensor} (read by {read.op})" for read in reads]
@@ -1438,13 +1439,14 @@ def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContex
     form, `saturate`): that bound would rest on the fixed point."""
     scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs if exact[t] is not None})
     found = {c: [] for c in CHANNELS}
+    # (each run reads one term per channel, each a lower bound of that channel's change: so is what the rule builds)
     for i in range(max((len(terms) for change in carried.values() for terms in change.values()), default=0)):
         change = {t: dict(NO_CHANGE) for t in rules.operands(op)}
         for t, terms in carried.items():
             change[t] = {c: terms[c][i] if i < len(terms.get(c, ())) else None for c in CHANNELS}
         for c, terms in _delta_terms(op, xs, change, None, None, scratch).items():
-            found[c] += [term for term in terms if not isinstance(term, Affine)
-                         or not any(coefficient > 0 and _bound(v) for v, coefficient in term.coeffs)]
+            found[c] += [term for term in terms if not isinstance(term, Affine)     # a scale reads no variable
+                         or not any(k > 0 and _bound(v) for v, k in term.coeffs)]
     if scratch.known_reads:
         return {c: [] for c in CHANNELS}
     _keep_minimums(ctx, scratch)
@@ -1679,6 +1681,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             if None not in exact_inputs:
                 # the same rule with positive reads exact: its minimums are the main build's (negative reads already
                 # take `divisors`), and its rows are the main rows with an upper bound F replaced by a smaller value
+                # (not `_scratch`: it shares the main build's minimums, adding none)
                 scratch = _LPContext(a, known)
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
                 # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)

@@ -398,8 +398,8 @@ def attained_change_uncancelled(uses) -> Stated:
     return Stated("attained change not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
                   "whose unattained part (a claim, update or input part, or the blocks' writes beside a stream "
-                  "start's change) is not shown strictly below it on every axis (`Derivation.unattained_delta`), assuming that part does not cancel it; where it does, the change "
-                  "can fall below its attained part.")
+                  "start's change) is not shown strictly below it on every axis (`Derivation.unattained_delta`), "
+                  "assuming that part does not cancel it; where it does, the change can fall below its attained part.")
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:

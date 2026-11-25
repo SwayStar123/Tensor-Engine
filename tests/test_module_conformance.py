@@ -1716,8 +1716,10 @@ def gainless_pre_norm_stack(bias, pooled):
     return Stack
 
 
-# (the biased pooled stack's update rows need ~12 seeds: `Check.seeds_needed`)
-@pytest.mark.parametrize("bias, pooled, seeds", [(False, False, MODULE_SEEDS), (True, True, powered_seeds(12))])
+POOLED_SEEDS = powered_seeds(12)    # the biased pooled stack's step and decay rows' `Check.seeds_needed` (11, 12)
+
+
+@pytest.mark.parametrize("bias, pooled, seeds", [(False, False, MODULE_SEEDS), (True, True, POOLED_SEEDS)])
 def test_a_gainless_pre_norm_stack_conforms_along_depth(bias, pooled, seeds):
     """Archfuzz seed 430: the stream start's change reaches every view of the stream (a gainless norm, a pooled
     read), so the embedding's init has no depth factor (it was L^-1/2: the norms' changes grew like L^1/2)."""
