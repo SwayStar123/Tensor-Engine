@@ -471,12 +471,14 @@ def test_transpose_master_theorem_and_gia_numeric():
         targets = np.array(_stats_t(kind, z, np))
         if kind == "reuse":
             # b* = sigma of the backward use of W1: exactly 0.9 mean(ξ²), ξ iid N(0, 1)
-            assert abs(theta[2][1] - 0.9) < 0.9 * bands.second_moment_rel(len(z[0]), 3)
+            sigma = 0.9
+            assert abs(theta[2][1] - sigma) < sigma * bands.second_moment_rel(len(z[0]), 3, tests=3)
             assert abs(theta[3][1]) > 0.05                           # and a nonzero Ż for W0ᵀ
             assert abs(targets[0]) > 0.3 and abs(targets[1]) > 0.1   # GIA predicts 0 for both
         else:
             assert all(abs(b) < 5e-3 for _, b in theta)            # every Ż coefficient vanishes: GIA
-            assert abs(targets[0]) < 5e-3 and abs(targets[1]) < 5e-3
+            for target, draws in zip(targets[:2], (z[3] * np.tanh(z[0]), z[4])):   # iid over ξ, mean 0 under GIA
+                assert abs(target) < bands.mean(draws, tests=3)
         widths, seeds = (256, 1024, 4096), 8
         errors = []
         for width in widths:
@@ -629,7 +631,8 @@ def test_general_master_theorem_numeric():
     rounding = np.finfo(float).eps * math.ceil(math.log2(len(z3[0])))
     assert np.allclose(_stats_t("reuse", z[:4], np), _stats_t("reuse", z3, np), rtol=rounding, atol=0)
     # c_21 = 0.9 L_11 mean(ξ_1²) exactly: W1ᵀ reads Z_1 = L_11 ξ_1 alone
-    assert abs(c[2, 1] - 0.9 * L[1, 1]) < 0.9 * L[1, 1] * bands.second_moment_rel(len(z[0]), 3)
+    want = 0.9 * L[1, 1]
+    assert abs(c[2, 1] - want) < want * bands.second_moment_rel(len(z[0]), 3)
     mat_g = _prog_g()[0]
     for k in range(len(mat_g)):                                          # the pivots NonDegenerateG requires
         if any(mat_g[j] == mat_g[k] for j in range(k + 1, len(mat_g))):
