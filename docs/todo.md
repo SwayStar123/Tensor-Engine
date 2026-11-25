@@ -349,6 +349,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   and 0.14 (findings 2026-11-24).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
+- **Architecture fuzzer (`experiments/archfuzz`).** Random plain-PyTorch modules through the library path, refereed
+  per optimizer; equivalent rewrites must get equal rules. Confirmed buckets: 14 fixtures
+  (`experiments/archfuzz/fixtures.py`); findings 2026-11-25.
+  - Each fixture lands as a passing test with its fix: 64ef9156 (post-norm and normalised-stream stacks along depth),
+    1976ea9b (attention scores, GLU, zero first steps, the MHA KeyError, MHA / fused qkv rules), 3a058f61 (the ReLU
+    MLP forward, the normalised-stream layer before an MLP, Conv1d layout (2), the concat certificate).
+  - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
+  - Switch `gate.measure` to `validate.verify` when #426 lands.
+  - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and
+    experts axes have no null. 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic
