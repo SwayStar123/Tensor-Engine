@@ -255,7 +255,7 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
                                                             draws=draws)
         if not measured:
             continue
-        slopes = {t: fit(x, values, 1) for t, values in measured.items()}
+        slopes = {t: fit(x, values, 1, varying=False) for t, values in measured.items()}
         try:
             e = evaluated(d, alone(d, g))
         except MissingScale as need:    # a zero-init parameter frozen at zero has no scale (neither drawn nor grown)
