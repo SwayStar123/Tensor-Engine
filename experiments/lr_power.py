@@ -40,7 +40,7 @@ OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "lion": LION, "adafactor":
               "shampoo": SHAMPOO}
 LR_QUANTITIES = tuple(q for q in READS["lr"] if q != "signal") + ("update",)
 EXCLUDED = (Outcome.UNDERPOWERED, Outcome.UNDETERMINED, Outcome.UNCHECKED, Outcome.REFUSED)
-NULL_BLOCK, PLANT_BLOCK = 1_000_000, 1000       # first seeds: null replicate k, planted run i
+NULL_BLOCK = 100_000_000      # first seed of null replicate k: NULL_BLOCK + 1000 k (planted runs: `plan`)
 
 
 def release_cases(wanted=None):
@@ -134,8 +134,9 @@ def plan(case, optimizer_name, traced, rules, deltas, replicates, classes):
                 for delta in deltas:
                     runs.append({"kind": "plant", "axis": axis, "param": name, "sign": sign, "delta": str(delta),
                                  "key": f"plant_{axis}_{name}_{sign:+d}_{str(delta).replace('/', 'o')}"})
-    for i, run in enumerate(runs):
-        run.setdefault("first_seed", PLANT_BLOCK * (i + 1))
+    for run in runs:    # a planted run's own block, fixed by what it is (not by its place in the plan)
+        tag = f"{case.name}|{optimizer_name}|{run['key']}"
+        run.setdefault("first_seed", 1000 * (1 + zlib.crc32(tag.encode()) % 50_000))
     return runs
 
 
