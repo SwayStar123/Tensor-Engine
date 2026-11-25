@@ -292,16 +292,16 @@ def on_sequence(graph: Graph, t) -> bool:
 
 def positions_at(graph: Graph, t, building: bool = False) -> tuple[Mono, bool]:
     """P_eff over ``t``'s positions, and whether it is derived: the graph's (`Graph.positions`) on the sequence's own
-    positions (`on_sequence`); the count where it is fixed (P_eff at most it) or the graph declares its positions
-    independent. Else not derived (`assumptions.USE_EFFECTIVE_POSITIONS`): the smaller of the graph's and the count
-    where comparable, else the graph's. ``building``: on a graph being built, its counts so far."""
+    positions (`on_sequence`); the count where it is fixed (P_eff at most it) or the graph declares its growing
+    sequence's positions independent. Else not derived (`assumptions.USE_EFFECTIVE_POSITIONS`): the smaller of the
+    graph's and the count where comparable, else the graph's. ``building``: on a graph being built, its counts so far."""
     counted = _BUILDING.setdefault(graph, _Counted()).extend(graph, building=True) if building else _memo(graph)
     if t.name in counted.sequence:
         return graph.positions, True
     count = absolute(counted.counts.get(t.name))
     if count is None or count.source is not None:
         return graph.positions, False
-    if count.scale == ONE or graph.positions == graph.seq:
+    if count.scale == ONE or graph.positions == graph.seq != ONE:      # a fixed count, or independent positions
         return count.scale, True
     return (count.scale if _dominates(graph.positions, count.scale) else graph.positions), False
 
