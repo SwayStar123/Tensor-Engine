@@ -80,6 +80,7 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_coverage_misses.py::test_the_zoo_llama_misses_its_grouped_query_score_change_along_width",
     "test_coverage_misses.py::test_vitmoe_misses_three_classes_own_steps_along_depth",
+    "test_demos_seeds.py::test_seed_designs_block_is_current",
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
     "test_conformance_coverage_replica.py::test_the_replica_fails_along_width_only_its_listed_cells",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",

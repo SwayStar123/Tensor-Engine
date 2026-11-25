@@ -1,19 +1,36 @@
 {
  "reps": 300,
  "seed": 7,
+ "generated": {
+  "revision": "89fbd79eac611ccc94220d9449335bca96d146ba",
+  "inputs": {
+   "experiments/coupled_optimum.py": "bf06f2a3eab1d134aa9b3c2cfd601f4c39a47e4274dd74cfc1aa99744358d3b2",
+   "experiments/demos/plan.py": "f91c6ca201f45643a1719993bf452fb51d861de254325e001c2eb87ecd43aa33",
+   "experiments/demos/power.py": "dd9d0c31827d474659942c717248fe75d7bd9831d5a3217e8feed2ba0248bc85",
+   "experiments/demos/predictions.json": "162bda02af384f621175e5db40470bcb9e7fec586a659b4c6d93ac5fc68d9999",
+   "experiments/demos/seed_design.py": "bfa1a5930e5a8fab20c4f3a703b7070806d3225ad5de7007cbb781a7397e217b",
+   "experiments/quantiles.py": "614c61c2647a144583fccc002522ff0a782b3736fb39eb63839f02cd75d2d091",
+   "experiments/release/analyze.py": "69ce7fdc5bfb720571c0468a82495462e53520e8f389c13368d4c6c08414ef55",
+   "experiments/release/sweep.py": "ba2334438e8df3134d0dc0f2af47bfe3963b96aec34776ed9bdb8a74b9d66611",
+   "experiments/verdicts.py": "2d629296a44b64d039bf17e5f8442c638551e8ee7313bc7b6c83e0e1d0dcf60c",
+   "tensor_engine/claims/gate_level.py": "144b66f2d4521dc44fec00cff91f0663d68242ae0c638d6017119d74763643a5",
+   "tensor_engine/validate.py": "6fc2cabb3e800dea2ee4c8dccf98661de8bb827dfa38ae4309d1705d8f45c68e"
+  }
+ },
  "inputs": {
-  "experiments/verdicts.py": "2d629296a44b64d039bf17e5f8442c638551e8ee7313bc7b6c83e0e1d0dcf60c",
-  "experiments/quantiles.py": "614c61c2647a144583fccc002522ff0a782b3736fb39eb63839f02cd75d2d091",
   "experiments/coupled_optimum.py": "bf06f2a3eab1d134aa9b3c2cfd601f4c39a47e4274dd74cfc1aa99744358d3b2",
   "experiments/demos/plan.py": "f91c6ca201f45643a1719993bf452fb51d861de254325e001c2eb87ecd43aa33",
   "experiments/demos/power.py": "dd9d0c31827d474659942c717248fe75d7bd9831d5a3217e8feed2ba0248bc85",
+  "experiments/demos/predictions.json": "162bda02af384f621175e5db40470bcb9e7fec586a659b4c6d93ac5fc68d9999",
   "experiments/demos/seed_design.py": "bfa1a5930e5a8fab20c4f3a703b7070806d3225ad5de7007cbb781a7397e217b",
-  "experiments/release/sweep.py": "ba2334438e8df3134d0dc0f2af47bfe3963b96aec34776ed9bdb8a74b9d66611",
+  "experiments/quantiles.py": "614c61c2647a144583fccc002522ff0a782b3736fb39eb63839f02cd75d2d091",
   "experiments/release/analyze.py": "69ce7fdc5bfb720571c0468a82495462e53520e8f389c13368d4c6c08414ef55",
+  "experiments/release/sweep.py": "ba2334438e8df3134d0dc0f2af47bfe3963b96aec34776ed9bdb8a74b9d66611",
+  "experiments/verdicts.py": "2d629296a44b64d039bf17e5f8442c638551e8ee7313bc7b6c83e0e1d0dcf60c",
   "tensor_engine/claims/gate_level.py": "144b66f2d4521dc44fec00cff91f0663d68242ae0c638d6017119d74763643a5",
-  "tensor_engine/validate.py": "6fc2cabb3e800dea2ee4c8dccf98661de8bb827dfa38ae4309d1705d8f45c68e",
-  "experiments/demos/predictions.json": "162bda02af384f621175e5db40470bcb9e7fec586a659b4c6d93ac5fc68d9999"
+  "tensor_engine/validate.py": "6fc2cabb3e800dea2ee4c8dccf98661de8bb827dfa38ae4309d1705d8f45c68e"
  },
+ "environment": "unrecorded (pre-#461)",
  "results": {
   "fixed": {
    "cubic": {
