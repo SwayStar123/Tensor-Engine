@@ -2,11 +2,14 @@
 model at n = 32: x -> W_in -> tanh -> W -> eps-free RMSNorm (gain) -> out, Adam, base hidden 1 at width ratio 32 (the
 readout's entries of variance 1/n^2: init logits of std n^-1/2).
 
-b_perp = (K - 1 - R) v / (2K) d^2/dc^2 ||z||^2 (R the residual directions the step fixes per readout column) is
-exactly 0 for W (behind the norm) and out (z fixed), and the closed form (K - 2) v n eta^2 / K for the norm's gain under
-Adam's first step (sign: its gradient fixes one direction per column, R = 1). The engine's E[b] (`kappa._run`, the
-shipped replica path at one virtual width) matches the executed E[b] (`kappa.executed`) within `Z` standard errors; the
-previous R = D (every in-span direction fixed, findings 2026-11-19) and a mutant without b_perp miss it.
+b_perp = (K - 1) v / (2K) d^2/dc^2 ||z||^2 (the readout's self-terms, which the halves' product drops) is exactly 0 for
+W (behind the norm) and out (z fixed), and the closed form (K - 1) v n eta^2 / K for the norm's gain under Adam's first
+step (sign: zdot_j^2 does not read W). The engine's E[b] (`kappa._run`, the shipped replica path at one virtual width)
+matches the executed E[b] (`kappa.executed`) within `Z` standard errors; the previous in-span reading (K - 1 - D), a
+mutant without b_perp and, at K = 8 where it is 1/7 of b_perp, a one-fixed-direction reading (K - 2) miss it.
+Calibrated on three further seed sets per K (engine and executed seeds offset): the match within -1.9 to 1.0 standard
+errors; the in-span reading 15 to 44 below, no b_perp 52 to 652, the (K - 2) reading 5.9 to 7.0 at K = 8 (keep its
+seeds and replicas: the margin over Z is about 2).
 """
 import math
 from dataclasses import replace
@@ -14,7 +17,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine import ADAFACTOR, ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -27,7 +30,8 @@ Z = 4.0
 WIDTH = 32
 BATCH, SEQ = 4, 4       # 16 step rows: D <= 16, the previous R = D's miss resolved
 SEEDS = 512             # executed seeds
-REPLICAS = 96           # engine replicas
+REPLICAS = 96           # engine replicas (`SMALL_K_*` at K = 8, where the one-direction reading is b_perp / 7)
+SMALL_K_REPLICAS, SMALL_K_SEEDS = 512, 1024
 VIRTUAL = 32
 
 
@@ -51,18 +55,18 @@ def probe(k: int) -> dict:
     return {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(k), "run": kappa.Run()}
 
 
-def engine(m: GraphModel, group: str, k: int) -> list[tuple[float, float, int]]:
+def engine(m: GraphModel, group: str, k: int, replicas: int = REPLICAS) -> list[tuple[float, float, int]]:
     """Per replica (E[b] Richardson-extrapolated in the step, its b_perp, the step's distinct targets D, the measured
     d^2/dc^2 (||z||^2 / n) at h and h / 2, the step h)."""
     rules = {name: r if name == group else replace(r, lr=None) for name, r in m.rules.items()}
     data, out, step = probe(k)["data"], [], None
-    for seed in range(REPLICAS):
+    for seed in range(replicas):
         gen = torch.Generator().manual_seed(seed)
         batches = [kappa.probe(m.graph, m.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
         replica = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, VIRTUAL, seed, data, batches, step, kappa.Run())
         step = replica.step
         classes = kappa._classes(torch.tensor(data.targets), batches[0][1], BATCH * SEQ, False, torch.Generator())
-        perp = kappa._perp(m, group, m.graph.tensors[m.graph.loss_inputs[0].name].producer, classes)
+        perp = kappa._perp(m, group, m.graph.tensors[m.graph.loss_inputs[0].name].producer, classes, ADAM)
         b = (4 * replica.row[3] - replica.row[1]) / 3
         out.append((b, perp * (4 * replica.radial[1] - replica.radial[0]) / 3, len(classes.labels), replica.radial,
                     replica.step))
@@ -74,24 +78,27 @@ def mean_se(x) -> tuple[float, float]:
     return x.mean().item(), x.std().item() / math.sqrt(len(x))
 
 
-@pytest.mark.parametrize("k", [64, 512])
+@pytest.mark.parametrize("k", [8, 64, 512])
 def test_the_norm_gains_b_perp_is_its_closed_form_and_matches_the_executed_b(k):
-    """norm.weight: b_perp per replica is (K - 2) sigma^2 eta^2 / (K n) (sigma^2 = n^2 v, eta its lr) to rounding
-    (sign: Adam's first step to its eps share) and nearly all of b; the executed E[b] matches the engine's within Z
-    standard errors, and both the previous in-span reading (K - 1 - D) and a mutant without b_perp miss it."""
+    """norm.weight: b_perp per replica is (K - 1) sigma^2 eta^2 / (K n) (sigma^2 = n^2 v, eta its lr) to rounding
+    (sign: Adam's first step to its eps share) and most of b; the executed E[b] matches the engine's within Z
+    standard errors, and the in-span reading (K - 1 - D), a mutant without b_perp and, at K = 8, the one-direction
+    reading (K - 2) miss it."""
     m = model(k)
     op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
     sigma2, eta = WIDTH ** 2 * m.weight_std(op) ** 2, m.rules["norm"].lr.value(m.shape.ratios)
-    rows = engine(m, "norm", k)
+    rows = engine(m, "norm", k, SMALL_K_REPLICAS if k == 8 else REPLICAS)
     for _, perp, _, radial, _ in rows:
         # Adam's first step is g / (|g| + eps): sign to its eps share eps / |g| (~1e-9 here)
         assert radial == pytest.approx((2 * eta ** 2,) * 2, rel=1e-6)
-        assert perp == pytest.approx((k - 2) * sigma2 * eta ** 2 / (k * WIDTH), rel=1e-6)
-    found = kappa.executed(m, ADAM, "norm", **probe(k), seeds=range(SEEDS))
+        assert perp == pytest.approx((k - 1) * sigma2 * eta ** 2 / (k * WIDTH), rel=1e-6)
+    found = kappa.executed(m, ADAM, "norm", **probe(k), seeds=range(SMALL_K_SEEDS if k == 8 else SEEDS))
     b, b_se = mean_se([r[0] for r in rows])
-    assert mean_se([r[1] for r in rows])[0] > 0.9 * b, "b_perp is not the gain's dominant term"
+    assert mean_se([r[1] for r in rows])[0] > 0.5 * b, "b_perp is not most of the gain's b"   # 75% at K = 8
     assert abs(found.b - b) <= Z * math.hypot(found.b_se, b_se), (found.b, found.b_se, b, b_se)
-    for mutant in ([r[0] - r[1] * (r[2] - 1) / (k - 2) for r in rows], [r[0] - r[1] for r in rows]):
+    mutants = [[r[0] - r[1] * min(r[2], k - 1) / (k - 1) for r in rows], [r[0] - r[1] for r in rows]]
+    mutants += [[r[0] - r[1] / (k - 1) for r in rows]] if k == 8 else []
+    for mutant in mutants:
         mean, se = mean_se(mutant)
         assert abs(found.b - mean) > Z * math.hypot(found.b_se, se), (found.b, mean, se)
 
@@ -134,19 +141,20 @@ def test_a_moving_readout_input_off_any_sphere_refuses_b_perp():
     assert "neither on a fixed sphere" in found.reason, found
 
 
-def test_integrated_targets_read_a_gains_b_perp_and_refuse_a_wider_producers():
-    """Under SGD the step's targets are integrated (`kappa._classes`, no D drawn): the gain fixes one direction per
-    readout column whatever D is, so its b_perp is derived; a linear producer of fan-in 8 fixes min(8, D) and refuses."""
-    integrated = kappa._classes(torch.tensor(DataLaw.zipf(64).targets), torch.zeros(4, dtype=torch.long), 4, True,
-                                torch.Generator())
+def test_a_step_other_than_sign_or_a_wider_producer_refuses_b_perp():
+    """Where zdot_j^2 reads W the self-term is not v (K - 1) / K E zdot_j^2: the gain's b_perp under SGD (column response
+    1) and Adafactor (None: its response is not declared) refuses, and so does a linear producer of fan-in 8 under Adam."""
+    classes = kappa._classes(torch.tensor(DataLaw.zipf(64).targets), torch.tensor([0, 1, 2, 3]), 4, False,
+                             torch.Generator())
     gain = model(64)
     op = gain.graph.tensors[gain.graph.loss_inputs[0].name].producer
-    assert kappa._perp(gain, "norm", op, integrated) == pytest.approx(
-        62 / 128 * gain.weight_std(op) ** 2 * gain.shape.size(gain.graph, "hidden"))
+    for optimizer, response in ((SGD, "1"), (ADAFACTOR, "None")):
+        with pytest.raises(kappa.LimitRefusal, match=f"column response {response}"):
+            kappa._perp(gain, "norm", op, classes, optimizer)
     g = Graph()
     g.loss(g.linear(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), g.dim("out"), "out"))
     derivation = derive_for(g, ADAM)
     wide = GraphModel(g, derivation, parameterize(derivation, ADAM),
                       Shape({"in": 8, "hidden": 1, "out": 64}, _ratios_of({"width": float(WIDTH)}), {}))
-    with pytest.raises(kappa.LimitRefusal, match="integrated targets"):
-        kappa._perp(wide, "W", wide.graph.tensors[wide.graph.loss_inputs[0].name].producer, integrated)
+    with pytest.raises(kappa.LimitRefusal, match="fan-in 8"):
+        kappa._perp(wide, "W", wide.graph.tensors[wide.graph.loss_inputs[0].name].producer, classes, ADAM)
