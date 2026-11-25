@@ -21,8 +21,9 @@ From that the module derives what the engine otherwise configures:
   entries one of them reads (`apart`).
 * `correlated_operands`: the ops whose rules read two operands as independent that read one source entry at one
   coordinate (each tensor's `lineage`, tracked in the same sweep): their exponents rest on a stated non-cancellation
-  (`solve.derive`), every constant read from their independence rejects (`Correlated.reject`), except the init moment
-  of a scalar function of one Gaussian tensor (`scalar_maps`) and of a use reading its weight's own rows (`own_rows`).
+  (`solve.derive`), every constant read from their independence is refused (`Correlated.refusal`), except the
+  init moment of a scalar function of one Gaussian tensor (`scalar_maps`) and of a use reading its weight's own rows
+  (`own_rows`).
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
   passed through W^T (TP's Z-dot term): a coherent part of the init action. (Same order as the
   Gaussian part for a matrix whose sides grow alike, so no exponent changes.)
@@ -897,9 +898,6 @@ class Correlated:
 
     def refusal(self, what: str) -> str:
         return f"{self}: its {what} has no rule for correlated operands"
-
-    def reject(self, what: str):
-        raise DerivationError(self.refusal(what))
 
 
 def _dim_names(dims) -> str:
