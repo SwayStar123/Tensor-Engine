@@ -49,6 +49,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Recurrence.lean`,
 each statement), no `Ops.*`."""
 from __future__ import annotations
 
+from ..assumptions import ATTAINED_GATE_CHANGE, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
@@ -645,42 +646,43 @@ _DECAY_CHANGE = ("a decay change rescales the state at every step of the memory:
 _TRAINING_SUMS = "training-scale gradient: the backward sums are assumed aligned (gradient_scale training)"
 _WRITE_PATH = ("the write path (delta_rule_backward_key / _beta bound the gradient by the two paths up to a constant, "
                "an upper bound)")
-_STATE_READ = ("the previous state and the state gradient are read with their bounds (delta_rule_state_bound, the "
-               "adjoint recurrence's contraction): upper bounds; attained for a Theta(1) decay over the memory")
 _WINDOW_CS = ("the aligned window reading (Cauchy-Schwarz), equal to the random-taps term for a fixed kernel; for a "
               "change backpropagated through the taps an operator-norm-like bound")
 _RANDOM_TAPS_CHANGE = ("random taps on the input's change: shortconv_window (1) is exact only for a change independent "
                        "of the taps (no part built through them), which training breaks (an assumption)")
-_READOUT_ALIGNED = ("the aligned reading of the read's position sum (delta_rule_readout_moment (1), Cauchy-Schwarz): "
-                    "attained only when its terms align")
+# the memory sums and the gradient paths: attained under their stated readings (`READINGS`)
+_READ_BY_CLAIM = {**dict.fromkeys(("delta_rule_readout_moment", "delta_rule_state_bound"), ATTAINED_MEMORY_SUM),
+                  **dict.fromkeys(("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"),
+                                  ATTAINED_SCAN_GRADIENT)}
+
+
+def _given(claim: str) -> str:
+    return f"conditional: {claim} given {_READ_BY_CLAIM[claim].name}"
+
+
 _OWN_TAPS = ("a training statement: the taps' own update acting on the window it was built from (aligned over the "
              "taps; for a fixed kernel the same exponent either way)")
 _GROWN_TAPS = "a training statement: the accumulated tap updates aligned with the window (Cauchy-Schwarz bound)"
-_DECAY_GATE_CHANGE = ("upper_only: the change of exp(g_min sigmoid(x)) is at most |g_min| / 4 times the input's "
-                      "(bounded_decay_forward's derivative bound); no lower bound is a claim (the slope is nonzero at "
-                      "every input)")
-_DECAY_GATE_SLOPE = ("upper_only: |f'| <= |g_min| / 4 (bounded_decay_forward); a lower bound over an O(1) input is not "
-                     "a claim")
 
 ATTAINS_ENTRIES: dict = {
     ('act', 'backward', 'act_backward', 0, 'bounded_decay: in0: g'):
-        _DECAY_GATE_SLOPE,
+        'lower: act_bounded_decay_backward_lower',
     ('act', 'delta', 'act_lipschitz', 0, 'bounded_decay: dx0'):
-        _DECAY_GATE_CHANGE,
+        f'conditional: act_lipschitz given {ATTAINED_GATE_CHANGE.name}',
     ('act', 'forward', 'bounded_decay_forward', 0, 'bounded_decay: 1'):
         'lower: bounded_decay_forward',
     ('delta_rule', 'backward', 'delta_rule_backward_beta', 0, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
-        'upper_only: ' + _WRITE_PATH,
+        _given('delta_rule_backward_beta'),
     ('delta_rule', 'backward', 'delta_rule_backward_beta', 1, 'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        _given('delta_rule_backward_beta'),
     ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
-        'upper_only: ' + _WRITE_PATH,
+        _given('delta_rule_backward_decay'),
     ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        _given('delta_rule_backward_decay'),
     ('delta_rule', 'backward', 'delta_rule_backward_key', 0, 'in_k: g+gain+x_beta+x_q+x_v'):
-        'upper_only: ' + _WRITE_PATH,
+        _given('delta_rule_backward_key'),
     ('delta_rule', 'backward', 'delta_rule_backward_key', 1, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        _given('delta_rule_backward_key'),
     ('delta_rule', 'backward', 'delta_rule_backward_query', 0, 'in_q: g+gain+x_beta+x_k+x_v'):
         'upper_only: ' + _CONTRACTED,
     ('delta_rule', 'backward', 'delta_rule_backward_value', 0, 'in_v: g+gain+x_beta+x_k+x_q'):
@@ -717,12 +719,11 @@ ATTAINS_ENTRIES: dict = {
         'upper_only: ' + _ERASURE,
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
         'upper_only: ' + _WRITE_PATH,
-    **{('delta_rule', 'delta', 'delta_rule_state_bound', 0, role): 'upper_only: ' + _STATE_READ
+    **{('delta_rule', 'delta', 'delta_rule_state_bound', 0, role): _given('delta_rule_state_bound')
        for role in ('dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v', 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v',
                     'dx_decay+gain+x_beta+x_k+x_q+x_v')},
     # the read's position sum (a factor of every read term): the aligned bound, or the CLT reading
-    **{('delta_rule', direction, 'delta_rule_readout_moment', term, role):
-       'upper_only: ' + (_READOUT_ALIGNED if term == 0 else _SCORES)
+    **{('delta_rule', direction, 'delta_rule_readout_moment', term, role): _given('delta_rule_readout_moment')
        for direction, roles in (
            ('delta', ('dx_q+gain+x_beta+x_k+x_v', 'dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v', 'dx_k+gain+x_beta+x_q+x_v',
                       'dx_v+gain+x_beta+x_k+x_q', 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v', 'dx_beta+gain+x_k+x_q+x_v',
@@ -732,7 +733,8 @@ ATTAINS_ENTRIES: dict = {
                          'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v', 'in_beta: g+gain+gain+x_k+x_q+x_v',
                          'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v', 'in_decay: g+gain+x_beta+x_k+x_q+x_v')))
        for term in (0, 1) for role in roles},
-    ('delta_rule', 'forward', 'delta_rule_readout_moment', 1, 'gain+x_beta+x_k+x_q+x_v'): 'upper_only: ' + _SCORES,
+    **{('delta_rule', 'forward', 'delta_rule_readout_moment', term, 'gain+x_beta+x_k+x_q+x_v'):
+       _given('delta_rule_readout_moment') for term in (0, 1)},
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_q+gain+x_beta+x_k+x_v'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_k+gain+x_beta+x_q+x_v'):
@@ -851,6 +853,10 @@ ATTAINS_ENTRIES.update({(kind, direction, source, term, new): how
                         if kind == "delta_rule"
                         for no_beta, per_head in ((True, False), (False, True), (True, True))
                         if (new := _variant(role, no_beta, per_head)) not in (None, role)})
+
+# what the conditional rows rest on (`positivity.READINGS`)
+READINGS = {**{key: _READ_BY_CLAIM[key[2]] for key in ATTAINS_ENTRIES if key[2] in _READ_BY_CLAIM},
+            ('act', 'delta', 'act_lipschitz', 0, 'bounded_decay: dx0'): ATTAINED_GATE_CHANGE}
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

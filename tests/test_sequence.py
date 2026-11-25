@@ -311,14 +311,13 @@ def _unit_scaled_attention(free_axes: tuple | None) -> Graph:
 
 @pytest.mark.parametrize("free_axes", [None, ("seq",)])
 def test_a_unit_multiplier_over_a_fixed_vocabulary_is_the_coherent_reads(free_axes):
-    """Over a fixed vocabulary the overlap read is the values' scale (P = Theta(1)), the coherent read's (1); but its
-    mean term is only an upper bound (`positivity.ATTAINS` ('attend', 'forward', 'attention_score_scale_moment', 0 and
-    1): upper_only), so no witnessed lower bound makes the output exactly unit: refused. Without the overlap read the
-    multiplier is the same 1, its read reported."""
-    with pytest.raises(DerivationError, match="attn_scale is exactly unit scale at init: no witnessed lower bound"):
-        derive_for(_unit_scaled_attention(free_axes), ADAM)
+    """Over a fixed vocabulary the overlap read is the values' scale (P = Theta(1)), so a multiplier making the attention
+    output exactly unit is the coherent read's (1), now decided: no issue, where the d^-1/2 read asked for
+    min(seq^1/2, width^1/2) (free on every axis) or was violated (free along seq only)."""
+    derived = derive_for(_unit_scaled_attention(free_axes), ADAM)
     coherent = derive_for(_unit_scaled_attention(free_axes), ADAM, Assumptions(across_overlaps=()))
-    assert coherent.factors["attn_scale"] == Mono() and coherent.issues != []
+    assert derived.factors == coherent.factors and derived.factors["attn_scale"] == Mono()
+    assert derived.issues == [] and coherent.issues != []
 
 
 @pytest.mark.parametrize("vocab, overlap", [(N(2), N("-1/2")), (N("1/2"), N("-1/4")), (T(1), None)])

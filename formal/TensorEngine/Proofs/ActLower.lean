@@ -4,11 +4,13 @@
    `sorry`. The analysis is in `Proofs/ActLower/*.lean`: pointwise inequalities (`Pointwise`), their Gaussian and
    moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
    independence factorisation of the backward maps and the kernel positivity (`Compose`), the relu6 / gelu_tanh /
-   hardswish / sin moments (`Moments`); the deterministic leaky ReLU bounds are here. -/
+   hardswish / sin moments (`Moments`), bounded_decay's slope (`BoundedDecay`); the deterministic leaky ReLU bounds
+   are here. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ActLower
 import TensorEngine.Proofs.ActLower.AbsMean
+import TensorEngine.Proofs.ActLower.BoundedDecay
 import TensorEngine.Proofs.ActLower.Brackets
 import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Gelu.CdfSeries
@@ -125,6 +127,22 @@ theorem act_gelu_backward_lower_scaling_holds : act_gelu_backward_lower_scaling 
   rw [one_mul]
   have h := (Gelu.gauss_geluVjp_sq ((N ^ ξ) ^ 2).toNNReal).1
   have := mul_le_mul_of_nonneg_left h (sq_nonneg (N ^ γ))
+  linarith
+
+/-! ### act_bounded_decay_backward_lower -/
+
+theorem act_bounded_decay_backward_lower_identity_holds : act_bounded_decay_backward_lower_identity :=
+  ⟨fun G X hG hX hGX => ActLower.boundedDecayVjp_sq_indep G X hG hX hGX,
+    fun X hX => ActLower.boundedDecayVjp_sq_lower_moments (μ := volume) X hX⟩
+
+theorem act_bounded_decay_backward_lower_scaling_holds : act_bounded_decay_backward_lower_scaling := by
+  intro N γ ξ hN hξ Ω _ _ X hX hm
+  rw [one_mul]
+  have hw1 := ActLower.rpow_sq_le_one hN hξ
+  have h := ActLower.boundedDecayVjp_sq_lower_moments (μ := volume) X hX
+  have hc : 75 * Real.exp (-10) / 484 ≤ ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2 := by
+    nlinarith [mul_le_mul_of_nonneg_left (hm.trans hw1) (Real.exp_pos (-10)).le]
+  have := mul_le_mul_of_nonneg_left hc (sq_nonneg (N ^ γ))
   linarith
 
 /-! ### act_leaky_relu_backward_lower, act_leaky_relu_change_lower -/

@@ -503,8 +503,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     lines because `ACTIVATION_ALIGNMENT` calls "aligned" an upper bound (muP's 1/d logits lose attainment) and cuts
     every linear's own-update row; needs each "assumed alignment" / training-statement row mapped to the Stated it
     rests on (`conditional`), as the attention backward mean terms now are.
-  - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu; relu / silu / gelu / tanh need a
-    change-law statement. Split `act_backward_lower` per function (drops `_PAIRED_FUNCTIONS`).
+  - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
+    `attained gate change`); relu / silu / gelu / tanh need a change-law statement.
+  - Stated per family, charged per op kind: `attained score scale` (attention's overlap read), `attained memory sum`,
+    `attained scan gradient` (delta rule). `attained score scale` is stated on every attention model, read or not; none
+    has a `check=` (each is an asymptotic constant along the ray, not a base-build statistic). Split `act_backward_lower` per function (drops `_PAIRED_FUNCTIONS`).
   - Fan-in witness 2 (PR #442's entrywise cones) once #442 lands. Mutant sink_softmax param_activation -1 is
     under-powered (44 seeds, ~55 needed): its known_misses entry was dropped here after a lucky pass.
   - Enforcement covers UPPER claims; the meta-test's term half (strict xfail, `EXPOSED`) lists what is untyped.

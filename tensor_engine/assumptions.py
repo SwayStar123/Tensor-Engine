@@ -1690,6 +1690,17 @@ SCORE_REMAINDER = Stated(
     "for Gaussian maps only under `Gaussian score moment regime`; the bounded-score theorem does not prove that case",
     consequence=("attention_score_scale_moment",))
 
+# the conditional rows of claims.ATTENTION_SCORE_SCALE_MOMENT's reading (`positivity.ATTAINS`)
+ATTAINED_SCORE_SCALE = Stated(
+    "attained score scale",
+    "an attention output read through its overlap (`Assumptions.across_overlaps`) has mean square at least a constant "
+    "times its bound sigma_v^2 (m + lambda P), uniformly along the ray. Its linearised output does wherever m and P "
+    "are at their read scales and lambda = O(1) (claims.attention_score_scale_moment (4): (m + lambda P) / "
+    "(1 + 2 lambda) <= m + lambda A); assumed: the exact output's softmax remainder (2 e^{2M} M^2 sum_k w_k |v_k|) "
+    "stays below a fixed fraction of the linearised output's root mean square, and the common part m and overlap P "
+    "do not fall below their read scales",
+    consequence=("attention_score_scale_moment",))
+
 GAUSSIAN_SCORE_MOMENT_REGIME = Stated(
     "Gaussian score moment regime",
     "The overlap read assumes fresh independent iid Gaussian W_q, W_k, W_v, independent of the exactly normed "
@@ -1889,6 +1900,33 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "the terms a sum's or a product's change rule adds (an input's change beside another's, a factor's change on the "
     "other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it")
+
+# the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)
+ATTAINED_MEMORY_SUM = Stated(
+    "attained memory sum",
+    "a delta rule's sums over its memory's positions reach their read scale up to a constant, uniformly along the "
+    "ray: the read sum_s a_s v_s (and the value gradient's) its Cauchy-Schwarz bound where read aligned and its CLT "
+    "second moment where read uncorrelated (claims.delta_rule_readout_moment), and the state ||S_t|| its bound b "
+    "min(t, 1 / (1 - a)) (claims.delta_rule_state_bound): the writes over the effective memory do not cancel below "
+    "the reading. Exact in mean square under readout_moment (2)'s hypothesis; assumed elsewhere",
+    consequence=("delta_rule_readout_moment", "delta_rule_state_bound"))
+
+ATTAINED_GATE_CHANGE = Stated(
+    "attained gate change",
+    "a decay gate's change exp(-5 sigmoid(x + dx)) - exp(-5 sigmoid(x)) reaches its Lipschitz bound (|dx| / 4 times "
+    "5, claims.act_lipschitz) up to a constant, uniformly along the ray: a fixed fraction of the input change's mean "
+    "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11 "
+    "(act_bounded_decay_backward_lower's bound; mean value theorem)",
+    consequence=("act_lipschitz",))
+
+ATTAINED_SCAN_GRADIENT = Stated(
+    "attained scan gradient",
+    "a delta rule's key, write-strength and decay gradients reach the larger of their write- and erasure-path "
+    "readings up to a constant, uniformly along the ray (claims.delta_rule_backward_key / _beta / _decay bound "
+    "them above by sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over "
+    "the key and value channels does not cancel below its read channel sums, and with erasure the two paths do not "
+    "cancel each other (write/erasure path noncancellation)",
+    consequence=("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"))
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",

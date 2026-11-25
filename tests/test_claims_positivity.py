@@ -46,7 +46,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
-from tensor_engine.graph import Tensor, total_size
+from tensor_engine.graph import AVERAGED, Tensor, total_size
 from tensor_engine.solve import Infeasible, resolve_assumptions
 from tensor_engine.primitives.base import entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
@@ -282,6 +282,8 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
             over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
             every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
             assumptions.append(resolve_assumptions(graph, every))
+        if op.kind == "delta_rule":     # the memory sum read coherent where scores and values meet
+            assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=((op.output, (AVERAGED,)),))))
         calls = set()                                   # variants that collapse to one call run once
         variants, op_calls = _param_variants(op), _calls(op)
         for a in assumptions:
