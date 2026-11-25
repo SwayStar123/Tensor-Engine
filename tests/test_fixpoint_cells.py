@@ -9,7 +9,7 @@ import pytest
 
 from tensor_engine import Mono, exponents, fixpoint
 from tensor_engine._parametric_affine import _strict_witness_uncached
-from tensor_engine.exponents import mono_max, mono_min, ray_label
+from tensor_engine.exponents import _groups, mono_max, mono_min, ray_label
 from tensor_engine.fixpoint import _Cells, _least_candidate, _piece
 
 AXES = ["a", "b", "c", "d"]
@@ -169,10 +169,17 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(monkeypatch):
             assert None not in values
         if found < len(cells.signs):
             stops.add("+oo" if None in values[:found] else "jump")
-        if None in values and "y" in str(scale):
-            at_zero, steps = _outcome(lambda: fixpoint._at_zero("x", scale, ["y"], []))
-            assert early[1] == steps
-            assert early[0] == at_zero if at_zero[0] not in ("solved", "Jumps") else early[0][0] == "_Parametric"
+        parameter = "y" in cells.axes
+        if parameter and (None in values or cells.jump(values)):     # master reads the equation at y = 0
+            least = []
+            at_zero = _outcome(lambda: least.append(mono_max(mono_min(m - Mono.from_dict({"y": m.get("y")}) for m in g)
+                                                             for g in _groups(scale))))
+            if None in values:
+                found = _outcome(lambda: fixpoint._by_cells("x", least[0], frozenset({"x"}), ["0 for y"]))
+                at_zero = found[0], at_zero[1] + found[1]
+            assert early[1] == at_zero[1]
+            assert (early[0] == at_zero[0]) if at_zero[0][0] not in ("solved", "Jumps") else (
+                early[0][0] == "_Parametric")
         elif None in values:
             assert early[0][0] == "Diverges" and ray_label(cells.ray(values.index(None))) in early[0][1]
         with monkeypatch.context() as full:

@@ -313,8 +313,14 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
         if values[-1] is None or (parameters and finite and cells.jumps_at(values)):
             break
     if parameters and (None in values or cells.jump(values)):
+        # the map rises with the parameters, so a variable with no pre-fixed point at their least value 0 has none
+        least = mono_max(mono_min(m - Mono.from_dict({w: m.get(w) for w in parameters}) for m in g)
+                         for g in _groups(scale))
         if None in values:
-            _at_zero(v, scale, parameters, eliminated)
+            try:
+                _by_cells(v, least, frozenset({v}), eliminated + [f"0 for {', '.join(parameters)}"])
+            except Jumps:       # a jump at 0 says nothing of the parameters' values: undecided below
+                pass
         with message():
             raise _Parametric(f"{v}'s least solution, with {', '.join(parameters)} as parameters, is +oo or jumps on a "
                            f"cell of their values and the rays: the equation alone does not decide it")
@@ -343,16 +349,6 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
             with message():
                 raise RuntimeError(f"Ovchinnikov's envelope {solution} of {v}'s cells is not {value} on a cell")
     return solution
-
-
-def _at_zero(v: str, scale: Scale, parameters: list[str], eliminated: list[str]) -> None:
-    """Raise what ``v`` = ``scale`` derives at the ``parameters``' least value 0: the map rises with them, so a variable
-    with no pre-fixed point there has none at any value (`Diverges`); a jump there says nothing of their values."""
-    least = mono_max(mono_min(m - Mono.from_dict({w: m.get(w) for w in parameters}) for m in g) for g in _groups(scale))
-    try:
-        _by_cells(v, least, frozenset({v}), eliminated + [f"0 for {', '.join(parameters)}"])
-    except Jumps:
-        pass
 
 
 def _min(group) -> str:
@@ -468,9 +464,9 @@ class _Cells:
         return False
 
     def _point(self, sign: tuple[int, ...], rows: list) -> tuple[Fraction, ...] | None:
-        """`_strict_witness`'s point in ``rows`` (the simplex's, then each key's with its sign in ``sign``), None without
-        an LP where they hold the rows of an earlier certificate of none (a system holding an empty one is empty);
-        rows are named by (key, sign)."""
+        """`_strict_witness`'s point in ``rows`` (the simplex's, then each key's with its sign in ``sign``), None
+        without an LP where they hold the rows of an earlier certificate of none (a system holding an empty one is
+        empty); rows are named by (key, sign)."""
         empty = self._empty.setdefault(len(sign) - 1, [])
         if any(all(sign[k] == s for k, s in e) for e in empty):
             return None
