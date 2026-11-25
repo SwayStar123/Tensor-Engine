@@ -378,16 +378,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     nGPT's plain-torch trace.
   - lr detection (findings 2026-11-25), open: a ±¼ lr error is inside `SMALL_SIZES` (0.25), so it is not seen
     (0.04–0.21); the `update` row's null spread is near zero for sign-like steps, so a calibrated per-row allowance
-    would see it. Release Llama proxy: `own` rows rest on `FIRST_STEP_ALIGNMENT` (checked): wq / wk / wv / w1 / w3 /
-    out undetermined (refuted), wo / w2 hold and pass. First-step `own` and `update` rows are undetermined across a
-    first-step crossover (`validate.first_step_crossings`; the Muon granularity router was compared across one).
-    Diagnosed misses, strict xfails owned by the lr-conformance lead (findings 2026-11-25): AdaMuon own rows
-    (`SIGN_TERM_COUNT`); depth push / stack pooled reads (`QUERY_UPDATE` reads block L; compare it or a lower
-    bound); grouped W_block (P_eff read without its base count); pool-compression pooled_bias (sign step over B·T/r
-    instances); routed experts' fast run (routed and unrouted members pooled: `MEMBER_CHANGE`); SOAP zoo GPT c_proj /
-    Llama wo `update` (`DAMPING_ABOVE_ROUNDOFF` fails under float32 eigh: check u·‖L‖/gap at the first gradient).
-    Failing unmarked on the base too: route / feature_softmax experts-muon. Tangent-step update rows are undetermined on
-    `TANGENT_STEP` (its LMO share at a first step's rank-one gradient, ≈ n^-1/4 on the sphere, is not derived).
+    would see it. Strict xfails owned by the lr-conformance lead (diagnoses and the release Llama proxy's
+    `FIRST_STEP_ALIGNMENT` reading: findings 2026-11-25): AdaMuon own rows; depth push / stack pooled reads; grouped
+    W_block; pool-compression pooled_bias; routed experts; SOAP zoo c_proj / wo update. Tangent-step update rows are
+    undetermined on `TANGENT_STEP` (its LMO share at a first step's rank-one gradient, ≈ n^-1/4 on the sphere, is not
+    derived).
     Stiefel retraction stated (`SMALL_POLAR_RETRACTION`): derivable from the polar perturbation bound.
     `newton_schulz.polar` (Muon's exact polar, float32) runs LAPACK's full SVD, which fails or returns wrong factors on
     clustered nonzero spectra (MKL single-thread gesdd; the Stiefel retraction's cause); unseen on its rank-1..16 or
