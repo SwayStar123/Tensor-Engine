@@ -516,13 +516,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Next: engine theory and correctness
 
 - **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver (`dataflow`), each analysis a
-  domain. Done: A1, read sets (`index_maps`: hook `index_map` replacing `read_positions`, `TOP` distinct from `ALL`,
-  feature parts, broadcasts); A2, `index_map` the one position hook (`position_map` / `position_count` gone: positions,
-  counts and `on_sequence` are `index_maps.extents`, a forward pass; the position structure `index_maps.position_map`;
-  top default, every primitive explicit), placing #442's `h[:, -16:-1].mean(1)` and `h[:, :1]` reads. Then B:
-  vanishing order as a `Jet` through forward and the executed pullback, replacing `Act.vanishing_order`'s float grid;
-  z = tanh(u), u = n^-1/2 v, loss (u - z).sum(-1) + n^-1 z.sum(-1) summed, not max-kept. Every rejection a stated
-  premise. Stage 3: results carry provenance. Open defaults: `research/primitive_defaults.md`.
+  domain. Done: A1, read sets (`index_maps.reads`); A2, `index_map` the one position hook (extents, counts,
+  `on_sequence` a forward pass). Then B: vanishing order as a `Jet` through forward and the executed pullback,
+  replacing `Act.vanishing_order`'s float grid; z = tanh(u), u = n^-1/2 v, loss (u - z).sum(-1) + n^-1 z.sum(-1)
+  summed, not max-kept. Every rejection a stated premise. Stage 3: results carry provenance. Open defaults:
+  `research/primitive_defaults.md`.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
   decay run beside batch / duration schedules (refused: the schedules hold lr wd steps, not (1 - lr wd)^steps); step

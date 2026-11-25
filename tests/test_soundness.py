@@ -72,6 +72,15 @@ def _broadcast_mean():
     return g
 
 
+def _position_slice():
+    """A slice of the positions from the third on, read by a head."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    g.loss(g.linear(g.slice(h, (d,), "tail", position_index=(1, slice(2, None))), g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -85,6 +94,7 @@ def _corpus():
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
     yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
     yield "broadcast mean", _broadcast_mean, {"d": 8, "out": 8}, {}, 8
+    yield "position slice", _position_slice, {"d": 8, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
 
 
@@ -143,6 +153,12 @@ SKIPPED = {
 }
 
 
+def test_every_derived_output_extent_is_compared_with_execution():
+    """`check_extents` leaves out only outputs whose extent is not derived (no claim): none it derives is unprobed."""
+    unchecked = {(site.op.kind, soundness.unchecked_extent(site, site.op.output, site.run())) for site, _ in results()}
+    assert {why for _, why in unchecked} <= {None, "not derived"}, sorted(unchecked, key=str)
+
+
 def test_the_skipped_probes_are_the_listed_ones():
     skipped = {}
     for site, found in results():
@@ -162,6 +178,8 @@ PLANTED = [
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
     ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map("gather"), Map("gather")), None))),
+    ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(("block", op.output.dims[-1])),) * 2, None))),
+    ("extents", "reshape", "index_map", _plant(lambda op: IndexMap((Map(("slice", slice(3, None))),), None))),
     ("extents", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(),), None))),    # a dropped axis
     ("extents", "concat", "index_map", _plant(lambda op: IndexMap((Map("all"),) + (Map(),) * (len(op.inputs) - 1),
                                                                   None))),                     # unequal lengths

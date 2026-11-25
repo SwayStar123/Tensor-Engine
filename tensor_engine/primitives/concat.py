@@ -129,7 +129,7 @@ class Concat(Gather, Primitive):
         # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
         n = len(op.inputs)
         if op.attrs["along"] == "positions":
-            axis = _joined_axis(op)
+            axis = _joined_axis(op, _rank(op.inputs[0]))
             if axis == 1:
                 return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
             return IndexMap((Map("gather" if axis is None else "identity", "part"),) * n, None)
@@ -159,7 +159,7 @@ class Concat(Gather, Primitive):
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
-               physical_axis: int | None = None, source_extent=None) -> Tensor:
+               physical_axis: int | None = None) -> Tensor:
         """Concatenate features or a recorded physical axis; its mean square is the parts' size-weighted one."""
         if along not in ALONG:
             raise ValueError(f"unknown concat axis {along!r}")
@@ -169,8 +169,6 @@ class Concat(Gather, Primitive):
             attrs = {"along": along}
             if physical_axis is not None:
                 attrs["physical_axis"] = physical_axis
-            if source_extent is not None:
-                attrs["source_extent"] = source_extent
             return graph._op(Concat.kind, tuple(xs), dims, name, **attrs)
         axes = [axis for axis in range(len(dims))
                 if all(len(x.dims) == len(dims)
@@ -328,10 +326,7 @@ class Concat(Gather, Primitive):
     def run(self, op, xs, w, ctx):
         import torch
         if op.attrs.get("along") == "positions":
-            if "physical_axis" in op.attrs:
-                return torch.cat(xs, dim=op.attrs["physical_axis"])
-            # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
-            return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
+            return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
         lead = xs[0].dim() - len(op.inputs[0].dims)
         return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
 
@@ -439,17 +434,17 @@ class Concat(Gather, Primitive):
         return out
 
 
-def _joined_axis(op) -> int | None:
-    """The lead axis a positions concat joins: recorded, else 2 for pairwise parts (their keys) and 1 for others
-    (`run`'s); None where a negative axis's place is not known."""
-    axis, layout = op.attrs.get("physical_axis"), op.inputs[0].physical_layout
+def _joined_axis(op, rank: int | None) -> int | None:
+    """The lead axis a positions concat joins, its parts of ``rank`` axes: recorded, else a pairwise part's keys (2:
+    (batch, queries, keys, *dims)) or the positions (1); None where a negative axis's place is not known."""
+    axis = op.attrs.get("physical_axis")
     if axis is None:
-        return 2 if pairwise_contractions(op.inputs[0]) else 1
-    if axis < 0:
-        return None if layout is None else axis + len(layout)
-    return axis
+        return 2 if rank == 3 + len(op.output.dims) else 1
+    return axis if axis >= 0 else None if rank is None else axis + rank
 
 
-def _pairwise(op, x) -> bool:
-    """Whether an executed tensor is pairwise (batch, queries, keys, *dims) rather than (batch, positions, *dims)."""
-    return x.dim() == 3 + len(op.output.dims)
+def _rank(t) -> int:
+    """``t``'s executed rank: its recorded layout's, else `GraphModel`'s (batch, positions, *dims), a pairwise
+    tensor's keys after its queries."""
+    layout = t.physical_layout
+    return len(layout) if layout is not None else (3 if pairwise_contractions(t) else 2) + len(t.dims)

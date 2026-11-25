@@ -210,9 +210,7 @@ class Reshape(Gather, Primitive):
                 x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
             relation = replace(relation, features=tuple(
                 ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items()))
-        shape = attrs.get("physical_shape")
-        fixed = shape[1] if shape and shape[0] == "batch" and isinstance(shape[1], (int, tuple)) else None
-        return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None, fixed)
+        return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None)
 
     def output_layout(self, op):
         x = op.inputs[0]

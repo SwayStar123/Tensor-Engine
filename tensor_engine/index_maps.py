@@ -87,18 +87,13 @@ def join(a: Reads, b: Reads) -> Reads:
 
 
 # ----- the relations an op's `index_map` states -----------------------------------------------------------------------
-# On the position axis (a pairwise tensor's queries), output position p reads, keeping the input's positions:
-# "identity" p (broadcast-aware); "prefix" p and those before it (a causal scan or window); "across" every one;
-# "permute" one (a bijection). Not keeping them:
-# "all" every one; "gather" one (which not tracked); "regroup" one, each input position in one output (an axis order:
-# the axis may move); ("pick", k); ("slice", slice); ("part", i) a positions concat's part i; ("reduce", n) every one,
-# the output keeping n positions (None: none on the axis); ("window", covers) some (a convolution's, a regroup's), each
-# input position in some output's window where ``covers``; ("block", dim) a pool's blocks of dim's size (its last,
-# incomplete, dropped); "top" not known.
+# Output position p reads (on a pairwise tensor, its query's): "identity" p; "prefix" p and those before it;
+# "across", "all" every one; "permute", "gather", "regroup" one (a bijection; untracked; an axis order); ("pick", k);
+# ("slice", s); ("part", i) a positions concat's part; ("reduce", n) every one, n kept; ("window", covers) some, every
+# input position in some window where covers; ("block", dim) a pool's blocks; "top" not known. KEEPS keep its positions.
 KEEPS = frozenset({"identity", "prefix", "across", "permute"})
 FUNCTIONAL = frozenset({"identity", "permute", "gather", "regroup", "pick", "slice", "part"})     # one input position
-# on the other lead axes (a pairwise tensor's keys, a second position axis): "identity", "all", "permute", "gather",
-# "part" (joined), "reduce" (read whole, the output has none), "top"; keeping the input's where in KEY_KEEPS
+# the other lead axes (keys, a second position axis): the same, "part" joined, "reduce" read whole and dropped
 KEY_KEEPS = frozenset({"identity", "all", "permute"})
 KEY_FUNCTIONAL = frozenset({"identity", "permute", "gather", "part"})
 
@@ -111,13 +106,15 @@ class Map:
     ``passes``: each entry reads its own coordinate of a dim both share (an elementwise op), else a shared dim is read
     whole. A dim named on two axes of either tensor (an (n, n) mixing's) is no one axis: it is read whole.
     ``detached``: its value flows, no gradient reads it (a stop-gradient, a constant zero). ``lag``: none of its
-    positions before it is read (a constant first row, a state's factor before the state exists)."""
+    positions before it is read (a constant first row, a state's factor before the state exists). ``unsure``: no read
+    through it is certain (a row may show no key)."""
     positions: object = "identity"
     keys: str = "identity"
     features: tuple = ()
     passes: bool = False
     detached: bool = False
     lag: int = 0
+    unsure: bool = False
 
     @property
     def kind(self) -> str:
@@ -132,11 +129,9 @@ class Map:
 @dataclass(frozen=True)
 class IndexMap:
     """`Primitive.index_map`: per input its `Map`; ``rows``: with every input read at its own position, the distinct
-    rows of a fixed table it also reads by position (1: none; None: uncounted, or fresh randomness); ``extent``: the
-    output's position axis extent the op's executed shape fixes (None: the relations')."""
+    rows of a fixed table it also reads by position (1: none; None: uncounted, or fresh randomness)."""
     inputs: tuple[Map, ...]
     rows: int | None = 1
-    extent: object = None
 
 
 def unknown(op: Op) -> IndexMap:
@@ -204,8 +199,8 @@ _BUILDING: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     """Per tensor, its `Extent`: a graph input's from its layout; an op's output from its inputs' through its
-    `IndexMap` (`_derived`), its count else from its recorded layout (one both give must agree: else an engine bug, or
-    (``building``: a graph being built, its extents so far) a layout not yet final, not derived)."""
+    `IndexMap` (`_related`), its axis and count else from its recorded layout (a count both give must agree: else an
+    engine bug, or (``building``: a graph being built, its extents so far) a layout not yet final, not derived)."""
     from .counts import CountAnalysis
     analysis = CountAnalysis(graph)
 
@@ -246,7 +241,7 @@ def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
     from .counts import POSITION_FREE, layout_positions, absolute
     from .primitives import of
     from .primitives.base import pairwise_contractions
-    axis, count, sequence = _derived(of(op).index_map(op), [NOT_DERIVED if e is None else e for e in ins])
+    axis, count, sequence = _related(of(op).index_map(op), [NOT_DERIVED if e is None else e for e in ins])
     recorded = None if pairwise_contractions(op.output) else layout_positions(op.output, analysis)
     rule, layout = absolute(count), absolute(recorded)
     if rule is not None and layout is not None and rule.source is None and rule != layout:
@@ -256,13 +251,16 @@ def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
         count = None
     elif count is None:
         count = recorded
-    return Extent(FREE if count == POSITION_FREE else axis, count, sequence)
+    return Extent(FREE if count == POSITION_FREE else _recorded_axis(op.output) if axis is None else axis, count,
+                  sequence)
 
 
-def _derived(m: IndexMap, ins: list[Extent]) -> tuple:
-    """(axis, count, sequence) the relations give (the axis the op's own where it fixes it)."""
-    axis, count, sequence = _related(m, ins)
-    return axis if m.extent is None else m.extent, count, sequence
+def _recorded_axis(t: Tensor):
+    """The position axis extent ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a bare
+    number or scale there may be a size the trace saw, not an extent at every shape); None where it states none."""
+    layout = t.physical_layout
+    entry = layout[1] if layout is not None and len(layout) >= 2 and layout[0] == "batch" else None
+    return entry if isinstance(entry, tuple) else None
 
 
 def _related(m: IndexMap, ins: list[Extent]) -> tuple:
@@ -474,6 +472,8 @@ def _pulled(op: Op, out: Reads, spans: dict) -> list[Reads]:
         # the one-position side of a broadcast)
         same = len(positioned) == 1 or spans[x] not in (None, FREE) and _least(spans[x]) >= 2
         reads = _lagged(_positions(m, out, spans[x], spans[op.output], parts, same), m.lag, spans[x])
+        if m.unsure and not reads.unread:
+            reads = Reads(frozenset(), reads.may, False)
         found.append(reads if reads.unread else replace(reads, features=_features(m, out, x, op.output)))
     return found
 

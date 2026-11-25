@@ -27,6 +27,7 @@ from tensor_engine.primitives.concat import Concat
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import _node_positions
+from tensor_engine.index_maps import extents
 from tests.cached import cache
 from tests.metamorphic import COMPARED
 
@@ -299,7 +300,7 @@ def test_patches_with_a_class_token_trace_under_fx_and_dynamo(use_export):
                    use_export=use_export)
     assert any("spatial" in op.attrs for op in traced.graph.ops)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
-    assert concat.attrs["source_extent"][1] == 1          # the class token, not the patch count
+    assert extents(traced.graph)[concat.output].axis[1] == 1        # the class token, not the patch count
 
 
 def test_addmm_with_flattened_tokens_is_a_linear_map():

@@ -110,7 +110,7 @@ class Keymask(Primitive):
     def index_map(self, op):
         # masks keys of each query by a position table; a blocks mask hides every key from its first block's queries; a
         # selector sends no gradient (`backward_zero`)
-        scores = Map("top", "top") if op.attrs["mode"] == "blocks" else Map()
+        scores = Map(unsure=op.attrs["mode"] == "blocks")
         return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
 
     def axis_links(self, op):

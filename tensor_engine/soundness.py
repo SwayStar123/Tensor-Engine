@@ -259,8 +259,8 @@ def check_index_map(site: Site):
 def _evaluable(expr, graph, ctx) -> bool:
     """Whether a count expression has a value at ``ctx``: its leaves numbers, dims, the sequence or recorded axes."""
     from .exponents import is_mono
-    if isinstance(expr, (int, Dim)) or expr is None:
-        return expr is not None or ctx.seq_len is not None
+    if isinstance(expr, (int, Dim)):
+        return True
     if is_mono(expr):
         return expr == graph.seq and ctx.seq_len is not None
     if isinstance(expr, tuple) and expr[0] == "input":
@@ -268,12 +268,25 @@ def _evaluable(expr, graph, ctx) -> bool:
     return isinstance(expr, tuple) and all(arg is None or _evaluable(arg, graph, ctx) for arg in expr[1:])
 
 
+def unchecked_extent(site: Site, t, x) -> str | None:
+    """Why `check_extents` cannot compare tensor ``t``'s (executed ``x``) derived extent at ``site``; None: it can."""
+    from .index_maps import FREE, extents
+    axis = extents(site.model.graph)[t].axis
+    if axis is None:
+        return "not derived"
+    if positions(t, x) is None or t.physical_layout is not None and t.physical_layout[0] != "batch":
+        return "a feature axis or no batch axis leads"
+    if axis is not FREE and not _evaluable(axis, site.model.graph, replace(site.model.ctx, seq_len=site.seq)):
+        return "no executed value at this shape"
+    return None
+
+
 def check_extents(site: Site):
     """The extents `index_maps.extents` derives from `Primitive.index_map`: each tensor's position axis (`count_value`
-    at the site's executed sizes) is its executed axis 1, `FREE` none; and the position structure it states
-    (`index_maps.position_map`): ``rows`` (the output at a position reads the inputs at that position only), ``keeps``
-    / ``of`` (the output has every input's / input ``of``'s positions: each of their lead axes, none dropped),
-    ``gathers`` (each output position is a fixed map of one input's value at one position)."""
+    at the site's executed sizes) is its executed axis 1, `FREE` none (tensors `unchecked_extent` names aside); and
+    the position structure it states (`index_maps.position_map`): ``rows`` (the output at a position reads the inputs
+    at that position only), ``keeps`` / ``of`` (the output has every input's / input ``of``'s positions: each of their
+    lead axes, none dropped), ``gathers`` (each output position is a fixed map of one input's value at one position)."""
     from .exponents import is_mono
     from .graph import count_value
     from .index_maps import FREE, extents, position_map
@@ -284,12 +297,11 @@ def check_extents(site: Site):
     def leaf(expr):
         return ctx.position_count(None if is_mono(expr) else expr)     # a Mono: the sequence
     for t, x in [(op.output, out)] + [(op.inputs[i], site.xs[i]) for i in site.free]:
-        axis, lead = spans[t].axis, positions(t, x)
-        if axis is None or lead is None or t.physical_layout is not None and t.physical_layout[0] != "batch" or not (
-                axis is FREE or _evaluable(axis, graph, ctx)):
+        if unchecked_extent(site, t, x) is not None:
             continue
+        axis = spans[t].axis
         expected = 0 if axis is FREE else count_value(axis, leaf)
-        executed = x.shape[1] if lead >= 2 else 0
+        executed = x.shape[1] if positions(t, x) >= 2 else 0
         if expected != executed:
             found.append(refute(site, "extents", f"{t.name}'s position axis is {executed}, derived {axis!r} = "
                                                  f"{expected}"))

@@ -4960,7 +4960,7 @@ class _Builder:
             extent = axis.runtime_position or self.sizes(n.args[1], 1 if mod.batch_first else 0)[0]
             extent = ("add", extent, 1)
             output = self.g.concat([source, token], (heads, head_dim), f"{n.name}_{label}_append",
-                                   along="positions", source_extent=extent)
+                                   along="positions")
             return output, replace(axis, runtime_position=extent, source_extent=extent)
 
         if mod.bias_k is not None:
@@ -7295,7 +7295,7 @@ class _Builder:
                              source_extent=lineage)
             execution_axis = dim if x.physical_axes is not None or dim <= 1 else None
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",
-                                   physical_axis=execution_axis, source_extent=lineage)
+                                   physical_axis=execution_axis)
             physical_axes = list(x.physical_axes) if x.physical_axes is not None else None
             return Value(tensor, axes, physical_axes=physical_axes)
         pieces = self.concat_pieces(n, dim)

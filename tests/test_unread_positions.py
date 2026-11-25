@@ -251,3 +251,22 @@ def test_a_lag_drops_the_first_positions_and_another_reader_restores_them():
     assert _lagged(exactly(frozenset({0, 3})), 1, None) == exactly(frozenset({3}))
     assert join(every_but_first, exactly(frozenset({0}))) == ALL
     assert join(every_but_first, _lagged(ALL, 2, None)).missing == {0}
+
+
+def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
+    """A blocks keymask hides every key from its first block's queries: it keeps the scores' positions (its softmax's
+    and attention's are the queries', on the sequence) while no read through it is certain."""
+    from tensor_engine import Graph
+    from tensor_engine.index_maps import TOP, extents, pulled
+    g = Graph()
+    d, heads, hd, block = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim"), g.dim("block")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W_in")
+    q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
+    scores = g.contract(q, kv, over=hd, name="scores")
+    masked = g.keymask(scores, "masked", "blocks", block=block)
+    out = g.attend(g.softmax(masked, "probs", mask="none"), kv, "attn")
+    g.loss(g.linear(out, g.dim("out"), "head"))
+    spans = extents(g)
+    for t in (masked, masked.producer.output, out):
+        assert spans[t] == spans[scores] and spans[t].sequence
+    assert pulled(g, masked.producer, ALL) == [TOP]
