@@ -309,3 +309,34 @@ def test_own_reads_first_step_mu():
     first, sized = (engine_slope(own_change(d, "W_q", "width", uses, s), "width", (1, 2, 4)) for s in (scales, None))
     assert first != sized
     assert next(c for c in checks if (c.quantity, c.name) == ("own", "W_q")).engine == first
+
+
+# each MLP matrix's (fan-out, fan-in) dims; the input set caps every layer's distinct inputs at the input's "in"
+MLP_FANS = {"W_in": ("hidden", "in"), "W_h1": ("hidden", "hidden"), "W_out": ("out", "hidden")}
+
+
+def _counted_crossover(name: str, base: dict, batch: int) -> float | None:
+    """Where ``name``'s step-one rank min(uses, fans, distinct inputs) switches along width from a growing fan to the
+    smallest fixed count, counted by hand (width grows "hidden"); None where no growing fan is the smallest at base."""
+    fans = MLP_FANS[name]
+    fixed = min([batch, base["in"], *(base[dim] for dim in fans if dim != "hidden")])
+    return fixed / base["hidden"] if "hidden" in fans and base["hidden"] < fixed else None
+
+
+@pytest.mark.parametrize("batch, ratios, crossing", [(8, (1, 2, 4), True), (2, (1, 2, 4), False),
+                                                     (8, (4, 8, 16), False)])
+def test_first_step_crossings_are_the_counted_rank_crossovers(batch, ratios, crossing):
+    """`validate.first_step_crossings` on the Muon preset's MLP (hidden 4, in / out 16): exactly the matrices whose
+    hand-counted step-one rank changes its smallest count inside the ratios, at the counted ratio (8 rows: the hidden
+    fans meet them at 2x); none at 2 rows (below every fan) or with the ratios past the crossover."""
+    base = {"in": 16, "hidden": 4, "out": 16}
+    d = derive_for(validate.at_measurement(mlp(), base, {}, batch=batch, seq=1), MUON, init_independent_of=("depth",))
+    stepped = [name for name, r in d.params.items() if r.mu is not None]
+    found = {name: [(c.axis, c.claim, c.crossover) for c in validate.first_step_crossings(d, name, MUON, "width",
+                                                                                         ratios)]
+             for name in stepped}
+    expected = dict.fromkeys(stepped, [])
+    for name in MLP_FANS:
+        if (at := _counted_crossover(name, base, batch)) is not None and min(ratios) < at < max(ratios):
+            expected[name] = [("width", "rank reading", pytest.approx(at))]
+    assert found == expected and any(found.values()) == crossing

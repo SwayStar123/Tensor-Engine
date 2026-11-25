@@ -47,13 +47,15 @@ def test_a_planted_run_through_the_harness_is_a_well_formed_record():
 
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
     "lr-conformance lead; docs/todo.md 'lr detection': DAMPING_ABOVE_ROUNDOFF fails at step 1: float32 eigh on the "
-    "attention output's steep spectrum (σ2/σ1 ≈ 3e-2); a float64 replay gives exactly √r/n"))
-@pytest.mark.parametrize("case, name", [("zoo_gpt", "h.0.c_proj.weight"), ("zoo_llama", "blocks.0.wo.weight")])
-def test_soap_update_row_of_an_attention_output_conforms(case, name):
+    "attention output's steep spectrum (σ2/σ1 ≈ 3e-2); a float64 replay gives exactly √r/n. The miss is that "
+    "roundoff's, so LAPACK-dependent: no shipped reading checks the premise on the executed gradient yet"))
+@pytest.mark.parametrize("name, param", [("zoo_gpt", "h.0.c_proj.weight"), ("zoo_llama", "blocks.0.wo.weight")])
+def test_soap_update_row_of_an_attention_output_conforms(name, param):
     """Its first displacement along width conforms (gated as `coverage` gates a cell)."""
-    case = next(c for c in zoo_cases() if c.name == case)
+    case = next(c for c in zoo_cases() if c.name == name)
     traced, derivation, rules, optimizer = case.freeze(SOAP)
+    # the stack sits at its smallest depth ratio while width is measured, and needs two blocks there
     result = validate.module_conformance(case.build, case.example, traced, derivation, rules, optimizer, seeds=4,
                                          axes=["width"], ratios={"depth": STACK_RATIOS})
-    (row,) = [c for c in result["width"] if (c.quantity, c.name) == ("update", name)]
+    (row,) = [c for c in result["width"] if (c.quantity, c.name) == ("update", param)]
     assert gate([row], SMALL_SIZES, result.level) == ([], [])

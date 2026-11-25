@@ -58,6 +58,8 @@ Null failures after: the release Llama proxy's own rows (below), zoo Llama's lis
     update row already refused; both now undetermined there (`validate.first_step_crossings`).
   - SOAP c_proj / wo update: `DAMPING_ABOVE_ROUNDOFF` fails at step 1, float32 eigh on a steep attention-output
     spectrum (σ2/σ1 ≈ 3e-2); a float64 replay gives exactly √r/n.
+- The own row closes the score_bias delta −½ mutation miss (findings 2026-11-06): the mutant's lr moves rel's own
+  change +0.50 (update row +0.50, as derived) while its derivation keeps it flat.
 
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 

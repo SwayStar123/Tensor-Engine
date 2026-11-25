@@ -14,4 +14,3 @@ def with_base_counts(graph, sizes: dict[str, int], uses: int):
         if op.param is not None:
             g.base_uses[op.output.name] = uses
     return g
-

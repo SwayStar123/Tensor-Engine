@@ -3310,7 +3310,7 @@ def test_granularity_conformance_muon():
     # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
     # meets the read fan-in) the ratios cross
     crossed = {n for n, r in d.params.items() if r.mu is not None and validate.first_step_crossings(
-        d, n, MUON, param_geometry(d.graph), "granularity", GRANULARITY["ratios"])}
+        d, n, MUON, "granularity", GRANULARITY["ratios"])}
     unread = {(q, n) for n in crossed for q in ("update", "own")}
     assert {key for key, c in checks.items() if c.undetermined is not None} == unread
     checks = {key: c for key, c in checks.items() if key not in unread}

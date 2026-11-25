@@ -26,7 +26,7 @@ from tensor_engine.exponents import ONE, mono_max
 from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
-from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
+from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
@@ -1731,6 +1731,8 @@ QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=
                        "early blocks dominate the pooled mean square (≈ -0.56)")
 SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
                   "-0.28, B=64 -0.45 vs 0)")
+MEMBER_CHANGE = lr_miss("routed W_gate / W_up / W_down own rows ≈ -0.42 vs 0: routed pairs conform flat, unrouted "
+                        "fall N^-1/2, pooled mixed; read the routed support entries or carry MEMBER_CHANGE")
 # the diagnosed first-step misses of `test_primitive_case`, by run
 CASE_MISSES = {
     ("depth_push", "depth", "adam"): QUERY_UPDATE,
@@ -1740,6 +1742,8 @@ CASE_MISSES = {
                                           "B·T=2)"),
     ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL),
     ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL),
+    ("feature_softmax", "experts", "muon"): MEMBER_CHANGE,
+    ("route", "experts", "muon"): MEMBER_CHANGE,
 }
 
 
@@ -1844,7 +1848,7 @@ def _first_step_crossed(d, optimizer, axis: str, ratios) -> set:
     """The update and own rows of the stepped classes whose first step crosses a crossover over ``ratios``
     (`validate.first_step_crossings`): they have no one exponent there."""
     return {(q, n) for n, r in d.params.items() if r.mu is not None
-            and validate.first_step_crossings(d, n, optimizer, param_geometry(d.graph), axis, ratios)
+            and validate.first_step_crossings(d, n, optimizer, axis, ratios)
             for q in ("update", "own")}
 
 
@@ -1901,8 +1905,7 @@ def test_state_direction_bends_are_the_same_under_each_case_optimizer():
 ROUTED_FAST_SEEDS = powered_seeds(16)
 
 
-@lr_miss("routed W_gate / W_up / W_down own rows ≈ -0.42 vs 0: routed pairs conform flat, unrouted fall N^-1/2, "
-         "pooled mixed; read the routed support entries or carry MEMBER_CHANGE")
+@MEMBER_CHANGE
 def test_routed_experts_run_in_the_fast_tier():
     """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, and the case's
     deviations resting on an assumption this run states (`Deviation.rests_on`: Muon's) are seen in it."""

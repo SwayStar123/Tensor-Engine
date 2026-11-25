@@ -337,8 +337,6 @@ MISSES: tuple[Miss, ...] = (
       for key, measured, cause in (
           (("feature_reduce", "backward", -1), "no detection at 10 seeds; about 400 needed",
            "W_in's shifted gradient stays within the allowance and margin"),
-          (("score_bias", "delta", -1), "zero checked exponent shifts under -1/2",
-           "the derivation changes only exponents the case does not check"),
           (("depth_read", "delta", -1), "zero checked exponent shifts under -1/2",
            "the derivation changes its own-change exponents, which the case does not check"),
           (("sink_softmax", "param_activation", -1), "no detection at 44 seeds; about 55 needed",
