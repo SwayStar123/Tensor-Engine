@@ -288,7 +288,7 @@ def test_negative_control_an_undeclared_target_law_is_stated():
 
 
 def test_a_stream_states_its_windows_and_derives_its_laws_without_independence():
-    from tensor_engine.assumptions import DataLaw, Rung
+    from tensor_engine.assumptions import DataLaw, Rung, TokenStream
     law = DataLaw(stream=[0, 1, 1, 2], vocab=4)
     assert law.laws == ((0.25, 0.5, 0.25, 0.0),) * 2 and law.tokens is law.targets is None   # derived, not stored
     (stream,) = law.statements()                                     # no `INDEPENDENT_TOKENS`
@@ -300,6 +300,12 @@ def test_a_stream_states_its_windows_and_derives_its_laws_without_independence()
     assert DataLaw(stream=record, vocab=4) == law and repr(law.stream) == f"TokenStream({record!r})"
     with pytest.raises(ValueError, match="recorded stream"):
         DataLaw(stream=record, vocab=4).laws
+    with pytest.raises(TypeError):
+        TokenStream()                                                # no unverified (ids, record) pairing
+    with pytest.raises(AttributeError):
+        law.stream._record = record
+    with pytest.raises(ValueError):
+        law.stream.ids.setflags(write=True)                          # a view of immutable bytes
     changed = replace(law, stream=(3, 3, 3, 0))                      # a stream of another unigram law
     assert changed.laws == ((0.25, 0.0, 0.0, 0.75),) * 2 and changed.stream != law.stream
     for wrong in ({"stream": (0, 4), "vocab": 4}, {"stream": (0,), "vocab": 4}, {"vocab": 4},

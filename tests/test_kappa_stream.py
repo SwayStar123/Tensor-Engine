@@ -1,4 +1,4 @@
-"""Next-token streams (`DataLaw.stream`): the targets are the inputs shifted, and the first step reads that dependence."""
+"""Next-token streams (`DataLaw.stream`): targets are the inputs shifted, and the first step reads the dependence."""
 import math
 
 import pytest
@@ -28,9 +28,9 @@ def _lookup_net() -> Graph:
     return g
 
 
-def _limit(optimizer, data: DataLaw, group: str) -> FirstStep:
+def _limit(optimizer, data: DataLaw, group: str, seed: int = 0) -> FirstStep:
     (found,) = first_steps(_model(_lookup_net(), optimizer, BASE), optimizer, **{**PROBE, "data": data},
-                           replicas=REPLICAS, groups={group}).values()
+                           replicas=REPLICAS, groups={group}, seed=seed).values()
     assert isinstance(found, FirstStep), found
     return found
 
@@ -41,7 +41,7 @@ def _independent(data: DataLaw) -> DataLaw:
 
 
 def test_a_stream_batch_is_windows_whose_targets_are_the_inputs_shifted():
-    stream = torch.tensor(WALK.stream.ids)
+    stream = torch.from_numpy(WALK.stream.ids.copy())
     windows = torch.stack([stream[(s + torch.arange(SEQ + 1)) % len(stream)] for s in range(len(stream))])
     tokens, targets, _ = kappa.probe(_lookup_net(), BASE, 64, SEQ, WALK, torch.Generator().manual_seed(0))
     assert torch.equal(targets[:, :-1], tokens[:, 1:])
@@ -53,10 +53,35 @@ def test_a_stream_batch_is_windows_whose_targets_are_the_inputs_shifted():
         draw_targets(WALK, 2, 2, 8)
 
 
+def test_windows_cross_the_seam_and_repeat_starts_as_the_direct_calculation_reads_them():
+    """Distinct ids 0..4 over vocab 8: a row's first token is its start s, and the whole window is (s + i) mod 5, the
+    seam crossed by every s > 0 (seq_len + 1 = 5 tokens); 64 rows over 5 starts repeat starts, identically."""
+    data = DataLaw(stream=range(5), vocab=8)
+    tokens, targets, _ = kappa.probe(_lookup_net(), BASE, 64, SEQ, data, torch.Generator().manual_seed(3))
+    rows = torch.cat((tokens, targets[:, -1:]), 1)
+    assert torch.equal(rows, (rows[:, :1] + torch.arange(SEQ + 1)) % 5)
+    assert (rows[:, 0] > 0).any() and len(torch.unique(rows[:, 0])) < len(rows)
+
+
+def test_a_held_target_outside_the_step_classes_reads_the_direct_gain():
+    """On the reduced classes a held-out target outside C (here one the stream never holds) reads (e_y - 1/K)^T fdot
+    of the full fdot, whose classes outside C all take the rest row's alpha."""
+    k, gen = 8, torch.Generator().manual_seed(4)
+    step, held = torch.tensor([0, 1, 1, 0]), torch.tensor([1, 5, 0, 7])
+    classes = kappa._classes(torch.full((k,), 1 / k, dtype=torch.float64), step, 4, False, gen, held)
+    f, beta = torch.randn(4, 3, generator=gen, dtype=torch.float64), torch.zeros(4, dtype=torch.float64)
+    full = (f[:, 2:] / (k - 2)).expand(4, k).clone()
+    full[:, :2] = f[:, :2]
+    direct = full[torch.arange(4), held] - full.mean(1)
+    assert torch.allclose(classes.gain(f, beta), direct, rtol=0, atol=1e-14)
+    with pytest.raises(ValueError, match="held-out targets for"):
+        classes.gain(f[:3], beta[:3])
+
+
 def test_a_streams_controls_have_mean_zero_exactly_under_window_sampling():
     """Every pair of one-row step and held-out windows enumerated: each kept control's mean is 0 to rounding (the
     multinomial dispersion is dropped: a window's positions are dependent)."""
-    stream = torch.tensor(WALK.stream.ids)
+    stream = torch.from_numpy(WALK.stream.ids.copy())
     windows = [stream[(s + torch.arange(SEQ + 1)) % len(stream)][None] for s in range(len(stream))]
     batches = [(w[:, :-1], w[:, 1:], {}) for w in windows]
     controls = torch.stack([kappa._controls(_lookup_net(), BASE, WALK, [step, held])
@@ -70,10 +95,10 @@ def test_the_limit_bounds_the_executed_first_step_on_a_periodic_stream_and_an_in
     """On the periodic stream the executed first step (held-out loss on the drawn next tokens) at width ratio 16 lies
     within the limit's error bounds plus Z of its own standard errors, in a and kappa. Negative control: the limit
     under the same unigram laws with independent targets puts a outside that band."""
-    for group in ("W", "unembed"):
-        found, independent = (_limit(optimizer, data, group) for data in (PERIODIC, _independent(PERIODIC)))
+    for group in ("W", "unembed"):     # three disjoint seed ranges: the three estimates are independent
+        found, independent = _limit(optimizer, PERIODIC, group), _limit(optimizer, _independent(PERIODIC), group, 2000)
         run = executed(_model(_lookup_net(), optimizer, BASE, 16.0), optimizer, group, **{**PROBE, "data": PERIODIC},
-                       seeds=range(64))
+                       seeds=range(1000, 1064))
         assert abs(run.a - found.a) <= Z * run.a_se + found.a_error, (group, run, found)
         assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (group, run, found)
         assert abs(run.a - independent.a) > Z * run.a_se + independent.a_error, (group, run, independent)
@@ -82,10 +107,10 @@ def test_the_limit_bounds_the_executed_first_step_on_a_periodic_stream_and_an_in
 def test_a_stream_whose_tokens_determine_the_next_moves_the_held_out_gain_and_an_iid_one_does_not():
     """Witness: on the periodic stream the held-out a (its targets the actual next tokens) is beyond Z joint standard
     errors of the a under the same unigram laws drawn independently; on a stream drawn i.i.d. from a law the two agree
-    within them."""
+    within them (disjoint seeds: independent estimates)."""
     drawn = torch.multinomial(torch.tensor([0.3, 0.2, 0.15, 0.1, 0.1, 0.05, 0.05, 0.05]), 20000, True,
                               generator=torch.Generator().manual_seed(2))
     iid = DataLaw(stream=drawn, vocab=8)
     for data, apart in ((PERIODIC, True), (iid, False)):
-        stream, law = _limit(ADAM, data, "unembed"), _limit(ADAM, _independent(data), "unembed")
+        stream, law = _limit(ADAM, data, "unembed"), _limit(ADAM, _independent(data), "unembed", 2000)
         assert (abs(stream.a - law.a) > Z * math.hypot(stream.a_se, law.a_se)) is apart, (stream, law)

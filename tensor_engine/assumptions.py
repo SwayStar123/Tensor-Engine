@@ -1980,12 +1980,24 @@ INDEPENDENT_TOKENS = Stated(
 
 
 class TokenStream:
-    """A token stream held once as a read-only int64 array, identified (equality, hash, repr, the record an
-    `Irreducible` keeps) by ``record``, its content digest "sha256:<hex>:<length>". Built from ids (`of`) or from a
-    record alone (`DataLaw` read back from an export), which holds no ids."""
+    """A token stream's ids, held once as immutable little-endian int64 bytes, and their content digest ``record``
+    ("sha256:<hex>:<length>", computed here, never accepted with ids): equality, hash, repr and the record an
+    `Irreducible` keeps. `of` builds it from ids; `recorded` from a record alone (`DataLaw` read back from an export),
+    which holds no ids and is refused wherever ids are read. ``ids``: a read-only array over the bytes (no copy)."""
+    __slots__ = ("_bytes", "_record")
 
-    def __init__(self, ids, record: str):
-        self.ids, self.record = ids, record
+    def __init__(self):
+        raise TypeError("TokenStream.of(ids) or TokenStream.recorded(record)")
+
+    @classmethod
+    def _made(cls, data: bytes | None, record: str) -> "TokenStream":
+        stream = object.__new__(cls)
+        object.__setattr__(stream, "_bytes", data)
+        object.__setattr__(stream, "_record", record)
+        return stream
+
+    def __setattr__(self, name, value):
+        raise AttributeError("a TokenStream is immutable")
 
     @classmethod
     def of(cls, ids) -> "TokenStream":
@@ -1994,28 +2006,42 @@ class TokenStream:
         source = np.asarray(ids)
         if source.ndim != 1 or len(source) < 2 or source.dtype.kind not in "iu":
             raise ValueError("DataLaw.stream: a 1-D sequence of at least two int token ids")
-        array = source.astype(np.int64)     # a copy: the caller's ids cannot change it
-        array.setflags(write=False)
-        return cls(array, f"sha256:{hashlib.sha256(array.tobytes()).hexdigest()}:{len(array)}")
+        data = source.astype("<i8").tobytes()
+        return cls._made(data, f"sha256:{hashlib.sha256(data).hexdigest()}:{len(source)}")
 
     @classmethod
     def recorded(cls, record: str) -> "TokenStream":
         kind, digest, length = record.split(":") if record.count(":") == 2 else ("", "", "")
         if kind != "sha256" or len(digest) != 64 or not length.isdigit() or int(length) < 2:
             raise ValueError(f"DataLaw.stream: {record!r} is not a stream record (sha256:<hex>:<length>)")
-        return cls(None, record)
+        return cls._made(None, record)
+
+    @property
+    def record(self) -> str:
+        return self._record
+
+    @property
+    def ids(self):
+        """The ids as a read-only int64 array over the held bytes, or None for a record alone."""
+        import numpy as np
+        return None if self._bytes is None else np.frombuffer(self._bytes, dtype="<i8")
+
+    @property
+    def buffer(self) -> bytes | None:
+        """The ids' immutable bytes (little-endian int64), or None for a record alone."""
+        return self._bytes
 
     def __len__(self) -> int:
-        return int(self.record.rsplit(":", 1)[1])
+        return int(self._record.rsplit(":", 1)[1])
 
     def __eq__(self, other) -> bool:
-        return isinstance(other, TokenStream) and other.record == self.record
+        return isinstance(other, TokenStream) and other._record == self._record
 
     def __hash__(self) -> int:
-        return hash(self.record)
+        return hash(self._record)
 
     def __repr__(self) -> str:
-        return f"TokenStream({self.record!r})"
+        return f"TokenStream({self._record!r})"
 
 
 @dataclass(frozen=True)

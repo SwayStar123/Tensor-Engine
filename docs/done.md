@@ -2113,5 +2113,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Next-token streams (2026-11-25).** `DataLaw(stream=, vocab=)`: rows are circular windows of a token stream (held
   once, recorded by its sha256 digest), targets the inputs shifted (`data stream` stated, its unigram laws exact,
   `DataLaw.laws`); `tp.kappa` reads held-out a on the actual next tokens and samples the step's (no integration),
-  conformant at width ratio 16 on a periodic stream where the independent law is not; step constants read its laws
+  post-stratified on (n_bg, n_in) with exact model weights (`tp.strata`, #466's strata); step constants read its laws
   with `INDEPENDENT_TOKENS` stated; `validate`'s independent draws refuse it.
