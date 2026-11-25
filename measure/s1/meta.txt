@@ -1,0 +1,9 @@
+start_utc_epoch=1795589090
+end_utc_epoch=1795595257
+elapsed_s=6167 (pytest 6165.09)
+nproc=4
+total_ram=16473316 kB
+exit_code=1
+summary======= 1 failed, 2605 passed, 8 skipped, 2 warnings in 6165.09s (1:42:45) ======
+max_rss_kb=4603928 (/usr/bin/time, whole pytest process tree parent; reported by time -v)
+note=run WITHOUT --write-file-times and --expect-failure (the former refuses -m, the latter requires the former); file_rows.diff is empty

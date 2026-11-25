@@ -1,0 +1,1379 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2614 items]
+
+........................................................................ [  2%]
+......................................F................................. [  5%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+...........ssssssss..................................................... [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+......................                                                   [100%]
+=================================== FAILURES ===================================
+___ test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd] ____
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+        """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+        per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+        gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+        d = derive_for(scalar_gate(), optimizer)
+        rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+        found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+>       assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+E       AssertionError: assert {('grad', 'W_... 'scalar', 2)} <= {('grad', 'W_... 'W_gate', 2)}
+E         
+E         Extra items in the left set:
+E         ('grad', 'gate', 2)
+E         ('grad', 'W_gate', 2)
+E         ('grad', 'scalar', 2)
+
+tests/test_tp_reference.py:826: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[mlp-adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+--------------------- generated xml file: /tmp/m/junit.xml ---------------------
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================== slowest durations ===============================
+3241.83s call     tests/test_tp_kappa_architecture.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[sgd]
+2617.81s call     tests/test_tp_kappa_architecture.py::test_identical_models_give_ratio_one_for_every_group
+99.19s call     tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[adam-stability]
+90.58s call     tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[sgd-stability]
+34.32s call     tests/test_positivity_init_survey.py::test_normalized_residual_init_rows_are_attained_for_the_structural_reason
+23.56s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_every_layers_indexer_is_live_through_its_own_objective[deepseek_v4]
+22.13s call     tests/test_release_slurm.py::test_advance_splits_a_phase_beyond_max_array_size_into_arrays_covering_each_run_once
+20.51s call     tests/test_depth_law.py::test_a_comparison_past_the_operand_domain_is_decided_or_refused[6000-undecided at precision]
+19.28s call     tests/test_release_slurm.py::test_advance_retry_clears_stopped_and_resubmits_only_the_missing_runs
+18.44s call     tests/test_tp_reference.py::test_completep_transformer_with_alibi_family_rows_are_compares[sgd]
+18.40s call     tests/test_tp_reference.py::test_completep_transformer_with_alibi_family_rows_are_compares[muon]
+17.58s call     tests/test_release_slurm.py::test_stage1b_holds_every_gpu_job_until_the_environment_passes
+17.51s call     tests/test_batch_norm_statistics.py::test_width_slopes_match_the_engine_under_batch_statistics[batch_norm_1d-512]
+17.26s call     tests/test_depth_law.py::test_absent_coefficients_have_no_factor_and_a_partly_absent_one_is_refused
+17.26s call     tests/test_tp_reference.py::test_completep_transformer_with_alibi_family_rows_are_compares[adam]
+17.19s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[readout_into_stack-sgd]
+16.48s call     tests/test_fuzz_ops.py::test_fixed_seeds_screen
+16.36s setup    tests/test_two_step_cert.py::test_splits_are_the_channels
+16.00s call     tests/test_claims_no_rank.py::test_spiky_direction_zdot_term_has_bounded_fourth_moment
+15.25s call     tests/test_depth_law.py::test_rho_zero_and_one_are_the_independent_and_coherent_solutions[attnres adam]
+15.24s call     tests/test_depth_law.py::test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one[attnres adam]
+14.80s call     tests/test_release_slurm.py::test_advance_merges_a_phase_into_one_array_per_node_count
+14.64s call     tests/test_tp_clamped_norm.py::test_clamped_norm_limit_matches_finite_width
+14.44s call     tests/test_release_slurm.py::test_advance_follow_up_writes_stopped_with_the_failing_command
+14.43s call     tests/test_xarch_smoke.py::test_every_arm_trains[lora-mup]
+14.12s call     tests/test_release_slurm.py::test_advance_records_each_array_as_it_is_submitted
+13.64s call     tests/test_fuzz_ops.py::test_fixed_seeds_derive_but_the_known_refusals
+13.40s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_liveness_matches_the_replica_modules_gradients[deepseek_v4]
+13.40s call     tests/test_second_moment.py::test_a_sign_step_follows_the_claims_finite_size_law
+13.35s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[split-adam-1-1]
+13.24s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[split-adam-4-4]
+13.15s call     tests/test_xarch_smoke.py::test_every_arm_trains[lora-hyperp]
+12.41s call     tests/test_claims_no_rank.py::test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative
+12.10s setup    tests/test_claims_programs_as.py::test_the_program_is_degenerate_at_the_operating_point
+11.62s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[10-sgd]
+11.52s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[10-muon]
+11.31s call     tests/test_typed_refusals.py::test_the_fast_cases_reach_every_layers_refusal
+10.92s call     tests/test_tp_lora.py::test_sgd_stack_stays_at_its_saddle_deficit
+10.18s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[12-sgd]
+9.98s call     tests/test_second_moment.py::test_a_row_normalised_step_is_diluted_like_a_sign_step
+9.94s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[10-adam]
+9.93s call     tests/test_claims_muon_limit.py::test_tau_condition_is_needed_at_eps0_zero
+9.93s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hdit_graph-hyperp]
+9.81s call     tests/test_positivity_init_survey.py::test_pretrained_grown_init_rows_cite_their_update_action
+9.68s call     tests/test_primitives.py::test_routed_grown_block_statements[growing_top]
+9.32s call     tests/test_attained_step.py::test_every_executed_step_states_attainment_exactly_when_its_executed_damping_is_uncovered
+9.30s call     tests/test_release_slurm.py::test_advance_while_the_phase_runs_arms_one_follow_up
+9.23s call     tests/test_depth_law.py::test_a_comparison_past_the_operand_domain_is_decided_or_refused[4000-> 1]
+9.06s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[split-sgd-1-1]
+8.91s call     tests/test_depth_law.py::test_an_exact_endpoint_behind_two_costly_roots_is_refused_not_guessed
+8.85s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[split-sgd-4-4]
+8.82s call     tests/test_claims_trained_attention.py::test_probability_bound_exceeds_monte_carlo[2-2-widths0]
+8.61s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[12-muon]
+8.51s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[10-lion]
+8.50s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[39-muon]
+8.50s call     tests/test_release_slurm.py::test_dry_runs_do_not_need_an_account
+8.41s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[12-adam]
+8.39s setup    tests/test_release_slurm.py::test_stage1a_queues_one_coord_chain_per_model_and_no_bare_coord_run
+8.27s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hdit_graph-adam]
+8.22s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[33-sgd]
+8.21s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[3-sgd]
+8.07s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[12-lion]
+8.03s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_stage_stack-hyperp]
+7.89s call     tests/test_claims_trained_attention.py::test_probability_bound_exceeds_monte_carlo[4-2-widths1]
+7.82s setup    tests/test_depth_law.py::test_rho_zero_and_one_are_the_independent_and_coherent_solutions[attnres adam]
+7.80s call     tests/test_depth_law.py::test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[attnres adam-3/4]
+7.77s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[multi_stream-adam]
+7.76s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[multi_stream-hyperp]
+7.71s call     tests/test_depth_law.py::test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[attnres adam-1/4]
+7.71s call     tests/test_depth_law.py::test_a_split_not_affine_in_the_sum_is_refused[attnres adam]
+7.63s call     tests/test_depth_law.py::test_a_drift_past_one_leaves_the_independent_sum[attnres adam-drift0]
+7.58s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hdit_graph-lion]
+7.55s call     tests/test_depth_law.py::test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum[attnres adam]
+7.45s call     tests/test_attained_step.py::test_attainment_follows_the_damping_through_wrappers_and_grafts
+7.43s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[3-lion]
+7.37s call     tests/test_depth_law.py::test_without_an_assertion_the_factor_is_undetermined_between_its_limits[attnres adam]
+7.35s call     tests/test_depth_law.py::test_a_kink_the_midpoint_cannot_see_is_refused[attnres adam]
+7.20s call     tests/test_depth_law.py::test_the_ends_issues_are_carried_labelled[attnres adam]
+7.19s call     tests/test_tp_lora.py::test_engine_agrees_with_the_limit_on_a_lora_stack
+7.19s call     tests/test_depth_law.py::test_a_positive_rho_recovers_the_coherent_exponent_asymptotically[attnres adam]
+7.17s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[multi_stream-sgd]
+7.16s call     tests/test_depth_law.py::test_a_drift_past_one_leaves_the_independent_sum[attnres adam-drift1]
+6.79s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[completep_transformer-adam]
+6.77s call     tests/test_claims_muon_limit.py::test_non_injective_activation_limit_shipped
+6.70s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[33-muon]
+6.70s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[joined-adam-4-4]
+6.67s call     tests/test_primitives.py::test_fixed_sequence_attention_states_no_gradient_regime_over_positions[hdit_graph]
+6.58s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[joined-sgd-4-4]
+6.54s call     tests/test_claims_clt.py::test_layered_energy_variance_propagates_through_the_executed_linear_chain
+6.47s call     tests/test_depth_law.py::test_the_multiplier_carries_the_depth_factor_under_unit_init
+6.41s call     tests/test_claims_muon_limit.py::test_muon_limit_numeric
+6.40s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[layer-adam-4-4]
+6.40s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[rms-adam-1-1]
+6.39s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[joined-adam-1-1]
+6.34s call     tests/test_primitives.py::test_backward_regimes_do_not_depend_on_the_tensor_scales[hdit]
+6.29s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[rms-adam-4-4]
+6.15s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[33-adam]
+6.11s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hdit_graph-sgd]
+6.07s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[joined-sgd-1-1]
+6.02s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hdit_graph-muon]
+5.96s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[layer-sgd-4-4]
+5.88s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[rms-sgd-1-1]
+5.85s call     tests/test_depth_law.py::test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one[prenorm adam]
+5.84s setup    tests/test_tp_lora.py::test_the_sampled_fluctuation_matches_finite_width[A]
+5.83s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[layer-sgd-1-1]
+5.81s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[heads-adam-4-4]
+5.80s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[33-lion]
+5.77s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[layer-adam-1-1]
+5.77s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[39-sgd]
+5.73s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_stage_stack-muon]
+5.70s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[6-adam]
+5.68s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[23-adam]
+5.67s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[22-muon]
+5.63s call     tests/test_depth_law.py::test_rho_zero_and_one_are_the_independent_and_coherent_solutions[prenorm adam]
+5.62s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[39-adam]
+5.61s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[3-muon]
+5.56s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[39-lion]
+5.56s call     tests/test_conformance_se.py::test_each_reading_is_centred_at_its_level_in_its_regime[few entries, pooled copies varying]
+5.55s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[heads-adam-1-1]
+5.52s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[readout_into_stack-muon]
+5.50s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[21-muon]
+5.45s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[3-adam]
+5.34s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[rms-sgd-4-4]
+5.30s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[heads-sgd-1-1]
+5.20s call     tests/test_batch_norm_statistics.py::test_width_slopes_match_the_engine_under_batch_statistics[batch_norm_2d-64]
+5.18s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output
+5.13s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[heads-sgd-4-4]
+5.10s call     tests/test_primitives.py::test_fixed_sequence_attention_states_no_gradient_regime_over_positions[completep_transformer]
+5.03s call     tests/test_claims_trained_attention.py::test_cross_term_second_moment[4-2]
+4.97s call     tests/test_primitives.py::test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_branch
+4.97s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[8-muon]
+4.96s call     tests/test_claims_trained_attention.py::test_cross_term_second_moment[2-2]
+4.96s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[rope_heads-adam-1-1]
+4.95s call     tests/test_copies.py::test_generic_copy_graph_derives_its_copies_from_expand
+4.92s call     tests/test_claims_trained_attention.py::test_probability_bound_exceeds_monte_carlo[2-3-widths2]
+4.90s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[multi_stream-lion]
+4.88s call     tests/test_tp_reference.py::test_sweep_entry_preserves_reference_rows_through_the_disposable_worker
+4.84s call     tests/test_claims_limits.py::test_engine_init_scales_of_mlps_match_the_limit
+4.83s call     tests/test_release_slurm.py::test_advance_dry_run_failure_leaves_no_stopped_file
+4.80s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[completep_transformer-hyperp]
+4.79s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[multi_stream-muon]
+4.79s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[completep_transformer-muon]
+4.78s setup    tests/test_claims_programs_as.py::test_fourth_moment_decays_like_n_minus_two
+4.78s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[rope_heads-adam-4-4]
+4.77s call     tests/test_tp_lora.py::test_clt_provenance_survives_the_lora_program
+4.75s call     tests/test_claims_clt.py::test_shifted_tanh_particle_gram_matches_claim_covariance
+4.66s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[completep_transformer-sgd]
+4.65s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[rope_heads-sgd-4-4]
+4.61s call     tests/test_claims_trained_attention.py::test_gaussian_witness_network[2-3]
+4.58s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[completep_transformer-lion]
+4.58s call     tests/test_release_slurm.py::test_advance_matches_the_logged_array_base_id_not_the_running_elements
+4.58s call     tests/test_finite_width.py::test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premise_holds
+4.47s call     tests/test_release_slurm.py::test_a_transient_squeue_failure_recovers
+4.47s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[rope_heads-sgd-1-1]
+4.46s call     tests/test_release_slurm.py::test_run_sbatch_skips_a_completed_run_and_drops_only_a_finished_runs_checkpoint[True]
+4.46s call     tests/test_xarch_smoke.py::test_hyperp_arm_is_the_shipped_optimizer
+4.43s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[sliced-adam-1-1]
+4.33s call     tests/test_release_slurm.py::test_run_sbatch_prunes_a_bench_oom_final_json_like_the_trainer
+4.30s call     tests/test_release_slurm.py::test_run_sbatch_skips_a_completed_run_and_drops_only_a_finished_runs_checkpoint[False]
+4.30s call     tests/test_depth_law.py::test_rho_zero_and_one_are_the_independent_and_coherent_solutions[prenorm sgd]
+4.27s call     tests/test_depth_law.py::test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one[prenorm sgd]
+4.23s call     tests/test_release_slurm.py::test_run_sbatch_fails_on_an_unreadable_final_json
+4.20s call     tests/test_measurable_breakit.py::test_a_positive_floor_plus_a_growing_relu_keeps_spread_routing_stated
+4.18s call     tests/test_release_slurm.py::test_array_jobs_split_each_list_within_max_array_size_and_share_the_node_cap
+4.18s call     tests/test_release_slurm.py::test_array_jobs_refuse_jobs_that_cannot_run_at_once
+4.15s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[35-lion]
+4.13s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[20-adam]
+4.09s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[sliced-adam-4-4]
+4.03s call     tests/test_batch_norm_statistics.py::test_a_wrong_lr_exponent_is_detected[batch_norm_2d-16]
+3.94s call     tests/test_attention_mask_signals.py::test_every_pin_keys_a_shipped_check
+3.88s call     tests/test_depth_law.py::test_the_transfer_keeps_huge_depths_relative[1100]
+3.85s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[14-sgd]
+3.79s call     tests/test_depth_law.py::test_zero_query_attnres_and_prenorm_get_the_same_factors[None]
+3.71s call     tests/test_batch_norm_statistics.py::test_a_wrong_lr_exponent_is_detected[batch_norm_1d-32]
+3.70s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[readout_into_stack-adam]
+3.67s call     tests/test_depth_law.py::test_zero_query_attnres_and_prenorm_get_the_same_factors[rho1]
+3.66s call     tests/test_depth_law.py::test_the_transfer_keeps_huge_depths_relative[100000]
+3.64s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[27-adam]
+3.64s call     tests/test_depth_law.py::test_zero_query_attnres_and_prenorm_get_the_same_factors[rho2]
+3.63s call     tests/test_primitives.py::test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks[stop_gradient-expected2]
+3.59s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[sliced-sgd-4-4]
+3.56s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[34-adam]
+3.56s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[6-sgd]
+3.54s call     tests/test_second_moment.py::test_rules_keep_adams_exponents
+3.53s call     tests/test_first_step_concat_slice.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[sliced-sgd-1-1]
+3.52s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[23-lion]
+3.52s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_known_reads_name_the_full_replicas_ops[deepseek_v4]
+3.51s call     tests/test_attained_step.py::test_capture_uses_rules_a_and_b_only_where_the_row_space_is_kept
+3.49s call     tests/test_attention_mask_signals.py::test_the_prediction_cache_equals_a_fresh_computation_keys_every_input_and_ignores_patched_runs
+3.48s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[21-lion]
+3.47s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[6-muon]
+3.46s call     tests/test_attained_step.py::test_a_parameter_on_a_manifold_states_the_uncertified_capture
+3.46s call     tests/test_tp_reference.py::test_a_gradient_alone_on_the_alignment_is_stated_only_where_a_rule_reads_it
+3.45s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[21-adam]
+3.39s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[23-muon]
+3.38s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[deep_transformer-lion]
+3.37s call     tests/test_depth_law.py::test_zero_query_attnres_and_prenorm_get_the_same_factors[rho3]
+3.35s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[21-sgd]
+3.33s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[22-sgd]
+3.29s call     tests/test_measurable_breakit.py::test_a_sigmoid_of_unbounded_logits_keeps_spread_routing_stated
+3.28s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[23-sgd]
+3.25s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[22-adam]
+3.24s call     tests/test_primitives.py::test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks[None-expected0]
+3.22s call     tests/test_nondegeneracy.py::test_a_later_block_can_be_copy_null_when_the_first_is_not[False]
+3.22s call     tests/test_depth_law.py::test_a_drift_past_one_leaves_the_independent_sum[prenorm adam-drift1]
+3.22s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[6-lion]
+3.17s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gpt-hyperp]
+3.15s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[25-lion]
+3.13s call     tests/test_tp_reference.py::test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else
+3.13s call     tests/test_depth_law.py::test_a_drift_past_one_leaves_the_independent_sum[prenorm adam-drift0]
+3.09s call     tests/test_tp_reference.py::test_a_planted_lr_fault_at_the_mean_zero_order_stays_real_where_the_limit_resolves_the_mean
+3.09s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[22-lion]
+3.03s call     tests/test_order_one_cert.py::test_certificate_files_are_current
+3.01s call     tests/test_depth_law.py::test_without_an_assertion_the_factor_is_undetermined_between_its_limits[prenorm adam]
+3.00s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[26-lion]
+2.98s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[38-muon]
+2.97s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[18-muon]
+2.96s call     tests/test_depth_law.py::test_a_split_not_affine_in_the_sum_is_refused[prenorm adam]
+2.92s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[readout_into_stack-lion]
+2.92s setup    tests/test_depth_law.py::test_rho_zero_and_one_are_the_independent_and_coherent_solutions[prenorm adam]
+2.92s call     tests/test_tp_reference.py::test_a_forced_start_sized_at_the_recurrences_peak_settles
+2.91s call     tests/test_depth_law.py::test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[prenorm adam-1/4]
+2.87s call     tests/test_claims_linear.py::test_even_reused_weight_input_does_not_certify_linear_init_forward[2]
+2.84s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[readout_into_stack-hyperp]
+2.83s call     tests/test_depth_law.py::test_a_kink_the_midpoint_cannot_see_is_refused[prenorm adam]
+2.82s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[28-muon]
+2.82s call     tests/test_depth_law.py::test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum[prenorm adam]
+2.81s call     tests/test_depth_law.py::test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[prenorm adam-3/4]
+2.81s call     tests/test_depth_law.py::test_the_ends_issues_are_carried_labelled[prenorm adam]
+2.74s call     tests/test_primitives.py::test_aligned_members_are_read_from_the_shared_claim
+2.74s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[26-sgd]
+2.74s call     tests/test_copies.py::test_trained_gate_gradients_deviate_wholly
+2.70s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[8-lion]
+2.70s call     tests/test_tp_clamped_norm.py::test_the_clamp_and_an_added_eps_have_one_limit
+2.69s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[26-muon]
+2.69s call     tests/test_depth_law.py::test_a_positive_rho_recovers_the_coherent_exponent_asymptotically[prenorm adam]
+2.69s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[26-adam]
+2.68s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[28-lion]
+2.66s call     tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]
+2.66s call     tests/test_first_step_softmaxes.py::test_the_feature_softmax_rule_has_the_executed_ops_moments[16-0.5-0.0-0.6]
+2.66s call     tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[sgd-default]
+2.65s call     tests/test_copies.py::test_random_static_biases_break_the_symmetry
+2.64s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[28-sgd]
+2.61s call     tests/test_claims_trained_substack.py::test_engine_derivation_is_the_transformer_theorems_hypotheses_and_conclusion[True-1/2]
+2.61s call     tests/test_claims_trained_attention.py::test_score_event_bound[4-2]
+2.61s call     tests/test_claims_no_rank.py::test_spiky_gram_schmidt_direction_has_growing_fourth_moment_while_g_vars_stay_bounded
+2.57s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_stage_stack-adam]
+2.56s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_stage_stack-lion]
+2.54s call     tests/test_claims_linear.py::test_a_depth_fold_on_an_inexact_path_is_noted[copy_per_block]
+2.54s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[28-adam]
+2.54s call     tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[adam-default]
+2.53s call     tests/test_dropout_transfer_cli.py::test_cli_module_rejects_zero_epochs_before_writing
+2.51s setup    tests/test_nondegeneracy.py::test_witnesses_are_valid_dual_certificates[MlpSgd]
+2.49s call     tests/test_claims_trained_attention.py::test_score_event_bound[2-2]
+2.48s setup    tests/test_depth_law.py::test_rho_zero_and_one_are_the_independent_and_coherent_solutions[prenorm sgd]
+2.45s call     tests/test_claims_vardim_real.py::test_engine_limit_model_reproduces_the_certified_values[tanh-sqrt2]
+2.44s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[8-adam]
+2.40s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[32-muon]
+2.38s call     tests/test_claims_elementwise.py::test_disjoint_recorded_scale_masks_keep_multiplier_bounds_stated[2]
+2.38s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_heads-lion]
+2.37s call     tests/test_positivity_init_survey.py::test_normalized_residual_init_rows_stay_blocked_without_derived_side_conditions[zero_embed]
+2.34s call     tests/test_copies.py::test_a_single_stream_gated_residual_needs_no_copy_term[True]
+2.34s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[8-sgd]
+2.29s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[30-sgd]
+2.29s call     tests/test_onset_step_breakit.py::test_compounding_flush_reading_an_alignment_resting_gradient_states_it
+2.27s call     tests/test_attained_step.py::test_a_sign_step_on_a_bias_or_gain_states_attainment_and_sgd_does_not
+2.23s call     tests/test_primitives.py::test_routed_grown_block_statements[fixed_experts_per_top]
+2.23s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_stage_stack-sgd]
+2.19s call     tests/test_claims_programs_as.py::test_executed_output_converges_along_a_coupled_sequence_of_widths
+2.18s call     tests/test_claims_trained_attention.py::test_gaussian_witness_network[2-2]
+2.18s call     tests/test_primitives.py::test_alignment_assumptions_reach_the_derivation_where_a_growing_sum_reads_them
+2.17s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[35-adam]
+2.17s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[32-adam]
+2.13s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[35-muon]
+2.08s call     tests/test_tp_reference.py::test_fixed_mono_routing_reference_matches_dim_routing[True]
+2.08s call     tests/test_depth_law.py::test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum[prenorm sgd]
+2.08s call     tests/test_claims_trained_substack.py::test_engine_derivation_is_the_transformer_theorems_hypotheses_and_conclusion[False-1/2]
+2.08s call     tests/test_claims_trained_attention.py::test_gaussian_witness_network[4-2]
+2.06s call     tests/test_depth_law.py::test_a_drift_past_one_leaves_the_independent_sum[prenorm sgd-drift0]
+2.05s call     tests/test_depth_law.py::test_the_ends_issues_are_carried_labelled[prenorm sgd]
+2.02s call     tests/test_tp_reference.py::test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_order_without_it
+2.02s call     tests/test_depth_law.py::test_a_kink_the_midpoint_cannot_see_is_refused[prenorm sgd]
+2.02s call     tests/test_depth_law.py::test_a_drift_past_one_leaves_the_independent_sum[prenorm sgd-drift1]
+2.01s call     tests/test_tp_reference.py::test_fixed_mono_routing_reference_matches_dim_routing[False]
+2.00s call     tests/test_depth_law.py::test_a_positive_rho_recovers_the_coherent_exponent_asymptotically[prenorm sgd]
+2.00s call     tests/test_depth_law.py::test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[prenorm sgd-3/4]
+2.00s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[35-sgd]
+1.99s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[32-lion]
+1.97s call     tests/test_depth_law.py::test_without_an_assertion_the_factor_is_undetermined_between_its_limits[prenorm sgd]
+1.96s call     tests/test_depth_law.py::test_a_split_not_affine_in_the_sum_is_refused[prenorm sgd]
+1.96s call     tests/test_depth_law.py::test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[prenorm sgd-1/4]
+1.95s call     tests/test_positivity_init_survey.py::test_normalized_residual_init_rows_stay_blocked_without_derived_side_conditions[tied_depth]
+1.93s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[32-sgd]
+1.92s call     tests/test_claims_linear.py::test_tied_head_is_derived_coherent
+1.90s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[20-sgd]
+1.90s call     tests/test_primitives.py::test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feature_sum[True-expected0]
+1.89s call     tests/test_nondegeneracy.py::test_a_fixed_norm_eps_outgrowing_its_moment_is_reported
+1.89s call     tests/test_claims_programs_as.py::test_degenerate_fourth_moment_decays_like_n_minus_two
+1.86s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[19-adam]
+1.85s call     tests/test_fuzz_ops.py::test_every_soup_entry_builds_somewhere
+1.85s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[19-muon]
+1.84s call     tests/test_release_seeds.py::test_an_exact_laws_decay_exclusion_power_is_its_noncentral_f[8]
+1.84s call     tests/test_tp_reference.py::test_reading_the_derivations_own_assumptions_reproduces_its_orders
+1.83s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[20-muon]
+1.81s call     tests/test_claims_no_rank.py::test_witness_empirical_pivot_is_positive_and_vanishes_like_n_to_minus_half
+1.80s call     tests/test_claims_trained_substack.py::test_engine_derivation_is_the_transformer_theorems_hypotheses_and_conclusion[True-1]
+1.80s call     tests/test_primitives.py::test_attention_backward_regimes_rest_on_the_parameters_upstream_of_their_input
+1.79s call     tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[max-sgd]
+1.78s call     tests/test_primitives.py::test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks[frozen-expected1]
+1.77s call     tests/test_release_seeds.py::test_an_exact_laws_decay_exclusion_power_is_its_noncentral_f[5]
+1.77s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[19-lion]
+1.77s call     tests/test_claims_clt.py::test_layered_gram_evaluator_matches_the_linear_chain
+1.76s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[19-sgd]
+1.76s call     tests/test_claims_linear.py::test_pretraining_deepcopy_retains_init_coherence[None-True]
+1.75s call     tests/test_claims_linear.py::test_pretraining_deepcopy_retains_init_coherence[explicit-True]
+1.72s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[34-muon]
+1.71s call     tests/test_claims_vardim_real.py::test_engine_limit_model_reproduces_the_certified_values[tanh-equal]
+1.71s call     tests/test_claims_clt.py::test_hessian_slope_evaluator_matches_the_duplicated_input_witness
+1.71s call     tests/test_tp_reference.py::test_planted_init_fault_is_a_tp_larger_row
+1.70s call     tests/test_tp_reference.py::test_spatial_unfold_inside_a_depth_stack_reference_runs_through_training[sgd]
+1.68s call     tests/test_second_moment.py::test_first_step_of_a_vector_block_and_the_loud_matrix_case
+1.68s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[20-lion]
+1.68s call     tests/test_copies.py::test_a_single_stream_gated_residual_needs_no_copy_term[False]
+1.66s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[34-lion]
+1.66s call     tests/test_claims_elementwise.py::test_residual_stack_of_mlp_blocks[True]
+1.62s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[growing_topk]
+1.61s call     tests/test_tp_reference.py::test_fixed_spatial_maps_reference_rows_are_compares[unfold]
+1.61s call     tests/test_claims_trained_substack.py::test_engine_derivation_is_the_transformer_theorems_hypotheses_and_conclusion[False-1]
+1.60s call     tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[avg-sgd]
+1.58s call     tests/test_claims_linear.py::test_pretraining_deepcopy_retains_init_coherence[override2-False]
+1.56s call     tests/test_claims_linear.py::test_a_unit_tied_head_is_unit_through_one_of_its_terms[default]
+1.56s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[27-muon]
+1.56s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[36-adam]
+1.55s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[34-sgd]
+1.55s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[36-muon]
+1.54s call     tests/test_tp_reference.py::test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading_it[replica]
+1.52s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[36-sgd]
+1.51s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[blocks]
+1.50s call     tests/test_claims_no_rank.py::test_witness_fourth_moments_approach_the_limit
+1.49s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[window_over_fixed_queries]
+1.49s call     tests/test_first_step_softmaxes.py::test_the_feature_softmax_rule_has_the_executed_ops_moments[8-1.0-0.5-0.3]
+1.49s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[growing_window]
+1.49s call     tests/test_claims_elementwise.py::test_residual_stack_of_mlp_blocks[False]
+1.48s call     tests/test_nondegeneracy.py::test_a_later_block_can_be_copy_null_when_the_first_is_not[True]
+1.48s call     tests/test_claims_programs_as.py::test_fourth_moment_decays_like_n_minus_two
+1.48s call     tests/test_claims_trained_attention.py::test_the_shared_derivation_equals_a_fresh_one_for_its_variant[heads]
+1.47s call     tests/test_precision_range.py::test_stored_exponents_follow_the_gauge[transformer]
+1.46s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hourglass-hyperp]
+1.46s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[27-sgd]
+1.43s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[36-lion]
+1.43s call     tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[max-adam]
+1.42s call     tests/test_tp_clamped_norm.py::test_a_clamp_on_a_gaussian_products_noise_passes_the_finite_width_step_check
+1.40s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hourglass-muon]
+1.40s call     tests/test_claims_prenorm_limit.py::test_init_stream_follows_the_limit_recursion[<lambda>-relu]
+1.39s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[17-muon]
+1.38s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[17-lion]
+1.38s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[fixed_queries]
+1.38s call     tests/test_tp_reference.py::test_fixed_spatial_maps_reference_rows_are_compares[spatial_transform]
+1.37s call     tests/test_tp_reference.py::test_spatial_unfold_inside_a_depth_stack_reference_runs_through_training[adam]
+1.36s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[self_attention]
+1.36s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[17-adam]
+1.36s call     tests/test_primitives.py::test_backward_regimes_do_not_depend_on_the_tensor_scales[normalized]
+1.35s call     tests/test_claims_prenorm_limit.py::test_init_stream_follows_the_limit_recursion[tanh-tanh]
+1.33s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[14-muon]
+1.33s call     tests/test_primitives.py::test_fixed_sequence_attention_states_no_gradient_regime_over_positions[gpt]
+1.33s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[causal]
+1.32s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[27-lion]
+1.32s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[fixed_topk]
+1.29s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hourglass-lion]
+1.28s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[17-sgd]
+1.27s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[2-muon]
+1.27s call     tests/test_claims_linear.py::test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write
+1.25s call     tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[avg-adam]
+1.25s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_attention_block-adam]
+1.23s call     tests/test_primitives.py::test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_scores[True-expected0]
+1.22s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[2-sgd]
+1.22s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[14-lion]
+1.22s call     tests/test_tp_reference.py::test_fixed_spatial_maps_reference_rows_are_compares[spatial_pool]
+1.20s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[38-sgd]
+1.18s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hourglass-sgd]
+1.18s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gpt-muon]
+1.17s call     tests/test_fuzz_ops.py::test_every_control_s_structure_arises
+1.17s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[1-lion]
+1.17s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[14-adam]
+1.17s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[hourglass-adam]
+1.15s call     tests/test_second_moment.py::test_only_adam_and_lion_are_plain_torch_steps
+1.15s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[fixed_window]
+1.15s call     tests/test_nondegeneracy.py::test_a_key_bias_is_invariant_through_the_softmax
+1.15s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[1-muon]
+1.14s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[2-adam]
+1.14s call     tests/test_typed_refusals.py::test_an_exhausted_built_search_never_escapes_a_public_entry_point_untyped
+1.13s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[1-adam]
+1.13s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gpt-adam]
+1.11s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[1-sgd]
+1.10s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gpt-sgd]
+1.10s call     tests/test_attention_mask_signals.py::test_the_batched_caches_equal_a_fresh_computation_and_key_every_input[_passes]
+1.10s call     tests/test_claims_linear.py::test_projected_graph_retains_init_coherence[<lambda>-unembed-False]
+1.09s call     tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[adam]
+1.09s call     tests/test_primitives.py::test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums[cross_attention]
+1.08s call     tests/test_primitives.py::test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores
+1.08s call     tests/test_claims_prenorm_limit.py::test_limit_moments_at_init_are_the_recursion_and_outputs_converge
+1.08s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[4-sgd]
+1.07s call     tests/test_positivity_init_survey.py::test_survey_rejects_an_uncited_init_row
+1.07s call     tests/test_claims_linear.py::test_a_unit_tied_head_is_unit_through_one_of_its_terms[stability]
+1.07s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[9-adam]
+1.06s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gpt-lion]
+1.05s call     tests/test_tp_reference.py::test_a_planted_lr_fault_is_real_from_its_first_step
+1.04s call     tests/test_nondegeneracy.py::test_trained_scale_rows_are_definitions_and_noise_rows_read_their_inputs
+1.04s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_attention_block-hyperp]
+1.03s call     tests/test_primitives.py::test_routed_sign_coherence_reaches_upstream_through_a_routed_backward[fixed_member_fan_out]
+1.02s call     tests/test_tp_clamped_norm.py::test_a_zero_eps_clamp_on_untracked_noise_refuses
+1.02s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[38-adam]
+1.02s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[4-lion]
+1.00s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[deep_transformer-hyperp]
+1.00s call     tests/test_onset_step_breakit.py::test_a_gradient_coupled_l2_keeps_the_alignment_its_decay_reads
+1.00s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[transformer-hyperp]
+1.00s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[38-lion]
+0.99s call     tests/test_conformance_se.py::test_each_reading_is_centred_at_its_level_in_its_regime[shared seed scale, copies fixed]
+0.99s call     tests/test_attention_mask_signals.py::test_the_batched_caches_equal_a_fresh_computation_and_key_every_input[_moments]
+0.99s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[16-muon]
+0.98s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[4-adam]
+0.97s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[9-muon]
+0.96s call     tests/test_primitives.py::test_a_derivation_reports_its_primitives_stated_assumptions
+0.96s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[4-muon]
+0.95s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[16-sgd]
+0.94s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_attention_block-lion]
+0.94s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[deep_transformer-muon]
+0.94s call     tests/test_primitives.py::test_norm_eps_dominance_is_stated_by_everything_that_normalises
+0.94s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[16-adam]
+0.94s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[deep_transformer-adam]
+0.93s call     tests/test_primitives.py::test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight[untied]
+0.92s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-lion]
+0.91s call     tests/test_copies.py::test_attention_carries_copies_along_its_kept_axes
+0.90s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[16-lion]
+0.90s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[transformer-lion]
+0.90s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[25-muon]
+0.89s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-hyperp]
+0.89s call     tests/test_nondegeneracy.py::test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims[attention]
+0.89s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[9-lion]
+0.88s call     tests/test_primitives.py::test_tied_transformer_states_random_backward_independence_at_init
+0.88s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[9-sgd]
+0.88s call     tests/test_claims_linear.py::test_gated_rows_add_coherently_unless_the_gate_is_mean_zero[pretrained_gain]
+0.87s call     tests/test_copies.py::test_copy_deviation_nonconvergence_is_reported
+0.87s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[2-lion]
+0.87s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[transformer-muon]
+0.87s call     tests/test_primitives.py::test_backward_regimes_do_not_depend_on_the_tensor_scales[prenorm]
+0.87s call     tests/test_primitives.py::test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight[tied_depth]
+0.87s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[transformer-adam]
+0.86s call     tests/test_primitives.py::test_fixed_sequence_attention_states_no_gradient_regime_over_positions[deep_transformer]
+0.86s call     tests/test_primitives.py::test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight[tied_head]
+0.85s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[25-adam]
+0.85s call     tests/test_precision_range.py::test_a_lookups_batch_law_on_its_read_columns_is_not_derived[lookup]
+0.85s call     tests/test_claims_linear.py::test_an_own_component_no_path_carries_is_reported
+0.84s call     tests/test_primitives.py::test_coherent_tied_linear_use_reports_the_clt_forward_assumption_of_its_remainder
+0.83s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[deep_transformer-sgd]
+0.83s call     tests/test_precision_range.py::test_rows_state_what_their_gradient_order_rests_on
+0.82s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[0-adam]
+0.82s call     tests/test_first_step_softmaxes.py::test_the_feature_softmax_rule_has_the_executed_ops_moments[4-2.0-0.9--0.4]
+0.82s call     tests/test_primitives.py::test_fixed_sequence_attention_states_no_gradient_regime_over_positions[transformer]
+0.80s call     tests/test_tp_reference.py::test_fixed_score_maps_reference_rows_are_compares[masked_score_maps]
+0.79s call     tests/test_claims_trained_deep.py::test_claim_scales_are_the_derived_rules
+0.79s call     tests/test_tp_reference.py::test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real
+0.78s call     tests/test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-resnet]
+0.78s call     tests/test_fuzz_ops.py::test_every_activation_is_drawn
+0.78s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[0-muon]
+0.78s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[25-sgd]
+0.75s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-muon]
+0.74s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[transformer-sgd]
+0.73s call     tests/test_release_seeds.py::test_the_noncentral_t_beyond_scipys_range_is_an_independent_quadratures
+0.73s call     tests/test_primitives.py::test_tensor_program_assumptions_follow_the_linear_readings_that_use_them
+0.72s call     tests/test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-resnet]
+0.72s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[0-lion]
+0.72s call     tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[max-adam]
+0.72s call     tests/test_tp_reference.py::test_fixed_score_maps_reference_rows_are_compares[score_bias]
+0.71s call     tests/test_nondegeneracy.py::test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims[stack]
+0.71s call     tests/test_claims_no_rank.py::test_transposed_program_fourth_moments_approach_the_limit
+0.71s call     tests/test_tp_reference.py::test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims
+0.71s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[0-sgd]
+0.70s call     tests/test_claims_linear.py::test_gated_rows_add_coherently_unless_the_gate_is_mean_zero[random_scalar_gate]
+0.70s call     tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[max-sgd]
+0.69s call     tests/test_claims_steps.py::test_transpose_reuse_upper_any_dependence
+0.69s call     tests/test_nondegeneracy.py::test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim[hardswish]
+0.69s call     tests/test_claims_vardim_real.py::test_quadrature_converged[tanh]
+0.68s call     tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[adaptive_max-adam]
+0.68s call     tests/test_claims_linear.py::test_a_split_readout_under_an_imposed_scale_is_unit_along_it[width-power1]
+0.67s call     tests/test_claims_linear.py::test_gated_rows_add_coherently_unless_the_gate_is_mean_zero[random_gain]
+0.67s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-adam]
+0.67s call     tests/test_primitives.py::test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch
+0.67s call     tests/test_primitives.py::test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feature_sum[False-expected1]
+0.66s call     tests/test_two_moment_protocol.py::test_skew_normalization_recovers_iid_and_alternative_exponents
+0.66s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[18-adam]
+0.65s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[24-muon]
+0.65s call     tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[max-muon]
+0.65s call     tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[adaptive_max-sgd]
+0.65s call     tests/test_precision_range.py::test_stored_exponents_follow_the_gauge[attention]
+0.64s call     tests/test_precision_range.py::test_a_lookups_batch_law_on_its_read_columns_is_not_derived[detached-readout]
+0.64s call     tests/test_nondegeneracy.py::test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim[relu6]
+0.63s call     tests/test_tp_reference.py::test_the_callers_derivation_is_the_one_compared[sgd]
+0.63s call     tests/test_claims_linear.py::test_gated_rows_add_coherently_unless_the_gate_is_mean_zero[random_bias]
+0.63s call     tests/test_tp_reference.py::test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading_it[noisy limit]
+0.63s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-sgd]
+0.62s call     tests/test_primitives.py::test_hyper_residual_stream_gradient_regime_is_gated_on_the_stream_count[fixed_streams]
+0.62s call     tests/test_copies.py::test_stream_change_nonconvergence_is_reported
+0.62s call     tests/test_finite_width.py::test_the_collision_law_is_bound_to_its_trace_shape
+0.62s call     tests/test_primitives.py::test_routed_sign_coherence_reaches_upstream_through_a_routed_backward[growing_member_fan_out]
+0.62s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[37-lion]
+0.61s call     tests/test_nondegeneracy.py::test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim[silu]
+0.61s call     tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[adaptive_max-muon]
+0.61s call     tests/test_two_step_cert.py::test_node_checks_pass
+0.61s call     tests/test_claims_vardim_real.py::test_quadrature_converged[energy]
+0.61s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[7-muon]
+0.61s call     tests/test_primitives.py::test_routed_grown_block_statements[fixed_top]
+0.60s call     tests/test_nondegeneracy.py::test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim[tanh]
+0.60s call     tests/test_attained_step.py::test_a_unit_row_moment_is_its_own_guard
+0.60s call     tests/test_tp_reference.py::test_fixed_scan_rows_are_compares[sgd]
+0.60s call     tests/test_tp_reference.py::test_the_callers_derivation_is_the_one_compared[adam]
+0.59s call     tests/test_tp_finite_slopes.py::test_measure_executes_a_joint_width_positions_ray_end_to_end
+0.59s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[37-muon]
+0.59s call     tests/test_primitives.py::test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight[two_streams]
+0.59s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[18-sgd]
+0.59s call     tests/test_nonfinite_readings.py::test_a_key_masked_tensors_masked_entries_are_not_a_non_finite_reading
+0.58s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_attention-hyperp]
+0.58s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_attention_block-sgd]
+0.57s call     tests/test_nondegeneracy.py::test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim[hardsigmoid]
+0.57s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[24-adam]
+0.57s call     tests/test_nondegeneracy.py::test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim[gelu]
+0.56s call     tests/test_claims_steps.py::test_sgd_step_correlation_monte_carlo
+0.56s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[37-sgd]
+0.55s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[18-lion]
+0.55s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[5-adam]
+0.55s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp_with_positions-hyperp]
+0.55s call     tests/test_claims_step_constants.py::test_coherence_ratios_are_stated_only_when_a_factor_reads_them
+0.55s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[24-sgd]
+0.55s call     tests/test_claims_linear.py::test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_violation
+0.54s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gated_residual-adam]
+0.54s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[24-lion]
+0.54s call     tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[topk_moe-adam]
+0.54s call     tests/test_tp_reference.py::test_a_rope_buffer_requires_a_provider_and_accepts_a_declared_family
+0.53s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_attention_block-muon]
+0.53s call     tests/test_tp_clamped_norm.py::test_the_refused_gradient_through_a_normaliser_leaves_its_gain
+0.53s call     tests/test_tp_reference.py::test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading_it[saturated noisy limit]
+0.53s call     tests/test_primitives.py::test_backward_alignment_rests_on_the_parameters_upstream_of_a_grown_part[MUON-False]
+0.52s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[5-sgd]
+0.52s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_tanh_stack-adam]
+0.52s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[5-muon]
+0.52s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[attention_block-muon]
+0.52s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[37-adam]
+0.52s call     tests/test_tp_reference.py::test_a_copy_sums_common_part_is_stated_on_the_parameters_it_sets
+0.52s call     tests/test_nondegeneracy.py::test_capture_does_not_change_the_derivation
+0.51s call     tests/test_claims_trained_attention.py::test_the_shared_derivation_equals_a_fresh_one_for_its_variant[head_dim]
+0.51s call     tests/test_claims_linear.py::test_projected_graph_retains_init_coherence[<lambda>-scores-True]
+0.51s call     tests/test_tp_reference.py::test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined
+0.50s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[attention_block-adam]
+0.50s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_attention-muon]
+0.49s call     tests/test_claims_trained_attention.py::test_chi_lower_tail
+0.49s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gated_residual-hyperp]
+0.49s call     tests/test_tp_lora.py::test_the_adapters_move_in_the_limit
+0.49s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_tanh_stack-hyperp]
+0.48s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[7-sgd]
+0.48s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_attention-lion]
+0.48s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[7-adam]
+0.48s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gated_residual-muon]
+0.48s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_stack-hyperp]
+0.48s call     tests/test_tp_reference.py::test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_alignment[NoLimit]
+0.48s call     tests/test_claims_linear.py::test_gated_rows_add_coherently_unless_the_gate_is_mean_zero[plain]
+0.48s call     tests/test_claims_vardim_real.py::test_quadrature_converged[cross]
+0.48s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[attention_block-hyperp]
+0.48s call     tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+0.48s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_tanh_stack-muon]
+0.48s call     tests/test_onset_step_breakit.py::test_precision_range_rows_cover_the_runs_peak_gradient
+0.48s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[29-adam]
+0.47s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[attention_block-sgd]
+0.47s call     tests/test_claims_linear.py::test_a_forward_reading_repeated_rows_as_a_clt_sum_is_a_violation
+0.47s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_stack-muon]
+0.47s call     tests/test_claims_linear.py::test_gated_rows_add_coherently_unless_the_gate_is_mean_zero[constant_gain]
+0.47s call     tests/test_primitives.py::test_backward_alignment_rests_on_the_parameters_upstream_of_a_grown_part[ADAM-True]
+0.46s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[topk_moe-hyperp]
+0.46s call     tests/test_nondegeneracy.py::test_grown_propagation_rows_retain_delta_claim_and_input_role
+0.46s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp_with_positions-lion]
+0.46s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_attention-sgd]
+0.46s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp_with_positions-adam]
+0.46s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gated_residual-lion]
+0.46s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_attention-adam]
+0.46s call     tests/test_precision_range.py::test_batch_and_duration_exponents
+0.46s call     tests/test_attention_mask_signals.py::test_the_executed_statistics_caches_equal_a_fresh_computation_and_key_every_input[covariances]
+0.46s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[7-lion]
+0.45s call     tests/test_nondegeneracy.py::test_loss_read_is_not_invariant_despite_a_normalising_consumer
+0.45s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_stack-lion]
+0.45s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_stack-adam]
+0.44s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_mlp_stack-lion]
+0.44s call     tests/test_tp_reference.py::test_fixed_scan_rows_are_compares[adam]
+0.44s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[5-lion]
+0.44s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[attention_block-lion]
+0.44s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[11-muon]
+0.43s call     tests/test_tp_rank_regime.py::test_rank_read_at_the_limits_counts_agrees_on_the_update_rows
+0.43s call     tests/test_claims_linear.py::test_a_depth_fold_on_an_inexact_path_is_noted[same_rows]
+0.43s call     tests/test_claims_linear.py::test_rows_every_block_repeats_beside_a_per_block_part_add_coherently
+0.43s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_stack-sgd]
+0.43s call     tests/test_tp_reference.py::test_a_full_rank_derivation_is_out_of_reach_and_the_limit_regime_one_runs
+0.43s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[topk_moe-adam]
+0.42s call     tests/test_attained_step.py::test_the_checks_catch_mis_declarations[PostSecondMoment.needs_attained_step]
+0.42s call     tests/test_tp_reference.py::test_fixed_scan_rows_are_compares[muon]
+0.42s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[11-adam]
+0.42s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[gated_residual-sgd]
+0.42s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_tanh_stack-lion]
+0.42s call     tests/test_claims_trained_attention.py::test_trained_block_has_the_engine_exponents[heads]
+0.42s call     tests/test_primitives.py::test_backward_alignment_rests_on_the_parameters_upstream_of_a_grown_part[SGD-False]
+0.41s call     tests/test_claims_linear.py::test_an_untied_head_beside_depth_written_embeddings_reads_no_own_rows
+0.41s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[topk_moe-muon]
+0.41s call     tests/test_conformance_se.py::test_module_conformance_reports_the_slope_se[4]
+0.41s call     tests/test_tp_rank_regime.py::test_refusal_keeps_the_v5_rows_out
+0.41s call     tests/test_batch_norm_statistics.py::test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients[batch_norm]
+0.41s call     tests/test_tp_reference.py::test_fixed_buffer_reference_rows_match_compare[scale]
+0.41s call     tests/test_claims_trained_deep.py::test_prop_alignment_alpha_statement
+0.41s call     tests/test_tp_reference.py::test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_alignment[InvalidState]
+0.41s call     tests/test_tp_reference.py::test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight[adam]
+0.40s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[29-lion]
+0.40s call     tests/test_primitives.py::test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight[parallel_reuse]
+0.40s call     tests/test_finite_width.py::test_report_gives_each_read_its_side_and_drift_and_none_far_after
+0.40s call     tests/test_primitives.py::test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight[parallel_untied]
+0.40s call     tests/test_batch_norm_statistics.py::test_a_depth_stack_states_the_coupling_and_holds_every_block
+0.40s call     tests/test_tp_claim_bridge.py::test_the_particle_fluctuation_contraction_is_applied_after_step_zero
+0.40s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[11-lion]
+0.40s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[29-muon]
+0.40s call     tests/test_tp_claim_bridge.py::test_initialized_weight_and_output_read_gaussian_claim
+0.40s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_mlp_stack-muon]
+0.39s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[29-sgd]
+0.39s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[e4m3-1]
+0.39s call     tests/test_claims_linear.py::test_own_rows_every_block_writes_add_over_its_depth[two_writes]
+0.39s call     tests/test_claims_steps.py::test_transpose_reuse_mixed_monte_carlo
+0.38s call     tests/test_claims_step_constants.py::test_the_function_space_step_of_a_sign_update
+0.38s call     tests/test_claims_elementwise.py::test_residual_stack_uncorrelated_dependent_branches
+0.38s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_mlp_stack-hyperp]
+0.38s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[topk_moe-sgd]
+0.38s call     tests/test_finite_width.py::test_a_declared_crossover_round_trips_the_rules_json
+0.38s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[topk_moe-lion]
+0.37s call     tests/test_tp_reference.py::test_fixed_buffer_reference_rows_match_compare[offset]
+0.37s call     tests/test_batch_norm_statistics.py::test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients[reflect_padded_conv_between]
+0.37s call     tests/test_two_moment_protocol.py::test_rendered_group_learning_rates_control_the_shipped_training
+0.37s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[slow_stream-hyperp]
+0.37s call     tests/test_tp_clamped_norm.py::test_a_row_at_zero_norm_is_clamped_exactly
+0.37s call     tests/test_claims_trained_attention.py::test_heads_concentration
+0.37s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[11-sgd]
+0.36s call     tests/test_tp_reference.py::test_fixed_score_maps_reference_rows_are_compares[group_softmax]
+0.36s call     tests/test_tp_reference.py::test_fixed_buffer_reference_rows_match_compare[rope]
+0.36s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_tanh_stack-sgd]
+0.36s call     tests/test_claims_no_rank.py::test_transposed_program_limit_row_map_and_pivots
+0.36s call     tests/test_claims_trained_attention.py::test_trained_block_has_the_engine_exponents[head_dim]
+0.36s call     tests/test_precision_range.py::test_a_moment_of_other_than_the_gradient_has_no_gradient_square_row
+0.36s call     tests/test_tp_reference.py::test_muon_reads_the_limits_rank_regime_of_a_growing_by_fixed_grid_linear
+0.35s call     tests/test_tp_reference.py::test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight[sgd]
+0.35s call     tests/test_primitives.py::test_scheduling_runs_with_torch_unavailable
+0.35s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[slow_stream-muon]
+0.35s call     tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[mlp-adam]
+0.34s call     tests/test_first_step_concat_slice.py::test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step
+0.34s call     tests/test_primitives.py::test_routed_sign_coherence_reaches_upstream_through_a_routed_backward[fixed_M]
+0.34s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[slow_stream-sgd]
+0.34s call     tests/test_primitives.py::test_routed_grown_block_statements[fixed_experts_and_top]
+0.34s call     tests/test_batch_norm_statistics.py::test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients[group_norm]
+0.34s call     tests/test_claims_linear.py::test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_so[attention]
+0.34s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[slow_stream-adam]
+0.34s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[fp16-0]
+0.33s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[e4m3-0]
+0.33s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[tied_roundtrip-muon]
+0.33s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[e4m3-2]
+0.33s call     tests/test_first_step_softmaxes.py::test_sink_attention_refuses_what_its_row_law_does_not_carry[dense-tokens-True-values correlated across positions]
+0.33s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[fp16-2]
+0.33s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_mlp_stack-adam]
+0.32s call     tests/test_claims_trained_attention.py::test_gaussian_value_row_identity_is_headwise
+0.32s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[tied_roundtrip-adam]
+0.32s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[prenorm_mlp_stack-sgd]
+0.32s call     tests/test_claims_elementwise.py::test_product_change_moments_is_stated_by_every_product
+0.32s call     tests/test_typed_refusals.py::test_a_seed_with_zero_rms_has_no_log_slope
+0.32s call     tests/test_tp_reference.py::test_a_planted_fault_on_either_side_of_the_held_eps_stays_real[embed]
+0.32s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[tied_roundtrip-hyperp]
+0.32s call     tests/test_conformance_se.py::test_se_matches_the_monte_carlo_sd_of_the_slope[1]
+0.32s call     tests/test_nondegeneracy.py::test_report_joins_exponents_onset_and_witnesses
+0.31s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[slow_stream-lion]
+0.31s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[bf16-2]
+0.31s call     tests/test_finite_width.py::test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_count
+0.31s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[fp16-1]
+0.31s call     tests/test_primitives.py::test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight[tied_roundtrip]
+0.31s call     tests/test_primitives.py::test_mix_values_gradient_rests_on_its_target_sum[False-expected1-init]
+0.31s call     tests/test_conformance_se.py::test_graph_conformance_reports_the_slope_se[4]
+0.31s call     tests/test_claims_limits.py::test_layer_concentration_numeric
+0.31s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[13-muon]
+0.31s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[15-sgd]
+0.31s call     tests/test_claims_step_constants.py::test_the_gamma_matched_root_mean
+0.30s call     tests/test_attention_mask_signals.py::test_the_executed_statistics_caches_equal_a_fresh_computation_and_key_every_input[pooled]
+0.30s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[tied_roundtrip-lion]
+0.30s call     tests/test_tp_reference.py::test_the_lp_reads_the_own_fraction_so_the_embedding_init_is_the_largest_stable_one
+0.30s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[tied_roundtrip-sgd]
+0.30s call     tests/test_primitives.py::test_scan_gradient_independence_rests_on_the_parameters_upstream_of_the_scan[training]
+0.30s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[15-muon]
+0.30s call     tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[4-True]
+0.30s call     tests/test_precision_range.py::test_mx_block_fractions_match_algorithm_one[fmt0-dtype0-0]
+0.30s call     tests/test_claims_prenorm_limit.py::test_engine_rules[alpha2]
+0.30s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[31-muon]
+0.30s call     tests/test_primitives.py::test_scan_gradient_independence_rests_on_the_parameters_upstream_of_the_scan[init]
+0.30s call     tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[adam]
+0.29s call     tests/test_conformance_se.py::test_se_matches_the_monte_carlo_sd_of_the_slope[2]
+0.29s call     tests/test_primitives.py::test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_scores[False-expected1]
+0.29s call     tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[2-False]
+0.29s call     tests/test_batch_norm_statistics.py::test_coupling_is_stated_exactly_for_statistics_over_the_batch[batch_norm_1d]
+0.29s call     tests/test_primitives.py::test_random_backward_independence_reaches_a_repeated_block_through_its_stream
+0.29s call     tests/test_claims_vardim_real.py::test_the_wrong_ratio_is_discriminated[energy-wrong2]
+0.29s call     tests/test_tp_reference.py::test_planted_fault_that_grows_logits_is_a_real_disagreement
+0.29s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[bf16-1]
+0.29s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[e5m2-0]
+0.29s call     tests/test_batch_norm_statistics.py::test_coupling_is_stated_exactly_for_statistics_over_the_batch[batch_norm_2d]
+0.29s call     tests/test_precision_range.py::test_stored_exponents_follow_the_gauge[mlp]
+0.29s call     tests/test_paper_references.py::test_evidence_matches_its_tex_excerpts
+0.29s call     tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[4-False]
+0.29s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[30-muon]
+0.29s call     tests/test_typed_refusals.py::test_a_score_bias_on_scores_that_are_not_pairwise_is_a_limit_refusal
+0.28s call     tests/test_tp_reference.py::test_no_order_of_an_mlp_rests_on_the_training_alignment
+0.28s call     tests/test_two_moment_protocol.py::test_seed_pairs_initialization_and_token_streams_across_grid_conditions
+0.28s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[bf16-0]
+0.28s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[13-adam]
+0.28s call     tests/test_batch_norm_statistics.py::test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients[merged_positions]
+0.28s call     tests/test_batch_norm_statistics.py::test_coupling_is_stated_exactly_for_statistics_over_the_batch[group_norm]
+0.28s call     tests/test_first_step_softmaxes.py::test_sink_attention_refuses_what_its_row_law_does_not_carry[tokens-dense-True-keys correlated across positions]
+0.28s call     tests/test_tp_reference.py::test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_judges_its_rows[1e-06]
+0.28s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[e5m2-2]
+0.28s call     tests/test_batch_norm_statistics.py::test_single_group_norm_executes_as_group_norm
+0.28s call     tests/test_tp_reference.py::test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_judges_its_rows[1e-12]
+0.28s call     tests/test_claims_vardim_real.py::test_the_wrong_ratio_is_discriminated[tanh-wrong0]
+0.28s call     tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[1-True]
+0.28s call     tests/test_claims_linear.py::test_own_rows_a_per_block_copy_writes_are_not_derived[copy_per_block]
+0.27s call     tests/test_claims_linear.py::test_own_rows_a_per_block_copy_writes_are_not_derived[before_and_in_block]
+0.27s call     tests/test_tp_clamped_norm.py::test_an_exactly_zero_input_is_clamped_and_a_step_moving_it_refuses
+0.27s call     tests/test_precision_range.py::test_cast_fractions_follow_the_entry_law_along_a_derived_exponent[e5m2-1]
+0.27s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[15-adam]
+0.27s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[31-adam]
+0.27s call     tests/test_claims_prenorm_limit.py::test_one_step_bound[0.5]
+0.27s call     tests/test_batch_norm_statistics.py::test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients[padded_conv_between]
+0.27s call     tests/test_batch_norm_statistics.py::test_coupling_is_stated_exactly_for_statistics_over_the_batch[layer_norm]
+0.27s call     tests/test_tp_reference.py::test_saturation_is_a_real_row_unless_its_input_is_refused[True]
+0.27s call     tests/test_tp_reference.py::test_saturation_is_a_real_row_unless_its_input_is_refused[False]
+0.27s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp-adam]
+0.27s call     tests/test_primitives.py::test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight[untied_roundtrip]
+0.27s call     tests/test_precision_range.py::test_mx_block_fractions_match_algorithm_one[fmt0-dtype0-1]
+0.27s call     tests/test_claims_prenorm_limit.py::test_engine_rules[alpha1]
+0.26s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[13-sgd]
+0.26s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[13-lion]
+0.26s call     tests/test_claims_vardim_real.py::test_the_wrong_ratio_is_discriminated[tanh-wrong1]
+0.26s call     tests/test_tp_lora.py::test_the_lln_only_limit_never_moves_the_adapters
+0.26s call     tests/test_claims_linear.py::test_coherent_init_identity_on_the_executed_linear
+0.26s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[15-lion]
+0.26s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[31-lion]
+0.26s call     tests/test_claims_erf_bridge.py::test_gelu_bounds
+0.26s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[30-adam]
+0.25s call     tests/test_finite_width.py::test_a_batch_scaled_use_count_is_read_along_the_width_and_undetermined_along_the_batch
+0.25s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[norm]
+0.25s call     tests/test_claims_linear.py::test_a_split_readout_under_an_imposed_scale_is_unit_along_it[depth--1]
+0.25s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[pretrained table]
+0.25s call     tests/test_primitives.py::test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach
+0.25s call     tests/test_claims_erf_bridge.py::test_moments_and_laplace_representation
+0.25s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[31-sgd]
+0.25s call     tests/test_claims_prenorm_limit.py::test_one_step_bound[0.75]
+0.25s call     tests/test_claims_step_constants.py::test_the_norm_mean
+0.25s call     tests/test_primitives.py::test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight[pretrained]
+0.25s call     tests/test_claims_prenorm_limit.py::test_engine_rules[alpha0]
+0.25s call     tests/test_primitives.py::test_an_undeclared_backward_switch_only_adds_terms
+0.25s call     tests/test_nondegeneracy.py::test_a_gain_frozen_before_a_norm_states_the_norms_eps_dominance
+0.25s call     tests/test_batch_norm_statistics.py::test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients[unpadded_conv_between]
+0.25s call     tests/test_tp_reference.py::test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains
+0.25s call     tests/test_nondegeneracy.py::test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients[one_summand-True-False]
+0.24s call     tests/test_batch_norm_statistics.py::test_coupling_is_stated_exactly_for_statistics_over_the_batch[batch_norm_eval]
+0.24s call     tests/test_claims_no_rank.py::test_witness_limit_row_map_is_xi0_then_xi1_plus_one
+0.24s call     tests/test_claims_prenorm_limit.py::test_scaled_one_step_bound_at_the_engine_eps[1.0]
+0.24s call     tests/test_claims_step_constants.py::test_expected_gains_of_gaussian_backward_signals
+0.24s call     tests/test_typed_refusals.py::test_a_proof_search_past_its_budget_is_a_derivation_error
+0.24s call     tests/test_primitives.py::test_short_convolution_backward_regimes_reach_upstream[True-growing_kernel]
+0.24s call     tests/test_claims_vardim_real.py::test_the_wrong_ratio_is_discriminated[energy-wrong3]
+0.24s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp-sgd]
+0.24s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[30-lion]
+0.24s call     tests/test_primitives.py::test_random_backward_independence_is_not_stated_where_no_trained_gradient_passes[stop_gradient]
+0.24s call     tests/test_claims_linear.py::test_own_rows_every_block_writes_add_over_its_depth[renamed]
+0.24s call     tests/test_primitives.py::test_short_convolution_backward_regimes_reach_upstream[False-growing_kernel]
+0.24s call     tests/test_claims_linear.py::test_own_rows_every_block_writes_add_over_its_depth[plain]
+0.24s call     tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[1-False]
+0.24s call     tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[2-True]
+0.24s call     tests/test_primitives.py::test_random_backward_independence_follows_a_grouped_broadcast_backward
+0.23s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp-hyperp]
+0.23s call     tests/test_claims_prenorm_limit.py::test_one_step_bound[1.0]
+0.23s call     tests/test_claims_prenorm_limit.py::test_scaled_one_step_bound_at_the_engine_eps[0.75]
+0.23s call     tests/test_claims_clt.py::test_layered_gram_evaluator_refuses_a_singular_kernel_with_propagated_variance
+0.23s call     tests/test_claims_prenorm_limit.py::test_scaled_one_step_bound_at_the_engine_eps[0.5]
+0.23s call     tests/test_claims_vardim_real.py::test_the_wrong_ratio_is_discriminated[cross-wrong4]
+0.23s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp-muon]
+0.22s call     tests/test_primitives.py::test_random_backward_independence_passes_a_frozen_parameter
+0.22s call     tests/test_finite_width.py::test_a_p_eff_above_the_use_count_is_admitted_unless_its_law_bounds_it
+0.22s call     tests/test_conformance_se.py::test_module_conformance_reports_the_slope_se[1]
+0.22s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[position]
+0.22s call     tests/test_precision_range.py::test_an_undeclared_moment_law_has_no_format_placement[post-moment]
+0.22s call     tests/test_claims_trained_deep.py::test_trained_stack_has_the_engine_exponents[1/2]
+0.22s call     tests/test_claims_step_constants.py::test_quintic_divided_difference_matches_the_lean_identity_branches[-0.7-0.2-0.04-1.3-1.3-5]
+0.22s call     tests/test_finite_width.py::test_an_uncertified_estimate_decides_nothing
+0.22s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[dropout]
+0.21s call     tests/test_primitives.py::test_random_backward_independence_is_not_stated_where_no_trained_gradient_passes[frozen]
+0.21s call     tests/test_precision_range.py::test_mx_block_fractions_match_algorithm_one[fmt0-dtype0-2]
+0.21s call     tests/test_generality_audit_lean.py::test_relu6_witness_rows_do_not_borrow_other_activations_attainment
+0.21s call     tests/test_precision_range.py::test_mx_block_fractions_match_algorithm_one[fmt1-dtype1-1]
+0.21s call     tests/test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor_relative_matrices-mlp]
+0.21s call     tests/test_first_step_softmaxes.py::test_sink_attention_refuses_what_its_row_law_does_not_carry[dense-dense-False-a drawn sink logit]
+0.21s call     tests/test_claims_linear.py::test_the_coherent_reading_takes_the_own_components_derived_scale
+0.21s call     tests/test_tp_reference.py::test_every_op_and_parameter_out_of_reach_is_listed
+0.21s call     tests/test_claims_linear.py::test_own_rows_every_block_writes_add_over_its_depth[no_final_norm]
+0.21s call     tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[clamped]
+0.21s call     tests/test_nondegeneracy.py::test_an_invariance_at_a_zero_tensor_is_a_zero_product_not_a_cancellation
+0.21s call     tests/test_tp_reference.py::test_real_of_a_refused_reference_raises
+0.21s call     tests/test_primitives.py::test_short_convolution_backward_regimes_reach_upstream[True-fixed_kernel]
+0.21s call     tests/test_finite_width.py::test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use
+0.20s call     tests/test_nondegeneracy.py::test_a_grown_map_on_the_local_change_is_the_local_calls_own_term
+0.20s call     tests/test_conformance_se.py::test_graph_conformance_reports_the_slope_se[1]
+0.20s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_heads-hyperp]
+0.20s call     tests/test_precision_range.py::test_mx_block_fractions_match_algorithm_one[fmt1-dtype1-0]
+0.20s call     tests/test_precision_range.py::test_mx_block_fractions_match_algorithm_one[fmt1-dtype1-2]
+0.20s call     tests/test_claims_trained_attention.py::test_repeated_tokens_break_value_independence
+0.20s call     tests/test_claims_steps.py::test_transpose_reuse_moments_monte_carlo
+0.20s call     tests/test_fuzz_ops.py::test_deterministic
+0.20s call     tests/test_tp_reference.py::test_a_callers_bad_robust_is_an_error_not_out_of_reach
+0.20s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp_with_positions-muon]
+0.20s call     tests/test_finite_width.py::test_an_uncovered_read_does_not_refuse_the_declaration
+0.20s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp-lion]
+0.20s call     tests/test_claims_step_constants.py::test_the_softmax_backward_energy_reads_the_claims_formula
+0.20s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[lookup_mlp-adam]
+0.20s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[linear]
+0.20s call     tests/test_nondegeneracy.py::test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims[mlp]
+0.20s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[lookup_mlp-muon]
+0.20s call     tests/test_tp_reference.py::test_a_planted_fault_on_either_side_of_the_held_eps_stays_real[W]
+0.20s call     tests/test_tp_reference.py::test_orders_are_memoised_on_what_they_read
+0.19s call     tests/test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor-mlp]
+0.19s call     tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[batch_positions]
+0.19s call     tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[grouped]
+0.19s call     tests/test_claims_trained_deep.py::test_trained_stack_has_the_engine_exponents[1]
+0.19s call     tests/test_nondegeneracy.py::test_a_scalar_gain_before_an_eps_dominated_norm_is_trained
+0.19s call     tests/test_primitives.py::test_short_convolution_backward_regimes_reach_upstream[False-fixed_kernel]
+0.19s call     tests/test_primitives.py::test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_the_weights[stop_gradient-expected2]
+0.19s call     tests/test_primitives.py::test_every_backward_reading_that_changes_in_training_declares_its_regime
+0.19s call     tests/test_grades.py::test_a_derived_parameter_reads_its_resolved_transforms_records[Grafted(norm=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='slow', form='nesterov', orthogonaliser='newton_schulz'), direction=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'))]
+0.19s call     tests/test_claims_step_constants.py::test_the_logit_moment_of_a_readout_reads_its_claim
+0.19s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[tanh]
+0.19s call     tests/test_primitives.py::test_mix_values_gradient_rests_on_its_target_sum[False-expected1-training]
+0.19s call     tests/test_claims_erf_bridge.py::test_float_emulation_is_the_same_algorithm
+0.18s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[gelu]
+0.18s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_mlp-hyperp]
+0.18s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[segments]
+0.18s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[lookup_mlp-hyperp]
+0.18s call     tests/test_claims_vardim_real.py::test_the_wrong_ratio_is_discriminated[cross-wrong5]
+0.18s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[unknown vocab]
+0.18s call     tests/test_tp_reference.py::test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compare_with[refusal1]
+0.18s call     tests/test_second_moment.py::test_derive_and_execute_on_zoo_models[adam_mini-mlp]
+0.18s call     tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[cat_norm-sgd]
+0.18s call     tests/test_finite_width.py::test_a_table_zeroed_by_the_derivations_init_is_undetermined
+0.18s call     tests/test_tp_reference.py::test_only_rows_recorded_past_an_unheld_crossover_are_crossover_rows
+0.18s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[growing vocab]
+0.18s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[zero table]
+0.18s call     tests/test_tp_reference.py::test_a_bug_in_the_limit_propagates_instead_of_a_refusal[NotImplementedError]
+0.18s call     tests/test_nondegeneracy.py::test_traced_biases_keep_their_actual_init
+0.18s call     tests/test_tp_reference.py::test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compare_with[refusal0]
+0.17s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[gain table]
+0.17s call     tests/test_claims_step_constants.py::test_the_readout_coherence_moments_by_monte_carlo
+0.17s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_heads-sgd]
+0.17s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[unknown uses]
+0.17s call     tests/test_grades.py::test_a_derived_parameter_reads_its_resolved_transforms_records[Kronecker(e_left=0.25, e_right=0.25, block=None, rank='full', every=10, memory_class='slow')]
+0.17s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_heads-muon]
+0.17s call     tests/test_primitives.py::test_mix_values_gradient_rests_on_its_target_sum[True-expected0-training]
+0.17s call     tests/test_tp_rank_regime.py::test_growing_counted_rank_is_refused[sqrt-width]
+0.17s call     tests/test_claims_step_constants.py::test_quintic_divided_difference_matches_the_lean_identity_branches[3.4445--4.775-2.0315-0.2-0.7-5]
+0.17s call     tests/test_tp_reference.py::test_other_runtime_errors_propagate
+0.17s call     tests/test_claims_linear.py::test_a_split_readout_divided_by_a_later_op_derives
+0.17s call     tests/test_nondegeneracy.py::test_derive_rejects_a_saddle_init
+0.17s call     tests/test_claims_step_constants.py::test_quintic_divided_difference_matches_the_lean_identity_branches[1.25-0.3--0.08-0.4-1.1-5]
+0.17s call     tests/test_precision_range.py::test_an_undeclared_moment_law_has_no_format_placement[polar-row-moment]
+0.17s call     tests/test_tp_reference.py::test_an_engine_derivation_error_from_parameterize_propagates
+0.17s call     tests/test_precision_range.py::test_init_gradient_behind_a_normaliser_is_its_own_row
+0.16s call     tests/test_grades.py::test_a_derived_parameter_reads_its_resolved_transforms_records[Rotated(left=True, right=True, block=None, rank='full', spread=Fraction(0, 1), decay=None, every=10, memory_class='slow')]
+0.16s call     tests/test_nonfinite_readings.py::test_a_non_finite_rms_along_an_axis_is_a_typed_refusal
+0.16s call     tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[copy_sum-hyperp]
+0.16s call     tests/test_grades.py::test_a_derived_parameter_reads_its_resolved_transforms_records[Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='slow', form='nesterov', orthogonaliser='newton_schulz')]
+0.16s call     tests/test_nonfinite_readings.py::test_a_first_step_with_non_finite_values_is_refused
+0.16s call     tests/test_primitives.py::test_coefficient_gradient_independence_is_stated_only_for_a_growing_sum[True-expected0]
+0.16s call     tests/test_primitives.py::test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_the_weights[None-expected0]
+0.16s call     tests/test_tp_rank_regime.py::test_growing_counted_rank_is_refused[full]
+0.16s call     tests/test_claims_step_constants.py::test_the_reported_betas_are_the_users_not_a_groups_rendered_ones
+0.16s call     tests/test_fuzz_ops.py::test_every_op_reaches_a_loss
+0.16s call     tests/test_grades.py::test_a_derived_parameter_reads_its_resolved_transforms_records[Elementwise(power=2, damped=True, memory_class='slow', moment='entry')]
+0.16s call     tests/test_grades.py::test_a_derived_parameter_reads_its_resolved_transforms_records[Grafted(norm=Identity(memory_class='slow'), direction=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'))]
+0.16s call     tests/test_precision_range.py::test_a_temporal_second_moment_has_no_square_law_window[fixed]
+0.16s call     tests/test_tp_reference.py::test_a_parameter_that_does_not_reach_the_loss_is_left_out_of_the_limit
+0.16s call     tests/test_precision_range.py::test_second_moment_only_where_the_transform_keeps_one
+0.16s call     tests/test_nondegeneracy.py::test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients[through_relu_linear-True-True]
+0.16s call     tests/test_nondegeneracy.py::test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients[through_relu_linear-False-False]
+0.16s call     tests/test_tp_reference.py::test_a_forward_requirement_is_read_at_the_state[excess1-h1-False]
+0.16s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[tied]
+0.16s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[two_heads-adam]
+0.16s call     tests/test_primitives.py::test_backward_regimes_are_read_from_the_claims
+0.16s call     tests/test_tp_reference.py::test_a_forward_requirement_is_read_at_the_state[excess0-h1-True]
+0.16s call     tests/test_claims_linear.py::test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_so[feature_softmax]
+0.15s call     tests/test_grades.py::test_a_derived_parameter_reads_its_resolved_transforms_records[Elementwise(power=1, damped=True, memory_class='slow', moment='entry')]
+0.15s call     tests/test_claims_erf_bridge.py::test_real_algorithm_against_true_erf
+0.15s call     tests/test_beta_clocks.py::test_an_examples_clock_moves_each_gap_by_the_batch_ratio
+0.15s call     tests/test_primitives.py::test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_the_weights[frozen-expected1]
+0.15s call     tests/test_claims_erf_bridge.py::test_float_emulation_ulp_error
+0.15s call     tests/test_batch_norm_statistics.py::test_coupling_is_stated_exactly_for_statistics_over_the_batch[l2_over_batch]
+0.15s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_mlp-muon]
+0.15s call     tests/test_precision_range.py::test_fixed_scale_drift_needs_no_base_value
+0.15s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[cat_norm-muon]
+0.15s call     tests/test_nonfinite_readings.py::test_non_finite_spectral_features_are_refused
+0.15s call     tests/test_grades.py::test_a_manifold_or_coupled_l2_is_not_covariant
+0.15s call     tests/test_grades.py::test_a_derived_parameter_reads_its_resolved_transforms_records[Grafted(norm=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), direction=Identity(memory_class='slow'))]
+0.15s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[lookup_mlp-sgd]
+0.15s call     tests/test_attained_step.py::test_a_wrappers_own_entailing_assumption_discharges_its_inner
+0.15s call     tests/test_nonfinite_readings.py::test_a_nan_loss_gradient_is_not_called_zero
+0.15s call     tests/test_primitives.py::test_a_tied_head_states_random_backward_independence_at_any_vocabulary[fixed_vocab]
+0.15s call     tests/test_tp_reference.py::test_a_bug_in_the_limit_propagates_instead_of_a_refusal[ValueError]
+0.15s call     tests/test_copies.py::test_nonlinear_centered_backward_from_cotangent_deviation[norm]
+0.15s call     tests/test_tp_reference.py::test_a_deliberate_refusal_is_out_of_reach
+0.15s call     tests/test_primitives.py::test_backward_regimes_belong_to_the_gradient_that_reads_them
+0.15s call     tests/test_primitives.py::test_mix_values_gradient_rests_on_its_target_sum[True-expected0-init]
+0.15s call     tests/test_tp_reference.py::test_a_forward_requirement_is_read_at_the_state[excess2-W_out-True]
+0.15s call     tests/test_first_step_concat_slice.py::test_a_repeated_position_selection_states_that_its_scatter_accumulates[distinct]
+0.15s call     tests/test_finite_width.py::test_the_collision_law_reads_only_a_centred_function_of_one_lookup[dense]
+0.14s call     tests/test_first_step_concat_slice.py::test_a_repeated_position_selection_states_that_its_scatter_accumulates[repeated]
+0.14s call     tests/test_precision_range.py::test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan
+0.14s call     tests/test_tp_reference.py::test_a_forward_requirement_is_read_at_the_state[excess3-h1-False]
+0.14s call     tests/test_nondegeneracy.py::test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients[direct-True-True]
+0.14s call     tests/test_precision_range.py::test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns[lookup]
+0.14s call     tests/test_first_step_concat_slice.py::test_a_repeated_position_selection_states_that_its_scatter_accumulates[may coincide]
+0.14s call     tests/test_tp_reference.py::test_a_bug_in_the_limit_propagates_instead_of_a_refusal[KeyError]
+0.14s call     tests/test_claims_elementwise.py::test_broadcast_backward_sum_uncorrelated_dependent_copies
+0.14s call     tests/test_precision_range.py::test_factored_statistics_are_stored_as_the_sums_the_executor_keeps
+0.14s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[copy_sum-hyperp]
+0.14s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[cat_norm-hyperp]
+0.14s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_mlp-lion]
+0.14s call     tests/test_finite_width.py::test_a_mapping_naming_no_sign_read_is_refused_by_both
+0.14s call     tests/test_claims_muon_limit.py::test_network_is_the_engines_muon_parameterization
+0.14s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_mlp-adam]
+0.14s call     tests/test_copies.py::test_nonlinear_centered_backward_from_cotangent_deviation[act]
+0.14s call     tests/test_copies.py::test_copy_indexed_constant_parameter_keeps_stream_exact[norm]
+0.14s call     tests/test_copies.py::test_nonlinear_centered_backward_from_input_deviation[norm]
+0.14s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[mlp_with_positions-sgd]
+0.14s call     tests/test_tp_reference.py::test_op_gaps_stand_when_parameterize_refuses_an_unsettled_derivation
+0.14s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[lookup_mlp-lion]
+0.14s call     tests/test_tp_reference.py::test_a_forward_requirement_is_read_at_the_state[excess4-h1-True]
+0.14s call     tests/test_tp_reference.py::test_op_gaps_stand_when_planted_rules_omit_a_parameter
+0.14s call     tests/test_precision_range.py::test_mlp_exponents_by_hand
+0.14s call     tests/test_tp_reference.py::test_an_unsettled_derivation_is_a_refusal_not_a_crash
+0.14s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[cat_norm-adam]
+0.14s call     tests/test_conformance_se.py::test_the_paired_slope_leaves_its_regime_when_pooled_copies_vary
+0.13s call     tests/test_claims_clt.py::test_shifted_tanh_witness_uses_the_proved_covariance_recursion
+0.13s call     tests/test_copies.py::test_copy_indexed_constant_parameter_keeps_stream_exact[gain]
+0.13s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[cat_norm-lion]
+0.13s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[copy_sum-muon]
+0.13s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[dropout_mlp-sgd]
+0.13s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[cat_norm-sgd]
+0.13s call     tests/test_precision_range.py::test_a_temporal_second_moment_has_no_square_law_window[hybrid]
+0.13s call     tests/test_tp_reference.py::test_a_recurrence_state_outgrowing_the_scale_cap_leaves_every_attainment_undetermined
+0.13s call     tests/test_finite_width.py::test_a_parameter_with_several_reads_is_undetermined_by_both
+0.13s call     tests/test_xarch_smoke.py::test_every_arm_trains[lora-hyperp_spectral]
+0.13s call     tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[lookup_mlp-adam]
+0.13s call     tests/test_claims_programs_as.py::test_the_program_is_degenerate_at_the_operating_point
+0.13s call     tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[zero_batch_positions]
+0.13s call     tests/test_claims_vardim_real.py::test_engine_limit_model_reproduces_the_certified_values[energy-sqrt2]
+0.12s call     tests/test_release_seeds.py::test_margin_power_matches_monte_carlo_of_the_checks_margin[1.0-40-False]
+0.12s call     tests/test_primitives.py::test_a_parameters_own_gradient_uses_its_regimes_trained_reading[training]
+0.12s call     tests/test_precision_range.py::test_sparse_lookup_range_consumers_refuse_whole_tensor_rates[lookup-growing]
+0.12s call     tests/test_precision_range.py::test_an_undeclared_moment_law_has_no_format_placement[gram]
+0.12s call     tests/test_primitives.py::test_a_parameters_own_gradient_uses_its_regimes_trained_reading[init]
+0.12s call     tests/test_first_step_concat_slice.py::test_backward_mutants_fail_the_executed_comparison[concat-by-size]
+0.12s call     tests/test_precision_range.py::test_sparse_lookup_range_consumers_refuse_whole_tensor_rates[detached-readout-fixed]
+0.12s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[dense-block]
+0.12s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[copy_sum-sgd]
+0.12s call     tests/test_beta_clocks.py::test_the_executed_heavy_ball_runs_the_rendered_beta
+0.12s call     tests/test_typed_refusals.py::test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error
+0.12s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[dense-columns]
+0.12s call     tests/test_nondegeneracy.py::test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients[direct-False-False]
+0.12s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[dense-entry]
+0.12s call     tests/test_primitives.py::test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading[training]
+0.12s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[dense-factored]
+0.12s call     tests/test_claims_linear.py::test_evaluate_resolves_init_coherence_like_derive
+0.12s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[dense-rows]
+0.12s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[nonzero_table-False]
+0.12s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[table-True]
+0.12s call     tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[zero_grouped]
+0.12s call     tests/test_primitives.py::test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading[init]
+0.12s call     tests/test_precision_range.py::test_sparse_lookup_range_consumers_refuse_whole_tensor_rates[lookup-fixed]
+0.12s call     tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[zero_clamped]
+0.12s call     tests/test_claims_vardim_real.py::test_recursion_matches_the_hand_derived_values[tanh]
+0.12s call     tests/test_first_step_concat_slice.py::test_backward_mutants_fail_the_executed_comparison[norm-without-floor]
+0.12s call     tests/test_precision_range.py::test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support[unit]
+0.12s call     tests/test_release_seeds.py::test_a_mixs_decay_noncentrality_vanishes_inside_the_decayed_family_and_not_outside
+0.12s call     tests/test_precision_range.py::test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support[mup]
+0.12s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[copy_sum-adam]
+0.12s call     tests/test_claims_vardim_real.py::test_engine_limit_model_reproduces_the_certified_values[energy-equal]
+0.12s call     tests/test_claims_vardim_real.py::test_recursion_matches_the_hand_derived_values[energy]
+0.11s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[lookup-block]
+0.11s call     tests/test_precision_range.py::test_a_temporal_second_moment_has_no_square_law_window[slow]
+0.11s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[lookup-factored]
+0.11s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[lookup-entry]
+0.11s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[lookup-columns]
+0.11s call     tests/test_precision_range.py::test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer[lookup-rows]
+0.11s call     tests/test_claims_clt.py::test_exact_gaussian_quadrature_exposes_finite_particle_non_gaussianity[2]
+0.11s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[copy_sum-lion]
+0.11s call     tests/test_precision_range.py::test_gradient_support_discharge_requires_declared_support[undeclared-primitive]
+0.11s call     tests/test_claims_vardim_real.py::test_engine_limit_model_reproduces_the_certified_values[cross-equal]
+0.11s call     tests/test_typed_refusals.py::test_max_pooling_over_an_infinite_entry_is_a_limit_refusal
+0.11s call     tests/test_tp_clamped_norm.py::test_a_growing_clamped_norm_with_a_zero_row_is_clamped
+0.11s call     tests/test_claims_step_constants.py::test_softmax_backward_second_moment_against_autograd
+0.11s call     tests/test_primitives.py::test_a_regime_about_a_growing_sum_is_stated_only_where_the_sum_grows[0-carriers0]
+0.11s call     tests/test_first_step_concat_slice.py::test_a_trained_weight_shared_by_heads_of_unequal_scale_is_refused
+0.11s call     tests/test_primitives.py::test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan_in[growing_fan_out]
+0.10s call     tests/test_first_step_concat_slice.py::test_backward_mutants_fail_the_executed_comparison[per-head-map-flattened]
+0.10s call     tests/test_claims_elementwise.py::test_gain_param_gradient_uncorrelated_dependent_copies
+0.10s call     tests/test_claims_vardim_real.py::test_engine_limit_model_reproduces_the_certified_values[cross-sqrt2]
+0.10s call     tests/test_precision_range.py::test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns[detached-readout]
+0.10s call     tests/test_release_slurm.py::test_pack_runs_the_element_at_the_arrays_offset
+0.10s call     tests/test_tp_reference.py::test_optimizer_without_a_limit_rule_lists_every_parameter
+0.10s call     tests/test_experiment_helpers.py::test_edge_vertex_is_excluded_from_drift_and_bootstrap
+0.10s call     tests/test_claims_erf_bridge.py::test_continued_fraction_truncation_bound
+0.10s call     tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[muon-shared-uses]
+0.10s call     tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[adam-plain]
+0.10s call     tests/test_fuzz_ops.py::test_json_round_trip
+0.10s call     tests/test_tp_reference.py::test_a_derivation_without_an_optimizer_is_refused
+0.10s call     tests/test_finite_width.py::test_declare_records_the_supplied_damping
+0.10s call     tests/test_fuzz_ops.py::test_recipes_shrink
+0.09s call     tests/test_xarch_smoke.py::test_every_arm_trains[lora-sp]
+0.09s call     tests/test_two_moment_protocol.py::test_fixed_state_shipped_path_feeds_the_validated_estimator
+0.09s call     tests/test_release_slurm.py::test_pack_stops_requeueing_at_the_cap[4-True]
+0.09s call     tests/test_claims_clt.py::test_exact_joint_moments_keep_correlations_but_do_not_make_the_particle_law_gaussian
+0.09s call     tests/test_primitives.py::test_tested_use_conditions_are_stated_only_over_a_growing_fan_in[fixed_fan_in]
+0.09s call     tests/test_primitives.py::test_a_tied_head_states_random_backward_independence_at_any_vocabulary[growing_vocab]
+0.09s call     tests/test_primitives.py::test_conformance_measures_a_graph_without_token_inputs
+0.09s call     tests/test_copies.py::test_nonlinear_centered_backward_from_input_deviation[act]
+0.09s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[divided_table-False]
+0.09s call     tests/test_claims_trained_deep.py::test_propagated_change_cross_terms
+0.09s call     tests/test_two_step_cert.py::test_jets_are_the_taylor_coefficients[x0-rowProg-params0]
+0.09s call     tests/test_claims_vardim_real.py::test_recursion_matches_the_hand_derived_values[cross]
+0.09s call     tests/test_frontend_third_build.py::test_width_axes_state_their_three_builds_and_depth_axes_their_structural_reading
+0.09s call     tests/test_claims_clt.py::test_particle_readout_equals_rescaled_executed_network[1-4]
+0.09s call     tests/test_precision_range.py::test_sparse_lookup_range_consumers_refuse_whole_tensor_rates[detached-readout-growing]
+0.09s call     tests/test_release_slurm.py::test_trace_probe_uses_release_shapes_and_cached_engine
+0.09s call     tests/test_first_step_concat_slice.py::test_rope_pairs_straddling_a_slice_are_refused
+0.09s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[gain-True]
+0.08s call     tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[muon-plain]
+0.08s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[buffer-True]
+0.08s call     tests/test_claims_clt.py::test_disabling_fluctuations_drops_the_readout_but_reports_its_order
+0.08s call     tests/test_finite_width.py::test_an_empty_mapping_leaves_every_sign_read_undetermined
+0.08s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[add-False]
+0.08s call     tests/test_first_step_concat_slice.py::test_backward_mutants_fail_the_executed_comparison[zero-rows-forgotten]
+0.08s call     tests/test_primitives.py::test_tested_use_conditions_are_stated_only_over_a_growing_fan_in[growing_fan_in]
+0.08s call     tests/test_release_slurm.py::test_pack_checks_the_gpu_environment_before_any_task[0]
+0.08s call     tests/test_frontend_third_build.py::test_a_clamped_init_std_is_not_a_reading
+0.08s call     tests/test_first_step_concat_slice.py::test_backward_mutants_fail_the_executed_comparison[zero-rows-step]
+0.08s call     tests/test_precision_range.py::test_a_block_or_floored_statistic_has_no_square_law_window[row-mean]
+0.08s call     tests/test_claims_clt.py::test_particle_readout_equals_rescaled_executed_network[4-1]
+0.08s call     tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[adam-shared-uses]
+0.08s call     tests/test_claims_clt.py::test_particle_readout_equals_rescaled_executed_network[4-3]
+0.08s call     tests/test_finite_width.py::test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them
+0.08s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[zero_factor-True]
+0.08s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[scale-False]
+0.08s call     tests/test_copies.py::test_feature_reduction_annihilates_centered_gradient_in_derive_for
+0.08s call     tests/test_finite_width.py::test_a_sign_read_of_unknown_fan_in_is_undetermined
+0.08s call     tests/test_claims_clt.py::test_particle_readout_equals_rescaled_executed_network[1-1]
+0.08s call     tests/test_primitives.py::test_derive_reports_the_backward_regimes_without_an_optimizer
+0.08s call     tests/test_frontend_third_build.py::test_small_counts_are_read_up_to_one_rounding
+0.08s call     tests/test_finite_width.py::test_rows_measured_before_the_meeting_are_crossed_at_step_one_only
+0.08s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[nan_factor-True]
+0.08s call     tests/test_precision_range.py::test_gradient_support_discharge_requires_declared_support[lookup-beside-a-dense-use]
+0.07s call     tests/test_release_slurm.py::test_pack_stops_requeueing_at_the_cap[5-False]
+0.07s call     tests/test_primitives.py::test_coefficient_gradient_independence_is_stated_only_for_a_growing_sum[False-expected1]
+0.07s call     tests/test_precision_range.py::test_a_block_or_floored_statistic_has_no_square_law_window[eps-floor]
+0.07s call     tests/test_release_slurm.py::test_pack_requeues_a_stopped_task_even_when_a_sibling_failed
+0.07s call     tests/test_finite_width.py::test_an_exact_crossover_of_unknown_slope_onset_may_be_crossed
+0.07s call     tests/test_claims_clt.py::test_engine_readout_init_exponent_is_the_claimed_second_moment_exponent
+0.07s call     tests/test_tp_reference.py::test_live_unstepped_parameter_needs_no_transform_limit
+0.07s call     tests/test_finite_width.py::test_only_an_entrywise_sign_like_transform_has_a_law
+0.07s call     tests/test_primitives.py::test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open[inf_factor-True]
+0.07s call     tests/test_first_step_softmaxes.py::test_the_sink_moments_diagonal_is_the_claims_part_two_on_the_row_law
+0.07s call     tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[sgd-shared-uses]
+0.07s call     tests/test_primitives.py::test_a_regime_about_a_growing_sum_is_stated_only_where_the_sum_grows[1-carriers1]
+0.07s call     tests/test_frontend_third_build.py::test_each_axis_gets_its_own_third_build
+0.07s call     tests/test_finite_width.py::test_a_read_traced_at_one_use_per_step_is_refused_by_both
+0.07s call     tests/test_finite_width.py::test_declaring_p_eff_moves_the_sign_crossovers_to_the_meeting_and_no_rule
+0.07s call     tests/test_two_step_cert.py::test_jets_are_the_taylor_coefficients[x1-colProg-params1]
+0.07s call     tests/test_finite_width.py::test_damping_is_refused_where_p300_10_does_not_hold[eps on g^2]
+0.07s call     tests/test_claims_clt.py::test_correlated_inputs_keep_the_exact_conditional_readout_covariance[1-4]
+0.07s call     tests/test_first_step_concat_slice.py::test_backward_mutants_fail_the_executed_comparison[undiluted]
+0.07s call     tests/test_release_seeds.py::test_a_weak_decay_bound_raises_the_plan
+0.07s call     tests/test_finite_width.py::test_damping_is_refused_where_p300_10_does_not_hold[sign]
+0.07s call     tests/test_claims_clt.py::test_exact_gaussian_quadrature_exposes_finite_particle_non_gaussianity[1]
+0.07s call     tests/test_claims_clt.py::test_correlated_inputs_keep_the_exact_conditional_readout_covariance[4-1]
+0.07s call     tests/test_release_slurm.py::test_pack_fails_without_a_requeue_when_only_failures_remain
+0.07s call     tests/test_finite_width.py::test_still_rows_scale_the_action_not_the_meeting
+0.07s call     tests/test_release_slurm.py::test_pack_finishes_quietly_when_every_task_succeeds
+0.07s call     tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[sgd-plain]
+0.07s call     tests/test_copies.py::test_rope_centered_vjp_scales_below_the_whole_gradient_at_several_widths
+0.07s call     tests/test_release_seeds.py::test_margin_power_matches_monte_carlo_of_the_checks_margin[0.5-12-False]
+0.07s call     tests/test_claims_prenorm_limit.py::test_init_depth_sandwich_and_linear_growth
+0.06s call     tests/test_two_step_cert.py::test_jets_are_the_taylor_coefficients[x1-rowProg-params0]
+0.06s call     tests/test_two_step_cert.py::test_jets_are_the_taylor_coefficients[x0-colProg-params1]
+0.06s call     tests/test_release_seeds.py::test_margin_power_matches_monte_carlo_of_the_checks_margin[0.4-8-True]
+0.06s call     tests/test_release_slurm.py::test_run_sbatch_stops_requeueing_at_the_cap[9-False]
+0.06s call     tests/test_copies.py::test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps
+0.06s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_moe_replica_runs_and_traces_along_each_axis[deepseek_v4]
+0.06s call     tests/test_claims_elementwise.py::test_mul_second_moment_product_of_second_moments
+0.06s call     tests/test_release_slurm.py::test_run_sbatch_stops_requeueing_at_the_cap[4-True]
+0.06s call     tests/test_release_slurm.py::test_a_failing_follow_up_leaves_stopped_with_the_error
+0.06s call     tests/test_primitives.py::test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan_in[fixed_fan_out]
+0.06s call     tests/test_precision_range.py::test_first_adam_second_moment_follows_the_squared_law[0]
+0.06s call     tests/test_release_slurm.py::test_run_sbatch_stops_requeueing_at_the_cap[0-True]
+0.06s call     tests/test_typed_refusals.py::test_a_runtime_slice_that_leaves_the_axis_fails_in_the_executor_under_the_frontends_wrap
+0.06s call     tests/test_copies.py::test_lerp_copy_indexed_weight_vjp_scaling
+0.05s call     tests/test_xarch_smoke.py::test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups
+0.05s call     tests/test_release_slurm.py::test_run_sbatch_stops_requeueing_at_the_cap[5-False]
+0.05s call     tests/test_release_slurm.py::test_coord_chain_exits_three_when_its_process_group_gets_usr1
+0.05s call     tests/test_release_slurm.py::test_run_sbatch_requeues_on_the_trainers_marker_not_on_torchruns_exit_code[touch "$RUN/REQUEUE"; exit 1-False-0-True]
+0.05s call     tests/test_claims_linear.py::test_an_imposed_scale_a_depth_sum_exceeds_is_refused
+0.05s call     tests/test_release_slurm.py::test_run_sbatch_reads_its_line_from_the_arrays_offset
+0.05s call     tests/test_typed_refusals.py::test_a_table_sized_by_a_runtime_extent_fails_in_the_executor_at_another_extent
+0.05s call     tests/test_precision_range.py::test_fp32_null_has_no_events
+0.05s call     tests/test_primitives.py::test_backward_alignment_rests_on_the_parameters_upstream_with_independent_updates
+0.05s call     tests/test_precision_range.py::test_first_adam_second_moment_follows_the_squared_law[1]
+0.05s call     tests/test_precision_range.py::test_first_adam_second_moment_follows_the_squared_law[2]
+0.04s call     tests/test_frontend_third_build.py::test_a_power_of_a_rounded_extent_traces
+0.04s call     tests/test_release_slurm.py::test_run_sbatch_requeues_on_the_trainers_marker_not_on_torchruns_exit_code[exit 3-False-3-False]
+0.04s call     tests/test_release_slurm.py::test_a_failure_outside_a_job_writes_nothing
+0.04s call     tests/test_release_slurm.py::test_run_sbatch_requeues_on_the_trainers_marker_not_on_torchruns_exit_code[exit 0-True-0-False]
+0.04s call     tests/test_release_slurm.py::test_run_sbatch_requeues_on_the_trainers_marker_not_on_torchruns_exit_code[exit 1-False-1-False]
+0.04s call     tests/test_release_slurm.py::test_requeue_cap_covers_the_longest_planned_run
+0.04s call     tests/test_frontend_third_build.py::test_a_clamped_width_refuses[min]
+0.04s call     tests/test_claims_elementwise.py::test_concat_rule_is_size_weighted
+0.04s call     tests/test_frontend_third_build.py::test_power_laws_trace[fixed]
+0.04s call     tests/test_release_slurm.py::test_all_release_shell_scripts_parse
+0.04s call     tests/test_claims_trained_attention.py::test_base_point_claims_at_init
+0.04s call     tests/test_claims_elementwise.py::test_exp_subgaussian_claims_hold_on_gaussian_samples
+0.04s call     tests/test_typed_refusals.py::test_a_parameter_map_that_is_not_uniform_at_init_is_a_derivation_error
+0.04s call     tests/test_release_slurm.py::test_pack_errors_on_an_array_element_with_no_tasks
+0.04s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry[deepseek_v4-blocks.0.csa.hc]
+0.03s call     tests/test_frontend_third_build.py::test_a_clamped_width_refuses[max]
+0.03s call     tests/test_frontend_third_build.py::test_a_clamped_power_of_a_rounded_extent_refuses
+0.03s call     tests/test_release_slurm.py::test_advance_aborts_when_squeue_fails
+0.03s call     tests/test_frontend_third_build.py::test_a_coarse_rounded_extent_does_not_excuse_a_clamped_scalar
+0.03s call     tests/test_claims_elementwise.py::test_add_and_lerp_uncorrelated_dependent_parts
+0.03s call     tests/test_frontend_third_build.py::test_a_clamped_head_count_refuses
+0.03s call     tests/test_claims_elementwise.py::test_relu_second_moment_half
+0.03s call     tests/test_frontend_third_build.py::test_power_laws_trace[sqrt]
+0.03s call     tests/test_frontend_third_build.py::test_power_laws_trace[floored]
+0.03s call     tests/test_claims_erf_bridge.py::test_maclaurin_brackets
+0.03s call     tests/test_attained_step.py::test_the_checks_catch_mis_declarations[Grafted.unit_rows]
+0.03s call     tests/test_frontend_third_build.py::test_power_laws_trace[square]
+0.03s call     tests/test_frontend_third_build.py::test_power_laws_trace[linear]
+0.03s call     tests/test_frontend_third_build.py::test_a_buffer_whose_rms_is_clamped_refuses
+0.03s call     tests/test_release_slurm.py::test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed[current-True]
+0.03s call     tests/test_claims_trained_attention.py::test_adam_entries_are_bounded[heads]
+0.03s call     tests/test_claims_trained_attention.py::test_adam_entries_are_bounded[head_dim]
+0.03s call     tests/test_claims_elementwise.py::test_residual_stack_second_moment
+0.03s call     tests/test_claims_no_rank.py::test_transposed_program_is_rank_stable_opp_but_not_rank_stable_g
+0.03s call     tests/test_claims_trained_attention.py::test_deterministic_lemmas
+0.03s call     tests/test_two_step_cert.py::test_jets_are_the_taylor_coefficients[x1-finProg-params2]
+0.03s call     tests/test_frontend_third_build.py::test_a_clamped_scalar_refuses
+0.03s call     tests/test_two_moment_protocol.py::test_all_estimators_have_their_analytic_expectations
+0.03s call     tests/test_two_step_cert.py::test_jets_are_the_taylor_coefficients[x0-finProg-params2]
+0.02s call     tests/test_attained_step.py::test_the_checks_catch_mis_declarations[Orthogonal.unit_rows]
+0.02s call     tests/test_release_slurm.py::test_env_container_route_loads_no_module_and_keeps_only_the_repository_on_pythonpath
+0.02s call     tests/test_release_slurm.py::test_env_gives_srun_the_cpus_of_the_job
+0.02s call     tests/test_depth_law.py::test_a_huge_exact_endpoint_is_admitted_and_its_neighbours_decided
+0.02s call     tests/test_claims_muon_limit.py::test_program_is_shipped_muon_training
+0.02s call     tests/test_claims_elementwise.py::test_mul_needs_more_than_uncorrelated
+0.02s call     tests/test_release_slurm.py::test_compute_jobs_are_offline_and_the_login_node_is_not
+0.02s call     tests/test_release_slurm.py::test_env_stages_the_p06_inputs_where_prefetch_fills_them
+0.02s call     tests/test_nondegeneracy.py::test_random_init_everything_moves_at_step_1
+0.02s call     tests/test_attention_mask_signals.py::test_the_comparison_is_the_distance_from_the_midpoint_toward_the_shipped_prediction
+0.02s call     tests/test_claims_steps.py::test_transpose_reuse_scaling_in_fan_in
+0.02s call     tests/test_typed_refusals.py::test_an_alibi_buffer_without_a_run_extent_is_a_frontend_error
+0.02s call     tests/test_release_seeds.py::test_main_prints_each_models_plan_and_exits_one_without_one
+0.02s call     tests/test_release_slurm.py::test_advance_without_squeue_fails_naming_it_instead_of_stopping_on_a_missing_run
+0.02s call     tests/test_nonfinite_readings.py::test_a_forward_with_non_finite_values_has_no_noise_or_signal
+0.02s call     tests/test_grades.py::test_a_manifold_step_scales_with_its_derived_grade[Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogonaliser='newton_schulz')-tangent]
+0.02s call     tests/test_release_seeds.py::test_a_planned_conformance_check_raises_the_plan
+0.02s call     tests/test_release_slurm.py::test_env_keeps_the_pythonpath_the_module_set_and_tolerates_nounset
+0.02s call     tests/test_claims_elementwise.py::test_sigmoid_output_is_order_one_numerically
+0.02s call     tests/test_two_moment_protocol.py::test_joint_noise_is_full_cross_coordinate_covariance
+0.02s call     tests/test_claims_prenorm_limit.py::test_executed_steps_are_the_program
+0.01s call     tests/test_release_slurm.py::test_env_leaves_nounset_off_when_the_caller_had_it_off
+0.01s call     tests/test_claims_trained_attention.py::test_fixed_head_bounds_are_not_the_head_averaged_premise
+0.01s call     tests/test_claims_linear.py::test_init_coherence_rejects_a_same_named_tensor_from_another_graph
+0.01s call     tests/test_release_seeds.py::test_the_plan_reads_n0_the_cap_and_the_expected_seeds_by_its_rule
+0.01s call     tests/test_release_slurm.py::test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed[stale-False]
+0.01s call     tests/test_release_slurm.py::test_stage_scripts_fail_before_submitting_with_the_fix[script6-changes6-no tokenized data in]
+0.01s call     tests/test_release_slurm.py::test_stage_scripts_fail_before_submitting_with_the_fix[script2-changes2-ACCOUNT is not set: export ACCOUNT=]
+0.01s call     tests/test_grades.py::test_a_manifold_step_scales_with_its_derived_grade[Elementwise(power=1, damped=False, memory_class='fixed', moment='entry')-tangent]
+0.01s call     tests/test_release_slurm.py::test_stage_scripts_fail_before_submitting_with_the_fix[script5-changes5-no tokenized data in]
+0.01s call     tests/test_release_slurm.py::test_stage_scripts_fail_before_submitting_with_the_fix[script7-changes7-calibration/micro.json: run bash experiments/release/slurm/stage1b.sh]
+0.01s call     tests/test_release_slurm.py::test_stage_scripts_need_a_python_in_the_venv
+0.01s call     tests/test_attained_step.py::test_forwarded_unit_rows_are_what_the_executed_step_does
+0.01s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure
+0.01s call     tests/test_release_slurm.py::test_stage_scripts_fail_before_submitting_with_the_fix[script1-changes1-ACCOUNT is not set: export ACCOUNT=]
+0.01s call     tests/test_release_slurm.py::test_stage_scripts_fail_before_submitting_with_the_fix[script0-changes0-ACCOUNT is not set: export ACCOUNT=]
+0.01s call     tests/test_claims_step_constants.py::test_executed_quintic_repeated_spectrum_reads_the_claim
+0.01s call     tests/test_claims_elementwise.py::test_disjoint_recorded_scale_masks_keep_multiplier_bounds_stated[16]
+0.01s call     tests/test_claims_step_constants.py::test_quintic_divided_difference_matches_the_lean_identity_branches[3.4445--4.775-2.0315-0.5-0.5-5]
+0.01s call     tests/test_claims_steps.py::test_transpose_reuse_spectral_monte_carlo[16-16]
+0.01s call     tests/test_release_seeds.py::test_power_matches_monte_carlo_of_the_t_test[0.9-8-0.0125]
+0.01s call     tests/test_claims_elementwise.py::test_structural_claims_drive_the_rule
+0.01s call     tests/test_claims_steps.py::test_gram_frobenius_bound_deterministic
+0.01s call     tests/test_paper_references.py::test_parser_reads_extremes_monomial_symbols_and_equations
+0.01s call     tests/test_release_seeds.py::test_power_matches_monte_carlo_of_the_t_test[1.2-5-0.05]
+0.01s call     tests/test_claims_linear.py::test_even_reused_weight_input_does_not_certify_linear_init_forward[7]
+0.01s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric[deepseek_v4-blocks.0.csa.hc]
+0.01s call     tests/test_claims_step_constants.py::test_the_partial_divergence_of_the_executed_quintic[shape0]
+0.01s call     tests/test_release_slurm.py::test_coord_chain_passes_every_argument_intact_through_pack_sbatchs_exec_and_a_multi_word_prefix
+0.01s call     tests/test_claims_step_constants.py::test_the_partial_divergence_of_the_executed_quintic[shape2]
+0.01s call     tests/test_claims_no_rank.py::test_factor_rewrite_is_exact[250]
+0.01s call     tests/test_claims_step_constants.py::test_the_partial_divergence_of_the_executed_quintic[shape1]
+0.01s call     tests/test_claims_steps.py::test_propagation_gain_uses_its_claim
+0.01s call     tests/test_release_slurm.py::test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed[None-False]
+0.01s call     tests/test_claims_trained_substack.py::test_gelu_lipschitz_constant
+0.01s call     tests/test_claims_trained_attention.py::test_scales_are_the_derived_rules[head_dim]
+0.01s call     tests/test_claims_trained_attention.py::test_scales_are_the_derived_rules[heads]
+0.01s call     tests/test_tp_claim_bridge.py::test_gaussian_matrix_reads_the_master_claims_limit_law
+0.01s call     tests/test_depth_law.py::test_a_large_ratio_under_a_moderate_root_order_is_fast
+0.01s call     tests/test_beta_clocks.py::test_a_graft_reads_bias_correction_from_both_parts
+0.01s call     tests/test_markers.py::test_every_file_memory_entry_names_an_existing_test_file
+0.01s call     tests/test_primitives.py::test_the_test_models_use_only_registered_kinds
+0.01s call     tests/test_release_slurm.py::test_coord_chain_runs_the_registered_gate_and_exits_with_its_status[1]
+0.01s call     tests/test_nondegeneracy.py::test_a_zero_input_to_a_norm_passes_gradients_but_is_flagged
+0.01s call     tests/test_release_slurm.py::test_coord_chain_runs_the_registered_gate_and_exits_with_its_status[0]
+0.01s call     tests/test_claims_elementwise.py::test_lerp_claims_drive_the_rule
+0.01s call     tests/test_release_slurm.py::test_pack_checks_the_gpu_environment_before_any_task[1]
+0.01s call     tests/test_batch_norm_statistics.py::test_constants_reading_a_batch_statistic_refuse
+0.01s call     tests/test_claims_limits.py::test_claim_coefficients_drive_the_linear_forward_rule
+0.01s call     tests/test_xarch_smoke.py::test_lora_base_loads_from_a_plain_gpt_state
+0.01s call     tests/test_typed_refusals.py::test_a_module_returning_a_non_float_tensor_is_an_unsupported_measurement
+0.01s call     tests/test_claims_linear.py::test_backward_random_claim_drives_the_rule
+0.01s call     tests/test_claims_elementwise.py::test_hardsigmoid_second_moment_on_symmetric_laws[3.0]
+0.01s call     tests/test_attained_step.py::test_the_checks_catch_mis_declarations[Balanced.damping]
+0.01s call     tests/test_claims_elementwise.py::test_the_forward_claims_rms_conjunct_covers_every_input_the_rule_reads[sqrt_softplus]
+0.01s call     tests/test_claims_elementwise.py::test_gelu_claims_numerically
+0.01s call     tests/test_copies.py::test_sinkhorn_exact_and_finite_residuals_match_theory
+0.01s setup    tests/test_release_slurm.py::test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed[None-False]
+0.01s call     tests/test_depth_law.py::test_values_near_one_keep_their_digits
+0.01s teardown tests/test_primitives.py::test_backward_regimes_do_not_depend_on_the_tensor_scales[hdit]
+0.01s call     tests/test_second_moment.py::test_adam_mini_blocks_follow_the_parameter_structure
+0.01s call     tests/test_claims_trained_substack.py::test_attention_four_bounds_executed[64-4-9-None]
+0.01s call     tests/test_claims_elementwise.py::test_act_relu_forward_claim_drives_the_rule
+0.01s call     tests/test_nondegeneracy.py::test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them[0.0-True]
+0.01s call     tests/test_release_seeds.py::test_power_matches_monte_carlo_of_the_t_test[2.0-3-0.025]
+0.01s call     tests/test_claims_elementwise.py::test_the_forward_claims_rms_conjunct_covers_every_input_the_rule_reads[softplus]
+0.01s call     tests/test_attention_mask_signals.py::test_the_jackknife_of_a_mean_is_the_mean_and_its_batch_means_standard_error
+0.01s call     tests/test_attained_step.py::test_damped_is_what_the_executed_step_does[muon_rows_moment_rms1]
+0.01s call     tests/test_release_slurm.py::test_batch_jobs_name_a_missing_task_list[pack.sbatch]
+0.01s call     tests/test_nondegeneracy.py::test_every_witness_row_is_in_the_positivity_table
+0.01s call     tests/test_claims_steps.py::test_transpose_reuse_spectral_monte_carlo[1-64]
+0.01s call     tests/test_nondegeneracy.py::test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser
+0.01s call     tests/test_depth_law.py::test_the_callers_decimal_context_is_not_read
+0.01s call     tests/test_attained_step.py::test_a_manifolds_retraction_leaves_the_row_space[True-matrix-normalized-(8, 12, 3)]
+0.01s call     tests/test_claims_trained_substack.py::test_attention_four_bounds_executed[48-3-17-0.05]
+0.01s call     tests/test_two_step_cert.py::test_splits_are_the_channels
+0.01s call     tests/test_claims_elementwise.py::test_gain_delta_claim_drives_the_rule
+0.01s call     tests/test_nondegeneracy.py::test_report_flags_assumption_rows
+0.01s call     tests/test_claims_net_law.py::test_adam_run_from_iid_weights_is_the_shipped_optimizer
+0.01s call     tests/test_paper_references.py::test_source_check_detects_a_changed_excerpt_and_a_missing_anchor
+0.01s call     tests/test_release_slurm.py::test_stage_scripts_fail_before_submitting_with_the_fix[script8-changes8-Stage 3 requires]
+0.01s call     tests/test_attained_step.py::test_keeps_row_space_is_what_the_executed_step_does[balanced]
+0.01s call     tests/test_release_slurm.py::test_stage_scripts_fail_before_submitting_with_the_fix[script3-changes3-RELEASE_ROOT is not set: export RELEASE_ROOT=]
+0.01s call     tests/test_nondegeneracy.py::test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them[0.0-False]
+
+(6565 durations < 0.005s hidden.  Use -vv to show these durations.)
+=========================== short test summary info ============================
+FAILED tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]
+====== 1 failed, 2605 passed, 8 skipped, 2 warnings in 6165.09s (1:42:45) ======
+Command exited with non-zero status 1
+	Command being timed: "env PYTHONHASHSEED=0 python -m pytest --shard 1/8 -n 4 --dist loadfile --basetemp=/tmp/m/bt -m not slow and not lean --ignore=tests/test_conformance_coverage.py --junitxml=/tmp/m/junit.xml --durations=0 -p no:cacheprovider"
+	User time (seconds): 8072.65
+	System time (seconds): 83.67
+	Percent of CPU this job got: 132%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:42:47
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 4603928
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 60
+	Minor (reclaiming a frame) page faults: 38899935
+	Voluntary context switches: 140683
+	Involuntary context switches: 64989
+	Swaps: 0
+	File system inputs: 6888
+	File system outputs: 90224
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 1
