@@ -1,0 +1,169 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2272 items]
+
+........................................................................ [  3%]
+.........................................xxxxxxxxxxxxxxx........x....... [  6%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+..................................F..................................... [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+..................................................................xxxxx. [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 76%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 95%]
+................................................................F....... [ 98%]
+........................................                                 [100%]--write-file-times: unexpected failures ['tests/test_markers.py::test_every_slow_entry_names_an_existing_test', 'tests/test_primcheck_coverage_b.py::test_checked_replays'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_____________________________ test_checked_replays _____________________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+replay_group = <function replay_group.<locals>.read at 0x7fb2d8b29e40>
+
+    @requires_lean
+    @pytest.mark.slow
+    def test_checked_replays(replay_group):
+>       for dump in replay_group(group):
+                    ^^^^^^^^^^^^^^^^^^^
+
+tests/primcheck_audit.py:204: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:191: in read
+    dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:415: in read
+    return disk_cache.payload("primcheck-replays", prebuild.BUILDS["primcheck_replays"], args, sources)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'primcheck-replays', builder = 'tests.primcheck_replay:build_replays'
+args = ('/tmp/bt/primcheck-63ce483a5e8d4998a7a24ab44184324e/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73aca...ensorEngine.Ops.Gates', ...], ['tests/test_lean_differential_norm.py', 'tests/test_lean_differential_sinkhorn.py'], [])
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/cove...e/user/Tensor-Engine/tensor_engine/channel_law.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/onset.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 119, in build_replays
+E                           dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
+E                                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 50, in _export
+E                           raise AssertionError(failure(proc))
+E                       AssertionError
+
+tests/disk_cache.py:146: RuntimeError
+_________________ test_every_slow_entry_names_an_existing_test _________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f1e09688f30>
+pytestconfig = <_pytest.config.Config object at 0x7f1f108c4830>
+
+    def test_every_slow_entry_names_an_existing_test(monkeypatch, pytestconfig):
+        cased = {entry for entry in SLOW if "[" in entry}
+        collector = pytestconfig.pluginmanager.get_plugin(__name__)
+        nodeids = collector.nodeids if collector is not None else set()
+        unchecked = cased - nodeids
+        if unchecked:
+            # Targeted runs can miss files, so collect the files for the unresolved ids.
+            root = Path(__file__).parent.parent
+            files = sorted({str(root / entry.split("::")[0]) for entry in unchecked})
+            collector = Collector()
+            monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)     # do not start a nested xdist run
+            assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *files],
+                               plugins=[collector]) == 0
+            nodeids = nodeids | collector.nodeids
+        missing = []
+        for entry in sorted(SLOW):
+            path, name = entry.split("::")
+            module = importlib.import_module("tests." + path.removeprefix("tests/").removesuffix(".py"))
+            if not names_a_test(module, name.split("[")[0]) or ("[" in name and entry not in nodeids):
+                missing.append(entry)
+>       assert missing == []
+E       AssertionError: assert ['tests/test_..._along_width'] == []
+E         
+E         Left contains 2 more items, first extra item: 'tests/test_coverage_misses.py::test_bert_misses_its_attention_gradients_along_width'
+E         Use -v to get more diff
+
+tests/test_markers.py:55: AssertionError
+=============================== warnings summary ===============================
+tests/test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new[gqa_fixed_kv]
+tests/test_tp_parity.py::test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
+  /home/user/Tensor-Engine/tests/test_position_means.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+
+tests/test_lint_gauge.py::test_rules_hold_on_the_executed_ops[0]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:107: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+=========================== short test summary info ============================
+FAILED tests/test_primcheck_coverage_b.py::test_checked_replays - RuntimeErro...
+FAILED tests/test_markers.py::test_every_slow_entry_names_an_existing_test - ...
+===== 2 failed, 2249 passed, 21 xfailed, 4 warnings in 3353.05s (0:55:53) ======
