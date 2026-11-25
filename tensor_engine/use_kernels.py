@@ -171,7 +171,8 @@ def _variance(trace: float, a: Uses, b: Uses, batch: int, name: str) -> tuple[fl
     decides where it lies outside the band by more than its rounding bound (gamma_m tr(|A||B|), m a generous count
     of the products each entry sums); only the rest is computed exactly."""
     absolute = float((_block(a, batch, True, False) @ _block(b, batch, True, False)).trace())
-    gamma = 16 * (len(a.within) + 2) * np.finfo(float).eps      # >= gamma_m, relative, for m u < 1/2
+    # each entry sums at most m ~ 4 T + 8 rounded products (T positions); 16 (T + 2) eps = 32 (T + 2) u is 8x slack
+    gamma = 16 * (len(a.within) + 2) * np.finfo(float).eps
     if trace - gamma * absolute * (1 + gamma) > absolute * (1 + gamma) / 2 ** 48:     # certainly past the band
         return float(trace), False
     exact = (_block(a, batch, False, True) @ _block(b, batch, False, True)).trace()

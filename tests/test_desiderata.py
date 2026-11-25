@@ -1629,8 +1629,8 @@ def _random_affine(rng, variables):
 
 
 def test_the_case_split_reads_alternatives_as_the_expressions_do():
-    """`desiderata.desideratum_level` and `desiderata._held` (exact) equal the values read off the expressions themselves,
-    as the same Fraction."""
+    """`desiderata.desideratum_level` and `desiderata._held` (exact) equal the values read off the expressions
+    themselves, as the same Fraction."""
     import random
     from tensor_engine.desiderata import _held
     rng = random.Random(0)

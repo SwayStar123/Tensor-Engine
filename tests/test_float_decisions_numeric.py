@@ -175,6 +175,37 @@ def test_a_use_trace_zeroed_in_the_band_is_reported():
     assert found.rounded and USE_TRACE_ROUNDING in stated
 
 
+def test_the_float_filter_of_a_use_trace_agrees_with_the_exact_decision(monkeypatch):
+    """`_variance` decides by the float trace only where it is past the band by more than its rounding bound; on
+    random equicorrelated structures against all-ones, including the sum-zero edge and 2^-60 .. 2^-40 beside it, its
+    answer equals the decision on exact rationals throughout, and the fast path fires on the clear cases."""
+    from tensor_engine import use_kernels as K
+    rng = random.Random(11)
+    block, calls = K._block, []
+    monkeypatch.setattr(K, "_block", lambda u, batch, absolute, exact: calls.append(exact) or block(u, batch, absolute,
+                                                                                                      exact))
+
+    def exact_decision(trace, a, b, batch):
+        value = (block(a, batch, False, True) @ block(b, batch, False, True)).trace()
+        band = (block(a, batch, True, True) @ block(b, batch, True, True)).trace() / 2 ** 48
+        return "refused" if value < -band else (0.0, value != 0) if value <= band else (float(trace), False)
+    fast = 0
+    for _ in range(400):
+        t, batch = rng.randint(1, 6), rng.randint(1, 9)
+        edge = -1 / max(t - 1, 1)          # a sum-zero structure against all-ones: an exact zero trace
+        for rho in (rng.uniform(edge, 1), edge, edge + rng.choice([1, -1]) * 2.0 ** rng.randint(-60, -40)):
+            a, b = Uses(equicorrelated(t, rho), 0.0), Uses(np.ones((t, t)), 0.0)
+            trace = (K.Block.of(a, batch) @ K.Block.of(b, batch)).trace()
+            calls.clear()
+            try:
+                found = K._variance(trace, a, b, batch, "t")
+            except ValueError:
+                found = "refused"
+            fast += calls == [False, False]
+            assert found == exact_decision(trace, a, b, batch), (t, batch, rho)
+    assert fast > 100
+
+
 def test_one_sigma_is_exact():
     """Master: two blocks whose sigma differ by one ulp (relative 1e-16, inside isclose's 1e-12) were accepted as the
     same sigma by `_residual_shape`."""
