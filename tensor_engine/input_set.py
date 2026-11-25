@@ -126,7 +126,7 @@ def further_uses(op: Op) -> list[Dim] | None:
     """The input dims a single-input matrix use neither contracts nor indexes members by: each a further use of the
     matrix per position. None where x_u spans several positions (a convolution's window)."""
     primitive = of(op)
-    if not primitive.applies_matrix:
+    if not primitive.applies_matrix(op):
         raise ValueError(f"{op.output.name}: not a matrix use")
     if len(op.inputs) != 1:
         raise ValueError(f"{op.output.name}: a matrix use with {len(op.inputs)} inputs, not a single-input one")

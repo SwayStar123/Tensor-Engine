@@ -521,7 +521,7 @@ def test_measured_use_counts_are_the_executed_ones(build, entries, uncounted):
     _, recorded = model(None, record=True, inputs=inputs)
     checked, missing = set(), set()
     for op in measured_graph.ops:
-        if op.param is None or not of(op).applies_matrix or len(op.inputs) != 1:
+        if op.param is None or not of(op).applies_matrix(op) or len(op.inputs) != 1:
             continue
         if op.output.name not in measured_graph.base_uses:
             missing.add(op.output.name)
