@@ -986,7 +986,8 @@ FALLING_STEP = Stated(
     "exponents hold, and the largest step over the training-scale one is the constant `falling_step_cap(d, p, k)` for a "
     "step damped like Shampoo's (x (x^p + eps)^((d - 1) / p) per direction x), k = eps over the damped quantity per "
     "direction at the training scale (c r for eps = c ||G||_F^2 on a flat rank-r gradient: large where c r is small); "
-    "another damping shape is capped without this number", unverifiable=Unverifiable.TRAINING)
+    "another damping shape is capped without this number. The smaller gradients come late in training, past what "
+    "the first steps reach.", unverifiable=Unverifiable.TRAINING)
 
 
 @dataclass(frozen=True)
@@ -3362,8 +3363,8 @@ class ManifoldStep(StrEnum):
     TANGENT = "tangent"
 
 
-TANGENT_STEP = Stated(
-    "tangent step: undamped, unit norm, the transform's step size",
+TANGENT_STEP_BEYOND_SAMPLE = Stated(
+    "tangent step: undamped, unit norm, the transform's step size beyond the sample",
     "The tangent step (`tangent`) is undamped by choice (eps None, noise powers (0, None)), so the gradient's tangent "
     "part is assumed to stay above two floors: the projection's rounding (`tangent.Normal.rounding`, modelled, not "
     "derived; below it the step is zero) and the gradient's own dtype rounding (not covered: below it the step is a "
@@ -3371,6 +3372,12 @@ TANGENT_STEP = Stated(
     "max of uses' norms the governing use's, within max(1, C) / (1 - gap), `max_norm.within_uses`). The rules read its "
     "entry scale and per-use output change as the transform's LMO step's: the normal space removes a bounded fraction "
     "of its directions.", unverifiable=Unverifiable.TRAINING)
+TANGENT_STEP = Stated(
+    "tangent step: undamped, unit norm, the transform's step size",
+    "on the first executed step from init at the base build, the gradient's tangent share ||P_T g||_F / ||g||_F "
+    "exceeds both floors: the projection's modelled rounding (`tangent.Normal.rounding`, below which the step is "
+    "zero) and the gradient's dtype unit roundoff.", check=Check("tangent_share"),
+    remainder=TANGENT_STEP_BEYOND_SAMPLE)
 
 
 def no_unit_ball(transform: Transform) -> str:

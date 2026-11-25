@@ -45,7 +45,7 @@ from tensor_engine.validate import BATCH, SEQ, Outcome, ShippedModel, Stepped, S
 from tensor_engine import MUON
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.filter_transforms import ADEMAMIX, ADEMAMIX_SLOW_BOUND, AdEMAMix
-from tensor_engine.calculus import RANK_READING, Orthogonal
+from tensor_engine.calculus import RANK_READING, TANGENT_STEP, Orthogonal
 from tensor_engine.capture import CENTERED_REMAINDER
 from tensor_engine.exponents import Mono
 from tests.derivation_grid import _rank_graph
@@ -262,6 +262,15 @@ def _mean_law(act):
         shipped(dense_mlp(act), MLP, optimizer=MUON, inputs_are_data=True)), {"W_out"})
 
 
+TANGENT_SPHERE = Sphere(MUON, per="row", step="tangent")
+
+
+def _tangent(fan_in):
+    return lambda monkeypatch: (premise_checks.tangent_share(
+        shipped(dense_mlp(), {**MLP, "in": fan_in}, optimizer=TANGENT_SPHERE)), {"W_in"} if fan_in == 1 else
+        {"W_in", "W_out"})
+
+
 def _ademamix(memory):
     optimizer = Chain(AdEMAMix(memory=memory), "ademamix")
     return lambda monkeypatch: (premise_checks.ademamix_slow_moment_bound(
@@ -314,6 +323,8 @@ PLANTED = {
     premise_checks.ademamix_slow_moment_bound: (_ademamix(1000.0), _ademamix(10.0), True),     # the paper's beta3
     # GELU's mean is below its spread at init (rule B's remainder dominates); sigmoid's is far above it
     premise_checks.centred_remainder: (_mean_law("gelu"), _mean_law("sigmoid"), True),
+    # rows of one entry: every gradient of a row-sphere point is radial, W_in has no tangent part
+    premise_checks.tangent_share: (_tangent(1), _tangent(16), True),
 }
 
 
@@ -667,6 +678,8 @@ BINDINGS = {
     CENTERED_REMAINDER: (premise_checks.centred_remainder,
                          lambda: shipped(dense_mlp("sigmoid"), MLP, optimizer=MUON, inputs_are_data=True),
                          _stated_on_captures),
+    TANGENT_STEP: (premise_checks.tangent_share, lambda: shipped(dense_mlp(), MLP, optimizer=TANGENT_SPHERE),
+                   _stated_on_params),
     RANK_READING: (capped_rank_gradient, lambda: shipped(_rank_graph("dense", 16, Mono()),
                                                          optimizer=Chain(Orthogonal(rank="auto"))), _stated_on_params),
 }

@@ -52,6 +52,7 @@ from .validate import (BATCH, ERROR_RATE, NO_COPY, SEQ, CheckReading, GradientPa
 from .calculus import ManifoldStep, scaled_l2
 from .newton_schulz import SATURATED_BRANCH, orthogonal_saturated_branch
 from .filter_transforms import ADEMAMIX_SLOW_BOUND
+from .calculus import TANGENT_STEP
 from .capture import CENTERED_REMAINDER
 from .relative import RELATIVE_WEIGHT_SCALE
 from .update_norms import UPDATE_CLIPPING
@@ -2552,3 +2553,31 @@ def centred_remainder(model: ShippedModel | UserModule, *, seeds: int = 3, first
             else:
                 margins[name].append(min(readings))
     return CheckReading(CENTERED_REMAINDER.check, premises, margins, unmeasured)
+
+
+def _tangent_margin(copies: list[Stepped]) -> str | tuple[float, str | None]:
+    """The smallest tangent share over its floor, max(the projection's modelled rounding, the gradient's dtype unit
+    roundoff), that the executed tangent steps recorded (`tangent.steepest`; a stacked member's each), or why none is
+    read: a copy with no loss gradient, or one zero (its tangent part is exactly zero: nothing to step)."""
+    worst = (math.inf, "")
+    for copy in copies:
+        if copy.grad is None or not copy.grad.any():
+            return f"{copy.label}: its loss gradient is zero: no tangent part to read"
+        states = copy.state.get("members", [copy.state])
+        if not all("tangent_share" in state for state in states):
+            return f"{copy.label}: its executed step is no tangent step"
+        floor_dtype = torch.finfo(copy.grad.dtype).eps / 2
+        for state in states:
+            floor = max(state["tangent_rounding"], floor_dtype)
+            worst = min(worst, (state["tangent_share"] / floor,
+                                f"{copy.label}: tangent share {state['tangent_share']:.3g} at or below its floor "
+                                f"{floor:.3g}"), key=lambda m: m[0])
+    return worst[0], (worst[1] if not worst[0] > 1 else None)
+
+
+@checks(TANGENT_STEP.check)
+def tangent_share(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`calculus.TANGENT_STEP` checked on one executed step from init (`_tangent_margin`). Exact on the executed
+    step."""
+    return _stepped_reading(model, TANGENT_STEP.check, _param_premises(model.derivation, TANGENT_STEP.check),
+                            lambda _, copies: _tangent_margin(copies), seeds=seeds, first_seed=first_seed)
