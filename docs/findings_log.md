@@ -30,6 +30,12 @@ null replicates each on held-out seed blocks. Base cl-train-v44 (#426's own / st
 - Muon (preset and DeepSeek-V4.1's UnitRMS): the rules read the full rank, the executed first step below the fans has
   rank B·T, so its entry is n^-1 vs the steady n^-1/2. The lr is rank-free for the output change (polar), so not an lr
   error; the update row predicts the first step, and own rows there are undetermined.
+- Primitive cases' first-step own rows below the derivation (two-sided, se ≤ 0.024), failing tests, not listed:
+  grouped W_block −0.31 vs 0; pool-compression pooled_bias −0.28 vs 0; depth_push / depth_stack pooled reads −0.44,
+  −0.57 vs −1; routed experts W_gate / W_up / W_down ≈ −0.42, W_router +0.43 vs 0 (Muon; granularity +0.35);
+  AdaMuon transformer own rows −0.31 .. −0.66 vs 0. Update rows: tangent steps on the Frobenius sphere W_in −0.26 vs 0
+  (`TANGENT_STEP` fails at step 1); SOAP on attention output projections (GPT c_proj −0.40 ± 0.02, Llama wo −0.55
+  ± 0.04 vs −1): their inputs at init are near-degenerate averages, so the step runs below its counted rank.
 - The 593 / 603 SOAP / Shampoo refusals of #464 predate #426; left were convs (fixed: terms on output positions),
   routed members (now unchecked rows) and GPT's position table (1-D ids, fixed).
 

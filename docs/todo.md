@@ -382,7 +382,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     fail unplanted: derive the first-step action at B·T below the fans, or state it. First-step `own` rows are
     undetermined where the step's rank is not the rules' (Muon, UnitRMS: the action gain is derived only for one
     use's rank-one step). SOAP `update` of zoo Llama `wo` −0.55 ± 0.04 vs −1 on one of two null blocks (eigh-roundoff
-    regime?). Stiefel retraction stated (`SMALL_POLAR_RETRACTION`): derivable from the polar perturbation bound.
+    regime?; GPT c_proj −0.40 too: attention outputs are near-degenerate at init). Failing tests from the new rows
+    (findings 2026-11-25), undiagnosed: primitive own rows (grouped, pool-compression, depth push / stack reads,
+    routed experts, Muon granularity router), AdaMuon own rows, tangent-step update rows; Stiefel tangent own rows
+    underpowered at width 1024 (≈ 70–80 seeds). Stiefel retraction stated (`SMALL_POLAR_RETRACTION`): derivable from the polar perturbation bound.
     Refused on the release Llama proxy: Muon (fixed-beta stationary response), SOAP / Shampoo (`tok.weight` lag lift).
     The fuzz gates judge only their calibrated quantities (`experiments/fuzz/gate.QUANTITIES`); the archfuzz gate
     (#464) crashes on `validate.Finding` rows and its SOAP / Shampoo refusal count predates #426.
