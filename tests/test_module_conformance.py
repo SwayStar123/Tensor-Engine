@@ -1639,3 +1639,38 @@ def test_an_op_returning_its_input_has_its_own_gradient_measured_not_its_inputs(
     dropped = {op.output.name for op in traced.graph.ops if op.kind == "dropout"}
     drops = [c for c in checks["depth"] if c.quantity == "grad" and c.name in dropped]
     assert drops and off(drops, MODULE_SIZES) == []
+
+
+class GainlessPreNormBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.norm, self.proj = nn.LayerNorm(width, elementwise_affine=False), nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + self.proj(self.norm(x))
+
+
+class GainlessPreNormStack(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.embed = nn.Embedding(32, width)
+        self.blocks = nn.ModuleList(GainlessPreNormBlock(width) for _ in range(depth))
+        self.head = nn.Linear(width, 8, bias=False)
+
+    def forward(self, ids):
+        x = self.embed(ids)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x)
+
+
+def test_a_gainless_pre_norm_stack_conforms_along_depth():
+    """Archfuzz seed 430: the stream start's change reaches a gainless norm, so its embedding init is 1, not L^-1/2."""
+    example = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
+    traced = trace(GainlessPreNormStack, example, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    checks = module_conformance(GainlessPreNormStack, example, traced, derivation, parameterize(derivation, ADAM),
+                                ADAM, ratios={"depth": (2, 4, 8)}, seeds=MODULE_SEEDS)
+    norms = {op.output.name for op in traced.graph.ops if op.kind == "norm"}
+    assert [c for c in checks["depth"] if c.quantity == "delta" and c.name in norms]
+    assert off(checks["depth"], MODULE_SIZES) == []

@@ -697,7 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Archfuzz's depth and stream buckets: post-norm gains were an engine miss; a gainless pre-norm's is open](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-were-an-engine-miss-a-gainless-pre-norms-is-open)
+- [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
 - [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)
 - [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)
 - [A shared target mean sets the collision P_eff at real batch sizes](findings_log.md#2026-11-24--a-shared-target-mean-sets-the-collision-p_eff-at-real-batch-sizes)
