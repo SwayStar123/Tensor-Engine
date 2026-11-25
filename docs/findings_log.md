@@ -11,7 +11,9 @@ E[ż_j² W_jᵀH0W_j] = v(K−1)/K·E ż_j² exactly, D-free: b_⊥ = (K−1)v/(
 referee Monte Carlo (K = 64..512, n = 32..256, D = 4..64) meets (K−1) − b_coh/n; a linear step (ż_j² reads |g|) and a
 producer of fan-in above 1 depart from it and now refuse (so does any step other than sign, `column_response`). So
 does a retained eps: the engine's eps rule holds Adam's eps at the gain gradient's width scale, and
-(|g_j|/(|g_j|+ε))² reads W_j (at K = 2 both grow with |x_j|), so the gain's b_⊥ is derived only at ε = 0 (`_damping`).
+(|g_j|/(|g_j|+ε))² reads W_j (at K = 2 both grow with |x_j|), so the gain's b_⊥ is derived only at ε = 0 (`_damping`). The fixed-sphere zero (groups behind the final norm) rests on the
+same mean W_jᵀH0W_j, so it passes the same guard and refuses a damped or linear step; an unmoved readout input
+(the readout's own group) has no self-term under any step.
 At the dense proxy (D ≈ 3400, K = 50304) the readout's diagonal self-term b_⊥ rises by (K−1)/(K−1−D) − 1 = 7.25%;
 b_⊥ is ~99.99% of b_norm there (`results/pro_answers/kappa_trained_batch_referee.md`), so b_norm rises by about as much.
 

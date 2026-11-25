@@ -41,6 +41,7 @@ SEEDS = 512             # executed seeds
 REPLICAS = 96           # engine replicas (`SMALL_K_*` at K = 8, where the one-direction reading is b_perp / 7)
 SMALL_K_REPLICAS, SMALL_K_SEEDS = 512, 1024
 VIRTUAL = 32
+CALIBRATION, CALIBRATION_OFFSET = (1, 2, 3), 100000    # the docstring's seed sets s
 SIGN = kappa.Run(eps=0.0)       # Adam's first step a pure sign: the engine's eps rule holds eps at its gradient's scale
 
 
@@ -64,12 +65,12 @@ def probe(k: int, run: kappa.Run = SIGN) -> dict:
     return {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(k), "run": run}
 
 
-def engine(m: GraphModel, group: str, k: int, replicas: int = REPLICAS) -> list[tuple[float, float, int]]:
+def engine(m: GraphModel, group: str, k: int, replicas: int = REPLICAS, offset: int = 0) -> list[tuple]:
     """Per replica (E[b] Richardson-extrapolated in the step, its b_perp, the step's distinct targets D, the measured
-    d^2/dc^2 (||z||^2 / n) at h and h / 2, the step h)."""
+    d^2/dc^2 (||z||^2 / n) at h and h / 2, the step h), at replica seeds ``offset`` onward."""
     rules = {name: r if name == group else replace(r, lr=None) for name, r in m.rules.items()}
     data, out, step = probe(k)["data"], [], None
-    for seed in range(replicas):
+    for seed in range(offset, offset + replicas):
         gen = torch.Generator().manual_seed(seed)
         batches = [kappa.probe(m.graph, m.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
         replica = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, VIRTUAL, seed, data, batches, step, SIGN)
@@ -86,20 +87,20 @@ def mean_se(x) -> tuple[float, float]:
     return x.mean().item(), x.std().item() / math.sqrt(len(x))
 
 
-@pytest.mark.parametrize("k", [8, 64, 512])
-def test_the_norm_gains_b_perp_is_its_closed_form_and_matches_the_executed_b(k):
+def gain_against_executed(k: int, offset: int) -> None:
     """norm.weight: b_perp per replica is (K - 1) sigma^2 eta^2 / (K n) (sigma^2 = n^2 v, eta its lr) to rounding
-    (Adam's first step at eps 0: sign) and most of b; the executed E[b] matches the engine's within Z
-    standard errors, and the in-span reading (K - 1 - D), a mutant without b_perp and, at K = 8, the one-direction
-    reading (K - 2) miss it."""
+    (Adam's first step at eps 0: sign) and most of b; the executed E[b] (seeds ``offset`` onward) matches the
+    engine's within Z standard errors, and the in-span reading (K - 1 - D), a mutant without b_perp and, at K = 8,
+    the one-direction reading (K - 2) miss it."""
     m = model(k)
     op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
     sigma2, eta = WIDTH ** 2 * m.weight_std(op) ** 2, m.rules["norm"].lr.value(m.shape.ratios)
-    rows = engine(m, "norm", k, SMALL_K_REPLICAS if k == 8 else REPLICAS)
+    rows = engine(m, "norm", k, SMALL_K_REPLICAS if k == 8 else REPLICAS, offset)
     for _, perp, _, radial, _ in rows:
         assert radial == pytest.approx((2 * eta ** 2,) * 2, rel=1e-6)
         assert perp == pytest.approx((k - 1) * sigma2 * eta ** 2 / (k * WIDTH), rel=1e-6)
-    found = kappa.executed(m, ADAM, "norm", **probe(k), seeds=range(SMALL_K_SEEDS if k == 8 else SEEDS))
+    seeds = SMALL_K_SEEDS if k == 8 else SEEDS
+    found = kappa.executed(m, ADAM, "norm", **probe(k), seeds=range(offset, offset + seeds))
     b, b_se = mean_se([r[0] for r in rows])
     assert mean_se([r[1] for r in rows])[0] > 0.5 * b, "b_perp is not most of the gain's b"   # 75% at K = 8
     assert abs(found.b - b) <= Z * math.hypot(found.b_se, b_se), (found.b, found.b_se, b, b_se)
@@ -108,6 +109,18 @@ def test_the_norm_gains_b_perp_is_its_closed_form_and_matches_the_executed_b(k):
     for mutant in mutants:
         mean, se = mean_se(mutant)
         assert abs(found.b - mean) > Z * math.hypot(found.b_se, se), (found.b, mean, se)
+
+
+@pytest.mark.parametrize("k", [8, 64, 512])
+def test_the_norm_gains_b_perp_is_its_closed_form_and_matches_the_executed_b(k):
+    gain_against_executed(k, 0)
+
+
+@pytest.mark.parametrize("s", CALIBRATION)
+@pytest.mark.parametrize("k", [8, 64, 512])
+def test_the_calibration_sets_reproduce(k, s):
+    """The module docstring's calibration sets, each at seeds offset by CALIBRATION_OFFSET * s."""
+    gain_against_executed(k, CALIBRATION_OFFSET * s)
 
 
 @pytest.mark.parametrize("k", [64, 512])

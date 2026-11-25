@@ -207,7 +207,7 @@ class AdamEntrywise(LimitRule):
 
     def damping(self, state):
         adam = state["adam"]
-        return "no gradient reached it" if adam is None or adam.top is None else adam.damping()
+        return None if adam is None or adam.top is None else adam.damping()     # no gradient: the key never steps
 
     def explicit_step(self, model, key, node, g, t, h, state):
         """The gradients' unknown parts (``unknown``) give the steps a floor (`updates.step_order`)."""
