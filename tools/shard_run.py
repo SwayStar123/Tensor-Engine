@@ -1,0 +1,376 @@
+"""Run a merge train's test shards on cloud VMs and collect their results.
+
+    python tools/shard_run.py prompts --shards K --tier {fast,full} --ref BRANCH [--sha SHA]   # one prompt per VM
+    python tools/shard_run.py run I/K --tier T [--store DIR]                    # on a shard VM: run, report, upload
+    python tools/shard_run.py collect --sha SHA --tier T --shards K [--base BASE_SHA] [--write-times]
+    python tools/shard_run.py rerun --sha SHA --tier T --shards K [--at BASE_REF]   # the failed ids, here or on a base
+
+Results go to the lean-cache bucket (R2_* variables) under `shard-runs/<sha>/<tier>/`, or under `--store DIR`.
+Failure messages are compared after stripping memory addresses and tmp paths only: float noise is not normalised.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
+TABLES = ("tests/file_times.json", "tests/file_memory.json")
+EXPECTED = "tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden"
+FAST = ["-m", "not slow and not lean"]
+SUMMARY = re.compile(r"^=+ (.+ in [\d.]+s.*?) =+$", re.M)
+LEAN_SKIPS = re.compile(r"^lean skips: \d+$", re.M)
+ADDRESS = re.compile(r"0x[0-9a-fA-F]+")
+TMP_PATH = re.compile(r"(?:/[\w.+-]+)*/(?:tmp|pytest-of-[\w-]+)(?:/[\w.+@=,-]+)*")
+SERIAL_LIMIT = 8        # more failed ids than this rerun on all cores
+
+
+class DirStore:
+    """The store of `--store DIR`: a local directory."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+
+    def put(self, key, data):
+        (path := self.root / key).parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def get(self, key):
+        path = self.root / key
+        return path.read_bytes() if path.exists() else None
+
+    def keys(self, prefix):
+        return sorted(str(path.relative_to(self.root)) for path in self.root.glob(f"{prefix}*") if path.is_file())
+
+
+class BucketStore:
+    """The R2 bucket through `lean_cache.Store`."""
+
+    def __init__(self):
+        from tools.lean_cache import Store
+        self.store = Store()
+
+    def put(self, key, data):
+        self.store.put(key, data)
+
+    def get(self, key):
+        blob = self.store.get(key)
+        return None if blob is None else blob.data
+
+    def keys(self, prefix):
+        return sorted(key for key, *_ in self.store.list(prefix))
+
+
+def open_store(directory):
+    return DirStore(directory) if directory else BucketStore()
+
+
+def result_key(sha, tier, index, count):
+    return f"shard-runs/{sha}/{tier}/{index}-of-{count}.json"
+
+
+def git(*args, cwd=ROOT):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def markers(tier):
+    return FAST if tier == "fast" else []
+
+
+def environment(tier):
+    return {**os.environ, "PYTHONHASHSEED": "0", **({"TE_REQUIRE_LEAN": "1"} if tier == "full" else {})}
+
+
+def collected_ids(tier, shard=None, cwd=ROOT):
+    """The node ids `--collect-only -q` lists, in this shard when given."""
+    argv = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
+            *(["--shard", shard] if shard else []), *markers(tier)]
+    done = subprocess.run(argv, cwd=cwd, env=environment(tier), capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(f"collection failed:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
+    return [line for line in done.stdout.splitlines() if "::" in line]
+
+
+def junit_key(nodeid):
+    """The (classname, name) JUnit gives a node id."""
+    head, bracket, params = nodeid.partition("[")
+    file, *rest = head.split("::")
+    classname = ".".join([file.removesuffix(".py").replace("/", "."), *rest[:-1]])
+    return classname, rest[-1] + bracket + params
+
+
+def parse_junit(path, ids):
+    """(failures: id -> message, durations: id -> s, ran ids) of a JUnit file; ids it cannot map keep their JUnit name."""
+    by_key = {junit_key(nodeid): nodeid for nodeid in ids}
+    failures, durations, ran = {}, {}, set()
+    for case in ET.parse(path).getroot().iter("testcase"):
+        key = (case.get("classname"), case.get("name"))
+        nodeid = by_key.get(key, ".".join(key))
+        ran.add(nodeid)
+        durations[nodeid] = durations.get(nodeid, 0.0) + float(case.get("time", 0))
+        bad = case.find("failure") if case.find("failure") is not None else case.find("error")
+        if bad is not None and nodeid not in failures:
+            failures[nodeid] = bad.get("message", "")
+    return failures, {nodeid: round(seconds, 3) for nodeid, seconds in durations.items()}, ran
+
+
+def changed_rows(before, after):
+    """The rows of ``after`` that are new or differ from ``before``."""
+    return {file: row for file, row in after.items() if before.get(file) != row}
+
+
+def table_rows():
+    """The `--write-file-times` rows this run changed in the two tables, then the tables restored."""
+    rows = []
+    for table in TABLES:
+        old = json.loads(git("show", f"HEAD:{table}"))
+        rows.append(changed_rows(old, json.loads((ROOT / table).read_text())))
+    git("checkout", "--", *TABLES)
+    return {"file_times": rows[0], "file_memory": rows[1]}
+
+
+def machine():
+    meminfo = Path("/proc/meminfo").read_text()
+    return {"nproc": os.cpu_count(), "mem_total_kb": int(re.search(r"MemTotal:\s+(\d+)", meminfo).group(1))}
+
+
+def stream(argv, env, cwd=ROOT):
+    """Run ``argv`` echoing its output live; (exit code, output)."""
+    process = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    lines = []
+    for line in process.stdout:
+        print(line, end="", flush=True)
+        lines.append(line)
+    return process.wait(), "".join(lines)
+
+
+def parse_shard(text):
+    index, count = (int(part) for part in text.split("/"))
+    return index, count
+
+
+def build_result(sha, tier, shard, argv, started, ended, code, output, ids, junit):
+    failures, durations, _ = parse_junit(junit, ids)
+    summary, skips = SUMMARY.findall(output), LEAN_SKIPS.findall(output)
+    index, count = parse_shard(shard)
+    return {"sha": sha, "tier": tier, "index": index, "count": count, "argv": argv,
+            "start": started.isoformat(), "end": ended.isoformat(), "elapsed": (ended - started).total_seconds(),
+            "exit_code": code, "summary": summary[-1] if summary else None, "lean_skips": skips[-1] if skips else None,
+            "failures": [{"id": nodeid, "message": message} for nodeid, message in failures.items()],
+            "durations": durations, "collected": ids, **table_rows(), **machine()}
+
+
+def format_report(result, key):
+    lines = [f"SHARD {result['index']}/{result['count']} {result['tier']} {result['sha']}",
+             f"summary: {result['summary']}", f"{result['lean_skips']}", f"elapsed: {result['elapsed']:.0f}s",
+             f"exit code: {result['exit_code']}", f"failures: {len(result['failures'])}"]
+    lines += [f"  FAILED {failure['id']} - {failure['message'][:200]}" for failure in result["failures"]]
+    return "\n".join([*lines, f"result: {key}"])
+
+
+def run(args):
+    sha, tier = git("rev-parse", "HEAD"), args.tier
+    if tier == "full" and (code := subprocess.run([sys.executable, "tools/lean_cache.py", "build"], cwd=ROOT).returncode):
+        return code
+    tmp = Path(tempfile.mkdtemp(prefix="shard-"))
+    ids = collected_ids(tier, args.shard)
+    argv = [sys.executable, "-m", "pytest", "--shard", args.shard, "-n", str(os.cpu_count()), "--dist", "loadfile",
+            f"--basetemp={tmp / 'base'}", f"--junitxml={tmp / 'junit.xml'}", "--write-file-times",
+            "--expect-failure", EXPECTED, *markers(tier)]
+    started = datetime.now(timezone.utc)
+    code, output = stream(argv, environment(tier))
+    result = build_result(sha, tier, args.shard, argv, started, datetime.now(timezone.utc), code, output, ids,
+                          tmp / "junit.xml")
+    key = result_key(sha, tier, *parse_shard(args.shard))
+    (tmp / "result.json").write_text(json.dumps(result))
+    try:
+        open_store(args.store).put(key, json.dumps(result).encode())
+    except Exception as error:
+        key = f"UPLOAD FAILED ({error}); result kept at {tmp / 'result.json'}"
+    print("\n=== SHARD REPORT ===\n" + format_report(result, key))
+    return code
+
+
+def load_results(store, sha, tier, count):
+    """(index -> result, missing indices)."""
+    found, missing = {}, []
+    for index in range(1, count + 1):
+        data = store.get(result_key(sha, tier, index, count))
+        if data is None:
+            missing.append(index)
+        else:
+            found[index] = json.loads(data)
+    return found, missing
+
+
+def partition_problems(shard_ids, expected):
+    """Ids in two shards, and (when ``expected`` is given) ids no shard has or that the checkout does not collect."""
+    seen, problems = {}, []
+    for index, ids in sorted(shard_ids.items()):
+        for nodeid in ids:
+            if nodeid in seen:
+                problems.append(f"in shards {seen[nodeid]} and {index}: {nodeid}")
+            seen.setdefault(nodeid, index)
+    if expected is not None:
+        problems += [f"in no shard: {nodeid}" for nodeid in sorted(set(expected) - set(seen))]
+        problems += [f"not collected at this sha: {nodeid}" for nodeid in sorted(set(seen) - set(expected))]
+    return problems
+
+
+def normalise(message):
+    return TMP_PATH.sub("<tmp>", ADDRESS.sub("0x?", message))
+
+
+def classify(nodeid, message, base_failures, base_ids):
+    """`same on base`, `differs on base`, `passes on base` or `base not run` for a failure."""
+    if nodeid not in base_ids:
+        return "base not run"
+    if nodeid not in base_failures:
+        return "passes on base"
+    return "same on base" if normalise(base_failures[nodeid]) == normalise(message) else "differs on base"
+
+
+def failure_map(results):
+    return {failure["id"]: failure["message"] for result in results for failure in result["failures"]}
+
+
+def merge_tables(results):
+    """Merge the shards' changed rows into the tables as a complete run would write them."""
+    times, memory = (json.loads((ROOT / table).read_text()) for table in TABLES)
+    for result in results:
+        times.update(result["file_times"])
+        memory.update(result["file_memory"])
+    keep = {file: row for file, row in times.items() if (ROOT / file).exists()}
+    (ROOT / TABLES[0]).write_text(json.dumps(dict(sorted(keep.items())), indent=1) + "\n")
+    kept = {file: peak for file, peak in memory.items() if (ROOT / file).exists()}
+    (ROOT / TABLES[1]).write_text(json.dumps(kept, indent=1, sort_keys=True) + "\n")
+
+
+def require_checkout(sha):
+    if (head := git("rev-parse", "HEAD")) != sha:
+        sys.exit(f"this checkout must be at {sha}, it is at {head}")
+
+
+def collect(args):
+    require_checkout(args.sha)
+    store = open_store(args.store)
+    found, missing = load_results(store, args.sha, args.tier, args.shards)
+    if missing:
+        print(f"MISSING shards: {', '.join(f'{index}/{args.shards}' for index in missing)}")
+    expected = None if missing else collected_ids(args.tier)
+    problems = partition_problems({index: result["collected"] for index, result in found.items()}, expected)
+    status = f"{len(problems)} problems" if problems else "ok" if not missing else "ok so far (shards missing)"
+    print(f"partition: {status}")
+    print("\n".join(f"  {problem}" for problem in problems))
+    for index, result in found.items():
+        print(f"shard {index}/{args.shards}: {result['summary']} | {result['elapsed']:.0f}s | {result['lean_skips']}")
+    elapsed = [result["elapsed"] for result in found.values()]
+    print(f"train wall time (max elapsed): {max(elapsed, default=0):.0f}s; summed: {sum(elapsed):.0f}s")
+    base_failures, base_ids = {}, set()
+    if args.base:
+        prefix = f"shard-runs/{args.base}/{args.tier}/"
+        base = [json.loads(store.get(key)) for key in store.keys(prefix) if key.endswith(".json")]
+        base_failures, base_ids = failure_map(base), {nodeid for result in base for nodeid in result["collected"]}
+    failures = failure_map(found.values())
+    print(f"failures: {len(failures)}")
+    for nodeid, message in failures.items():
+        label = f" [{classify(nodeid, message, base_failures, base_ids)}]" if args.base else ""
+        print(f"  FAILED {nodeid}{label} - {message[:200]}")
+    if args.write_times:
+        merge_tables(found.values())
+    return int(bool(problems or missing or failures))
+
+
+def pytest_run(tier, ids, cwd, tmp):
+    """Run ``ids`` once; (junit failures, ran ids)."""
+    many = len(ids) > SERIAL_LIMIT
+    argv = [sys.executable, "-m", "pytest", *ids, "-p", "no:cacheprovider", f"--basetemp={tmp / 'base'}",
+            f"--junitxml={tmp / 'junit.xml'}", *(["-n", str(os.cpu_count()), "--dist", "load"] if many else []),
+            *markers(tier)]
+    env = {**environment(tier), "PYTHONPATH": str(cwd)}
+    stream(argv, env, cwd)
+    failures, _, ran = parse_junit(tmp / "junit.xml", ids) if (tmp / "junit.xml").exists() else ({}, {}, set())
+    return failures, ran
+
+
+def rerun(args):
+    require_checkout(args.sha)
+    found, missing = load_results(open_store(args.store), args.sha, args.tier, args.shards)
+    if missing:
+        print(f"MISSING shards: {', '.join(f'{index}/{args.shards}' for index in missing)}")
+    failures = failure_map(found.values())
+    if not failures:
+        print("no failures to rerun")
+        return int(bool(missing))
+    tmp, ids = Path(tempfile.mkdtemp(prefix="rerun-")), list(failures)
+    if args.at:
+        worktree = tmp / "worktree"
+        git("worktree", "add", "--detach", str(worktree), args.at)
+        try:
+            again, ran = pytest_run(args.tier, ids, worktree, tmp)
+        finally:
+            git("worktree", "remove", "--force", str(worktree))
+        verdicts = {nodeid: classify(nodeid, failures[nodeid], again, ran) for nodeid in ids}
+        bad = [nodeid for nodeid, verdict in verdicts.items() if verdict != "same on base"]
+    else:
+        again, _ = pytest_run(args.tier, ids, ROOT, tmp)
+        verdicts = {nodeid: "failed" if nodeid in again else "passed" for nodeid in ids}
+        bad = [nodeid for nodeid, verdict in verdicts.items() if verdict == "failed"]
+    print("\n=== RERUN REPORT ===")
+    print("\n".join(f"{verdict}: {nodeid}" for nodeid, verdict in verdicts.items()))
+    return int(bool(bad or missing))
+
+
+def shard_prompt(index, args, sha):
+    bootstrap = "sh tools/bootstrap.sh" + (" --lean" if args.tier == "full" else "")
+    return (f"You are shard {index}/{args.shards} of a {args.tier}-tier test run at commit {sha}. In the Tensor-Engine "
+            f"checkout run exactly: git fetch origin {args.ref} && git checkout --detach {sha} && {bootstrap} && "
+            f"python tools/shard_run.py run {index}/{args.shards} --tier {args.tier}. Run each command in the "
+            "foreground, and if one is moved to the background wait for it in a foreground loop until it ends. Never "
+            "kill a process you did not start, never edit code, never regenerate tests/golden/execution.txt. When it "
+            "ends, reply with the printed report between '=== SHARD REPORT ===' and its last line, verbatim, and "
+            "nothing else.")
+
+
+def prompts(args):
+    if args.sha:
+        sha = args.sha
+    else:
+        git("fetch", "origin", args.ref)
+        sha = git("rev-parse", f"origin/{args.ref}")
+    print("\n\n".join(shard_prompt(index, args, sha) for index in range(1, args.shards + 1)))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="command", required=True)
+    for name in ("prompts", "run", "collect", "rerun"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--tier", choices=("fast", "full"), required=True)
+        if name == "run":
+            cmd.add_argument("shard", metavar="I/K")
+        else:
+            cmd.add_argument("--shards", type=int, required=True)
+        if name != "prompts":
+            cmd.add_argument("--store", metavar="DIR", help="a local directory instead of the bucket")
+        if name == "prompts":
+            cmd.add_argument("--ref", required=True)
+        if name in ("prompts", "collect", "rerun"):
+            cmd.add_argument("--sha", required=name != "prompts")
+    sub.choices["collect"].add_argument("--base")
+    sub.choices["collect"].add_argument("--write-times", action="store_true")
+    sub.choices["rerun"].add_argument("--at", metavar="BASE_REF")
+    args = ap.parse_args(argv)
+    return {"prompts": prompts, "run": run, "collect": collect, "rerun": rerun}[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
