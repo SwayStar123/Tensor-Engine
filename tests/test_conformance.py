@@ -403,14 +403,14 @@ def test_a_later_step_is_bounded_by_the_lifted_crossover_only():
 
 def _assert_crossed_undetermined(checks, crossed, graph, *, first_step=True):
     """Each crossed row is reported undetermined with its crossovers (and never passes), a parameter's own change with
-    its use's, its first displacement only with its own first step's rank crossover; every other row is still checked
+    its use's, its first displacement only with its own first step's crossover; every other row is still checked
     against its derived exponent."""
     assert measured(checks) == expected_quantities(graph, first_step=first_step)
     crossed = {**crossed, **{("own", op.param.name): crossed["delta", op.output.name] for op in graph.ops
                              if op.param is not None and ("delta", op.output.name) in crossed}}
     for c in checks:
         if c.quantity == "update" and c.undetermined is not None:
-            assert ("own", c.name) in crossed and "its first step's rank crossover" in c.undetermined
+            assert ("own", c.name) in crossed and "its first step's crossover" in c.undetermined
         elif (c.quantity, c.name) in crossed:
             assert c.undetermined is not None and math.isnan(c.engine) and math.isnan(c.error)
             assert all(str(found) in c.undetermined for found in crossed[c.quantity, c.name])

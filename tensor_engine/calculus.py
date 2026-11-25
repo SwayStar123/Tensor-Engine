@@ -3127,10 +3127,23 @@ def step_degree(transform: Transform, manifold: Constraint | None) -> Fraction:
     return e if manifold is None else manifold.noise_powers(e, None)[0]
 
 
-def has_setting(transform: Transform, name: str) -> bool:
-    """Whether ``transform`` or a transform it wraps has the setting ``name`` (`with_settings`)."""
-    return any(f.name == name or isinstance(value := getattr(transform, f.name), Transform) and has_setting(value, name)
+def reads_rank(transform: Transform) -> bool:
+    """Whether a flat step with a rank setting (its entries spread over the counted rank, `_spectral_entry`) runs in
+    it or in a transform it wraps; a sign or aligned step's entry reads no rank."""
+    if getattr(transform, "rank", None) is not None and transform.structure == Structure.FLAT:
+        return True
+    return any(isinstance(value := getattr(transform, f.name), Transform) and reads_rank(value)
                for f in dataclasses.fields(transform))
+
+
+def at_first_rank(transform: Transform, rank) -> Transform:
+    """``transform`` with each flat step with a rank setting it runs or wraps at ``rank`` (`Transform.at_rank`), the
+    rest kept: what a first step at that rank executes."""
+    if getattr(transform, "rank", None) is not None and transform.structure == Structure.FLAT:
+        return transform.at_rank(rank)
+    changed = {f.name: at_first_rank(value, rank) for f in dataclasses.fields(transform)
+               if isinstance(value := getattr(transform, f.name), Transform) and reads_rank(value)}
+    return dataclasses.replace(transform, **changed) if changed else transform
 
 
 def transform_named(name: str, **settings) -> Transform:
@@ -3306,10 +3319,10 @@ class Chain(Optimizer):
         setting is the one its declared counts read (`step_one_rank`), undetermined where none are declared."""
         from .sde import Undetermined
         transform = self._for(r.param, r.geometry)
-        if first and r.param.is_matrix and has_setting(transform, "rank"):
+        if first and r.param.is_matrix and reads_rank(transform):
             if (one := step_one_rank(r.geometry)) is None:
                 return Undetermined("its first step's rank is not read: the graph does not declare its counts")
-            transform = with_settings(transform, moving=True, rank=one.rank)
+            transform = at_first_rank(transform, one.rank)
         step = transform.entry(*self._stored(r, alpha, gradient))
         if (binds := clip_binds(transform, step)) is not None:
             raise DerivationError(f"{r.param.name}: {binds}")

@@ -519,7 +519,7 @@ def test_heads_regime_conforms(opt):
                    init_independent_of=("depth",))
     unread = {n for n, r in d.params.items() if r.mu is not None and _first_rank_unread(d, n, "width", opt)}
     assert {c.name for c in checks if c.quantity == "own" and c.undetermined is not None} == unread
-    assert all("its first step's rank crossover" in c.undetermined for c in checks
+    assert all("its first step's crossover" in c.undetermined for c in checks
                if c.quantity == "update" and c.undetermined is not None)
     assert not [c for c in checks if c.undetermined is not None and c.quantity not in ("own", "update")]
     assert bool(unread) == (opt is MUON)

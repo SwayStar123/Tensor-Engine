@@ -1349,10 +1349,12 @@ def test_clip_factors_are_empty_without_a_score():
 DEEPSEEK_SIZES, DEEPSEEK_SEEDS = 0.3, 24
 
 
+DEEPSEEK_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
+
+
 def _deepseek_checks(optimizer):
     from tensor_engine.validate import conformance, expected_quantities, measured
-    base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-    checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
+    checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=DEEPSEEK_BASE,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return checks
@@ -1360,9 +1362,17 @@ def _deepseek_checks(optimizer):
 
 @pytest.mark.slow
 def test_deepseek_v41_assignment_conforms_on_the_transformer():
-    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor."""
-    from tensor_engine.validate import off
-    assert off(_deepseek_checks(DEEPSEEK_V41), DEEPSEEK_SIZES) == []
+    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor; the own
+    changes of the matrices whose first step runs another rank than their rules read are undetermined
+    (`validate._first_rank_unread`: RMS-matched Muon's shape factor reads its inner full rank)."""
+    from tensor_engine.validate import _first_rank_unread, at_measurement, off
+    checks = _deepseek_checks(DEEPSEEK_V41)
+    d = derive_for(at_measurement(deep_transformer(modern=True), DEEPSEEK_BASE, {"stream": 2}, batch=1, seq=4),
+                   DEEPSEEK_V41, init_independent_of=("depth",))
+    unread = {("own", n) for n, r in d.params.items() if r.mu is not None
+              and _first_rank_unread(d, n, "width", DEEPSEEK_V41)}
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == unread
+    assert off([c for c in checks if c.undetermined is None], DEEPSEEK_SIZES) == []
 
 
 @pytest.mark.slow

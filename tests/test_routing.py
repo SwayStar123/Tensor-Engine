@@ -58,7 +58,8 @@ from tensor_engine.desiderata import _vanishing_ray
 from tensor_engine.exponents import ONE, Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
-from tensor_engine import onset
+from tensor_engine import onset, validate
+from tensor_engine.calculus import reads_rank, step_one_rank
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
@@ -2611,7 +2612,8 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
     calls = []
     with monkeypatch.context() as patch:
-        _watch_routes(patch, lambda call: calls.append(_route_snapshot(call)))
+        # the measured passes only, not the class probes' (`validate.CLASS_PROBE`)
+        _watch_routes(patch, lambda call: None if validate.CLASS_PROBE.get() else calls.append(_route_snapshot(call)))
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
                              assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
@@ -3297,6 +3299,17 @@ def test_granularity_conformance_muon():
     seeds = MUON_GRANULARITY_SEEDS
     d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
     assert set(checks) == expected_quantities(graph, first_step=True)
+    # the own changes of the classes whose first step runs another rank than their rules read (`_first_rank_unread`),
+    # and the displacements whose first step's rank reading (`step_one_rank`: the routed share of the uses meets the
+    # read fan-in) the ratios cross
+    unread = {("own", n) for n, r in d.params.items() if r.mu is not None
+              and validate._first_rank_unread(d, n, "granularity", MUON)}
+    unread |= {("update", n) for n, r in d.params.items() if r.mu is not None and r.param.is_matrix
+               and reads_rank(MUON.transform_for(r.param, r.geometry))
+               and any(c.axis == "granularity" and c.applies(1) and c.crossed_by(1, 4, SMALL_SIZES)
+                       for c in step_one_rank(r.geometry).crossovers_at(n))}
+    assert {key for key, c in checks.items() if c.undetermined is not None} == unread
+    checks = {key: c for key, c in checks.items() if key not in unread}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
     assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray

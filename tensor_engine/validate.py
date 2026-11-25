@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -45,14 +46,14 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           SMALL_POLAR_RETRACTION, SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION,
                           GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
-from .calculus import Manifold, Optimizer, Stiefel, has_setting, step_degree, step_one_rank
+from .calculus import Manifold, Optimizer, Stiefel, reads_rank, step_degree, step_one_rank
 from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import gradient_tracked, invariant_layers, null_blocks, onset, zero_init_params
-from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
+from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, param_geometry
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.base import weights_logits
@@ -61,7 +62,7 @@ from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
 from .sde import Undetermined
-from .solve import Derivation, derive_for, evaluate, evaluate_resolved, profiled_reads
+from .solve import Derivation, derive_for, evaluate, evaluate_resolved, profiled_reads, step_crossovers
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -561,10 +562,12 @@ def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> l
     return live
 
 
-def _pooled(name: str, by_block: Mapping[int, float], flags, residues: dict, earliest: bool) -> tuple[float, int]:
-    """A parameter row's seed value and pooled copy count: the mean over the blocks its gradient row calls live
-    (`_live_blocks`), or the earliest nonzero one where the engine reads it there (`earliest_layer`)."""
-    live = _live_blocks(("param", name), by_block, flags, residues)
+def _pooled(key, by_block: Mapping[int, float], flags, residues: dict, earliest: bool) -> tuple[float, int]:
+    """A parameter's row's (``key``: its gradient's or its displacement's) seed value and pooled copy count: the mean
+    over the blocks its gradient row calls live (`_live_blocks`), or the earliest nonzero one where the engine reads it
+    there (`earliest_layer`)."""
+    null = flags.get(("param", key[1]))
+    live = _live_blocks(key, by_block, {} if null is None else {key: null}, residues)
     return (float(_first_nonzero(live)), 1) if earliest else (float(np.mean(live)), len(live))
 
 
@@ -1056,7 +1059,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         name, layer = key.rsplit("__", 1)
                         layers.setdefault(name, {})[int(layer)] = p.grad.pow(2).mean().item()
                 for name, by_layer in layers.items():   # the live layers' average, or the earliest
-                    value, count = _pooled(name, by_layer, flags, residues, name in earliest)
+                    value, count = _pooled(("param", name), by_layer, flags, residues, name in earliest)
                     acc.setdefault(("param", name), []).append(value)
                     pooled.setdefault(("param", name), set()).add((ratio, count))
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
@@ -1071,7 +1074,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         return None, {t: found[t] for ts in uses.values() for t in ts}
                     engine = {id(p): key.rsplit("__", 1)[0] for key, p in model.params.items()}
                     for key, change in _class_changes(model, engine, rules, groups, None, probe, uses)[0].items():
-                        acc.setdefault(key, []).append(change)
+                        acc.setdefault(key, []).append(change)      # pooled over its uses' recorded copies
+                        pooled.setdefault(key, set()).add((ratio, sum(len(rec[t]) for t in uses[key[1]])))
                 opt.step()
                 if first is not None:   # each stepped class's stored displacement, pooled as its gradient
                     steps: dict[str, dict[int, float]] = {}
@@ -1086,7 +1090,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                 by_ratio = retraction.setdefault(name, {})
                                 by_ratio[ratio] = max(by_ratio.get(ratio, 0.0), share)
                     for name, by_layer in steps.items():
-                        value, count = _pooled(name, by_layer, flags, {}, name in earliest)
+                        value, count = _pooled(("update", name), by_layer, flags, {}, name in earliest)
                         acc.setdefault(("update", name), []).append(value)
                         pooled.setdefault(("update", name), set()).add((ratio, count))
                 _set_rng_states(masks)
@@ -1920,8 +1924,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                         None if member is None else stepper.blocks[member[0]].index(member[1]))
                             params = dict(model.named_parameters())
                             for name, copies in blocks.items():
-                                value, count = _copies_pooled(name, {n: (b, params[n].grad.pow(2).mean().item())
-                                                                     for n, b in copies.items()}, flags, residues)
+                                squares = {n: (b, params[n].grad.pow(2).mean().item()) for n, b in copies.items()}
+                                value, count = _copies_pooled(("param", name), squares, flags, residues)
                                 acc.setdefault(("param", name), []).append(value)
                                 pooled.setdefault(("param", name), set()).add((ratio, count))
                             stored = ({n: params[n].detach().clone() for copies in blocks.values() for n in copies}
@@ -1959,6 +1963,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                     acc.setdefault(("init", name), []).append(_rms(effective[name]))
                             for key, change in changes.items():
                                 acc.setdefault(key, []).append(change)
+                                if key[0] == "own":     # pooled over its uses' recorded copies
+                                    pooled.setdefault(key, set()).add(
+                                        (ratio, sum(len(recorded[t]) for t in uses[key[1]])))
                         opt.step()
                         if step == 0 and stored:    # each stepped class's stored displacement, pooled as its gradient
                             group = {id(p): g for g in opt.param_groups for p in g["params"]}
@@ -1970,7 +1977,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 if shares:
                                     by_ratio = retraction.setdefault(name, {})
                                     by_ratio[ratio] = max(by_ratio.get(ratio, 0.0), *shares)
-                                value, count = _copies_pooled(name, moved, flags, {})
+                                value, count = _copies_pooled(("update", name), moved, flags, {})
                                 acc.setdefault(("update", name), []).append(value)
                                 pooled.setdefault(("update", name), set()).add((ratio, count))
                     changed = [name for name, p in model.named_parameters() if name in held_fixed
@@ -2016,16 +2023,17 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                           _by_ratio(retraction, ratios)), unchecked, signal, unverified)
 
 
-def _copies_pooled(name: str, copies: Mapping[str, tuple[int | None, float]], flags, residues: dict) -> tuple[float, int]:
-    """A traced parameter row's seed value and pooled count from its torch copies' (stack block or None, mean square):
-    their mean, over its live blocks only where its gradient row has null ones (`_pooled`, one copy per block)."""
-    if ("param", name) not in flags:
+def _copies_pooled(key, copies: Mapping[str, tuple[int | None, float]], flags, residues: dict) -> tuple[float, int]:
+    """A traced parameter's row's (``key``) seed value and pooled count from its torch copies' (stack block or None,
+    mean square): their mean, over its live blocks only where its gradient row has null ones (`_pooled`, one copy per
+    block)."""
+    if ("param", key[1]) not in flags:
         return float(np.mean([v for _, v in copies.values()])), len(copies)
     by_block = dict(copies.values())
     if None in by_block or len(by_block) != len(copies):
-        raise UnsupportedMeasurementError(f"{name}: copies {sorted(copies)} are not one per block of a stack, so its "
+        raise UnsupportedMeasurementError(f"{key[1]}: copies {sorted(copies)} are not one per block of a stack, so its "
                                           "null blocks (`onset.null_blocks`) cannot be left out")
-    return _pooled(name, by_block, flags, residues, False)
+    return _pooled(key, by_block, flags, residues, False)
 
 
 def _rng_state() -> tuple:
@@ -2108,6 +2116,10 @@ def _unstepped_reasons(d: Derivation, rules) -> dict:
     return reasons
 
 
+# True during `_class_changes`' probe passes: what tells them from the measured passes to an observer of the ops run
+CLASS_PROBE: ContextVar[bool] = ContextVar("class_probe", default=False)
+
+
 def _class_uses(d: Derivation, rules) -> dict[str, list[str]]:
     """Each stepped parameter class's use outputs (its "own" change is read on them)."""
     return {name: [op.output.name for op in param_uses(d.graph, name)] for name, rule in rules.items()
@@ -2134,7 +2146,11 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     def read():     # the parameters as stepped, the buffers and random state as before; then all restored
         _set_rng_state(state)
         restore(buffers)
-        found = probe()
+        marked = CLASS_PROBE.set(True)
+        try:
+            found = probe()
+        finally:
+            CLASS_PROBE.reset(marked)
         restore(params + buffers)
         return found
 
@@ -2238,7 +2254,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     if rows and optimizer is None:
         raise ValueError(f"update rows {rows}: measured at no first step (`Executed.first_step`)")
     by_key = {(c.quantity, c.name): c for c in checks}
-    zero = _structural_zeros(d.graph)
+    zero, geometry = _structural_zeros(d.graph), param_geometry(d.graph)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # a least-squares slope's weight on each ratio
     out = []
     for name in rows:
@@ -2280,10 +2296,12 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                     offset = offset + rate * (seed_slopes(x, gradient, _POWER["param"],
                                                           varying=("param", name) in executed.varying) - c.engine)
                     stated = c.stated
-        if r.param.is_matrix and has_setting(transform, "rank") and (one := step_one_rank(r.geometry)):
-            if crossed := [c for c in one.crossovers_at(name) if c.axis == axis and c.applies(1)
-                           and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]:
-                why.append(f"measured across its first step's rank crossover: {'; '.join(map(str, crossed))}")
+        one = step_one_rank(r.geometry) if r.param.is_matrix and reads_rank(transform) else None
+        found = (() if one is None else one.crossovers_at(name)) + tuple(
+            c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
+        if crossed := [c for c in found if c.axis == axis and c.applies(1)
+                       and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]:
+            why.append(f"measured across its first step's crossover: {'; '.join(map(str, crossed))}")
         eps = optimizer.eps(r, alpha)
         if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
                              > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
