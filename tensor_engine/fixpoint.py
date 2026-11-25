@@ -97,7 +97,7 @@ _SOLVES: ContextVar[rule_memo.OnceMemo | None] = ContextVar("stream_fixed_points
 
 @contextmanager
 def memoized():
-    """Reuse exact stream solves within one damping evaluation and tally memo calls and hits."""
+    """Reuse exact stream solves within the block (a damping evaluation, a reading) and tally memo calls and hits."""
     memo = rule_memo.OnceMemo()
     token = _SOLVES.set(memo)
     try:
