@@ -1323,7 +1323,8 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
 
 def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
     """Where copies of one change meet (`Derivation.met`) they can cancel, so that row reads no lower bound of it: the
-    non_lazy-bound parameters upstream of it rest on the withheld bound, and through the LP every rule does."""
+    non_lazy-bound parameters upstream of it rest on the withheld bound, and through the LP every rule does. A row with
+    none upstream raises nothing: binding no parameter, it moves no rule."""
     bound = set(d.bound.get("non_lazy", ()))
     found = []
     for name, sources in d.met.items():

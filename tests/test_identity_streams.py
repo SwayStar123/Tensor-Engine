@@ -240,9 +240,8 @@ def test_a_product_with_an_exact_zero_carries_nothing():
     assert derivation.carried_reads == {"pre": "stream"} and derivation.met == {}
 
 
-def test_a_zero_init_writer_before_the_stream_seeds_nothing():
-    """``pre(W0 e)`` with W0 zero-initialised: W0's output is exactly zero at init (`init_zero`), so ``pre``'s own
-    update reads no scale of it; ``pre`` (and the sum after it) rest on W0's growth (not whole): none carried."""
+def test_a_zero_init_writer_before_the_stream_leaves_its_reader_non_whole():
+    """``pre(W0 e)``, W0 zero-initialised: ``pre`` rests on W0's growth (not whole), so nothing is seeded."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     embedded = g.linear(g.input("tokens", vocab), d, "embed")
