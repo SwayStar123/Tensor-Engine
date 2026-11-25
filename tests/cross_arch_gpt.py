@@ -1,10 +1,10 @@
 """The plain and factorised query graphs shared by the architecture matching tests."""
 import pickle
-from dataclasses import replace
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.graph import POSITION_INDEX
 from tests.disk_cache import payload
+from tests.result_cache import portable
 
 
 GPT_BASE = {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "rank": 16}
@@ -36,10 +36,7 @@ def _gpt(n_layers: int = 2, latent: bool = False) -> Graph:
 def build_gpt_setup(latent: bool) -> bytes:
     graph = _gpt(1, latent=latent)
     derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
-    # Materialize the local builder's result and discard the process-local identity cache.
-    derivation = replace(derivation, desiderata_built=derivation.desiderata, desiderata_builder=None, orders_memo={})
-    return pickle.dumps((graph, derivation, rules))
+    return pickle.dumps((graph, portable(derivation), parameterize(derivation, ADAM)))
 
 
 def gpt_setup(latent: bool):

@@ -79,6 +79,7 @@ from tests import slope_null
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
+from tests.result_cache import derived
 
 F_ = Fraction
 
@@ -142,7 +143,7 @@ def _along(m, axis: str) -> float:
 
 
 def _derive(graph, optimizer=ADAM, **assumptions):
-    d = derive_for(graph, optimizer, Assumptions(**assumptions))
+    _, d = derived(graph, optimizer, assumptions=Assumptions(**assumptions))
     return d, parameterize(d, optimizer)
 
 

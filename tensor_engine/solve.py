@@ -3611,15 +3611,22 @@ def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (stated,)
 
 
+class _Degrees:
+    """`Rise.degrees`: the degrees in the gradient of the trained updates upstream of a tensor, from each trained
+    parameter's (a class, not a closure, so a derivation pickles)."""
+
+    def __init__(self, by_param: dict[str, set[int]]):
+        self.by_param = by_param
+
+    def __call__(self, t: Tensor) -> frozenset[int]:
+        return frozenset().union(*(self.by_param[name] for name in upstream_params([t]) if name in self.by_param))
+
+
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
     """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, with the
     trained updates' degrees in the gradient."""
-    by_param = {name: {grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades}
-                for name, p in graph.params.items() if p.trainable}
-
-    def degrees(t: Tensor) -> frozenset[int]:
-        return frozenset().union(*(by_param[name] for name in upstream_params([t]) if name in by_param))
-
+    degrees = _Degrees({name: {grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades}
+                        for name, p in graph.params.items() if p.trainable})
     found, facts = [], measurable.analyse(graph)
     for op in graph.ops:
         capture = d.capture.get(op.param.name) if op.param is not None else None

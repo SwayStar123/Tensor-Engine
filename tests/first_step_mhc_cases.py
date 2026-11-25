@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, parameterize
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -12,6 +12,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.known_misses import listed
+from tests.result_cache import derived
 from tests.step_constants_cases import hashed_seeds
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64, "half": 16, "joined": 64}
@@ -364,9 +365,7 @@ CASES = {
 
 
 def _case_derivation(case, optimizer):
-    build, _, _ = CASES[case]
-    graph = build()
-    return graph, derive_for(graph, optimizer, init_independent_of=("depth",))
+    return derived(CASES[case][0](), optimizer, init_independent_of=("depth",))
 
 
 def _model(case, optimizer):
