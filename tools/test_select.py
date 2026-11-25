@@ -16,6 +16,7 @@ above).
 import argparse
 import ast
 import collections
+import gzip
 import hashlib
 import importlib.metadata
 import json
@@ -319,6 +320,17 @@ def environment() -> str:
     return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
 
+def read_map(path) -> dict:
+    """A dependency map (gzip-compressed when its name ends in .gz)."""
+    with (gzip.open if str(path).endswith(".gz") else open)(path, "rt", encoding="utf-8") as file:
+        return json.load(file)
+
+
+def write_map(path, found: dict):
+    with (gzip.open if str(path).endswith(".gz") else open)(path, "wt", encoding="utf-8") as file:
+        json.dump(found, file)
+
+
 def merge(maps: list[dict]) -> dict:
     """The union of dependency maps (or a run's parts) measured at one commit, in one environment and replica tier."""
     heads = {(m["commit"], m["environment"], m["replicas"]) for m in maps}
@@ -520,15 +532,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("ref", nargs="?", help="git ref to diff against (e.g. master); with --train, the train's base")
     parser.add_argument("--train", action="store_true", help="select `train_preflight`'s files")
-    parser.add_argument("--map", metavar="MAP", help="select by the dependency map MAP (`map_select`), with reasons")
+    parser.add_argument("--map", metavar="MAP", help="select by the dependency map MAP (`map_select`), with reasons; "
+                                                     "a MAP or OUT named *.gz is gzip-compressed")
     parser.add_argument("--merge", nargs="+", metavar="FILE", help="OUT MAP...: write the MAPs' union to OUT")
     args = parser.parse_args()
     if args.merge:
         out, *maps = args.merge
-        Path(out).write_text(json.dumps(merge([json.loads(Path(m).read_text()) for m in maps])))
+        write_map(out, merge([read_map(m) for m in maps]))
         return
     if args.map:
-        selected = map_select(json.loads(Path(args.map).read_text()))
+        selected = map_select(read_map(args.map))
         for test, reason in selected.items():
             print(f"{test}  {reason}")
         print(f"{len(selected)} of {len(Graph().tests())} test files")

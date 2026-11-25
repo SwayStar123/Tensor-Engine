@@ -606,7 +606,7 @@ def changed_selection(ref):
 
 def map_selection(path, replicas):
     """The test files the dependency map at ``path`` selects (a test file named on the command line runs regardless)."""
-    found = json.loads(Path(path).read_text())
+    found = test_select.read_map(path)
     if found["replicas"] != replicas:
         raise pytest.UsageError(f"--select-from-map: the map was measured with --replicas {found['replicas']}")
     try:

@@ -8,7 +8,6 @@ Exits 1 on a missed failure. Each mutant rewrites the file in place (restored af
 """
 import argparse
 import ast
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -16,29 +15,27 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
-from tools.test_select import map_select  # noqa: E402
+from tools.test_select import map_select, read_map  # noqa: E402
 
 FAULT = "raise RuntimeError('dep-map mutant')"
 
 
-def _body_start(body: list[ast.stmt]) -> int:
+def _start(node: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> int:
     """Where a fault goes in a body: after its docstring and `from __future__` imports."""
-    index = 1 if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant) \
-        and isinstance(body[0].value.value, str) else 0
-    while index < len(body) and isinstance(body[index], ast.ImportFrom) and body[index].module == "__future__":
+    index = int(ast.get_docstring(node, clean=False) is not None)
+    while index < len(node.body) and isinstance(node.body[index], ast.ImportFrom) \
+            and node.body[index].module == "__future__":
         index += 1
     return index
 
 
 def mutants(source: str) -> dict[str, str]:
     """The module-level fault and the fault in every function body, each as a rewritten module."""
-    tree = ast.parse(source)
-    module = ast.parse(source)
-    module.body.insert(_body_start(module.body), ast.parse(FAULT).body[0])
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            node.body.insert(_body_start(node.body), ast.parse(FAULT).body[0])
-    return {"import": ast.unparse(module), "call": ast.unparse(tree)}
+    module, functions = ast.parse(source), ast.parse(source)
+    for node in [module, *(node for node in ast.walk(functions) if isinstance(node, (ast.FunctionDef,
+                                                                                         ast.AsyncFunctionDef)))]:
+        node.body.insert(_start(node), ast.parse(FAULT).body[0])
+    return {"import": ast.unparse(module), "call": ast.unparse(functions)}
 
 
 def failing(tests: list[str], args: list[str]) -> set[str]:
@@ -59,7 +56,7 @@ def main() -> None:
     parser.add_argument("--tests", nargs="+", required=True, help="test files to run under each mutant")
     parser.add_argument("pytest_args", nargs="*", help="after --: extra pytest arguments (e.g. -n 4 --dist loadfile)")
     args = parser.parse_args()
-    dep_map = json.loads(Path(args.map).read_text())
+    dep_map = read_map(args.map)
     baseline = failing(args.tests, args.pytest_args)
     print(f"baseline failures (ignored): {sorted(baseline)}")
     missed = 0

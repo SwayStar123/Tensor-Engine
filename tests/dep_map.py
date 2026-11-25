@@ -50,7 +50,8 @@ FIELDS = ("functions", "imports", "opened", "written", "probed", "listed", "tree
 
 
 def addoption(parser):
-    parser.addoption("--dep-map", metavar="OUT", help="record each test file's dependencies into OUT (tests/dep_map.py)")
+    parser.addoption("--dep-map", metavar="OUT",
+                     help="record each test file's dependencies into OUT, gzip-compressed if *.gz (tests/dep_map.py)")
 
 
 def configure(config, root=ROOT):
@@ -481,7 +482,7 @@ class Recorder:
             parts = [json.loads(path.read_text()) for path in sorted(self.part_dir.glob("*.json"))]
             head = {"commit": self.head, "environment": test_select.environment(),
                     "replicas": self.config.getoption("replicas", "full")}
-            self.out.write_text(json.dumps(test_select.merge([head | part for part in parts])))
+            test_select.write_map(self.out, test_select.merge([head | part for part in parts]))
             shutil.rmtree(self.part_dir)
 
 
