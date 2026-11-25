@@ -202,11 +202,12 @@ def test_the_limiting_unit_is_kept():
 
 @pytest.mark.parametrize("wide, size, unmeasured", [
     ([None, None], math.inf, set()),                        # zero in float64: cancelled
-    ([1e-14, None], math.inf, set()),                       # shrunk with the precision: cancelled
+    ([validate.AtRoundoff(1e-14), None], math.inf, set()),  # fallen to float64's roundoff: cancelled
+    ([1e-14, 1e-14], math.inf, {("w", 1)}),                 # fallen to a value float64 resolves: unmeasured
     ([1.7e-7, 2.1e-7], 1.7e-7, set()),                      # stable across the precisions: real, gated
     ([validate.AtRoundoff(1.8e-7), validate.AtRoundoff(2e-7)], 1.8e-7, set()),     # stable, tiny beside its peers
     ([6e-8, 9e-8], math.inf, {("w", 1)}),                   # changed, not by the precision: unmeasured
-    ([1e-14, 2e-7], math.inf, {("w", 1)}),                  # cancelled at one step only: unmeasured
+    ([validate.AtRoundoff(1e-14), 2e-7], math.inf, {("w", 1)}),     # cancelled at one step only: unmeasured
     ([None, None, 0.5], math.inf, {("w", 1)})])             # unit 0 moved: another path (a fresh top-k), unmeasured
 def test_a_unit_at_roundoff_is_read_again_in_float64(wide, size, unmeasured):
     """`resolved_roundoff`: a float32 unit at roundoff at steps 0 and 1 is an exact cancellation where it changes with

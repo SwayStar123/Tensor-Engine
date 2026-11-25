@@ -1003,17 +1003,17 @@ def smallest_damped(steps: list[dict[str, list[tuple]]], blocks: Mapping
     return found, roundoff
 
 
-# an exact cancellation shrinks with the precision: by the float32 / float64 roundoff ratio; at least its square root
-_CANCELS = math.sqrt(torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps)
+_CANCELS = 1e-2        # how far a cancellation's float32 roundoff at least falls in float64 (about 2^-29 typically)
 
 
 def resolved_roundoff(sizes, roundoff, narrow: list[dict[str, list]], wide: list[dict[str, list]]) -> set[tuple]:
     """Each unit at roundoff (`smallest_damped`) read again at the same steps in float64 (``narrow``, ``wide``: each
     step's `damped_units` in float32 and float64), where the rerun took the same path: the same units live, each
-    resolved one equal to 1e-3. A cancellation changes with the precision: zero in float64, or shrunk by at least
-    `_CANCELS`, at every such step, it damps nothing. A value stable across the precisions (within a factor 2) is real,
-    however small beside its peers, and ``sizes`` takes its smallest (an over-damped unit is gated). Else, or on another
-    path (a top-k selecting afresh), it stays unmeasured. Returns the (parameter, unit) pairs unmeasured."""
+    resolved one equal to 1e-3. A cancellation changes with the precision: zero in float64, or fallen by `_CANCELS` to
+    float64's own roundoff, at every such step, it damps nothing. A value stable across the precisions (within a factor
+    2) is real, however small beside its peers, and ``sizes`` takes its smallest (an over-damped unit is gated). Else
+    (a fall to a value float64 resolves), or on another path (a top-k selecting afresh), it stays unmeasured. Returns
+    the (parameter, unit) pairs unmeasured."""
     unmeasured = set()
     for name, units in roundoff.items():
         for unit, by_step in units.items():
@@ -1021,7 +1021,8 @@ def resolved_roundoff(sizes, roundoff, narrow: list[dict[str, list]], wide: list
                 unmeasured.add((name, unit))
                 continue
             again = {k: wide[k][name][unit] for k in by_step}
-            if all(again[k] is None or again[k] <= _CANCELS * low for k, low in by_step.items()):
+            if all(again[k] is None or isinstance(again[k], AtRoundoff) and again[k] <= _CANCELS * low
+                   for k, low in by_step.items()):
                 continue
             if all(again[k] is not None and low / 2 <= again[k] <= 2 * low for k, low in by_step.items()):
                 sizes[name][unit] = min(sizes[name][unit], *map(float, again.values()))
