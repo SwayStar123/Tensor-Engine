@@ -2,6 +2,7 @@
 each way a test file can depend on a change, and the mutation check; `--select-from-map` collects every file and
 deselects, also under xdist."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -97,6 +98,12 @@ FILES = {
     "tests/test_flag_b.py": "from pkg.chk import check\n\n\ndef test_b():\n    assert check()\n",
     "tests/test_flag_z.py": "from pkg import cfg\ncfg.FLAG = True\n\n\ndef test_z():\n    pass\n",
     "tests/test_plain.py": "def test_plain():\n    assert True\n",
+    # torch loaded before `test_share`, which sets the run's thread share at import: no side effect only where the
+    # collection runs in that share
+    "tests/test_share_a.py": "import warnings\n\nwith warnings.catch_warnings():    # torch's own filters\n"
+                             "    import torch\n\n\ndef test_a():\n    pass\n",
+    "tests/test_share_b.py": "import os\n\nimport torch\n\ntorch.set_num_threads(int(os.environ.get('OMP_NUM_THREADS', "
+                             "torch.get_num_threads() + 1)))\n\n\ndef test_b():\n    pass\n",
     "tests/test_probe.py": "try:\n    import pkg.optional\nexcept ImportError:\n    pass\n\n\n"
                            "def test_probe():\n    pass\n",
     "tests/test_findspec.py": "import importlib.util\n\n\ndef test_findspec():\n"
@@ -140,8 +147,9 @@ def repository(tmp_path_factory):
 
 
 def selected(root) -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items() if key != "OMP_NUM_THREADS"}    # select sets the share
     out = subprocess.run([sys.executable, "tools/dep_map.py", "select", str(root.parent / "map.json.gz")], cwd=root,
-                         check=True, capture_output=True, text=True).stdout.splitlines()
+                         check=True, capture_output=True, text=True, env=env).stdout.splitlines()
     return dict(line.split("  ", 1) for line in out[:-1])
 
 

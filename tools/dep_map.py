@@ -99,6 +99,13 @@ def threads(workers: int) -> str | None:
     return os.environ.get("OMP_NUM_THREADS") or (str(max(1, cores() // workers)) if workers else None)
 
 
+def thread_env(workers: int) -> dict:
+    """The environment of a run with ``workers`` xdist workers: the recording's and the selection's collection run in it
+    (a test module setting torch's threads at import changes state only from another share)."""
+    share = threads(workers)
+    return {**os.environ, **({"OMP_NUM_THREADS": share} if share else {})}
+
+
 def environment(workers: int) -> str:
     """The digest of what a map cannot see: the interpreter and platform, the distributions installed outside the
     repository, whether `lake` is on PATH, the `threads` of a run with ``workers``, and the variables steering the
@@ -485,7 +492,8 @@ def map_select(dep_map: dict, workers: int, root: Path = ROOT, sample: bool = Fa
             path for path in change.moved
             if PurePosixPath(path).name in ("conftest.py", "__init__.py") and PurePosixPath(path).parent in on_path):
         return dict.fromkeys(tests, f"{hit[0]} changed")
-    if change.paths and (now := collection_pass(root)["flagged"]) != dep_map["collection"]["flagged"]:
+    flagged = dep_map["collection"]["flagged"]
+    if change.paths and (now := collection_pass(root, thread_env(workers))["flagged"]) != flagged:
         return dict.fromkeys(tests, f"the test modules' import side effects changed: {now}")
     selected = {}
     for test in tests:
@@ -678,8 +686,7 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
         files = weighted_parts(test_files(), count)[index - 1]
     sample = files is not None and part is None
     files = files or test_files()
-    share = threads(workers)
-    env = {**os.environ, **({"OMP_NUM_THREADS": share} if share else {})}
+    env = thread_env(workers)
     found = collection_pass(ROOT, env)
     with tempfile.TemporaryDirectory(prefix="dep-map-") as scratch:
         def run(file):
