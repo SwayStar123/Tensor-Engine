@@ -296,7 +296,7 @@
   "experiments/demos/predictions.json": "6b1a0d7da022cab1bc9ebc0a85cbebb1c8dcfa76cf1f37cad3d845b2e4a6102f",
   "experiments/demos/predictions.py": "38c275f2ecc3a165b94ee69ef28e64f489674db1d5f1d50400de4f34932811f0",
   "experiments/demos/provenance.py": "0cdcf5a0aab335a99ffe5a24ad1bbef3ab891caf3b10dcf7edc90086141c3dfe",
-  "experiments/demos/seed_design.py": "4c67248bc474a4f90c41ca00738bcc86623b4e059eb4ad76735b4c4e4b3de166",
+  "experiments/demos/seed_design.py": "9de37a67452e3ce624fc02bc7e76bdf15f9ebec45b81029fa08d32f9846d3393",
   "experiments/looks.py": "0c124813138ca06e6615d6df9897aedec486e2987436705b3343ef38e8753758",
   "experiments/models/__init__.py": "d828902ffe810af0de87351f27801366bc75d5c48d5b4bdb00a4b28f43239472",
   "experiments/models/deepseek.py": "1c04f9c622af736e39ffac14953e4d9630fd133c993793700d6ab4feebd72a5f",
