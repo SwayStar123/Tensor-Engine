@@ -2,7 +2,8 @@
 
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss, get no gradient from it, or whose changes it cancels (`liveness`; a traced module's parameters its forward never
-reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), reads that vanish along a ray
+reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), floored divisors whose moment meets
+eps at a finite size, past which their rules' fields are undetermined (`Rule.past_crossover`), reads that vanish along a ray
 (`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
@@ -19,10 +20,12 @@ precision analyses' findings (`precision.lint`).
 from __future__ import annotations
 
 from dataclasses import fields, replace
+from fractions import Fraction
 
 from . import solve
 from .assumptions import EXACT_CANCELLATION, Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
+from .crossover import FLOORED_DIVISOR
 from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
@@ -37,7 +40,7 @@ from .verification import Level, failed
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
          seq: int | None = None, derivation=None, precision: Precision | None = None,
-         conformance=()) -> list[Finding]:
+         conformance=(), scale=None) -> list[Finding]:
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
@@ -45,17 +48,22 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     else 4; ``sizes`` per-dim overrides, which a hand-built graph with reshapes needs; ``seq`` positions; two
     blocks per stream); its dead findings hold at those sizes. ``precision``: the run's number formats, checked
     against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses
-    (`validate.misses`), charged to the coefficients (`verification.failed`)."""
+    (`validate.misses`), charged to the coefficients (`verification.failed`). ``scale``: the target's axis values, as
+    `generate` takes them: findings that depend on the target are read at it (a trace's only)."""
     from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
+    if scale is not None and isinstance(model, Graph):
+        raise ValueError("lint: scale= needs a trace's axis bases")
+    ratios = None if scale is None else model.ratios(scale, required=set(scale))
     if derivation is None:
         derivation = derive_for(graph, optimizer, assumptions)
     elif derivation.source is not graph:
         raise ValueError("lint: the derivation is of another graph")
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
     found, whole = dead(model, optimizer, rules, sizes, seq)
-    found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
+    found += [*_conflicts(derivation), *_eps_dominated(model, rules, derivation, scale, ratios),
+              *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
@@ -166,6 +174,43 @@ def _conflicts(derivation) -> list[Finding]:
                     "change the structure (a multiplier, a norm or the depth scaling) so that stability and the stated "
                     "desiderata agree, or drop a desideratum (`Assumptions.desiderata`)")
             for reason, found in rays.items()]
+
+
+def _eps_dominated(model, rules, derivation, scale, ratios) -> list[Finding]:
+    """Floored divisors whose moment meets eps at a finite size along an axis (`Rule.past_crossover`), grouped over the
+    parameters whose rules rest on them; with ``scale``, whether the target lies where setup refuses them."""
+    from .parameterization import COEFFICIENTS
+    groups: dict[tuple, list] = {}
+    for name, rule in sorted(rules.items()):
+        for p in rule.past_crossover:
+            group = groups.setdefault((p.tensor, p.axis, p.side, p.at, p.branch, p.orders), [[], set(), p])
+            group[0].append(name)
+            group[1].update(p.fields)
+    found = []
+    for (tensor, axis, side, at, branch, orders), (params, fields, p) in groups.items():
+        base = {} if isinstance(model, Graph) else model.bases
+        order = dict(orders)[axis]
+        where = ("an underived ratio of the base" if at is None else
+                 f"~{at:.3g}x the base {axis}" + (f" ({at * base[axis]:.4g})" if axis in base else ""))
+        holds = "below" if side == "past" else "above"
+        other = "eps-free" if branch == "eps-dominated" else "eps-dominated"
+        orders_text = ", ".join(f"{o} along {a}" for a, o in orders)
+        reason = (f"floored divisor {tensor!r}: its moment (order {orders_text}) meets eps at {where}; "
+                  f"{', '.join(sorted(fields, key=COEFFICIENTS.index))} rest on the {other} branch, which holds only "
+                  f"{holds} it, and lie on the {branch} one {side} it")
+        if ratios is not None and p.excludes(ratios):
+            target = ", ".join(f"{a} = {scale[a]:g}" for a, _ in orders if a in scale)
+            reason = f"the target {target} lies {side} it (setup refuses these coefficients there, `require_branch`): " + reason
+        limit = f"the divisor's output attenuates as {axis}^{p.limit} in the limit (a diagnostic)"
+        assumed = tuple(dict.fromkeys(s for c in derivation.crossovers.get(("forward", tensor), ())
+                                      if c.claim == FLOORED_DIVISOR and c.axis == axis for s in c.under))
+        found.append(Finding(
+            "eps_dominated", tuple(params),
+            reason, f"the branch holds {holds} {'an underived ratio' if at is None else f'~{at:.3g}x'}; {limit}",
+            f"move the crossover: it sits where m0 r^{order} = eps (r ~ (eps / m0)^({Fraction(1) / order})), so change eps or the "
+            f"moment's base value m0 (the init or a fixed multiplier upstream of {tensor!r}), or remove the moment's "
+            f"{axis} dependence (order 0 has no crossover: let the engine derive the multipliers upstream)", assumed))
+    return found
 
 
 def _vanishing(graph, derivation) -> list[Finding]:

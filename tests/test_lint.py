@@ -921,3 +921,66 @@ def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):
     (found,) = [f for f in lint(pair("contract"), ADAM) if f.kind == "unchecked"]
     assert found.params == ("U", "W") and "order choice unchecked: U, W: " in found.reason
     assert "case split" in found.reason
+
+
+# ----- floored divisors whose moment meets eps (`eps_dominated`) -----
+
+class _ScaledNorm(nn.Module):
+    """relu(a x) times a fixed 0.1 * 32 / width (the relu keeps it out of `a`'s factor) -> RMS norm (eps 1e-6) -> b."""
+    def __init__(self, width, factor=True):
+        super().__init__()
+        self.scale = 0.1 * 32 / width if factor else 0.1
+        self.a, self.b = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+        self.norm = nn.RMSNorm(width, eps=1e-6)
+
+    def forward(self, x):
+        return self.b(self.norm(torch.relu(self.a(x)) * self.scale))
+
+
+def _scaled_norm(factor=True):
+    return trace(lambda width: _ScaledNorm(width, factor), lambda m: (torch.randn(8, 16),), (32, 64), {"x": "BF"})
+
+
+def _eps_dominated(*args, **kwargs):
+    return [f for f in lint(*args, **kwargs) if f.kind == "eps_dominated"]
+
+
+def test_a_floored_divisor_whose_moment_falls_to_eps_is_one_finding_on_the_parameters_resting_on_it():
+    """x -> W_in -> a fixed multiplier 0.1 / width-ratio -> RMS norm (eps 1e-6) -> W_out: the moment 1e-2 r^-2 meets
+    eps at 100x the base width; the three parameters' rules rest on the eps-free branch below it."""
+    from tests.test_norm_eps_dominance import _scaled_mlp
+    (found,) = _eps_dominated(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
+    assert found.params == ("W_in", "W_out", "norm")
+    assert "its moment (order -2 along width) meets eps at ~100x the base width" in found.reason
+    assert "rest on the eps-free branch, which holds only below it, and lie on the eps-dominated one past it" in found.reason
+    assert found.scaling.startswith("the branch holds below ~100x; the divisor's output attenuates as width^-1")
+    assert "(eps / m0)^(-1/2)" in found.fix and found.assumes == ()
+    assert not _eps_dominated(_scaled_mlp(ONE, 1e-1), ADAM)
+
+
+def test_a_target_past_the_crossover_is_the_shipped_refusal():
+    """On a trace, the target prefix appears exactly where `require_branch` refuses the rules there; without it
+    (inside the crossover, or no target) the finding still reports the location."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, parameterize, require_branch
+    traced = _scaled_norm()
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    (located,) = _eps_dominated(traced)
+    assert "(2263)" in located.reason and not located.reason.startswith("the target")
+    for target in (64, 4000):
+        (found,) = _eps_dominated(traced, scale={"width": target})
+        try:
+            require_branch(rules["a.weight"], traced.ratios({"width": target}), STEP_FIELDS)
+            refused = False
+        except DerivationError:
+            refused = True
+        assert found.reason.startswith(f"the target width = {target} lies past it") is refused
+        assert refused is (target == 4000)
+    assert not _eps_dominated(_scaled_norm(factor=False), scale={"width": 4000})
+
+
+def test_a_target_scale_needs_a_trace():
+    with pytest.raises(ValueError, match="needs a trace's axis bases"):
+        lint(mlp(), ADAM, scale={"width": 64})
+    with pytest.raises(ValueError, match="unknown scaling axis"):
+        lint(_scaled_norm(), scale={"nope": 64})
