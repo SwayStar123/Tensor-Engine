@@ -1494,9 +1494,10 @@ def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, c
     assert low / squared - rounding <= growth / squared <= high / squared + rounding, (math.sqrt(growth), low, high)
 
 
-def test_a_growth_s_redrawn_model_executes_as_a_model_built_at_each_seed():
+def test_growth_squares_redraws_execute_as_models_built_at_each_seed():
     """`_growth_squares` redraws one model's parameters per seed (`GraphModel.initial_params`, construction's draws in
-    its order) and reads only out and ref: bit for bit the squares of a model built at each seed."""
+    its order: no init reads the model's dtype) and reads only out and ref: bit for bit the squares of a model built
+    at each seed."""
     g = _over_two("mix", "shared_mean")
     derivation = derive_for(g, ADAM)
     sizes = {"b": 16, "a": 16, "h": 2, "o": 16}
