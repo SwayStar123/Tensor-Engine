@@ -1,0 +1,4 @@
+kda B=1: 31 distinct ids of 32
+  limit: 4 replicates x 10000 heads / kv groups per layer, 50.6s each; off-diagonal mean 0.02670, cross-sequence mean nan; entry se rms 1.44e-04
+  n=1024 (exact embedding Gram): rms error 2.227e-02 (x sqrt(n) = 0.713); fluctuation rms x sqrt(n) 0.690; bias rms 5.61e-03 (se rms 5.57e-03), mean z^2 1.22 over 496 entries, max |z| 4.90; 16 seeds 30s
+exit 0
