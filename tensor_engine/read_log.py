@@ -244,7 +244,8 @@ def _logging(walk):
 @dataclass
 class Reads:
     """The readings logged while capturing: (``"setting"``, module path, name, build), (``"parameter"``, name, fact,
-    0) and (``"arg"``, node name, path into its arguments, build); ``raw`` keeps each wrapped node's own arguments to read the values back."""
+    0) and (``"arg"``, node name, path into its arguments, build); ``raw`` keeps each wrapped node's own arguments to
+    read the values back."""
     seen: set = field(default_factory=set)
     raw: dict = field(default_factory=dict)     # (build, node name) -> (args, kwargs) as traced
     views: dict = field(default_factory=dict)   # (build, path) -> its view

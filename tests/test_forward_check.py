@@ -820,6 +820,7 @@ def test_parameter_sharing_and_trainability_are_the_probes_at_the_target(change,
 
 
 def test_untying_after_a_passing_check_is_checked_again():
+    """Sharing is part of the cached state: a weight untied after setup passed is checked again, and refused."""
     traced = trace(Twin, lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
     derivation, rules = _rules(traced)
     model = Twin(64)
@@ -928,8 +929,9 @@ class Slotted:
         return h * self.k
 
 
-@pytest.mark.xfail(strict=True, reason="contract limit (README, 'Setup check'): state a fingerprint cannot encode, "
-                                       "such as a slotted callback receiver's, is a premise")
+@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
+                   reason="contract limit (README, 'Setup check'): state a fingerprint cannot encode, such as a "
+                          "slotted callback receiver's, is a premise")
 def test_a_slotted_callback_receivers_state_changed_after_a_passing_check_is_checked_again():
     traced = trace(lambda width: Called(width, Slotted), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
     derivation, rules = _rules(traced)
@@ -954,11 +956,13 @@ class ClassStored(nn.Module):
         return self.out(torch.relu(self.inp(x)))
 
 
-@pytest.mark.xfail(strict=True, reason="contract limit (README, 'Setup check'): setup copies a target's own "
-                                       "tensors; a write to storage its class shares reaches the caller's")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="contract limit (README, 'Setup check'): setup copies a target's own tensors; a write to "
+                          "storage its class shares reaches the caller's")
 def test_a_forward_writing_class_storage_leaves_it_as_it_was(monkeypatch):
+    """(A fresh class table per run.)"""
     monkeypatch.setattr(ClassStored, "table", torch.zeros(4))
-    traced = trace(ClassStored, lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"}, check=False)
+    traced = trace(ClassStored, lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
     derivation, rules = _rules(traced)
     before = ClassStored.table.clone()
     _setup(traced, derivation, rules, ClassStored(64), {"width": 64}, "param_groups")

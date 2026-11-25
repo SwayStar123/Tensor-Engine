@@ -1482,12 +1482,15 @@ def _sharing(model: nn.Module, outside: Mapping[str, frozenset[str]]) -> dict[st
     return out
 
 
-def _parameter_fact(model: nn.Module, outside: Mapping[str, frozenset[str]], name: str, fact: str):
+def _parameter_fact(model: nn.Module, sharing: Mapping[str, set], outside: Mapping[str, frozenset[str]], name: str,
+                    fact: str):
     """``model``'s parameter ``name``'s ``fact`` (`Reads.parameter`): its requires_grad, or the names sharing its tensor
-    (`_sharing`)."""
+    (``sharing``, its `_sharing`); None where it has no such parameter."""
     if fact == "requires_grad":
-        return model.get_parameter(name).requires_grad
-    return sorted(_sharing(model, outside)[_sharing_key(outside, name)])
+        parameter = dict(model.named_parameters(remove_duplicate=False)).get(name)
+        return None if parameter is None else parameter.requires_grad
+    tensors = sharing.get(_sharing_key(outside, name))
+    return None if tensors is None else sorted(tensors)
 
 
 def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
@@ -2460,9 +2463,10 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
         return "callable", qualified(value)
     if isinstance(value, functools.partial):
         return "partial", encode((value.func, value.args, value.keywords))
-    if hasattr(value, "__dict__"):      # its class's attributes too (a method reads them through ``self``)
+    if hasattr(value, "__dict__"):      # its class's data too (a method reads it through ``self``); methods by name
         kind = type(value)
-        attributes = {key: item for cls in reversed(kind.__mro__[:-1]) for key, item in vars(cls).items()
+        attributes = {key: qualified(item) if inspect.isfunction(item) else item
+                      for cls in reversed(kind.__mro__[:-1]) for key, item in vars(cls).items()
                       if not key.startswith("__")}
         return qualified(kind), encode(attributes), encode(vars(value))
     return qualified(type(value)), repr(value)
@@ -4973,7 +4977,8 @@ class _Builder:
         """Each value read off the base build alone (`read_log`) held to every build: a number to the probes' power
         law (`law`), a sequence entry by entry, anything else to the base build's value (logged in `reads`). A reading
         made in every build is its rule's to compare."""
-        builds = len(self.models)
+        builds, outside = len(self.models), self.traced.stack_outside
+        sharing = [_sharing(self.raw_modules[k][""], outside) for k in range(builds)]
         found: dict[tuple, set] = {}
         for kind, where, slot, build in self.read_log.seen:
             found.setdefault((kind, where, slot), set()).add(build)
@@ -4981,8 +4986,7 @@ class _Builder:
             if 0 in read and len(read) < builds:
                 name = {"setting": f"{where}.{slot}", "parameter": f"{where} {slot}"}.get(
                     kind, f"{where} {'.'.join(map(str, slot))}")
-                outside = self.traced.stack_outside
-                self.compare(name, [_parameter_fact(self.raw_modules[k][""], outside, where, slot)
+                self.compare(name, [_parameter_fact(self.raw_modules[k][""], sharing[k], outside, where, slot)
                                     if kind == "parameter"
                                     else self.read_log.value(kind, where, slot, k, self.raw_modules)
                                     for k in range(builds)])
