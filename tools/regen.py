@@ -1,6 +1,7 @@
 """Regenerate every committed generated file a test checks for staleness, in dependency order: a merge train runs this
 on its combined tree instead of merging generated files by hand (task PRs still commit theirs). A lead's run: 2.2 h
-on a 3-core cloud VM (2026-11-20), 1.7-1.9 h of it the seed designs' simulation, 12 min the derivation golden.
+on a 3-core cloud VM (2026-11-20), 1.7-1.9 h of it the seed designs' simulation (now a rekey: two runs, the generating
+side cached in results/), 12 min the derivation golden.
 
     python tools/regen.py
 """
@@ -26,11 +27,12 @@ GENERATORS = (
     ("derivation golden", ["tools/behaviour_dump.py", "derivation", "--update"]),
     ("demos predictions", ["-m", "experiments.demos.predictions", "--write"]),
     ("arm (d) inputs", ["-m", "experiments.demos.architecture_part", "--write"]),
-    ("seed designs", ["-m", "experiments.demos.seed_design", "run"]),
+    ("seed designs", ["-m", "experiments.demos.seed_design", "rekey"]),     # refuses where the numbers changed
 )
 # generated elsewhere (arguments after the interpreter), with the reason
 ELSEWHERE = {
     "tools/behaviour_dump.py execution --update": "the execution golden: the Windows reference machine only",
+    "-m experiments.demos.seed_design generate": "new seed-design numbers: the reference machine only",
     "tools/propagation_prereg.py": "frozen predictions: a prereg run, never a regeneration",
     "tools/lean_imports.py --write": "needs the Lean build of the regenerated files",
     "-m tools.formalization_map --write": "a train's last step, on its verified head (needs Lean)",

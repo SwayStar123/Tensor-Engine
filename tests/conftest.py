@@ -80,6 +80,7 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_coverage_misses.py::test_the_zoo_llama_misses_its_grouped_query_score_change_along_width",
     "test_coverage_misses.py::test_vitmoe_misses_three_classes_own_steps_along_depth",
+    "test_demos_seeds.py::test_seed_designs_block_is_current",
     "test_archfuzz.py::test_a_module_compared_with_itself_has_equal_rules",
     "test_archfuzz.py::test_a_null_unit_of_each_stratum_does_not_fire_at_the_stored_band",
     "test_archfuzz.py::test_a_planted_rule_difference_fires_the_rewrite_comparison",
@@ -139,6 +140,11 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance.py::test_primitive_case_deviations_are_seen[feature_softmax]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[hyper_residual]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[route]",
+    "test_soundness.py::test_a_planted_wrong_declaration_is_refuted",
+    "test_soundness.py::test_every_primitive_and_every_probe_is_exercised",
+    "test_soundness.py::test_linearity_is_refuted_by_a_small_local_bend_only",
+    "test_soundness.py::test_no_declared_fact_is_refuted_on_execution",
+    "test_soundness.py::test_the_skipped_probes_are_the_listed_ones",
     # a mutant re-derives uncached
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[delta_rule-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[depth_read-forward-up]",

@@ -14,6 +14,21 @@ The five unowned archfuzz buckets on train v44, over three referee seeds each:
 - Open (strict xfails): first-step change rows whose own-update and propagated terms cross at fixed counts, and a
   readout's first step behind a zero-init branch. Their exponents hold asymptotically.
 
+## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
+
+`tensor_engine.soundness` probes declared primitive facts on each op's own `run` (`tests/test_soundness.py`). Refuted on
+master 36fae2e31: attend's and contract's inherited "same positions" (cross-attention); SpatialPool's and keymask's
+`affine` (a max pool, a top-k mask); zeros claimed at 0/0 (a normalised route of zero scores, an eps-free norm of a
+zero input or of one centred entry); Sinkhorn's `fixed_sums` by an ambiguous dim name; gates missing for delta_rule,
+pool and keymask. The review of #455 added: a dropped TP fluctuation refused on an unrelated tensor; lead entries read
+off equal count exponents; P_eff scaled by a count ratio (now derived, else `USE_EFFECTIVE_POSITIONS`, stated for
+HDiT's `merge`). Derivation goldens otherwise unchanged. The re-review added: a pool's own bias at P_eff n^-1;
+builders storing the graph's P_eff as a use's own (T after a pool executing T / r); zeros at a normalised route's
+vanishing selected sum and in an eps-free one-entry layer norm's constants; the pool's bias a writer, not a gate; the
+oracle probing only first layers. The final check added: an omitted P_eff fixed before a projection (`Graph.along`)
+and zeros or unchanged outputs certified over an unproven divisor (an eps-free norm's zero gain on a constant row, a
+route's scores moving off a zero sum); every such rule now reads `Primitive.divisor_nonzero`, decided in the executed
+dtype (float32 underflow) and covering softmax rows fully masked, a known row's values winning over a producer's floor.
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
 At the init reading (#429's `module_conformance` default) they conform at the same seeds (Llama wq -2.11 vs -2, BERT
@@ -150,6 +165,45 @@ entries stay as written; read them through these corrections:
 - TP4's SGD symmetry, TP2 #21 and TP2b #7 are ambiguities; TP2 #14 is not an error. By the audit's own summary, about 45
   rows are our misreadings or not errors and about 55 differing assumptions or conventions.
 - Genuine errors keep their entries with the audit row and arXiv version.
+## 2026-11-24 — κ's rounding is an estimated component; replica locality is proved from the graph
+
+Codex review of #446: 1e-10 of the final readout's products bounds nothing upstream (relu(u + 1e8) - 1e8 moves a and b
+by 70-170 times that estimate), so `KAPPA_ROUNDING_ESTIMATE` is an empirical estimate (the larger of that share and the
+logits' ECnoise level and their first-order running error through the tape's backward: the 1e8 case covered, 1e12
+refused, and a branch u + (relu(u + 2^48) - 2^48) rounded away at every c the stencil reads, invisible to any
+output-level probe, refused by the running error; and through a straight-through z + stop_gradient(relu(z + 2^60) -
+2^60) once that error passes through detached values) with a resolution guard, carried through the estimator by interval
+enclosure (a second-order expansion missed 0.148148 by 0.0015) and through the leave-one-out adjustment exactly. A
+regroup of (position, batch) storage back to (batch, position) mixes examples while the ids stay disjoint: the zero
+stratum now needs `_batch_local`. An all-zero pilot leaves `estimate` undetermined.
+
+## 2026-11-24 — The three-width particle bias is refuted as a bound; embedding replicas off the shared-id event are exact zeros
+
+`KAPPA_PARTICLE_BIAS` read a 1/V series from V/2, V, 2V as a bound; a cubic in 1/V with node values 1, 1, 1 has limit
+0.8, and `_particle` reads ~0 (P410's control, HARD_kappa_certificate). It is now a reported uncertified number;
+`FirstStep.error`, `ratio` and `estimate` carry only Monte Carlo, step and estimated rounding at 2V. A mean whose width limit a
+derivation bounds carries a certificate (`tp.width`; the prototype's rules reviewed sound, only `Limit` ships, the kind
+forward_dense F3 derives for norm.weight E[b], which no caller supplies yet). Off the event that the held-out row shares
+a step id, an embedding stepped alone leaves the held-out logits exactly unmoved (every op acts within one batch
+element): `_unread` returns the zero row instead of piloting on round-off (P_c = 0.0202 at B = 1, so the pilot refused
+tok.weight 98% of the time).
+
+## 2026-11-24 — Probe (one seed): GDN's R3 refusal came from the pilot step; the piloted step is now shrunk into the smooth region
+
+A probe, not a claim (one seed; three are needed). The refusal's c = 2.95e-5 is `_pilot`'s step (logits move RMS
+1e-2). rho = sqrt(s(Δx) / (s0 + eps)) is exact per statistic (its complex zeros along the line); its max over (row,
+head) particles is the finite-V radius. On this seed GDN's output-norm statistics at init are small against eps = 1e-6
+(small-V probe: median 7.6e-4, min 2e-9 to 8e-8), so a few near-silent heads set it: rho 14 at ±c, linear in c only
+below ~5e-7. `_within` now shrinks the piloted step (`_run`,
+pilot replica only; later rows reuse it) to a stencil rho ≤ 1/4 (`_step_bound`'s factor 1.1), and every stencil
+carries an estimated rounding component (`KAPPA_ROUNDING_ESTIMATE`, not a bound). `tp.kappa.estimate` needs the check, as central differences
+require the stencil inside the smooth region, but not the remainder bound.
+One seed, B = 1, 4 cores, 15 GB, virtual 32 (V/2): `blocks.0.mixer.wq` (unmatched) shrinks in 3 passes to c = 1.94e-7
+and runs (a 0.01377, b 0.02632; 2277 s, 13.9 GB). Matched groups, GDN / dense, one replica's b / a (no SE, not an
+`estimate`): out 0.0577 / 0.0289 (848 / 497 s, 9.6 / 7.8 GB); norm 0.9994 / 0.01697 vs 0.9994 / 1.39e-4 (865 / 502 s;
+dense a ≈ 0). tok.weight is OOM-killed on both sides. GDN out at virtual 8 / 16: 601 / 676 s, 6.3 GB; dense out at
+virtual 64: 553 s, 13.8 GB.
+
 ## 2026-11-24 — A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3
 
 The q/k `F.normalize` refusal at B = 1 cannot be lifted exactly: its branch reads Z-dot and Adam LLN estimates whose
@@ -171,6 +225,64 @@ values alive through the logits' lazy noise closures. Now: init forward 295 → 
 9.5 → 6.3 GB at the first stepped forward; dense V/2 B = 2 13.1 → 9.8 GB, its row bit-identical. Rank: the gates'
 4·v-particle side fills at 2·B·P columns (both probe batches), so B = 2 saturates at V/2 (P410 counted B·P); B = 1
 refuses on the q/k L2 normalisers (selection noise not tracked through a Gaussian product). V = 64 runs out of 15 GB.
+## 2026-11-24 — A static checker for the recurring review classes: calibrated precision and the real bugs it found
+
+`tools/code_check.py` (run by `tests/test_code_check.py`, allowlist `tools/code_check_allow.py`). Opus classifiers read
+every flagged site, or a random sample of 30-45, as real or benign; rules were refined until the flags were mostly real.
+Final precision (real / classified): attrs-default 32/37; duplicate-function 15/17; dead-code 2/2; ruff F401 8/8 and
+F841 ~15/17; numeric-in-derivation 1/3 (the other 2 are measurement hooks declared in base.py's rule region);
+float-in-exact ~23/51 left unmarked after 206 sites were marked `# boundary: float`; float-equality 13/34;
+bare-tolerance ~16/21 (estimated after refinement, from a 30-site sample); handwritten-exponent 1/1 (the first version
+flagged 2/45); count-only-test 1/4; swallow-except 1/12; getattr-default 1/1 (the first version flagged 0/42). Clean,
+so the rules only guard against regressions: bare-except, broad-except (all 11 `except Exception` re-raise),
+role-from-name, derivation-imports-execution, unconditional-skip, xfail-not-strict, semicolon.
+Real defects, open unless noted:
+- `step_constants._total` merged radial paths to 0.9999999999999999 (~14% of merges), flipping `radial == 1.0` (fixed).
+- `Act.vanishing_order` reads zeros and f'(0) off a float grid (1e-3 slope cut): numerics in a rule.
+- Kronecker / Shampoo exponents are floats rationalised two ways; claims' `term_constants` are floats read via Fraction.
+- frontend `param_bias` overwrites a bias's `uses` with ONE when the preceding norm has no gain.
+- `seeded.reductions` gives an op without `positions` `Mono()`; `bounds.py:180` re-derives P_eff by hand.
+- `attainment.Symbolic.run` catches `ValueError`: a bug reads as an empty attribution.
+- Round-off in float-equality guards at `along.py:155`, `sinkhorn.py:322`, `rescaling.py:136`.
+- About 120 hand-picked tolerances on Monte Carlo statistics.
+## 2026-11-24 — Blind wave 7's eps classes: cancelling paths, SOAP's fused share, pre-stack depth
+
+All 21 new engine losses of wave 7 (`cl-blind-w7`, `results/blind/W7_findings/`) were eps cells; 20 move to the
+measured value, each class's repro is a regression test, and no other coefficient of the 13 frozen cases moves.
+- **N1 (vae, 12 cells).** A tensor's gradient was the max over its consumers' contributions, so a small-init head whose
+  two loss paths cancel at u = 0 (the KL's 1 + u − e^u) read Θ(1) at init where the sum is ~u: eps n^-1 on the encoder
+  body, measured n^-3/2. The entrywise ops after a vanishing tensor (`entrywise_cones`) now send it Σ_e d_e(u) g_e,
+  d_e(u) ~ u^k at the first nonzero coefficient of the executed pullback d_e, composed exactly from per-primitive
+  `jet` rules (activations' stated rational Taylor coefficients; a stop-gradient's path carries none); where no rule
+  expands it, or the sweep sums its reads otherwise (a stack's blocks, some positions read), the max is kept and
+  stated (`uncancelled entrywise paths`); a growing scale bounds a cone. A float evaluation was refuted in review:
+  u ((u + 2^53) + 1 − 2^53) rounds its order-0 term away, u u.detach() + u³ reads order 2 for the executed 1.
+  VAE: encoder body n^-3/2, `encoder.logvar.*` n^-1/2, as measured; `u − tanh(u)` reads order 2
+  (n^-2, measured −2.00). Depth, batch and duration factors of these cells are unverified.
+- **N2 (vit_ls_soap, 2 cells).** `Rotated` declared no row-block share, so `solve.eps_readings` sized SOAP's fused qkv
+  eps on its query rows (n^-1/4); two-sided unblocked SOAP's step is G h(GᵀG) under `EIGENBASIS_DIAGONAL_GRADIENT`
+  (`RowBlocks.SPANNED`), its eps the whole matrix's: n^1/4 (measured +0.29). Declared only where that premise is
+  stated: a spread's off-diagonal mass can turn a rank-one gradient's left direction.
+- **N3 (three ViT cases, 6 of 7 cells).** Every position of a tensor carried one gradient scale, so with a class-token
+  read the patch embedding inherited the stream's identity-path L^0, though only the L branch reads (1/L each,
+  independent at init) reach the positions the loss does not read: L^-1/2. The sweep now tracks the positions the loss
+  reads through no branch (`Primitive.read_positions`, `solve.position_reads`) and sweeps the gradient at the others
+  (branch reads summed over the blocks at `_depth_sums`' coherence). `patch_embed.*` eps L^-1/2 (Shampoo's matrix
+  L^-1, measured −1.02); the trained reading, a mean read and `cls_token` stay L^0. Open: Shampoo's `pos_embed`
+  (L^0, measured L^-1 below its top Gram eigenvalue): its read row 0 sets the top, the unread rows the rest, a
+  spectrum the stated `spectrum_sized_eps` (an even spread) does not cover; Muon's and SOAP's same cell agreed at L^0.
+No derivation golden shard, generator or execution golden moves: the grid has none of these structures.
+## 2026-11-24 — Float edge cases decided coefficients, crossovers and LP verdicts on master
+
+Differential tests (`tests/test_float_decisions_{coefficients,numeric,lp}.py`, mpmath or exact rationals) found on
+master: 249 of 600 `Mono.value` coefficients not correctly rounded (64^(1/3) gave 3.9999999999999996; a unit multiplier
+emitted as 0.9999999999999999); 781 of 7200 half-integer sizes rounded wrong; 344 of 400 `_pair` crossovers misordered
+against floats; LP verdicts wrong on extreme draws (x <= 1, x >= 1 + 2^-54 accepted at x = 1; a disjunction read as held
+within 1e-9); `momentum_log_growth(2^-60, 0, 2^-60)` = 0 (true 2^-121); a mean ratio read as 0 at RMS 2^-600; a
+non-conservative flush quantile; an exactly-1 escape growth read as escaping (1.6e19 steps); a covariance lost under
+cancelling means; a banded-zero use trace reread as cross coherence 2^52. Each now decides by `certified` or Fractions.
+Still approximate, stated where exposed: unit-gauge factors (quadrature, rounded twice), lifted rank crossings,
+precision rounding crossings, use traces inside a 2^-48 band (`USE_TRACE_ROUNDING`).
 ## 2026-11-25 — Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate
 
 `experiments/archfuzz` synthesizes plain-PyTorch modules, takes the library path (`trace`, `derive_for`,

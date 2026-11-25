@@ -424,6 +424,9 @@
  "tests/test_claims_vardim_real.py": {
   "fast": 7.5
  },
+ "tests/test_code_check.py": {
+  "fast": 75.6
+ },
  "tests/test_codegen.py": {
   "fast": 17.0,
   "slow": 3.0
@@ -608,6 +611,9 @@
  "tests/test_disk_cache.py": {
   "fast": 73.7
  },
+ "tests/test_divisor_zeros.py": {
+  "fast": 0.1
+ },
  "tests/test_dropout.py": {
   "fast": 30.7,
   "slow": 45.2
@@ -643,6 +649,12 @@
  },
  "tests/test_embedding_max_norm.py": {
   "fast": 2.7
+ },
+ "tests/test_entrywise_cones.py": {
+  "fast": 9.0
+ },
+ "tests/test_eps_cancelling_paths.py": {
+  "fast": 6.0
  },
  "tests/test_eps_damped_onset.py": {
   "fast": 21.1
@@ -713,6 +725,15 @@
  },
  "tests/test_fixpoint.py": {
   "fast": 57.4
+ },
+ "tests/test_float_decisions_coefficients.py": {
+  "fast": 1.0
+ },
+ "tests/test_float_decisions_lp.py": {
+  "fast": 5.4
+ },
+ "tests/test_float_decisions_numeric.py": {
+  "fast": 1.9
  },
  "tests/test_formalization_map.py": {
   "fast": 57.0,
@@ -1619,6 +1640,10 @@
   "fast": 41.4,
   "slow": 2.9
  },
+ "tests/test_soundness.py": {
+  "slow": 108.8,
+  "fast": 0.1
+ },
  "tests/test_spatial_pool_layout.py": {
   "fast": 0.1
  },
@@ -1786,6 +1811,9 @@
   "fast": 1.8,
   "slow": 11.8
  },
+ "tests/test_tp_width.py": {
+  "fast": 137.9
+ },
  "tests/test_transformer_width.py": {
   "fast": 13.1
  },
@@ -1817,6 +1845,9 @@
  },
  "tests/test_unit_traced.py": {
   "fast": 9.3
+ },
+ "tests/test_unread_positions.py": {
+  "fast": 8.0
  },
  "tests/test_update_norms.py": {
   "fast": 32.2,
