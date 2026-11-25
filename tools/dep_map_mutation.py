@@ -2,7 +2,8 @@
 fires when any of its functions runs; every test file that fails under a mutant (and passes unmutated) must be among
 those `map_select` selects. Run at the map's commit on a clean tree:
 
-    python tools/dep_map_mutation.py --map MAP --files tensor_engine/a.py ... --tests tests/test_x.py ... [-- PYTEST ARGS]
+    python tools/dep_map_mutation.py --map MAP --files tensor_engine/a.py ... --tests tests/test_x.py ... \
+        [-- PYTEST ARGS]
 
 Exits 1 on a missed failure. Each mutant rewrites the file in place (restored afterwards) and runs the given tests.
 """

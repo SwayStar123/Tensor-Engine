@@ -18,7 +18,7 @@ Assumed, not seen: state outside the repository's objects (third-party objects a
 carry one file's results into another; processes started outside any test context (xdist workers, the background
 prebuild) reach tests only through `tests.disk_cache` entries, which are keyed on their sources; an outcome does not
 depend on line numbers in code it does not read as text; files read by C code (not `open`) are inputs of the
-environment.
+environment; the checkout is reached by its own path (no symlinked alias).
 """
 import builtins
 import collections
@@ -43,7 +43,7 @@ SESSION = "session"
 LEAN = frozenset({"lake", "lean"})
 SCHEDULING = frozenset({"tests/file_times.json", "tests/file_memory.json"})    # read by the session only to place files
 SPAWNS = frozenset({"os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn"})
-IMPORTER = "<frozen importlib._bootstrap_external>"     # the import system finding, reading or caching a module
+IMPORTER = "<frozen importlib._bootstrap_external>"     # the import system (also a loader's `get_data`)
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 IMPORT_SYSTEM = frozenset({"__builtins__", "__loader__", "__spec__", "__path__"})     # module globals it maintains
 FIELDS = ("functions", "imports", "opened", "written", "probed", "listed", "trees", "everything", "uses")
@@ -167,10 +167,12 @@ class Recorder:
                         (functools, "lru_cache", self.caching(functools.lru_cache)),
                         (functools.cached_property, "__get__", self.property_get(functools.cached_property.__get__))]
         import multiprocessing.util
-        self.patches.append((multiprocessing.util, "spawnv_passfds", self.spawning(multiprocessing.util.spawnv_passfds)))
+        spawner = multiprocessing.util
+        self.patches.append((spawner, "spawnv_passfds", self.spawning(spawner.spawnv_passfds)))
         if "tests.disk_cache" in sys.modules:
             disk_cache = sys.modules["tests.disk_cache"]
-            self.patches += [(disk_cache, "payload", self.reading_build(disk_cache.payload, disk_cache.default_sources)),
+            reader = self.reading_build(disk_cache.payload, disk_cache.default_sources)
+            self.patches += [(disk_cache, "payload", reader),
                              (disk_cache, "build_key", self.keying(disk_cache.build_key)),
                              (disk_cache, "default_sources", self.keying(disk_cache.default_sources))]
         self.originals = [(owner, name, getattr(owner, name)) for owner, name, _ in self.patches]
@@ -244,7 +246,7 @@ class Recorder:
         return stat
 
     def caching(self, original):
-        """`functools.lru_cache` (and so `functools.cache`) registering the repository's caches, cleared between files."""
+        """`functools.lru_cache` (so `functools.cache` too) registering the repository's caches, cleared per file."""
         def lru_cache(maxsize=128, typed=False):
             if callable(maxsize) and isinstance(typed, bool):      # used bare, as `@lru_cache`
                 return self.registered(original(maxsize, typed))
@@ -303,9 +305,10 @@ class Recorder:
             return
         if event == "open":
             path, mode, flags = args
-            if path is None or sys._getframe(1).f_code.co_filename == IMPORTER:
+            if path is None or (file := self.path(path)) is None:
                 return
-            if (file := self.path(path)) is None or (file in SCHEDULING and self.context().kind == "session"):
+            if (file.endswith(".py") and sys._getframe(1).f_code.co_filename == IMPORTER    # a module's import
+                    or file in SCHEDULING and self.context().kind == "session"):
                 return
             if file == ".git" or file.startswith(".git/"):
                 self.add("everything", "reads git metadata")

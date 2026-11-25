@@ -424,7 +424,8 @@ class Change:
             return record["everything"][0]
         checks = [(f"depends on {tree}", any(path.startswith(tree) for path in self.paths))
                   for tree in record.get("trees", ())]
-        checks += [(f"reads {path}", path in self.paths) for path in record.get("opened", []) + record.get("written", [])]
+        checks += [(f"reads {path}", path in self.paths)
+                   for path in record.get("opened", []) + record.get("written", [])]
         checks += [(f"checks {path}", path in self.existence) for path in record.get("probed", ())]
         checks += [(f"lists {path or '.'}", path in self.listings) for path in record.get("listed", ())]
         checks += [(f"imports {name}", any(name == m or name.startswith(m + ".") for m in self.modules))
@@ -477,7 +478,7 @@ def map_select(dep_map: dict, root: Path = ROOT) -> dict[str, str]:
             module_level[file] = f"the import of {file} {reason}"
     preloaded = set(dep_map["preloaded"])     # imported before recording: their imports ran only each other's code
     if hit := sorted(preloaded & change.paths):
-        module_level |= {file: f"{hit[0]} changed (imported before recording)" for file in preloaded - module_level.keys()}
+        module_level |= dict.fromkeys(preloaded - module_level.keys(), f"{hit[0]} changed (imported before recording)")
     edges = collections.defaultdict(set, {file: set(targets) for file, targets in graph.top.items()})
     for file, window in windows.items():
         edges[file].update(*map(graph.resolve, window.get("imports", ())))
@@ -513,7 +514,8 @@ def map_select(dep_map: dict, root: Path = ROOT) -> dict[str, str]:
         for name in contexts.keys() - why.keys():
             used = next((u for u in sorted(uses[name]) if u in why or u not in contexts), None)
             if used is not None:
-                new[name] = f"{why[used].partition(' [via ')[0]} [via {used}]" if used in why else f"uses {used}, unmeasured"
+                root = why[used].partition(" [via ")[0] if used in why else "unmeasured"
+                new[name] = f"{root} [via {used}]"
         if not new:
             break
         why |= new
