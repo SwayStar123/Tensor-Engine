@@ -566,6 +566,10 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption — under a step sized by the run's largest gradient the zero-init writes keep "
         "the init bound: the init-time gradient with the writes at zero is not read, so a trained reading is not "
         "derived; non-maximal after the first step"),
+    "stream map transport": (
+        "conditional modelling assumption — along a mapped stream the products of the maps' and branches' Jacobians "
+        "stay bounded in depth; proved without writes (a normaliser's Jacobian telescopes to the last radius over the "
+        "first), assumed with them"),
     "streams read at their start's change": (
         "conditional modelling assumption — the start's change overtakes the stream's init only above a crossover "
         "width set by the base lr; the zero-init writes' depth bound reads the larger"),

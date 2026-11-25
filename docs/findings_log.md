@@ -13,7 +13,7 @@ on cl-train-v44 with #421 restored.
   (L = 2..8), -0.1 (L = 4..32): a finite-depth bias drifting to the engine's 0, at widths 16, 64 and 256 alike. The
   four listed post-norm misses of `test_conformance_coverage` conform. Regression: `tests/test_frontend_postnorm.py`.
 - **Pass-through dropout** (+0.99 along depth): a reading artefact. Eval dropout returns its input tensor, so the
-  retained gradient was x's, skip path included. `validate`'s and GraphModel's recorders give such an output a view;
+  retained gradient was x's, skip path included. `validate`'s recorder gives such an output a view;
   the row then reads -0.99 against the engine's -1.
 - **Normalised-stream (sphere) stacks** (8 modules; stream forward rows -0.45 along depth): an unnormalised start
   (entries O(1)) mapped onto the unit sphere (n^-1/2) breaks `stream_map.KEEPS_SCALE`; the derivation reported it, but
