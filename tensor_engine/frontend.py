@@ -1338,11 +1338,11 @@ def _block_calls(model: nn.Module, inputs: tuple, members: Mapping[str, tuple[st
 
 
 def _arguments_structure(args: tuple, kwargs: dict) -> tuple[list, tuple]:
-    """A call's argument leaves and their structure: the pytree (None arguments included) and each leaf's type, and a
-    tensor's dtype and rank (not its sizes, which a build's batch may change)."""
+    """A call's argument leaves and their structure: the pytree (None arguments included) and each leaf's type, a
+    tensor (a parameter too) by its dtype and rank (not its sizes, which a build's batch may change)."""
     leaves, spec = torch.utils._pytree.tree_flatten((args, kwargs))
-    return leaves, (spec, tuple((type(leaf), leaf.dtype, leaf.dim()) if isinstance(leaf, torch.Tensor) else type(leaf)
-                                for leaf in leaves))
+    return leaves, (spec, tuple((torch.Tensor, leaf.dtype, leaf.dim()) if isinstance(leaf, torch.Tensor)
+                                else type(leaf) for leaf in leaves))
 
 
 def _stream_leaves(calls: Mapping[str, list],
@@ -1372,7 +1372,8 @@ def _check_stack_edges(calls: Mapping[str, list], leaves: Mapping[str, tuple[tup
         for block, arguments, called, output in calls[prefix]:
             if called != structure:
                 raise FrontendError(f"stack {prefix!r}: block {block} is called with arguments structured otherwise "
-                                    "than the base build's first block call: where it receives its stream is not known")
+                                    "than the base build's first block call: where it receives its stream is not known "
+                                    "(also refused where the first call legitimately differs, e.g. a None cache)")
             shapes = {tuple(arguments[k].shape) for k in positions}
             if len(shapes) != 1:
                 raise FrontendError(f"stack {prefix!r}: block {block} receives its stream's argument leaves "
@@ -1794,9 +1795,10 @@ class _CheckRun:
     recorded: Mapping[str, Any]
     devices: list[int]
 
-    def emulated(self, projection: torch.Tensor, parameters: list, seed: int) -> tuple[dict, dict]:
+    def emulated(self, projection: torch.Tensor, parameters: list, seed: int, lost: int) -> tuple[dict, dict]:
         """The module's gradients by ``projection`` (by parameter id) and the graph's (by engine key) under
-        `roundoff.Emulated` with ``seed``, on copies of both as their check runs left them, with those runs' draws."""
+        `roundoff.Emulated` with ``seed`` and ``lost`` bits, on copies of both as their check runs left them, with
+        those runs' draws."""
         module, graph = copy.deepcopy(self.model), copy.deepcopy(self.engine)
         own = {id(tensor): name for name, tensor in self.model.named_parameters(remove_duplicate=False)}
         copied = dict(module.named_parameters(remove_duplicate=False))
@@ -1809,10 +1811,10 @@ class _CheckRun:
 
         module_gradients = roundoff.emulated_gradients(
             lambda: seeded(lambda: _module_outputs(module, self.inputs)), projection,
-            [copied[own[id(parameter)]] for parameter in parameters], seed)
+            [copied[own[id(parameter)]] for parameter in parameters], seed, lost)
         graph_gradients = roundoff.emulated_gradients(
             lambda: seeded(lambda: _engine_outputs(self.traced, graph, self.inputs, self.gm, self.recorded)),
-            projection, [graph.params[key] for key in keys], seed)
+            projection, [graph.params[key] for key in keys], seed, lost)
         return dict(zip(map(id, parameters), module_gradients)), dict(zip(keys, graph_gradients))
 
 
@@ -1851,7 +1853,8 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
             return dict(zip((id(parameter) for parameter in differentiated), module_gradients_of(True)))
 
         def emulated(projection=projection, differentiated=differentiated):
-            return [run.emulated(projection.detach(), differentiated, seed) for seed in range(roundoff.SEEDS)]
+            return {lost: [run.emulated(projection.detach(), differentiated, seed, lost)
+                           for seed in range(roundoff.SEEDS)] for lost in (roundoff.FINE, roundoff.COARSE)}
 
         gradients = module_gradients_of(False)
         module_gradients = dict(zip((id(parameter) for parameter in differentiated), gradients))
@@ -1873,18 +1876,18 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
 def _compare_one_projection_gradients(traced: Traced, parameters, engine,
                                       members: Mapping[str, tuple[str, ...]] | None, projection,
                                       gradients, differentiable_gradients: Callable[[], dict],
-                                      emulated: Callable[[], list[tuple[dict, dict]]]) -> None:
+                                      emulated: Callable[[], dict[int, list[tuple[dict, dict]]]]) -> None:
     """Compare gradients entrywise. A well-conditioned entry is held to the relative and global budget (1e-8 relative:
     a smaller real mismatch passes). Past it, the cancellation bound (which differentiates the module's gradients by
     the projection, so they are recomputed with their graph, ``differentiable_gradients``) admits the final
     reduction's roundoff; an entry past that too is accepted only if precision scaling explains it as roundoff
     (`roundoff.explained` on the module-graph difference of ``emulated``'s runs, made once): there a real mismatch
-    within 2^(roundoff.LOST_BITS / 2) times the entry's roundoff passes."""
+    within `roundoff.WINDOW` (16) times the entry's roundoff passes."""
     def dense(gradients):
         return {key: value.to_dense() if value is not None and value.layout != torch.strided else value
                 for key, value in gradients.items()}
 
-    gradients, graphed, runs = dense(gradients), {}, []
+    gradients, graphed, runs = dense(gradients), {}, {}
     global_scale = max((float(gradient.detach().abs().max()) for gradient in gradients.values()
                         if gradient is not None), default=0.0)
     compared: set[tuple[str, int]] = set()
@@ -1936,11 +1939,12 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
                 epsilon = torch.finfo(contributions.dtype).eps
                 budget[entry] += count * epsilon / (1 - count * epsilon) * contributions.detach().abs().sum()
                 if differences[entry] > budget[entry] and explained is None:
-                    runs = runs or [(dense(module), dense(graph)) for module, graph in emulated()]
-                    explained = roundoff.explained(differences, [
-                        _flat(module.get(id(parameter)), differences) - _flat(graph.get(key), differences)
-                        for module, graph in runs])
-                    budget[explained] = math.inf
+                    runs = runs or {lost: [(dense(module), dense(graph)) for module, graph in samples]
+                                    for lost, samples in emulated().items()}
+                    explained = roundoff.explained(differences, *(
+                        [_flat(module.get(id(parameter)), differences) - _flat(graph.get(key), differences)
+                         for module, graph in runs[lost]] for lost in (roundoff.FINE, roundoff.COARSE)))
+                    budget[explained] = math.inf        # this parameter's budget, for this projection
                 if differences[entry] > budget[entry]:
                     break
         if missing or not math.isfinite(difference) or torch.any(differences > budget):
