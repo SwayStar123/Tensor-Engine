@@ -305,10 +305,12 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
     cells = _Cells(axes, forms)
     value = _least_candidate(cells, candidates, groups)
     parameters = sorted(w for w in variables - {v} if w in axes)
-    values = []     # the cells in order, up to the first +oo: with parameters, it decides; without, it diverges
+    # each group with a piece holding every v above its threshold (a < 1) or every v (a = 1, c = 0): no cell is +oo
+    finite = all(any(a < 1 or (a == 1 and c == ONE) for a, c in g) for g in groups)
+    values = []     # the cells in order, up to one that decides: a +oo, or a jump with parameters and no +oo cell
     while cells.more():
         values.append(value(cells.signs[-1]))
-        if values[-1] is None:
+        if values[-1] is None or (parameters and finite and cells.jumps_at(values)):
             break
     if parameters and (None in values or cells.jump(values)):
         if None in values:
@@ -501,16 +503,27 @@ class _Cells:
         mins = [next(m for m in g if all(self.sign(sign, m - o) <= 0 for o in g)) for g in _groups(x)]
         return next(m for m in mins if all(self.sign(sign, m - o) >= 0 for o in mins))
 
-    def _holding(self, face: tuple[int, ...]):
-        """The cells found (in order) holding ``face`` as a face."""
+    def _holding(self, sign: tuple[int, ...], faces: bool = False):
+        """The cells found (in order) holding ``sign`` as a face, or (``faces``) its faces."""
         def walk(node: dict, depth: int):
-            if depth == len(face):
+            if depth == len(sign):
                 yield from (node[None],) if None in node else ()
                 return
-            for s in (-1, 0, 1) if face[depth] == 0 else (face[depth],):
-                if s in node:
-                    yield from walk(node[s], depth + 1)
+            s = sign[depth]
+            for t in ((s, 0) if s < 0 else (0, s) if s > 0 else (0,)) if faces else (-1, 0, 1) if s == 0 else (s,):
+                if t in node:
+                    yield from walk(node[t], depth + 1)
         return walk(self._trie, 0)
+
+    def _differ(self, values: list, cell: int, face: int) -> bool:
+        """Whether the cells' ``values`` differ on the face ``face`` of ``cell``."""
+        return values[cell] != values[face] and bool(self.sign(self.signs[face], values[cell] - values[face]))
+
+    def jumps_at(self, values: list) -> bool:
+        """Whether the values (finite) of the cells found differ on a face held by the last found or one of its."""
+        last = len(values) - 1
+        return (any(self._differ(values, i, last) for i in self._holding(self.signs[last]))
+                or any(self._differ(values, last, j) for j in self._holding(self.signs[last], True)))
 
     def jump(self, values: list) -> tuple[int, int] | None:
         """The first (a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity."""
@@ -519,7 +532,7 @@ class _Cells:
             for i in self._holding(face):
                 if best is not None and i >= best[0]:
                     break
-                if values[i] != values[j] and self.sign(face, values[i] - values[j]):
+                if self._differ(values, i, j):
                     best = i, j
                     break
         return best

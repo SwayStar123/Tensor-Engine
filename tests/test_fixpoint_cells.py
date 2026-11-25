@@ -142,13 +142,14 @@ def _outcome(run):
     return found, exponents._steps() - taken
 
 
-def test_stopping_at_the_first_infinite_cell_changes_nothing(monkeypatch):
+def test_stopping_at_the_cell_that_decides_changes_nothing(monkeypatch):
     """x = max over groups of min over pieces c + a x, with or without another variable y as a parameter: the outcome
-    (solution or refusal with its text, and the search steps charged) is master's rule read on every cell (values by
-    the per-cell rule): a draw with no +oo cell reads every cell; with y, a +oo cell runs the check at y = 0, then
-    refuses; without, the first +oo cell diverges. Some draws stop before the last cell."""
-    stopped = 0
-    for seed in range(40):
+    (solution or refusal with its text, and the search steps charged) is the one every cell gives (master's rule, the
+    jump exit off, values by the per-cell rule): with y, a +oo cell runs the check at y = 0, then refuses, and a jump
+    refuses when no cell is +oo (every group with a piece of slope below 1 or slope 1 and constant 0); without, the
+    first +oo cell diverges. Some draws stop at a +oo cell, some at a jump."""
+    stops = set()
+    for seed in range(60):
         rng = random.Random(seed)
         groups = [[Mono.from_dict({**{a: rng.randint(-2, 2) for a in AXES[:2]}, "y": rng.randint(0, 1),
                                    "x": Fraction(rng.choice([0, 1, 2, 3])) / 2}) for _ in range(rng.randint(1, 2))]
@@ -163,14 +164,18 @@ def test_stopping_at_the_first_infinite_cell_changes_nothing(monkeypatch):
         found = len(cells.signs)
         while cells.more():
             pass
-        stopped += found < len(cells.signs)
         values = [_per_cell(cells, sign, candidates, split) for sign in cells.signs]
-        if None not in values:      # read to the last cell: master's rule from there on
-            assert found == len(cells.signs)
-        elif "y" in str(scale):
+        if all(any(a < 1 or (a == 1 and c == Mono()) for a, c in g) for g in split):
+            assert None not in values
+        if found < len(cells.signs):
+            stops.add("+oo" if None in values[:found] else "jump")
+        if None in values and "y" in str(scale):
             at_zero, steps = _outcome(lambda: fixpoint._at_zero("x", scale, ["y"], []))
             assert early[1] == steps
             assert early[0] == at_zero if at_zero[0] not in ("solved", "Jumps") else early[0][0] == "_Parametric"
-        else:
+        elif None in values:
             assert early[0][0] == "Diverges" and ray_label(cells.ray(values.index(None))) in early[0][1]
-    assert stopped
+        with monkeypatch.context() as full:
+            full.setattr(_Cells, "jumps_at", lambda self, values: False)
+            assert early == _outcome(lambda: fixpoint._by_cells("x", scale, frozenset({"x", "y"}), []))
+    assert stops == {"+oo", "jump"}
