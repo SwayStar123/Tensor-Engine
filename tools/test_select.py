@@ -385,8 +385,10 @@ class Change:
         self.paths = changed_since(commit, root)
         before = set(_git(root, "ls-tree", "-r", "--name-only", commit))
         moved = {path for path in self.paths if path not in before or not (root / path).exists()}
-        self.listings = {parent for path in moved for parent in _ancestors(path)}
-        self.existence = moved | self.listings
+        folders = {folder for path in before for folder in _ancestors(path)}
+        self.existence = moved | {folder for path in moved for folder in _ancestors(path)
+                                  if (folder in folders) != (root / folder).is_dir()}
+        self.listings = {_ancestors(path)[0] for path in self.existence}
         self.modules = {module_name(path) for path in moved if path.endswith(".py")}
         self.module_level = {path: f"{path} was added or removed" for path in moved if path.endswith(".py")}
         self.functions = {}

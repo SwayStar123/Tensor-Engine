@@ -545,7 +545,12 @@ def copy(value, part):
         return list(value)
     if part == "set":
         return set(value)
-    return dict(vars(value))
+    return attributes(value)
+
+
+def attributes(value) -> dict:
+    """An object's attributes without the modules bound in them (a submodule's binding is the import system's)."""
+    return {key: item for key, item in vars(value).items() if type(item) is not types.ModuleType}
 
 
 def same(kept, value, part) -> bool:
@@ -553,7 +558,7 @@ def same(kept, value, part) -> bool:
         return len(kept) == len(value) and all(a is b for a, b in zip(kept, value))
     if part == "set":
         return kept == set(value)
-    now = value if part == "map" else vars(value)
+    now = value if part == "map" else attributes(value)
     return len(kept) == len(now) and all(now.get(key, same) is item for key, item in kept.items())
 
 
