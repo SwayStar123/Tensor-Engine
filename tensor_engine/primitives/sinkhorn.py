@@ -4,6 +4,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 
@@ -282,7 +283,7 @@ class Sinkhorn(Primitive):
         """The executed map's moments over the logits' Gaussian law (`SINKHORN_QUADRATURE`): the output's mean, mean
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
-        from ..along import INDEPENDENT, Along, cancelled, fixed_dims, fluctuation
+        from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
         from ..step_constants import UNPROJECTED, StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
@@ -308,7 +309,6 @@ class Sinkhorn(Primitive):
         kept = (1.0 - law.output_correlation(0.0)) ** 2      # two uses that held one index still do, others not
         spread = None if uz.spread_within is None else kept * uz.spread_within
         rms = math.sqrt(law.ms)
-        exact = np.eye(law.size) - np.kron(np.full((n, n), 1.0 / n), np.eye(n))     # (rows, cols) flattened
 
         def backward(g):
             if g.along is None:
@@ -316,14 +316,15 @@ class Sinkhorn(Primitive):
                                                 "is not derived")
             cotangent = Along(0.0, g.along.cov).second(law.size)
             if self.fixed_sums(op):     # exact column sums: J^T annihilates a cotangent constant along the rows
-                # what is left of such a part is the projection's rounding, set to exactly 0 (`along.cancelled`): two
-                # products over law.size terms of the cotangent (read exact) and the rounded 1/n, 1 - 1/n factors
-                cotangent = cancelled(exact @ cotangent @ exact, np.abs(exact) @ np.abs(cotangent) @ np.abs(exact),
-                                      2 * law.size + 2)
+                centred = _rows_centred(cotangent, n)
+                if not centred.any():   # exactly constant along the rows
+                    return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, **UNPROJECTED),)
+                cotangent = centred.astype(float).reshape(law.size, law.size)
             covariance, root, square = law.backward(cotangent)
             ms = float(np.mean(np.diag(covariance)))
-            if ms <= 0:                         # annihilated
-                return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, **UNPROJECTED),)
+            if ms <= 0:
+                raise UnsupportedFirstStepError(self.kind, op, "a cotangent its exact column sums do not annihilate "
+                                                "whose gradient's mean square rounds to <= 0: its size is not resolved")
             def transmission(c):
                 return _by_value(lambda value: law.transmission(cotangent, value), c)
             unit = float(transmission(1.0))
@@ -470,6 +471,15 @@ def _by_value(f, values) -> np.ndarray:
     values = np.clip(np.asarray(values, dtype=float), -1.0, 1.0)
     distinct, index = np.unique(values, return_inverse=True)
     return np.array([f(float(v)) for v in distinct])[index].reshape(values.shape)
+
+
+def _rows_centred(second: np.ndarray, n: int) -> np.ndarray:
+    """P S P, P removing each column's mean over the rows of an n x n matrix ((rows, cols) flattened, on both sides
+    of S), exactly on the floats' binary values: (rows, cols, rows, cols) Fractions, all 0 iff S is constant along
+    the rows."""
+    s = np.vectorize(Fraction, otypes=[object])(second).reshape(n, n, n, n)
+    s = s - s.sum(axis=0, keepdims=True) / n
+    return s - s.sum(axis=2, keepdims=True) / n
 
 
 @functools.lru_cache(maxsize=8)

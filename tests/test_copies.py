@@ -15,6 +15,7 @@ from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.expand import expand_copies
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -308,29 +309,40 @@ def test_sinkhorn_copy_rule_matches_the_executed_projection(given, eps):
     assert min((spread[k] for k in range(3) if k not in predicted), default=1) > 1e-5
 
 
-def test_sinkhorn_first_step_annihilates_a_row_constant_cotangent_exactly():
-    """Exact column sums (eps = 0) annihilate a cotangent constant along the rows: the first-step backward returns an
-    exactly zero gradient where the float projection leaves its rounding (~1e-18 at n = 3), for exact copies and for
-    the same covariance rebuilt through a matmul of its eigendecomposition (not constant along the rows bitwise); a
-    cotangent with a part off the copies, even a small one, passes."""
-    n = 3
+def _sinkhorn_backward(n: int):
+    """`Sinkhorn.first_step`'s backward of an n x n Sinkhorn with exact column sums (eps = 0) at unit logits."""
     g = Graph()
     rows, cols = g.dim("rows"), g.dim("cols")
     op = g.sinkhorn(g.input("z", (rows, cols), encoding="dense"), rows, cols, "s", iters=3, eps=0.0).producer
     ctx = SimpleNamespace(size=lambda dim: n, numel=lambda dims: n ** len(dims), numeric=lambda op, key: op.attrs[key])
-    rule = Sinkhorn().first_step(op, [Stat(1.0, along=Along(0.0))], None,
-                                 StepContext(ctx, batch=1, seq_len=1, tracked=frozenset()))
+    return Sinkhorn().first_step(op, [Stat(1.0, along=Along(0.0))], None,
+                                 StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())).backward
+
+
+def test_sinkhorn_first_step_annihilates_only_an_exactly_row_constant_cotangent():
+    """Exact column sums annihilate a cotangent constant along the rows, decided on the covariance's exact binary
+    values: exact copies give an exactly zero gradient (where the float projection left ~1e-18 at n = 3). The same
+    covariance rebuilt through a matmul of its eigendecomposition is not exactly constant along the rows; its residual
+    rounds away in the backward, so it is refused as unresolved, not zeroed. A 2 x 2 covariance 1 - 2^-50 off the
+    copies keeps the checkerboard mode the Jacobian passes (its float projection leaves 2^-51, within a rounding
+    bound): a nonzero gradient. Cotangents off the copies pass."""
+    n = 3
+    backward = _sinkhorn_backward(n)
     root = np.random.default_rng(0).normal(size=(n, n))
     cols_cov = root @ root.T / np.mean(np.diag(root @ root.T))
     copied = np.kron(np.ones((n, n)), cols_cov)
+    (annihilated,) = backward(Stat(1.0, along=Along(0.0, copied)))
+    assert annihilated.rms == 0.0 and not annihilated.projected
     values, vectors = np.linalg.eigh(copied)
     rebuilt = (vectors * values) @ vectors.T
     assert not np.array_equal(rebuilt, copied)
-    for cov in (copied, rebuilt):
-        (annihilated,) = rule.backward(Stat(1.0, along=Along(0.0, cov)))
-        assert annihilated.rms == 0.0 and not annihilated.projected
+    with pytest.raises(UnsupportedFirstStepError, match="its size is not resolved"):
+        backward(Stat(1.0, along=Along(0.0, rebuilt)))
+    near = 1 - 2.0 ** -50
+    (checkerboard,) = _sinkhorn_backward(2)(Stat(1.0, along=Along(0.0, np.kron([[1, near], [near, 1]], np.eye(2)))))
+    assert checkerboard.rms > 0
     for cov in (np.eye(n * n), (copied + 1e-6 * np.eye(n * n)) / (1 + 1e-6)):
-        (passed,) = rule.backward(Stat(1.0, along=Along(0.0, cov)))
+        (passed,) = backward(Stat(1.0, along=Along(0.0, cov)))
         assert math.isfinite(passed.rms) and passed.rms > 0
 
 
