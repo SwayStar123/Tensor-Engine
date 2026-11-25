@@ -309,13 +309,14 @@ def test_sinkhorn_copy_rule_matches_the_executed_projection(given, eps):
     assert min((spread[k] for k in range(3) if k not in predicted), default=1) > 1e-5
 
 
-def _sinkhorn_backward(n: int):
-    """`Sinkhorn.first_step`'s backward of an n x n Sinkhorn with exact column sums (eps = 0) at unit logits."""
+def _sinkhorn_backward(n: int, logits: float = 1.0):
+    """`Sinkhorn.first_step`'s backward of an n x n Sinkhorn with exact column sums (eps = 0) at logits of RMS
+    ``logits`` (0: uniform)."""
     g = Graph()
     rows, cols = g.dim("rows"), g.dim("cols")
     op = g.sinkhorn(g.input("z", (rows, cols), encoding="dense"), rows, cols, "s", iters=3, eps=0.0).producer
     ctx = SimpleNamespace(size=lambda dim: n, numel=lambda dims: n ** len(dims), numeric=lambda op, key: op.attrs[key])
-    return Sinkhorn().first_step(op, [Stat(1.0, along=Along(0.0))], None,
+    return Sinkhorn().first_step(op, [Stat(logits, along=Along(0.0))], None,
                                  StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())).backward
 
 
@@ -344,6 +345,38 @@ def test_sinkhorn_first_step_annihilates_only_an_exactly_row_constant_cotangent(
     for cov in (np.eye(n * n), (copied + 1e-6 * np.eye(n * n)) / (1 + 1e-6)):
         (passed,) = backward(Stat(1.0, along=Along(0.0, cov)))
         assert math.isfinite(passed.rms) and passed.rms > 0
+
+
+def test_sinkhorn_first_step_reads_a_far_smaller_residual_at_its_own_scale():
+    """A residual far below its cotangent's scale (the 2 x 2 near-copy covariance times 2^-550, the surviving mode
+    about 2^-600) keeps its moments: the gradient's RMS and E|.| are the unscaled one's times 2^-275 exactly and its
+    kurtosis is the same, alone or beside an exactly copied column of variance 2 (the kurtosis no longer underflows)."""
+    backward = _sinkhorn_backward(2)
+    near = 1 - 2.0 ** -50
+    block = np.array([[1, near], [near, 1]])
+    (unit,) = backward(Stat(1.0, along=Along(0.0, np.kron(block, np.eye(2)))))
+    (small,) = backward(Stat(1.0, along=Along(0.0, np.kron(block, np.eye(2)) * 2.0 ** -550)))
+    assert small.rms == math.ldexp(unit.rms, -275) and small.abs_mean == math.ldexp(unit.abs_mean, -275)
+    assert small.kurt == unit.kurt
+    beside = np.kron(block * 2.0 ** -550, np.diag([1.0, 0.0])) + np.kron(np.full((2, 2), 2.0), np.diag([0.0, 1.0]))
+    (mixed,) = backward(Stat(1.0, along=Along(0.0, beside)))
+    assert 0 < mixed.rms < 2.0 ** -250 and math.isfinite(mixed.kurt)
+
+
+def test_sinkhorn_first_step_at_uniform_logits_annihilates_double_centred_cotangents():
+    """At uniform logits with eps = 0 the Jacobian double-centres (J = D / n), so a cotangent constant along the
+    columns within each row (I2 (x) ones) is annihilated exactly, as one constant along the rows is; at random logits
+    only the column sums are exact and it passes; the identity passes at both."""
+    uniform = _sinkhorn_backward(2, logits=0.0)
+    along_columns, along_rows = np.kron(np.eye(2), np.ones((2, 2))), np.kron(np.ones((2, 2)), np.eye(2))
+    for cov in (along_columns, along_rows):
+        (annihilated,) = uniform(Stat(1.0, along=Along(0.0, cov)))
+        assert annihilated.rms == 0.0 and not annihilated.projected
+    (passed,) = _sinkhorn_backward(2)(Stat(1.0, along=Along(0.0, along_columns)))
+    assert passed.rms > 0
+    for backward in (uniform, _sinkhorn_backward(2)):
+        (passed,) = backward(Stat(1.0, along=Along(0.0, np.eye(4))))
+        assert passed.rms > 0
 
 
 @pytest.mark.parametrize("distinct_axes", [True, False])
