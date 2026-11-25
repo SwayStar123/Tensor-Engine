@@ -1284,12 +1284,16 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
-    and exposure groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
+    exposure groups, whose exposure the rules carry (`training=`), and the derivation's one-sided gradients (a premise,
+    not a defect); nothing dead, lazy, vanishing or undetermined."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, rules = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
-    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal"}, "\n".join(map(str, findings))
+    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided"}, \
+        "\n".join(map(str, findings))
+    assert {p for finding in findings if finding.kind == "one_sided" for p in finding.params} == set(
+        derivation.unattained_grads[0])
     assert {finding.reason for finding in findings if finding.kind == "not_maximal"} == {
         str(issue) for issue in derivation.issues if isinstance(issue, NotMaximal)}
     _, groups, _ = arms.build(cfg)
@@ -1299,7 +1303,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     for finding in findings:
         if finding.kind == "gauge":
             assert all(min(decays[name]) > 0 for name in finding.params), finding
-        else:
+        elif finding.kind != "one_sided":       # one-sided: checked against the derivation above
             assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
     assert_only_crossed_inits_held(traced.graph, derivation.issues)
 

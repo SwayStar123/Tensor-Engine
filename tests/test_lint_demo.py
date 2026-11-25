@@ -199,7 +199,7 @@ def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
     (head,) = [op for op in graph.ops if op.param is not None and op.param.zero_init and op.kind == "linear"]
     upstream = sorted(solve.upstream_params([head.inputs[0]]))
     found = lint(model)
-    assert [(f.kind, f.params) for f in found if f.kind != "one_sided"] == [e[:2] for e in [TIMM_DEAD, *TIMM_GAUGES]]
+    assert [(f.kind, f.params) for f in found if f.kind != "one_sided"] == [e[:2] for e in [*TIMM_GAUGES, TIMM_REDUNDANT]]
     (one_sided,) = [f for f in found if f.kind == "one_sided"]
     assert one_sided.params == tuple(upstream)
     assert f"(cut at linear {head.output.name!r}): the gradient is an upper bound and their eps are read from it" in (
