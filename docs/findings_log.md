@@ -8,18 +8,21 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `validate` now has a per-class first-step `update` row (stored displacement vs the derivation's first-step update; the
 emitted lr never enters) and the `own` row on both executors. `experiments/lr_power.py` plants ±½ and ±¼ in one class's
 lr exponent and counts the edited class's lr cell failing with the plant's sign (`verify_traced`, 4 pilot / ≤ 16
-seeds), balanced over signs; cases zoo MLP, CNN, GPT (width, depth) and the release Llama-dense proxy (width), 2–5
+seeds), balanced over signs; cases zoo MLP, CNN, GPT, Llama (width, depth) and the release Llama-dense proxy (width), 2–5
 null replicates each on held-out seed blocks. Base cl-train-v44 (#426's own / step rows already there) vs this head:
 
 | optimizer | ±½ before | ±½ after | ±¼ after | null runs failing an lr cell, after |
 |---|---|---|---|---|
-| SGD | 0.89 (25 underpowered) | 1.00 | 0.04 | 2 / 14 |
-| Adam | 0.93 | 1.00 | 0.18 | 2 / 14 |
-| Muon | 1.00 | 0.96 | 0.17 | 1 / 12 |
-| Lion | 0.96 | 1.00 | 0.18 | 2 / 14 |
-| Adafactor | 0.96 | 1.00 | 0.04 | 2 / 14 |
-| SOAP | 1.00, CNN refused | 1.00 (4 undetermined) | 0.07 | 0 / 10 |
-| Shampoo | 1.00, CNN refused | 1.00 (4 undetermined) | 0.21 | 0 / 10 |
+| SGD | 0.88 (30 underpowered) | 1.00 | 0.06 | 4 / 16 |
+| Adam | 0.94 | 1.00 | 0.17 | 3 / 16 |
+| Muon | 1.00 | 0.97 | 0.16 | 3 / 14 |
+| Lion | 0.97 | 1.00 | 0.19 | 3 / 16 |
+| Adafactor | 0.97 | 1.00 | 0.06 | 4 / 16 |
+| SOAP | 1.00, CNN refused | 1.00 (4 undetermined) | 0.07 | 4 / 14 |
+| Shampoo | 1.00, CNN refused | 1.00 (4 undetermined) | 0.13 | 2 / 14 |
+
+Null failures after: the release Llama proxy's own rows (below), zoo Llama's listed `delta` misses, one zoo GPT Muon
+`lm_head` delta (before too), SOAP update rows on attention output projections (below).
 
 - On the release Llama proxy a +½ plant went unseen before (1 / 6: the own rows sit below their bound unplanted, so
   a plant moves them toward it); after 8 / 8 by the update row. Its null fails every lr cell before and after: all
