@@ -471,27 +471,16 @@ def test_noise_rows_built_from_the_previous_solve_are_frozen():
     assert known_reads and len(built) >= len(known_reads) and all(isinstance(why, solve.Frozen) for why in built)
 
 
-def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated(monkeypatch):
+def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
     """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
     reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law): the
-    evaluation derives the jump, says so, and does not derive propagation shares from it. The stream's linears read
-    `PROPAGATION_SPLIT`'s upper_only terms, whose unattained tags (`bound_types.typed_run`) are not uniform along the swept
-    stream change: there the sweep's map is refused instead, the shares as underived; with those rows attained the
-    jump is derived."""
-    def evaluated():
-        g, scales = slow_stream(-5)
-        d = evaluate(g, scales, unsettled=True)
-        assert not d.settled
-        assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
-        assert d.assumptions.propagation == Propagation()
-        return d
-    assert any(i.startswith("residual stream changes are refused: the sweep's map is not extractable")
-               for i in evaluated().issues)
-    for key, how in positivity.ATTAINS.items():
-        if key[:3] == ("linear", "delta", "propagation_split"):
-            assert how.startswith("upper_only"), key
-            monkeypatch.setitem(positivity.ATTAINS, key, "exact")
-    assert any(i.startswith("residual stream changes jump (derived): ") for i in evaluated().issues)
+    evaluation derives the jump, says so, and does not derive propagation shares from it."""
+    g, scales = slow_stream(-5)
+    d = evaluate(g, scales, unsettled=True)
+    assert not d.settled
+    assert any(i.startswith("residual stream changes jump (derived): ") for i in d.issues)
+    assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
+    assert d.assumptions.propagation == Propagation()
 
 
 def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
