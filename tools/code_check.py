@@ -8,8 +8,9 @@ rule, or every site.
 The one exemption is a comment `# boundary: float — <three words or more>`: on a statement it exempts that statement
 from float-in-exact; on a `def` header it exempts the declaration, which mixed-boundary checks is numeric throughout.
 Limits: values are followed through names, aliases, element-wise unpacking and class attributes, not through
-containers, calls or data flow; reflection beyond `getattr` / `__import__` / `importlib` / eval / exec is unseen; a receiver with no
-resolvable binding (a parameter, a call's result) is judged by the rule's structural fallback, or not at all.
+containers, calls or data flow; reflection beyond `getattr` / `__import__` / `importlib` / eval / exec is unseen; a
+receiver with no resolvable binding (a parameter, a call's result) is judged by the rule's structural fallback, or not
+at all.
 """
 from __future__ import annotations
 
@@ -39,7 +40,7 @@ EXACT = ("tensor_engine/solve.py", "tensor_engine/exponents.py", "tensor_engine/
 EXACT_APIS = ("tensor_engine.exponents", "tensor_engine.solve", "tensor_engine.lp")    # their defs are exact values
 # frontend builder code: the one place names may become structure, and the code that reads the user's module
 FRONTEND = re.compile(r"tensor_engine/(frontend\w*|fx_\w+)\.py")
-ACCESSOR = "tensor_engine/frontend_reads.py"      # the frontend's one reader of user modules and fx nodes (#443)
+ACCESSOR = "tensor_engine/read_log.py"   # the per-build read log builder code reads through (#443: Reads.view / .wrap)
 NUMERIC_ROOTS = {"torch", "numpy", "scipy"}       # execution / measurement libraries
 INEXACT_ROOTS = {"numpy", "scipy", "random", "statistics", "cmath"}    # float-valued libraries besides `math`
 DYNAMIC_TARGETS = NUMERIC_ROOTS | INEXACT_ROOTS | {"math", "builtins", "importlib"}
@@ -53,10 +54,15 @@ ROLE = re.compile(r"(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln_
                   r"c_attn|c_proj|c_fc)\d*")         # one dotted component of a parameter or module name
 BOUNDARY = re.compile(r"#\s*boundary:\s*float(?:\s*—|\s+-)\s+(.+)")
 NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buffers"}
-MODULE_ITERS = {"named_modules", "modules", "named_children", "children"}
-MODULE_READS = {"get_submodule", "named_modules", "modules", "state_dict", "named_parameters", "named_buffers",
-                "parameters", "buffers", "children", "named_children"}
-FX_READS = {"args", "kwargs", "_args", "_kwargs"}
+READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
+# (path, method, form) -> why it may reach around the read log (agreed with #443's lead on #449)
+READ_LOG_EXCEPTIONS = {
+    ("tensor_engine/frontend.py", "_Builder.activation_module", "vars()"):
+        "reads its module's setting names (and a default module's); each value it uses goes through the view",
+    ("tensor_engine/frontend.py", "_Builder.__init__", "raw_modules"): "builds the views from the builds' own modules",
+    ("tensor_engine/frontend.py", "_Builder.check_reads", "raw_modules"):
+        "reads each build's own value back to compare it",
+}
 TIGHT = 1e-4                                      # tolerances at or below this are round-off bands, not statistical
 TOL_KEYS = {"rel", "abs", "rtol", "atol", "rel_tol", "abs_tol"}
 TOL_POSITIONS = {"approx": {1: "rel", 2: "abs"}, "allclose": {2: "rtol", 3: "atol"}, "isclose": {2: "rtol", 3: "atol"},
@@ -114,7 +120,8 @@ RULES = {r.name: r for r in (
     Rule("dynamic-import", "`__import__`, `importlib`, eval / exec and getattr on a library module hide what the code "
                            "reads"),
     Rule("role-from-name", "CLAUDE.md: roles are derived from graph structure, never from names"),
-    Rule("frontend-direct-read", f"frontend builders read user modules and fx nodes only through {ACCESSOR} (#443)"),
+    Rule("frontend-direct-read", f"builder code reads module state and fx node arguments only through {ACCESSOR}, "
+                                 "so the target replay sees every value it consumes (#443)"),
     Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CLAUDE.md)"),
     Rule("handwritten-exponent", "tests compare against the derivation, never hand-written exponents (CLAUDE.md)"),
     Rule("count-only-test", "a test asserting only counts does not test what it claims (CLAUDE.md)"),
@@ -428,7 +435,7 @@ def outermost(src: Source, node) -> bool:
 
 
 def frontend(path: str) -> bool:
-    return bool(FRONTEND.fullmatch(path)) and path != ACCESSOR
+    return bool(FRONTEND.fullmatch(path))
 
 
 class Project:
@@ -1120,46 +1127,38 @@ def roles_from_names(project: Project, src: Source):
             yield src.at("role-from-name", node, normalised(node))
 
 
-def module_valued(project: Project, src: Source, node) -> bool:
-    """A user-module value: from ``self.modules[...]`` / ``dict(m.named_modules())[...]``, a ``named_modules()``
-    loop, a parameter annotated ``nn.Module``, or a module rule's ``mod`` / ``module`` parameter."""
-    node = project.origin(src, node)
-    if isinstance(node, ast.Subscript):
-        mapping = project.origin(src, node.value)
-        return isinstance(mapping, ast.Attribute) and mapping.attr == "modules" and project.qualified(
-            src, mapping) != "sys.modules" or isinstance(mapping, ast.Call) \
-            and project.qualified(src, mapping.func) == "builtins.dict" and bool(mapping.args) \
-            and isinstance(mapping.args[0], ast.Call) and call_name(mapping.args[0]) in MODULE_ITERS
-    b = project.unique(src, node)
-    if b is None:
-        return False
-    if b.kind == "param":
-        return b.node.arg in ("mod", "module") or b.node.annotation is not None and project.qualified(
-            src, b.node.annotation) == "torch.nn.Module"
-    slot = loop_slot(project, src, node)
-    return slot is not None and slot[0] == "last" and slot[1] in MODULE_ITERS
+def read_log_reaches(project: Project, src: Source):
+    """``(violation, form)`` for each way builder code reaches around the read log: `vars()`, `.__dict__`,
+    `object.__getattribute__`, a node's `._args` / `._kwargs`, the builds' unwrapped `.raw_modules` (also through
+    getattr with that name). Builder code: `frontend._Builder` and every primitive module but the registry."""
+    in_builder = src.path == "tensor_engine/frontend.py"
+    if not (in_builder or src.path.startswith("tensor_engine/primitives/") and not src.package):
+        return
+    for node in src.nodes:
+        form = None
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            if node.attr in READ_LOG_FORMS:
+                form = node.attr
+            elif node.attr == "__getattribute__" and project.qualified(src, node.value) == "builtins.object":
+                form = "object.__getattribute__"
+        elif isinstance(node, ast.Call):
+            called = project.candidates(src, node.func)
+            if "builtins.vars" in called:
+                form = "vars()"
+            elif "builtins.getattr" in called and len(node.args) > 1 \
+                    and project.fold(src, node.args[1]) in READ_LOG_FORMS:
+                form = project.fold(src, node.args[1])
+        if form is not None:
+            v = src.at("frontend-direct-read", node, f"{form} reaches around the read log ({ACCESSOR})")
+            if not in_builder or v.scope.startswith("_Builder."):
+                yield v, form
 
 
 def frontend_direct_reads(project: Project, src: Source):
-    if not frontend(src.path):
-        return
-    for node in src.nodes:
-        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
-            parent = src.parent.get(node)
-            if node.attr in ("_parameters", "_buffers", "_modules"):
-                yield src.at("frontend-direct-read", node, f"private module table {node.attr}")
-            elif node.attr in FX_READS:
-                yield src.at("frontend-direct-read", node, f"fx node argument read .{node.attr}")
-            elif module_valued(project, src, node.value) or node.attr in MODULE_READS and isinstance(
-                    parent, ast.Call) and parent.func is node:
-                yield src.at("frontend-direct-read", node, f"user-module read .{node.attr}")
-        elif isinstance(node, ast.Call):
-            called = project.candidates(src, node.func)
-            name = project.fold(src, node.args[1]) if len(node.args) > 1 else None
-            if call_name(node) == "node_argument" or any(q.endswith(".node_argument") for q in called) or (
-                    "builtins.vars" in called and node.args) or "builtins.getattr" in called and node.args and (
-                    name in FX_READS or module_valued(project, src, node.args[0])):
-                yield src.at("frontend-direct-read", node, f"{call_name(node)} on a user module or fx node")
+    for v, form in read_log_reaches(project, src):
+        method = ".".join(v.scope.split(".")[:2])          # nested defs share their method's exception
+        if (v.path, method, form) not in READ_LOG_EXCEPTIONS:
+            yield v
 
 
 # ----- rule 5: no constant-default hooks -----------------------------------------------------------------------------
