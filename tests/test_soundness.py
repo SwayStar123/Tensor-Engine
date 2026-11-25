@@ -238,6 +238,19 @@ def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):
     assert later.layer in refuted and 0 not in refuted
 
 
+def test_matrix_reach_is_counted_within_one_member(monkeypatch):
+    """A broadcast grouped map made diagonal per member (each input entry reaches one row of every member) applies no
+    matrix: summed across the members its reach would read as one."""
+    broadcast = [site for site in _all_sites() if site.op.kind == "grouped" and not site.op.attrs["batched"]
+                 and "kernel" not in site.op.attrs]
+
+    def diagonal(self, op, xs, w, ctx):
+        n = min(w.shape[1], w.shape[2])
+        return torch.nn.functional.pad(w.diagonal(dim1=1, dim2=2) * xs[0][..., None, :n], (0, w.shape[1] - n))
+    monkeypatch.setattr(type(PRIMITIVES["grouped"]), "run", diagonal)
+    assert broadcast and all(soundness.check(site, ("applies_matrix",))["applies_matrix"] for site in broadcast)
+
+
 # ----- calibration: valid identities pass, small local violations do not ---------------------------------------------
 def test_comparisons_read_entries_locally_and_non_finite_patterns_exactly():
     big = torch.tensor([1e2, 1.0, 1e-4], dtype=torch.float64)
