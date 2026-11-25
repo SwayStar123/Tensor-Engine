@@ -453,6 +453,8 @@ def map_select(dep_map: dict, root: Path = ROOT) -> dict[str, str]:
     if dep_map["environment"] != environment():
         return dict.fromkeys(tests, "the environment differs from the map's")
     change = Change(dep_map["commit"], root)
+    if not change.paths:
+        return {}
     if change.everything:
         return dict.fromkeys(tests, change.everything)
     contexts, windows, taint = dep_map["contexts"], dep_map["windows"], dep_map["taint"]
