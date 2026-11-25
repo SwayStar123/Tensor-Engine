@@ -30,11 +30,12 @@ on cl-train-v44 with #421 restored.
   the norm (or a pooled head's read) capped the embedding's init at L^-1/2, a grown start. On an identity stream (every
   update keeps it, `roles.identity_streams`; never behind a map, where a change passes once only as a bound) every
   view is the start plus the blocks' writes: the start's exact change now joins that fallback through the reader's
-  rule (and those of the parameter-free ops between, e.g. a fixed node map after a relu; none where two copies of one
-  start's change meet, which can cancel), stated as not cancelled by the writes. Init 1 over the 16-config grid
-  (`test_identity_streams`); the plain and the biased pooled stack conform along depth. PrenormTanhHalfSgd's
-  certificates moved (its ln rows read mu[U], not a change bound), maxima unchanged. Reading S itself (an upper bound)
-  had let mean-zero gated writes go lazy.
+  rule (and those of the parameter-free ops between, or before the stream, e.g. a fixed node map after a relu or a
+  fixed scale), stated as not cancelled by the writes. Where two copies of one start's change meet (``x - roll(x)``)
+  they can cancel: no bound is read and the derivation raises an unresolved issue naming that premise. Init 1 over the
+  16-config grid (`test_identity_streams`); the plain and the biased pooled stack conform along depth.
+  PrenormTanhHalfSgd's certificates moved (its ln rows read mu[U], not a change bound), maxima unchanged. Reading S
+  itself (an upper bound) had let mean-zero gated writes go lazy.
 - **Full Kimi K3's deeper-build graph check** (KDA gradients 5e-8 relative off on one draw): roundoff, by precision
   scaling (`roundoff`: 8 and 20 bits fewer, growth 0.46 bits off the line within 3.6, the difference 1.7 estimated
   sigmas within 21). Limits: a well-conditioned entry is held to 1e-8 relative (a 5e-9 mismatch passes), an

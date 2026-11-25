@@ -6,7 +6,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, roles, solve, trace
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, roles, solve, trace
 from tensor_engine.primitives import of
 from tests.test_frontend_postnorm import PostNorm, example as post_norm_example
 from tests.test_hyper_depth_tied import input_written_graph
@@ -186,3 +186,54 @@ def test_an_op_reading_an_unattained_claim_ends_the_chain(monkeypatch):
     monkeypatch.setattr(solve, "_unattained_inputs", lambda graph, op, used: frozenset({0}) if op.kind == "act"
                         else unattained(graph, op, used))
     assert carried_kinds("chain") == ([], [])
+
+
+@pytest.mark.parametrize("body", ["roll_difference", "relu_difference", "chain"])
+def test_where_copies_of_one_start_meet_the_rules_are_left_unresolved(body):
+    """At the difference the row has no lower bound (the copies can cancel): the issue names the premise and every
+    rule's coefficients carry it, never a silent number."""
+    derivation = derive_for(bodied_stack(body), ADAM)
+    issues = [issue for issue in derivation.unresolved if "start-change copies not cancelling" in str(issue)]
+    init = parameterize(derivation, ADAM)["embed.weight"].verification["init_std"]
+    if body == "chain":
+        assert derivation.met == {} and issues == []
+    else:
+        assert derivation.met == {"sub": "blocks.stream"} and len(issues) == 1 and "sub's change" in issues[0]
+        assert issues[0] in init.issues
+
+
+class GainlessBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.norm, self.proj = nn.LayerNorm(width, elementwise_affine=False), nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + self.proj(self.norm(x))
+
+
+BEFORE = {"scale": lambda stack, x: x * stack.factor, "roll": lambda stack, x: torch.roll(x, 1, -2)}
+
+
+@pytest.mark.parametrize("before", BEFORE)
+def test_a_fixed_transform_before_the_stream_passes_the_start_change_on(before):
+    """A fixed per-position scale or a roll between the embedding and the stream is exact in its input's change: the
+    start's change survives it, so the gainless stack's embedding still gets init 1 (it fell back to L^-1/2)."""
+    class Stack(nn.Module):
+        def __init__(self, width=16, depth=1):
+            super().__init__()
+            self.embed = nn.Embedding(32, width)
+            self.blocks = nn.ModuleList(GainlessBlock(width) for _ in range(depth))
+            self.head = nn.Linear(width, 8, bias=False)
+            self.register_buffer("factor", torch.full((6, 1), 2.0))
+
+        def forward(self, ids):
+            x = BEFORE[before](self, self.embed(ids))
+            for block in self.blocks:
+                x = block(x)
+            return self.head(x)
+    traced = trace(Stack, lambda model: (torch.randint(0, 32, (2, 6)),), None, {"ids": "BT"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    assert derivation.params["embed.weight"].sigma.get("depth") == 0
+    assert set(derivation.carried_reads) == {op.output.name for op in traced.graph.ops if op.kind == "norm"}
+

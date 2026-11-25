@@ -269,6 +269,7 @@ class Build:
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
     # the tensors whose non-lazy row reads their identity stream's start change (`_carry_start_change`) -> the stream
     carried_reads: dict = field(compare=False)
+    met: dict = field(compare=False)    # the tensors whose row meets two copies of one start's change -> the streams
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -465,6 +466,7 @@ class Derivation(DesiderataReport):
     uncertified_exchanges: dict[tuple[str, ...], str] = field(default_factory=dict)    # the others' params -> why
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
+    met: dict[str, str] = field(default_factory=dict)    # `Build.met`, raised unresolved (`_unresolved_meetings`)
 
     @property
     def settled(self) -> bool:
@@ -1319,6 +1321,14 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
+def _unresolved_meetings(d: Derivation) -> list[str]:
+    """The non-lazy rows where two copies of one start's change meet (`Derivation.met`): they can cancel, so the row
+    reads only the stream's init-map change, which bounds the rules it moves without deriving them."""
+    return [f"unresolved: {name}'s change is not bounded below: two copies of stream {streams}'s start change meet "
+            "there and may cancel (premise: start-change copies not cancelling); its non-lazy row reads only the "
+            "init-map change, so the rules it binds are a bound, not derived" for name, streams in d.met.items()]
+
+
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     """State each applying desideratum, also on the rules it bound (`Derivation.bound`), naming its open and failed
     members; record FAILED if any failed. Where every member reads attained the members are named open all the same:
@@ -1504,16 +1514,19 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     from .roles import identity_streams, stream_maps
     maps = stream_maps(graph)
     # Under non_lazy, built alike with and without the desiderata (their exact minimums are variables of both): the
-    # identity streams' starts (`roles.identity_streams`); their operands -> each one's whole change at exact scales
-    # per channel ({}: none); a start -> its attained change as a view of its stream receives it; a parameter-free op's
-    # output -> (its streams, the part of its change built from their starts' changes) (`_carry_start_change`); the
-    # tensors whose non-lazy row reads it -> their streams
+    # identity streams' starts (`roles.identity_streams`); the tensors they are computed from -> each one's attained
+    # change at exact scales per channel (a parameter's own, carried through parameter-free ops by their rules); a start
+    # -> its attained change as a view of its stream receives it; a parameter-free op's output -> (its streams, the
+    # part of its change built from their starts' changes) (`_carry_start_change`); the tensors whose non-lazy row reads
+    # it -> their streams; those where two copies of one start's change meet -> their streams (`Build.met`)
     non_lazy = "non_lazy" in a.desiderata
     starts = identity_streams(graph) if non_lazy else frozenset()
-    start_inputs: dict[Tensor, dict] = {t: {} for start in starts for t in rules.operands(start.producer)}
+    start_inputs: dict[Tensor, dict] = {op.output: {} for op in Graph.upstream_ops(
+        tuple(t for start in starts for t in rules.operands(start.producer))) if not _in_stream(op)}
     start_changes: dict[Tensor, dict] = {}
     carried_of: dict[Tensor, tuple] = {}
     carried_reads: dict[str, str] = {}
+    met: dict[str, str] = {}
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
@@ -1692,17 +1705,23 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
-            if out in start_inputs:
-                start_inputs[out] = at_exact if whole and None not in exact_inputs else {}
+            if out in start_inputs and whole and op.param is None:     # an exact transform passes it on
+                feeds = {t: start_inputs[t] for t in rules.operands(op) if t in start_inputs}
+                start_inputs[out] = _attained_runs(op, operand_xs, feeds, ctx, exact)
+            elif out in start_inputs and whole and None not in exact_inputs:
+                start_inputs[out] = at_exact
             at_exact = at_exact if with_desiderata else None
         learns = non_lazy and not _in_stream(op) and attained
-        if learns and op.param is None and id(op) not in maps:
-            _carry_start_change(op, operand_xs, start_changes, carried_of, ctx, exact)
+        meeting = learns and op.param is None and id(op) not in maps and _carry_start_change(
+            op, operand_xs, start_changes, carried_of, ctx, exact)
         start_terms = [term for terms in carried_of[out][1].values() for term in terms] if out in carried_of else []
         if with_desiderata and learns:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP] + start_terms
-            if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
-                carried_reads[out.name] = ", ".join(carried_of[out][0])
+            if not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
+                if start_terms:
+                    carried_reads[out.name] = ", ".join(carried_of[out][0])
+                if meeting:
+                    met[out.name] = ", ".join(meeting)
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
             for f in init if own else ():
@@ -1720,7 +1739,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             ctx.le(prop, ONE, f"stream {stream}'s init-map change is O(1) per step", RowSource("bound", prop_var))
             ctx.le(grown, ONE, f"stream {stream}'s grown-map change is O(1) per step", RowSource("bound", grown_var))
             if out in starts and claims_ok and op.param is None:
-                start = _attained_runs(op, operand_xs, {t: start_inputs[t] for t in rules.operands(op)}, ctx, exact)
+                feeds = {t: start_inputs[t] for t in rules.operands(op) if t in start_inputs}
+                start = _attained_runs(op, operand_xs, feeds, ctx, exact)
                 # as the stream's variables take them: its init-map change in Sprop, the rest in S
                 start_changes[out] = {**{c: [] for c in CHANNELS}, Channel.PROP: start[Channel.PROP],
                                       Channel.PROP_GROWN: [term for c in CHANNELS if c != Channel.PROP
@@ -1810,7 +1830,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
-                 capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads)
+                 capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads,
+                 met=met)
 
 
 def _binding_reads(ctx: _LPContext) -> list[Var]:
@@ -4421,6 +4442,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
             _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
+            derivation.issues.extend(_unresolved_meetings(derivation))
             _decide_desiderata(graph, derivation)
             derivation.decided += _decided_by_ops(graph, assumptions)
             derivation.stated += exact_copies(graph)
@@ -5238,7 +5260,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
     derivation.pruning = desiderata_build().pruning
-    derivation.carried_reads = desiderata_build().carried_reads
+    derivation.carried_reads, derivation.met = desiderata_build().carried_reads, desiderata_build().met
     if not couplings:
         return derivation
     _drop_superseded(since, variables, values)
@@ -8051,21 +8073,23 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
 
 
 def _carry_start_change(op: Op, xs: list, start_changes: dict[Tensor, dict], carried_of: dict[Tensor, tuple], ctx,
-                        exact: dict) -> None:
+                        exact: dict) -> tuple[str, ...]:
     """Into ``carried_of`` (a tensor -> its streams and the part of its change per channel built from their starts'
     changes): ``op``'s, by its rule from its operands' (a view of an identity stream: its start's, ``start_changes``;
     else their own ``carried_of``) at exact scales (`_attained_runs`). Every view of an identity stream is its start
     plus the blocks' writes, so the start's change reaches it whole, a lower bound of its grown change ``S``. Where two
-    operands carry one start's change none is kept: those copies can cancel (``h - h``)."""
+    operands carry one start's change none is kept, and their streams are returned: those copies can cancel (``h - h``),
+    so the op's change has no lower bound here."""
     reads = [(t, (Graph.stream_of(t).name,), start_changes[Graph.stream_of(t)]) for t in rules.operands(op)
              if t.producer is not None and _in_stream(t.producer) and Graph.stream_of(t) in start_changes]
     reads += [(t, *carried_of[t]) for t in rules.operands(op) if t in carried_of]
     streams = [name for _, names, _ in reads for name in names]
-    if not reads or len(streams) > len(set(streams)):
-        return
-    change = _attained_runs(op, xs, {t: change for t, _, change in reads}, ctx, exact)
+    if len(streams) > len(set(streams)):
+        return tuple(dict.fromkeys(name for name in streams if streams.count(name) > 1))
+    change = _attained_runs(op, xs, {t: change for t, _, change in reads}, ctx, exact) if reads else {}
     if any(change.values()):
         carried_of[op.output] = tuple(dict.fromkeys(streams)), change
+    return ()
 
 
 def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:

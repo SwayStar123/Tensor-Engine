@@ -530,7 +530,8 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), divided=frozenset(),
                         forward_attainment={}, imposed=(), pruning=pruning, terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
-                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={})
+                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
+                        met={})
     monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])   # one op-free segment
 
@@ -573,7 +574,8 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
     built = solve.Build(rows=rows, stability=(), desiderata=(lazy,), reads=(), exempt=(), divided=frozenset(),
                         forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()), terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
-                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={})
+                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
+                        met={})
     real_along = solve.along_graph
 
     def along(g, rates):
