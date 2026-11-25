@@ -31,6 +31,15 @@ steps, seed blocks 0 / 8 / 16):
   depths 2-8: block 0's gradient is exactly zero; slopes steepen to -2.09 / -2.16 at 16-32. Open: a two-stack graph
   with a projected (uncopied) start misses along depth (several gradients +0.35 over derived), so it is checked along
   width only.
+- That miss, diagnosed (strict xfail `test_a_two_stack_multi_stream_from_a_projected_start_conforms_along_depth`, 36
+  seeds, L 2-16): the mixings contract the projected start's O(1) stream disagreement to one block's write (0.048 ->
+  0.024 -> 0.011 at L 8 -> 32), the `STREAM_CONSENSUS` contraction, but the deviation flow exists only below an expand,
+  so the engine carries the disagreement unshrunk (xf / head_pre at 0 against about -1); and the stream's RMS falls
+  toward its streams' mean (-0.30 to -0.42) while the summed writes shrink, so every gradient through the normalised
+  readout reads about +0.35 steep. A fix chooses which block's disagreement sets `W_B`'s init and lr: open.
+- `mixed term second moments` is checked at two widths (`premise_checks.term_moments`, base and 4x: per-term RMS
+  slope within 0.25 of the derived one): zoo `multi_stream` margins 3.2-5.4; V4.1 unmeasured (its module is located
+  at the base build only).
 
 ## 2026-11-24 — Premise checks refute stated assumptions on release and zoo models
 
