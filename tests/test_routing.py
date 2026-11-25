@@ -61,10 +61,11 @@ from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
-from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
-                                            moe_block, rebase_routes, route, router_use_splits, support_stated)
+from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, executed_selection,
+                                            row_keeping_use, moe_block, rebase_routes, route, router_use_splits,
+                                            support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
-from tensor_engine import claims, crossover, nondegeneracy, torch_ops
+from tensor_engine import claims, crossover, nondegeneracy, premise_checks, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments import route_flips
 from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
@@ -72,8 +73,8 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
-                                     powered_seeds)
+from tensor_engine.validate import (SMALL_SIZES, Check, UserModule, compare, expected_quantities, gate, held_reading,
+                                     measure, powered_seeds)
 from tests import references as ref
 from tests import slope_null
 from tests.patching import patch_claim
@@ -3629,3 +3630,62 @@ def test_held_reading_states_boundary_avoidance_once(case):
     d = derive_for(_counterexample(case), ADAM)
     names = [s.name for s in held_reading(d).stated]
     assert names.count("boundary avoidance") == 1
+
+
+class _TracedMoE(nn.Module):
+    """Embedding -> sigmoid router -> `route` (top ``k``, on the scores plus a zero balancing bias if ``biased``) over
+    grouped experts -> residual -> head."""
+
+    def __init__(self, width, members=8, k=3, biased=False):
+        super().__init__()
+        self.embed = nn.Embedding(32, width)
+        self.router = nn.Linear(width, members, bias=False)
+        self.experts = nn.Parameter(torch.randn(members, width, width) / width ** 0.5)
+        self.head = nn.Linear(width, 32, bias=False)
+        self.register_buffer("balance", torch.zeros(members) if biased else None)
+        self.k = k
+
+    def forward(self, tokens):
+        h = self.embed(tokens)
+        routed = route(torch.sigmoid(self.router(h)), grouped_linear(h, self.experts), self.k, bias=self.balance)
+        return self.head(h + routed)
+
+
+def _traced_moe_module(biased: bool) -> UserModule:
+    def build(width):
+        return _TracedMoE(width, biased=biased)
+
+    def example(module):
+        return (torch.randint(0, 32, (4, 16)),)
+    traced = trace(build, example, (8, 16), {"tokens": "BT"})
+    d = derive_for(traced.graph, ADAM)
+    return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+
+
+def test_a_modules_route_selection_is_read_at_the_k_it_executed():
+    """A module's executions carry no context: its route's selection is read at the k the module executed (the trace's
+    base build), so the module's own output is the route at that selection; the exposure check reads every site."""
+    module = _traced_moe_module(biased=False)
+    (op,) = [op for op in module.derivation.graph.ops if op.kind == "route"]
+    (use,) = module.gradients([op], [], 0, backward=False).uses[op]
+    index = executed_selection(op, use.inputs, use.ctx)
+    assert use.ctx is None and index.shape[-1] == 3
+    scores, values = (x.double() for x in use.inputs)
+    weights = scores.gather(-1, index)
+    lead = scores.dim() - 1
+    chosen = values.gather(lead, index.unsqueeze(-1).expand(*index.shape, values.shape[-1]))
+    expected = ((weights / weights.sum(-1, keepdim=True)).unsqueeze(-1) * chosen).sum(-2)
+    torch.testing.assert_close(use.run(list(use.inputs)).double(), expected)
+    reading = premise_checks.balanced_exposure(module, seeds=4)
+    assert not reading.unmeasured
+    assert set(reading.margins) == set(reading.premises) == {"route", "experts", "router.weight"}
+
+
+def test_a_modules_route_selecting_on_an_unrecorded_bias_is_unmeasured():
+    """A module selecting on its scores plus a balancing bias: its executions do not record the bias, so the selection
+    is not read off them; every site is unmeasured with that reason."""
+    reading = premise_checks.balanced_exposure(_traced_moe_module(biased=True), seeds=2)
+    assert not reading.margins
+    assert dict(reading.unmeasured) == dict.fromkeys(
+        ("route", "experts", "router.weight"),
+        "route: the module selects on its scores plus a bias its executions do not record")
