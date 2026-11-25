@@ -1857,8 +1857,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
                         if ("delta", name) not in traced.unobservable:
                             change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
-                            if position[0] == "stream" and len(xs) == 1 and zero("delta", name):
-                                # one block: the pooled row is the literal start alone, which onset predicts unmoved
+                            if steps == 1 and position[0] == "stream" and len(xs) == 1 and zero("delta", name):
+                                # one block: the row is the literal start alone, which onset predicts unmoved at step 1
                                 if change != 0:
                                     raise ValueError(f"delta {name}: its literal start moved ({change:.3g}) though "
                                                      "onset predicts it unchanged")

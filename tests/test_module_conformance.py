@@ -1770,3 +1770,29 @@ def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_and_deeper_rows_
     assert {("forward", stream), ("grad", stream)} <= measured(checks) & executed.varying     # pooled
     deeper = run((2, 4, 8))[0]
     assert all(by_key["delta", stream][0] > 0 for by_key in deeper.values())
+
+
+class ZeroHeadPreNormStack(FrozenEmbeddingPreNormStack):
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.embed.requires_grad_(True)
+        nn.init.zeros_(self.head.weight)
+
+
+@pytest.mark.parametrize("steps", [1, 2])
+def test_a_stream_start_still_only_at_the_first_step_is_an_exact_zero_only_there(steps):
+    """A zero-init head leaves the trained embedding (the stream start) still at step 1 only: onset's zero is the first
+    step's, so at one block the literal start's cumulative change is unchecked at one step and measured, moved, at two."""
+    example = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
+    traced = trace(ZeroHeadPreNormStack, example, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    stream = stack_stream("blocks")
+    assert _structural_zeros(derivation.graph)("delta", stream)
+    data, _, unchecked, _ = _module_measure(
+        ZeroHeadPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM, "depth", (1, 2, 4),
+        base_lr=1e-3, base_eps=BASE_EPS, base_betas=DEFAULT_BETAS, seeds=1, steps=steps, device="cpu",
+        stack_sizes={"depth": 1})
+    if steps == 1:
+        assert ("delta", stream) not in data[1] and "literal start alone" in unchecked["delta", stream]
+    else:
+        assert ("delta", stream) not in unchecked and all(by_key["delta", stream][0] > 0 for by_key in data.values())
