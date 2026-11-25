@@ -469,7 +469,7 @@ class ConformanceCase:
         """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
         checks = conformance(graph, optimizer, axis, **dict(self.kwargs))
-        got, expected = measured(checks), expected_quantities(graph)
+        got, expected = measured(checks), expected_quantities(graph, dict(self.kwargs).get("step", 1) == 1)
         if not expected:
             raise ValueError("a conformance case must have at least one expected quantity")
         if got != expected:
@@ -1277,6 +1277,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
         if quantity == "forward":
+            if not executed.first_pass and _zero_init_use(graph, name):
+                continue        # not expected after a step (`expected_quantities`): no exponent of its own
             m = first.forward.get(name)
         elif quantity == "grad":
             m = grads.grad.get(name)
@@ -2241,8 +2243,14 @@ def verify_traced(build: Callable, example: Callable, traced, derivation: Deriva
     return Verified(traced, derivation, conformed(rules, cells), cells, result, pilot_seeds, seeds, refused)
 
 
-def expected_quantities(graph) -> set[tuple[str, str]]:
-    """Measurable outputs and trainable parameter gradients, excluding first-step structural zeros.
+def _zero_init_use(graph, name: str) -> bool:
+    producer = graph.tensors[name].producer if name in graph.tensors else None
+    return producer is not None and producer.param is not None and producer.param.zero_init
+
+
+def expected_quantities(graph, first_pass: bool = True) -> set[tuple[str, str]]:
+    """Measurable outputs and trainable parameter gradients, excluding first-step structural zeros. Measured after a
+    step (not ``first_pass``), a zero-init parameter's use lies between zero and its grown size: not expected.
 
     Autograd tracks an output only if a differentiable path connects it to a trainable parameter.
     Primitive backward-zero rules with nonzero inputs identify those paths without naming op kinds.
@@ -2253,7 +2261,7 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
     """
     tracks = gradient_tracked(graph)
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
-    candidates = ({("forward", t.name) for t in outputs}
+    candidates = ({("forward", t.name) for t in outputs if first_pass or not _zero_init_use(graph, t.name)}
                   | {("grad", t.name) for t in outputs if tracks[t.name]}
                   | {("delta", t.name) for t in outputs}
                   | {("param", name) for name, p in graph.params.items() if p.trainable})
