@@ -18,7 +18,8 @@ at each candidate band (0.25 to 0.5) and its outcome kept per candidate, so a re
 a unit is eligible, and fires, by the fuzzer's own rules (its calibrated optimizers' judged runs). No selection unit
 fires at any candidate, so the band is the least candidate, 0.25 (the engine's stated allowance: the selection does
 not move it). Holdout at 0.25: 0 of 40, 0 of 60, 0 of 12, each family's rate at most 9.7%, 6.6% and 28.9%
-(exact, jointly 95%), the population's at most 13.3%. Not a 5% bound: 12 CNN units cannot give one. It covers width
+(exact, jointly 95%), the population's at most 13.3% among eligible units (none was ineligible). Not a 5% bound:
+the CNN family has 24 configurations in all, 12 held out. It covers width
 and depth and five optimizers; SOAP and Shampoo have no judged null run, and heads / hidden / experts axes no unit:
 the fuzzer judges neither. A drifting verdict has no null rate of its own (9 of the null's 4920 judged outcomes
 over all candidates). Planted exponents on passing modules: init ±½ fires 17 / 20, ±1 10 / 10; lr ±½ 7 / 19, ±1
@@ -49,7 +50,8 @@ path included; a view now gives the node its own. The earlier "dropout along dep
 first established as one function (every traced size, three inputs, outputs and mapped gradients, every parameter
 mapped) and traced at one init law (the original's, carried over); none fails. A rule difference counts only where
 the optimizer's step commutes with the rewrite, by a numerical spot check, not a proof: two executed steps of each
-writing at the base sizes must end at parameters that still map, each within 1% of its own update.
+writing at the base sizes must end at parameters that still map, each within 1% of its own update (floored at 0.1%
+of the largest).
 - nn.MultiheadAttention vs hand-written, 8 of the 20 pairs compared (a ninth differs, but its steps fail the
   check): `in_proj_weight` eps n^-3/4 vs the fused `qkv` n^-5/4 under Adam
   (blind wave 7's bug; its own fixture).

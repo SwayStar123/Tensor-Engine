@@ -14,8 +14,9 @@ if one of those runs is a miss (the fuzzer's own rules). The band is the least o
 larger one, the selection strata's weighted fire rate is at most ALPHA: no monotone threshold is assumed. The
 selection is then frozen (`gate.BAND`) and the holdout scored once: per family its fires and an exact binomial upper
 bound at 1 - 0.05 / families (conservative for draws without replacement), and their weighted sum, a 95% bound on
-the population's rate. The null has only width and depth axes, and no judged run under an optimizer the measurement
-refuses: the fuzzer judges nothing else (`gate.CALIBRATED_AXES`, `CALIBRATED_OPTIMIZERS`).
+the population's rate among eligible architectures (the ineligible are counted). The null has only width and depth
+axes, and no judged run under an optimizer the measurement refuses: the fuzzer judges nothing else
+(`gate.CALIBRATED_AXES`, `CALIBRATED_OPTIMIZERS`).
 Controls: a rule exponent of a module that passed, moved by half a power or a whole one along one axis (`plant`); the
 rate at which the referee then reports a miss is its power, per field and size.
 """
@@ -47,6 +48,7 @@ from . import gate, run, synth
 RATIOS = (2, 4, 8)      # of the traced base, as the synthesizer's width and depth axes
 CANDIDATES = tuple(round(SMALL_SIZES + 0.05 * i, 2) for i in range(6))     # from the engine's stated allowance up
 HALVES = ("selection", "holdout")
+JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered")     # the referee's verdicts
 
 
 def _mlp(width, d_in, d_out) -> synth.Case:
@@ -94,7 +96,8 @@ def units() -> list[tuple[int, str, dict, str]]:
 def unit(task: tuple[int, str, dict, str]) -> dict:
     """One architecture's row: per optimizer and candidate band, its verdict or the signature of what left it
     unjudged there. Every band replays the deployed order on the same looks (each measured once, on the unit's own
-    seeds; a look that raises, raises again)."""
+    seeds; a look that raises, raises again). An error that is no refusal aborts the calibration: the fuzzer would
+    record a crash, and a null unit must not have one."""
     index, family, config, half = task
     torch.set_num_threads(1)
     case = FAMILIES[family][0](**config)
@@ -145,7 +148,13 @@ def _strata(rows: list[dict], half: str, band: float) -> dict[str, tuple[int, in
                      sum(r["family"] == family for r in eligible)) for family in FAMILIES}
 
 
-def _weighted(strata: dict[str, tuple[int, int]], of=lambda k, n: k / n) -> float:
+def _rate(k: int, n: int) -> float:
+    if n == 0:
+        raise ValueError("a family has no eligible selection unit: its fire rate is undefined")
+    return k / n
+
+
+def _weighted(strata: dict[str, tuple[int, int]], of=_rate) -> float:
     return float(sum(FAMILIES[family][1] * of(k, n) for family, (k, n) in strata.items()))
 
 
@@ -173,8 +182,6 @@ def select(rows: list[dict]) -> dict:
             "judged_runs_by_optimizer": {name: sum(r["kinds"][name][str(band)] in JUDGED for r in rows)
                                          for name in gate.OPTIMIZERS}}
 
-
-JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered")     # the referee's verdicts
 SHIFTS = (Fraction(1, 2), Fraction(-1, 2), Fraction(1), Fraction(-1))
 FIELDS = ("lr", "init_std")
 

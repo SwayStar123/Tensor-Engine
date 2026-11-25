@@ -223,9 +223,12 @@ def test_the_band_is_the_least_candidate_from_which_the_selection_strata_stay_wi
     found = null.select(_rows("selection", miss_at=(mid,)) + holdout)
     assert found["band"] == null.CANDIDATES[3]
     assert found["selection_weighted_rate_by_band"][str(mid)] == pytest.approx(1 / 12)
-    # the same fire in one small family alone weighs its share: 1/4 of 1/12 stays within alpha
-    one = [_row("cnn", "selection", miss_at=(low,)), *_rows("selection")[1:]]
+    # the same fire in one family alone weighs its share: 1/4 of 1/12 stays within alpha
+    one = [r for r in _rows("selection") if r["family"] != "cnn"] + [_row("cnn", "selection", miss_at=(low,))]
+    one += [_row("cnn", "selection") for _ in range(11)]
     assert null.select(one + holdout)["band"] == low
+    with pytest.raises(ValueError, match="no eligible selection unit"):
+        null.select(_rows("selection", count=1, refused_at=null.CANDIDATES) + holdout)
 
 
 def test_a_refusal_at_one_candidate_band_leaves_the_outcomes_at_the_others():
@@ -237,6 +240,34 @@ def test_a_refusal_at_one_candidate_band_leaves_the_outcomes_at_the_others():
     assert null.judged(row, low) == list(gate.CALIBRATED_OPTIMIZERS) and null.judged(row, mid) == []
     found = null.select(_rows("selection") + [row, *_rows("holdout")[1:]])
     assert found["band"] == low and found["holdout"]["mlp"][:2] == [1, 12]
+
+
+def test_a_null_unit_keeps_each_bands_outcome_and_measures_a_raising_look_once(monkeypatch):
+    """`null.unit` itself: a zero row at one candidate leaves the miss at another, and a look that raised is not
+    measured again at the next band."""
+    low, mid = null.CANDIDATES[0], null.CANDIDATES[2]
+    task = next(u for u in null.units() if u[1] == "mlp")
+
+    def referee(case, traced, derivation, rules, optimizer, *, band, **rest):
+        if band == mid:
+            raise gate.ZeroRow("delta", "h", "width", True)
+        return SimpleNamespace(kind="miss" if band == low else "pass")
+    monkeypatch.setattr(gate, "referee", referee)
+    row = null.unit(task)
+    adam = row["kinds"]["adam"]
+    assert adam[str(low)] == "miss" and adam[str(mid)].startswith("zero_row:")
+    assert {adam[str(b)] for b in null.CANDIDATES[3:]} == {"pass"}
+    assert null.fires(row, low) and null.judged(row, mid) == []
+    monkeypatch.undo()
+    calls = []
+
+    def measure(case, traced, derivation, rules, optimizer, **window):
+        calls.append(optimizer.name)
+        raise gate.ZeroRow("delta", "h", "width", True)
+    monkeypatch.setattr(gate, "measure", measure)
+    row = null.unit(task)
+    assert sorted(calls) == sorted(gate.OPTIMIZERS)       # the pilot of each optimizer, once for all six bands
+    assert all(kind.startswith("zero_row:") for kinds in row["kinds"].values() for kind in kinds.values())
 
 
 def test_the_holdout_is_bounded_per_family_and_weighted_over_the_population():
