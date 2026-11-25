@@ -2129,7 +2129,8 @@ class _Forms(nn.Module):
 @pytest.mark.parametrize("form, plain", [("einsum", "linear"), ("narrow", "slice"), ("unflatten", "view"),
                                          ("stack_sum", "add")])
 def test_an_equivalent_form_gets_the_plain_forms_rules(form, plain):
-    rules = [parameterize(derive_for(trace(lambda w, f=f: _Forms(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
+    rules = [parameterize(derive_for(trace(lambda w, f=f: _Forms(w, f), TOKENS, (8, 16), {"x": "BTF"},
+                                                   objective=CROSS_ENTROPY).graph, ADAM),
                           ADAM) for f in (form, plain)]
     fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] + [rule.role.role_key]  # noqa: E731
                         for k, rule in r.items()}
@@ -2188,7 +2189,8 @@ def _concats(form):
 @pytest.mark.parametrize("form", ["split", "slice", "chunk", "tensor_split", "keywords", "empty"])
 def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
     assert not _concats(form)
-    rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
+    rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"},
+                                                   objective=CROSS_ENTROPY).graph, ADAM),
                           ADAM) for f in (form, "direct")]
     fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] for k, rule in r.items()}  # noqa: E731
     assert fields(rules[0]) == fields(rules[1])
