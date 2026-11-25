@@ -45,8 +45,8 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check
                                     measure_first_step, module_conformance, n_tests)
 from tests import cached, known_misses
 from tests.known_misses import RELEASE_MODELS, listed
-from tests.sign_law import (SERIES_SHARE, LawCheck, Null, _pair_sums, fourth_moment, law_check, mean_square,
-                             statistic, studentized)
+from tests.sign_law import (EXPECTED_TAIL, SERIES_SHARE, LawCheck, Null, _pair_sums, fourth_moment, law_check,
+                             mean_square, statistic, studentized)
 
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
@@ -54,8 +54,9 @@ SEEDS = 48                      # the hybrids' conformance checks powered (the p
 POOL = 1000                     # the law null's draws per size in each pool, which its resamples bootstrap
 POOLS = 4                       # independent pools per row shape checking the gate's null: their spread is the pool's
 NULL_SEED = POOLS               # the gate's own null pool, independent of the checking pools
-EXPECTED_ALARMS = 20            # the law null's resamples: this many over the gate's level
+EXPECTED_ALARMS = EXPECTED_TAIL # the law null's resamples: this many over the gate's level
 RESAMPLE_BLOCK = 4096           # resamples per vectorised block
+GATE_CHECKS = 64                # resamples per block the calibration test also reads through the shipped gate
 CALIBRATION = 2                 # the declared size tolerance: the gate's false-alarm rate within twice its level
 RESOLUTION = 0.01               # the LAW rows' declared slope resolution: the scale of the observed law gaps
 LAW_POWER = RESOLUTION / 2      # powered: margin within it, so a missed RESOLUTION gap is a null alarm
@@ -145,13 +146,12 @@ def _key(key: str) -> tuple:
 
 
 def _mean_squares(r, uses: dict, ratio, seed, measured) -> dict:
-    """{parameter: (the law's mean square (`sign_law.mean_square`), off, action, (fan-in, outputs), its input premise
-    (`sign_law.fourth_moment`))} of the ``uses``
-    on the init kernels of the pass ``measured`` (`measure_first_step` at ``seed``) records, tied to it by bit-equal
-    gradient norms (float64, one thread order). U = sign(G), independent of the rendered eps; its zeros are
-    structural only (an output with no cotangent, an input column that is zero: any other zero entry raises).
-    ``action``: the norm of the isolated update's output X ΔWᵀ (`StepMeasure.updates`, per unit lr); ``off``: its log
-    over lr U's."""
+    """{parameter: (the law's mean square (`sign_law.mean_square`), off, action, (fan-in, moved outputs), its input
+    premise (`sign_law.fourth_moment`))} of the ``uses`` on the init kernels of the pass ``measured``
+    (`measure_first_step` at ``seed``) records, tied to it by bit-equal gradient norms (float64, one thread order). U =
+    sign(G), independent of the rendered eps; its zeros are structural only (an output with no cotangent, an input
+    column that is zero: any other zero entry raises). ``action``: the norm of the isolated update's output X ΔWᵀ
+    (`StepMeasure.updates`, per unit lr); ``off``: its log over lr U's."""
     graph = r.traced.graph
     batch, seq = r.example(None)[0].shape
     model, _, _, rec, _ = backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
@@ -178,9 +178,9 @@ def _mean_squares(r, uses: dict, ratio, seed, measured) -> dict:
         sign = groups[key]["lr"] * float((Xc @ U.T).norm())
         assert sign > 0 or action == 0, f"{name}: its update moves its output, U does not"
         if action == 0:     # no move: its measured change is zero, so the row is `_undefined`
-            out[name] = 0.0, math.nan, action, (Xc.shape[1], len(G)), math.nan
+            out[name] = 0.0, math.nan, action, (Xc.shape[1], int(rows.sum())), math.nan
             continue
-        out[name] = (mean_square(Xc, D, rows), math.log(action / sign), action, (Xc.shape[1], len(G)),
+        out[name] = (mean_square(Xc, D, rows), math.log(action / sign), action, (Xc.shape[1], int(rows.sum())),
                      fourth_moment(Xc, D, rows))
     return out
 
@@ -452,19 +452,20 @@ def _resamples(pool, seeds: int, count: int, seed: int):
 def _null(tokens: int, shapes: tuple, seeds: int, level: float) -> Null:
     """A LAW row's null at its shape, batch, seed count and gate level: EXPECTED_ALARMS over the level resamples of
     the gate's own pool (NULL_SEED). The gate's quantile of |studentized error| and of the premise statistic; the
-    shape powered where a RESOLUTION slope planted in the measured change has its margin within LAW_POWER in at least
-    POWERED_SHARE of resamples (else the seeds its 99th-percentile margin needs, by 1/√seeds)."""
+    shape powered where the margin (quantile times se; se does not move with a slope, a per-size scale) is within
+    LAW_POWER in at least POWERED_SHARE of resamples, so a RESOLUTION gap fails beyond it (else the seeds its
+    POWERED_SHARE margin needs, by 1/√seeds). Its tail is as good as a POOL-draw pool's bootstrap: the calibration
+    test checks it on independent pools, not on fresh draws."""
     pool = _pool(tokens, shapes, NULL_SEED)
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
-    planted = np.exp(2 * RESOLUTION * x)[:, None]
-    law, premise, planted_se = [], [], []
+    law, premise, ses = [], [], []
     for measured, predicted, read in _resamples(pool, seeds, math.ceil(EXPECTED_ALARMS / level), NULL_SEED):
         slope, engine, se = statistic(x, measured ** 2, predicted)
         law.append(np.abs(slope - engine) / se)
         premise.append(np.abs(studentized(read)))
-        planted_se.append(statistic(x, measured ** 2 * planted, predicted)[2])
+        ses.append(se)
     law = np.sort(np.concatenate(law))
-    margins = float(np.quantile(law, 1 - level)) * np.concatenate(planted_se)
+    margins = float(np.quantile(law, 1 - level)) * np.concatenate(ses)
     powered = float(np.mean(margins <= LAW_POWER)) >= POWERED_SHARE
     needs = None if powered else math.ceil(seeds * (float(np.quantile(margins, POWERED_SHARE)) / LAW_POWER) ** 2)
     return Null(law, np.sort(np.concatenate(premise)), powered, needs)
@@ -486,7 +487,9 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
     CALIBRATION times the level. Where the null powers the shape, a RESOLUTION slope planted in the measured change
     is powered and missed jointly at most at that rate, and where the fan grows the engine's limit reading (each step
     coherent from the base: the mean square grows like the fan squared) fails in every resample; where it does not,
-    every release row of that shape is read underpowered or worse, never passing."""
+    every release row of that shape is read underpowered or worse, never passing. GATE_CHECKS resamples per block are
+    read through the shipped gate too, which must agree. The pools are bootstraps too: the check is the null's size
+    across pools of POOL draws, not against fresh draws."""
     checks = _first_steps(model)
     level, missed = _level(checks), _missed(checks)
     batch, seq = _release(model).example(None)[0].shape
@@ -505,8 +508,13 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
             for measured, predicted, read in _resamples(_pool(batch * seq, shapes, seed), STEP_SEEDS,
                                                         math.ceil(EXPECTED_ALARMS / level), seed):
                 slope, engine, se = statistic(x, measured ** 2, predicted)
-                counts["alarms"] += int((np.abs(slope - engine) > q * se).sum())
-                counts["premise alarms"] += int((np.abs(studentized(read)) > q_premise).sum())
+                alarms, premise_alarms = np.abs(slope - engine) > q * se, np.abs(studentized(read)) > q_premise
+                for k in range(GATE_CHECKS):     # the vectorised gate is the shipped one (`law_check`, `_missed`)
+                    c = replace(law_check("null", x, measured[k], predicted[k], 0.0, read[k], shapes), null=null)
+                    assert (c.failure(0.0, level) is not None, c.premise_failure(level) is not None) == (
+                        alarms[k], premise_alarms[k])
+                counts["alarms"] += int(alarms.sum())
+                counts["premise alarms"] += int(premise_alarms.sum())
                 slope, engine, se = statistic(x, measured ** 2 * planted, predicted)
                 counts["missed"] += int(((q * se <= LAW_POWER) & (np.abs(slope - engine) <= q * se)).sum())
                 slope, engine, se = statistic(x, measured ** 2, np.broadcast_to(limit, measured.shape))
@@ -559,16 +567,16 @@ def test_the_off_sign_correction_is_signed_and_capped():
     assert _missed({("width", LAW, "a"): growing})[("width", LAW, "a")][0] == "undetermined (off sign)"
 
 
-def _stub_null(powered: bool, quantile: float = 3.0) -> Null:
-    """A null whose law and premise quantiles are ``quantile`` at any level down to 1e-6."""
-    draws = np.full(EXPECTED_ALARMS * 10 ** 6, quantile)
-    return Null(draws, draws, powered, None if powered else 64)
+def _stub_null(powered: bool, quantile: float = 3.0, premise: float = 1e9) -> Null:
+    """A null whose law and premise quantiles are ``quantile`` and ``premise`` at any level down to 1e-3."""
+    return Null(np.full(EXPECTED_TAIL * 1000, quantile), np.full(EXPECTED_TAIL * 1000, premise), powered,
+                None if powered else 64)
 
 
 def test_a_law_row_gates_at_its_null_quantile_and_an_unpowered_shape_never_passes():
     """A LAW row's margin is its null's quantile times its se (an error just inside passes, just outside misses); a
     shape its null does not power reads underpowered however small the row's se, never passing; a premise beyond its
-    null's quantile reads undetermined (premise)."""
+    null's quantile reads undetermined (premise); a null too small for the level raises."""
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     rng = np.random.default_rng(0)
     law = rng.uniform(1, 2, (len(WIDTH_RATIOS), STEP_SEEDS))
@@ -579,8 +587,10 @@ def test_a_law_row_gates_at_its_null_quantile_and_an_unpowered_shape_never_passe
         assert c.margin(level) == pytest.approx(factor * ratio * c.se)
         assert _missed({key: c}, underpowered=False, level=level).get(key, (None,))[0] == category
     assert _missed({key: replace(row, null=_stub_null(False, 1.01 * ratio))}, level=level)[key][0] == "underpowered"
-    unequal = replace(row, premise=10.0, null=_stub_null(True, 1.01 * ratio))
+    unequal = replace(row, premise=10.0, null=_stub_null(True, 1.01 * ratio, premise=9.9))
     assert _missed({key: unequal}, level=level)[key][0] == "undetermined (premise)"
+    with pytest.raises(ValueError, match="do not reach"):
+        _stub_null(True).quantile("law", level / 2)
 
 
 def test_the_series_pair_sum_is_the_exact_one():

@@ -25,8 +25,8 @@ EXPECTED_TAIL = 20  # a null quantile at level l needs this many draws beyond it
 def _pair_sums(X: torch.Tensor, A: torch.Tensor, Q: torch.Tensor) -> torch.Tensor:
     """Per row a of ``A`` (q = its ``Q``): the sum over pairs j ≠ k of a_j a_k x_jᵀx_k / (q − a_j² − a_k²). With
     b = a/√q and ρ the largest b_j² + b_k², 1/(1 − b_j² − b_k²) is a geometric series: rows with ρ < SERIES_SHARE sum
-    it to a bound below SERIES_TOL as Gram products of z_r = X(b ∘ b^{2r}) (O(T n) per term, not O(n²)); the rest
-    exactly by blocks."""
+    it to a bound below SERIES_TOL as Gram products of z_r = X(b ∘ b^{2r}) (matrix products, O(T n) per row and term);
+    the rest exactly by blocks of n x n pair terms."""
     n = X.shape[1]
     norms = (X ** 2).sum(0)
     B = A / Q.sqrt()[:, None]
@@ -39,15 +39,19 @@ def _pair_sums(X: torch.Tensor, A: torch.Tensor, Q: torch.Tensor) -> torch.Tenso
         scale = float(((Bs.abs() * norms.sqrt()).sum(1) ** 2).sum())      # sum |b_j b_k| |x_jᵀx_k| by Cauchy-Schwarz
         target = SERIES_TOL * math.pi / (2 * (n - 4)) * float(norms.sum()) * len(Bs)
         terms = max(0, math.ceil(math.log(target * (1 - rho) / scale) / math.log(rho))) if rho > 0 else 0
-        Z = torch.stack([(Bs * b2s ** r) @ X.T for r in range(terms + 1)])           # (r, row, T)
-        G = torch.einsum("rit,sit->irs", Z, Z)
         weights = torch.tensor([[math.comb(r + t, r) if r + t <= terms else 0 for t in range(terms + 1)]
                                 for r in range(terms + 1)], dtype=A.dtype)
-        diagonal = (b2s * norms * sum((2 * b2s) ** p for p in range(terms + 1))).sum(1)
-        out[series] = (G * weights).sum((1, 2)) - diagonal
+        sums, block = [], max(1, BLOCK // ((terms + 1) * len(X)))
+        for b, c in zip(Bs.split(block), b2s.split(block)):
+            Z = torch.stack([(b * c ** r) @ X.T for r in range(terms + 1)])           # (r, row, T)
+            diagonal = (c * norms * sum((2 * c) ** p for p in range(terms + 1))).sum(1)
+            sums.append((torch.einsum("rit,sit->irs", Z, Z) * weights).sum((1, 2)) - diagonal)
+        out[series] = torch.cat(sums)
+    exact = (~series).nonzero().flatten()
+    if not len(exact):
+        return out
     C = X.T @ X
     C.fill_diagonal_(0)
-    exact = (~series).nonzero().flatten()
     for rows in exact.split(max(1, BLOCK // n ** 2)):
         a, q = A[rows], Q[rows]
         a2 = a ** 2
@@ -103,8 +107,8 @@ def studentized(values) -> np.ndarray:
 @dataclass(frozen=True)
 class Null:
     """A LAW row's null at its shape and seed count (the law's own model): sorted |studentized| law errors and
-    premise statistics over resamples, and whether a RESOLUTION slope is powered there (`powered`, with the seeds
-    the power rule needs where it is not)."""
+    premise statistics over resamples, and whether its gate powers the shape (`powered`, with an estimate of the
+    seeds it needs where it does not)."""
     law: np.ndarray
     premise: np.ndarray
     powered: bool
@@ -112,7 +116,7 @@ class Null:
 
     def quantile(self, kind: str, level: float) -> float:
         draws = getattr(self, kind)
-        if len(draws) < EXPECTED_TAIL / level:
+        if len(draws) < EXPECTED_TAIL / level:      # (the tail is as good as the pool the resamples bootstrap)
             raise ValueError(f"{len(draws)} null draws do not reach level {level:.2e}")
         return float(np.quantile(draws, 1 - level))
 
@@ -127,18 +131,23 @@ class LawCheck(Check):
     def margin(self, level: float, seeds: int | None = None) -> float:
         """The null's own quantile of the studentized error at ``level`` times se (its seed count only)."""
         self._require_calibrated()
+        if self.null is None:
+            raise ValueError(f"{self.name}: no null attached, so no gate")
         if seeds not in (None, self.seeds):
             raise ValueError(f"{self.name}: its null holds at {self.seeds} seeds only")
         return self.null.quantile("law", level) * self.se
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
-        """None where the null powers the row's shape and its margin is within ``allowance``; else the count the
-        1/√seeds scaling of the larger of its margin and the shape's needs."""
+        """None where the null powers the row's shape and its margin is within ``allowance``; else an approximate
+        count: the larger of the shape's and the row's margin scaled by 1/√seeds (the quantile falls with seeds too)."""
         if self.null.powered and self.margin(level) <= allowance:
             return None
         return max(self.null.needs or 0, math.ceil(self.seeds * (self.margin(level) / allowance) ** 2), self.seeds + 1)
 
     def premise_failure(self, level: float) -> str | None:
+        """Why the row's input premise fails at its null's quantile (a second gate per row, outside `n_tests`)."""
+        if self.null is None:
+            raise ValueError(f"{self.name}: no null attached, so no premise gate")
         if abs(self.premise) <= self.null.quantile("premise", level):
             return None
         return (f"premise: the law's input premise (a = Xᵀd iid Gaussian over the fan-in) fails, excess fourth "

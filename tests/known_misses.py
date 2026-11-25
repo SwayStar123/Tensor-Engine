@@ -59,8 +59,8 @@ _LAW_MISS = ("misses the finite law with its input premise not rejected (`sign_l
              "moment within its null's quantile, though negative); the law's other premise, cotangents independent "
              "of the inputs, is not checked: not diagnosed")
 _LAW_PREMISE = ("the law's input premise (a = Xᵀd iid Gaussian over the fan-in, `sign_law.fourth_moment`) fails on its "
-                "init kernels beyond its null's quantile, so the row does not test the law: its input is a mix (a "
-                "mixer's per-head output, the mHC streams) or a non-Gaussian product (a gated MLP's hidden)")
+                "init kernels beyond its null's quantile, so the row does not test the law; candidate (not measured): "
+                "its input is a mix (a mixer's per-head output, the mHC streams) or a product (a gated MLP's hidden)")
 _KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
              "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
 _WRONG_EXPONENT = ("no explanation or candidate cause (the init reading equals the training one here): a candidate "
