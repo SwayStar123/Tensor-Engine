@@ -20,7 +20,6 @@ prebuild) reach tests only through `tests.disk_cache` entries, which are keyed o
 depend on line numbers in code it does not read as text; files read by C code (not `open`) are inputs of the
 environment.
 """
-"""
 import builtins
 import collections
 import contextlib
