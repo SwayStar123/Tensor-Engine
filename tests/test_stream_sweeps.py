@@ -343,7 +343,8 @@ def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono())
     g.freeze("embed")
-    g.loss(g.contract(h, h, d, "score"), CROSS_ENTROPY)        # a loss reads it: a dead op is not derived (`Graph.reaching`)
+    # a loss reads it: a dead op is not derived (`Graph.reaching`)
+    g.loss(g.contract(h, h, d, "score"), CROSS_ENTROPY)
     g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"), CROSS_ENTROPY)
     settled = derive(g)
     assert settled.settled and settled.delta["score"] is not None and ACTIVATION_ALIGNMENT in settled.stated
