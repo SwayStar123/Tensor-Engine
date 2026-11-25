@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import numpy as np
+from scipy import stats
 import pytest
 import torch
 
@@ -50,7 +51,8 @@ from tensor_engine.solve import COPY_COMMON_PREFIX, upstream_params
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import ADAFACTOR, NORMUON, Clipped
-from tensor_engine.validate import CheckReading, GradientPass, Outcome, ShippedModel, Stepped, Stepping, UserModule
+from tensor_engine.validate import (ERROR_RATE, CheckReading, GradientPass, Outcome, ShippedModel, Stepped, Stepping,
+                                     UserModule)
 from tests import test_delta_rule_gate_laws as gates
 from tests import test_dense_gradient_support_check as support
 from tests import test_exact_base_build_check as exact
@@ -897,22 +899,57 @@ def test_correlations_of_zero_coordinates_are_not_read():
     unmeasured = {}
     tests, partial = premise_checks._correlation_tests({("zero", 0): [zero, zero], ("one", 0): [one, one]}, unmeasured)
     assert set(unmeasured) == {"zero"} and "no correlation is read" in unmeasured["zero"]
-    assert set(tests) == {("one", 0, 0, 1)}
-    assert partial == {"one": "4 of 12 coordinates are zero over a block's sampled rows: their correlations are not read"}
+    assert {(*key[:2], *key[3:]) for key in tests} == {("one", 0, 0, 1)}
+    assert partial == {"one": "4 of 12 coordinates are zero over a block's sampled rows: their correlations are not "
+                              "read"}
 
 
-def test_a_row_flip_symmetry_is_derived_only_from_a_sign_symmetric_matrix_draw():
-    """A linear output's coordinates along its rows: each row's sign flip is a symmetry of its Gaussian draw, so
-    derived; an expand's copies or a zero-initialised matrix derive nothing."""
+def _flip_graph():
+    """x -> h = W x, read by: a contraction with its own expand copy (a copy has no row of its own), a contraction
+    with W h's re-projection k (k depends on W: tied), a contraction of h with itself (two slots), a zero matrix's
+    output, and a plain one with an independent matrix's output."""
     g = Graph()
     d_in, n, two = g.dim("in"), g.dim("hidden", width=1), g.dim("two")
-    h = g.linear(g.input("x", d_in, encoding="dense"), n, "W")
+    x = g.input("x", d_in, encoding="dense")
+    h = g.linear(x, n, "W")
     copied = g.expand(h, (n, two), "copied", new=(1,))
+    k = g.linear(h, n, "K")
     zero = g.linear(h, n, "Z", zero_init=True)
-    g.loss(g.linear(g.add(g.contract(copied, copied, over=(two,), name="c"), zero, "sum"), d_in, "W_out"))
-    assert premise_checks.row_flip(h, [n]).startswith(f"{h.name} = W applied: a row's sign flip")
-    assert premise_checks.row_flip(copied, [two]) is None
-    assert premise_checks.row_flip(zero, [n]) is None
+    other = g.linear(x, n, "V")
+    reads = {name: g.contract(a, b, over=(n,), name=name)
+             for name, (a, b) in {"tied": (h, k), "self": (h, h), "plain": (h, other), "zero": (zero, other)}.items()}
+    c = g.contract(copied, copied, over=(two,), name="c")
+    g.loss(g.linear(g.add(g.add(zero, k, "s1"), other, "s2"), d_in, "W_out"))
+    return g, n, two, reads, c
+
+
+def test_a_row_flip_symmetry_is_derived_only_where_the_flip_negates_one_read_entry_alone():
+    """Derived: an independent matrix's rows read at one slot, by a reader no other input or parameter of which
+    depends on that matrix. Not: a copy, a zero matrix, a reader whose other input depends on the matrix (tied), the
+    entry read at two slots, or a module whose traced law is not sign-symmetric."""
+    g, n, two, reads, c = _flip_graph()
+    ops = {name: t.producer for name, t in reads.items()}
+    assert premise_checks.row_flip(ops["plain"], 0, [n], False).startswith("W = W applied, the engine draw")
+    assert premise_checks.row_flip(c.producer, 0, [two], False) is None
+    assert premise_checks.row_flip(ops["zero"], 0, [n], False) is None
+    assert premise_checks.row_flip(ops["tied"], 0, [n], False) is None
+    assert premise_checks.row_flip(ops["self"], 0, [n], False) is None
+    assert premise_checks.row_flip(ops["plain"], 0, [n], True) is None        # no traced law
+    g.params["W"].init_law = "normal"
+    assert "its traced 'normal' init" in premise_checks.row_flip(ops["plain"], 0, [n], True)
+
+
+def test_a_derived_coordinate_s_cross_moments_vanish_on_the_executed_draws():
+    """The plain read's derived coordinates (W x) sampled over seeds of the shipped executor, as K reads them: the
+    seeds' mean correlation of two of them within the two-sided t band at the level."""
+    g, n, _, reads, _ = _flip_graph()
+    assert premise_checks.row_flip(reads["plain"].producer, 0, [n], False) is not None
+    model = shipped(g, {"in": 16, "hidden": 8, "two": 2}, inputs_are_data=True)
+    op = next(o for o in model.derivation.graph.ops if o.param is not None and o.param.name == "K")
+    found = [premise_checks._correlations(runs[0][0][0].double().reshape(1, -1, 8))[0][0, 0, 1]
+             for runs in (model.executions([op], seed)[op] for seed in range(200))]
+    band = stats.t.ppf(1 - ERROR_RATE / 2, len(found) - 1) * np.std(found, ddof=1) / math.sqrt(len(found))
+    assert abs(np.mean(found)) <= band
 
 
 def test_a_derived_site_holds_with_no_sample_and_others_are_tested(monkeypatch):
@@ -921,7 +958,8 @@ def test_a_derived_site_holds_with_no_sample_and_others_are_tested(monkeypatch):
     model = shipped(uncorrelated._copied_along_two(), {"vocab": 32, "d": 16, "half": 8, "two": 2}, {},
                     inputs_are_data=True)
     assert uncorrelated_coordinates(model).outcomes == {"scores": Outcome.REFUTED}
-    monkeypatch.setattr(premise_checks, "row_flip", lambda t, dims: f"{t.name}: a row flip")
+    monkeypatch.setattr(premise_checks, "row_flip",
+                        lambda op, slot, dims, module: f"{op.inputs[slot].name}: a row flip")
     monkeypatch.setattr(ShippedModel, "executions", lambda *args: pytest.fail("a derived site sampled"))
     found = uncorrelated_coordinates(model)
     assert found.outcomes == {"scores": Outcome.HELD} and not found.margins

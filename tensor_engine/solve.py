@@ -7170,7 +7170,7 @@ def _copy_stated(site: str) -> Stated:
                   unverifiable=Unverifiable.TRAINING)
     return Stated(f"{COPY_COMMON_PREFIX}{site}",
                   f"on the base build after the check's first steps at the user's stepping, the copies' gradients at "
-                  f"{site} share a common part: ||sum_k g_k||^2 / sum_k ||g_k||^2 - 1 of positive mean over the seeds",
+                  f"{site} share a common part: ||sum_k g_k||^2 / sum_k ||g_k||^2 - 1 of positive mean over the seeds; read as a normalised ratio's mean, exact where the numerator's sign is independent of the norms",
                   check=COMMON_COPY_PART, remainder=rest)
 
 

@@ -42,7 +42,7 @@ UNCORRELATED = Stated(
     "zero query, that state over n, is its start's scale over n (a random query's read: `depth_read.RANDOM_QUERY`). "
     "Entries written by no independent random map (a zero-initialised last map, a shared component) are read as the "
     "depth-tied writes of a residual. Checked at init at the base build on the sampled rows: the entries' correlations "
-    "across independent seeds have mean 0 pair by pair, or hold by a row-flip symmetry of the init law (`premise_checks.uncorrelated_terms`)",
+    "across independent seeds have mean 0 pair by pair, or hold by a row-flip symmetry of the init law (`premise_checks.uncorrelated_terms`); read as a normalised ratio's mean, exact where the numerator's sign is independent of the norms",
     check=UNCORRELATED_TERMS, remainder=UNCORRELATED_BEYOND_SAMPLE)
 
 

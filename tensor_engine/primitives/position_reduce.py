@@ -34,7 +34,7 @@ INDEPENDENT_POSITIONS = Stated(
     "zero-mean, and no upstream op mixes positions. Other entries are read coherent: exact for a mean of such data, an "
     "upper bound otherwise. Checked at init at the base build on the sampled rows of a reduction read orthogonal: "
     "its positions' correlations across independent seeds have mean 0 pair by pair, or hold by a row-flip symmetry of the init law "
-    "(`premise_checks.uncorrelated_terms`)",
+    "(`premise_checks.uncorrelated_terms`); read as a normalised ratio's mean, exact where the numerator's sign is independent of the norms",
     consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"), check=UNCORRELATED_TERMS,
     remainder=TRAINED_POSITIONS)
 

@@ -2351,18 +2351,10 @@ class Outcome(StrEnum):
 
 @dataclass(frozen=True)
 class CheckReading:
-    """A premise check's reading on one model. ``check``: the `Check` it runs; ``premises``: per site it covers (an op
-    by its output, or a parameter by name), the statements of ``check`` the derivation makes there, which it read;
-    ``margins``: per site, each seed's or one over the seeds (a premise holds where every margin is at least 1);
-    ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of whose
-    sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
-    ``excluded``: rows a statement takes out of the premise at a measured site (read under it instead), and how many;
-    ``tested``: its margins are a statistical test's, so one at least 1 is a non-rejection, not a read that held;
-    ``inconclusive``: sites a test read whose non-rejection is below its stated power (`premise_checks.POWER`), and
-    why; ``reads``: per site given margins, the observations they rest on (rows, positions, entries, copies, groups or
-    a test's units, over its seeds), required; ``derived``: sites the premise holds at exactly by a derivation from
-    the graph and its init law, no sample read, and why. A site given no margin and not derived, or margins resting on
-    no observation, is unmeasured: a check that read nothing cannot pass. Read-only once built."""
+    """A premise check's reading on one model, per site (an op's output or a parameter) bound to ``premises``: its
+    ``margins`` (held where every one is at least 1), the observations they rest on (``reads``), and why a site is
+    ``unmeasured``, ``partial``, ``failures``, ``excluded``, ``inconclusive`` or ``derived`` (held with no sample);
+    ``tested``: the margins are a test's. A site with no margin or no observation, not derived, is unmeasured."""
     check: PremiseCheck
     premises: Mapping[str, tuple[Stated, ...]]
     margins: Mapping[str, tuple[float, ...]] = field(default_factory=dict)

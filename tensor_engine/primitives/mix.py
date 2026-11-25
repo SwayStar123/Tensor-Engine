@@ -51,7 +51,7 @@ ORTHOGONAL_TERMS = Stated(
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be. Checked at init at the base build on the sampled "
     "rows: the terms' correlations across independent seeds have mean 0 pair by pair, or hold by a row-flip symmetry of the init law "
-    "(`premise_checks.uncorrelated_terms`)", check=UNCORRELATED_TERMS, remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
+    "(`premise_checks.uncorrelated_terms`); read as a normalised ratio's mean, exact where the numerator's sign is independent of the norms", check=UNCORRELATED_TERMS, remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
 
 STREAM_MOMENTS = Stated(
     "stream second moments",

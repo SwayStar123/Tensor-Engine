@@ -2120,14 +2120,11 @@ POWER = 0.8                 # a statistical check's least power at its alternati
 ALTERNATIVE = 1.5           # each check's alternative: the second moment its premise sets, times this
 
 
-# a `mean_test`'s seeds: no valid test of a mean rejects n values at its alternative's ALTERNATIVE - 1 (its stake's
-# range 1) below the chance (1 / ALTERNATIVE)^n that a two-point zero-mean law draws them all; 20 put it near 3e-4,
-# room for `STAKES`' half stake and a family of tests
+# a `mean_test`'s seeds: n values at its alternative have chance (1 / ALTERNATIVE)^n under a two-point null, 3e-4 at 20
 MEAN_SEEDS = 20
 
 
-# a `mean_test`'s shares of its largest stake, its capital their mean: the full one grows fastest at a constant
-# alternative, the half one survives a seed at its bound (which the full one bets everything against)
+# a `mean_test`'s shares of its largest stake, averaged: the full grows fastest, the half survives a seed at its bound
 STAKES = (0.5, 1.0)
 
 
@@ -2211,11 +2208,11 @@ def _shown(tests: Mapping, what: str) -> tuple[dict, dict, dict]:
 
 def _by_site(margins: Mapping, inconclusive: Mapping, keys: Mapping, units: Mapping) -> tuple[dict, dict, dict]:
     """(per site of ``keys`` (site -> the test keys it rests on), the least margin of its tests read; per site one of
-    whose tests is inconclusive, why; per site, the units its tests read, ``units`` per key)."""
+    whose tests is inconclusive, why; per site, the most units (seeds) a test of it read, ``units`` per key)."""
     out, why, reads = {}, {}, {}
     for site, found in keys.items():
         if read := [k for k in found if k in margins]:
-            out[site], reads[site] = (min(margins[k] for k in read),), sum(units[k] for k in read)
+            out[site], reads[site] = (min(margins[k] for k in read),), max(units[k] for k in read)
             if causes := [inconclusive[k] for k in read if k in inconclusive]:
                 why[site] = "; ".join(dict.fromkeys(causes))
     return out, why, reads
@@ -2263,13 +2260,8 @@ def _betting_p(x: np.ndarray, lower: np.ndarray, upper: np.ndarray, sides: int) 
 
 
 class MeanTest(NamedTuple):
-    """An exact test that independent seeds' ``values`` have mean at most 0 (``sides`` 1) or exactly 0 (2), each
-    within its structural ``bounds`` (lower <= 0 <= upper): the capital of betting a share s (`STAKES`) of the largest
-    stake the bounds allow on a positive mean, prod (1 - s x / lower), and (two-sided) on a negative one,
-    prod (1 - s x / upper), averaged over the shares, each of mean at most 1 under the null whatever the seeds' laws
-    within their bounds, skewed ones included, so p = sides / the largest capital has size at most its level
-    (Markov). Its alternative: each value's deviation from their mean (the
-    seeds' own spread) sign-flipped at random plus its ``shifts``, within its bounds."""
+    """An exact test that independent seeds' ``values``, each within its ``bounds`` about 0, have mean at most 0
+    (``sides`` 1) or 0 (2): p = sides over the capital of `STAKES` of the largest bet the bounds allow (Markov)."""
     values: tuple
     bounds: tuple
     shifts: tuple
@@ -2524,7 +2516,7 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEED
                 means[op, i].append(float(rows.mean()))
                 nonfinite[op, i] += int(np.isnan(rows).sum())
     # the seeds read bound a normaliser some seed left unread too: what they refute stands
-    margins, inconclusive = _tested({found: mean_test([m - 1 for m in read], [(-1.0, math.inf)] * len(read),
+    margins, inconclusive = _tested({found: mean_test([m - 1 for m in read], [EXCESS_OVER_ONE] * len(read),
                                                       [ALTERNATIVE - 1] * len(read), 1)
                                      for found, read in means.items() if read and not nonfinite[found]})
     margins |= {found: 0.0 for found in ops if nonfinite[found]}
@@ -2597,7 +2589,8 @@ def _use_grams(found: GradientPass, name: str, ops) -> list[np.ndarray] | str:
 def coherence(grams: Sequence) -> float:
     """The excess coherence sum_b (1' G_b 1 - tr G_b) / sum_b tr G_b of one seed's per-example Gram matrices ``grams``
     of its units' contributions: ||sum_u g_u||^2 / sum_u ||g_u||^2 - 1 pooled over its examples, centred at 0 for
-    uncorrelated contributions, raised by aligned ones."""
+    uncorrelated contributions (where their sign is independent of their norms, stated with the premise), raised by
+    aligned ones."""
     return float(sum(g.sum() - np.trace(g) for g in grams) / sum(np.trace(g) for g in grams))
 
 
@@ -2637,7 +2630,7 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = ME
     for name in params:
         if grams[name] and all(len(g) == 1 for found in grams[name] for g in found):
             unmeasured.setdefault(name, "one use per example: the base build sums none")
-    tests = {name: mean_test([coherence(seed) for seed in found], [(-1.0, max(map(len, seed)) - 1.0) for seed in found],
+    tests = {name: mean_test([coherence(seed) for seed in found], [coherence_bounds(seed) for seed in found],
                              [ALTERNATIVE - 1] * len(found), 1) for name, found in grams.items() if found}
     margins, partial, inconclusive = _shown(tests, "alignment")
     return CheckReading(USE_SUM_NONCANCELLATION.check, premises, margins, unmeasured, partial,
@@ -2681,31 +2674,36 @@ def pair_tests(correlations, live) -> dict:
     """Per coordinate pair (i < j) of K nonzero over every seed's blocks (``live``, per seed, block and coordinate),
     the `mean_test` of its per-seed correlation (``correlations`` (seeds, blocks, K, K): its blocks' mean, within
     [-1, 1]) against a mean of 0, two-sided, the seed the unit (its blocks share its init); alternative: a correlation
-    `ALTERNATIVE` - 1, the pair's sum's second moment times ALTERNATIVE."""
+    `ALTERNATIVE` - 1, the pair's sum's second moment times ALTERNATIVE. The premise zeroes the cross moment, not the
+    correlation's mean: exact where the numerator's sign is independent of the norms (stated with the premise)."""
     c, read = np.asarray(correlations, dtype=np.float64), np.asarray(live).all((0, 1))
     per_seed, seeds = c.mean(1), c.shape[0]
-    return {(i, j): mean_test(per_seed[:, i, j], [(-1.0, 1.0)] * seeds, [ALTERNATIVE - 1] * seeds, 2)
+    return {(i, j): mean_test(per_seed[:, i, j], [COSINE] * seeds, [ALTERNATIVE - 1] * seeds, 2)
             for i, j in itertools.combinations(range(c.shape[-1]), 2) if read[i] and read[j]}
 
 
-def row_flip(t, dims: Sequence[Dim]) -> str | None:
-    """Why flipping one entry of tensor ``t`` along ``dims`` is an exact symmetry of the init law, negating that
-    entry alone (None: not derived): its producer applies a matrix (`Primitive.applies_matrix`, linear in it) whose
-    rows those dims index, drawn sign-symmetric and independent per row (`sign_symmetric_draw`: Gaussian, uniform or
-    orthogonal, each invariant under a row's sign flip), and which no input of the producer reads."""
+def row_flip(reader, slot: int, dims: Sequence[Dim], module: bool) -> str | None:
+    """Why a sign flip of one entry along ``dims`` of input ``slot`` of op ``reader`` is an exact init symmetry negating
+    that entry alone (None: not derived): its producer applies a matrix (linear in it) whose rows those dims index, its
+    law invariant under a row's sign flip, read by no input of the producer, no other input of ``reader`` nor its
+    parameter, and ``reader`` reads the entry at that slot alone. On a ``module`` the law is its traced one."""
+    t = reader.inputs[slot]
     op = t.producer
-    if op is None or not of(op).applies_matrix(op) or not sign_symmetric_draw(op) or op.value_mapped:
+    if op is None or not of(op).applies_matrix(op) or op.value_mapped or not sign_symmetric_draw(op):
         return None
-    rows = op.param.in_dims if of(op).param_transposed(op) else op.param.out_dims
-    if not set(dims) <= set(rows) or op.param.name in upstream_params(list(op.inputs)):
+    name, rows = op.param.name, op.param.in_dims if of(op).param_transposed(op) else op.param.out_dims
+    others = [x for i, x in enumerate(reader.inputs) if i != slot]
+    if (not set(dims) <= set(rows) or reader.inputs.count(t) != 1 or name in upstream_params(list(op.inputs))
+            or name in upstream_params(others) or (reader.param is not None and reader.param.name == name)):
         return None
-    return (f"{t.name} = {op.param.name} applied: a row's sign flip, a symmetry of its sign-symmetric draw, negates "
-            f"its entries along {', '.join(d.name for d in dims)} alone, so their cross moments vanish exactly")
+    law = op.param.init_law
+    if module and law != "normal":
+        return None
+    return (f"{t.name} = {name} applied, {f'its traced {law!r} init' if module else 'the engine draw'} invariant under "
+            f"a row's sign flip, which negates its entries along {', '.join(d.name for d in dims)} alone")
 
 
-# a coordinate or term pair's seeds (`pair_tests`): at the alternative (a correlation 1/2, no spread) the mean of the
-# half and full stakes' capitals is (1.25^n + 1.5^n) / 2, 2.2e5 at 32, a level down to 1e-5 (two-sided); a copy
-# (correlation 1) reaches (1.5^n + 2^n) / 2 > 2e9
+# a pair test's seeds: at a correlation 1/2 its capital (1.25^n + 1.5^n) / 2 is 2.2e5 at 32, a level down to 1e-5
 PAIR_SEEDS = 32
 
 
@@ -2726,7 +2724,8 @@ def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = P
         reads = provenance.rotated_reads(graph, zero_set(d)) if stated else []
     ops = {r.op: graph.tensors[r.op].producer for r in reads}
     unmeasured = {name: why for name, op in ops.items() if (why := model.undeclared(op)) is not None}
-    flips = {r: row_flip(ops[r.op].inputs[r.operand], [ops[r.op].inputs[r.operand].dims[r.axis]]) for r in reads}
+    module = isinstance(model, UserModule)
+    flips = {r: row_flip(ops[r.op], r.operand, [ops[r.op].inputs[r.operand].dims[r.axis]], module) for r in reads}
     derived = {name: "; ".join(why for r, why in flips.items() if r.op == name) for name in ops
                if all(flips[r] for r in reads if r.op == name)}
     reads = [r for r in reads if r.op not in unmeasured and not flips[r]]
@@ -2741,7 +2740,9 @@ def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = P
                 read = [_coordinate_correlations(xs[r.operand], t, r.axis) for xs, _, _ in runs]
                 blocks[r.op, r.operand].append(tuple(np.concatenate(found) for found in zip(*read)))
     tests, partial_reads = _correlation_tests(blocks, unmeasured)
-    margins, inconclusive, reads = _by_site(*_tested(tests), _keys(tests), {key: tests[key].units for key in tests})
+    margins, inconclusive = _tested(tests)
+    margins, inconclusive, reads = _by_site(margins, _unreachable(tests, inconclusive), _keys(tests),
+                                            {key: tests[key].units for key in tests})
     return CheckReading(UNCORRELATED_COORDINATES.check, dict.fromkeys(ops, stated), margins, unmeasured,
                         partial_reads, tested=True, inconclusive=inconclusive, reads=reads,
                         derived={name: why for name, why in derived.items() if name not in unmeasured})
@@ -2751,22 +2752,37 @@ def _correlation_tests(blocks: Mapping, unmeasured: dict) -> tuple[dict, dict]:
     """(per (site, key, i, j) of ``blocks`` (per (site, key) its seeds' (correlations, nonzero coordinates),
     `_correlations`), its pair's `pair_tests` over the seeds read; per site some of whose correlations are not read
     (`_unread_pairs`), why). A site some seed left unread is tested on the others (what they refute stands); one with no
-    correlation read, or seeds of different shapes, is not: ``unmeasured`` gets why."""
+    correlation read is not (``unmeasured`` gets why); seeds of different shapes are tested per shape."""
     tests, partial_reads = {}, {}
     for (name, key), found in blocks.items():
         if not found:
             continue
-        if len({c.shape for c, _ in found}) > 1:
-            unmeasured.setdefault(name, f"its seeds execute different shapes {sorted({c.shape for c, _ in found})}")
-            continue
-        c, live = (np.stack(part) for part in zip(*found))
-        if (unread := _unread_pairs(live)) is not None and unread[1]:
-            unmeasured.setdefault(name, unread[0])
-            continue
-        if unread is not None:
-            partial_reads.setdefault(name, unread[0])
-        tests |= {(name, key, *pair): test for pair, test in pair_tests(c, live).items()}
+        for shape in dict.fromkeys(c.shape for c, _ in found):      # each shape its seeds' own test
+            c, live = (np.stack(part) for part in zip(*(f for f in found if f[0].shape == shape)))
+            if (unread := _unread_pairs(live)) is not None and unread[1]:
+                unmeasured.setdefault(name, unread[0])
+                continue
+            if unread is not None:
+                partial_reads.setdefault(name, unread[0])
+            tests |= {(name, key, shape, *pair): test for pair, test in pair_tests(c, live).items()}
     return tests, partial_reads
+
+
+def _least_p(seeds: int) -> float:
+    """The least two-sided p a `mean_test` reaches over ``seeds`` (every seed at its bound)."""
+    return 2 / float(np.mean([(1 + share) ** seeds for share in STAKES]))
+
+
+def _unreachable(tests: Mapping, inconclusive: Mapping) -> dict[str, str]:
+    """``inconclusive`` with, per test of a site whose pair tests cannot reach their family's level at their seeds, why
+    and the seeds that would."""
+    level, out = _level(len(tests)), dict(inconclusive)
+    for site, found in _keys(tests).items():
+        if _least_p(n := min(tests[k].units for k in found)) >= level:
+            need = next(m for m in itertools.count(n) if _least_p(m) < level)
+            out |= dict.fromkeys(found, f"{len(tests)} pair tests split the level to {level:.2g}: {n} seeds reach p "
+                                        f"{_least_p(n):.2g} at best, {need} would")
+    return out
 
 
 def _keys(tests: Mapping) -> dict[str, list]:
@@ -2812,7 +2828,7 @@ def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = MEAN_S
                     for name, (zero, rows) in counted.items() if zero}
     cosines = {name: [float(np.mean(c)) for c, _, _ in found if c] for name, found in read.items()}  # per seed read
     # a site some seed left unread is tested on the others: what they refute stands
-    margins, inconclusive = _tested({name: mean_test(found, [(-1.0, 1.0)] * len(found), [ALTERNATIVE - 1] * len(found),
+    margins, inconclusive = _tested({name: mean_test(found, [COSINE] * len(found), [ALTERNATIVE - 1] * len(found),
                                                      2) for name, found in cosines.items() if found})
     return CheckReading(UNCORRELATED_WRITES.check, _named(premises), {name: (m,) for name, m in margins.items()},
                         unmeasured | unread, partial_rows, tested=True, inconclusive=inconclusive,
@@ -2821,9 +2837,18 @@ def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = MEAN_S
 
 def copy_excess(grams: Sequence) -> float:
     """sum_b (1' G_b 1 / tr G_b - 1) over one seed's per-execution Gram matrices ``grams`` of its copies' gradients:
-    each execution's ||sum_k g_k||^2 / sum_k ||g_k||^2 - 1, centred at 0 for uncorrelated copies, raised by a common
-    part, lowered by opposed copies."""
+    each execution's ||sum_k g_k||^2 / sum_k ||g_k||^2 - 1, centred at 0 for uncorrelated copies whose signs are
+    independent of their norms (stated with the premise), raised by a common part, lowered by opposed copies."""
     return float(sum(g.sum() / np.trace(g) - 1 for g in grams))
+
+
+COSINE = (-1.0, 1.0)                    # a cosine's, or a correlation's, bounds
+EXCESS_OVER_ONE = (-1.0, math.inf)      # a nonnegative statistic's excess over a mean of 1
+
+
+def coherence_bounds(grams: Sequence) -> tuple[float, float]:
+    """`coherence`'s bounds over one seed's ``grams``: [-1, U - 1] for U units of its largest example."""
+    return -1.0, max(map(len, grams)) - 1.0
 
 
 def excess_bounds(grams: Sequence) -> tuple[float, float]:
@@ -3000,22 +3025,21 @@ def _term_correlations(terms: torch.Tensor, t) -> tuple[np.ndarray, np.ndarray]:
         math.prod(terms.shape[a] for a in axes), -1, terms.shape[0]))
 
 
-def _term_flip(op, located) -> str | None:
-    """Why flipping one term of ``op``'s sum (`Primitive.summed_terms`: (slot, axes)) is an exact symmetry of the init
-    law: its terms are the output from one slice of its matrix parameter (linear in it, its draw invariant under a
-    row's or column's sign flip) or of an input (`row_flip`) along the summed axes; None: not derived (its output's own
-    entries, or no such draw)."""
+def _term_flip(op, located, module: bool) -> str | None:
+    """Why flipping one term of ``op``'s sum (`Primitive.summed_terms`: (slot, axes)) is an exact init symmetry
+    negating that term alone (None: not derived): ``op`` applies a matrix (linear in its one input and its parameter)
+    and the slice is of its parameter (its draw invariant under a row's or column's sign flip, read by no input) or
+    of its input (`row_flip`)."""
     slot, axes = located
-    if slot == OUTPUT:
+    if slot == OUTPUT or not of(op).applies_matrix(op) or len(op.inputs) != 1:
         return None
     if slot != PARAM:
         t = op.inputs[slot]
-        return row_flip(t, [t.dims[len(t.dims) + a] for a in axes])
-    if (not of(op).applies_matrix(op) or not sign_symmetric_draw(op)
-            or op.param.name in upstream_params(list(op.inputs))):
+        return row_flip(op, slot, [t.dims[len(t.dims) + a] for a in axes], module)
+    if not sign_symmetric_draw(op) or op.param.name in upstream_params(list(op.inputs)) or (
+            module and op.param.init_law != "normal"):
         return None
-    return (f"{op.output.name} is linear in {op.param.name}, a sign-symmetric draw no input reads: a slice's sign flip "
-            "negates its term alone, so the terms' cross moments vanish exactly")
+    return f"{op.output.name} is linear in {op.param.name}, whose slice's sign flip negates its term alone"
 
 
 @checks(UNCORRELATED_TERMS)
@@ -3024,10 +3048,9 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = PAIR_SE
     """The init orthogonality of a sum's terms checked at init (`term_sites`): per op stating it, the terms its
     primitive locates (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their correlation
     matrices over the sampled rows per seed, execution and output entry (`_term_correlations`), against independent
-    seeds whose law is invariant under flipping a term (`correlation_test`; within one seed rows and blocks share the
-    init); margin p / level, an op's the least of its sums' (one per term count). Exact where each term's sign is its
-    own random source's (a member's or a tap's weight, an odd entry of sign-symmetric data); an approximation where
-    later terms read earlier ones (a depth stack's entries). An op read coherent at init along every summed dim
+    held where a slice's sign flip is an init symmetry negating its term alone (`_term_flip`), else each term pair's
+    seed means of mean 0 (`pair_tests`; within one seed rows and blocks share the init); margin p / level over every
+    pair, an op's the least of its sums' (one per term count). An op read coherent at init along every summed dim
     (`rules.coherent_dims`) takes nothing orthogonal, and along some its orthogonal part is not separated: either is
     unmeasured. Read on the forward alone, where the inputs are evidence about the user's data (`model.undeclared`)."""
     if seeds < 1:
@@ -3046,7 +3069,7 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = PAIR_SE
             why = "its primitive locates no terms (`Primitive.summed_terms`)"
         if why is None and located[0] == PARAM and op.value_mapped:
             why = "its parameter is read through a value-changing map: the output is not linear in it"
-        if why is None and (flip := _term_flip(op, located)):
+        if why is None and (flip := _term_flip(op, located, isinstance(model, UserModule))):
             derived[op.output.name] = flip
         elif why is None:
             sites[op] = located
@@ -3072,7 +3095,9 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = PAIR_SE
         for key, found_blocks in drawn.items():
             blocks.setdefault(key, []).append(tuple(np.concatenate(part) for part in zip(*found_blocks)))
     tests, partial_reads = _correlation_tests(blocks, unmeasured)
-    margins, inconclusive, reads = _by_site(*_tested(tests), _keys(tests), {key: tests[key].units for key in tests})
+    margins, inconclusive = _tested(tests)
+    margins, inconclusive, reads = _by_site(margins, _unreachable(tests, inconclusive), _keys(tests),
+                                            {key: tests[key].units for key in tests})
     return CheckReading(UNCORRELATED_TERMS, _named(premises), margins, unmeasured, partial_reads, tested=True,
                         inconclusive=inconclusive, reads=reads, derived=derived)
 
@@ -3135,7 +3160,7 @@ def balanced_exposure(model: ShippedModel | UserModule, *, seeds: int = 48, firs
                               for xs, _, ctx in runs]))
     dispersion, unread, _ = _per_seed(model, read, seeds, first_seed, measure)
     # a route some seed left unread is tested on the others: what they refute stands
-    tested, powerless = _tested({name: mean_test([x - 1 for x in found], [(-1.0, math.inf)] * len(found),
+    tested, powerless = _tested({name: mean_test([x - 1 for x in found], [EXCESS_OVER_ONE] * len(found),
                                                  [ALTERNATIVE - 1] * len(found), 1)
                                  for name, found in dispersion.items() if found})
     margins, inconclusive, reads = {}, {}, {}
@@ -3225,7 +3250,7 @@ def writes_across_blocks(model: ShippedModel | UserModule, *, seeds: int = MEAN_
                                 measure)
     # a site some seed left unread is tested on the others: what they refute stands
     margins, inconclusive = _tested({
-        name: mean_test([c for c, _ in found], [(-1.0, 1.0)] * len(found),
+        name: mean_test([c for c, _ in found], [COSINE] * len(found),
                         [(ALTERNATIVE - 1) / (found[-1][1] - 1)] * len(found), 2)
         for name, found in read.items() if found})
     return CheckReading(FIXED_MIXING.check, premises, {name: (m,) for name, m in margins.items()},

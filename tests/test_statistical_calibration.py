@@ -20,7 +20,8 @@ from tensor_engine import ADAM, ADAM_MINI, premise_checks
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models as M
-from tensor_engine.premise_checks import (ALTERNATIVE, LAW_TESTS, POWER, block_second_moment, dense_gradient_support,
+from tensor_engine.premise_checks import (ALTERNATIVE, COSINE, EXCESS_OVER_ONE, LAW_TESTS, POWER, block_second_moment,
+                                          coherence_bounds, dense_gradient_support, excess_bounds,
                                           gaussian_inputs, law_test, mean_test, sign_flip_test, spread_attention,
                                           uncorrelated_coordinates, uncorrelated_copy_gradients, uncorrelated_writes,
                                           uniform_ids, use_sum_noncancellation)
@@ -178,14 +179,15 @@ CASES = {
                                 lambda mp: _gains(ADAM_MINI, _off_units), _beyond_chance, 400),
 }
 POWERED = [statistic for statistic in LAW_TESTS if statistic != "anisotropy"]     # anisotropy's is `CASES`'
-# per check reading its seeds by `mean_test`: its sides and a seed's bounds (a copy excess's: two executions of two
-# copies; a coherence's: 16 units per example; a ratio's or dispersion's excess over 1: unbounded above; a
-# coordinate or term pair's correlation, `pair_tests`)
-MEAN_SITES = {"uncorrelated_writes": (2, (-1.0, 1.0)), "writes_across_blocks": (2, (-1.0, 1.0)),
-              "uncorrelated_copy_gradients": (2, (-2.0, 2.0)), "common_copy_part": (1, (-2.0, 2.0)),
-              "use_sum_noncancellation": (1, (-1.0, 15.0)), "spread_attention": (1, (-1.0, math.inf)),
-              "balanced_exposure": (1, (-1.0, math.inf)), "uncorrelated_coordinates": (2, (-1.0, 1.0)),
-              "uncorrelated_terms": (2, (-1.0, 1.0))}
+# per check reading its seeds by `mean_test`: its sides and a seed's bounds as the check forms them (a copy excess's
+# at two executions of two copies, a coherence's at 16 units per example)
+TWO_BY_TWO, SIXTEEN = [np.eye(2)] * 2, [np.eye(16)]
+MEAN_SITES = {"uncorrelated_writes": (2, COSINE), "writes_across_blocks": (2, COSINE),
+              "uncorrelated_copy_gradients": (2, excess_bounds(TWO_BY_TWO)),
+              "common_copy_part": (1, excess_bounds(TWO_BY_TWO)),
+              "use_sum_noncancellation": (1, coherence_bounds(SIXTEEN)),
+              "spread_attention": (1, EXCESS_OVER_ONE), "balanced_exposure": (1, EXCESS_OVER_ONE),
+              "uncorrelated_coordinates": (2, COSINE), "uncorrelated_terms": (2, COSINE)}
 # zero-mean laws on [-0.9, 0.9], in units of a seed's lower bound: a two-point one (+0.1 w.p. 0.9, -0.9 otherwise),
 # a centred Beta(2, 5), and their mirrors
 SKEWED = {"two-point": lambda rng, shape: np.where(rng.random(shape) < 0.9, 0.1, -0.9),
@@ -199,7 +201,7 @@ SYMMETRIC = {"rademacher": lambda rng, shape: rng.choice((-1.0, 1.0), shape),
 SIZE_LEVELS = (ERROR_RATE, ERROR_RATE / 4)
 SIZE_TRIALS = 4000
 CONFIDENCE = 1 - ERROR_RATE / (2 * len(CASES) + len(LAW_TESTS) + len(POWERED)
-                               + len(SIZE_LEVELS) * (len(MEAN_SITES) * len(SKEWED) + len(SYMMETRIC)))
+                               + len(SIZE_LEVELS) * (len(MEAN_SITES) * (len(SKEWED) + 3) + len(SYMMETRIC)))
 
 
 def _trials(case: Case, model, trials: int) -> int:
@@ -249,6 +251,37 @@ def test_each_mean_test_keeps_its_level_under_skewed_zero_mean_seeds(site, law):
         fired = sum(mean_test(v, [(lower, upper)] * seeds, [0.0] * seeds, sides).p_value(level) < level
                     for v in drawn)
         assert fired <= stats.binom.ppf(CONFIDENCE, SIZE_TRIALS, level)
+
+
+def _extremal(sides, lower, upper, seeds, level) -> float:
+    """The value v a constant sample of which `mean_test` just rejects at ``level`` (bisected on the test itself): the
+    zero-mean two-point law on {lower, v} draws such a sample with the largest chance a valid test allows."""
+    lo, hi = 0.0, min(upper, 1e6 * -lower)
+    for _ in range(60):
+        v = (lo + hi) / 2
+        rejected = mean_test([v] * seeds, [(lower, upper)] * seeds, [0.0] * seeds, sides).p_value(level) < level
+        lo, hi = (lo, v) if rejected else (v, hi)
+    return hi
+
+
+@pytest.mark.parametrize("site", MEAN_SITES)
+def test_each_mean_test_is_tight_at_its_extremal_law_and_fires_at_its_alternative(site):
+    """On the two-point law {lower, v} that maximises its size (`_extremal`): fired within the binomial band of the
+    chance of an all-v sample (the test is valid and not trivially conservative there); and a sample with no spread
+    at its alternative rejects."""
+    sides, (lower, upper) = MEAN_SITES[site]
+    seeds = getattr(premise_checks, site).__kwdefaults__["seeds"]
+    rng = np.random.default_rng(zlib.crc32(site.encode()))
+    for level in SIZE_LEVELS:
+        v = _extremal(sides, lower, upper, seeds, level)
+        top = -lower / (v - lower)                      # P(v): zero mean on {lower, v}
+        drawn = np.where(rng.random((SIZE_TRIALS, seeds)) < top, v, lower)
+        fired = sum(mean_test(x, [(lower, upper)] * seeds, [0.0] * seeds, sides).p_value(level) < level
+                    for x in drawn)
+        assert stats.binom.ppf(1 - CONFIDENCE, SIZE_TRIALS, top ** seeds) <= fired
+        assert fired <= stats.binom.ppf(CONFIDENCE, SIZE_TRIALS, level)
+        alternative = [-lower * (ALTERNATIVE - 1)] * seeds
+        assert mean_test(alternative, [(lower, upper)] * seeds, [0.0] * seeds, sides).p_value(level) < level
 
 
 @pytest.mark.slow
