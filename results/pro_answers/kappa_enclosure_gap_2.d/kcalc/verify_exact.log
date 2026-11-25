@@ -1,0 +1,18 @@
+partition formula D_1..D_4 vs nested jacfwd of softmax (rel err): [3.407233055753468e-17, 1.4522904640843516e-16, 7.677018009380064e-16, 1.0961549442499177e-15] [4.466371056787599e-16, 1.3178888518262814e-15, 4.544138839037177e-16, 1.8400674754654204e-15]
+closed-form g, Hess vs autograd (abs err): (2.220446049250313e-16, 4.440892098500626e-16) (2.220446049250313e-16, 3.3306690738754696e-16)
+r=3 D=4 H=2 seed=11 qscale=1.0: max|h^K|=9.4802e-02 entrywise max abs diff formula-oracle=7.633e-17  h_O=8.05e-16  L2=6.96e-16  L1d=9.68e-16  L1C=6.53e-16  stmt=9.15e-16  blk=3.66e-16  ent=3.45e-15  h_R=7.32e-16  R_O=5.86e-16
+r=3 D=4 H=2 seed=12 qscale=1.0: max|h^K|=7.6705e-02 entrywise max abs diff formula-oracle=6.939e-17  h_O=9.05e-16  L2=4.49e-16  L1d=7.35e-16  L1C=2.54e-16  stmt=4.80e-16  blk=1.81e-16  ent=3.11e-14  h_R=4.52e-16  R_O=5.43e-16
+r=3 D=6 H=2 seed=13 qscale=1.0: max|h^K|=2.4806e-01 entrywise max abs diff formula-oracle=4.510e-17  h_O=1.82e-16  L2=6.22e-16  L1d=4.70e-16  L1C=6.39e-16  stmt=4.26e-16  blk=3.36e-16  ent=7.73e-15  h_R=3.36e-16  R_O=3.36e-16
+r=3 D=6 H=2 seed=14 qscale=3.0: max|h^K|=6.5219e-01 entrywise max abs diff formula-oracle=3.331e-16  h_O=5.11e-16  L2=6.39e-16  L1d=5.30e-16  L1C=1.14e-15  stmt=1.01e-15  blk=1.70e-16  ent=3.62e-14  h_R=3.40e-16  R_O=1.70e-16
+r=4 D=4 H=2 seed=15 qscale=1.0: max|h^K|=3.5177e-01 entrywise max abs diff formula-oracle=3.331e-16  h_O=9.47e-16  L2=2.44e-16  L1d=5.60e-16  L1C=5.96e-16  stmt=5.96e-16  blk=3.16e-16  ent=6.21e-14
+r=4 D=4 H=2 seed=16 qscale=1.0: max|h^K|=2.5948e-01 entrywise max abs diff formula-oracle=1.665e-16  h_O=6.42e-16  L2=3.87e-16  L1d=6.04e-16  L1C=3.86e-16  stmt=4.51e-16  blk=5.35e-17  ent=6.35e-14
+r=2 D=6 H=3 seed=17 qscale=1.0: max|h^K|=1.4280e-02 entrywise max abs diff formula-oracle=1.735e-17  h_O=1.21e-15  L2=1.05e-15  L1d=1.37e-15  L1C=9.80e-16  stmt=6.68e-16  blk=7.29e-16  ent=1.76e-14  h_R=1.09e-15  R_O=3.64e-16
+r=3 D=6 H=1 seed=18 qscale=0.2: max|h^K|=8.6092e-02 entrywise max abs diff formula-oracle=6.245e-17  h_O=7.25e-16  L2=1.36e-15  L1d=1.40e-15  L1C=2.97e-16  stmt=4.11e-16  blk=3.22e-16  ent=9.37e-15  h_R=3.22e-16  R_O=7.25e-16
+r=3 D=64 H=4 seed=19: h_K vs brute-force family formula (explicit 64x64 Hessians): rel err 7.32e-16; closed-form g, Hess vs autograd at D=64 (abs err): (5.551115123125783e-17, 1.5612511283791264e-17)
+worst relative errors: {'h_O': '1.21e-15', 'h_R': '1.09e-15', 'L2': '1.36e-15', 'L1d': '1.40e-15', 'L1C': '1.14e-15', 'stmt': '1.01e-15', 'blk': '7.29e-16', 'R_O': '7.25e-16', 'ent': '6.35e-14'}
+  h_O: h_K formula vs nested-autograd oracle; h_R: h_K vs brute-force family formula; R_O: family formula vs oracle
+  L2: (L^k)^2 F(C); L1d: L^k F(delta); L1C: L^k F(C) (kcalc.LkF) vs oracle;
+  ent: largest per-entry relative error of h_K vs the oracle over the entries with |h^K_uv| > 1e-6 max |h^K|
+  stmt: first-order key terms of the problem statement vs oracle L^k F(C); blk: one block of all positions vs row blocks
+lambda_min C 0.24515933858012706
+check_price.py kcross + ksame vs kcalc.LkF at r=8, D=64, H=4 (rel err): 1.69e-15

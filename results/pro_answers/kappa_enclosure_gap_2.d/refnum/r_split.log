@@ -1,0 +1,8 @@
+l0 SS: N = 400000: mean sqrt-term 1.376e-04, mean 1/N-term 1.021e-04 (share of r mean 0.426); |r|_F^2 share SS+HH (whole matrix) 0.863
+l0 HS: N = 400000: mean sqrt-term 2.118e-05, mean 1/N-term 5.425e-05 (share of r mean 0.719); |r|_F^2 share SS+HH (whole matrix) 0.863
+l1 SS: N = 400000: mean sqrt-term 1.416e-04, mean 1/N-term 1.021e-04 (share of r mean 0.419); |r|_F^2 share SS+HH (whole matrix) 0.930
+l1 HS: N = 400000: mean sqrt-term 1.468e-05, mean 1/N-term 3.592e-05 (share of r mean 0.710); |r|_F^2 share SS+HH (whole matrix) 0.930
+l2 SS: N = 400000: mean sqrt-term 1.452e-04, mean 1/N-term 1.021e-04 (share of r mean 0.413); |r|_F^2 share SS+HH (whole matrix) 0.957
+l2 HS: N = 400000: mean sqrt-term 1.175e-05, mean 1/N-term 2.744e-05 (share of r mean 0.700); |r|_F^2 share SS+HH (whole matrix) 0.957
+l3 SS: N = 400000: mean sqrt-term 1.456e-04, mean 1/N-term 1.021e-04 (share of r mean 0.412); |r|_F^2 share SS+HH (whole matrix) 0.970
+l3 HS: N = 400000: mean sqrt-term 9.921e-06, mean 1/N-term 2.218e-05 (share of r mean 0.691); |r|_F^2 share SS+HH (whole matrix) 0.970

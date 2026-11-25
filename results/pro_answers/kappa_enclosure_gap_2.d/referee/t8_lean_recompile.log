@@ -1,0 +1,31 @@
+== L1
+  [apply] _hz
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+'chisq_transfer_finite' depends on axioms: [propext, Classical.choice, Quot.sound]
+real	0m8.034s
+user	0m4.611s
+sys	0m2.922s
+== L2
+'theta_prod_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'theta_prod_bound_320' depends on axioms: [propext, Classical.choice, Quot.sound]
+real	0m7.608s
+user	0m4.895s
+sys	0m2.429s
+== L3
+'taylor_second_order' depends on axioms: [propext, Classical.choice, Quot.sound]
+real	0m7.456s
+user	0m4.958s
+sys	0m2.392s
+== L5
+../results/pro_answers/kappa_enclosure_gap_2.d/lean/L5.lean:19:69: warning: `if_pos` has been deprecated: Use `ite_eq_left` instead
+'softmax_centered_l1_index' depends on axioms: [propext, Classical.choice, Quot.sound]
+'softmax_centered_l1_variance' depends on axioms: [propext, Classical.choice, Quot.sound]
+real	0m6.975s
+user	0m4.430s
+sys	0m2.283s
+== L1m
+'chisq_transfer_measure' depends on axioms: [propext, Classical.choice, Quot.sound]
+real	0m7.023s
+user	0m4.318s
+sys	0m2.593s
+== L4 (run separately): 'tube_increment' depends on axioms: [propext, Classical.choice, Quot.sound]

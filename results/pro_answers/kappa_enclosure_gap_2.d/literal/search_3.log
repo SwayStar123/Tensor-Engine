@@ -1,0 +1,7 @@
+  config 0: full, lam = 0.01, lambda_min = 1.00e-02, 3 thin: max |change|/rho^2 = +0.642+-0.011 at ('rand+', (1, 4))
+  config 1: pair, lam = 0.001, lambda_min = 1.00e-03, 4 thin: max |change|/rho^2 = +0.179+-0.020 at ('thin-', (1, 5))
+  config 2: sparse, lam = 0.01, lambda_min = 1.00e-02, 5 thin: max |change|/rho^2 = +1.496+-0.094 at ('thin+', (2, 5))
+  config 3: full, lam = 0.001, lambda_min = 1.00e-03, 4 thin: max |change|/rho^2 = -1.102+-0.084 at ('thin+', (1, 5))
+  config 4: pair, lam = 0.01, lambda_min = 1.00e-02, 5 thin: max |change|/rho^2 = +1.227+-0.069 at ('thin-', (1, 2))
+  config 5: sparse, lam = 0.001, lambda_min = 1.00e-03, 3 thin: max |change|/rho^2 = -0.166+-0.008 at ('rand+', (1, 1))
+rows of 3, D = 16, H = 1: 6 configs x 21 entries x 4 directions; largest |change|/rho^2 = +1.496+-0.094 (sparse, lam = 0.01, ('thin+', (2, 5)))

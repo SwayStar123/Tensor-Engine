@@ -1,0 +1,21 @@
+1a. 2-D quadrature of int phi1^2/phi0 vs prod (1-mu^2)^(-1/2)
+   mu = [-0.419  0.368]  quadrature 1.1844596944  formula 1.1844596944
+   mu = [-0.2679 -0.1258]  quadrature 1.0462551356  formula 1.0462551356
+   mu = [-0.0554  0.1496]  quadrature 1.0129419431  formula 1.0129419431
+   mu = [-0.2327  0.0083]  quadrature 1.0282649370  formula 1.0282649370
+1b. R-fold product, 4 positions: Monte Carlo E_Q[dQ/dP] (2e6 draws) vs prod (1-mu^2)^(-R/2)
+   R = 1: MC 1.06853 +- 0.00030   formula 1.06853
+   R = 3: MC 1.06677 +- 0.00022   formula 1.06645
+   R = 8: MC 1.13955 +- 0.00035   formula 1.13962
+2. theta^2 bounds for 64x64 C^ (R = 320, one admissible Delta = sign pattern * e for the exact value)
+   AR(1) 0.5^|a-b|            eps=1e-04 lam_min=0.3335 alpha=0.0190 alpha'=0.0188 beta=0.0188 | theta: A3b 0.2444  C2 0.2407  C3 0.2407  exact@one-Delta 0.1347
+   AR(1) 0.5^|a-b|            eps=3e-04 lam_min=0.3335 alpha=0.0571 alpha'=0.0563 beta=0.0563 | theta: A3b 0.8296  C2 0.8141  C3 0.8133  exact@one-Delta 0.4060
+   AR(1) 0.5^|a-b|            eps=1e-03 lam_min=0.3335 alpha=0.1904 alpha'=0.1876 beta=0.1876 | theta: A3b 20.2433  C2 18.4906  C3 17.5511  exact@one-Delta 2.2630
+   two rows, within-row 0.3   eps=1e-04 lam_min=0.7000 alpha=0.0091 alpha'=0.0091 beta=0.0090 | theta: A3b 0.1151  C2 0.1151  C3 0.1151  exact@one-Delta 0.1117
+   two rows, within-row 0.3   eps=3e-04 lam_min=0.7000 alpha=0.0272 alpha'=0.0272 beta=0.0270 | theta: A3b 0.3548  C2 0.3548  C3 0.3547  exact@one-Delta 0.3443
+   two rows, within-row 0.3   eps=1e-03 lam_min=0.7000 alpha=0.0907 alpha'=0.0907 beta=0.0900 | theta: A3b 1.6648  C2 1.6646  C3 1.6584  exact@one-Delta 1.5637
+3. C4 factor (2 TV)^(1-2/p) chi^(2/p) with TV <= min(1, sqrt(KL/2)), KL <= (R/4) a^2/(1-a)^2,
+   alpha solved from the A3(b) theta (sum mu^2 <= alpha^2, max|mu| <= alpha); compare with theta itself
+   theta=0.41: alpha=0.03115 TV<=0.203  p=2: 0.410  p=4: 0.408  p=8: 0.407  p=15: 0.407
+   theta=0.94: alpha=0.06278 TV<=0.424  p=2: 0.940  p=4: 0.892  p=8: 0.870  p=15: 0.859
+   theta=3.43: alpha=0.12517 TV<=0.905  p=2: 3.430  p=4: 2.492  p=8: 2.123  p=15: 1.971

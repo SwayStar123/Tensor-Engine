@@ -1,0 +1,7 @@
+results/pro_answers/kappa_enclosure_gap_2.d/refnum/z2_dummy.py at state_rope_l1.pt: n = 20, 0.002 s per group; rho = 7.3413e-04
+  entry (0, 0): E Z2 = 0.0000e+00 +- 0.0e+00, E Z2 / rho^2 = 0.000; (1/2) E Z2 / E Z1 = nan; max over tested Delta |R| = 0.000e+00 -> (1/2) E Z2 / |R| = nan
+  entry (5, 3): E Z2 = 3.0201e-06 +- 2.5e-08, E Z2 / rho^2 = 5.604; (1/2) E Z2 / E Z1 = 3.200e-03; max over tested Delta |R| = 4.277e-08 -> (1/2) E Z2 / |R| = 3.53e+01
+  entry (31, 0): E Z2 = 1.9945e-06 +- 2.7e-08, E Z2 / rho^2 = 3.701; (1/2) E Z2 / E Z1 = 3.561e-03; max over tested Delta |R| = 2.953e-09 -> (1/2) E Z2 / |R| = 3.38e+02
+  entry (47, 15): E Z2 = 6.6406e-08 +- 7.2e-09, E Z2 / rho^2 = 0.123; (1/2) E Z2 / E Z1 = 3.408e-03; max over tested Delta |R| = 8.407e-10 -> (1/2) E Z2 / |R| = 3.95e+01
+  entry (63, 40): E Z2 = 1.5903e-06 +- 1.4e-08, E Z2 / rho^2 = 2.951; (1/2) E Z2 / E Z1 = 3.488e-03; max over tested Delta |R| = 4.305e-09 -> (1/2) E Z2 / |R| = 1.85e+02
+  all printed entries: sqrt(E Z2^2) / E Z2 mean = 0.8219; min of (1/2) E Z2 - max|R| = 0.000e+00 (must be >= 0 for a valid bound)

@@ -1,0 +1,10 @@
+draw 0: local search 0.913306, exhaustive maximum over the 2^27 corners 0.913306
+draw 1: local search 1.102349, exhaustive maximum over the 2^27 corners 1.102349
+entry (7,7), N=24 draws, rho = 1 scale (everything is / rho^2), C' = C^:
+  mean over draws: max_sigma |h_K| (local search) 1.0331; |h_K| at a random corner 0.5703; at Delta = rho(1-I) 0.1813
+  mean degree-2 part of Z2_K: 14.5150 (widen rho), 10.4580 (widen entry)
+  per-draw ratio max_sigma |h_K| / Z2_K(deg 2): widen rho mean 0.0714 max 0.0779; widen entry mean 0.0992 max 0.1067
+
+real	6m59.028s
+user	2m50.967s
+sys	3m29.122s

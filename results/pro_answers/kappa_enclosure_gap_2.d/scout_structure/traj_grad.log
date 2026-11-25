@@ -1,0 +1,7 @@
+trajectory: 60 s; a_out centre (200 target draws) 2.212740e-03
+gradients: 85 s
+layer 0: |g|_1 = 4.9232e-01 (within 6.2470e-03, cross 4.8607e-01); sd(g.Y) = 1.9132e-04 (within part 2.6630e-05, cross part 1.9816e-04); antithetic pair sd = 9.7056e-05 vs sd/sqrt2 = 1.3528e-04; range sum|g|W = 1.5701e-01 (cross 1.5076e-01)
+layer 1: |g|_1 = 3.0252e-01 (within 3.5185e-03, cross 2.9900e-01); sd(g.Y) = 1.0232e-04 (within part 1.1548e-05, cross part 1.0576e-04); antithetic pair sd = 4.5725e-05 vs sd/sqrt2 = 7.2354e-05; range sum|g|W = 8.2664e-02 (cross 7.9146e-02)
+layer 2: |g|_1 = 2.1008e-01 (within 2.2985e-03, cross 2.0778e-01); sd(g.Y) = 6.9495e-05 (within part 6.7971e-06, cross part 7.1219e-05); antithetic pair sd = 2.7621e-05 vs sd/sqrt2 = 4.9141e-05; range sum|g|W = 5.3091e-02 (cross 5.0793e-02)
+layer 3: |g|_1 = 1.5680e-01 (within 1.6056e-03, cross 1.5520e-01); sd(g.Y) = 5.2479e-05 (within part 4.9548e-06, cross part 5.3302e-05); antithetic pair sd = 1.9371e-05 vs sd/sqrt2 = 3.7109e-05; range sum|g|W = 3.7353e-02 (cross 3.5747e-02)
+done 165 s

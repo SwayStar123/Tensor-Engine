@@ -1,0 +1,61 @@
+== (D) table m(n, d) = (E y^{n d/2})^{1/n}
+  m(1,1) = 1.01191266311   claimed (rounded up) 1.011913   OK
+  m(1,2) = 1.03225806452   claimed (rounded up) 1.032259   OK
+  m(1,3) = 1.06167885966   claimed (rounded up) 1.061679   OK
+  m(1,4) = 1.10107526882   claimed (rounded up) 1.101076   OK
+  m(2,1) = 1.016001016   claimed (rounded up) 1.016002   OK
+  m(2,2) = 1.04932133725   claimed (rounded up) 1.049322   OK
+  m(2,3) = 1.10226113375   claimed (rounded up) 1.102262   OK
+  m(2,4) = 1.17836671807   claimed (rounded up) 1.178367   OK
+== r(k, N) = min_p (N E y^p)^{k/(2p)}
+  N=64: real argmin p* = 13.542201, r(1) = 1.33481289457; integer argmin p = 14, value 1.33509342693; p = 14: 1.33509342693
+     k=1: real-p min 1.334812895, integer-p min 1.335093427, claimed 1.334813  OK (real p)
+     k=2: real-p min 1.781725464, integer-p min 1.782474459, claimed 1.781726  OK (real p)
+     k=3: real-p min 2.378270123, integer-p min 2.379769933, claimed 2.378271  OK (real p)
+     k=4: real-p min 3.174545627, integer-p min 3.177215196, claimed 3.174546  OK (real p)
+     admissibility p >= n k/2 at n = 2, k = 4 needs p >= 4: p* = 13.542 OK; p < 32 OK
+  N=32: real argmin p* = 12.562875, r(1) = 1.2998485221; integer argmin p = 13, value 1.30010267494; p = 14: 1.30244857965
+     k=1: real-p min 1.299848522, integer-p min 1.300102675, claimed 1.299849  OK (real p)
+     k=2: real-p min 1.68960618, integer-p min 1.690266965, claimed 1.689607  OK (real p)
+     k=3: real-p min 2.196232097, integer-p min 2.197520603, claimed 2.196233  OK (real p)
+     k=4: real-p min 2.854769045, integer-p min 2.857002414, claimed 2.85477  OK (real p)
+     admissibility p >= n k/2 at n = 2, k = 4 needs p >= 4: p* = 12.563 OK; p < 32 OK
+== kcalc Cor. 7: ||Z2K||_2 <= rho^2 (a0 + a1 rho) (64 E y^14)^{2/14} + 16 rho^2 (64 E y^14)^{1/14}
+  (64 E y^14)^(1/14) = 1.78247445862 (gap 1: 1.7824745)
+  rho^2 coefficient 242.8326851 (claimed 242.84); rho^3 coefficient 654.1091784 (claimed 654.11)
+  c4 = 15.984375 (1023/64 = 15.984375), b4 = 35.484375 (2271/64 = 35.484375), a0 = 2c4+b4 = 67.453125, a1 = 4c4+4b4 = 205.875
+  on G (R* <= 2): rho^2: 16 a0 + 64 = 1143.25 (claimed 1143.25); rho^3: 16 a1 = 3294.0 (claimed 3294)
+== qcalc Q7: sqrt E (Z2Q)^2 <= rho^2 [cQQ (1+rho) (E y^4)^{1/2} + (a2 + a3 rho)(64 E y^14)^{1/14} (E y^2)^{1/2} + 2 (E y^2)^{1/2}]
+  cQQ = 8.953001967 (claimed <= 8.953003), a2 = 23.96875 (23.96875), a3 = 50.875 (50.875)
+  rho^2 coefficient 57.47943616 (claimed 57.48); rho^3 coefficient 105.7059336 (claimed 105.71)
+  on G: c2 = 16 cQQ + 16 a2 + 8 = 534.7480315 (claimed <= 534.75); c3 = 16 cQQ + 16 a3 = 957.2480315 (claimed <= 957.25)
+  with the best real p for the max (N = 64) instead of 14: rho^2 57.460612
+== P(chi^2_64 < 16)
+  P = 1.32944821909798e-10; 320 P = 4.2542343e-8 (gap 1: 1.329e-10, 4.254e-08)
+== chi-square of N(0,C) against N(0,C^): quadrature in dimension 1 and 2 (one copy), then R copies
+  d=1 sigma^2=1.3: integral q^2/p = 1.04828483672, (1-mu^2)^(-1/2) = 1.04828483672
+  d=1 sigma^2=0.6: integral q^2/p = 1.09108945118, (1-mu^2)^(-1/2) = 1.09108945118
+  d=1 sigma^2=1.9: integral q^2/p = 2.29415733871, (1-mu^2)^(-1/2) = 2.29415733871
+  d=2 C^_12=0.3, C_12=0.6: quadrature 1.1375, prod (1-mu_i^2)^(-1/2) = 1.1375000000, mu = [ 0.23076923 -0.42857143]
+/home/user/Tensor-Engine/results/pro_answers/kappa_enclosure_gap_2.d/referee/t5_moments.py:89: RuntimeWarning: invalid value encountered in power
+  print(f"  d=2 C^_12={a}, C_12={b}: quadrature {mp.nstr(val, 10)}, prod (1-mu_i^2)^(-1/2) = {np.prod((1 - mus**2) ** -0.5):.10f}, mu = {mus}")
+  d=2 C^_12=0.5, C_12=-0.1: quadrature 1.21345745e+14, prod (1-mu_i^2)^(-1/2) = nan, mu = [ 1.2 -0.4]
+  d=2 C^_12=-0.4, C_12=0.2: quadrature 10.94578375, prod (1-mu_i^2)^(-1/2) = nan, mu = [ 1.         -0.42857143]
+  T=4, R=12 copies: 1 + chi^2 = E_Q[dQ/dP]: MC 1.06131 +- 0.00018; prod (1-mu_i^2)^(-R/2) = 1.06133; mu = [-0.07025479 -0.03918374  0.03125744  0.04954973]
+  alpha = |e|_F/lambda = 0.1785; theta^2 bound exp((R/2) alpha^2/(1-alpha^2)) - 1 = 0.21844 >= chi^2 = 0.06133
+  transfer: E_Q W = 3.8422 <= E_P W + chi sd_P(W) = 3.8495 + 0.2476 * 4.7248 = 5.0196   (and with sqrt E_P W^2: 5.3588)
+== (M0): E prod_b |x_b|^{-p m_b} <= E |xi|^{-p M} in one role, d = 6, strong correlation
+  c=0.0: E |x1|^-1.0 |x2|^-1.0 = 0.22095 +- 0.00006   bound E|xi|^-2.0 = 0.25000
+  c=0.0: E |x1|^-1.5 |x2|^-0.5 = 0.22785 +- 0.00007   bound E|xi|^-2.0 = 0.25000
+  c=0.9: E |x1|^-1.0 |x2|^-1.0 = 0.24139 +- 0.00010   bound E|xi|^-2.0 = 0.25000
+  c=0.9: E |x1|^-1.5 |x2|^-0.5 = 0.24348 +- 0.00010   bound E|xi|^-2.0 = 0.25000
+  c=0.99: E |x1|^-1.0 |x2|^-1.0 = 0.24883 +- 0.00012   bound E|xi|^-2.0 = 0.25000
+  c=0.99: E |x1|^-1.5 |x2|^-0.5 = 0.24912 +- 0.00012   bound E|xi|^-2.0 = 0.25000
+  c=0.999: E |x1|^-1.0 |x2|^-1.0 = 0.24997 +- 0.00012   bound E|xi|^-2.0 = 0.25000
+  c=0.999: E |x1|^-1.5 |x2|^-0.5 = 0.25000 +- 0.00012   bound E|xi|^-2.0 = 0.25000
+  c=1.0: E |x1|^-1.0 |x2|^-1.0 = 0.25010 +- 0.00013   bound E|xi|^-2.0 = 0.25000
+  c=1.0: E |x1|^-1.5 |x2|^-0.5 = 0.25010 +- 0.00013   bound E|xi|^-2.0 = 0.25000
+
+real	1m25.611s
+user	1m14.927s
+sys	0m8.855s

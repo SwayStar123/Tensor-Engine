@@ -1,0 +1,37 @@
+== mode ld; zsampler moments for layers []
+N = 4.00e+05 old: l1 rho 7.343e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.100e-03 |e|_F 2.230e-02 theta 0.937; l3 rho 1.696e-03 |e|_F 4.780e-02 theta 3.428; a_out radius 1.108e-04 = 4.91% (centre 2.2544e-03)
+N = 4.00e+05 old0: l1 rho 7.343e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.036e-03 |e|_F 1.959e-02 theta 0.791; l3 rho 1.274e-03 |e|_F 3.217e-02 theta 1.462; a_out radius 5.788e-05 = 2.57% (centre 2.2544e-03)
+N = 4.00e+05 oldx: l1 rho 7.343e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.089e-03 |e|_F 2.219e-02 theta 0.931; l3 rho 1.681e-03 |e|_F 4.738e-02 theta 3.345; a_out radius 1.080e-04 = 4.79% (centre 2.2544e-03)
+-- old rule (exact means): theta and a_out radius against N
+N = 4.00e+05 oldx: l1 rho 7.343e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.089e-03 |e|_F 2.219e-02 theta 0.931; l3 rho 1.681e-03 |e|_F 4.738e-02 theta 3.345; a_out radius 1.089e-04 = 4.78% (centre 2.2780e-03)
+N = 1.00e+06 oldx: l1 rho 4.491e-04 |e|_F 4.710e-03 theta 0.216; l2 rho 6.288e-04 |e|_F 1.117e-02 theta 0.413; l3 rho 8.170e-04 |e|_F 2.065e-02 theta 0.773; a_out radius 3.342e-05 = 1.47% (centre 2.2780e-03)
+N = 4.00e+06 oldx: l1 rho 2.180e-04 |e|_F 2.028e-03 theta 0.092; l2 rho 2.926e-04 |e|_F 4.546e-03 theta 0.163; l3 rho 3.434e-04 |e|_F 7.756e-03 theta 0.261; a_out radius 1.028e-05 = 0.45% (centre 2.2780e-03)
+N = 1.00e+07 oldx: l1 rho 1.364e-04 |e|_F 1.211e-03 theta 0.055; l2 rho 1.804e-04 |e|_F 2.656e-03 theta 0.095; l3 rho 2.049e-04 |e|_F 4.424e-03 theta 0.147; a_out radius 5.312e-06 = 0.23% (centre 2.2780e-03)
+N = 2.00e+07 oldx: l1 rho 9.588e-05 |e|_F 8.315e-04 theta 0.038; l2 rho 1.260e-04 |e|_F 1.803e-03 theta 0.064; l3 rho 1.412e-04 |e|_F 2.969e-03 theta 0.099; a_out radius 3.358e-06 = 0.15% (centre 2.2780e-03)
+N = 4.00e+07 oldx: l1 rho 6.753e-05 |e|_F 5.759e-04 theta 0.026; l2 rho 8.828e-05 |e|_F 1.238e-03 theta 0.044; l3 rho 9.851e-05 |e|_F 2.023e-03 theta 0.067; a_out radius 2.181e-06 = 0.10% (centre 2.2780e-03)
+N = 6.00e+07 oldx: l1 rho 5.504e-05 |e|_F 4.659e-04 theta 0.021; l2 rho 7.180e-05 |e|_F 9.981e-04 theta 0.035; l3 rho 7.997e-05 |e|_F 1.625e-03 theta 0.054; a_out radius 1.712e-06 = 0.08% (centre 2.2780e-03)
+N = 1.00e+08 oldx: l1 rho 4.255e-05 |e|_F 3.575e-04 theta 0.016; l2 rho 5.540e-05 |e|_F 7.631e-04 theta 0.027; l3 rho 6.159e-05 |e|_F 1.238e-03 theta 0.041; a_out radius 1.274e-06 = 0.06% (centre 2.2780e-03)
+-- new rule: first-order only (c = 0) and c_a = c_b = c
+N = 1.00e+05 new c_a = 0 c_b = 0: l1 rho 1.600e-03 |e|_F 2.486e-02 theta 1.608 2nd/U1(SS mean) 0.000 (HS 0.00); l2 rho 2.374e-03 |e|_F 5.569e-02 theta 7.376 2nd/U1(SS mean) 0.000 (HS 0.00); l3 rho 3.185e-03 |e|_F 9.140e-02 theta 128.838 2nd/U1(SS mean) 0.000 (HS 0.00); a_out radius 1.956e-04 = 8.59% (centre 2.2780e-03)
+N = 4.00e+05 new c_a = 0 c_b = 0: l1 rho 7.343e-04 |e|_F 8.726e-03 theta 0.411 2nd/U1(SS mean) 0.000 (HS 0.00); l2 rho 1.025e-03 |e|_F 1.948e-02 theta 0.786 2nd/U1(SS mean) 0.000 (HS 0.00); l3 rho 1.261e-03 |e|_F 3.191e-02 theta 1.441 2nd/U1(SS mean) 0.000 (HS 0.00); a_out radius 5.733e-05 = 2.52% (centre 2.2780e-03)
+N = 1.00e+06 new c_a = 0 c_b = 0: l1 rho 4.491e-04 |e|_F 4.710e-03 theta 0.216 2nd/U1(SS mean) 0.000 (HS 0.00); l2 rho 6.110e-04 |e|_F 1.042e-02 theta 0.384 2nd/U1(SS mean) 0.000 (HS 0.00); l3 rho 7.208e-04 |e|_F 1.702e-02 theta 0.612 2nd/U1(SS mean) 0.000 (HS 0.00); a_out radius 2.694e-05 = 1.18% (centre 2.2780e-03)
+N = 4.00e+06 new c_a = 0 c_b = 0: l1 rho 2.180e-04 |e|_F 2.028e-03 theta 0.092 2nd/U1(SS mean) 0.000 (HS 0.00); l2 rho 2.894e-04 |e|_F 4.414e-03 theta 0.158 2nd/U1(SS mean) 0.000 (HS 0.00); l3 rho 3.275e-04 |e|_F 7.165e-03 theta 0.241 2nd/U1(SS mean) 0.000 (HS 0.00); a_out radius 9.471e-06 = 0.42% (centre 2.2780e-03)
+N = 1.00e+07 new c_a = 0 c_b = 0: l1 rho 1.364e-04 |e|_F 1.211e-03 theta 0.055 2nd/U1(SS mean) 0.000 (HS 0.00); l2 rho 1.793e-04 |e|_F 2.610e-03 theta 0.093 2nd/U1(SS mean) 0.000 (HS 0.00); l3 rho 2.003e-04 |e|_F 4.223e-03 theta 0.141 2nd/U1(SS mean) 0.000 (HS 0.00); a_out radius 5.062e-06 = 0.22% (centre 2.2780e-03)
+N = 1.00e+05 new c_a = 10 c_b = 10: l1 rho 1.600e-03 |e|_F 2.486e-02 theta 1.608 2nd/U1(SS mean) 0.042 (HS 0.39); l2 rho 2.389e-03 |e|_F 5.660e-02 theta 7.901 2nd/U1(SS mean) 0.153 (HS 1.92); l3 rho 3.307e-03 |e|_F 9.814e-02 theta 285.465 2nd/U1(SS mean) 6.109 (HS 75.98); a_out radius 2.827e-03 = 124.09% (centre 2.2780e-03)
+N = 4.00e+05 new c_a = 10 c_b = 10: l1 rho 7.343e-04 |e|_F 8.726e-03 theta 0.411 2nd/U1(SS mean) 0.014 (HS 0.15); l2 rho 1.027e-03 |e|_F 1.958e-02 theta 0.791 2nd/U1(SS mean) 0.016 (HS 0.25); l3 rho 1.267e-03 |e|_F 3.224e-02 theta 1.467 2nd/U1(SS mean) 0.023 (HS 0.42); a_out radius 6.330e-05 = 2.78% (centre 2.2780e-03)
+N = 1.00e+06 new c_a = 10 c_b = 10: l1 rho 4.491e-04 |e|_F 4.710e-03 theta 0.216 2nd/U1(SS mean) 0.008 (HS 0.11); l2 rho 6.115e-04 |e|_F 1.045e-02 theta 0.385 2nd/U1(SS mean) 0.008 (HS 0.15); l3 rho 7.227e-04 |e|_F 1.711e-02 theta 0.616 2nd/U1(SS mean) 0.009 (HS 0.20); a_out radius 2.842e-05 = 1.25% (centre 2.2780e-03)
+N = 4.00e+06 new c_a = 10 c_b = 10: l1 rho 2.180e-04 |e|_F 2.028e-03 theta 0.092 2nd/U1(SS mean) 0.004 (HS 0.07); l2 rho 2.895e-04 |e|_F 4.420e-03 theta 0.158 2nd/U1(SS mean) 0.004 (HS 0.08); l3 rho 3.279e-04 |e|_F 7.184e-03 theta 0.241 2nd/U1(SS mean) 0.004 (HS 0.09); a_out radius 9.736e-06 = 0.43% (centre 2.2780e-03)
+N = 1.00e+07 new c_a = 10 c_b = 10: l1 rho 1.364e-04 |e|_F 1.211e-03 theta 0.055 2nd/U1(SS mean) 0.003 (HS 0.05); l2 rho 1.793e-04 |e|_F 2.613e-03 theta 0.093 2nd/U1(SS mean) 0.002 (HS 0.06); l3 rho 2.004e-04 |e|_F 4.229e-03 theta 0.141 2nd/U1(SS mean) 0.002 (HS 0.06); a_out radius 5.157e-06 = 0.23% (centre 2.2780e-03)
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/pro_answers/kappa_enclosure_gap_2.d/refnum/costmodel.py", line 170, in <module>
+    show(int(n), "new", (c, c), draws=500)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/results/pro_answers/kappa_enclosure_gap_2.d/refnum/costmodel.py", line 148, in show
+    rows, post = recursion(n, rule, c_ab)
+                 ~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/results/pro_answers/kappa_enclosure_gap_2.d/refnum/costmodel.py", line 142, in recursion
+    ec = ld.normalise_radii(k, post)
+  File "/home/user/Tensor-Engine/results/pro_answers/kappa_enclosure_gap_2.d/refnum/ld.py", line 67, in normalise_radii
+    assert (d_lo > 0).all()
+           ~~~~~~~~~~~~~~^^
+AssertionError

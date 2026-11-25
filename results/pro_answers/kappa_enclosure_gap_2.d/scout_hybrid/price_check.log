@@ -1,0 +1,18 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+eps=0.01 n_fd=300000 n_price=50000: entries 15 (u<=v, nonconstant), max |z| = 1.93, rms z = 0.82
+  (1,0) finite diff -0.01975  Price -0.01824  se 0.00326   sd of Price integrand 0.728  sd of fd 0.130
+  (2,1) finite diff +0.00948  Price +0.01147  se 0.00746   sd of Price integrand 1.661  sd of fd 0.378
+  (3,1) finite diff -0.02783  Price -0.04142  se 0.00703   sd of Price integrand 1.561  sd of fd 0.461
+  (4,2) finite diff -0.05672  Price -0.05252  se 0.00943   sd of Price integrand 2.083  sd of fd 0.794
+  (4,4) finite diff -0.00308  Price +0.00992  se 0.01183   sd of Price integrand 2.630  sd of fd 0.714
+eps=1e-06 n_fd=300000 n_price=50000: entries 15 (u<=v, nonconstant), max |z| = 2.28, rms z = 1.00
+  (1,0) finite diff -0.06939  Price +0.28267  se 0.34304   sd of Price integrand 76.706  sd of fd 0.786
+  (2,1) finite diff +0.02175  Price +0.12817  se 0.33011   sd of Price integrand 73.813  sd of fd 1.448
+  (3,1) finite diff +0.00420  Price +0.14116  se 0.35306   sd of Price integrand 78.945  sd of fd 1.488
+  (4,2) finite diff -0.02581  Price -0.04134  se 0.20679   sd of Price integrand 46.234  sd of fd 1.949
+  (4,4) finite diff +0.00013  Price +0.00549  se 0.00953   sd of Price integrand 2.130  sd of fd 0.057
+
+real	3m37.924s
+user	2m39.775s
+sys	0m15.263s

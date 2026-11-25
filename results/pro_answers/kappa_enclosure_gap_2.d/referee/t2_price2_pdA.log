@@ -1,0 +1,19 @@
+fast j vs oracle j: 8.326672684688674e-17   batched j vs oracle j: 5.551115123125783e-17   fast h vs oracle h: 3.642919299551295e-17
+PD segment: lambda_min C0 0.617, C1 0.463
+  A. pointwise at s=1/2: pathwise N=1000000, h N=20000; max |mean h| 0.03179
+   d/ds pathwise - j (paired)  : entries 7  mean z +0.12  rms z 0.52  max |z| 1.25
+   d2/ds2 pathwise - E h       : entries 7  mean z -0.28  rms z 0.76  max |z| 1.15
+     [power] - E(h_K only)     : entries 7  mean z +1.90  rms z 5.48  max |z| 14.40
+     [power] 2LkF(delta) once  : entries 7  mean z +13.41  rms z 24.49  max |z| 58.55
+     [power] - 0.9 E h         : entries 7  mean z +2.28  rms z 4.46  max |z| 10.39
+     [power] vs 0              : entries 7  mean z +35.61  rms z 64.79  max |z| 158.50
+     (1,0)  pathwise d2 -0.00007 +- 0.00019   E h -0.00014 +- 0.00012
+     (1,1)  pathwise d2 +0.03178 +- 0.00020   E h +0.03179 +- 0.00026
+     (3,1)  pathwise d2 +0.00996 +- 0.00019   E h +0.01018 +- 0.00019
+     (3,2)  pathwise d2 -0.00011 +- 0.00024   E h -0.00007 +- 0.00006
+     (3,3)  pathwise d2 +0.01145 +- 0.00030   E h +0.01114 +- 0.00015
+  [379s]
+
+real	6m27.187s
+user	5m40.019s
+sys	0m35.336s

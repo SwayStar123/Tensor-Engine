@@ -1,0 +1,39 @@
+== state_rope_l1.pt (layer 1): n = 400 groups (1 chunks); rho = 7.3413e-04, |e|_F = 8.7261e-03, theta = 0.4113
+  SS: E Z1 mean/max = 2.7559e-04/5.2999e-04; E Z mean/max = 2.7628e-04/5.3118e-04 (rel se max 0.011, mean 0.0026); sqrt(E Z^2) mean/max = 2.7668e-04/5.3202e-04; sqrt(E Z^2)/E Z mean = 1.0014
+      E Z / e over e > 0: mean 1.7108, max 1.8566; block-mean ratio 1.7172; e mean/max = 1.6088e-04/7.3352e-04
+      split, block means: explicit T1 2.5643e-04; q: T2a 3.3283e-06, T2w 7.5308e-08; k: T3a 2.3287e-06, T3w 9.3590e-08, T4a 1.3499e-05, T4w 5.2085e-07; (law q + k)/explicit = 0.0774; widening share of Z = 0.0025
+      gap-1 literal reading (symmetric terms doubled): E Z_gap1 mean/max = 5.3853e-04/1.0150e-03
+  HH: E Z1 mean/max = 2.7581e-04/5.3273e-04; E Z mean/max = 2.7650e-04/5.3336e-04 (rel se max 0.011, mean 0.0026); sqrt(E Z^2) mean/max = 2.7691e-04/5.3558e-04; sqrt(E Z^2)/E Z mean = 1.0014
+      E Z / e over e > 0: mean 1.7119, max 1.8564; block-mean ratio 1.7186; e mean/max = 1.6089e-04/7.3413e-04
+      split, block means: explicit T1 2.5659e-04; q: T2a 3.3327e-06, T2w 7.5312e-08; k: T3a 2.3445e-06, T3w 9.3767e-08, T4a 1.3541e-05, T4w 5.2239e-07; (law q + k)/explicit = 0.0776; widening share of Z = 0.0025
+      gap-1 literal reading (symmetric terms doubled): E Z_gap1 mean/max = 5.3894e-04/1.0157e-03
+  HS: E Z1 mean/max = 2.4424e-05/1.0822e-04; E Z mean/max = 2.4981e-05/1.0840e-04 (rel se max 0.025, mean 0.0074); sqrt(E Z^2) mean/max = 2.5385e-05/1.0908e-04; sqrt(E Z^2)/E Z mean = 1.0146
+      E Z / e over e > 0: mean 0.4805, max 0.7848; block-mean ratio 0.4789; e mean/max = 5.2165e-05/4.0530e-04
+      split, block means: explicit T1 2.3377e-05; q: T2a 4.6110e-08, T2w 2.8299e-08; k: T3a 5.7128e-08, T3w 6.9236e-09, T4a 9.4422e-07, T4w 5.2162e-07; (law q + k)/explicit = 0.0686; widening share of Z = 0.0223
+      gap-1 literal reading (symmetric terms doubled): E Z_gap1 mean/max = 4.8496e-05/2.1273e-04
+== state_rope_l2.pt (layer 2): n = 400 groups (1 chunks); rho = 1.1011e-03, |e|_F = 2.2313e-02, theta = 0.9375
+  SS: E Z1 mean/max = 6.5817e-04/9.3384e-04; E Z mean/max = 6.6071e-04/9.3755e-04 (rel se max 0.011, mean 0.0017); sqrt(E Z^2) mean/max = 6.6112e-04/9.3825e-04; sqrt(E Z^2)/E Z mean = 1.0006
+      E Z / e over e > 0: mean 1.4466, max 1.5830; block-mean ratio 1.4557; e mean/max = 4.5387e-04/1.1002e-03
+      split, block means: explicit T1 6.1273e-04; q: T2a 8.1816e-06, T2w 3.1499e-07; k: T3a 5.2964e-06, T3w 3.6709e-07, T4a 3.1958e-05, T4w 1.8578e-06; (law q + k)/explicit = 0.0783; widening share of Z = 0.0038
+      gap-1 literal reading (symmetric terms doubled): E Z_gap1 mean/max = 1.2876e-03/1.8000e-03
+  HH: E Z1 mean/max = 6.5695e-04/9.2987e-04; E Z mean/max = 6.5947e-04/9.3353e-04 (rel se max 0.011, mean 0.0016); sqrt(E Z^2) mean/max = 6.5987e-04/9.3429e-04; sqrt(E Z^2)/E Z mean = 1.0006
+      E Z / e over e > 0: mean 1.4447, max 1.5871; block-mean ratio 1.4538; e mean/max = 4.5360e-04/1.1011e-03
+      split, block means: explicit T1 6.1201e-04; q: T2a 8.0809e-06, T2w 3.1339e-07; k: T3a 5.2288e-06, T3w 3.6378e-07, T4a 3.1623e-05, T4w 1.8415e-06; (law q + k)/explicit = 0.0775; widening share of Z = 0.0038
+      gap-1 literal reading (symmetric terms doubled): E Z_gap1 mean/max = 1.2855e-03/1.7919e-03
+  HS: E Z1 mean/max = 3.7180e-05/1.5801e-04; E Z mean/max = 3.9111e-05/1.5875e-04 (rel se max 0.023, mean 0.0066); sqrt(E Z^2) mean/max = 3.9673e-05/1.5959e-04; sqrt(E Z^2)/E Z mean = 1.0125
+      E Z / e over e > 0: mean 3.1500, max 9.1574; block-mean ratio 0.4675; e mean/max = 8.3652e-05/5.5122e-04
+      split, block means: explicit T1 3.5050e-05; q: T2a 4.2684e-08, T2w 6.5553e-08; k: T3a 6.0628e-08, T3w 1.5559e-08, T4a 2.0265e-06, T4w 1.8496e-06; (law q + k)/explicit = 0.1159; widening share of Z = 0.0494
+      gap-1 literal reading (symmetric terms doubled): E Z_gap1 mean/max = 7.4345e-05/3.0771e-04
+== state_rope_l3.pt (layer 3): n = 400 groups (1 chunks); rho = 1.6994e-03, |e|_F = 4.7857e-02, theta = 3.4315
+  SS: E Z1 mean/max = 1.2640e-03/1.4988e-03; E Z mean/max = 1.2718e-03/1.5088e-03 (rel se max 0.010, mean 0.0011); sqrt(E Z^2) mean/max = 1.2722e-03/1.5092e-03; sqrt(E Z^2)/E Z mean = 1.0003
+      E Z / e over e > 0: mean 1.2366, max 1.4090; block-mean ratio 1.2553; e mean/max = 1.0131e-03/1.6994e-03
+      split, block means: explicit T1 1.1767e-03; q: T2a 1.6141e-05, T2w 1.0640e-06; k: T3a 1.0169e-05, T3w 1.2214e-06, T4a 6.1003e-05, T4w 5.5083e-06; (law q + k)/explicit = 0.0808; widening share of Z = 0.0061
+      gap-1 literal reading (symmetric terms doubled): E Z_gap1 mean/max = 2.4772e-03/2.9170e-03
+  HH: E Z1 mean/max = 1.2664e-03/1.5023e-03; E Z mean/max = 1.2742e-03/1.5125e-03 (rel se max 0.010, mean 0.0011); sqrt(E Z^2) mean/max = 1.2746e-03/1.5129e-03; sqrt(E Z^2)/E Z mean = 1.0003
+      E Z / e over e > 0: mean 1.2374, max 1.4102; block-mean ratio 1.2562; e mean/max = 1.0143e-03/1.6968e-03
+      split, block means: explicit T1 1.1783e-03; q: T2a 1.6322e-05, T2w 1.0693e-06; k: T3a 1.0261e-05, T3w 1.2294e-06, T4a 6.1521e-05, T4w 5.5293e-06; (law q + k)/explicit = 0.0814; widening share of Z = 0.0061
+      gap-1 literal reading (symmetric terms doubled): E Z_gap1 mean/max = 2.4814e-03/2.9269e-03
+  HS: E Z1 mean/max = 4.8917e-05/2.0630e-04; E Z mean/max = 5.4598e-05/2.0872e-04 (rel se max 0.020, mean 0.0060); sqrt(E Z^2) mean/max = 5.5246e-05/2.1000e-04; sqrt(E Z^2)/E Z mean = 1.0098
+      E Z / e over e > 0: mean 2.0417, max 5.6949; block-mean ratio 0.4827; e mean/max = 1.1311e-04/6.6818e-04
+      split, block means: explicit T1 4.5192e-05; q: T2a 3.5846e-08, T2w 1.3119e-07; k: T3a 6.0061e-08, T3w 3.0847e-08, T4a 3.6296e-06, T4w 5.5188e-06; (law q + k)/explicit = 0.2081; widening share of Z = 0.1040
+      gap-1 literal reading (symmetric terms doubled): E Z_gap1 mean/max = 1.0005e-04/3.9757e-04

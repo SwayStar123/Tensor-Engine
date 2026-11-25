@@ -1,0 +1,10 @@
+D=64: Z2_K <= rho^2 R^4 (67.453125 + 205.875000 rho) + 16 rho^2 R^2; on G (R <= 2): Z2_K <= 1143.2500 rho^2 + 3294.0000 rho^3
+small: r=3 D=4 H=2, 90 draws x 15 corners: max |h_K|/Z2_K = 0.4605 (widen rho), 0.7793 (widen entry), violations 0; max Z2_K(entry)/Z2_K(rho) = 0.9543
+    pathwise: max Z2_K / bound(R2) = 0.1143, max Z2_K / bound(R*) = 0.0749; draws in G: 36, there max Z2_K / bound(R=2) = 0.0356
+small: r=4 D=6 H=2, 90 draws x 15 corners: max |h_K|/Z2_K = 0.4431 (widen rho), 0.8750 (widen entry), violations 0; max Z2_K(entry)/Z2_K(rho) = 0.9710
+    pathwise: max Z2_K / bound(R2) = 0.1441, max Z2_K / bound(R*) = 0.0898; draws in G: 44, there max Z2_K / bound(R=2) = 0.0455
+medium: r=4 D=16 H=3, 60 draws x 15 corners: max |h_K|/Z2_K = 0.2772 (widen rho), 0.8351 (widen entry), violations 0; max Z2_K(entry)/Z2_K(rho) = 0.9523
+    pathwise: max Z2_K / bound(R2) = 0.1806, max Z2_K / bound(R*) = 0.1768; draws in G: 38, there max Z2_K / bound(R=2) = 0.0194
+reference width: r=8 D=64 H=4, 36 draws x 15 corners: max |h_K|/Z2_K = 0.4076 (widen rho), 0.9404 (widen entry), violations 0; max Z2_K(entry)/Z2_K(rho) = 0.9364
+    pathwise: max Z2_K / bound(R2) = 0.2365, max Z2_K / bound(R*) = 0.2280; draws in G: 24, there max Z2_K / bound(R=2) = 0.0250
+total violations: 0

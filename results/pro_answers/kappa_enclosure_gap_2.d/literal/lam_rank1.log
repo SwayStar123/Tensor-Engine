@@ -1,0 +1,36 @@
+== family rank1: rows of 2, D = 16, heads = 1, alpha = 0.5 ==
+ lam = 0.1: lambda_min = 1.000e-01, 3 thin directions, pair = (2,3), n = 40000 x 2 (antithetic)
+   full rho = 1.443e-02 entry (1, 1): change/rho^2  + -0.4387+-0.0044  - +0.4516+-0.0045   E Z/rho = 1.054   E Z2T/rho^2 = 20.6
+   full rho = 1.443e-02 entry (1, 3): change/rho^2  + +0.1238+-0.0007  - -0.1212+-0.0007   E Z/rho = 2.133   E Z2T/rho^2 = 4.1
+   full rho = 1.443e-02 entry (0, 1): change/rho^2  + -0.0753+-0.0046  - +0.0759+-0.0056   E Z/rho = 1.074   E Z2T/rho^2 = 44.9
+   pair rho = 3.536e-02 entry (1, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+   pair rho = 3.536e-02 entry (1, 3): change/rho^2  + +0.0206+-0.0001  - -0.0187+-0.0001   E Z/rho = 0.032   E Z2T/rho^2 = 0.5
+   pair rho = 3.536e-02 entry (0, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+ lam = 0.01: lambda_min = 1.000e-02, 3 thin directions, pair = (1,2), n = 40000 x 2 (antithetic)
+   full rho = 1.443e-03 entry (1, 1): change/rho^2  + +0.4460+-0.0050  - -0.4435+-0.0054   E Z/rho = 0.979   E Z2T/rho^2 = 36.3
+   full rho = 1.443e-03 entry (1, 3): change/rho^2  + -0.0147+-0.0001  - +0.0147+-0.0001   E Z/rho = 2.015   E Z2T/rho^2 = 1.2
+   full rho = 1.443e-03 entry (0, 1): change/rho^2  + +0.0081+-0.0027  - -0.0089+-0.0033   E Z/rho = 1.008   E Z2T/rho^2 = 129.1
+   pair rho = 3.536e-03 entry (1, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+   pair rho = 3.536e-03 entry (1, 3): change/rho^2  + +0.1207+-0.0013  - -0.1203+-0.0013   E Z/rho = 0.492   E Z2T/rho^2 = 30.2
+   pair rho = 3.536e-03 entry (0, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+ lam = 0.001: lambda_min = 1.000e-03, 3 thin directions, pair = (2,3), n = 40000 x 2 (antithetic)
+   full rho = 1.443e-04 entry (1, 1): change/rho^2  + +0.4466+-0.0038  - -0.4462+-0.0039   E Z/rho = 0.971   E Z2T/rho^2 = 103.9
+   full rho = 1.443e-04 entry (1, 3): change/rho^2  + +0.0013+-0.0000  - -0.0013+-0.0000   E Z/rho = 2.001   E Z2T/rho^2 = 0.4
+   full rho = 1.443e-04 entry (0, 1): change/rho^2  + +0.0008+-0.0039  - -0.0014+-0.0040   E Z/rho = 1.001   E Z2T/rho^2 = 402.3
+   pair rho = 3.536e-04 entry (1, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+   pair rho = 3.536e-04 entry (1, 3): change/rho^2  + +0.0003+-0.0000  - -0.0003+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+   pair rho = 3.536e-04 entry (0, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+ lam = 0.0001: lambda_min = 1.000e-04, 3 thin directions, pair = (1,2), n = 40000 x 2 (antithetic)
+   full rho = 1.443e-05 entry (1, 1): change/rho^2  + +0.4458+-0.0042  - -0.4454+-0.0043   E Z/rho = 0.970   E Z2T/rho^2 = 325.3
+   full rho = 1.443e-05 entry (1, 3): change/rho^2  + +0.0001+-0.0000  - -0.0001+-0.0000   E Z/rho = 2.000   E Z2T/rho^2 = 0.1
+   full rho = 1.443e-05 entry (0, 1): change/rho^2  + +0.0004+-0.0027  - -0.0006+-0.0028   E Z/rho = 1.001   E Z2T/rho^2 = 1270.3
+   pair rho = 3.536e-05 entry (1, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+   pair rho = 3.536e-05 entry (1, 3): change/rho^2  + +0.1191+-0.0014  - -0.1189+-0.0013   E Z/rho = 0.485   E Z2T/rho^2 = 295.3
+   pair rho = 3.536e-05 entry (0, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+ lam = 1e-05: lambda_min = 1.000e-05, 3 thin directions, pair = (1,2), n = 40000 x 2 (antithetic)
+   full rho = 1.443e-06 entry (1, 1): change/rho^2  + -0.4467+-0.0062  - +0.4468+-0.0064   E Z/rho = 0.970   E Z2T/rho^2 = 1027.9
+   full rho = 1.443e-06 entry (1, 3): change/rho^2  + -0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 2.000   E Z2T/rho^2 = 0.0
+   full rho = 1.443e-06 entry (0, 1): change/rho^2  + +0.0001+-0.0055  - -0.0005+-0.0054   E Z/rho = 1.001   E Z2T/rho^2 = 4016.1
+   pair rho = 3.536e-06 entry (1, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0
+   pair rho = 3.536e-06 entry (1, 3): change/rho^2  + +0.1191+-0.0016  - -0.1189+-0.0016   E Z/rho = 0.485   E Z2T/rho^2 = 933.4
+   pair rho = 3.536e-06 entry (0, 1): change/rho^2  + +0.0000+-0.0000  - +0.0000+-0.0000   E Z/rho = 0.000   E Z2T/rho^2 = 0.0

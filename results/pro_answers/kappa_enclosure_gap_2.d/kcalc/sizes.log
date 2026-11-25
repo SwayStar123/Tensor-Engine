@@ -1,0 +1,19 @@
+r=8 D=64 H=4 N=300; lambda_min(C^)=0.3452, off-diagonal C^ in [0.061, 0.545]
+all entries (u, v); per-sample quantities are divided by the stated power of rho
+  E z2 = E Z2_K(deg 2)/rho^2   [widen rho]       entry-mean    7.1829   max entry   14.1228 +- 0.1088 at (u,v)=(7,7)
+     of which |.|-form of (L^k)^2 F(C^)          entry-mean    1.0363   max entry    3.3235 +- 0.0417 at (u,v)=(7,7)
+     of which bound of 2 L^k F(Delta)            entry-mean    6.1466   max entry   10.7993 +- 0.0686 at (u,v)=(7,7)
+  E z3 = E Z2_K(widening)/rho^3 [widen rho]      entry-mean   35.6883   max entry   85.7945 +- 1.0942 at (u,v)=(7,7)
+  E z2                          [widen entry]    entry-mean    4.4855   max entry   10.0910 +- 0.0855 at (u,v)=(7,7)
+  E z3                          [widen entry]    entry-mean   19.4565   max entry   51.9450 +- 0.6863 at (u,v)=(7,7)
+  E |h_K(C^, rho * signs)|/rho^2                 entry-mean    0.1799   max entry    0.5458 +- 0.0101 at (u,v)=(7,7)
+  E |h_K(C^, rho (1 - I))|/rho^2                 entry-mean    0.0296   max entry    0.2224 +- 0.0027 at (u,v)=(2,2)
+  rho=0.01  widen rho  : E Z2_K/rho^2 entry-mean   7.5398 max  14.9807;  sqrt(E Z2_K^2)/rho^2 entry-mean   7.6122 max  15.1230;  max over samples and entries  23.2838
+  rho=0.01  widen entry: E Z2_K/rho^2 entry-mean   4.6801 max  10.6104;  sqrt(E Z2_K^2)/rho^2 entry-mean   4.7280 max  10.7298;  max over samples and entries  16.9273
+  rho=0.03  widen rho  : E Z2_K/rho^2 entry-mean   8.2535 max  16.6966;  sqrt(E Z2_K^2)/rho^2 entry-mean   8.3410 max  16.8748;  max over samples and entries  26.7102
+  rho=0.03  widen entry: E Z2_K/rho^2 entry-mean   5.0692 max  11.6493;  sqrt(E Z2_K^2)/rho^2 entry-mean   5.1249 max  11.7924;  max over samples and entries  18.9987
+  rho=0.1   widen rho  : E Z2_K/rho^2 entry-mean  10.7517 max  22.7023;  sqrt(E Z2_K^2)/rho^2 entry-mean  10.8945 max  23.0127;  max over samples and entries  38.7025
+  rho=0.1   widen entry: E Z2_K/rho^2 entry-mean   6.4312 max  15.2855;  sqrt(E Z2_K^2)/rho^2 entry-mean   6.5153 max  15.5150;  max over samples and entries  26.2483
+R*^2 = max_t 64/|k_t|^2 over the 16 positions: mean 1.4025, max 2.4112; norm-only bound at the mean R*: rho^2 * 155.12 + rho^3 * 404.95
+cost r=8 (T=16), H=4: h_K 0.05 s, Z2_K 0.04 s (parts=True 0.09 s); this sample: entry-mean z2 6.748, z3 32.008, max entry z2 14.432, z3 83.931, |h_K(C^, 1 - I)| entry-mean 0.0271
+cost r=32 (T=64), H=4: h_K 6.21 s, Z2_K 7.39 s (parts=True 14.21 s); this sample: entry-mean z2 8.762, z3 53.159, max entry z2 17.376, z3 141.802, |h_K(C^, 1 - I)| entry-mean 0.0146

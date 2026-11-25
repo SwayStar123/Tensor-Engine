@@ -1,0 +1,44 @@
+all sources, N = 400000, no coverage: a_out radius 5.6993e-05  (reference log, z + 3 se: 5.77e-5); rho per layer ['0.00e+00', '7.37e-04', '1.04e-03', '1.28e-03']  [27 s]
+sum of the 16 single-source runs 5.6832e-05 (additivity check against 5.6993e-05)  [515 s]
+contribution to the a_out radius at N = 4e5 (layer, term, block): value, share
+  (0, 'var', 'within'): 3.584e-06  6.3%
+  (0, 'var', 'cross'): 8.031e-06  14.1%
+  (0, 'range', 'within'): 1.244e-06  2.2%
+  (0, 'range', 'cross'): 1.569e-05  27.6%
+  (1, 'var', 'within'): 1.353e-06  2.4%
+  (1, 'var', 'cross'): 3.789e-06  6.7%
+  (1, 'range', 'within'): 6.352e-07  1.1%
+  (1, 'range', 'cross'): 8.270e-06  14.6%
+  (2, 'var', 'within'): 6.026e-07  1.1%
+  (2, 'var', 'cross'): 2.259e-06  4.0%
+  (2, 'range', 'within'): 3.574e-07  0.6%
+  (2, 'range', 'cross'): 5.312e-06  9.3%
+  (3, 'var', 'within'): 2.766e-07  0.5%
+  (3, 'var', 'cross'): 1.487e-06  2.6%
+  (3, 'range', 'within'): 2.071e-07  0.4%
+  (3, 'range', 'cross'): 3.736e-06  6.6%
+  by term: variance 2.138e-05, range 3.545e-05; by block: within 8.260e-06, cross 4.857e-05
+radius vs N (no coverage, linear scaling of the parts: variance N^-1/2, range N^-1):
+  N = 1.0e+05: variance 4.276e-05 + range 1.418e-04 = 1.846e-04
+  N = 4.0e+05: variance 2.138e-05 + range 3.545e-05 = 5.683e-05
+  N = 1.6e+06: variance 1.069e-05 + range 8.862e-06 = 1.955e-05
+  N = 6.4e+06: variance 5.346e-06 + range 2.216e-06 = 7.561e-06
+  N = 2.6e+07: variance 2.673e-06 + range 5.539e-07 = 3.227e-06
+  N = 1.0e+08: variance 1.352e-06 + range 1.418e-07 = 1.494e-06
+with the chi-square coverage of A3(b) (z * (1 + theta)), full interval run:
+  N = 4.0e+05: no coverage 5.699e-05, coverage 1.076e-04 (x1.89), theta = ['0.41', '0.93', '3.33']  [569 s]
+  N = 6.4e+06: no coverage 7.401e-06, coverage 7.983e-06 (x1.08), theta = ['0.07', '0.13', '0.22']  [618 s]
+  N = 1.0e+08: no coverage 1.447e-06, coverage 1.474e-06 (x1.02), theta = ['0.02', '0.03', '0.05']  [669 s]
+sensitivity of the a_out radius to a uniform radius 1 added to every off-diagonal entry at layer l:
+  layer 0: 0.507, layer 1: 0.311, layer 2: 0.215, layer 3: 0.160
+Z concentration (gap 1(d) range term 7 B L / (3 (N_J - 1)), B = 26 rho + 56 rho^2, L = ln(2 * 12480 / 1e-3)) added uniformly at layers 1..3:
+  N_J = 100: 6.871e-03
+  N_J = 1000: 6.809e-04
+  N_J = 21240: 3.203e-05
+  N_J = 100000: 6.802e-06
+  N_J = 1000000: 6.802e-07
+mean-value form, first order: entrywise radii with exact linear propagation (sum |g| r) vs one scalar Maurer-Pontil radius per layer for g . Y (L1 = ln(16/1e-3)):
+  N = 4e+05: sum|g| r = 5.172e-05; scalar = 2.153e-05; scalar, cross block only (within block exact) = 2.085e-05
+  N = 4e+06: sum|g| r = 9.067e-06; scalar = 2.779e-06; scalar, cross block only (within block exact) = 2.730e-06
+  N = 4e+07: sum|g| r = 2.139e-06; scalar = 4.756e-07; scalar, cross block only (within block exact) = 4.768e-07
+done [803 s]

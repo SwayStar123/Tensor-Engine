@@ -1,0 +1,34 @@
+regular zero of gamma: gamma = 0.00e+00; min |x|^2 = 4.69 (G needs >= 4.0); <grad_k0 gamma, grad_k1 gamma> = +0.00090; psi = 0.007667; psi * Delta_01 * cross = +1.3724e-07
+   tau = 0.01: L_Delta Z^tau = +1.3733e-05, tau * L_Delta Z^tau = +1.3733e-07
+   tau = 0.001: L_Delta Z^tau = +1.3724e-04, tau * L_Delta Z^tau = +1.3724e-07
+   tau = 0.0001: L_Delta Z^tau = +1.3724e-03, tau * L_Delta Z^tau = +1.3724e-07
+   tau = 1e-05: L_Delta Z^tau = +1.3724e-02, tau * L_Delta Z^tau = +1.3724e-07
+rows of 2, D = 16, heads = 1; lambda_min = 0.6517; rho = 0.02; sign corner S =
+tensor([[ 0., -1., -1.,  1.],
+        [-1.,  0., -1.,  1.],
+        [-1., -1.,  0.,  1.],
+        [ 1.,  1.,  1.,  0.]], dtype=torch.float64)
+entry (1,1), n = 20000, P(G) = 0.991; alpha = 0.106; for comparison the transport functional: E Z2T/rho^2 = 9.70, L2 = 10.68
+   total (Stein) / rho^2 = -0.2722+-0.0039     fd (h = 0.25) / rho^2 = -0.2777+-0.0054
+   tau = 0      E L Z^tau = -0.2693+-0.0021   L2 =    0.494   max|.| =      3.37   max on G =      3.37   tau * max on G =   0.000   E(Z^tau - Z)/rho = 0.0000
+        Z2^tau = sup_box |L Z^tau|: E = 0.384, L2 = 0.494, max on G = 3.37;  gap (Z^tau - Z)/rho^2: E = 0.000, L2 = 0.000, max on G = 0.00;  E gap + E Z2^tau = 0.384
+   tau = 0.1    E L Z^tau = -0.2797+-0.0027   L2 =    0.552   max|.| =      4.40   max on G =      3.89   tau * max on G =   0.389   E(Z^tau - Z)/rho = 0.0337   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.001, 0.096
+        Z2^tau = sup_box |L Z^tau|: E = 0.402, L2 = 0.552, max on G = 3.89;  gap (Z^tau - Z)/rho^2: E = 1.684, L2 = 1.966, max on G = 7.91;  E gap + E Z2^tau = 2.086
+   tau = 0.03   E L Z^tau = -0.2717+-0.0024   L2 =    0.515   max|.| =      4.25   max on G =      3.21   tau * max on G =   0.096   E(Z^tau - Z)/rho = 0.0050   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.000, 0.081
+        Z2^tau = sup_box |L Z^tau|: E = 0.387, L2 = 0.515, max on G = 3.21;  gap (Z^tau - Z)/rho^2: E = 0.252, L2 = 0.355, max on G = 1.76;  E gap + E Z2^tau = 0.639
+   tau = 0.01   E L Z^tau = -0.2700+-0.0021   L2 =    0.501   max|.| =      4.11   max on G =      3.22   tau * max on G =   0.032   E(Z^tau - Z)/rho = 0.0009   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.000, 0.074
+        Z2^tau = sup_box |L Z^tau|: E = 0.385, L2 = 0.501, max on G = 3.22;  gap (Z^tau - Z)/rho^2: E = 0.046, L2 = 0.083, max on G = 0.55;  E gap + E Z2^tau = 0.431
+   tau = 0.003  E L Z^tau = -0.2693+-0.0021   L2 =    0.496   max|.| =      3.76   max on G =      3.36   tau * max on G =   0.010   E(Z^tau - Z)/rho = 0.0001   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.000, 0.071
+        Z2^tau = sup_box |L Z^tau|: E = 0.384, L2 = 0.496, max on G = 3.36;  gap (Z^tau - Z)/rho^2: E = 0.007, L2 = 0.018, max on G = 0.16;  E gap + E Z2^tau = 0.391
+entry (1,3), n = 20000, P(G) = 0.991; alpha = 0.106; for comparison the transport functional: E Z2T/rho^2 = 1.24, L2 = 1.29
+   total (Stein) / rho^2 = +0.1172+-0.0009     fd (h = 0.25) / rho^2 = +0.1164+-0.0009
+   tau = 0      E L Z^tau = +0.1142+-0.0009   L2 =    0.162   max|.| =      0.84   max on G =      0.68   tau * max on G =   0.000   E(Z^tau - Z)/rho = 0.0000
+        Z2^tau = sup_box |L Z^tau|: E = 0.192, L2 = 0.207, max on G = 0.79;  gap (Z^tau - Z)/rho^2: E = 0.000, L2 = 0.000, max on G = 0.00;  E gap + E Z2^tau = 0.192
+   tau = 0.1    E L Z^tau = +0.2211+-0.0017   L2 =    0.302   max|.| =      1.58   max on G =      1.27   tau * max on G =   0.127   E(Z^tau - Z)/rho = 0.2973   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.104, 0.382
+        Z2^tau = sup_box |L Z^tau|: E = 0.313, L2 = 0.345, max on G = 1.35;  gap (Z^tau - Z)/rho^2: E = 14.865, L2 = 14.975, max on G = 25.74;  E gap + E Z2^tau = 15.178
+   tau = 0.03   E L Z^tau = +0.1463+-0.0012   L2 =    0.202   max|.| =      1.00   max on G =      0.86   tau * max on G =   0.026   E(Z^tau - Z)/rho = 0.0805   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.092, 0.358
+        Z2^tau = sup_box |L Z^tau|: E = 0.213, L2 = 0.230, max on G = 0.90;  gap (Z^tau - Z)/rho^2: E = 4.024, L2 = 4.055, max on G = 7.07;  E gap + E Z2^tau = 4.236
+   tau = 0.01   E L Z^tau = +0.1240+-0.0011   L2 =    0.174   max|.| =      0.87   max on G =      0.73   tau * max on G =   0.007   E(Z^tau - Z)/rho = 0.0236   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.082, 0.345
+        Z2^tau = sup_box |L Z^tau|: E = 0.192, L2 = 0.207, max on G = 0.75;  gap (Z^tau - Z)/rho^2: E = 1.181, L2 = 1.190, max on G = 2.13;  E gap + E Z2^tau = 1.373
+   tau = 0.003  E L Z^tau = +0.1179+-0.0010   L2 =    0.172   max|.| =      1.81   max on G =      1.08   tau * max on G =   0.003   E(Z^tau - Z)/rho = 0.0057   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.037, 0.319
+        Z2^tau = sup_box |L Z^tau|: E = 0.195, L2 = 0.213, max on G = 1.25;  gap (Z^tau - Z)/rho^2: E = 0.287, L2 = 0.292, max on G = 0.58;  E gap + E Z2^tau = 0.481

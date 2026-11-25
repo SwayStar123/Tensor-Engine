@@ -1,0 +1,11 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+  Phi'  (0,0): CRN-FD +0.136267 +- 0.000057   Price +0.136340 +- 0.000119   z = -0.56
+  Phi'  (0,1): CRN-FD +0.191027 +- 0.000079   Price +0.191067 +- 0.000121   z = -0.27
+  Phi'  (1,1): CRN-FD +0.136295 +- 0.000092   Price +0.136409 +- 0.000119   z = -0.76
+  Phi'' (0,0): CRN-FD -0.008186 +- 0.000069   Price -0.008490 +- 0.000280   z = +1.05
+  Phi'' (0,1): CRN-FD -0.006901 +- 0.000104   Price -0.006904 +- 0.000193   z = +0.01
+  Phi'' (1,1): CRN-FD -0.008212 +- 0.000150   Price -0.008748 +- 0.000283   z = +1.67
+  Phi'' without 2LF(Delta)(0,0): CRN-FD -0.008186 +- 0.000069   Price -0.001703 +- 0.000271   z = -23.20
+  Phi'' without 2LF(Delta)(0,1): CRN-FD -0.006901 +- 0.000104   Price +0.007198 +- 0.000181   z = -67.40
+  Phi'' without 2LF(Delta)(1,1): CRN-FD -0.008212 +- 0.000150   Price -0.001945 +- 0.000274   z = -20.07

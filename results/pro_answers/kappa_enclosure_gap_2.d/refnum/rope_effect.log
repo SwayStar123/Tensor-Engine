@@ -1,0 +1,8 @@
+l0 SS: max|C_rope - C_ld| = 0.00e+00; max|Att_rope - Att_ld| = 1.28e-04, max |diff|/se = 2.8, mean |diff|/se = 0.55; max r (rope) = 1.33e-03
+l0 HS: max|C_rope - C_ld| = 0.00e+00; max|Att_rope - Att_ld| = 7.21e-05, max |diff|/se = 2.5, mean |diff|/se = 0.27; max r (rope) = 4.08e-04
+l1 SS: max|C_rope - C_ld| = 7.05e-05; max|Att_rope - Att_ld| = 1.51e-03, max |diff|/se = 20.8, mean |diff|/se = 6.78; max r (rope) = 9.51e-04
+l1 HS: max|C_rope - C_ld| = 4.08e-05; max|Att_rope - Att_ld| = 1.08e-04, max |diff|/se = 2.6, mean |diff|/se = 0.40; max r (rope) = 2.72e-04
+l2 SS: max|C_rope - C_ld| = 5.14e-04; max|Att_rope - Att_ld| = 2.34e-03, max |diff|/se = 42.9, mean |diff|/se = 18.72; max r (rope) = 7.88e-04
+l2 HS: max|C_rope - C_ld| = 1.84e-04; max|Att_rope - Att_ld| = 1.74e-04, max |diff|/se = 6.6, mean |diff|/se = 0.82; max r (rope) = 2.08e-04
+l3 SS: max|C_rope - C_ld| = 1.21e-03; max|Att_rope - Att_ld| = 2.82e-03, max |diff|/se = 67.8, mean |diff|/se = 34.29; max r (rope) = 6.93e-04
+l3 HS: max|C_rope - C_ld| = 2.98e-04; max|Att_rope - Att_ld| = 1.62e-04, max |diff|/se = 9.3, mean |diff|/se = 2.05; max r (rope) = 1.66e-04

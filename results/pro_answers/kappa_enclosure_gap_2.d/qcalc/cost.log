@@ -1,0 +1,8 @@
+r=8 T=16 D=64 H=4  Z2_Q fast      0.02 s   peak RSS so far 0.27 GB
+r=8 T=16 D=64 H=4  Z2_Q tight     0.21 s   peak RSS so far 0.34 GB
+r=8 T=16 D=64 H=4  h_Q exact      0.45 s   peak RSS so far 0.39 GB
+    this draw, e = 0.01 const:  max_uv Z2 fast/rho^2 2.1796  tight 1.3567  max_uv |h_Q(Delta = e)|/rho^2 0.2501  max_uv |h|/Z2: fast 0.2275 tight 0.2859
+r=32 T=64 D=64 H=4  Z2_Q fast      0.85 s   peak RSS so far 0.39 GB
+r=32 T=64 D=64 H=4  Z2_Q tight     9.07 s   peak RSS so far 1.28 GB
+r=32 T=64 D=64 H=4  h_Q exact     22.41 s   peak RSS so far 1.82 GB
+    this draw, e = 0.01 const:  max_uv Z2 fast/rho^2 4.6338  tight 2.6427  max_uv |h_Q(Delta = e)|/rho^2 0.2547  max_uv |h|/Z2: fast 0.2286 tight 0.2899

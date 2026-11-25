@@ -1,0 +1,14 @@
+n = 256: 1500 seeds, 48 s
+n = 512: 800 seeds, 107 s
+n = 1024: 400 seeds, 227 s
+n = 2048: 120 seeds, 295 s
+limit (two N = 4e5 recursions): S_HS = 4.34569 / 4.34472, S_SS = 0.178132 / 0.178138
+n =   256 (1500 seeds): S_HS bias +1.0014 +- 0.3938 (sd/seed 15.250), n*bias +256.4;  S_SS bias -0.002002 +- 0.000836 (sd/seed 0.0324), n*bias -0.512
+n =   512 (800 seeds): S_HS bias +1.0369 +- 0.4085 (sd/seed 11.554), n*bias +530.9;  S_SS bias -0.001643 +- 0.000852 (sd/seed 0.0241), n*bias -0.841
+n =  1024 (400 seeds): S_HS bias -0.2986 +- 0.3929 (sd/seed 7.857), n*bias -305.7;  S_SS bias -0.000798 +- 0.000916 (sd/seed 0.0183), n*bias -0.817
+n =  2048 (120 seeds): S_HS bias -0.7330 +- 0.5350 (sd/seed 5.861), n*bias -1501.2;  S_SS bias -0.001574 +- 0.001093 (sd/seed 0.0120), n*bias -3.223
+  S_HS rate exponent between n = 256 and 512: -0.05 (z of the two biases 2.5, 2.5)
+  S_SS rate exponent between n = 256 and 512: 0.29 (z of the two biases -2.4, -1.9)
+  S_SS rate exponent between n = 512 and 1024: 1.04 (z of the two biases -1.9, -0.9)
+  S_HS rate exponent between n = 1024 and 2048: -1.30 (z of the two biases -0.8, -1.4)
+  S_SS rate exponent between n = 1024 and 2048: -0.98 (z of the two biases -0.9, -1.4)

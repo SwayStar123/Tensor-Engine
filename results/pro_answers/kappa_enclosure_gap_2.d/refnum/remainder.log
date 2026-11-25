@@ -1,0 +1,84 @@
++e: lambda_min(C^ + Delta) = 0.2787, max|C^ + Delta| offdiag = 0.6626
+-e: lambda_min(C^ + Delta) = 0.2800, max|C^ + Delta| offdiag = 0.6618
+rand0: lambda_min(C^ + Delta) = 0.2798, max|C^ + Delta| offdiag = 0.6618
+rand1: lambda_min(C^ + Delta) = 0.2788, max|C^ + Delta| offdiag = 0.6626
+rand2: lambda_min(C^ + Delta) = 0.2795, max|C^ + Delta| offdiag = 0.6618
+rand3: lambda_min(C^ + Delta) = 0.2788, max|C^ + Delta| offdiag = 0.6626
+== state_rope_l1.pt (layer 1): n = 20000 groups, 430 s; rho = 7.3413e-04, rho^2 = 5.3894e-07; E Z1 from zmoments_state_rope_l1.pt
+  +e     SS: max|E R| = 4.464e-08 (se there 6.8e-10, max se 7.8e-10), mean|E R| = 6.146e-09; max|E R|/rho^2 = 0.083; max|J| = 4.747e-04; max|R|/max|J| = 9.41e-05; max(|E R|/E Z1) = 8.78e-05, mean|E R|/mean E Z1 = 2.23e-05
+  +e     HH: max|E R| = 4.437e-08 (se there 6.7e-10, max se 7.8e-10), mean|E R| = 6.118e-09; max|E R|/rho^2 = 0.082; max|J| = 4.730e-04; max|R|/max|J| = 9.38e-05; max(|E R|/E Z1) = 8.89e-05, mean|E R|/mean E Z1 = 2.22e-05
+  +e     HS: max|E R| = 2.580e-09 (se there 2.5e-10, max se 4.5e-10), mean|E R| = 5.187e-10; max|E R|/rho^2 = 0.005; max|J| = 1.049e-04; max|R|/max|J| = 2.46e-05; max(|E R|/E Z1) = 7.22e-05, mean|E R|/mean E Z1 = 2.12e-05
+  -e     SS: max|E R| = 4.467e-08 (se there 6.8e-10, max se 7.8e-10), mean|E R| = 6.147e-09; max|E R|/rho^2 = 0.083; max|J| = 4.747e-04; max|R|/max|J| = 9.41e-05; max(|E R|/E Z1) = 8.77e-05, mean|E R|/mean E Z1 = 2.23e-05
+  -e     HH: max|E R| = 4.439e-08 (se there 6.7e-10, max se 7.8e-10), mean|E R| = 6.119e-09; max|E R|/rho^2 = 0.082; max|J| = 4.730e-04; max|R|/max|J| = 9.39e-05; max(|E R|/E Z1) = 8.89e-05, mean|E R|/mean E Z1 = 2.22e-05
+  -e     HS: max|E R| = 2.580e-09 (se there 2.5e-10, max se 4.5e-10), mean|E R| = 5.187e-10; max|E R|/rho^2 = 0.005; max|J| = 1.049e-04; max|R|/max|J| = 2.46e-05; max(|E R|/E Z1) = 7.22e-05, mean|E R|/mean E Z1 = 2.12e-05
+  rand0  SS: max|E R| = 7.164e-08 (se there 1.4e-09, max se 1.4e-09), mean|E R| = 3.366e-09; max|E R|/rho^2 = 0.133; max|J| = 3.667e-04; max|R|/max|J| = 1.95e-04; max(|E R|/E Z1) = 1.63e-04, mean|E R|/mean E Z1 = 1.22e-05
+  rand0  HH: max|E R| = 5.776e-08 (se there 1.3e-09, max se 1.9e-09), mean|E R| = 3.982e-09; max|E R|/rho^2 = 0.107; max|J| = 4.459e-04; max|R|/max|J| = 1.30e-04; max(|E R|/E Z1) = 1.32e-04, mean|E R|/mean E Z1 = 1.44e-05
+  rand0  HS: max|E R| = 1.854e-09 (se there 3.3e-10, max se 1.4e-09), mean|E R| = 8.701e-11; max|E R|/rho^2 = 0.003; max|J| = 4.718e-05; max|R|/max|J| = 3.93e-05; max(|E R|/E Z1) = 3.13e-05, mean|E R|/mean E Z1 = 3.56e-06
+  rand1  SS: max|E R| = 8.804e-08 (se there 1.1e-09, max se 1.3e-09), mean|E R| = 9.643e-09; max|E R|/rho^2 = 0.163; max|J| = 3.667e-04; max|R|/max|J| = 2.40e-04; max(|E R|/E Z1) = 1.66e-04, mean|E R|/mean E Z1 = 3.50e-05
+  rand1  HH: max|E R| = 5.421e-08 (se there 1.2e-09, max se 2.0e-09), mean|E R| = 6.020e-09; max|E R|/rho^2 = 0.101; max|J| = 3.665e-04; max|R|/max|J| = 1.48e-04; max(|E R|/E Z1) = 1.18e-04, mean|E R|/mean E Z1 = 2.18e-05
+  rand1  HS: max|E R| = 2.645e-09 (se there 3.4e-10, max se 1.5e-09), mean|E R| = 1.316e-10; max|E R|/rho^2 = 0.005; max|J| = 2.721e-05; max|R|/max|J| = 9.72e-05; max(|E R|/E Z1) = 5.85e-05, mean|E R|/mean E Z1 = 5.39e-06
+  rand2  SS: max|E R| = 5.013e-08 (se there 1.3e-09, max se 1.3e-09), mean|E R| = 5.967e-09; max|E R|/rho^2 = 0.093; max|J| = 4.531e-04; max|R|/max|J| = 1.11e-04; max(|E R|/E Z1) = 1.16e-04, mean|E R|/mean E Z1 = 2.17e-05
+  rand2  HH: max|E R| = 5.305e-08 (se there 1.5e-09, max se 1.6e-09), mean|E R| = 3.889e-09; max|E R|/rho^2 = 0.098; max|J| = 3.665e-04; max|R|/max|J| = 1.45e-04; max(|E R|/E Z1) = 1.37e-04, mean|E R|/mean E Z1 = 1.41e-05
+  rand2  HS: max|E R| = 1.463e-09 (se there 9.0e-10, max se 9.0e-10), mean|E R| = 1.185e-10; max|E R|/rho^2 = 0.003; max|J| = 2.672e-05; max|R|/max|J| = 5.48e-05; max(|E R|/E Z1) = 4.83e-05, mean|E R|/mean E Z1 = 4.85e-06
+  rand3  SS: max|E R| = 5.414e-08 (se there 1.6e-09, max se 1.6e-09), mean|E R| = 5.209e-09; max|E R|/rho^2 = 0.100; max|J| = 3.667e-04; max|R|/max|J| = 1.48e-04; max(|E R|/E Z1) = 1.17e-04, mean|E R|/mean E Z1 = 1.89e-05
+  rand3  HH: max|E R| = 5.155e-08 (se there 1.0e-09, max se 2.1e-09), mean|E R| = 5.096e-09; max|E R|/rho^2 = 0.096; max|J| = 4.587e-04; max|R|/max|J| = 1.12e-04; max(|E R|/E Z1) = 1.20e-04, mean|E R|/mean E Z1 = 1.85e-05
+  rand3  HS: max|E R| = 1.688e-09 (se there 7.0e-10, max se 1.6e-09), mean|E R| = 1.131e-10; max|E R|/rho^2 = 0.003; max|J| = 5.502e-05; max|R|/max|J| = 3.07e-05; max(|E R|/E Z1) = 7.37e-05, mean|E R|/mean E Z1 = 4.63e-06
+  check SS: max|S2/2| = 4.466e-08, max|R(+e) - S2/2| = 1.363e-11, max|R(+e) + R(-e) - S2| = 7.716e-19
+  check HH: max|S2/2| = 4.438e-08, max|R(+e) - S2/2| = 1.285e-11, max|R(+e) + R(-e) - S2| = 1.127e-18
+  check HS: max|S2/2| = 2.580e-09, max|R(+e) - S2/2| = 7.287e-13, max|R(+e) + R(-e) - S2| = 4.163e-20
++e: lambda_min(C^ + Delta) = 0.3550, max|C^ + Delta| offdiag = 0.5064
+-e: lambda_min(C^ + Delta) = 0.3572, max|C^ + Delta| offdiag = 0.5053
+rand0: lambda_min(C^ + Delta) = 0.3568, max|C^ + Delta| offdiag = 0.5053
+rand1: lambda_min(C^ + Delta) = 0.3551, max|C^ + Delta| offdiag = 0.5064
+rand2: lambda_min(C^ + Delta) = 0.3560, max|C^ + Delta| offdiag = 0.5053
+rand3: lambda_min(C^ + Delta) = 0.3553, max|C^ + Delta| offdiag = 0.5064
+== state_rope_l2.pt (layer 2): n = 20000 groups, 435 s; rho = 1.1011e-03, rho^2 = 1.2123e-06; E Z1 from zmoments_state_rope_l2.pt
+  +e     SS: max|E R| = 1.226e-07 (se there 1.5e-09, max se 1.8e-09), mean|E R| = 2.172e-08; max|E R|/rho^2 = 0.101; max|J| = 8.297e-04; max|R|/max|J| = 1.48e-04; max(|E R|/E Z1) = 1.51e-04, mean|E R|/mean E Z1 = 3.30e-05
+  +e     HH: max|E R| = 1.224e-07 (se there 1.4e-09, max se 1.9e-09), mean|E R| = 2.161e-08; max|E R|/rho^2 = 0.101; max|J| = 8.288e-04; max|R|/max|J| = 1.48e-04; max(|E R|/E Z1) = 1.54e-04, mean|E R|/mean E Z1 = 3.29e-05
+  +e     HS: max|E R| = 7.109e-09 (se there 3.6e-10, max se 7.6e-10), mean|E R| = 1.874e-09; max|E R|/rho^2 = 0.006; max|J| = 1.512e-04; max|R|/max|J| = 4.70e-05; max(|E R|/E Z1) = 1.16e-04, mean|E R|/mean E Z1 = 5.04e-05
+  -e     SS: max|E R| = 1.228e-07 (se there 1.5e-09, max se 1.8e-09), mean|E R| = 2.173e-08; max|E R|/rho^2 = 0.101; max|J| = 8.297e-04; max|R|/max|J| = 1.48e-04; max(|E R|/E Z1) = 1.50e-04, mean|E R|/mean E Z1 = 3.30e-05
+  -e     HH: max|E R| = 1.225e-07 (se there 1.4e-09, max se 1.9e-09), mean|E R| = 2.162e-08; max|E R|/rho^2 = 0.101; max|J| = 8.288e-04; max|R|/max|J| = 1.48e-04; max(|E R|/E Z1) = 1.54e-04, mean|E R|/mean E Z1 = 3.29e-05
+  -e     HS: max|E R| = 7.111e-09 (se there 3.6e-10, max se 7.6e-10), mean|E R| = 1.874e-09; max|E R|/rho^2 = 0.006; max|J| = 1.512e-04; max|R|/max|J| = 4.70e-05; max(|E R|/E Z1) = 1.16e-04, mean|E R|/mean E Z1 = 5.04e-05
+  rand0  SS: max|E R| = 2.941e-07 (se there 5.7e-09, max se 5.7e-09), mean|E R| = 1.481e-08; max|E R|/rho^2 = 0.243; max|J| = 5.505e-04; max|R|/max|J| = 5.34e-04; max(|E R|/E Z1) = 3.46e-04, mean|E R|/mean E Z1 = 2.25e-05
+  rand0  HH: max|E R| = 2.257e-07 (se there 4.9e-09, max se 6.9e-09), mean|E R| = 1.128e-08; max|E R|/rho^2 = 0.186; max|J| = 7.369e-04; max|R|/max|J| = 3.06e-04; max(|E R|/E Z1) = 2.98e-04, mean|E R|/mean E Z1 = 1.72e-05
+  rand0  HS: max|E R| = 4.825e-09 (se there 1.0e-09, max se 4.0e-09), mean|E R| = 2.687e-10; max|E R|/rho^2 = 0.004; max|J| = 6.373e-05; max|R|/max|J| = 7.57e-05; max(|E R|/E Z1) = 2.09e-04, mean|E R|/mean E Z1 = 7.23e-06
+  rand1  SS: max|E R| = 2.772e-07 (se there 3.7e-09, max se 4.4e-09), mean|E R| = 3.580e-08; max|E R|/rho^2 = 0.229; max|J| = 5.505e-04; max|R|/max|J| = 5.04e-04; max(|E R|/E Z1) = 3.05e-04, mean|E R|/mean E Z1 = 5.44e-05
+  rand1  HH: max|E R| = 2.020e-07 (se there 4.5e-09, max se 7.3e-09), mean|E R| = 1.860e-08; max|E R|/rho^2 = 0.167; max|J| = 5.498e-04; max|R|/max|J| = 3.67e-04; max(|E R|/E Z1) = 2.77e-04, mean|E R|/mean E Z1 = 2.83e-05
+  rand1  HS: max|E R| = 7.897e-09 (se there 4.4e-09, max se 4.4e-09), mean|E R| = 3.834e-10; max|E R|/rho^2 = 0.007; max|J| = 3.830e-05; max|R|/max|J| = 2.06e-04; max(|E R|/E Z1) = 2.40e-04, mean|E R|/mean E Z1 = 1.03e-05
+  rand2  SS: max|E R| = 2.016e-07 (se there 4.3e-09, max se 5.7e-09), mean|E R| = 1.601e-08; max|E R|/rho^2 = 0.166; max|J| = 7.326e-04; max|R|/max|J| = 2.75e-04; max(|E R|/E Z1) = 2.80e-04, mean|E R|/mean E Z1 = 2.43e-05
+  rand2  HH: max|E R| = 2.447e-07 (se there 5.8e-09, max se 5.9e-09), mean|E R| = 1.436e-08; max|E R|/rho^2 = 0.202; max|J| = 5.498e-04; max|R|/max|J| = 4.45e-04; max(|E R|/E Z1) = 3.05e-04, mean|E R|/mean E Z1 = 2.19e-05
+  rand2  HS: max|E R| = 5.841e-09 (se there 3.1e-09, max se 3.1e-09), mean|E R| = 3.784e-10; max|E R|/rho^2 = 0.005; max|J| = 3.761e-05; max|R|/max|J| = 1.55e-04; max(|E R|/E Z1) = 2.21e-04, mean|E R|/mean E Z1 = 1.02e-05
+  rand3  SS: max|E R| = 2.038e-07 (se there 5.8e-09, max se 5.8e-09), mean|E R| = 1.513e-08; max|E R|/rho^2 = 0.168; max|J| = 5.505e-04; max|R|/max|J| = 3.70e-04; max(|E R|/E Z1) = 2.84e-04, mean|E R|/mean E Z1 = 2.30e-05
+  rand3  HH: max|E R| = 1.964e-07 (se there 4.9e-09, max se 7.4e-09), mean|E R| = 1.399e-08; max|E R|/rho^2 = 0.162; max|J| = 7.610e-04; max|R|/max|J| = 2.58e-04; max(|E R|/E Z1) = 2.90e-04, mean|E R|/mean E Z1 = 2.13e-05
+  rand3  HS: max|E R| = 6.938e-09 (se there 2.1e-09, max se 4.3e-09), mean|E R| = 3.768e-10; max|E R|/rho^2 = 0.006; max|J| = 7.334e-05; max|R|/max|J| = 9.46e-05; max(|E R|/E Z1) = 1.54e-04, mean|E R|/mean E Z1 = 1.01e-05
+  check SS: max|S2/2| = 1.227e-07, max|R(+e) - S2/2| = 7.284e-11, max|R(+e) + R(-e) - S2| = 8.854e-19
+  check HH: max|S2/2| = 1.224e-07, max|R(+e) - S2/2| = 6.943e-11, max|R(+e) + R(-e) - S2| = 1.327e-18
+  check HS: max|S2/2| = 7.110e-09, max|R(+e) - S2/2| = 1.482e-12, max|R(+e) + R(-e) - S2| = 4.328e-20
++e: lambda_min(C^ + Delta) = 0.3807, max|C^ + Delta| offdiag = 0.4297
+-e: lambda_min(C^ + Delta) = 0.3839, max|C^ + Delta| offdiag = 0.4268
+rand0: lambda_min(C^ + Delta) = 0.3831, max|C^ + Delta| offdiag = 0.4297
+rand1: lambda_min(C^ + Delta) = 0.3809, max|C^ + Delta| offdiag = 0.4297
+rand2: lambda_min(C^ + Delta) = 0.3817, max|C^ + Delta| offdiag = 0.4297
+rand3: lambda_min(C^ + Delta) = 0.3811, max|C^ + Delta| offdiag = 0.4297
+== state_rope_l3.pt (layer 3): n = 20000 groups, 444 s; rho = 1.6994e-03, rho^2 = 2.8878e-06; E Z1 from zmoments_state_rope_l3.pt
+  +e     SS: max|E R| = 2.856e-07 (se there 2.8e-09, max se 3.8e-09), mean|E R| = 6.239e-08; max|E R|/rho^2 = 0.099; max|J| = 1.364e-03; max|R|/max|J| = 2.09e-04; max(|E R|/E Z1) = 2.14e-04, mean|E R|/mean E Z1 = 4.94e-05
+  +e     HH: max|E R| = 2.807e-07 (se there 2.8e-09, max se 3.9e-09), mean|E R| = 6.237e-08; max|E R|/rho^2 = 0.097; max|J| = 1.365e-03; max|R|/max|J| = 2.06e-04; max(|E R|/E Z1) = 2.22e-04, mean|E R|/mean E Z1 = 4.93e-05
+  +e     HS: max|E R| = 1.214e-08 (se there 6.7e-10, max se 1.3e-09), mean|E R| = 3.802e-09; max|E R|/rho^2 = 0.004; max|J| = 1.901e-04; max|R|/max|J| = 6.38e-05; max(|E R|/E Z1) = 1.75e-04, mean|E R|/mean E Z1 = 7.77e-05
+  -e     SS: max|E R| = 2.861e-07 (se there 2.8e-09, max se 3.8e-09), mean|E R| = 6.246e-08; max|E R|/rho^2 = 0.099; max|J| = 1.364e-03; max|R|/max|J| = 2.10e-04; max(|E R|/E Z1) = 2.14e-04, mean|E R|/mean E Z1 = 4.94e-05
+  -e     HH: max|E R| = 2.812e-07 (se there 2.9e-09, max se 3.9e-09), mean|E R| = 6.245e-08; max|E R|/rho^2 = 0.097; max|J| = 1.365e-03; max|R|/max|J| = 2.06e-04; max(|E R|/E Z1) = 2.21e-04, mean|E R|/mean E Z1 = 4.93e-05
+  -e     HS: max|E R| = 1.214e-08 (se there 6.7e-10, max se 1.3e-09), mean|E R| = 3.801e-09; max|E R|/rho^2 = 0.004; max|J| = 1.901e-04; max|R|/max|J| = 6.39e-05; max(|E R|/E Z1) = 1.75e-04, mean|E R|/mean E Z1 = 7.77e-05
+  rand0  SS: max|E R| = 7.969e-07 (se there 1.6e-08, max se 1.8e-08), mean|E R| = 4.548e-08; max|E R|/rho^2 = 0.276; max|J| = 7.126e-04; max|R|/max|J| = 1.12e-03; max(|E R|/E Z1) = 5.90e-04, mean|E R|/mean E Z1 = 3.60e-05
+  rand0  HH: max|E R| = 7.595e-07 (se there 1.8e-08, max se 2.2e-08), mean|E R| = 6.735e-08; max|E R|/rho^2 = 0.263; max|J| = 1.047e-03; max|R|/max|J| = 7.26e-04; max(|E R|/E Z1) = 5.78e-04, mean|E R|/mean E Z1 = 5.32e-05
+  rand0  HS: max|E R| = 1.178e-08 (se there 5.9e-09, max se 1.1e-08), mean|E R| = 7.284e-10; max|E R|/rho^2 = 0.004; max|J| = 7.667e-05; max|R|/max|J| = 1.54e-04; max(|E R|/E Z1) = 2.98e-04, mean|E R|/mean E Z1 = 1.49e-05
+  rand1  SS: max|E R| = 6.447e-07 (se there 1.7e-08, max se 1.7e-08), mean|E R| = 7.680e-08; max|E R|/rho^2 = 0.223; max|J| = 7.126e-04; max|R|/max|J| = 9.05e-04; max(|E R|/E Z1) = 5.04e-04, mean|E R|/mean E Z1 = 6.08e-05
+  rand1  HH: max|E R| = 6.977e-07 (se there 2.4e-08, max se 2.4e-08), mean|E R| = 5.543e-08; max|E R|/rho^2 = 0.242; max|J| = 7.932e-04; max|R|/max|J| = 8.80e-04; max(|E R|/E Z1) = 5.45e-04, mean|E R|/mean E Z1 = 4.38e-05
+  rand1  HS: max|E R| = 2.156e-08 (se there 1.2e-08, max se 1.2e-08), mean|E R| = 1.003e-09; max|E R|/rho^2 = 0.007; max|J| = 4.951e-05; max|R|/max|J| = 4.35e-04; max(|E R|/E Z1) = 4.01e-04, mean|E R|/mean E Z1 = 2.05e-05
+  rand2  SS: max|E R| = 7.575e-07 (se there 1.7e-08, max se 1.9e-08), mean|E R| = 6.358e-08; max|E R|/rho^2 = 0.262; max|J| = 1.014e-03; max|R|/max|J| = 7.47e-04; max(|E R|/E Z1) = 5.68e-04, mean|E R|/mean E Z1 = 5.03e-05
+  rand2  HH: max|E R| = 7.894e-07 (se there 1.9e-08, max se 2.1e-08), mean|E R| = 6.114e-08; max|E R|/rho^2 = 0.273; max|J| = 7.245e-04; max|R|/max|J| = 1.09e-03; max(|E R|/E Z1) = 5.60e-04, mean|E R|/mean E Z1 = 4.83e-05
+  rand2  HS: max|E R| = 1.619e-08 (se there 9.5e-09, max se 9.5e-09), mean|E R| = 9.881e-10; max|E R|/rho^2 = 0.006; max|J| = 4.750e-05; max|R|/max|J| = 3.41e-04; max(|E R|/E Z1) = 3.52e-04, mean|E R|/mean E Z1 = 2.02e-05
+  rand3  SS: max|E R| = 7.290e-07 (se there 1.6e-08, max se 1.8e-08), mean|E R| = 5.731e-08; max|E R|/rho^2 = 0.252; max|J| = 7.164e-04; max|R|/max|J| = 1.02e-03; max(|E R|/E Z1) = 5.80e-04, mean|E R|/mean E Z1 = 4.53e-05
+  rand3  HH: max|E R| = 7.386e-07 (se there 1.8e-08, max se 2.3e-08), mean|E R| = 5.689e-08; max|E R|/rho^2 = 0.256; max|J| = 1.083e-03; max|R|/max|J| = 6.82e-04; max(|E R|/E Z1) = 5.79e-04, mean|E R|/mean E Z1 = 4.49e-05
+  rand3  HS: max|E R| = 2.111e-08 (se there 5.9e-09, max se 1.1e-08), mean|E R| = 1.126e-09; max|E R|/rho^2 = 0.007; max|J| = 8.613e-05; max|R|/max|J| = 2.45e-04; max(|E R|/E Z1) = 2.96e-04, mean|E R|/mean E Z1 = 2.30e-05
+  check SS: max|S2/2| = 2.858e-07, max|R(+e) - S2/2| = 2.635e-10, max|R(+e) + R(-e) - S2| = 8.049e-19
+  check HH: max|S2/2| = 2.810e-07, max|R(+e) - S2/2| = 2.716e-10, max|R(+e) + R(-e) - S2| = 7.910e-19
+  check HS: max|S2/2| = 1.214e-08, max|R(+e) - S2/2| = 3.394e-12, max|R(+e) + R(-e) - S2| = 6.765e-20

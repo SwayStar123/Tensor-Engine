@@ -1,0 +1,4 @@
+ld.heads (row-angle RoPE, reference run): max|A_ld - A_zs| = 5.22e-01; max|Z_ld - Z_zs| = 3.30e-05 (max Z 6.57e-04); parts (explicit, q, k) max diff = 3.98e-05, 7.36e-06, 1.11e-05
+  signed (Price integrand at delta = e) vs ld signed: 3.72e-05
+ld_rope.heads (position RoPE): max|A_ld - A_zs| = 5.00e-16; max|Z_ld - Z_zs| = 2.17e-19 (max Z 6.52e-04); parts (explicit, q, k) max diff = 2.17e-19, 2.03e-20, 5.42e-20
+  signed (Price integrand at delta = e) vs ld signed: 2.17e-19

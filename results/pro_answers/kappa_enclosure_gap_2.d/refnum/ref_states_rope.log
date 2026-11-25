@@ -1,0 +1,11 @@
+layer 0: N = 400000, kernel 312 s, lambda_min(C^) = 0.0000, r max/mean = 1.328e-03/1.576e-04
+  after MLP 0: post SS max/mean 1.484e-03/2.539e-04, HS max/mean 5.987e-04/7.858e-05
+layer 1: N = 400000, kernel 316 s, lambda_min(C^) = 0.2793, r max/mean = 9.508e-04/1.471e-04
+  N_J = 100, 89 s; rho = 7.3413e-04, |e|_F = 8.7261e-03, alpha = 0.0312, theta = 0.4113; E Z mean (SS, HH, HS) = 2.763e-04, 2.758e-04, 2.494e-05; z max = 7.690e-04
+  after MLP 1: post SS max/mean 3.318e-03/9.434e-04, HS max/mean 1.139e-03/1.706e-04
+layer 2: N = 400000, kernel 315 s, lambda_min(C^) = 0.3561, r max/mean = 7.882e-04/1.433e-04
+  N_J = 100, 91 s; rho = 1.1011e-03, |e|_F = 2.2313e-02, alpha = 0.0627, theta = 0.9375; E Z mean (SS, HH, HS) = 6.598e-04, 6.615e-04, 3.889e-05; z max = 1.820e-03
+  after MLP 2: post SS max/mean 5.755e-03/2.616e-03, HS max/mean 1.674e-03/2.938e-04
+layer 3: N = 400000, kernel 279 s, lambda_min(C^) = 0.3823, r max/mean = 6.929e-04/1.399e-04
+  N_J = 100, 87 s; rho = 1.6994e-03, |e|_F = 4.7857e-02, alpha = 0.1252, theta = 3.4315; E Z mean (SS, HH, HS) = 1.271e-03, 1.273e-03, 5.478e-05; z max = 6.715e-03
+  after MLP 3: post SS max/mean 1.241e-02/8.975e-03, HS max/mean 2.530e-03/5.831e-04

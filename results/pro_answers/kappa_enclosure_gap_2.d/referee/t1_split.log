@@ -1,0 +1,59 @@
+referee RoPE matrices vs engine rotary (kcalc.rot_mats): 0.0  vs qcalc.rot_mats: 0.0
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+  oracle check (1,0): L2F jets +0.0468644949  hessian+FD +0.0468644951
+  oracle check (1,1): L2F jets +0.0546392835  hessian+FD +0.0546392838
+  oracle check (3,2): L2F jets +0.0474196332  hessian+FD +0.0474196329
+  oracle check (1,3): L2F jets -0.0185173478  hessian+FD -0.0185173478
+  oracle check (3,3): L2F jets -0.1868010329  hessian+FD -0.1868010328
+oracle validation: |LF jets - LF reverse Hessian| max 1.11e-16; L2F jets vs FD-of-Hessian rel 3.16e-10
+closed form check: L f 0.843095117016 vs 0.843095117016;  L^2 f 0.043350621983 vs 0.043350621983
+ r=2 D=4 H=2 seed=1 |x|scale=1.0 singularC=False max|h|=1.634e-01 [1.1s]
+   h vs h_K+h_Q: max-norm rel 2.75e-15, entrywise rel 2.75e-09; diag part 6.79e-16; cross-row part 2.75e-15
+   h_K vs key-role oracle 1.02e-15/9.52e-14; h_Q vs query/mixed oracle 9.13e-14/9.13e-08; oracle K+Q vs full oracle 4.67e-16; max|diag h_Q oracle| 1.15e-16
+   j oracle vs Price form (k-same exchanged only): 5.48e-17;  if all four terms were exchanged: 1.00e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 8.08e-16
+ r=2 D=4 H=2 seed=2 |x|scale=0.3 singularC=False max|h|=3.946e+00 [1.0s]
+   h vs h_K+h_Q: max-norm rel 4.90e-15, entrywise rel 2.75e-14; diag part 4.84e-15; cross-row part 2.74e-15
+   h_K vs key-role oracle 5.40e-15/9.31e-15; h_Q vs query/mixed oracle 2.65e-12/2.65e-06; oracle K+Q vs full oracle 1.43e-15; max|diag h_Q oracle| 1.58e-14
+   j oracle vs Price form (k-same exchanged only): 1.72e-15;  if all four terms were exchanged: 9.99e-01;  kcalc.LkF vs kcross+ksame+ksame^T: 4.19e-16
+ r=2 D=6 H=2 seed=3 |x|scale=1.0 singularC=False max|h|=5.215e-02 [1.5s]
+   h vs h_K+h_Q: max-norm rel 5.59e-15, entrywise rel 5.52e-10; diag part 3.08e-16; cross-row part 5.59e-15
+   h_K vs key-role oracle 2.53e-15/2.04e-14; h_Q vs query/mixed oracle 1.08e-14/1.08e-08; oracle K+Q vs full oracle 6.82e-16; max|diag h_Q oracle| 2.94e-17
+   j oracle vs Price form (k-same exchanged only): 1.46e-16;  if all four terms were exchanged: 1.00e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 1.13e-15
+ r=3 D=4 H=2 seed=4 |x|scale=1.0 singularC=False max|h|=1.591e+00 [3.6s]
+   h vs h_K+h_Q: max-norm rel 3.75e-14, entrywise rel 9.21e-12; diag part 3.75e-14; cross-row part 1.07e-14
+   h_K vs key-role oracle 3.56e-14/9.33e-12; h_Q vs query/mixed oracle 5.59e-14/2.72e-08; oracle K+Q vs full oracle 4.60e-15; max|diag h_Q oracle| 1.44e-14
+   j oracle vs Price form (k-same exchanged only): 7.60e-15;  if all four terms were exchanged: 1.11e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 4.66e-16
+ r=3 D=4 H=2 seed=5 |x|scale=3.0 singularC=False max|h|=3.739e-03 [2.9s]
+   h vs h_K+h_Q: max-norm rel 2.21e-14, entrywise rel 2.49e-13; diag part 2.21e-14; cross-row part 1.73e-14
+   h_K vs key-role oracle 4.93e-15/5.47e-14; h_Q vs query/mixed oracle 6.12e-14/6.12e-08; oracle K+Q vs full oracle 1.86e-15; max|diag h_Q oracle| 8.77e-17
+   j oracle vs Price form (k-same exchanged only): 9.30e-17;  if all four terms were exchanged: 1.00e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 7.72e-16
+ r=3 D=6 H=2 seed=6 |x|scale=1.0 singularC=False max|h|=5.042e-01 [5.4s]
+   h vs h_K+h_Q: max-norm rel 1.62e-14, entrywise rel 4.21e-11; diag part 1.62e-14; cross-row part 5.70e-15
+   h_K vs key-role oracle 1.39e-15/1.13e-13; h_Q vs query/mixed oracle 2.16e-14/2.16e-08; oracle K+Q vs full oracle 4.40e-16; max|diag h_Q oracle| 8.33e-15
+   j oracle vs Price form (k-same exchanged only): 6.54e-16;  if all four terms were exchanged: 1.00e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 8.10e-16
+ r=2 D=4 H=3 seed=7 |x|scale=1.0 singularC=False max|h|=5.732e-02 [1.7s]
+   h vs h_K+h_Q: max-norm rel 7.45e-15, entrywise rel 2.90e-10; diag part 7.45e-15; cross-row part 4.42e-15
+   h_K vs key-role oracle 1.45e-15/3.52e-14; h_Q vs query/mixed oracle 5.97e-14/5.97e-08; oracle K+Q vs full oracle 1.80e-15; max|diag h_Q oracle| 3.92e-16
+   j oracle vs Price form (k-same exchanged only): 6.17e-17;  if all four terms were exchanged: 1.00e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 1.54e-15
+ r=3 D=4 H=1 seed=8 |x|scale=1.0 singularC=False max|h|=5.577e-01 [1.0s]
+   h vs h_K+h_Q: max-norm rel 4.88e-15, entrywise rel 1.84e-11; diag part 4.88e-15; cross-row part 3.00e-15
+   h_K vs key-role oracle 1.07e-14/1.64e-11; h_Q vs query/mixed oracle 1.13e-14/1.13e-08; oracle K+Q vs full oracle 1.99e-15; max|diag h_Q oracle| 4.88e-15
+   j oracle vs Price form (k-same exchanged only): 4.23e-16;  if all four terms were exchanged: 1.01e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 3.51e-16
+ r=3 D=6 H=2 seed=9 |x|scale=1.0 singularC=True max|h|=3.219e-01 [4.5s]
+   h vs h_K+h_Q: max-norm rel 4.70e-15, entrywise rel 2.63e-10; diag part 3.88e-15; cross-row part 4.70e-15
+   h_K vs key-role oracle 2.89e-15/8.51e-15; h_Q vs query/mixed oracle 5.96e-15/5.64e-09; oracle K+Q vs full oracle 7.76e-16; max|diag h_Q oracle| 4.56e-16
+   j oracle vs Price form (k-same exchanged only): 4.70e-16;  if all four terms were exchanged: 1.10e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 1.31e-15
+ r=2 D=8 H=2 seed=10 |x|scale=1.0 singularC=False max|h|=4.610e-02 [2.7s]
+   h vs h_K+h_Q: max-norm rel 2.41e-15, entrywise rel 8.93e-10; diag part 2.41e-15; cross-row part 2.11e-15
+   h_K vs key-role oracle 1.25e-15/1.25e-15; h_Q vs query/mixed oracle 8.37e-14/8.37e-08; oracle K+Q vs full oracle 1.66e-15; max|diag h_Q oracle| 1.35e-16
+   j oracle vs Price form (k-same exchanged only): 2.25e-16;  if all four terms were exchanged: 1.00e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 4.92e-16
+ r=4 D=4 H=2 seed=11 |x|scale=1.0 singularC=False max|h|=1.382e+00 [5.0s]
+   h vs h_K+h_Q: max-norm rel 2.89e-15, entrywise rel 1.01e-12; diag part 9.24e-16; cross-row part 9.74e-16
+   h_K vs key-role oracle 1.29e-15/7.02e-14; h_Q vs query/mixed oracle 3.32e-15/1.03e-09; oracle K+Q vs full oracle 7.23e-16; max|diag h_Q oracle| 1.31e-15
+   j oracle vs Price form (k-same exchanged only): 8.82e-16;  if all four terms were exchanged: 1.00e+00;  kcalc.LkF vs kcross+ksame+ksame^T: 1.00e-15
+WORST over cases: max-norm rel 3.753e-14, entrywise rel 2.754e-09
+
+real	1m10.734s
+user	1m6.308s
+sys	0m3.096s

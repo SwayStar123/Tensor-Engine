@@ -1,0 +1,21 @@
+rows of 2, D = 16, heads = 1; lambda_min = 0.6517; rho = 0.02; sign corner S =
+tensor([[ 0., -1., -1.,  1.],
+        [-1.,  0., -1.,  1.],
+        [-1., -1.,  0.,  1.],
+        [ 1.,  1.,  1.,  0.]], dtype=torch.float64)
+entry (1,3), n = 12000, P(G) = 0.991; alpha = 0.106; for comparison the transport functional: E Z2T/rho^2 = 1.24, L2 = 1.29
+   total (Stein) / rho^2 = +0.1183+-0.0012     fd (h = 0.25) / rho^2 = +0.1171+-0.0016
+   tau = 0      E L Z^tau = +0.1144+-0.0013   L2 =    0.162   max|.| =      0.61   max on G =      0.61   tau * max on G =   0.000   E(Z^tau - Z)/rho = 0.0000
+        Z2^tau = sup_box |L Z^tau|: E = 0.192, L2 = 0.207, max on G = 0.67;  gap (Z^tau - Z)/rho^2: E = 0.000, L2 = 0.000, max on G = 0.00;  E gap + E Z2^tau = 0.192
+   tau = 0.003  E L Z^tau = +0.1181+-0.0014   L2 =    0.170   max|.| =      1.35   max on G =      0.75   tau * max on G =   0.002   E(Z^tau - Z)/rho = 0.0057   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.041, 0.319
+        Z2^tau = sup_box |L Z^tau|: E = 0.194, L2 = 0.212, max on G = 1.08;  gap (Z^tau - Z)/rho^2: E = 0.287, L2 = 0.292, max on G = 0.58;  E gap + E Z2^tau = 0.481
+        singular part on the same samples: E (L Z^tau - L Z^0) / rho^2 = +0.00367+-0.00048
+   tau = 0.001  E L Z^tau = +0.1168+-0.0014   L2 =    0.180   max|.| =      1.74   max on G =      1.74   tau * max on G =   0.002   E(Z^tau - Z)/rho = 0.0014   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.014, 0.284
+        Z2^tau = sup_box |L Z^tau|: E = 0.199, L2 = 0.227, max on G = 2.50;  gap (Z^tau - Z)/rho^2: E = 0.070, L2 = 0.074, max on G = 0.17;  E gap + E Z2^tau = 0.269
+        singular part on the same samples: E (L Z^tau - L Z^0) / rho^2 = +0.00244+-0.00062
+   tau = 0.0003 E L Z^tau = +0.1163+-0.0017   L2 =    0.210   max|.| =      5.39   max on G =      5.39   tau * max on G =   0.002   E(Z^tau - Z)/rho = 0.0002   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.004, 0.256
+        Z2^tau = sup_box |L Z^tau|: E = 0.203, L2 = 0.257, max on G = 6.14;  gap (Z^tau - Z)/rho^2: E = 0.012, L2 = 0.015, max on G = 0.04;  E gap + E Z2^tau = 0.215
+        singular part on the same samples: E (L Z^tau - L Z^0) / rho^2 = +0.00190+-0.00090
+   tau = 0.0001 E L Z^tau = +0.1162+-0.0023   L2 =    0.267   max|.| =      8.49   max on G =      8.49   tau * max on G =   0.001   E(Z^tau - Z)/rho = 0.0000   min, max (Z^tau - Z)/(rho tau xi_tau) = 0.001, 0.226
+        Z2^tau = sup_box |L Z^tau|: E = 0.204, L2 = 0.307, max on G = 8.50;  gap (Z^tau - Z)/rho^2: E = 0.002, L2 = 0.003, max on G = 0.01;  E gap + E Z2^tau = 0.206
+        singular part on the same samples: E (L Z^tau - L Z^0) / rho^2 = +0.00181+-0.00164

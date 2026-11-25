@@ -1,0 +1,3 @@
+results/pro_answers/kappa_enclosure_gap_2.d/refnum/state_rope_l1.pt: 400 groups, seed 101, 296 s -> /home/user/Tensor-Engine/results/pro_answers/kappa_enclosure_gap_2.d/refnum/zstats_state_rope_l1_101.pt
+results/pro_answers/kappa_enclosure_gap_2.d/refnum/state_rope_l2.pt: 400 groups, seed 102, 302 s -> /home/user/Tensor-Engine/results/pro_answers/kappa_enclosure_gap_2.d/refnum/zstats_state_rope_l2_102.pt
+results/pro_answers/kappa_enclosure_gap_2.d/refnum/state_rope_l3.pt: 400 groups, seed 103, 281 s -> /home/user/Tensor-Engine/results/pro_answers/kappa_enclosure_gap_2.d/refnum/zstats_state_rope_l3_103.pt

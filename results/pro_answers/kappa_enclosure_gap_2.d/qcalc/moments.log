@@ -1,0 +1,12 @@
+c_QQ = (2 + sqrt(63/64))^2 <= 8.953002
+a2 = 20 + 16/8 + 2*63/64 = 23.968750,  a3 = 38 + 40/8 + 8*63/64 = 50.875000
+on G (p, R* <= 2): Z2^Q <= rho^2 (c2 + c3 rho), c2 = 16 c_QQ + 16 a2 + 8 <= 534.7480, c3 = 16 c_QQ + 16 a3 <= 957.2480
+E y^2 = 512/465  E y^4 = 131072/94395
+c1 = sqrt(E y^2) <= 1.0493213, c4 = sqrt(E y^4) <= 1.1783667, cmax = (64 E y^p)^(1/p) at p = 14 <= 1.7824745
+sqrt(E (Z2^Q_uv)^2) <= rho^2 (57.4794 + 105.7059 rho)   [T = 64 key positions]
+moment of order m of the norm-only majorant: finite iff E y^(2m) < oo iff m < 16; e.g.
+   m =  2: (E y^(2m))^(1/m) = 1.1784   (bound of || p_u^2 p_v^2 ||_m)
+   m =  4: (E y^(2m))^(1/m) = 1.3635   (bound of || p_u^2 p_v^2 ||_m)
+   m =  8: (E y^(2m))^(1/m) = 1.9297   (bound of || p_u^2 p_v^2 ||_m)
+   m = 12: (E y^(2m))^(1/m) = 3.1087   (bound of || p_u^2 p_v^2 ||_m)
+   m = 15: (E y^(2m))^(1/m) = 5.6143   (bound of || p_u^2 p_v^2 ||_m)

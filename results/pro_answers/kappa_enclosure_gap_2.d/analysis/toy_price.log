@@ -1,0 +1,44 @@
+D = 6, beta = 2.0; FD step 0.02 (bias O(step^2)); z = difference / combined standard error
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+trace estimator vs exact Hessian contraction, 20 points x 4000 draws: max |z| = 2.65
+c0 = 0.3, Delta_01 = 0.4, s = 0.5 (C_s,01 = 0.500)
+  Phi'  (0,0): CRN-FD +0.156396 +- 0.000052   Price +0.156454 +- 0.000079   z = -0.62
+  Phi'  (0,1): CRN-FD +0.203901 +- 0.000067   Price +0.204099 +- 0.000093   z = -1.73
+  Phi'  (1,1): CRN-FD +0.156394 +- 0.000070   Price +0.156400 +- 0.000078   z = -0.05
+  Phi'' (0,0): CRN-FD -0.010555 +- 0.000061   Price -0.010495 +- 0.000238   z = -0.24
+  Phi'' (0,1): CRN-FD -0.035797 +- 0.000106   Price -0.036197 +- 0.000201   z = +1.77
+  Phi'' (1,1): CRN-FD -0.010339 +- 0.000150   Price -0.010604 +- 0.000234   z = +0.95
+  Phi'' without 2LF(Delta)(0,0): CRN-FD -0.010555 +- 0.000061   Price +0.000190 +- 0.000213   z = -48.52
+  Phi'' without 2LF(Delta)(0,1): CRN-FD -0.035797 +- 0.000106   Price +0.007390 +- 0.000155   z = -230.03
+  Phi'' without 2LF(Delta)(1,1): CRN-FD -0.010339 +- 0.000150   Price -0.000075 +- 0.000207   z = -40.20
+c0 = 0.6, Delta_01 = 0.35, s = 1.0 (C_s,01 = 0.950)
+  Phi'  (0,0): CRN-FD +0.126410 +- 0.000043   Price +0.126392 +- 0.000044   z = +0.29
+  Phi'  (0,1): CRN-FD +0.132524 +- 0.000045   Price +0.132525 +- 0.000047   z = -0.03
+  Phi'  (1,1): CRN-FD +0.126410 +- 0.000045   Price +0.126373 +- 0.000044   z = +0.58
+  Phi'' (0,0): CRN-FD -0.008603 +- 0.000083   Price -0.008419 +- 0.000084   z = -1.55
+  Phi'' (0,1): CRN-FD -0.048596 +- 0.000131   Price -0.048568 +- 0.000122   z = -0.16
+  Phi'' (1,1): CRN-FD -0.008729 +- 0.000175   Price -0.008399 +- 0.000084   z = -1.70
+  Phi'' without 2LF(Delta)(0,0): CRN-FD -0.008603 +- 0.000083   Price +0.000149 +- 0.000022   z = -101.75
+  Phi'' without 2LF(Delta)(0,1): CRN-FD -0.048596 +- 0.000131   Price +0.001946 +- 0.000032   z = -375.83
+  Phi'' without 2LF(Delta)(1,1): CRN-FD -0.008729 +- 0.000175   Price +0.000089 +- 0.000023   z = -50.05
+c0 = -0.5, Delta_01 = 0.3, s = 0.5 (C_s,01 = -0.350)
+  Phi'  (0,0): CRN-FD +0.136103 +- 0.000057   Price +0.136411 +- 0.000119   z = -2.33
+  Phi'  (0,1): CRN-FD +0.191009 +- 0.000079   Price +0.191036 +- 0.000121   z = -0.19
+  Phi'  (1,1): CRN-FD +0.136251 +- 0.000092   Price +0.136281 +- 0.000119   z = -0.20
+  Phi'' (0,0): CRN-FD -0.008089 +- 0.000068   Price -0.008891 +- 0.000278   z = +2.80
+  Phi'' (0,1): CRN-FD -0.007064 +- 0.000104   Price -0.007084 +- 0.000193   z = +0.10
+  Phi'' (1,1): CRN-FD -0.008234 +- 0.000150   Price -0.008552 +- 0.000333   z = +0.87
+  Phi'' without 2LF(Delta)(0,0): CRN-FD -0.008089 +- 0.000068   Price -0.002081 +- 0.000269   z = -21.68
+  Phi'' without 2LF(Delta)(0,1): CRN-FD -0.007064 +- 0.000104   Price +0.007038 +- 0.000181   z = -67.61
+  Phi'' without 2LF(Delta)(1,1): CRN-FD -0.008234 +- 0.000150   Price -0.001796 +- 0.000326   z = -17.94
+c0 = 0.8, Delta_01 = 0.15, s = 1.0 (C_s,01 = 0.950)
+  Phi'  (0,0): CRN-FD +0.054157 +- 0.000019   Price +0.054172 +- 0.000019   z = -0.58
+  Phi'  (0,1): CRN-FD +0.056770 +- 0.000019   Price +0.056790 +- 0.000020   z = -0.73
+  Phi'  (1,1): CRN-FD +0.054145 +- 0.000019   Price +0.054161 +- 0.000019   z = -0.61
+  Phi'' (0,0): CRN-FD -0.001579 +- 0.000015   Price -0.001574 +- 0.000016   z = -0.25
+  Phi'' (0,1): CRN-FD -0.008907 +- 0.000024   Price -0.008898 +- 0.000022   z = -0.26
+  Phi'' (1,1): CRN-FD -0.001572 +- 0.000032   Price -0.001601 +- 0.000016   z = +0.79
+  Phi'' without 2LF(Delta)(0,0): CRN-FD -0.001579 +- 0.000015   Price +0.000020 +- 0.000004   z = -100.31
+  Phi'' without 2LF(Delta)(0,1): CRN-FD -0.008907 +- 0.000024   Price +0.000356 +- 0.000005   z = -380.98
+  Phi'' without 2LF(Delta)(1,1): CRN-FD -0.001572 +- 0.000032   Price +0.000012 +- 0.000004   z = -48.99

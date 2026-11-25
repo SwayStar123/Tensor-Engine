@@ -1,0 +1,19 @@
+fast j vs oracle j: 8.326672684688674e-17   batched j vs oracle j: 5.551115123125783e-17   fast h vs oracle h: 3.642919299551295e-17
+PD segment: lambda_min C0 0.617, C1 0.463
+  B[PD C0] Theorem T, N_lhs=1500000, N_rhs=20000: lambda_min(C0) 6.17e-01, max|Delta| 0.665
+   remainder Att(C1)-Att(C0)-J(C0)[Delta]: max |mean| 0.01512
+   int (1-s) E h ds: max |mean| 0.01495; heaviest sample share of sum|.| 0.001
+   remainder - int (1-s) E h   : entries 7  mean z -0.61  rms z 1.04  max |z| 1.83
+     [power] remainder vs 0    : entries 7  mean z +35.64  rms z 64.56  max |z| 156.21
+     [power] remainder - 2 x   : entries 7  mean z -23.43  rms z 37.34  max |z| 82.52
+     [power] remainder - 0.9 x : entries 7  mean z +1.67  rms z 3.97  max |z| 9.28
+     (1,0)  lhs -0.00014 +- 0.00012   rhs +0.00011 +- 0.00006
+     (1,1)  lhs +0.01512 +- 0.00010   rhs +0.01495 +- 0.00015
+     (3,1)  lhs +0.00426 +- 0.00008   rhs +0.00425 +- 0.00009
+     (3,2)  lhs -0.00024 +- 0.00028   rhs +0.00002 +- 0.00003
+     (3,3)  lhs +0.00586 +- 0.00013   rhs +0.00607 +- 0.00007
+  [341s]
+
+real	5m50.077s
+user	4m44.807s
+sys	0m53.990s

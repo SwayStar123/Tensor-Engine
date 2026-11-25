@@ -1,0 +1,22 @@
+fast j vs oracle j: 8.326672684688674e-17   batched j vs oracle j: 5.551115123125783e-17   fast h vs oracle h: 3.642919299551295e-17
+C0 = tensor([[1.0000, 0.6538, 0.2475, 0.6538],
+        [0.6538, 1.0000, 0.3232, 1.0000],
+        [0.2475, 0.3232, 1.0000, 0.3232],
+        [0.6538, 1.0000, 0.3232, 1.0000]], dtype=torch.float64)
+  B[singular C0: C_13 = +1] Theorem T, N_lhs=1500000, N_rhs=20000: lambda_min(C0) -9.69e-17, max|Delta| 0.712
+   remainder Att(C1)-Att(C0)-J(C0)[Delta]: max |mean| 0.02422
+   int (1-s) E h ds: max |mean| 0.02450; heaviest sample share of sum|.| 0.001
+   remainder - int (1-s) E h   : entries 7  mean z +0.50  rms z 0.97  max |z| 1.37
+     [power] remainder vs 0    : entries 7  mean z +41.96  rms z 101.63  max |z| 188.70
+     [power] remainder - 2 x   : entries 7  mean z -29.99  rms z 69.93  max |z| 145.60
+     [power] remainder - 0.9 x : entries 7  mean z +3.55  rms z 7.10  max |z| 15.80
+     (1,0)  lhs +0.00011 +- 0.00010   rhs -0.00002 +- 0.00002
+     (1,1)  lhs +0.00870 +- 0.00005   rhs +0.00863 +- 0.00003
+     (3,1)  lhs -0.00504 +- 0.00007   rhs -0.00509 +- 0.00011
+     (3,2)  lhs +0.00009 +- 0.00028   rhs -0.00004 +- 0.00009
+     (3,3)  lhs +0.02422 +- 0.00013   rhs +0.02450 +- 0.00019
+  [367s]
+
+real	6m15.215s
+user	5m3.009s
+sys	1m0.488s

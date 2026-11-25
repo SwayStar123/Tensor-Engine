@@ -1,0 +1,8 @@
+widening part b of Z2^Q/rho^3 (fast), mean over entries | max over entries:
+  total                           9.415 |  20.628
+  from the widening of C_ce of QQ   0.086 |   0.220
+  from the widening of Q           1.124 |   2.287
+  from the widening of nu          4.150 |   9.180
+  from the widening of m           4.055 |   8.941
+  of the m part, the phi_ua phi_vb term:   2.597 |   5.325
+  additivity check, max |total - sum of the four|: 1.1e-14
