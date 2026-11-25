@@ -3,6 +3,31 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm was #421's miss, the rest referee readings or an unflagged premise
+
+The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated
+on cl-train-v44 with #421 restored.
+- **Post-norm stacks along depth** (16 + 25 modules; Muon update rows +0.7 to +0.9): P420 B1. The norm after a block's
+  last add was read once after the stack, its gain and bias at lr L^0; with `stream_map` they get lr L^-1. The shrunk
+  repro under Muon, three seed sets: every update row now within 0.3 of the engine. Its gradient rows sit at -0.3
+  (L = 2..8), -0.1 (L = 4..32): a finite-depth bias drifting to the engine's 0, at widths 16, 64 and 256 alike. The
+  four listed post-norm misses of `test_conformance_coverage` conform. Regression: `tests/test_frontend_postnorm.py`.
+- **Pass-through dropout** (+0.99 along depth): a reading artefact. Eval dropout returns its input tensor, so the
+  retained gradient was x's, skip path included. `validate`'s and GraphModel's recorders give such an output a view;
+  the row then reads -0.99 against the engine's -1.
+- **Normalised-stream (sphere) stacks** (8 modules; stream forward rows -0.45 along depth): an unnormalised start
+  (entries O(1)) mapped onto the unit sphere (n^-1/2) breaks `stream_map.KEEPS_SCALE`; the derivation reported it, but
+  only along width, its excess's ray. Every layer after the first then differs from it, so a depth reading over
+  L ≪ n layers falls like L^-1/2 (sqrt((1 + (L - 1)/n) / L)). `Derivation.unsound_along` now counts a stream member's
+  violation where its stream's depth grows: those rows are undetermined, naming the premise. Open: the theory of a map
+  whose scale differs from its start's (nGPT normalises its embedding and is unaffected).
+- **A sphere layer before a zero-init MLP** (4, along width): a step-0 crossover the engine's onset orders predict
+  (`onset.orders`: n^-1, n^-3/2 at step 0, then the steady init reading); the fuzzer compares with the steady one.
+  A referee reading, not a coefficient.
+Fresh runs of the 50 seeds of these buckets on this branch: the remaining depth or stream misses are single modules
+(seed 430's norm delta +0.64, Adam / Lion / Adafactor; seed 204's Lion param row), candidates not yet shrunk; most
+other outcomes are the referee's crashes on v44's `validate` (zero first-step RMS, KeyErrors outside the engine).
+
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
 At the init reading (#429's `module_conformance` default) they conform at the same seeds (Llama wq -2.11 vs -2, BERT

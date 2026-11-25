@@ -495,10 +495,33 @@ class FuzzedPostNorm(nn.Module):
 
 
 def test_the_fuzzed_post_norm_stack_conforms_along_depth_under_muon():
-    """Read once after the stack, the norms' gains kept lr L^0 and every update row along depth was +0.7 to +0.9 off
-    under Muon (archfuzz, findings 2026-11-24)."""
+    """Archfuzz's post-norm bucket (findings 2026-11-25): without `stream_map` the norm after the block's last add is
+    read once after the stack, its gain keeps lr L^0 and every update row along depth is +0.7 to +0.9 off under Muon."""
     traced = trace(FuzzedPostNorm, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, MUON)
     result = module_conformance(FuzzedPostNorm, example, traced, derivation, parameterize(derivation, MUON), MUON,
                                 ratios={"depth": (2, 4, 8)}, seeds=DEPTH_SEEDS)
     assert off(result["depth"], MODULE_SIZES) == []
+
+
+class SphereBlock(nn.Module):
+    """nGPT's step written in plain torch: the stream moves towards the branch's direction, then back onto the sphere."""
+    def __init__(self, width):
+        super().__init__()
+        self.fc, self.rate = nn.Linear(width, width, bias=False), nn.Parameter(torch.full((width,), 0.05))
+
+    def forward(self, x):
+        return F.normalize(x + self.rate * (F.normalize(self.fc(x), dim=-1) - x), dim=-1)
+
+
+def test_a_map_off_its_streams_start_scale_leaves_the_stacks_depth_rows_undetermined():
+    """Archfuzz's sphere stack: an unnormalised start (entries O(1)) mapped onto the unit sphere (n^-1/2) breaks
+    `KEEPS_SCALE`, a width excess. Every layer after the first then differs from it, so the depth reading over 2..8 layers
+    fell like L^-1/2 against 0: the stack's depth rows rest on the premise and are undetermined, naming it."""
+    traced = trace(stack(SphereBlock), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    result = module_conformance(stack(SphereBlock), example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                ratios={"depth": (2, 4, 8)}, seeds=DEPTH_SEEDS)
+    stream = next(c for c in result["depth"] if c.quantity == "forward" and c.name == "blocks.stream")
+    assert "keeps its scale" in stream.undetermined
+    assert [f for f in off(result["depth"], MODULE_SIZES) if "keeps its scale" not in f] == []

@@ -487,8 +487,19 @@ class Derivation(DesiderataReport):
         return frozenset(self.source.params.keys() - self.graph.params.keys() - self.unreached)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
-        """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
-        along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
+        """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there. A stream member's row is every
+        layer's, so its violation also fails where the stream's depth grows: its layers then differ in scale, and a
+        reading over them mixes the first block's with the others'."""
+        def failing(v: Violation) -> bool:
+            if v.excess.at(rates) > 0:
+                return True
+            t = self.graph.tensors.get(v.tensor)
+            if t is None or t.producer is None or not _in_stream(t.producer):
+                return False
+            start = Graph.stream_of(t)
+            return primitives.of(start.producer).stream_depth(start.producer).at(rates) > 0
+
+        along = {key: tuple(v for v in rests if failing(v)) for key, rests in self.unsound.items()}
         return {key: rests for key, rests in along.items() if rests}
 
     def eps_crossovers(self) -> set[tuple[str, str]]:

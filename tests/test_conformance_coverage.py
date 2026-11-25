@@ -114,7 +114,7 @@ def test_every_stepped_class_gets_a_step_an_eps_and_a_decay_check(post, measured
 
 def test_class_checks_fire_nowhere_on_pre_norm_or_post_norm_blocks(post, measured):
     """The null: no class's own step or decay outgrows the whole step's change, and every eps tracks its measured
-    gradient; on the post-norm stack too, its norms' gains at lr L^-1 (`stream_map`, P420 B1)."""
+    gradient (P420 B1's post-norm stack since `stream_map`)."""
     assert _fired(measured, CLASS_CHECKS) == set()
 
 

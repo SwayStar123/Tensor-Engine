@@ -2065,7 +2065,6 @@ def test_dropout_limit(per):
         assert [i.split(": ", 1)[1] for i in saturated.refusals] == [SATURATED]
 
 
-
 def test_stream_map_limit():
     """A post-norm stack (`stream_map.conformance_graph`, its matrices stepping too): the limit's network against
     finite width, the norms' maps of the stream included."""
@@ -2076,6 +2075,7 @@ def test_stream_map_limit():
     cmp = limit_vs_finite(conformance_graph(weights=True), ADAM, {"in": 8, "d_model": 16, "d_ff": 32, "out": 8},
                           tokens, targets, 2, ratios=(32,), inputs={"x": x}, base_depth={"stream": 2})
     assert_matches(cmp, 32, names={"map1", "map2"}, at_least=4, slack=0.05)
+
 
 # ----- routing (stacks of matrices and routed experts: tests/test_tp_grouped.py) ----------------------------------------
 
