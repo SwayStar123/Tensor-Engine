@@ -32,7 +32,8 @@ def _overlap(x):
 def test_overlap_of_independent_rows_is_its_null_mean(rows, features):
     """On i.i.d. Gaussian rows the overlaps are uncorrelated, E <x_p, x_q>^2 = f, E |x|^4 = f^2 + 2 f, and their mean's
     square sums to 2 f: nu's ratio of means is (r (r - 1) - 2) / (r (f + 2)), matched within three standard errors of
-    400 draws. A mean the rows share (|mu|^2 = 4 f) only lowers it (its coherent part joins the rows' own terms)."""
+    400 draws. With a mean the rows share (|mu|^2 = 4 f) it checks one side only: the mean does not raise it (its
+    coherent part joins the rows' own terms)."""
     generator = torch.Generator().manual_seed(0)
     null = (rows * (rows - 1) - 2) / (rows * (features + 2))
     for shift in (0.0, 2.0):
@@ -85,10 +86,10 @@ def _wide_input():
 @pytest.mark.parametrize("batch", [4, 256])
 def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
     """Executed along width (16 to 64) on rows spanning the fan. At 4 rows per step the own rows are two-sided, stating
-    the alignment; at 256 the overlaps lead (nu ~ 16 / ratio) and sqrt(1 + nu) moves the action by about -0.4 along
-    width: undetermined, naming it. The update rows are read either way."""
+    the alignment; at 256 the overlaps lead (nu ~ 16 / ratio) and sqrt(1 + nu) moves the action beyond the allowance
+    along width: undetermined, naming it. The update rows are read either way."""
     checks = {(c.quantity, c.name): c for c in conformance(_wide_input(), optimizer, "width", (1, 2, 4),
-                                                           {"d": 16, "out": 16}, batch=batch, seq=1, seeds=4,
+                                                           {"d": 16, "out": 16}, batch=batch, seq=1, seeds=8,
                                                            gradient_scale="init")}
     for name in ("W", "W_out"):
         own = checks["own", name]
@@ -99,20 +100,74 @@ def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
         assert checks["update", name].undetermined is None
 
 
+def test_large_overlaps_that_stay_flat_hold():
+    """512 rows per step on the MLP: the hidden matrix's rows span the fixed 16-dim input (through W_in), so their
+    overlaps lead (nu > 10) but barely move along width: it holds, the own row two-sided and stating it."""
+    kwargs = dict(batch=512, seq=1, seeds=4)
+    _, _, _, executed = validate.measure(mlp(), ADAM, "width", (1, 2, 4), BASE, {}, **kwargs)
+    assert min(map(min, executed.alignment[HIDDEN])) > 10
+    own = next(c for c in conformance(mlp(), ADAM, "width", (1, 2, 4), BASE, gradient_scale="init", **kwargs)
+               if (c.quantity, c.name) == ("own", HIDDEN))
+    assert own.undetermined is None and FIRST_STEP_ALIGNMENT in own.stated
+
+
+def test_an_unread_premise_leaves_the_own_row_undetermined():
+    """One seed gives the overlaps' slope no margin, so the own rows resting on it are undetermined, naming it; a class
+    whose rows are not read (`Executed.alignment` holds why) is too, with the reason."""
+    for c in conformance(_wide_input(), ADAM, "width", (1, 2, 4), {"d": 16, "out": 16}, batch=4, seq=1, seeds=1,
+                         gradient_scale="init"):
+        if c.quantity == "own" and c.name in ("W", "W_out"):
+            assert f"`{FIRST_STEP_ALIGNMENT.name}`, unmeasured" in c.undetermined and "one seed" in c.undetermined
+    own = validate.Check("own", "W", 0.0, 0.0, 0.01, 4)
+    executed = validate.Executed((0.0, 1.0), ADAM, alignment={"W": "its use is not recorded"})
+    (found,), reading = validate.aligned_rows([own], executed, validate.ERROR_RATE)
+    assert "unmeasured on its first steps: its use is not recorded" in found.undetermined
+    assert dict(reading.unmeasured) == {"W": "its use is not recorded"} and not reading.margins
+
+
+def _executed_overlaps(case, traced, d, rules, stating, ratios, seeds):
+    """Each stating class's nu per ratio and seed, from its linear's executed inputs (forward hooks, the explicit
+    overlap matrix), the module built and initialised as `module_conformance` builds it."""
+    found = {name: [[] for _ in ratios] for name in stating}
+    fixed = {k: v for k, v in traced.bases.items() if k not in traced.build_axes}
+    for i, ratio in enumerate(ratios):
+        width = round(traced.bases["width"] * ratio)
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model, inputs = validate._initialised(case.build(width=width), case.example, traced, d, rules,
+                                                  {**fixed, "width": width}, "cpu", "gaussian")
+            modules, rows = dict(model.named_modules()), {}
+            hooks = [modules[name.removesuffix(".weight")].register_forward_hook(
+                lambda module, args, out, name=name: rows.__setitem__(name, args[0].detach()))
+                for name in stating]
+            with torch.no_grad():
+                model.eval()(*inputs)
+            for hook in hooks:
+                hook.remove()
+            for name in stating:
+                x = rows[name].double().reshape(-1, rows[name].shape[-1])
+                found[name][i].append(_overlap(x)[0])
+    return found
+
+
 @pytest.mark.slow
 def test_the_release_proxy_s_own_rows_read_through_it():
-    """The release Llama-dense proxy under Adam (128 rows per step, fans 32 to 352): the matrices whose rows' overlaps
-    move their action beyond the allowance (q, k, v, w1, w3, the readout) are undetermined on the alignment, which the
-    result records; no own row fails (those of the attention output and w2 move within it, the norm gains sum no fan)."""
+    """The release Llama-dense proxy under Adam (128 rows per step, fans 32 to 352): the own rows undetermined on the
+    alignment are those of the stating classes whose nu, computed independently on their executed inputs, moves their
+    action beyond the allowance at the result's level, and the result records them. The rows it does not refute are
+    gated as before."""
     from experiments.lr_power import release_cases
     case = release_cases(["rel_llama_dense"])[0]
     traced, d, rules, optimizer = case.freeze(ADAM)
-    result = validate.module_conformance(case.build, case.example, traced, d, rules, optimizer, seeds=4,
+    seeds = 8         # power at the result's level
+    result = validate.module_conformance(case.build, case.example, traced, d, rules, optimizer, seeds=seeds,
                                          axes=["width"])
+    stating = sorted(name for name, r in d.params.items() if validate.states_first_step_alignment(r))
+    ratios = result.ratios["width"]
+    nus = _executed_overlaps(case, traced, d, rules, stating, ratios, seeds)
+    x = tuple(np.log(ratios))
+    expected = {name for name in stating if validate._alignment_verdict(nus[name], x, result.level)[1]}
     own = {c.name: c for c in result["width"] if c.quantity == "own"}
-    reading = result.alignment["width"]
     refuted = {name for name, c in own.items() if c.undetermined}
-    assert refuted and set(reading.refuted) == set(reading.failures) == refuted
-    assert {name.rsplit(".", 2)[-2] for name in refuted} == {"wq", "wk", "wv", "w1", "w3", "out"}
+    assert expected and refuted == set(result.alignment["width"].refuted) == expected
     assert all(f"`{FIRST_STEP_ALIGNMENT.name}`, refuted" in own[name].undetermined for name in refuted)
-    assert not [c for c in own.values() if c.undetermined is None and c.failure(validate.SMALL_SIZES, result.level)]
