@@ -2066,3 +2066,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
 - **Floored divisors in place of `norm eps dominance` (2026-11-23, P402).** A norm with an eps is no exact scale symmetry; its rule reads the branch its base moment selects (checked), each coefficient past the branch's crossover reported undetermined with the limit exponent as a diagnostic, attainment per side and phase stated per op, and the init output side derived on fresh rows (`measurable.Rows`); controls A, A', B, A'', C execute it.
+- **Lint v2, eps_dominated (2026-11-25).** `lint` reports a floored divisor whose input moment meets eps at a finite 
+  size along an axis (#427's `PastCrossover`): the crossover size, the branch past it, what moves it (eps, the moment's 
+  base value, its order); with `scale=`, whether setup's `require_branch` refuses the target.
