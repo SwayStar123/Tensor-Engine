@@ -450,8 +450,9 @@ class _Line:
         u sum |dy / dv| |v| over every node the recorded forward's tape holds, its ops' operands included (a sum's
         terms, so its cancellation), each value order paired with the cotangent order that meets it at order 0 (a
         growing axis's particles one coordinate each), over sqrt(N): per entry for a node all entries share, up to
-        sqrt(N) above it for one row's. Rounding alike at +-c, which the central difference cancels, counts too. A
-        primitive's checkpointed replay (its inner nodes) is not visited. One recorded forward and its backward."""
+        sqrt(N) above it for one row's. Rounding alike at +-c, which the central difference cancels, counts too. Not
+        visited: a primitive's checkpointed replay (its inner nodes), floors, and order pairs that vanish in the width
+        limit (as everywhere in `tp.kappa`). One recorded forward and its backward, read at h and reused at h / 2."""
         limit = self.limit
         self._at(c)
         tokens, targets, inputs = self.joint

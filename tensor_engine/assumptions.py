@@ -730,8 +730,9 @@ KAPPA_ROUNDING_ESTIMATE = Stated(
     "`tp.kappa`'s float64 rounding is estimated, not bounded: per entry the larger of the final readout's "
     "`tp.series.ROUNDING` share and sqrt(2) / 2c times the larger of the stencil logits' ECnoise level near the step "
     "(`kappa._noise`, fixed order, pooled, +c only) and their first-order running error (`kappa._Line.running`: "
-    "Linnainmaa's u sum |dy / dv| |v| over the recorded tape's nodes and operands, read per entry up to sqrt(N) "
-    "high; the logits only, the readout input by ECnoise). The sqrt(2) reads the two ends' rounding as of equal "
+    "Linnainmaa's u sum |dy / dv| |v| over the recorded tape's nodes and operands at the orders that meet in the "
+    "width limit, not a checkpointed replay's, read per entry up to sqrt(N) high; the logits only, the readout input "
+    "by ECnoise). The sqrt(2) reads the two ends' rounding as of equal "
     "variance and uncorrelated. A window held in one rounding cell, or a stencil not resolved to `kappa.RESOLUTION`, "
     "refuses. A bound needs certified arithmetic (#451).")
 

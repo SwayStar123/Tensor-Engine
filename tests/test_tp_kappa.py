@@ -413,8 +413,9 @@ def _cancelling(offset: float | None) -> Graph:
 @pytest.mark.parametrize("offset", [1e8, 1e10, 1e12, 1e13, 1e14, 1e16])
 def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offset):
     """`KAPPA_ROUNDING_ESTIMATE` sees the whole forward: through relu(u + offset) - offset the replica at the clean
-    model's step moves a and b off the clean ones, and each estimate covers that move within 100 sqrt(N) times (the
-    running error reads N held-out entries' row-local rounding up to sqrt(N) high, `_Line.running`; the final
+    model's step moves a and b off the clean ones, and each estimate covers that move within 100 sqrt(N) times
+    (measured 64-1040 at N ~ 290: sqrt(N) from the running error's per-entry reading of row-local rounding,
+    `_Line.running`, the 100 from first-order worst-case sums over a node's entries; the final
     readout's 1e-10 share alone was 70-170 times below it at 1e8); from 1e12 the stencil no longer resolves the logits'
     change (the noise against `RESOLUTION`, or from 1e14 a window held in one rounding cell, ECnoise's blind spot) and
     refuses. Control: the clean model passes with estimates below 1e-8 of a and b."""
