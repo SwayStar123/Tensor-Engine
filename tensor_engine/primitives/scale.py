@@ -96,7 +96,7 @@ class Scale(Primitive):
     def init_rows(self, op, over, rows):
         return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
 
-    def base_value(self, op, bases):
+    def base_value(self, op, bases, graph):
         return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
 
     def hidden_after(self, op, hidden):

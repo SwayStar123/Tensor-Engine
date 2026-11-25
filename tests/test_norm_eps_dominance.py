@@ -1157,11 +1157,11 @@ def _small_start_stream() -> Graph:
     return g
 
 
-def test_a_streams_base_value_is_not_its_starts():
-    """Past block 0 the pre-norm reads the writes (moment ~1, not the start's 1e-8): the stream's base value is not
-    derived, the norm reads its eps-free branch to an unknown end (no location printed as derived: every field resting
-    on it undetermined), and over blocks 1-3 its measured output slope is the derived one. A normalised residual's
-    moment (it reads the write and the step) is not derived either."""
+def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
+    """Past block 0 the pre-norm reads the writes (moment ~1, not the start's 1e-8): the stream's base value is only
+    at least its start's (centred writes), so the norm's eps-free end is placed from that lower bound, below the base
+    build (every field resting on it undetermined at any larger width), and over blocks 1-3 its measured output slope
+    is the derived one. A normalised residual's moment (it reads the write and the step) is not derived."""
     import numpy as np
 
     from tensor_engine.crossover import FLOORED_DIVISOR, UNIT_CROSSOVER_CONSTANT
@@ -1169,10 +1169,12 @@ def test_a_streams_base_value_is_not_its_starts():
     d = derive_for(_small_start_stream(), ADAM, init_independent_of=("depth",))
     op = _norm(d, "pre")
     assert declared_base(op.inputs[0]) is None and not floor_bound(op)
+    assert declared_base(op.inputs[0], d.graph)[:2] == (pytest.approx(1e-4), AT_LEAST)
     (end,) = [c for c in d.crossovers["forward", "pre"] if c.tensor == "pre"]
     assert end.claim == FLOORED_DIVISOR and end.holds == "below" and end.unit == ("the moment's base value",)
-    assert end.crossover is None and UNIT_CROSSOVER_CONSTANT in end.stated
-    assert all(p.at is None for rule in parameterize(d, ADAM).values() for p in rule.past_crossover)
+    assert end.crossover < 1 and UNIT_CROSSOVER_CONSTANT in end.stated
+    assert all(p.excludes({"width": 2}) for rule in parameterize(d, ADAM).values() for p in rule.past_crossover
+               if p.tensor == "pre")
     (branch,) = _branch(d)
     assert "is above its epsilon" in branch.statement and "s: not derived" in branch.statement
     rms = [[_rms(_rows(backward_pass(
@@ -1258,8 +1260,9 @@ def test_a_floored_norms_base_value_is_an_upper_bound_only_from_an_input_bounded
     """Its output's moment rises with its input's: an input value exact or an upper bound gives an upper bound; one
     bounded from below only, or on no side, gives none."""
     from tensor_engine.primitives.base import Base
-    op = _norm(derive_for(_scaled_mlp(ONE, 1.0), ADAM), "norm")
-    found = of(op).base_value(op, [Base(1.0, side)])
+    d = derive_for(_scaled_mlp(ONE, 1.0), ADAM)
+    op = _norm(d, "norm")
+    found = of(op).base_value(op, [Base(1.0, side)], d.graph)
     assert (found is not None and found.side == AT_MOST) is bounded and (found is None) is not bounded
 
 

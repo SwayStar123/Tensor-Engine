@@ -7,9 +7,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (CARRIES, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO,
-                   Dependence, Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
-                   union_restrictions, visible_keys, same_axes)
+from .base import (AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED,
+                   SHIFTS, ZERO, Base, Dependence, Primitive, Sums, centred_write, equal, heavier, mix, own_sum, passes,
+                   released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions, visible_keys, zero_write)
 
 
 class Add(Primitive):
@@ -21,6 +21,20 @@ class Add(Primitive):
     equivariant = True
     affine = True
     sums_operands = True
+
+    def base_value(self, op, bases, graph):
+        """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
+        write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
+        for i, base in enumerate(bases):
+            other = op.inputs[1 - i]
+            if base is None or len(op.inputs) != 2 or other.dims != op.output.dims:
+                continue
+            if zero_write(other):
+                return base
+            write = centred_write(other)
+            if write is not None and base.side in (EXACT, AT_LEAST):
+                return Base(base.value, AT_LEAST, centred=base.centred & write)
+        return None
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])

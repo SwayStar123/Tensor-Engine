@@ -526,11 +526,16 @@ class Primitive:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         return None
 
-    def base_value(self, op: Op, bases: list[Base | None]) -> Base | None:
+    def base_value(self, op: Op, bases: list[Base | None], graph) -> Base | None:
         """Its output's RMS at the base build per unit of the base constants the rules leave open, before its fused
-        multiplier's base value, and how it bounds the executed one, from its inputs' (``bases``, `declared_base`);
-        None: its rule does not give it."""
+        multiplier's base value, and how it bounds the executed one, from its inputs' (``bases``, `declared_base`, in
+        ``graph`` where given); None: its rule does not give it."""
         return None
+
+    def keeps_stream_moment(self, op: Op) -> bool:
+        """For a stream update: whether at init its output's mean square is at least its stream input's, so the stream
+        keeps its start's as a lower bound (`Stream.base_value`)."""
+        return False
 
     def floor_rows(self, op: Op) -> tuple | None:
         """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
@@ -1413,19 +1418,22 @@ class Base(NamedTuple):
     """A tensor's RMS at the base build per unit of the open base constants (`declared_base`), and how it bounds the
     executed one: `EXACT`, `AT_MOST` or `AT_LEAST`. ``lower``: an upper bound's lower one under
     `assumptions.FLOOR_ROWS_ABOVE_EPS` (the floored norms it passed through keep every row above eps), which only
-    places crossover locations (`solve._eps_crossovers`)."""
+    places crossover locations (`solve._eps_crossovers`). ``centred``: the dims over which its entries are zero-mean
+    and pairwise uncorrelated at init (a fresh draw's output dims), so a centred statistic over them keeps all but one
+    entry's share of the moment."""
     value: float
     side: str
     lower: float | None = None
+    centred: frozenset = frozenset()
 
     def scaled(self, factor: float) -> "Base":
-        return Base(factor * self.value, self.side, None if self.lower is None else factor * self.lower)
+        return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
 
     def premised(self) -> "Base | None":
         """Its lower bound under `assumptions.FLOOR_ROWS_ABOVE_EPS` (itself where it is no upper bound only)."""
         if self.side != AT_MOST:
             return self
-        return None if self.lower is None else Base(self.lower, AT_LEAST)
+        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred)
 
 
 def bounding(*sides: str) -> str:
@@ -1440,10 +1448,11 @@ def above_floor(found: tuple) -> bool:
     return found[1] < 1 and found[2] in (EXACT, AT_LEAST)
 
 
-def declared_base(t: Tensor) -> Base | None:
+def declared_base(t: Tensor, graph=None) -> Base | None:
     """``t``'s RMS at the base build per unit of the base constants the rules leave open (the data's scale, the init
     constants): a graph input's declared encoding's (`_input_base`), else its producer's `Primitive.base_value` times
-    its fused multiplier's base value (``base_factor``); None: not derived."""
+    its fused multiplier's base value (``base_factor``); None: not derived. Without ``graph`` a stream gives none: it
+    gives only a lower side (`Stream.base_value`), which `floor_bound` never reads."""
     from . import of
     found: dict[Tensor, Base | None] = {}
     pending = [t]
@@ -1455,7 +1464,7 @@ def declared_base(t: Tensor) -> Base | None:
         elif missing := [x for x in op.inputs if x not in found]:
             pending += missing
         else:
-            value = of(op).base_value(op, [found[x] for x in op.inputs])
+            value = of(op).base_value(op, [found[x] for x in op.inputs], graph)
             found[pending.pop()] = None if value is None else value.scaled(abs(op.attrs.get("base_factor", 1.0)))
     return found[t]
 
@@ -1748,6 +1757,41 @@ def draw(op: Op, shape, std: float, ctx):
     if ctx.init_law == InitLaw.UNIFORM:
         return uniform_(torch.empty(shape), std)
     return torch.randn(shape) * std
+
+
+def _write_source(b: Tensor) -> tuple[Op | None, bool]:
+    """The parameter use ``b`` is odd in through parameter-free ops odd in their one input (None: not one), and
+    whether those ops keep its entries' dims."""
+    from . import of
+    kept = True
+    while b.producer is not None and b.producer.param is None:
+        op = b.producer
+        if len(op.inputs) != 1 or 0 not in of(op).odd_slots(op):
+            return None, kept
+        kept = kept and op.output.dims == op.inputs[0].dims
+        b = op.inputs[0]
+    return b.producer, kept
+
+
+def zero_write(b: Tensor) -> bool:
+    """Whether ``b`` is exactly zero at init: linear in a zero-initialised parameter (`_write_source`)."""
+    from . import of
+    op, _ = _write_source(b)
+    return op is not None and op.param.zero_init and PARAM in of(op).linear_inputs(op)
+
+
+def centred_write(b: Tensor) -> frozenset | None:
+    """Where ``b`` is zero at init (`zero_write`) or odd in a fresh zero-mean draw used nowhere else
+    (`sign_symmetric_draw`, untied), so E[x . b] = 0 for every x the draw is independent of: the dims over which its
+    entries are centred and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops);
+    else None."""
+    from . import of
+    if zero_write(b):
+        return frozenset(b.dims)
+    op, kept = _write_source(b)
+    if op is None or not (sign_symmetric_draw(op) and not op.param.tied and PARAM in of(op).odd_slots(op)):
+        return None
+    return frozenset(op.param.out_dims) if kept else frozenset()
 
 
 def sign_symmetric_draw(op: Op) -> bool:

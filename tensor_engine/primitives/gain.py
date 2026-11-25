@@ -76,7 +76,7 @@ class Gain(Primitive):
     def parameter_multiplied_inputs(self, op):
         return (0,)
 
-    def base_value(self, op, bases):
+    def base_value(self, op, bases, graph):
         return bases[0] if unit_start(op) else None
 
     # ----- theory --------------------------------------------------------------------------------------------------

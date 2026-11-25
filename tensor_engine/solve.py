@@ -7344,7 +7344,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         upstream = _intersected([supported.get(t, {}) for t in op.inputs])
         supported[op.output] = upstream
         primitive = primitives.of(op)
-        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t) for t in op.inputs])
+        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
         if found is None:
             continue
         moment, eps, side = found
@@ -7353,7 +7353,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
         premise = ()
         if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
-            premised = [None if b is None else b.premised() for b in (declared_base(t) for t in op.inputs)]
+            premised = [None if b is None else b.premised() for b in (declared_base(t, graph) for t in op.inputs)]
             lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], premised)
             if lower[2] in sides:
                 eps, side = lower[1], lower[2]

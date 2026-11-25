@@ -35,6 +35,10 @@ class Expand(Gather, Primitive):
 
     builders = ("expand",)
 
+    def base_value(self, op, bases, graph):
+        """Its input's: every entry is copied equally often (the copies correlated)."""
+        return None if bases[0] is None else bases[0]._replace(centred=frozenset())
+
     def position_map(self, op):
         return POSITION_WISE  # copies features within a position
 

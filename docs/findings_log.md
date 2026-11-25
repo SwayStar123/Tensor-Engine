@@ -26,6 +26,10 @@ exponent 0 and a VJP divisor +1 where the limit gives -1 and 0 (control B, base 
   unknown); the premise is read against the eps the run executes (its dtype's default); applying a field at a target
   outside its established branch refuses (`require_branch`: init, multipliers, groups); measured evidence is read on
   both ends of the update in both executors and survives a gradient reread and `compare`.
+- O22 (2026-11-25): a stream whose writes are centred given it (zero at init, or odd in a fresh untied draw) keeps
+  at least its start's mean square, and a LayerNorm over centred uncorrelated entries reads (1 - 1/n) of it: the
+  stack-audit and HDiT norms' ends are derived (depth ~9e4x, width ~8e6x). DeepSeek-V4.1's mHC stream has no such
+  rule (a doubly stochastic mix contracts it): its norms' ends stay underived and its width targets refuse.
 
 ## 2026-11-23 — `norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch
 

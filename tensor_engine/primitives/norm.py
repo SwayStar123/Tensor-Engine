@@ -459,10 +459,14 @@ class Norm(Primitive):
         base = bases[0]
         if base is None:            # read at the unit base constant
             return moment, _against(op, _eps(op)) / (entries or 1), UNIT
+        n = _row_entries(op)
+        if kind == "layer" and base.side == AT_LEAST and n is not None and set(op.attrs["over"].extents) <= base.centred:
+            # centred, uncorrelated entries: E var = (1 - 1/n) E m
+            return moment, floor_ratio(_against(op, _eps(op)), base.scaled(math.sqrt(1 - 1 / n))), AT_LEAST
         side = bounding(base.side, AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT)
         return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), base), side
 
-    def base_value(self, op, bases):
+    def base_value(self, op, bases, graph):
         """c (m / D^2)^1/2 at the input's base value, an l2 norm's over its root entry count: c a gain starting at 1
         (`unit_start`) times the constant one; exact without a floor. Floored, an upper bound: E m / D^2 is at most
         its value at E m (concave), equal only where the rows' moment concentrates, which no rule derives (a row
@@ -822,13 +826,16 @@ def _order(op, x, power):
     return 2 * x.lead + (power if op.attrs.get("norm_kind", "rms") == "l2" else 0)
 
 
-def _summed_entries(op) -> float | None:
-    """The entries an l2 norm's statistic sums at the base build (None: a size not declared); 1 for a mean square."""
-    if op.attrs.get("norm_kind", "rms") != "l2":
-        return 1
+def _row_entries(op) -> float | None:
+    """The entries one statistic reads at the base build (None: a size not declared)."""
     over = op.attrs["over"]
     sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents]
     return None if None in sizes else math.prod(sizes) / over.groups
+
+
+def _summed_entries(op) -> float | None:
+    """The entries an l2 norm's statistic sums at the base build (None: a size not declared); 1 for a mean square."""
+    return _row_entries(op) if op.attrs.get("norm_kind", "rms") == "l2" else 1
 
 
 def _against(op, eps) -> float:

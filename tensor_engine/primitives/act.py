@@ -165,7 +165,7 @@ class Act(Primitive):
     equivariant = True
     unit_constant = True
 
-    def base_value(self, op, bases):
+    def base_value(self, op, bases, graph):
         """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2 for a symmetric y,
         ReLU's c = 1/2, which its claim proves for every symmetric law) at an input a fresh sign-symmetric draw makes
         symmetric; else not derived."""
@@ -176,7 +176,7 @@ class Act(Primitive):
             return None
         with attributing(None):         # a base value, no rule term: nothing to attribute it to
             c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
-        return bases[0].scaled(math.sqrt(c))
+        return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset())
 
     def vanishing_order(self, op, orders, n):
         """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,

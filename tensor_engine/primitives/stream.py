@@ -6,7 +6,8 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from .base import CARRIES, POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from .base import (AT_LEAST, CARRIES, EXACT, POSITION_WISE, Base, Dependence, Primitive, Sums, centred_write, own_first,
+                   rescaled, same_axes)
 
 
 class Stream(Primitive):
@@ -46,6 +47,19 @@ class Stream(Primitive):
 
     def netsor(self, op, ctx):
         return Identity()
+
+    def base_value(self, op, bases, graph):
+        """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
+        induction over the layers each typical layer's is; centred where its start and every write are."""
+        from . import of
+        start = bases[0]
+        if graph is None or start is None or start.side not in (EXACT, AT_LEAST):
+            return None
+        updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
+        if not all(of(o).keeps_stream_moment(o) for o in updates):
+            return None
+        centred = start.centred.intersection(*(centred_write(o.inputs[1]) for o in updates))
+        return Base(start.value, AT_LEAST, centred=centred)
 
     def stream_depth(self, op):
         return op.attrs["depth"]

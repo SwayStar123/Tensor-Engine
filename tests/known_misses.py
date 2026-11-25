@@ -640,13 +640,13 @@ MISSES += (
          "virtual width in float64 (~1 GB), held for the backward",
          "pool task eba33f6e (kappa / arm (d) lead): arm_d_inputs.json regenerated on a large VM"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
-    Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (`TorchModel.unpredicted`)",
-         "`predict` carries (RMS, correlation across positions) only, not second moments along a fixed axis: the first "
-         "read of a stream of exact copies is s (sum_i w_i) x, but every later read (mix_2, mix_3, ..., and the first "
-         "at layer >= 1) sees x 1 + post (x) F, and the indexer's head sums (mix_1, mix_5) relu of a shared key",
-         "todo O20 'Init moments along fixed axes'",
-         "mix: mix reads the entries of enc.stream along f4 as uncorrelated at init, but they read 'embed.weight' at "
-         "more than one coordinate along it: its init moment has no rule for correlated operands"),
+    Miss("unit gauge refusals", "deepseek", "refused: the kv / c norms' width crossovers have no derived location "
+         "(`Rule.past_crossover`), so no width target is applied; behind it, no init moment for the mHC reads",
+         "the mHC stream's base value needs its updates' moments: a hyper_residual mixes the n streams (H_res x + post "
+         "(x) F) with no rule keeping their mean square (`keeps_stream_moment`), and `predict` carries (RMS, correlation "
+         "across positions) only, not second moments along a fixed axis",
+         "todo O22 (the mHC mix moments) and O20 'Init moments along fixed axes'",
+         "undetermined past crossover at width an underived ratio"),
 )
 
 
