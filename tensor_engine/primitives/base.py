@@ -1163,10 +1163,6 @@ class Primitive:
         return None
 
     # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
-    @property
-    def executed(self) -> bool:
-        return type(self).run is not Primitive.run
-
     def run(self, op: Op, xs: list, w, ctx):
         """The output from the input values and the parameter as used (multiplier x stored; None without one)."""
         raise NotImplementedError(self.kind)
