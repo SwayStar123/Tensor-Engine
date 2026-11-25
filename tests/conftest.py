@@ -203,7 +203,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_kimi_k3_attnres_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_fused_slices.py::test_a_depth_stacked_fused_projection_is_checked_along_both_axes",  # 48 s: ray conflicts
     "test_fused_slices.py::test_slices_move_at_their_realised_steps[muon-one-token]",  # 280 s: widths to 512
-    "test_first_step_reading.py::test_a_first_step_bounds_the_aligned_score_change_by_its_independent_reading",  # 150 s
     "test_frontend_cases.py::test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream",  # 49 s: two T5s
     "test_frontend_cases.py::test_the_uniqueness_report_captures_only_the_final_solve",  # 28 s: neox derived twice
     "test_frontend_cases.py::test_the_uniqueness_report_of_the_case_reads_only_the_final_solve",  # 400 s: two reports
