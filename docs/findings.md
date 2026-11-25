@@ -1,4 +1,3 @@
-- [A fixed count is the rank's limit even where a growing fan is below it at the trace sizes](findings_log.md#2026-11-20--a-fixed-count-is-the-ranks-limit-even-where-a-growing-fan-is-below-it-at-the-trace-sizes)
 # Findings
 
 Results the engine and its validation produced beyond reproducing published rules: what is believed now, and an
@@ -16,10 +15,10 @@ fixed count at the rank-one cap, unlike Muon's flat fixed rank), its flat window
 A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
 factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
 asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
-drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2)), each unit's write norm over the trained embedding
+drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2) for ρ_0 > 0, g ≥ 0, ½ at ρ_0 = 0; g < 0 while ρ_T ≤ 1), each unit's write norm over the trained embedding
 norm depth-free. It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
 (solvable models, pre-norm stacks under Adam included); without
-it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2. The push's per-step summed
+it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2, which fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20 (makeup ×1.3 at 4L_0, from 1 + (L − 1)ρ; ρ_1 compared with Theorem A's recursion at finite width) ([log](findings_log.md#2026-11-21--the-depth-laws-ρ--0-end-fails-for-a-pre-norm-relu-mlp-stack-under-adam-at-t--1-5-20)). The horizon floor ρ_t ≥ ρ_1 is proved only at branch strength a ≤ 2·10⁻⁵ (engine builds: 1.26); executed ρ_T rose with T in every cell, unproved ([log](findings_log.md#2026-11-23--ρs-horizon-floor-ρ_t--ρ_1-is-vacuous-on-engine-builds-executed-ρ_t-rose-with-t-in-every-cell)). The push's per-step summed
 change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
@@ -100,8 +99,10 @@ log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
-bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is
-min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
+bracketed, not derived. A fused parameter's one Adam eps is its smallest slice reading, so a slice the exchange moves
+above it (fused qkv's v, above q / k) is damped less, relative to its gradient, than as its own tensor. The delta
+rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is min(sequence, decay horizon, erasure
+horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
 fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
 by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width demo beyond KDA's decay chain, whose
 fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.size_eps`). Fixed-rank keys'
@@ -437,7 +438,11 @@ before they are relied on.
     there (the embedding's change hides it). A norm after each read cancels the read's 1/l, so every entry, the earliest
     included, gets the representative's gradient (L^0 at init, measured flat); #287's earliest-entry reading applies
     only to reads whose scale the loss sees (stated, `EARLY_READS`). Random queries are stated (`RANDOM_QUERY`).
-    Findings log 2026-11-19.
+    A query's gradient is its read's adjoint (weight × g × the sources' sum, no count over the sources): the state
+    where the loss sees the read's scale, the writes' depth sum behind a norm, which projects out the start
+    (`STATE_DIRECTION`); at init the keys act on their own transpose's product, CLT below a width's worth of
+    sources and the keys' mean term past it (`ORTHOGONAL_KEYS`, a "param" crossover). Findings log 2026-11-19,
+    2026-11-23.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
@@ -456,9 +461,13 @@ before they are relied on.
     `sde.regime` derives the noise / signal
     regime from it. Per-parameter moment clocks use graph-derived exposure (dense 1, balanced routed $k/N$), including
     its exact reference constant in numeric certificates. A metric-weighted B_noise for Adam is an unproved extension.
-  - **Weight decay:** one equilibrium-radius principle gives the batch / duration wd and the sphere's no-wd. The
-    default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU
-    wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
+  - **Weight decay:** the default reading holds one horizon c = lr·wd·steps for every group; along batch /
+    duration it agrees with the equilibrium radius, and a sphere's radius replaces decay. Where one copy's step is a
+    share X^-ρ < 1 of what it stores (`Rule.step_share`: α < 1 block matrices and pre-norm gains) the horizon, the box
+    and the radius part: a declared run's c chooses the horizon reading below its edge; past it the fixed-point reading
+    needs a run declared coherent, else wd is undetermined in c (`DecayRun`, 2026-11-24; at c = 10 on a label-noise
+    task the horizon reading's optimal base wd was flat over depth, descriptively). The GPU wd-transfer test (open)
+    validates a prediction, not a constant. With momentum the equilibrium radius² is
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
     within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06). At α = ½ this gives an extra L^½
     hidden-decay factor relative to CompleteP, whose lr·λ decays as L^-½; the two agree at α = 1.
@@ -554,20 +563,30 @@ before they are relied on.
     agree qualitatively (coarse grids). Along the experts axis the lr does not move (2026-10-06).
 - **LR transfer** (3 seeds):
   - HF Llama and timm ViT on CPU, public API, 400 steps, far below TP5's minimum scale (2026-10-31): the optimum
-    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits) and the
-    engine within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds), trailing it on ViT as μP does,
-    both by the withdrawn range rule (task 84); the calibrated tests have not been run on these runs (not in the repo).
+    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits; withdrawn
+    range rule, task 84, not re-judged: the runs are not in the repo). Engine − tuned SP at width 512, paired: Llama
+    +0.016 (1.3% of tuned SP's loss), one-sided 95% bound +0.034 to +0.038 (2.8-3.1%; from the logged rounded per-seed
+    min / mean / max); ViT +0.089 (5.5%), 3/3 seeds, bound not recorded. Δ (curvature-derived) is not computable, so
+    neither are units of Δ nor a verdict: the earlier "within tolerance" (+0.016 < 0.022) used the removed range rule
+    (2026-11-24).
   - That ViT gap is per-role base constants carried by the engine's exponents (task 42, 2026-11-01; post hoc, not
-    fully), no calibrated exponent; SP's single lr is no ceiling either (Llama, 3/3 seeds). Lead: Llama's norm-gain lr.
+    fully), no calibrated exponent; SP's single lr is no ceiling either: Llama C_P − tuned SP −0.074 (−6.1%), bound
+    −0.052 (−4.3%; post hoc constants). Lead: Llama's norm-gain lr.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
 - **Geometry** (3 seeds): tuned HyperP beats tuned SP / μP AdamW by ~0.2-0.3 on ViT and ResNet; LoRA is the exception
   (tuned SP 1.498 vs HyperP 1.593 at width 256).
 - **Disagreements with papers.**
-  - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
-  - Complete(d)P's batch/token ε √(D/B) holds εη fixed while the noise moves along D; √v ∝ B^-½ with no D factor
-    (2026-10-29).
+  - Complete(d)P's final-norm Adam ε should be ∝ 1/n, by the paper's own ε rule (reading "norms" in its output row
+    as the final norm).
+  - Complete(d)P's batch/token ε √(D/B) is underived and is Malladi's batch rule at κ = m_B/m_D: a differing
+    assumption, not a paper error, in tension with its own ε-matches-gradient principle, and equal to the engine's
+    along B. Along D the engine's B^-½ D^0 is the weak limit's ε on its iso-horizon family and keeps ε/√v
+    on a fixed loss whose path-averaged second moment has no D power (measured: √v̂ within 0.06 per doubling with
+    label noise); the paper's raises ε/√v by √m_D and tends to a D-independent loss as D grows (sketch). At one
+    state the steps differ by at most (ε/√v)(√m_D − 1). No loss optimum of ε along D is derived; where the loss
+    interpolates √v̂ falls with D and neither keeps ε/√v (2026-11-23; audit 2026-11-24).
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
@@ -594,8 +613,9 @@ before they are relied on.
 - **The propagation reading is derived, and the two implicit desiderata are stated (2026-10-05; T8, T9).**
   - Which part of a change reaches a contraction through its own weight's transpose is derived from the graph (a fixed
     point with one solution on the 19 + 4 models checked; `Assumptions.delta_propagation` is gone). Readouts, tied heads,
-    shared QK and GQA's K / V keep their exponents; GQA-muP's K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130)
-    while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
+    shared QK and GQA's K / V keep their exponents; with fixed KV heads and r ∝ n (a regime GQA-muP
+    does not target), its K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130) while the engine's n^-1 is stable;
+    at fixed r they agree. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
   - "Hidden tensors are Theta(1) in training where a saturating op reads them" (at init until 2026-10-12) and
     "blocks are not lazy" are constraints (`Assumptions.desiderata`), not an order. For the 12 certified derivations
     every solve has a certified engine-order maximum and one-sided gauge cone. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
@@ -678,6 +698,28 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)
+- [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)
+- [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)
+- [A shared target mean sets the collision P_eff at real batch sizes](findings_log.md#2026-11-24--a-shared-target-mean-sets-the-collision-p_eff-at-real-batch-sizes)
+- [A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3](findings_log.md#2026-11-24--a-clamps-branch-on-untracked-particle-noise-is-stated-not-refused-gdn-arm-d-at-b--1-now-reaches-r3)
+- [Paper-error audit corrections: several recorded "paper errors" were ours](findings_log.md#2026-11-24--paper-error-audit-corrections-several-recorded-paper-errors-were-ours)
+- [Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose](findings_log.md#2026-11-24--metamorphic-gap-d-is-closed-on-master-a-conv-bias-before-batchnorm-stays-unstepped-through-a-double-transpose)
+- [At c = 10 the horizon reading's loss-optimal decay is flat over depth, the fixed-point one's drifts (descriptive)](findings_log.md#2026-11-24--at-c--10-the-horizon-readings-loss-optimal-decay-is-flat-over-depth-the-fixed-point-ones-drifts-descriptive)
+- [A decayed group's radius fell twice as fast as its box; a learnable teacher is the plausible cause](findings_log.md#2026-11-24--a-decayed-groups-radius-fell-twice-as-fast-as-its-box-a-learnable-teacher-is-the-plausible-cause)
+- [A multi-stream mixing's own gradient is a bound on every stream, not only from exact copies](findings_log.md#2026-11-24--a-multi-stream-mixings-own-gradient-is-a-bound-on-every-stream-not-only-from-exact-copies)
+- [Pooled parameter rows averaged blocks the derivation calls null](findings_log.md#2026-11-24--pooled-parameter-rows-averaged-blocks-the-derivation-calls-null)
+- [The conformance slope moved with the entries a seed averages over](findings_log.md#2026-11-24--the-conformance-slope-moved-with-the-entries-a-seed-averages-over)
+- [HF Llama / ViT engine vs tuned SP restated as paired differences; the "within tolerance" verdict used the removed range rule](findings_log.md#2026-11-24--hf-llama--vit-engine-vs-tuned-sp-restated-as-paired-differences-the-within-tolerance-verdict-used-the-removed-range-rule)
+- [Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch](findings_log.md#2026-11-24--arm-ds-gdn-κ-shortconv-and-kept-pass-values-were-the-cost-at-v2-gdn-refuses-at-every-batch)
+- [The sign crossover reads the token-collision P_eff, not the hard use count](findings_log.md#2026-11-23--the-sign-crossover-reads-the-token-collision-p_eff-not-the-hard-use-count)
+- [A bias before BatchNorm behind a position merge is loss-invariant](findings_log.md#2026-11-23--a-bias-before-batchnorm-behind-a-position-merge-is-loss-invariant)
+- [Coverage failures diagnosed: a gradient compared at the wrong reading; the replica's width misses open](findings_log.md#2026-11-23--coverage-failures-diagnosed-a-gradient-compared-at-the-wrong-reading-the-replicas-width-misses-open)
+- [Post-norm stacks along depth: the norm after a block's last add is read once; its gain needs lr L^-1](findings_log.md#2026-11-23--post-norm-stacks-along-depth-the-norm-after-a-blocks-last-add-is-read-once-its-gain-needs-lr-l-1)
+- [Conformance coverage map: identifying checks catch post-norm depth; a loss-invariant class is caught](findings_log.md#2026-11-23--conformance-coverage-map-identifying-checks-catch-post-norm-depth-a-loss-invariant-class-is-caught)
+- [One-step conformance is blind to a misread residual; a class's own step sees it](findings_log.md#2026-11-23--one-step-conformance-is-blind-to-a-misread-residual-a-classs-own-step-sees-it)
+- [A depth read's query gradient counted its sources twice](findings_log.md#2026-11-23--a-depth-reads-query-gradient-counted-its-sources-twice)
+- [Metamorphic rewrites: seven structure-reading gaps, fused slices equal up to exact rescalings](findings_log.md#2026-11-23--metamorphic-rewrites-seven-structure-reading-gaps-fused-slices-equal-up-to-exact-rescalings)
+- [Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing assumption](findings_log.md#2026-11-23--adam-eps-along-duration-completedps-sqrtd-is-malladis-batch-rule-a-differing-assumption)
 - [The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider](findings_log.md#2026-11-22--the-fuzzers-two-sided-band-re-pinned-to-the-calibrated-018-on-train-v43-both-bands-re-select-far-wider)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
@@ -701,6 +743,7 @@ before they are relied on.
 - [V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share](findings_log.md#2026-11-19--v41s-own-step-on-mhcs-projection-is-unitrms-which-declares-no-row-block-share)
 - [DeepSeek-V4.1's own optimizer by structure: head-wise queries, Muon on every non-table matrix](findings_log.md#2026-11-19--deepseek-v41s-own-optimizer-by-structure-head-wise-queries-muon-on-every-non-table-matrix)
 - [A fixed rank above one is flat, not rank one](findings_log.md#2026-11-19--a-fixed-rank-above-one-is-flat-not-rank-one)
+- [The understate gate's held-out over fires were derived crossover biases read as exponent errors](findings_log.md#2026-11-24--the-understate-gates-held-out-over-fires-were-derived-crossover-biases-read-as-exponent-errors)
 - [Top-k swaps at init: beta = 1 uniformly in N and k for Gaussian scores](findings_log.md#2026-11-19--top-k-swaps-at-init-beta--1-uniformly-in-n-and-k-for-gaussian-scores)
 - [A polar router step concentrates on its selected rows](findings_log.md#2026-11-19--a-polar-router-step-concentrates-on-its-selected-rows-the-unsplit-router-refusal-was-a-missing-nk12)
 - [Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)

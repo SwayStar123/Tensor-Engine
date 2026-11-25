@@ -65,8 +65,7 @@ O(1) base constants are what the engine leaves open.
 - **Not transferred:** no per-group constant. The role match of `cross_arch.architecture_part` (arm (d)'s export,
   generated below) matches the embedding, the MLPs and their norms, the final norm and the head at their exact keys;
   the hybrid's attention block and its norm are ambiguous among dense's four, the delta mixers and their norms have no
-  candidate. κ is undetermined at **every** hybrid group: the first-step constants refuse the delta mixers' L2 norm of
-  q / k, and that refuses the whole first-step pass, matched groups included. No κ-conversion fires.
+  candidate. The committed export predates the current κ path and converts no group (below, "Arm (d)").
 - **Tuned on the hybrid itself** (reported as such, never the headline's Engine): the Engine's own proxy optimum on each
   hybrid (phase P), for the cost of transferring dense's base lr instead of tuning it ("Statistics").
 
@@ -134,15 +133,15 @@ makes them stale.
 
 | design | cubic | edge | quartic | mnar | diverge |
 |---|---|---|---|---|---|
-| fixed | 1.00 / 40.0 ; 0.96 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 40.0 ; 0.98 / 40.0 ; 0.002 [0.008] (0.002; 0) / 40.0 | 1.00 / 40.0 ; 0.89 / 40.0 ; 0.000 [0.006] (0.128; 0) / 40.0 | 1.00 / 40.0 ; 0.96 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.93 / 40.0 ; 0.89 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 |
-| registered | 1.00 / 16.3 ; 0.91 / 35.5 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 16.3 ; 0.96 / 35.4 ; 0.002 [0.008] (0.002; 0) / 40.0 | 1.00 / 18.0 ; 0.81 / 39.0 ; 0.000 [0.006] (0.112; 0) / 39.8 | 1.00 / 20.7 ; 0.91 / 35.6 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.89 / 28.9 ; 0.80 / 37.7 ; 0.000 [0.005] (0.000; 0) / 40.0 |
-| equal | 1.00 / 15.4 ; 0.86 / 36.1 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 15.3 ; 0.93 / 35.6 ; 0.002 [0.008] (0.002; 0) / 40.0 | 1.00 / 17.3 ; 0.69 / 39.0 ; 0.000 [0.006] (0.093; 0) / 39.8 | 1.00 / 20.1 ; 0.86 / 36.2 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.89 / 28.3 ; 0.74 / 37.9 ; 0.000 [0.005] (0.000; 0) / 40.0 |
+| fixed | 1.00 / 40.0 ; 0.95 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 40.0 ; 0.97 / 40.0 ; 0.002 [0.008] (0.002; 0) / 40.0 | 1.00 / 40.0 ; 0.89 / 40.0 ; 0.000 [0.006] (0.102; 0) / 40.0 | 1.00 / 40.0 ; 0.95 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.93 / 40.0 ; 0.87 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 |
+| registered | 1.00 / 16.4 ; 0.92 / 35.4 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 16.2 ; 0.93 / 35.1 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 17.6 ; 0.80 / 38.8 ; 0.000 [0.006] (0.085; 0) / 39.8 | 1.00 / 21.4 ; 0.92 / 35.8 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.89 / 28.9 ; 0.79 / 37.5 ; 0.000 [0.005] (0.000; 0) / 40.0 |
+| equal | 1.00 / 15.6 ; 0.87 / 36.1 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 15.2 ; 0.87 / 35.8 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 17.0 ; 0.71 / 39.0 ; 0.000 [0.006] (0.070; 0) / 39.8 | 1.00 / 20.8 ; 0.87 / 36.5 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.89 / 28.4 ; 0.74 / 37.9 ; 0.000 [0.005] (0.000; 0) / 40.0 |
 
 Ranges over the laws:
 
-- fixed: power 0.89–0.98 at f = 1, 0.93–1.00 at f = 0.5; seeds 40.0–40.0 / 40.0–40.0; size ≤ 0.002 [bound ≤ 0.008]
-- registered: power 0.80–0.96 at f = 1, 0.89–1.00 at f = 0.5; seeds 35.4–39.0 / 16.3–28.9; size ≤ 0.002 [bound ≤ 0.008]
-- equal: power 0.69–0.93 at f = 1, 0.89–1.00 at f = 0.5; seeds 35.6–39.0 / 15.3–28.3; size ≤ 0.002 [bound ≤ 0.008]
+- fixed: power 0.87–0.97 at f = 1, 0.93–1.00 at f = 0.5; seeds 40.0–40.0 / 40.0–40.0; size ≤ 0.002 [bound ≤ 0.008]
+- registered: power 0.79–0.93 at f = 1, 0.89–1.00 at f = 0.5; seeds 35.1–38.8 / 16.2–28.9; size ≤ 0.000 [bound ≤ 0.006]
+- equal: power 0.71–0.87 at f = 1, 0.89–1.00 at f = 0.5; seeds 35.8–39.0 / 15.2–28.4; size ≤ 0.000 [bound ≤ 0.006]
 
 <!-- /seed designs -->
 
@@ -186,12 +185,14 @@ Ranges over the laws:
   slope over log₂ width of the argmins of the local interpolants through each width's expected losses, with the
   compared seeds on seed 1's finite block, a diverged run a missing value (`plan.gate_curve`). τ = h/(2D) with D =
   log₂(2048/256) = 3 doublings: τ = 1/12 octave per doubling. The predicted drift is the engine's (`predictions.drift`;
-  the Engine against itself: "none"). "none" passes when the slope is shown within ±τ (TOST); "falls" when its upper
-  bound is below 0; "rises" when its lower bound is above 0 (the same test on the negated lr axis); "mixed" is reported
-  without a test. Each test is one-sided at the cell's stopping look's share ("Seeds"). FAIL means not shown (the bounds
-  miss, or the data show no optimum, `verdicts.NoOptimum`), not shown to drift. Gated on the Engine and SP arms; μP's 3
-  seeds make its slope and bounds descriptive. A width whose optimum lies beyond its extended grid decides without the
-  test: "beyond grid, consistent" where the prediction drifts that way (falls: below; rises: above), else FAIL.
+  the Engine against itself: "none", "undetermined" for an arm that steps a sign read, below). "none" passes when
+  the slope is shown within ±τ (TOST); "falls" when its upper bound is below 0; "rises" when its lower bound is above 0
+  (the same test on the negated lr axis); "mixed" and "undetermined" are reported without a test (slope and bounds
+  descriptive, no verdict, also where an optimum lies beyond the extended grid). Each test is one-sided at the cell's
+  stopping look's share ("Seeds"). FAIL means not shown (the bounds miss, or the data show no optimum,
+  `verdicts.NoOptimum`), not shown to drift. Gated on the Engine and SP arms; μP's 3 seeds make its slope and bounds
+  descriptive. A width whose optimum lies beyond its extended grid decides a tested prediction without the test:
+  "beyond grid, consistent" where the prediction drifts that way (falls: below; rises: above), else FAIL.
 - **Cross-architecture headline** (`analyze.headline`; per architecture, baseline and width; dense above the proxy,
   each hybrid at every width): the Engine zero-shot from dense (the architecture's engine rules at dense's Engine proxy
   optimum) minus the baseline tuned on that architecture at that width (the best seed-mean point of its compared block,
@@ -212,16 +213,70 @@ Ranges over the laws:
   is read within [−max δ_p, −min δ_p]; "falls" if every nonzero δ_p is positive, "rises" if every one is negative,
   "mixed" otherwise, "none" if all vanish. Init mismatches and the engine's derived multipliers (`Derivation.factors`,
   which the baselines lack) are listed, not read.
+- **Finite-width sign crossover** (`predictions.plateau`): the derived width exponents of a sign-like (Adam) step hold
+  for step one's action only past each read's crossover (P300 (8)), and P_eff and the meeting fan do not determine the
+  width drift of the loss-optimal lr: an engine-rendered toy on its plateau drifts −0.27 / −0.17 octaves per doubling
+  (referee of crossover round 2, `cl-ref-crossover-demo-2`). So no width drift is derived for an arm that steps a sign
+  read, on or off its plateau: the Engine and μP (which carries the Engine's update exponents) on dense, GDN and KDA
+  are **undetermined, not tested**; no slope interval is registered and no verdict is given; the OLS slope and its
+  bounds are reported descriptively where the data show an optimum, and no slope refutes an engine exponent. The
+  plateau is reported as a necessary condition: every stepped sign read (enumerated from the graph) at its hard use
+  count at the run's shape, T = 256 × 1024: h = (π/2)T − 1 ≈ 412,000, slope onset at τ ≈ 2.06·10⁶ against fans
+  256-704 (T is a threshold, not a bound on every input law: correlated uses can exceed it, P300 (9)). SP stays
+  "falls" by its update mismatch, but the same underived drift rides on every Adam arm, so a "falls" pass does not
+  isolate SP's mismatch from it (testing SP against the Engine's measured slope is the round-2 referee's open item).
+  Advisory, not a test: the step-one meeting fans measured on the Engine arm at this shape are 61-122 (dense) and
+  69-151 (hybrids) (referee of the crossover demo, `cl-ref-crossover-demo`); a step-one count does not bound the
+  trained one.
 - `python -m experiments.demos.analyze --root ROOT` computes every verdict; a section still waiting for runs says which.
 
 ## Arm (d): theory-converted constants across a pair (d-init)
 
 The release's arm (d) (`experiments/release/PROTOCOL.md`; `docs/research/cross_arch_conversion.md` §6, Theorem S's
-second form) on each `plan.PAIRS` pair, A → B, Engine arm, at the proxy, with κ at init from the engine (d-init) in
-place of a measured κ. Registered, not run: a pair runs only once its preconditions hold (below, generated). Today
-neither pair can: κ is undetermined at every hybrid group (the delta mixers' L2 `normalize` has no first-step rule).
-Another lead (`cl-134b-first-step`, stacked on #233) adds the L2 `normalize` and `delta_rule` first steps; once it
-lands, regenerating the export says whether the pairs fire.
+second form) on each `plan.PAIRS` pair, A → B, Engine arm, at the proxy, with κ at init as a finite-2V estimate in the
+engine's limit (d-init) in place of a measured κ. Registered, not run: a pair runs only once its preconditions hold
+(below, generated). The committed export predates the estimate path and cannot be regenerated on a cloud VM ("κ is an
+estimate"); its regeneration is unverified (`test_arm_d_inputs_are_current` xfails before comparing), so today neither
+pair fires.
+
+**κ is an estimate, not certified** (owner decision 2026-11-24, after the P410 referee showed by execution that a
+certified κ is out of reach for the release).
+- **Reported** (`tp.kappa.estimate`, `architecture_part._estimate`): per match, κ_g/κ_h as a finite-2V estimate: both
+  groups run in the limit at virtual width 2V only (V = 64), on the same probe batches per seed, Richardson-extrapolated
+  in the step, with its delta-method Monte Carlo standard error.
+  - An independent pilot of 12 seeds fixes each side's stencil step and the control-variate coefficients; the R = 12
+    production seeds after it are then independent rows, so the SE is a plain sd/√R (its calibration:
+    `test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12`).
+  - The legacy bound is not run: the export skips `cross_arch.architecture_part`'s first steps (matching does not
+    read them), so no particle-expansion or step-remainder refusal or premise enters. The export's `stated` lists only
+    what the estimate and the matching use.
+- **Operating point:** κ's probe batches are `architecture_part.KAPPA_BATCH` = 1 sequence × `predictions.TRACE_SEQ` = 32
+  positions, not the proxy's 256-sequence batch.
+  - At 256 the limit refuses whatever the compute: rank saturation at `blocks.0.mixer.wq` (P410).
+  - The binding side at V = 64 is the GDN / KDA per-head gates. Their transpose has 4·(V/2) = 128 particles, and its
+    regression can use all 2BP joint forward columns (step and held-out, P411). So only B = 1 (64 columns) clears both
+    gate checks by count. At B = 2 or 3 the regression can fill (P410 logged full rank at B = 2 on a hybrid). Dense's
+    K / V side (64·(V/2) = 2048 particles, P410) clears its 64 columns too.
+  - Clearing the counts is not a verified run: no end-to-end hybrid replica at B = 1, V = 64 has been executed (cost,
+    below). A refusal on another path would leave the group's ratio undetermined in the export.
+  - So this measures the first-step κ of a 1-sequence Adam step at init. Adam's map is nonlinear in the mean gradient, so
+    this differs from the trained 256-sequence step's κ. No correction is applied: the difference is part of the
+    `KAPPA_AT_INIT` premise here.
+- **Not guaranteed:**
+  - The band (ratio ± 2 SE, normal) is approximate. At R = 12 it may undercover, and no moment premise is checked.
+    Each side's κ is screened only by its own Monte Carlo term (not its step or particle terms) before the ratio is
+    formed, so a denominator near 0 can still leave a misleadingly tight band.
+  - The value is κ at the finite width 2V: the width limit's particle bias, the step term and the delta method's
+    second-order bias are neither bounded nor included in the band.
+  - κ is uncertified at any R. The width limit's remainder bound is not derived, and even exact means at the three
+    widths V/2, V, 2V cannot certify it (P410 §4, P411). Certification is future work (`docs/todo.md`).
+  - The 1-sequence estimand above, and that κ at init stands for Theorem S's κ.
+- **Cost:** 2 × 24 runs per match at 2V only, for the 3 matches per pair. The hybrids' limit ops dominate, not the
+  conditioning; the referee's rough lower bound is about 8 h per hybrid replica at V/2 (unmeasured at 2V, where it is
+  larger). Peak memory is about 16 GB at 2V only once each stencil forward's retained values are freed (not done), and
+  about 4.5× that without. The export therefore does not regenerate on a cloud VM (`tests/known_misses.py`, "arm d
+  inputs"). On tiny dense → GDN configs the export ran end to end (every ratio undetermined there: tiny widths
+  saturate).
 
 **Why per-group optima.** The rule S = D rests on a and on A's constants being per-group optima. With the demo's one
 global base lr on both sides, additive (Q) gives D − S = Σ_h [q_h(c*_A κ_g/κ_h) − q_h(c_a)] over the matched non-gated h
@@ -239,18 +294,28 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   its own, only their sum. This costs a and D little (flat direction), but the per-group signature below is read for
   the pair's sum only. The pass is not run jointly.
 - **Inputs** (frozen, `arm_d_inputs.json` and the block below, `python -m experiments.demos.architecture_part --write`;
-  `--check` and `test_arm_d_inputs_are_current` find it stale): per pair the match, κ_g and κ_h (6 significant
-  digits), e_h/e_g at the proxy, shares, gates, each variant's stepped groups and engine-arm refusal
-  (`cross_arch.architecture_part` on both variants' engine-arm traces at the proxy config, first step at B's batch,
-  betas and the trace's sequence `predictions.TRACE_SEQ`). The analysis and the plan read only
-  this export. Nothing measured.
+  `--check` and `test_arm_d_inputs_are_current` find it stale): per pair the match, the κ_g/κ_h estimate and its SE at
+  full precision, e_h/e_g at the proxy, shares, gates, each variant's stepped groups and engine-arm refusal
+  (`cross_arch.architecture_part` on both variants' engine-arm traces at the proxy config, without first steps; the
+  estimates at `KAPPA_BATCH`, B's betas and the trace's sequence `predictions.TRACE_SEQ`). The analysis
+  and the plan read only this export. Nothing measured.
 - **α̂.** The demo trains one horizon, so it has none. α̂ enters only through (e_h/e_g)^(1/(α̂+1)) where a matched
   group's ratio ≠ 1; the conversion refuses such a group without α̂ (`arm_d.conversion`). A pair with a ratio ≠ 1 needs
   A's per-group optima at a second horizon (c*_T ∝ T^(−α/(α+1))), which the plan does not run.
 - **Conversion** (`arm_d.conversion`). A matched group h of B gets c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1))
-  over its matches g (s_h = 1/m for one of m factors of a composed map, `FACTORISED_RATE_SPLIT`; else 1).
+  over its matches g, κ_g/κ_h the paired estimate (s_h = 1/m for one of m factors of a composed map,
+  `FACTORISED_RATE_SPLIT`; else 1).
 - **U** (`arm_d.unconverted`), each stepped B group once: the unmatched, the gated (non-empty gates), and the matched
-  ones with κ_g or κ_h undetermined. No taring.
+  ones whose paired ratio is undetermined. No taring.
+- **Tolerance (P306), on estimated κ** (`arm_d.tolerance`, `arm_d.TOLERANCE_STATED`). The loss budget is
+  Δ = κ_lcb h²/8 and the regret Σ_C k_h y_h²/2 with Σ_C k_h ≤ κ_ucb, so the common log error the converted groups may
+  carry is τ = (h/2)√(κ_lcb/κ_ucb) octaves (`arm_d.radius`; the two one-sided bounds hold jointly at 0.90 under
+  `verdicts.curvature_bound`'s seed model: per-seed second differences i.i.d. normal). A converted group passes iff
+  every match's estimated band r ± 2 SE has its farthest endpoint from the applied r, −log₂(1 − 2 SE / r), within τ.
+  Where not, the block names the replica count that would fit (plug-in, SE ∝ 1/√R). From the export alone τ = h/2 (an
+  upper limit); phase D rechecks at B's Engine curvature bounds (`plan.arm_d_blockers`), and the analysis reports each
+  group whose log₂(c_B,h / c*_B,h) exceeds τ. The band is an estimate, so passing it does not guarantee the regret stays
+  within Δ.
 - **Runs on B** (phase D, `plan.arm_d_plan`; seeds `plan.ARM_D_SEEDS` = 2–4): a = B at c*_B,h; b = B zero-shot at A's
   proxy optimum, a matched group at c*_A,g of its one match (several matches: refused), an unmatched one at c*_A;
   d0 = the conversion, U at its b value; d1 = d0 times one global scalar re-tuned on B (a `plan.ARM_D_GRID`-point
@@ -263,17 +328,17 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   inconclusive or insufficient as D − H is below −2 SE, within ±2 SE, or above 2 SE. Each SE is the per-seed values'
   sd over √3 (2 df); a diverged run makes the verdict undetermined. Reported: D1 = d1 − a, and per converted group
   log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction: pass, under the additive premise and the
-  premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`).
+  premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`), with κ estimated, not certified.
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
-  only; κ at init from the engine, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
-  zero-shot value A's global optimum.
+  only; κ at init estimated in the engine's limit at 1 sequence, not measured; U at its zero-shot value, not the gauge
+  default; unmatched groups' zero-shot value A's global optimum.
 - **Preconditions** per pair (`arm_d.blockers`, evaluated from the export): both variants' engine arms run; some
-  stepped B group is converted; no converted group needs α̂; and the conversion is not vacuous: a one-sided paired t
-  test (level 0.05, 2 df) sees d0 below b with power ≥ 0.95 when the conversion is right (`arm_d.power`). The power
-  reads the quadratic model in log₂ lr with every converted group's curvature the global κ (stated: read as an upper
-  bound on each), so the gain is κ Σ_h m_h²/2 over the conversion's moves m_h = log₂(c_B,h / b_h), against the paired
-  sd √2σ, at r = σ/(κh²) = 0.05, the least noise the release's power table considers. A pair failing it is vacuous at
-  any noise the release plans for.
+  stepped B group is converted; every converted ratio's estimated band is within τ; no converted group needs α̂; and the
+  conversion is not vacuous: a one-sided paired t test (level 0.05, 2 df) sees d0 below b with best-case power ≥ 0.95
+  when the conversion is right (`arm_d.power`). The power reads the quadratic model in log₂ lr with Σ_C k_h ≤ κ, so the
+  gain is at most κ max_h m_h²/2 over the conversion's moves m_h = log₂(c_B,h / b_h), against the paired sd √2σ, at
+  r = σ/(κh²) = 0.05, the least noise the release's power table considers. A pair failing it is vacuous at any noise
+  the release plans for; one passing it can have much lower power when the curvature lies on less moved groups.
 - **Cost** (`plan.arm_d_cost`, `sweep.config_gpu_hours` at the proxy config, before extensions): 5 scan runs per
   stepped group on A and B, and on B (stepped groups + 4) × 3 + 7 more; the wall-clock on `plan.ARM_D_GPUS` GPUs, each
   scan step after the one before (A and B side by side), then B's runs, then d1's best. Per pair below; the groups,
@@ -281,8 +346,8 @@ would read "fail". The arm therefore tunes each group on both variants first, as
 
 <!-- arm (d) inputs: generated by `python -m experiments.demos.architecture_part --write`; do not edit -->
 
-- **dense → gdn**: cannot fire: no group is converted (unmatched 57, κ undetermined 3; its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)). Runs 694, 10.5 GPU-h before extensions.
-- **dense → kda**: cannot fire: no group is converted (unmatched 60, κ undetermined 3; its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)). Runs 718, 10.9 GPU-h before extensions.
+- **dense → gdn**: cannot fire: no group is converted (unmatched 57, κ ratio undetermined 3; source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)). Runs 694, 10.5 GPU-h before extensions.
+- **dense → kda**: cannot fire: no group is converted (unmatched 60, κ ratio undetermined 3; source kappa: its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)). Runs 718, 10.9 GPU-h before extensions.
 
 <!-- /arm (d) inputs -->
 
@@ -327,17 +392,23 @@ would read "fail". The arm therefore tunes each group on both variants first, as
 
 ### Width transfer, per variant
 
-| variant | stated | arm | axis | predicted optimum drift | slope interval | mismatched updates | engine factors (unread) |
+| variant | stated | arm | axis | predicted optimum drift | exponent-mismatch slope interval | mismatched updates | engine factors (unread) |
 |---|---|---|---|---|---|---|---|
-| dense | 38 | Engine | width | none | [0, 0] |  |  |
+| dense | 38 | Engine | width | undetermined | not derived |  |  |
 | dense |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
-| dense |  | μP | width | none | [0, 0] |  |  |
-| gdn | 41 | Engine | width | none | [0, 0] |  |  |
+| dense |  | μP | width | undetermined | not derived |  |  |
+| gdn | 41 | Engine | width | undetermined | not derived |  |  |
 | gdn |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.a_proj.weight` 1, `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.a_proj.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.a_proj.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
-| gdn |  | μP | width | none | [0, 0] |  |  |
-| kda | 43 | Engine | width | none | [0, 0] |  |  |
+| gdn |  | μP | width | undetermined | not derived |  |  |
+| kda | 43 | Engine | width | undetermined | not derived |  |  |
 | kda |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.f_down.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.f_down.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.f_down.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
-| kda |  | μP | width | none | [0, 0] |  |  |
+| kda |  | μP | width | undetermined | not derived |  |  |
+
+Hard-uses crossovers at the run's shape (`plateau`; a necessary condition for any width-drift prediction, not a sufficient one: a sign-stepped arm's "none" is undetermined):
+
+- dense, width: 29 of 29 stepped sign reads off their plateau (fans 256-704, slope onsets 2.059e+06-2.059e+06)
+- gdn, width: 38 of 38 stepped sign reads off their plateau (fans 256-704, slope onsets 2.059e+06-2.059e+06)
+- kda, width: 38 of 38 stepped sign reads off their plateau (fans 256-704, slope onsets 2.059e+06-2.059e+06)
 
 <!-- /predictions -->
 
@@ -382,3 +453,17 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
   (`verdicts.NoOptimum` in the gate).
 - 2026-11-18, before any run: predictions and arm (d)'s inputs regenerated on train 1123 (#283's ε sizing, #277's
   κ particle-bias refusal, #259's gates): KDA's `f_down` / `f_up` ε exponents and the stated sets move; no pair fires.
+- 2026-11-24, before any run (owner decision after the P410 referee): arm (d)'s κ is an estimate, not certified. The
+  conversion applies the κ_g/κ_h finite-2V estimate with its Monte Carlo SE, probed at 1 sequence (the only batch
+  whose gate regression clears by count at V = 64, P411; not run end to end), not 256, on production rows independent
+  of the pilot that fixes the step and the controls; the legacy bound is not run. κ is uncertified at any R. The P306
+  tolerance (on the band's farthest endpoint) and the regret logic are kept, on the estimated band; the power screen
+  is best case. The committed export's fields were renamed to this schema by hand (its refusals unchanged, all κ
+  undetermined); it stays stale.
+- 2026-11-24, before any run (referee of the crossover demo): a "none" width drift needs every stepped sign read past
+  its hard-uses crossover at the run's shape (`predictions.plateau`); none is, so the Engine and μP cells on dense, GDN
+  and KDA are undetermined, not tested; SP's "falls" stands.
+- 2026-11-24, before any run (second review of #418): the crossover gate enumerates every stepped sign read from the
+  graph; an undetermined cell registers no slope interval and gets no verdict, its slope and bounds descriptive.
+- 2026-11-24, before any run (referee of crossover round 2): a sign-stepped arm's "none" is undetermined on or off its
+  plateau (P_eff does not fix the optimum's drift); the plateau is reported as a necessary condition.

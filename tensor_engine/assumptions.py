@@ -757,6 +757,22 @@ GAUSSIAN_BACKWARD_LAW = Stated(
     "backward. The claims give its second moment only; claims.TRANSPOSE_EVENT_PROGRAM gives no law.",
 )
 
+REPEATED_SELECTION = Stated(
+    "repeated selection",
+    "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
+    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
+    "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
+    "as not cancelling.",
+    consequence=("reshape_backward_scatter",),
+)
+
+UNDERIVED_DEPTH_SUM = Stated(
+    "underived depth sum",
+    "a history stream's update keeps no depth sum of its writes (a renormalised stream, `Primitive.depth_share`), so a "
+    "read of it whose scale the loss ignores has its own parameter's gradient read at the stream's state, where it "
+    "sees only the writes: not derived.",
+)
+
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
@@ -1715,8 +1731,9 @@ CONTRACTED_CONCAT_AXIS = Stated(
 # stated by `parameterize` for training scales on a graph with a positions axis
 PER_TOKEN_POSITIONS = Stated(
     "per-token positions",
-    "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
-    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
+    "the graph's `positions` (the sign-step P_eff's declared growth) is not grown with the tokens per step B: grown "
+    "with B the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds); P_eff's own B-dependence need not be a power "
+    "(a target mean shared across uses makes it fall with B toward that mean's limit, `effective_positions.collisions`)")
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(
@@ -1781,6 +1798,16 @@ FIXED_EPS_PARTICLES = Stated(
     "particle error is read as the replicas' t-interval plus the `kappa particle bias` bound, uncertified at the run's "
     "N, screened (not certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling "
     "of V. Not derived.")
+# `norm._clamped_l2` where the clamp's branch reads an input whose particle noise the tape does not track
+CLAMP_BRANCH_PARTICLES = Stated(
+    "clamp branch particles",
+    "an L2 clamp x / max(||x||, eps), eps > 0, decides each row's branch on an input carrying untracked particle "
+    "error d (`select.UNTRACKED`): its branches agree on the threshold (x / eps), so its leading value moves by O(d) "
+    "as a smooth map's; its Jacobian jumps by -u u^T / eps (u = x / ||x||) on the rows d carries across. Assumed, not "
+    "derived: the signed, cotangent-weighted effect of those jumps on what is read has the particle bias's power "
+    "series in 1/V. A smooth density of ||x0|| and a centred d of RMS O(V^-1/2) do not imply it: d = +-V^-1/2 "
+    "radially below eps and 0 above is centred, yet every crossing is outward and the mean jump is of order "
+    "V^-1/2 / eps.")
 
 # `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
 DELTA_RULE_ROWS = Stated(

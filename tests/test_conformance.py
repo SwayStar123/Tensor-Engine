@@ -813,7 +813,8 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
-        assert off(checks[axis], CONVOLUTION_SIZES) == []
+        claimed = [c for c in checks[axis] if c.quantity in ("forward", "grad", "delta", "param")]
+        assert off(claimed, CONVOLUTION_SIZES) == []
 
 
 @cache
@@ -831,10 +832,10 @@ def _node_map_setup(aggregate, options):
 
 
 def _node_map_checks(aggregate, edit=lambda rules: rules, seeds=GRAPH_SEEDS, **options):
-    """``options``: the module's (`MessagePassing`); a bias fuses the readout's weight with it (unobservable)."""
+    """``options``: the module's (`MessagePassing`)."""
     build, example, traced, derivation, rules = _node_map_setup(aggregate, tuple(sorted(options.items())))
     checks = validate.module_conformance(build, example, traced, derivation, edit(rules.copy()), ADAM, ratios=(1, 2, 4),
-                                         seeds=seeds, device="cpu", allow_unobservable=options.get("bias", False))
+                                         seeds=seeds, device="cpu")
     return traced, checks["width"]
 
 
@@ -869,7 +870,7 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     """The node map with a two-feature biased readout (the probe's GCN), its bias drawn at std 1 so that it leads W h
     (0.09 at width 32) over the widths: every check passes (head.bias forward -0.09 se 0.04, held-out +0.05)."""
     traced, checks = _node_map_checks("index_add", seeds=BIASED_SEEDS, bias_std=1.0, **BIASED)
-    assert expected_quantities(traced.graph) - set(traced.unobservable) <= measured(checks)
+    assert expected_quantities(traced.graph) <= measured(checks)
     assert off(checks, GRAPH_SIZES) == []
 
 
@@ -1356,6 +1357,25 @@ def test_an_expected_deviation_is_open_on_its_side_and_must_be_seen_in_some_run(
         Deviation("forward", "x", "both", "no side")
 
 
+def test_only_a_derived_offset_is_spared_being_seen_and_only_where_its_premise_is_stated():
+    """An ordinary offset within the allowance must still be seen (`stale`); one derived under a premise
+    (`Deviation.derived`, `Deviation.premises`) is not, and attaching it to a run that does not state the premise raises
+    (`expect`)."""
+    from tensor_engine.assumptions import Stated
+    premise = Stated("a test premise", "the offset's theory")
+    ordinary = Deviation("forward", "x", UPPER, "a small offset", offset=-0.1)
+    derived = replace(ordinary, derived=True, premises=(premise,))
+    run = [replace(_check(-0.1), stated=(premise,))]
+    assert stale([expect(run, [ordinary], "width")], [ordinary], 0.15) == [ordinary]
+    assert stale([expect(run, [derived], "width")], [derived], 0.15) == []
+    with pytest.raises(ValueError, match="does not state"):
+        expect([_check(-0.1)], [derived], "width")
+    with pytest.raises(ValueError, match="derived, but no offset"):
+        Deviation("forward", "x", UPPER, "no offset", derived=True, premises=(premise,))
+    with pytest.raises(ValueError, match="premises, but not derived"):
+        replace(ordinary, premises=(premise,))
+
+
 def test_a_bounded_deviation_is_gated_on_both_sides():
     """An offset gates two-sided around engine + offset (the lookup's -1/2, the use mean's); a cap gates the open side
     at the cap (the piecewise, dual crossovers): each fires beyond its edge plus k se, on either side."""
@@ -1494,8 +1514,8 @@ def test_the_slope_is_the_seeds_mean_log_slope():
     seeds = np.exp(np.outer(x, rng.normal(1.0, 0.1, 12)) + rng.normal(0, 0.05, (3, 12)))
     slopes = np.array([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
     whole = (slopes.mean(), slopes.std(ddof=1) / math.sqrt(12))
-    assert validate.fit(x, seeds, 1) == pytest.approx(whole)
-    assert validate.fit(x, seeds, 2) == pytest.approx(tuple(v / 2 for v in whole))
+    assert validate.fit(x, seeds, 1, varying=False) == pytest.approx((*whole, 1.0))     # paired: every seed's share
+    assert validate.fit(x, seeds, 2, varying=False) == pytest.approx((*(v / 2 for v in whole), 1.0))
 
 
 def _fires(runs, allowance, shift=0.0) -> float:
@@ -1503,7 +1523,7 @@ def _fires(runs, allowance, shift=0.0) -> float:
     ERROR_RATE fails, each shifted by ``shift`` (alternating in sign if a pair)."""
     shifts = np.resize(np.atleast_1d(shift), len(runs))
     def check(slopes):
-        f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1)
+        f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1, varying=False)
         return Check("delta", "x", 0.0, f.slope, f.se, len(slopes))
     return float(np.mean([check(s + d).failure(allowance, validate.ERROR_RATE) is not None
                           for s, d in zip(runs, shifts)]))
@@ -1595,29 +1615,30 @@ def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_
     assert _through_logits(g, out.producer) == expected
 
 
-def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
-    """`COEFFICIENT_GRADIENT`'s unattained reading (Cauchy-Schwarz plus a measured L^-1/2) cuts the mixing's gradient
-    alone where the streams start as copies (`HyperResidual.unattained_inputs`): grad B is an upper bound along every
-    axis; the write's (C) and a mix weight's (A) gradients are not."""
+@pytest.mark.parametrize("copied", [True, False])
+def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_reading_is_the_bound(copied):
+    """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`HyperResidual.unattained_inputs`),
+    on streams that start apart too (findings_log 2026-11-24). Grad B is an upper bound where its exponent is the
+    full count's Cauchy-Schwarz bound: along depth, and along width in the training reading. Along width at init it is
+    the sqrt(count) reading of `COEFFICIENT_GRADIENT_INDEPENDENCE`, stated and two-sided. The write's (C) and a mix
+    weight's (A) gradients are bounded nowhere."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     from tensor_engine.bounds import bounds
-    from tensor_engine.primitives.hyper_residual import conformance_graph
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=())
-    for axis in ("width", "depth"):
-        found = bounds(d, d, axis, None)
-        assert found[("grad", "B")].side == UPPER
-        assert ("grad", "C") not in found and ("grad", "A") not in found
-
-
-def test_a_multi_stream_mixing_s_own_gradient_is_attained_off_copies(monkeypatch):
-    """Where the streams do not start as copies, `COEFFICIENT_GRADIENT` cuts no input of the multi-stream residual."""
-    from tensor_engine import copies
     from tensor_engine.claims import COEFFICIENT_GRADIENT
     from tensor_engine.primitives.hyper_residual import conformance_graph
-    g = conformance_graph()
+    g = conformance_graph(copied=copied)
     (op,) = (op for op in g.ops if op.kind == "hyper_residual")
     assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset({1})
-    monkeypatch.setattr(copies, "exact_axes", lambda graph: {})
-    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset()
+    d = derive_for(g, ADAM, init_independent_of=())
+    init = evaluate_resolved(g, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                             d.evaluated_factors)
+    marked = {(grads.assumptions.gradient_scale, axis): bounds(d, grads, axis, None)
+              for grads in (d, init) for axis in ("width", "depth")}
+    two_sided = (GradientScale.INIT, "width")
+    assert {key for key, found in marked.items() if ("grad", "B") not in found} == {two_sided}
+    assert all(found[("grad", "B")].side == UPPER for key, found in marked.items() if key != two_sided)
+    assert COEFFICIENT_GRADIENT_INDEPENDENCE in d.stated      # a `Check`'s stated assumptions are the derivation's
+    assert all(("grad", name) not in found for found in marked.values() for name in "CA")
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
@@ -1769,7 +1790,8 @@ def test_primitive_case(kind, axis, opt):
 
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations is not tuple))
 def test_primitive_case_deviations_are_seen(kind):
-    """Each deviation of a case is seen, beyond the allowance on its side, in some run of the case (`stale`)."""
+    """Each deviation of a case but those derived under premises is seen, beyond the allowance on its side, in some run
+    of the case (`stale`)."""
     case = _cases()[kind]
     assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
 
@@ -1783,6 +1805,22 @@ def test_primitive_case_misses_are_listed():
     assert sorted(misses.keys() - known.keys(), key=str) == [], "unlisted: add them to tests/known_misses.py"
     assert sorted(known.keys() - misses.keys(), key=str) == [], "closed: remove them from tests/known_misses.py"
     assert {key: cap for key, cap in misses.items() if known[key] != cap} == {}, "caps differ from the list's"
+
+
+def test_state_direction_bends_are_the_same_under_each_case_optimizer():
+    """A case's `depth_read.STATE_SHARE` offsets render Adam's init for all its runs: each query's bend is the same
+    under each optimizer the case runs."""
+    from tensor_engine.primitives.depth_read import STATE_SHARE, state_direction_bends
+    checked = 0
+    for kind, case in sorted(_cases().items()):
+        offsets = {} if case.deviations is tuple else {d.name: d.offset for d in case.deviations()
+                                                       if d.why == STATE_SHARE}
+        for opt in case.optimizers if offsets else ():
+            checked += 1
+            with _deriving(_plain_derivation(case), solve):
+                assert state_direction_bends(case.graph(), _optimizer(opt), dict(case.kwargs)) == pytest.approx(
+                    offsets, abs=1e-9), (kind, opt)
+    assert checked, "no case carries a query's finite-depth bend"
 
 
 # seeds of the fast routed run: the power rule's need on route experts / Muon

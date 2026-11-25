@@ -10,10 +10,10 @@ theorems (the bridge to the engine: `netsor_general_master_theorem`, `netsor_mom
 `netsor_rank_stability`, the training corollaries of area Programs and `block_master_theorem`) to bad-event
 probabilities in a rate ideal: O(n⁻²), hence summable, hence a.s. under EVERY coupling of the widths and, under the
 product coupling, equivalent to a.s. Yang's nonlinearities and test functions are polynomially bounded; ours are
-jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). n⁻² is the rate of
-this proof (fourth-moment LLN), not the sharp one: O(n^-q) for every q is expected (Marcinkiewicz–Zygmund), not
-proved, and TP IVb's a.s. rate (c − c̊ = Õ(n^-1/2), i.e. n^(1/2−δ)(c − c̊) → 0 a.s., docs/papers/tp4b.md Thm 2.6.10
-[tex: TP4b.tex:1219-1239]) is not covered. No rule computes from them and they have no exponent reading.
+jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). The fourth-moment
+LLN gives O(n⁻²) at fixed tolerance. O(n^-q) for every q remains open here. Area Outer proves TP4b Thm 2.6.10's
+Gaussian Õ(n^-1/2) scalar rate on primitive programs under the corresponding a.s. or complete input rate
+(`nexort_scalar_rate_as`, `nexort_scalar_rate`). No rule computes from these claims and they have no exponent reading.
 """
 from __future__ import annotations
 
@@ -244,8 +244,9 @@ NETSOR_BPLIKE_MASTER_AS = Claim(
                "is Z = L ξ, L = `limStage (cls mat tr)`, a centred Gaussian with E Z_a Z_b = σ_aσ_b E φ_a φ_b(Z) "
                "for uses of one matrix in one orientation and 0 otherwise (Wx, Wᵀy independent): TP2's "
                "`eqn:extendedMuSigma`; (3) the O(n⁻²) and a.s. convergence of `netsor_general_master_as` to "
-               "E ψ(Z). Input G-vars with nonzero means and BP-like stated in φ: `netsor_bplike_inputs`. Not covered: "
-               "a parity holding only on reachable G-var values (G2); polynomially bounded φ, ψ (G5)."),
+               "E ψ(Z). For Gaussian initial G-vars see `netsor_bplike_inputs`. For executed parity with PL "
+               "feedback see `netsor_bplike_plus_master_as`. Gaussian identification for general Borel "
+               "polynomially bounded maps is open (G5a)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (rd : Fin M → Bool),
@@ -418,9 +419,11 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
                "n^δ-neighbourhood of the executed rows (`ExecStable`, with Gaussian distance moments by the Poincaré "
                "inequality in `DistMoment` / `Concentrate`, `ExecL2`), and the in-probability statement upgrades to "
                "bad events O(n⁻²) (`ProgramsAS.master_complete_of_momBdd`), hence a.s. under every coupling "
-               "(`ProgramsAS.master_as_of_momBdd`). Not covered: random initial scalars θ → θ̊ a.s. (complete "
-               "convergence can fail there, P70 §4; a.s. on the given space is open), A3(1) parameter-only "
-               "moments, non-pseudo-Lipschitz classes. Gaussian weights, square n x n matrices; the constant C is "
+               "(`ProgramsAS.master_as_of_momBdd`). For random initial scalars and A3(1) continuous parameter-only "
+               "moments, `master_initial_ae` gives a.s. convergence on the given space and `master_initial_complete` "
+               "gives summability under complete scalar convergence (P70 §4); in NE⊗OR⊤, `nexort_ae` gives the "
+               "given-space a.s. result and `nexort_as_init_not_complete` formalises the obstruction to complete "
+               "convergence. Gaussian weights, square n x n matrices; the constant C is "
                "non-effective (it depends on the threshold N_ε of the in-probability statement): the rate serves "
                "summability, not a quantitative bound."),
     terms=(),
@@ -939,8 +942,8 @@ NETSOR_BPLIKE_INPUTS = Claim(
                "Cov Z^v = S; Z^v uncorrelated with Z^g; E Z^g_s Z^g_t = σ_sσ_t E φ_s φ_t(Z) for uses of one matrix "
                "in one orientation, else 0; PL test averages of (v_j, g_j) have bad events in every rate ideal and "
                "converge a.s. under any coupling. (0) Transpose-free programs (TP1 NETSOR) are BP-like with no "
-               "readouts. Not covered: a parity holding only on reachable G-var values (G2); polynomially bounded "
-               "φ, ψ (G5)."),
+               "readouts. This claim requires parity on all G-var values and PL φ, ψ. "
+               "`netsor_bplike_plus_master_as` uses parity on the executed program with moment feedback."),
     terms=(),
     lean_identity=f"""
 (∀ {{d : ℕ}} (tr : ℕ → Bool) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ) (K : ℕ), (∀ k, tr k = false) →
@@ -989,8 +992,10 @@ NETSOR_INITIAL_SCALARS = Claim(
                "ideal I, degree-1 test averages and every moment have bad events in I against the limits of the "
                "program at c₀; (2) a.s. under any coupling. Proof: `scalar_close_I` (`frozen_close_I` is its "
                "scalar-free case). On the JointPL route the in-probability case, random scalars included, is "
-               "`netsor_moment_random_scalars`; rates and a.s. on the JointPL route are open. Not covered: initial "
-               "vectors on this route."),
+               "`netsor_moment_random_scalars`. The `master_initial_*` claims cover JointPL with initial vectors "
+               "and scalars a.s. on the given space, or completely under complete scalar convergence; in the "
+               "outer-program formulation `nexort_scalar_rate_as` propagates the a.s. Õ(n^-1/2) rate with Gaussian "
+               "vector inputs. The arbitrary rate ideal here is specific to the `StableLipAt` result."),
     terms=(),
     lean_identity=f"""
 (∀ {{r : ℕ}} (i : Fin r) (g : (k : ℕ) → (Fin k → ℝ) → ℝ) (k q : ℕ) (L : ℝ), Limits.PseudoLipschitz (g k) L q →
