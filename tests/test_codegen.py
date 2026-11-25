@@ -18,7 +18,7 @@ from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises
 from tensor_engine.codegen import generate
-from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
 from tensor_engine.solve import QUALIFYING_KINDS
@@ -390,13 +390,14 @@ def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
 
 
 class FrozenHidden(torch.nn.Module):
-    def __init__(self, width):
+    """A pretrained (frozen) hidden layer between trained ones; ``bias``: its pretrained bias too."""
+    def __init__(self, width, bias=False):
         super().__init__()
         self.a = torch.nn.Linear(8, width)
-        self.b = torch.nn.Linear(width, width)
+        self.b = torch.nn.Linear(width, width, bias=bias)
         self.c = torch.nn.Linear(width, 8)
-        self.b.weight.requires_grad_(False)
-        self.b.bias.requires_grad_(False)
+        for p in self.b.parameters():
+            p.requires_grad_(False)
 
     def forward(self, x):
         return self.c(torch.relu(self.b(torch.relu(self.a(x)))))
@@ -415,6 +416,17 @@ def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
                      seq_len=1)
         else:
             traced.apply_multipliers(model, rules, {"width": 64}, derivation=d, seq_len=1)
+
+
+def test_a_pretrained_bias_refuses_the_unit_gauges_init_moments():
+    """A pretrained bias's values are the checkpoint's, not the rules': its output RMS (the unit gauge's op constant)
+    is refused, by name, before any multiplier is applied."""
+    traced = trace(lambda w: FrozenHidden(w, bias=True), lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"},
+                   pretrained=True)
+    d = derive(traced.graph)
+    rules = parameterize(d, ADAM, gauge=UnitInit())
+    with pytest.raises(DerivationError, match="b.bias is a pretrained value"):
+        traced.apply_multipliers(FrozenHidden(64, bias=True), rules, {"width": 64}, derivation=d, seq_len=1)
 
 
 class FrozenZeroBias(torch.nn.Module):
