@@ -38,6 +38,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
+from tensor_engine.norm_ball import NormBall
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
@@ -1672,6 +1673,43 @@ def test_measure_runs_updates_through_the_selected_step(monkeypatch):
     events.clear()
     validate.measure(mlp(), ADAM, "width", **kwargs, step=2)
     assert events == ["zero_grad", "step", "zero_grad", "step"]
+
+
+def _norm_ball_lookup():
+    """A width-wide lookup whose columns a norm ball renormalises in place as the forward reads them."""
+    g = Graph()
+    y = g.linear(g.input("x", g.dim("vocab")), g.dim("hidden", width=1), "E")
+    g.limit_columns(y, NormBall(0.01))
+    g.loss(g.linear(g.act(y, "tanh"), g.dim("out"), "W_out"))
+    return g
+
+
+class _DrawingOptimizer(validate.EngineOptimizer):
+    """An update that draws from the RNG (as a stochastic rounding would)."""
+
+    def step(self):
+        torch.rand(())
+        super().step()
+
+
+@pytest.mark.parametrize("kind", ["dropout", "keymask", "norm ball", "drawing step"])
+def test_one_run_measures_every_selected_step_as_a_run_per_step(kind, monkeypatch):
+    """`validate.measure_steps` at steps 1 and 3 equals `measure` at each, exactly, where the passes draw dropout masks
+    or top-k selections, the after-step forward renormalises a norm ball's columns, or the update draws from the RNG
+    (a measured update leaves the parameters and the RNG as an unmeasured one)."""
+    if kind == "norm ball":
+        graph, kwargs = _norm_ball_lookup(), {"base": {"vocab": 64, "hidden": 16, "out": 4}, "batch": 2, "seq": 4}
+    else:
+        case = _cases()["dropout" if kind == "drawing step" else kind]
+        kwargs = {k: v for k, v in case.kwargs if k in ("base", "batch", "seq")}
+        graph = case.graph()
+    if kind == "drawing step":
+        monkeypatch.setattr(validate, "EngineOptimizer", _DrawingOptimizer)
+    graph = validate.at_measurement(graph, kwargs["base"], {}, batch=kwargs["batch"], seq=kwargs["seq"])
+    run = dict(kwargs, base_depth={}, seeds=2, derivation=derive_for(graph, ADAM))
+    together = validate.measure_steps(graph, ADAM, "width", (1, 2), **run, steps=(1, 3))
+    for step in (1, 3):
+        assert repr(together[step][2:]) == repr(validate.measure(graph, ADAM, "width", (1, 2), **run, step=step)[2:])
 
 
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------
