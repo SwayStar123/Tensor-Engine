@@ -475,10 +475,10 @@ def _embedding(zero_readout: bool) -> Graph:
 
 def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum():
     """The embedding stepped alone at one sequence of 2 tokens over 512: a seed whose held-out ids miss the step's
-    gives the exact zero row (a = b = 0 at every width, no step read, `_unread`), one sharing an id pilots and moves;
-    W (read densely) always moves. Behind a zero readout the step moves no row: not that stratum but a non-move, which
-    the pilot refuses at either seed. `first_steps` from the unread seed: its first replica is the zero row at every
-    width and a later one pilots the shared step."""
+    gives the exact zero row (a = b = 0 at every width, no step read, `_unread`; not under decoupled decay, which
+    moves every row), one sharing an id pilots and moves; W (read densely) always moves. Behind a zero readout the
+    step moves no row: not that stratum but a non-move, which the pilot refuses at either seed. `first_steps` from the
+    unread seed: its first replica is the zero row at every width and a later one pilots the shared step."""
     base = {"vocab": 512, "d_model": 4, "classes": 8}
     settings = (DEFAULT_BETAS, 1, 2, PROBE["data"], PROBE["run"], 8)
 
@@ -491,6 +491,9 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     model = _model(_embedding(False), ADAM, base)
     zero, _, _ = kappa._seed_row(model, "embed", ADAM, *settings, disjoint, None)
     assert not zero.row.any() and zero.rounding == [0.0] * 4 and zero.step is None, zero
+    decayed, _, _ = kappa._seed_row(model, "embed", ADAM, *settings[:4], kappa.Run(weight_decay=0.5), 8, disjoint,
+                                    None)
+    assert decayed.step is not None and decayed.row.mean(0)[0] != 0, decayed     # decay moves every row
     moving, _, _ = kappa._seed_row(model, "embed", ADAM, *settings, shared, None)
     assert moving.step is not None and moving.row.mean(0)[0] != 0, moving
     dense, _, _ = kappa._seed_row(model, "W", ADAM, *settings, disjoint, None)
