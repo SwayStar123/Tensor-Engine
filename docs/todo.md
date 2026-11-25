@@ -209,7 +209,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Now: the library path and the release
 
 - **Premise checks (PR #456).** Open: premises checkable at init or the first steps still labelled unverifiable
-  (split each); `spread_attention` raises on the DeepSeek V4.1 module (pre-existing).
+  (split each); `spread_attention` raises on the DeepSeek V4.1 module (pre-existing). The mHC mixing gradient's one-sided reading
+  covers every stream derived from copies (`copies.flows`), also where large per-copy writes may decorrelate them: a
+  two-sided reading there needs a bound on the deviation. V4.1's indexer head sums (`mix_1`, `mix_5`) are unmeasured
+  (no recorded layout for `*_broadcast_source`).
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

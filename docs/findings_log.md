@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-25 — The release refutations: mHC mixes are copies (a constant, no exponent); routes and eps hold
+
+On #456's checks with drawn ids declared data (V4.1 replica: uniform ids and English text bytes, init, 1 and 3 Adam
+steps, seed blocks 0 / 8 / 16):
+- `orthogonal mixed terms` was false on every measured V4.1 / zoo `multi_stream` mix: the streams start as copies with
+  positive gates, executed / orthogonal init RMS 1.92-1.96 (coherent bound 2) on the stream mixes, 0.96-1.09 on the
+  f2 indexer head sums. Every V4.1 mix sums a fixed dim, so the readings differ by a constant: reading all 8 coherent
+  moves 0 of 581 release rows. A fixed-size mix now states `non-negatively correlated mixed terms` and reads
+  `claims.WEIGHTED_SUM_NONNEGATIVE` (s^2 sum E u_i^2 <= E y^2 <= n s^2 sum E u_i^2, Lean-proved), checked one-sidedly:
+  margin at its ceiling in every cell, null 0/60, an x / -x plant refutes. `Mix.predict`'s sqrt(n) reaches no output
+  there: `GraphModel.unpredicted` already refuses these mixes.
+- `uncorrelated selected members` was never refuted on a route (the old reach report gave a multi-premise check's
+  verdict to each premise). Routes hold (margins 7-157); one init block on bytes reads 0.3, a type-I error: per-expert
+  sign flips of `W_down` leave the init law invariant, so the sign-flip null is exact there (null 0/60).
+- `norm eps dominance` on GDN / KDA (delta-rule output norms, eps moment exponent 0): #427 removes it from all 420 /
+  441 rows with no coefficient change; the rows then rest on #427's unchecked floored-divisor attainment statements,
+  whose low row tail (min m / eps near 0, mean about 2000) is #427's open item.
+- #384's V4.1 rows `grad sinkhorn_2` / `sinkhorn_3` (depth -0.45 / -0.43 against 0) were an engine reading: the
+  decoder's streams continue the encoder's copies, so the mixing gradient's source-constant part (minus the later
+  writes' gradients, by the norms' scale invariance) sums like L^(1/2 - alpha); `HyperResidual.unattained_inputs`
+  marked only exact copies. It now marks streams derived from copies (one-sided reading). `alpha_pre` (-1.05 against
+  -2) is subleading at depths 2-8: block 0's gradient is exactly zero, slopes steepen to -2.09 / -2.16 at 16-32.
+
 ## 2026-11-24 — Premise checks refute stated assumptions on release and zoo models
 
 Every `Stated` now has a `validate` check or an `Unverifiable` label (403 sites: 32 checked by 28 checks, 371 labelled;
