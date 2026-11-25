@@ -10,7 +10,7 @@ import torch
 
 from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
-from tensor_engine.primitives import PRIMITIVES, conformance_cases
+from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import POSITION_WISE, POSITIVE, PositionMap, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
@@ -158,6 +158,8 @@ PLANTED = [
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
       for fact in ("forward_zero", "backward_zero", "constants", "changes")),
+    # a fully masked row (`_constant_patterns`: logits all -inf) taken as having a nonzero sum
+    *(("constants", kind, "divisor_nonzero", _plant(True)) for kind in ("softmax", "feature_softmax", "pool")),
 ]
 
 
@@ -192,6 +194,81 @@ def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):
     refuted = [site.layer for site in _all_sites() if site.op is op
                and soundness.check(site, ("linear_inputs",))["linear_inputs"]]
     assert later.layer in refuted and 0 not in refuted
+
+
+# ----- the divisor guard's coverage ------------------------------------------------------------------------------------
+_DIVIDING = {"softmax", "log_softmax", "layer_norm", "rms_norm", "normalize", "div", "true_divide", "divide",
+             "reciprocal", "rsqrt", "sinkhorn", "mean", "batch_norm", "group_norm", "instance_norm"}
+
+# dividing ops whose divisor cannot vanish, and why: their zero, constant and change rules need no guard
+NONVANISHING = {
+    "depth_read": "a softmax over unmasked depth logits (max-subtracted: a sum of at least 1) and sqrt(ms + eps)",
+    "dropout": "1 - p, p < 1",
+    "feature_reduce": "a mean's entry count",
+    "keymask": "integer position arithmetic only",
+    "position_reduce": "a mean's position count",
+    "residual": "the normalised step's sqrt(ms + eps), eps > 0",
+    "rope": "constant frequencies",
+    "scale": "a fixed factor, or a table refused where it holds a zero",
+    "sink_softmax": "the sink logit is in every row's sum",
+    "spatial_pool": "an average's window count",
+}
+
+
+def _divides(fn, seen) -> bool:
+    """Whether ``fn`` (and the engine functions it calls) divides or normalises."""
+    import ast
+    import inspect
+    import sys
+    import textwrap
+    if fn in seen:
+        return False
+    seen.add(fn)
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    except (OSError, TypeError):
+        return False
+    module = sys.modules.get(getattr(fn, "__module__", ""))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.BinOp, ast.AugAssign)) and isinstance(node.op, ast.Div):
+            return True
+        if isinstance(node, ast.Attribute) and (node.attr in _DIVIDING or "avg_pool" in node.attr):
+            return True                     # called, or picked from a table of functions
+        if isinstance(node, ast.Call):
+            f = node.func
+            name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
+            if name in _DIVIDING:
+                return True
+            owner = module if isinstance(f, ast.Name) else (
+                sys.modules.get(f"tensor_engine.{f.value.id}") if isinstance(f, ast.Attribute)
+                and isinstance(f.value, ast.Name) else None)
+            target = getattr(owner, name, None) if owner is not None and name else None
+            if callable(target) and getattr(target, "__module__", "").startswith("tensor_engine") \
+                    and _divides(target, seen):
+                return True
+    return False
+
+
+def test_every_dividing_op_guards_its_claims_or_lists_why_its_divisor_cannot_vanish(monkeypatch):
+    """A dividing op (its `run` divides or normalises, found by reading it) is listed in `NONVANISHING`, or none of its
+    zero, constant and change rules claims anything once `divisor_nonzero` proves nothing: each reads the guard."""
+    dividing = {kind for kind, p in PRIMITIVES.items() if _divides(type(p).run, set())}
+    assert set(NONVANISHING) <= dividing, sorted(set(NONVANISHING) - dividing)
+    guarded = dividing - set(NONVANISHING)
+    assert {"norm", "route", "softmax", "feature_softmax", "pool"} <= guarded
+    sites = _all_sites()
+    for kind in guarded:
+        monkeypatch.setattr(type(PRIMITIVES[kind]), "divisor_nonzero", _plant(False))
+    for site in (site for site in sites if site.op.kind in guarded):
+        prim, op = of(site.op), site.op
+        for z, pz in soundness._zero_patterns(site):
+            assert not prim.forward_zero(op, z, pz), (op.kind, z)
+            xs, p = prim.backward_zero(op, z, pz)
+            assert not any(xs) and not p, (op.kind, z)
+            for moved in site.free:
+                d = [i == moved for i in range(len(op.inputs))]
+                assert prim.changes(op, d, z, [a and not b for a, b in zip(z, d)], False, pz), (op.kind, z)
+        assert soundness.check(site, ("constants",)).get("constants") is None, op.kind
 
 
 # ----- calibration: valid identities pass, small local violations do not ---------------------------------------------

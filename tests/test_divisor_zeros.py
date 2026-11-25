@@ -1,12 +1,20 @@
 """Zero and epsilon rules of the ops that divide (norm, normalised residual, normalised route) agree with their executed
 divisor: an identically zero statistic over a floor is eps-set, over no floor 0 / 0 (no zero claimed), a zero branch
 over a nonzero stream is neither, and a sum of scores not certified positive may vanish."""
+import types
+
 import torch
 
 from tensor_engine import Graph, Mono
 from tensor_engine.onset import eps_dominated, zero_at_init
 from tensor_engine.primitives import of
 from tensor_engine.primitives.dependence import Step
+
+
+def _step(op, constants, out_shape, dtype=torch.float64):
+    """A per-entry rule's view of ``op`` given its inputs' known values, executed in ``dtype``."""
+    return Step(op, types.SimpleNamespace(dtype=dtype), [tuple(c.shape) for c in constants], out_shape, None,
+                constants, None, (None,) * len(constants))
 
 
 def _residual(zero_stream: bool):
@@ -52,7 +60,7 @@ def test_an_eps_free_one_entry_layer_norm_has_no_constant_zero_entry():
     for eps, zero in ((1e-6, True), (0.0, False)):
         g = _norm(eps, 1)
         op = next(op for op in g.ops if op.kind == "norm")
-        step = Step(op, None, [(3, 1)], (3, 1), None, [torch.full((3, 1), float("nan"))], None, (None,))
+        step = _step(op, [torch.full((3, 1), float("nan"))], (3, 1))
         assert bool((of(op).constants(op, step) == 0).all()) is zero
 
 
@@ -62,7 +70,7 @@ def test_a_zero_gain_certifies_zero_only_over_a_nonzero_divisor():
     row = torch.tensor([[1.0, 1.0], [1.0, -1.0]], dtype=torch.float64)
     for eps, zero in ((0.0, [False, True]), (1e-6, [True, True])):
         op = next(op for op in _norm(eps, 2, constant_gain=0.0).ops if op.kind == "norm")
-        step = Step(op, None, [(2, 2)], (2, 2), None, [row], None, (None,))
+        step = _step(op, [row], (2, 2))
         assert (of(op).constants(op, step) == 0).all(-1).tolist() == zero
         executed = 0.0 * torch.nn.functional.layer_norm(row, (2,), eps=eps)
         assert (executed == 0).all(-1).tolist() == zero
@@ -72,8 +80,42 @@ def test_a_statistic_within_rounding_is_no_evidence():
     """A known row [0.1] x 3 centres to a rounding residue here but executes as 0 / 0: no zero is certified."""
     op = next(op for op in _norm(0.0, 3, constant_gain=0.0).ops if op.kind == "norm")
     row = torch.full((1, 3), 0.1, dtype=torch.float64)
-    assert not (of(op).constants(op, Step(op, None, [(1, 3)], (1, 3), None, [row], None, (None,))) == 0).any()
+    assert not (of(op).constants(op, _step(op, [row], (1, 3))) == 0).any()
     assert bool(torch.nn.functional.layer_norm(row.float(), (3,), eps=0.0).isnan().all())
+
+
+def test_the_divisor_is_decided_in_the_executed_dtype():
+    """[1e-30, -1e-30] has a positive variance in float64 but underflows to 0 in float32, where an eps-free layer norm
+    of gain 0 executes as NaN: certified zero in float64 only."""
+    op = next(op for op in _norm(0.0, 2, constant_gain=0.0).ops if op.kind == "norm")
+    row = torch.tensor([[1e-30, -1e-30]], dtype=torch.float64)
+    for dtype, zero in ((torch.float64, True), (torch.float32, False)):
+        assert bool((of(op).constants(op, _step(op, [row], (1, 2), dtype)) == 0).all()) is zero
+        assert bool((0.0 * torch.nn.functional.layer_norm(row.to(dtype), (2,), eps=0.0) == 0).all()) is zero
+
+
+def test_a_known_zero_score_row_wins_over_a_positive_floor():
+    """Scores certified positive by their producer, but known to be all zero in a row: 0 / 0 there, no zero."""
+    op = _route("bounded_decay")
+    scores = torch.tensor([[0.0, 0.0], [0.5, 0.5]], dtype=torch.float64)
+    known = of(op).constants(op, _step(op, [scores, torch.zeros(2, 2, 3, dtype=torch.float64)], (2, 3)))
+    assert (known == 0).all(-1).tolist() == [False, True]
+
+
+def test_a_fully_masked_softmax_row_certifies_nothing():
+    """Every logit of a row at -inf (a fully padded row) executes as NaN: neither softmax certifies its zeros there,
+    while a row keeping a finite logit certifies its masked entries."""
+    from tensor_engine.primitives import conformance_cases
+    from tests.derivation_grid import GRAPHS
+    inf = float("-inf")
+    for op, logits, row in (
+            (next(op for op in GRAPHS["transformer"]().ops if op.kind == "softmax"),
+             torch.tensor([[[0.0, inf], [inf, inf]]], dtype=torch.float64), (0, 1)),
+            (next(op for op in conformance_cases()["feature_softmax"].graph().ops if op.kind == "feature_softmax"),
+             torch.tensor([[0.0, inf], [inf, inf]], dtype=torch.float64), (1,))):
+        known = of(op).constants(op, _step(op, [logits], tuple(logits.shape)))
+        assert bool(of(op).run(op, [logits], None, None)[row].isnan().all())
+        assert known[row].isnan().all() and (~known.isnan()).any()
 
 
 def _route(router: str):
@@ -88,13 +130,13 @@ def test_a_normalised_route_over_unsigned_scores_claims_no_zero():
     from tensor_engine import torch_ops
     executed = torch_ops.route(torch.tensor([[1.0, -1.0]]), torch.zeros(1, 2, 3), 2, normalize=True)
     assert bool(executed.isnan().all())
+    values = torch.zeros(1, 2, 3, dtype=torch.float64)
     for router, claimed in (("tanh", False), ("sigmoid", False), ("bounded_decay", True)):
         op = _route(router)
         assert of(op).forward_zero(op, [False, True], None) is claimed
-        step = Step(op, None, [(1, 2), (1, 2, 3)], (1, 3), None,
-                    [torch.tensor([[1.0, -1.0]], dtype=torch.float64), torch.zeros(1, 2, 3, dtype=torch.float64)],
-                    None, (None, None))
-        assert bool((of(op).constants(op, step) == 0).all()) is claimed
+        for scores, zero in ((torch.full((1, 2), float("nan")), claimed), (torch.tensor([[1.0, -1.0]]), False)):
+            step = _step(op, [scores.double(), values], (1, 3))
+            assert bool((of(op).constants(op, step) == 0).all()) is zero
 
 
 def test_a_route_change_across_a_singular_sum_is_a_change():

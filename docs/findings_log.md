@@ -16,7 +16,8 @@ builders storing the graph's P_eff as a use's own (T after a pool executing T / 
 vanishing selected sum and in an eps-free one-entry layer norm's constants; the pool's bias a writer, not a gate; the
 oracle probing only first layers. The final check added: an omitted P_eff fixed before a projection (`Graph.along`)
 and zeros or unchanged outputs certified over an unproven divisor (an eps-free norm's zero gain on a constant row, a
-route's scores moving off a zero sum); every such rule now reads `Primitive.divisor_nonzero`.
+route's scores moving off a zero sum); every such rule now reads `Primitive.divisor_nonzero`, decided in the executed
+dtype (float32 underflow) and covering softmax rows fully masked, a known row's values winning over a producer's floor.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
