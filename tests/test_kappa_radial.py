@@ -6,10 +6,10 @@ b_perp = (K - 1) v / (2K) d^2/dc^2 ||z||^2 (the readout's self-terms, which the 
 W (behind the norm) and out (z fixed), and the closed form (K - 1) v n eta^2 / K for the norm's gain under Adam's first
 step at eps 0 (a pure sign: zdot_j^2 does not read W; a retained eps refuses). The engine's E[b] (`kappa._run`, the
 shipped replica path at one virtual width) matches the executed E[b] (`kappa.executed`) within `Z` standard errors; the
-previous in-span reading (K - 1 - D), a mutant without b_perp and, at K = 8 where it is 1/7 of b_perp, a
-one-fixed-direction reading (K - 2) miss it. Calibrated (at the default eps 1e-12, its share of the step ~1e-9) on
-three further seed sets s = 1, 2, 3: engine replica seeds and executed seeds each offset by 100000 s (K = 8: 512
-replicas, 1024 executed seeds; else 96, 512). The engine and executed rows are independent seed streams (different
+previous in-span reading (K - 1 - D), a mutant without b_perp and, at K = 8 where it is 1/7 of b_perp, a one-fixed-direction
+reading (K - 2) miss it. Calibrated at eps 0 (`test_the_calibration_sets_reproduce`; eps 1e-12 gives the same
+digits) on three further seed sets s = 1, 2, 3: engine replica seeds and executed seeds each offset by 100000 s (K = 8:
+512 replicas, 1024 executed seeds; else 96, 512). The engine and executed rows are independent seed streams (different
 generators), so z = (executed - engine) / hypot of their se's, per set s = 1 / 2 / 3:
   K = 8:   match -1.47 / -0.77 / -1.94, (K - 2) +6.3 / +7.0 / +5.9, in-span +43.5 / +44.0 / +43.2,
            none +52.9 / +53.7 / +53.0
