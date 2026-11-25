@@ -5,13 +5,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-24 — κ's rounding is an estimated component; replica locality is proved from the graph
 
-Codex review of #446: 1e-10 of the final readout's products bounds nothing upstream (relu(u + 1e8) - 1e8 moves a and
-b by 70-170 times that estimate), so `KAPPA_ROUNDING_ESTIMATE` is an empirical estimate (the larger of that share and
-the logits' ECnoise level near the step, which covers the 1e8 case within 14-34x and refuses 1e12) with a resolution
-guard, carried through
-the estimator by interval enclosure (a second-order expansion missed 0.148148 by 0.0015) and through the leave-one-out
-adjustment exactly. A regroup of (position, batch) storage back to (batch, position) mixes examples while the ids stay
-disjoint: the zero stratum now needs `_batch_local`. An all-zero pilot leaves `estimate` undetermined.
+Codex review of #446: 1e-10 of the final readout's products bounds nothing upstream (relu(u + 1e8) - 1e8 moves a and b
+by 70-170 times that estimate), so `KAPPA_ROUNDING_ESTIMATE` is an empirical estimate (the larger of that share and the
+logits' ECnoise level near the step, which covers the 1e8 case within 14-34x and refuses 1e12) with a resolution guard,
+carried through the estimator by interval enclosure (a second-order expansion missed 0.148148 by 0.0015) and through the
+leave-one-out adjustment exactly. A regroup of (position, batch) storage back to (batch, position) mixes examples while
+the ids stay disjoint: the zero stratum now needs `_batch_local`. An all-zero pilot leaves `estimate` undetermined.
 
 ## 2026-11-24 — The three-width particle bias is refuted as a bound; embedding replicas off the shared-id event are exact zeros
 
