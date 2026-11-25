@@ -38,8 +38,8 @@ from tensor_engine.bounds import LOWER, bounds
 from tensor_engine.errors import MissingScale
 from tensor_engine.torch_model import AxisRatios, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, backward_pass, compared, fit,
-                                    measure_first_step, module_conformance, n_tests)
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, Finding, backward_pass, compared,
+                                    fit, measure_first_step, module_conformance, n_tests)
 from tests import cached, known_misses, release_status
 from tests.known_misses import RELEASE_MODELS
 from tests.sign_law import (LawCheck, _pair_sums, _resampled, law_check, law_statistic, mean_square, move, moves,
@@ -53,7 +53,7 @@ MIN_CELL_DRAWS = 4              # at least this many per cell, so a cell's condi
 EXPECTED_ALARMS = 20            # the held-out check's resamples: this many over the gate's level
 CRITICAL_ALARMS = 100           # the null's resamples: this many beyond its quantiles
 POWERED = 0.99                  # powered row: this share of its null's resamples resolves LAW_POWER
-PREMISE_LEVEL = ERROR_RATE      # a LAW row whose premise reads p at most this (per row, not Bonferroni) is unresolved
+PREMISE_LEVEL = ERROR_RATE      # a LAW row whose premise reads p at most this over the model's LAW rows is unresolved
 CALIBRATION = 2                 # the declared size tolerance: the gate's false-alarm rate within twice its level
 RESOLUTION = 0.01               # the LAW rows' declared slope resolution: the scale of the observed law gaps
 LAW_POWER = RESOLUTION / 2      # powered: margin within it, so a missed RESOLUTION gap is a null alarm
@@ -147,7 +147,7 @@ def _cell_draws(seeds: int) -> int:
 
 def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
     """{parameter: (the law's mean square (`sign_law.mean_square`), off, action, (fan-in, outputs), `sign_law.moves`,
-    2 ``draws`` `sign_law.null_draws`: design, then held out)} of the ``uses`` on the init kernels of the pass ``measured`` (`measure_first_step` at ``seed``) records, tied to it by
+    the row's own (move, law) then 2 ``draws`` `sign_law.null_draws`, design and held out)} of the ``uses`` on the init kernels of the pass ``measured`` (`measure_first_step` at ``seed``) records, tied to it by
     bit-equal gradient norms (float64, one thread order). U = sign(G), independent of the rendered eps; its zeros are
     structural only (an output with no cotangent, an input column that is zero: any other zero entry raises).
     ``action``: the norm of the isolated update's output X ΔWᵀ (`StepMeasure.updates`, per unit lr); ``off``: its log
@@ -181,8 +181,9 @@ def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
         if action == 0:     # no move: its measured change is zero, so the row is `_undefined`
             out[name] = 0.0, math.nan, action, (Xc.shape[1], len(G)), (math.nan, math.nan), None
             continue
-        out[name] = (mean_square(Xc, D, rows), math.log(action / sign), action, (Xc.shape[1], len(G)),
-                     moves(Xc, D, gen), null_draws(Xc, D, rows, gen, 2 * draws))
+        law, pair = mean_square(Xc, D, rows), moves(Xc, D, gen)
+        out[name] = (law, math.log(action / sign), action, (Xc.shape[1], len(G)), pair,
+                     np.concatenate([[(pair[0], law)], null_draws(Xc, D, rows, gen, 2 * draws)]))
     return out
 
 
@@ -275,14 +276,25 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
             check = compared(key, e.delta[t], f, seeds, "width", WIDTH_RATIOS, rows=[key], unsound=unsound,
                              crossed=crossed, bound=one_sided.get(key), stated=e.stated)
             checks["width", "delta", f"{g} -> {t}"] = replace(check, name=f"{g} -> {t}")
+    if only:        # a part's level is its caller's (`_missed`)
+        return checks
     level = _level(checks)
     return {key: replace(c, null=_null(c, level)) if isinstance(c, LawCheck) and c.draws is not None else c
             for key, c in checks.items()}
 
 
+def _design(c: LawCheck) -> np.ndarray:
+    """``c``'s own cell and its design rotations (`_mean_squares`)."""
+    return c.draws[:, :, :1 + (c.draws.shape[2] - 1) // 2]
+
+
+def _held_out(c: LawCheck) -> np.ndarray:
+    return c.draws[:, :, 1 + (c.draws.shape[2] - 1) // 2:]
+
+
 def _null(c: LawCheck, level: float):
-    """``c``'s null at ``level`` from its design rotations (`row_null`)."""
-    return row_null(_x(), c.draws[:, :, :c.draws.shape[2] // 2], level, LAW_POWER, CRITICAL_ALARMS)
+    """``c``'s null at ``level`` from its own cells and design rotations (`row_null`)."""
+    return row_null(_x(), _design(c), level, LAW_POWER, CRITICAL_ALARMS)
 
 
 def _x() -> np.ndarray:
@@ -294,13 +306,19 @@ def _missed(checks: dict, level: float | None = None) -> dict:
     undetermined), "invalid" (a finite measured slope against a prediction that is not: no comparison), failing
     their allowance plus their margin ("miss") or not resolving their power target ("underpowered"), Bonferroni over
     all of them (`_level`) unless ``level`` is given. A LAW row is gated at its own null (`row_null`: the law is exact
-    under its premise, so no allowance) with power target LAW_POWER; it is unresolved where its premise reads p at most
-    PREMISE_LEVEL (`premise_p`: the null and the law rest on it, and no other gate covers the row) and undetermined
+    under its premise, so no allowance); it is underpowered where its null's resamples resolve LAW_POWER in less than
+    POWERED of them or its own margin does not; unresolved where its premise reads p at most PREMISE_LEVEL over the
+    model's LAW rows (`premise_p`: the null and the law rest on it, and no other gate covers the row); undetermined
     where the executed step's departure from sign adds OFF_SIGN_CAP or more. An exponent row's allowance and target
-    are SMALL_SIZES."""
+    are SMALL_SIZES; a deterministic `Finding` misses where it fails."""
     level = _level(checks) if level is None else level
+    premise = PREMISE_LEVEL / max(1, sum(isinstance(c, LawCheck) and bool(c.premise) for c in checks.values()))
     out = {}
     for key, c in checks.items():
+        if isinstance(c, Finding):
+            if c.failed is not None:
+                out[key] = "miss", str(c)
+            continue
         law = isinstance(c, LawCheck)
         if c.undetermined is None and not math.isfinite(c.measured):
             c = replace(c, undetermined=f"undefined: measured slope {c.measured}")
@@ -313,7 +331,7 @@ def _missed(checks: dict, level: float | None = None) -> dict:
         if c.undetermined is not None:
             out[key] = f"undetermined ({c.undetermined.split(':')[0]})", str(c)
             continue
-        if law and c.premise[1] <= PREMISE_LEVEL:
+        if law and c.premise[1] <= premise:
             out[key] = "unresolved (premise refuted)", f"{c}: premise shift {c.premise[0]:+.4f}, p {c.premise[1]:.2g}"
             continue
         if law and (c.null is None or c.null.level != level):
@@ -368,16 +386,15 @@ def test_every_release_status_row_is_a_release_models_and_every_miss_has_an_owne
     """The status rows (`release_status`) are the release models' checks' groups, and each "miss" names its owner."""
     assert names() == RELEASE_MODELS
     found = release_status.status()
-    assert {model for model, _ in found} <= set(RELEASE_MODELS)
-    assert {group for _, group in found} <= set(release_status.GROUPS)
-    assert [(m, g, k) for (m, g), rows in found.items() for k, (state, _) in rows.items()
-            if state == "miss" and release_status.owner(m, g, k) is None] == []
+    assert set(found) == {(m, g) for m in RELEASE_MODELS for g in release_status.GROUPS}
+    misses = {(m, g, k) for (m, g), rows in found.items() for k, (state, _) in rows.items() if state == "miss"}
+    assert misses == set(release_status.OWNERS)
 
 
 def _miss_params() -> list:
     return [pytest.param(model, group, key, id=f"{model}-{group}-{key[-1]}", marks=pytest.mark.xfail(
-                strict=True, reason=f"owner: {release_status.owner(model, group, key)}"))
-            for (model, group), rows in sorted(release_status.status().items())
+                strict=True, reason=f"owner: {release_status.OWNERS[model, group, key]}"))
+            for (model, group), rows in sorted(release_status.status(complete=False).items())
             for key, (state, _) in rows.items() if state == "miss"]
 
 
@@ -501,27 +518,38 @@ def test_the_pair_sums_series_is_the_direct_sum():
     rest.diagonal(dim1=1, dim2=2).fill_(1)
     direct = (A[:, :, None] * A[:, None, :] * C / rest).sum((1, 2))
     assert torch.allclose(_pair_sums(A, C), direct, rtol=1e-11, atol=0)
+    for top in (0.2, 0.3):      # rho 0.4 (some thirty terms) and 0.6, past SERIES_TERMS (the direct loop)
+        a = torch.full((1, 300), 1.0, dtype=torch.float64)
+        a[0, :2] = math.sqrt(top / (1 - 2 * top) * 298)
+        q, a2 = (a ** 2).sum(1), a ** 2
+        rest = q[:, None, None] - a2[:, :, None] - a2[:, None, :]
+        rest.diagonal(dim1=1, dim2=2).fill_(1)
+        direct = (a[:, :, None] * a[:, None, :] * C / rest).sum((1, 2))
+        assert torch.allclose(_pair_sums(a, C), direct, rtol=1e-11, atol=0)
 
 
+@pytest.mark.slow       # about 6 minutes: 600 rows x 48 cells x 9 rotations
 def test_the_row_null_holds_its_level_on_fresh_draws_of_the_premise():
-    """`row_null` at level 0.1 on rows drawn afresh from the law's premise (`_inputs`' Gaussian columns, independent
-    Gaussian cotangents; fan 8, 16, 32 x 4 outputs over 32 rows, STEP_SEEDS seeds, 8 rotations per cell): the share of
-    rows whose own statistic falls outside their null is within a binomial band at ERROR_RATE of the level."""
-    gen, x, level, rows = torch.Generator().manual_seed(0), _x(), 0.1, 200
+    """`row_null` at level 0.05 on rows drawn afresh from the law's premise (`_inputs`' Gaussian columns, independent
+    Gaussian cotangents; fan 16, 32, 64 x 4 outputs over 32 rows, STEP_SEEDS seeds, MIN_CELL_DRAWS rotations per cell,
+    the fewest the checks use): the share of rows whose own statistic falls outside their null is within a two-sided
+    binomial band at ERROR_RATE of the level."""
+    gen, x, level, rows = torch.Generator().manual_seed(0), _x(), 0.05, 600
     ones = torch.ones(4, dtype=torch.bool)
     alarms = 0
     for _ in range(rows):
         actual, draws = [], []
-        for n in (8, 16, 32):
+        for n in (16, 32, 64):
             cells = [(_inputs(32, n, gen), torch.randn(32, 4, generator=gen, dtype=torch.float64))
                      for _ in range(STEP_SEEDS)]
             actual.append([(move(X, D), mean_square(X, D, ones)) for X, D in cells])
-            draws.append([null_draws(X, D, ones, gen, 8) for X, D in cells])
+            draws.append([null_draws(X, D, ones, gen, MIN_CELL_DRAWS) for X, D in cells])
         actual = np.array(actual)
         error, se = law_statistic(x, actual[..., 0], actual[..., 1])
-        null = row_null(x, np.array(draws), level, LAW_POWER, EXPECTED_ALARMS)
+        null = row_null(x, np.concatenate([actual[:, :, None], np.array(draws)], 2), level, LAW_POWER,
+                        EXPECTED_ALARMS)
         alarms += not null.low <= error / se <= null.high
-    assert stats.binomtest(alarms, rows, level, alternative="greater").pvalue > ERROR_RATE
+    assert stats.binomtest(alarms, rows, level).pvalue > ERROR_RATE, alarms
 
 
 @pytest.mark.slow
@@ -539,7 +567,7 @@ def test_the_law_gate_is_calibrated_on_each_rows_held_out_rotations(model):
     for key, c in checks.items():
         if not isinstance(c, LawCheck) or missed.get(key, ("gated",))[0] not in ("gated", "miss", "underpowered"):
             continue
-        held = c.draws[:, :, c.draws.shape[2] // 2:]
+        held = _held_out(c)
         counts = dict.fromkeys(rates, 0)
         for start in range(0, resamples, 2 ** 14):
             error, se = _resampled(x, held, min(2 ** 14, resamples - start), rng)
@@ -620,6 +648,9 @@ def _disagreements(a: dict, b: dict) -> list[str]:
     out = []
     for key, x in a.items():
         y = b[key]
+        if isinstance(x, Finding):      # deterministic: the blocks agree on whether it fails
+            out += [] if (x.failed is None) == (y.failed is None) else [f"{key}: {x} and {y}"]
+            continue
         ex, ey = (c.measured - (c.engine if math.isfinite(c.engine) else 0) for c in (x, y))
         if not (math.isfinite(ex) and math.isfinite(ey)):    # an output the step leaves unchanged
             out += [] if not (math.isfinite(ex) or math.isfinite(ey)) else [
@@ -694,7 +725,7 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
         with pytest.raises(AssertionError, match="unlisted") as rejected:
             _ratchet(release_status.rows(model, group), checks(model, perturbed=targets))
         assert all(repr(k) in str(rejected.value) for k in planted_keys)
-    planted = {(model, group): {key: found for key, found in rows.items()} for group, rows in fired.items()}
+    planted = {(model, group): rows for group, rows in fired.items()}
     others = tuple(m for m in known_misses.MISSES if not m.model)    # the gate is silent without release blockers
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: {"README.md": (0o644, b"readme\n"),

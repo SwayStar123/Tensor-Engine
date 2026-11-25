@@ -174,9 +174,7 @@ def main(out: Path) -> int:
     head = head_files()
     files = export(head, rules)
     found = blockers(head, files, rules) + [f"{m.model} {m.group} {m.key!r}: known conformance miss"
-                                            for m in release_blockers()] + [
-        f"{model} {group} {key!r}: release check {state}" for (model, group), rows in release_status.status().items()
-        for key, (state, _) in rows.items()]
+                                            for m in release_blockers()] + release_status.blockers()
     if found:
         print("\n".join(found))
         counts = sorted(collections.Counter(line.split(": ")[1] for line in found).items())

@@ -22,50 +22,40 @@ _ALPHA_PRE = ("PR #473's comment on #384: subleading at STACK_RATIOS' depths (bl
               "reaches -2.09 between depths 16 and 32)")
 _LAW = ("todo R6 (finite width past a token-mixing op): the matrix reads its delta-rule mixer's output, its first step "
         "below the finite law with the law's premise not refuted on its cells")
-# "miss" rows' owners, by (model, group, check key's name); a miss with none fails `test_every_miss_has_an_owner`
-OWNERS = {
-    **{(model, "release conformance", "out.weight"): _JOINT for model in ("llama dense", "llama gdn", "llama kda")},
-    ("deepseek_v41", "release conformance", "sinkhorn_2"): _SINKHORN,
-    ("deepseek_v41", "release conformance", "sinkhorn_3"): _SINKHORN,
-    ("deepseek_v41", "release conformance", "enc.0.attn.hc.alpha_pre"): _ALPHA_PRE,
-}
-OWNER_PATTERNS = (     # (model, group, name prefix or suffix) -> owner, for families of rows
-    (("llama kda", "release conformance", ".mixer."), _KDA_GATE),
-    (("deepseek_v41", "release conformance", ""), _V41_CHANGES),
-    (("llama gdn", "release first step", ".mixer.wo.weight -> "), _LAW),
-    (("llama kda", "release first step", ".mixer.wo.weight -> "), _LAW),
-)
+# "miss" rows' owners, by (model, group, check key): a miss with none fails
+# `test_every_release_status_row_is_a_release_models_and_every_miss_has_an_owner`
+OWNERS = {}
 
 
-def status() -> dict:
-    """{(model, group): {check key: (status, measured)}} as generated."""
-    data = json.loads(PATH.read_text(encoding="utf-8")) if PATH.exists() else {}
-    return {(model, group): {tuple(json.loads(key)): tuple(value) for key, value in rows.items()}
-            for model, groups in data.items() for group, rows in groups.items()}
+def status(complete: bool = True) -> dict:
+    """{(model, group): {check key: (status, measured)}} as generated; ``complete``: every release model's every group,
+    else it raises (an absent entry is not a pass)."""
+    from tests.known_misses import RELEASE_MODELS
+    data = json.loads(PATH.read_text(encoding="utf-8"))
+    found = {(model, group): {tuple(json.loads(key)): tuple(value) for key, value in rows.items()}
+             for model, groups in data.items() for group, rows in groups.items()}
+    if complete and (missing := sorted({(m, g) for m in RELEASE_MODELS for g in GROUPS} - set(found))):
+        raise ValueError(f"{PATH.name} has no status for {missing}: generate it (`python -m tests.release_status`)")
+    return found
 
 
 def rows(model: str, group: str) -> dict:
     """{check key: status} of ``model``'s ``group``: what its ratchet requires."""
-    return {key: value[0] for key, value in status().get((model, group), {}).items()}
+    return {key: value[0] for key, value in status(complete=False).get((model, group), {}).items()}
 
 
-def owner(model: str, group: str, key: tuple) -> str | None:
-    found = OWNERS.get((model, group, key[-1]))
-    if found is not None:
-        return found
-    return next((who for (m, g, part), who in OWNER_PATTERNS if (m, g) == (model, group) and part in key[-1]), None)
-
-
-def blockers(model: str) -> list[str]:
-    """``model``'s rows that do not pass, each blocking its export and failing its coefficients."""
-    return [f"{group} {key}: {state}: {measured}" for (m, group), found in sorted(status().items()) if m == model
+def blockers(model: str | None = None) -> list[str]:
+    """The rows that do not pass (``model``'s, default every model's), each blocking its export and failing its
+    coefficients, as "model group key: release check status: measured"."""
+    return [f"{m} {group} {key!r}: release check {state}: {measured}"
+            for (m, group), found in sorted(status().items()) if model in (None, m)
             for key, (state, measured) in found.items()]
 
 
 def write(model: str) -> None:
     """Runs ``model``'s checks (`test_release_checks`) and records their non-passing rows in PATH."""
     from tests import test_release_checks as checks
-    data = json.loads(PATH.read_text(encoding="utf-8")) if PATH.exists() else {}
+    data = json.loads(PATH.read_text(encoding="utf-8"))
     data[model] = {group: {json.dumps(list(key)): list(found)
                            for key, found in sorted(checks._missed(build(model)).items())}
                    for group, build in (("release conformance", checks._conformance),

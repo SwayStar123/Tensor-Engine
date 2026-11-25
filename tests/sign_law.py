@@ -26,9 +26,9 @@ SERIES_TERMS = 40   # beyond this many terms (rho above ~0.47) the pair sums run
 
 def _pair_sums(A: torch.Tensor, C: torch.Tensor) -> torch.Tensor:
     """Per output (row a of ``A``, q = |a|²), S = Σ_{j≠k} a_j a_k C_jk / (q − a_j² − a_k²) (``C``'s diagonal is 0).
-    With s = a²/q and rho = the largest s_j + s_k below 1: 1/(q − u) = (1/q) Σ_p (s_j + s_k)^p, so S is a sum of
-    matrix products (a s^l)ᵀ C (a s^(p−l)), its remainder after P terms at most rho^(P+1)/(1 − rho) times
-    (1/q) Σ|a_j a_k C_jk|; past SERIES_TERMS terms, the direct loop."""
+    With s = a²/q and rho the largest s_j + s_k over j ≠ k (below 1): 1/(q − u) = (1/q) Σ_p (s_j + s_k)^p, so S is a
+    sum of matrix products (a s^l)ᵀ C (a s^(p−l)), its remainder after P terms at most rho^P / (1 − rho) times
+    (1/q) Σ|a_j a_k C_jk|; past SERIES_TERMS terms, the direct loop. Both run in blocks of outputs (BLOCK)."""
     n = A.shape[1]
     q = (A ** 2).sum(1)
     if not bool((q > 0).all()):
@@ -39,14 +39,15 @@ def _pair_sums(A: torch.Tensor, C: torch.Tensor) -> torch.Tensor:
     terms = SERIES_TERMS + 1 if rho >= 1 else math.ceil(math.log(SERIES_TOL * (1 - rho)) / math.log(rho)) \
         if rho > 0 else 1
     if terms <= SERIES_TERMS:
-        powers = [A]
-        for _ in range(terms):
-            powers.append(powers[-1] * s)
-        products = [b @ C for b in powers]
-        total = torch.zeros_like(q)
-        for p in range(terms):
-            total += sum(math.comb(p, l) * (products[l] * powers[p - l]).sum(1) for l in range(p + 1))
-        return total / q
+        out = []
+        for a, sa, qa in zip(*(v.split(max(1, BLOCK // (2 * terms * n))) for v in (A, s, q))):
+            powers = [a]
+            for _ in range(terms - 1):
+                powers.append(powers[-1] * sa)
+            products = [b @ C for b in powers]
+            out.append(sum(math.comb(p, l) * (products[l] * powers[p - l]).sum(1)
+                           for p in range(terms) for l in range(p + 1)) / qa)
+        return torch.cat(out)
     out = []
     for a, qa in zip(A.split(max(1, BLOCK // n ** 2)), q.split(max(1, BLOCK // n ** 2))):
         a2 = a ** 2
@@ -101,9 +102,10 @@ def moves(X: torch.Tensor, D: torch.Tensor, gen: torch.Generator) -> tuple[float
 
 def premise_p(x, actual, rotated_moves, seed: int = 0) -> tuple[float, float]:
     """The premise's sign-flip test on the moves (`moves`: sizes x seeds, paired): each seed's slope of
-    log(actual / rotated) over log sizes ``x`` (RMS units) is symmetric about 0 under the premise and independent over
-    seeds (the sizes drawn independently), so its mean's two-sided p-value over sign patterns is exact: every pattern
-    up to MAX_FLIPS seeds, else FLIPS drawn ones (``seed``), p = (1 + hits) / (1 + FLIPS). Returns (that mean, p)."""
+    log(actual / rotated) over log sizes ``x`` (RMS units) is symmetric about 0 under the premise given every cell's
+    Gram and cotangents (each cell's swap is independent), so its mean's two-sided p-value over sign patterns is
+    exact: every pattern up to MAX_FLIPS seeds, else FLIPS drawn ones (``seed``), p = (1 + hits) / (1 + FLIPS).
+    Returns (that mean, p)."""
     z = (_weights(x)[:, None] * np.log(np.asarray(actual) / np.asarray(rotated_moves))).sum(0) / 2
     if not np.isfinite(z).all():
         raise ValueError("a move that is zero or not finite: no premise test")
@@ -141,18 +143,24 @@ class LawNull:
 
 def _resampled(x, draws: np.ndarray, count: int, rng):
     """(error, se) of ``count`` resamples (`law_statistic`) picking, per size and seed, one of the cell's ``draws``
-    (sizes x seeds x K x (move, law)): the seeds stay the row's own, so each resample is a draw of the conditional
-    law given every cell's cotangents and Gram."""
+    (sizes x seeds x K x (move, law), exchangeable under the premise), their logs' deviations from the cell's mean
+    widened by sqrt(K / (K − 1)) so a pick's log variance is the cell's unbiased one: the seeds stay the row's own, so
+    each resample draws the conditional law given every cell's cotangents and Gram."""
     sizes, seeds, k, _ = draws.shape
+    if not (draws > 0).all():
+        raise ValueError("a null draw's move or law is not positive")
+    logs = np.log(draws)
+    mean = logs.mean(2, keepdims=True)
+    widened = np.exp(mean + (logs - mean) * math.sqrt(k / (k - 1)))
     pick = rng.integers(0, k, (count, sizes, seeds))
-    chosen = draws[np.arange(sizes)[:, None], np.arange(seeds)[None, :], pick]
+    chosen = widened[np.arange(sizes)[:, None], np.arange(seeds)[None, :], pick]
     return law_statistic(x, chosen[..., 0], chosen[..., 1])
 
 
 def row_null(x, draws: np.ndarray, level: float, target: float, alarms: int, batch: int = 2 ** 14) -> LawNull:
-    """The row's null at ``level`` from ceil(``alarms`` / level) resamples of ``draws`` (`_resampled`, `null_draws`
-    per cell): exact under the premise given the cells (a rotation keeps the law's Σ and the cotangents are the row's),
-    whatever the shape; ``target``: the power target."""
+    """The row's null at ``level`` from ceil(``alarms`` / level) resamples of ``draws`` (`_resampled`: per cell the
+    row's own (move, law) and its `null_draws`, exchangeable under the premise given the cells, whatever the shape);
+    ``target``: the power target."""
     rng, t, se = np.random.default_rng(0), [], []
     total = math.ceil(alarms / level)
     for start in range(0, total, batch):
