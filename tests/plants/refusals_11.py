@@ -154,7 +154,7 @@ HELPERS = {
     "tensor_engine.symbolic_betas:_divide": guards(_divide, ({(1,): 2.0}, {(1,): 1.0}), [({(0,): 1.0}, {(1,): 1.0})],
                                                    ArithmeticError),
     "tensor_engine.step_damping:_response_degree": guards(lambda optimizer: step_damping._response_degree(
-        optimizer, *_response_args()), (ADAM,), [(Chain(Kronecker(0.25, 0.25, block=2), "blocked shampoo"),)],
+        optimizer, *_response_args()), (ADAM,), [(Chain(Kronecker(Fraction(1, 4), Fraction(1, 4), block=2), "blocked shampoo"),)],
         RuntimeError),
     "tensor_engine.primitives.unfold:_require_layouts": guards(lambda layout: _require_layouts(
         SimpleNamespace(output=SimpleNamespace(name="u")), ("batch",), layout), (("batch",),), [(None,)],

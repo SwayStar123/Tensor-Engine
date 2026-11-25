@@ -143,6 +143,7 @@ def _first_step(transform, matrix=True):
 SKEWED = ParamGeometry(W, Mono.of(heads=1), base_fan_in=64, base_fan_out=64,
                        input_sets=((Mono.of(width=Fraction(1, 3), heads=Fraction(1, 3)), 64),))
 
+HALF = Fraction(1, 2)
 CALCULUS = {
     "tensor_engine.calculus:Assignment._update": (
         Plant(lambda: _assigned(True, manifold=Manifold(step="tangent")), lambda: _assigned(True),
@@ -186,7 +187,7 @@ CALCULUS = {
                                                 lambda: Manifold().lr(hidden()[2], lambda: ONE),
                                                 raises=DerivationError),
     "tensor_engine.calculus:Optimizer.assumptions_for": Plant(
-        lambda: _assumptions(Chain(_user_transforms()[1](0.5, 0.5))), lambda: _assumptions(Chain(Kronecker(0.5, 0.5))),
+        lambda: _assumptions(Chain(_user_transforms()[1](HALF, HALF))), lambda: _assumptions(Chain(Kronecker(HALF, HALF))),
         raises=DerivationError),
     "tensor_engine.calculus:Orthogonal.__post_init__": tuple(
         Plant(lambda f=f: Orthogonal(**f), lambda: Orthogonal(branch="linear", memory_class="slow"), raises=ValueError)

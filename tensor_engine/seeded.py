@@ -10,18 +10,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 import math
-from typing import Mapping
+from fractions import Fraction
+from typing import Callable, Mapping
 
+from . import certified
 from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
 from .copies import computed, exact_axes
 from .errors import DerivationError, LimitRefusal
 from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from .graph import Graph, Op, total_size
+from .param_geometry import LOOKUP_ENCODINGS, is_lookup_input, op_share, sequence_uses, use_terms
 from .parameterization import Rule, parameterize
 from .primitives import of
 from .primitives.base import backward_cuts
+from .primitives.route import SELECTION_ATTRS
 from .provenance import backward_regimes_at
-from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state
 from .tp.spaces import index_spaces, param_spaces
 
@@ -43,20 +46,45 @@ def escape_steps(log_growth: float, seed: float, threshold: float = 1.0, *, rese
 
 
 def momentum_log_growth(log_growth: float, beta: float, decay: float = 0.0) -> float:
-    """The GD growth factor 1 + x under heavy ball (m <- beta m + g, step -lr m) and decoupled decay (both factors
-    times 1 - ``decay`` per step, decay = lr wd): the log of the larger root of z^2 - (1 + beta + x - decay) z +
-    beta (1 - decay) = 0, i.e. z - 1 = (y + sqrt(y^2 + 4 (x - e decay))) / 2 with e = 1 - beta, y = x - e - decay. It
-    grows iff x > e decay, and where x - e decay = Theta(x) (x, e, decay <= 1) z - 1 = Theta(x / max(sqrt x, e, decay))
-    (`EscapeScaling.growth`). Complex roots: the log of their modulus."""
+    """`growth_log` at x = e^log_growth - 1: x - (1 - beta) decay is 0 only at log_growth = decay = 0 (else x is
+    transcendental, Lindemann)."""
     if not 0 <= beta < 1:
         raise ValueError("heavy-ball momentum needs 0 <= beta < 1")
     if not 0 <= decay < 1:
         raise ValueError("decoupled decay needs 0 <= lr wd < 1")
-    s = 1 + beta + math.expm1(log_growth) - decay
-    discriminant = s * s - 4 * beta * (1 - decay)
-    if discriminant < 0:
-        return 0.5 * math.log(beta * (1 - decay))
-    return math.log((s + math.sqrt(discriminant)) / 2)
+    if not log_growth >= 0:
+        raise ValueError("a GD growth factor 1 + x needs x >= 0")
+    if log_growth == decay == 0:
+        return 0.0
+    g = Fraction(log_growth)
+    return growth_log(lambda a: a.sub(a.exp(a.value(g)), a.value(Fraction(1))), _exact(1 - Fraction(beta)),
+                      _exact(Fraction(decay)))
+
+
+def _exact(q: Fraction) -> Callable:
+    return lambda a: a.value(q)
+
+
+def _inverse(terms: list[certified.Term]) -> list[certified.Term]:
+    return [(v, -g) for v, g in terms]
+
+
+def growth_log(x: Callable, e: Callable, c: Callable) -> float:
+    """The log of the GD growth factor 1 + x (x >= 0; x, e, c: `certified` enclosures) under heavy ball (m <- beta m
+    + g, step -lr m, e = 1 - beta) and decoupled decay (both factors times 1 - c per step, c = lr wd): the larger
+    modulus of the roots of z^2 - s z + beta (1 - c), s = 1 + beta + x - c > 0, which is max((s + sqrt(max(D, 0))) / 2,
+    sqrt(beta (1 - c))) for the discriminant D (both roots positive, or a conjugate pair): no branch on D's sign. It
+    grows iff d = x - e c > 0 (`EscapeScaling.growth`); the caller decides d != 0 exactly (at d = 0 the log is 0)."""
+    one, half = Fraction(1), Fraction(1, 2)
+
+    def lift(a):        # the larger modulus less 1
+        xa, ea, ca = x(a), e(a), c(a)
+        y = a.sub(xa, a.add(ea, ca))
+        low, high = a.add(a.mul(y, y), a.mul(a.value(Fraction(4)), a.sub(xa, a.mul(ea, ca))))
+        real = a.mul(a.value(half), a.add(y, a.sqrt((low, max(high, 0)))))     # `sqrt` clamps the low end
+        pair = a.sub(a.sqrt(a.mul(a.sub(a.value(one), ea), a.sub(a.value(one), ca))), a.value(one))
+        return max(real[0], pair[0]), max(real[1], pair[1])
+    return certified.nearest(lambda a: a.log1p(lift(a)))
 
 
 def reordered_sum_seed(u: float, terms: int, coherent: bool) -> float:
@@ -228,17 +256,38 @@ def _fans(op: Op) -> tuple[Mono, Mono]:
 
 
 def reductions(graph: Graph, name: str) -> dict[str, Mono]:
-    """Lengths of the reductions parameter ``name``'s op runs each step: its matrix's forward fan-in and backward
-    fan-out (`_fans`; an op applying no matrix has neither), and its weight gradient's sum over examples, batch
-    times the use's positions (P_eff, as `linear` reads its ``positions``) times its data exposure
-    (`sde.parameter_exposures`, B a / N for a routed expert)."""
+    """Lengths of the reductions parameter ``name``'s op runs each step: its matrix's forward fan-in (none for a column
+    lookup) and backward fan-out (`_fans`; an op applying no matrix has neither), and its weight gradient's sum over
+    examples, counted per entry in nonzero addends (zero addends add exactly, so they seed nothing): the batch
+    (`Graph.batch`) times the use's hard uses per example (`sequence_uses`; positions and broadcast copies, not P_eff),
+    times the share k / N of them a route's selection leaves nonzero (`use_terms`) and, for a column lookup, the share
+    holding one entry's id (`LookupLaw`). Refused unless the use apart from the selection declares full or column
+    `gradient_support`: another's gradient may carry its own share or within-use terms (a pool's slots, a depth
+    read's sources)."""
     op = _use(graph, name)
     if op.attrs.get("parameter_detached"):
         raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")
-    examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph, (op.output.name,))[name].scale
-    if not of(op).applies_matrix:
+    unrouted = replace(op, attrs={key: value for key, value in op.attrs.items() if key not in SELECTION_ATTRS})
+    support = of(op).gradient_support(unrouted)
+    if support not in ("full", "columns"):
+        raise DerivationError(f"{name}: {op.kind} {op.output.name} declares no full or column gradient support, so "
+                              "the share of its weight gradient's terms one entry sums is not derived")
+    terms = use_terms(sequence_uses(op), None, op_share(op) if "support_over" in op.attrs else None)
+    if terms is None:
+        raise DerivationError(f"{name}: its route records no exposure, so its weight gradient's nonzero addends are "
+                              "not derived")
+    examples = graph.batch + terms[0]
+    lookups = [t for t in op.inputs if is_lookup_input(t)]
+    if lookups and of(op).gradient_support(op) != "columns":      # routed: the routing's dependence on the id
+        raise DerivationError(f"{name}: {op.kind} {op.output.name} reads lookup input {lookups[0].name} without "
+                              "declaring a column gradient, so the addends one entry's gradient sums are not derived")
+    for t in lookups:
+        examples += LOOKUP_ENCODINGS[t.encoding].share(t.size, sequence_uses(op))
+    if not of(op).applies_matrix(op):
         return {"examples": examples}
     fan_in, fan_out = _fans(op)
+    if lookups:         # the forward selects a column: no sum
+        return {"fan-out": fan_out, "examples": examples}
     return {"fan-in": fan_in, "fan-out": fan_out, "examples": examples}
 
 
@@ -252,7 +301,7 @@ def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
         if not (of(op).affine or of(op).elementwise):
             raise DerivationError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
                              "sums internally over lengths no primitive rule declares")
-        if of(op).applies_matrix:
+        if of(op).applies_matrix(op):
             forward, backward = _fans(op)
         else:
             ins, outs = ({dim.name: dim for dim in t.dims} for t in (op.inputs[i], op.output))
@@ -370,10 +419,18 @@ class EscapeScaling:
         (`escape_steps`)."""
         if decay and self.decay is None:
             raise ValueError("a base decay needs the decay's exponent")
-        lam = momentum_log_growth(math.log1p(coupling * self.coupling.value(ratios)),
-                                  1 - (1 - beta) * self.momentum.value(ratios),
-                                  decay * (self.decay or ONE).value(ratios))
-        return escape_steps(lam, seed * self.seed.value(ratios), threshold)
+        if not 0 <= beta < 1 or not 0 <= decay < 1 or coupling < 0:
+            raise ValueError("seeded escape needs coupling >= 0, 0 <= beta < 1 and 0 <= lr wd < 1")
+
+        x, e, c = (scale.power_terms(ratios, base) if base else [] for scale, base in (
+            (self.coupling, coupling), (self.momentum, 1 - Fraction(beta)), (self.decay or ONE, decay)))
+        if certified.sign_of_log(e) > 0 or (c and certified.sign_of_log(c) >= 0):
+            raise ValueError("the momentum step 1 - beta must stay <= 1 and lr wd < 1 at these ratios")
+        # d = x - e c = 0 (no growth) exactly: both 0, or a product identity x / (e c) = 1
+        still = not x and not c or bool(x and c) and certified.product_is_one([*x, *_inverse(e), *_inverse(c)])
+        lam = 0.0 if still else growth_log(*(certified.enclosure(t) if t else _exact(Fraction(0)) for t in (x, e, c)))
+        # the seed rounds monotonically, so its comparison with the float threshold in `escape_steps` is exact
+        return escape_steps(lam, self.seed.value(ratios, seed), threshold)
 
 
 def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str, Rule] | None = None, *,

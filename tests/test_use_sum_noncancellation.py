@@ -4,6 +4,7 @@ confirms, odd zero-mean contributions are not shown aligned (partial) and cancel
 shipped model and on a user's module, in its recorded layout; repeated data is pooled once; undeclared data and a
 surrogate loss are unmeasured, and the remainder is stated beside it."""
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -16,6 +17,8 @@ from tensor_engine.assumptions import (USE_SUM_NONCANCELLATION, USE_SUM_NONCANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
+from tensor_engine.param_geometry import sequence_uses
+from tensor_engine.solve import _grows_per_example, _use_counts
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _unit_axes, _unit_cotangents,
                                     coherence_p_values, use_sum_noncancellation)
 
@@ -176,3 +179,15 @@ def test_the_units_partition_each_use_and_their_contributions_sum_to_the_gradien
         total = sum(g for u in units for c in u for g in found.contribution(op.param.name, use, c))
         ((_, leaf),) = found.stored[op.param.name]
         torch.testing.assert_close(total, leaf.grad)
+
+
+def test_a_projected_use_counted_once_per_example_states_no_growing_sum():
+    """Along batch, `Graph.along` maps a use counted once per example to t: its count per example (`sequence_uses`, on
+    the batch factor `Graph.along` records) stays fixed, so no growing per-example sum is read (`solve._use_counts`)."""
+    g = Graph(uses=Mono.of(batch=1))
+    d = g.dim("d", width=1)
+    g.loss(g.linear(g.input("x", d, encoding="dense"), d, "W"))
+    projected = g.along({"batch": Fraction(1)})
+    (op,) = projected.ops
+    assert op.attrs["uses"] == Mono.of(t=1) and sequence_uses(op) == Mono()
+    assert not any(_grows_per_example(count) for count in _use_counts(op, projected))

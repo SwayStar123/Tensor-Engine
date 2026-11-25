@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 import numpy as np
 
+from . import certified
 from .checks import Passed
 
 # the largest flattened fixed-axes size whose covariance (its square) is built; a larger one is refused
@@ -112,25 +114,44 @@ def product(a: Along | None, b: Along | None, size: int) -> Along | None:
 
 def summed(parts: list[tuple[Along | None, float]], size: int) -> Along | None:
     """The along of a sum of independent tensors (each part: its along and RMS) over the same ``size`` fixed entries:
-    second moments add, with the cross terms of their means."""
+    second moments add, with the cross terms of their means. The mean ratio and the deterministic case are decided on
+    the exact rationals of the floats (rounded once); the fluctuations' covariance is summed in floats, apart from the
+    exact squared summed mean, with the RMS scaled by a common power of 2 (the along is scale-free), so no square
+    underflows or overflows on its own."""
     if any(a is None for a, _ in parts):
         return None
     means = [a.mean for a, _ in parts]
     if None in means:
         return Along() if all(a.cov is None for a, _ in parts) else None
-    mean = sum(m * r for m, (_, r) in zip(means, parts))
+    mean = sum(Fraction(m) * Fraction(r) for m, (_, r) in zip(means, parts))
     if all(a.cov is None for a, _ in parts):
-        total = sum_rms(parts)
-        return Along(mean / total if total > 0 else 0.0)
-    second = sum(r * r * a.second(size) for a, r in parts) + (mean ** 2 - sum((m * r) ** 2 for m, (_, r) in zip(
-        means, parts)))
-    return of_second(second, mean)[1]
+        ms = _mean_square(parts)
+        return Along(certified.times(mean, [(ms, Fraction(-1, 2))]) if ms > 0 else 0.0)
+    if mean != 0 and all(abs(m) == 1 and (a.cov is None or not a.cov.any()) for m, (a, _) in zip(means, parts)):
+        return Along(math.copysign(1.0, mean), np.zeros((size, size)))     # deterministic parts: so is the sum
+    scale = -max(math.frexp(r)[1] for _, r in parts)
+    rms = [math.ldexp(r, scale) for _, r in parts]
+    total = sum(Fraction(m) * Fraction(r) for m, r in zip(means, rms))
+    # the fluctuations and the squared summed mean apart: a small covariance never rides on cancelling mean terms
+    fluctuations = sum(r * r * (float(1 - Fraction(m) ** 2) * np.eye(size) if a.cov is None else a.cov)
+                       for (a, _), m, r in zip(parts, means, rms))
+    ms = Fraction(float(np.mean(np.diag(fluctuations)))) + total ** 2
+    if ms <= 0:
+        return INDEPENDENT
+    mean = certified.times(total, [(ms, Fraction(-1, 2))])
+    return Along(mean, None if size == 1 else fluctuations / float(ms))
+
+
+def _mean_square(parts: list[tuple[Along, float]]) -> Fraction:
+    """The exact mean square of a sum of independent tensors with derived means (each part: its along and RMS)."""
+    mean = sum(Fraction(a.mean) * Fraction(r) for a, r in parts)
+    return sum(Fraction(r) ** 2 * (1 - Fraction(a.mean) ** 2) for a, r in parts) + mean ** 2
 
 
 def sum_rms(parts: list[tuple[Along, float]]) -> float:
-    """The RMS of a sum of independent tensors with derived means (each part: its along and RMS)."""
-    mean = sum(a.mean * r for a, r in parts)
-    return math.sqrt(sum(r * r * (1.0 - a.mean ** 2) for a, r in parts) + mean ** 2)
+    """The RMS of a sum of independent tensors with derived means (each part: its along and RMS), rounded once."""
+    ms = _mean_square(parts)
+    return certified.product([(ms, Fraction(1, 2))]) if ms > 0 else 0.0
 
 
 def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float | None, bool]]:
@@ -140,19 +161,21 @@ def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float
     nonzero, so y's direction is not x_i's plus an orthogonal part. cos^2 None where a cross term is not derived."""
     from .errors import FirstStepRefused
     means = [None if a is None else a.mean for a, _ in parts]
-    if sum(m is None or m != 0.0 for m in means) <= 1:
-        ms = sum(r * r for _, r in parts)
-        return [(r * r / ms if ms > 0 else 0.0, False) for _, r in parts]
+    squares = [Fraction(r) ** 2 for _, r in parts]          # exact throughout, rounded once per cos^2
+    if sum(m is None or m != 0 for m in means) <= 1:
+        ms = sum(squares)
+        return [(float(square / ms) if ms > 0 else 0.0, False) for square in squares]
     if None in means:
         return [(None, False)] * len(parts)
-    total = sum(m * r for m, (_, r) in zip(means, parts))
-    ms = sum_rms(parts) ** 2
+    shares = [Fraction(m) * Fraction(r) for m, (_, r) in zip(means, parts)]
+    total = sum(shares)
+    ms = sum(square * (1 - Fraction(m) ** 2) for square, m in zip(squares, means)) + total ** 2
     out = []
-    for m, (_, r) in zip(means, parts):
-        cross = m * r * (total - m * r)
-        cosine = (r * r + cross) ** 2 / (r * r * ms) if r > 0 and ms > 0 else 0.0
-        if cosine > 1.0 + 1e-9:         # Cauchy-Schwarz: a correlation of independent summands with their sum
-            raise FirstStepRefused(f"a summand's squared cosine with its sum is {cosine:.6g} > 1: the summands' "
-                                   "derived moments are inconsistent")
-        out.append((min(cosine, 1.0), cross != 0.0))
+    for share, square in zip(shares, squares):
+        cross = share * (total - share)
+        cosine = (square + cross) ** 2 / (square * ms) if square > 0 and ms > 0 else Fraction(0)
+        if cosine > 1:          # Cauchy-Schwarz: a correlation of independent summands with their sum
+            raise FirstStepRefused(f"a summand's squared cosine with its sum is {float(cosine):.6g} > 1: the "
+                                   "summands' derived moments are inconsistent")
+        out.append((float(cosine), cross != 0))
     return out

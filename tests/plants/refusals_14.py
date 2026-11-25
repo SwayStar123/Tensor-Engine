@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import functools
 import math
-import sys
 from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
@@ -17,7 +16,8 @@ from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for
 from tensor_engine.assumptions import DataLaw
 from tensor_engine._scalar import finite_real, full_rank_rms_width, integer_count
 from tensor_engine.calculus import Elementwise
-from tensor_engine.certified import exceeds_one, rounded
+from tensor_engine import certified
+from tensor_engine.certified import BEYOND, LARGEST, directed, nearest, sign
 from tensor_engine.coverage import _cell
 from tensor_engine.decay_reading import DecayReading, DecayRun
 from tensor_engine.depth_law import RunCoherence
@@ -44,7 +44,13 @@ from tests.tp_kappa_helpers import MLP_BASE, _model, mlp
 
 # ---- scalars, rounding, the depth law -----------------------------------------------------------------------------
 P_EFF = declared(50.0, "a plant's declared P_eff")
-OVERFLOW_MIDDLE = (Fraction(sys.float_info.max) + Fraction(2) ** 1024) / 2     # rounds half-even to inf
+
+
+def _interval(low: int, high: int, is_exactly=None, run: bool = True):
+    """`certified.nearest` of the interval [low, high] at every precision (``run``: else the interval itself)."""
+    def value(a):
+        return Decimal(low), Decimal(high)
+    return nearest(value, is_exactly) if run else value
 
 
 SCALARS = {
@@ -52,12 +58,14 @@ SCALARS = {
                                                   {(True,): TypeError, (0,): ValueError}),
     "tensor_engine._scalar:full_rank_rms_width": guards(full_rank_rms_width, (2, 3), [(0, 3)]),
     "tensor_engine._scalar:finite_real": guards(finite_real, (1.5,), {("1.5",): TypeError, (math.inf,): ValueError}),
-    "tensor_engine.certified:rounded": guards(rounded, (lambda a: a.ln(Fraction(3)),), [
-        (lambda a: (Decimal(1000), Decimal(1000)),),
-        (lambda a: a.ln(OVERFLOW_MIDDLE), lambda middle: True), (lambda a: (Decimal(0), Decimal(1)),)], slow=True),
-    "tensor_engine.certified:exceeds_one": guards(   # 2^10 x = 1 + 10^-power: decided at 4000, not at 6000 digits
-        lambda power: exceeds_one(Fraction(10 ** power + 1, 10 ** power << 10), Fraction(2), Fraction(10)), (4000,),
-        [(6000,)], slow=True),
+    "tensor_engine.certified:nearest": guards(_interval, (3, 3), [
+        (10 ** 400, 10 ** 400), (int(LARGEST), int(BEYOND), lambda middle: True), (1, 2)], slow=True),
+    "tensor_engine.certified:directed": guards(lambda low, high: directed(_interval(low, high, run=False), True),
+                                               (3, 3), [(1, 2)], slow=True),
+    "tensor_engine.certified:sign": guards(lambda low, high: sign(_interval(low, high, run=False)), (1, 2),
+                                           [(-1, 1)], slow=True),
+    "tensor_engine.certified:_floor": guards(   # 10^6000.5: no precision up to CAP brings it within a few integers
+        lambda g: certified._floor([(Fraction(10), g)]), (Fraction(5, 2),), [(Fraction(12001, 2),)], slow=True),
     "tensor_engine.calculus:Elementwise.action_law": (
         Plant(lambda: Elementwise().action_law(None, P_EFF),
               lambda: Elementwise().action_law(None, P_EFF, damping=0.5), raises=ValueError),

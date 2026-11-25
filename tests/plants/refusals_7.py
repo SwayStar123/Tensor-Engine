@@ -746,8 +746,6 @@ PARAM_GEOMETRY = {
                                                       ("spectral",), [(None,)], DerivationError),
     "tensor_engine.param_geometry:param_geometry": guards(_geometry, (), [(-WIDE,), (WIDE, SEQ)],
                                                           (ValueError, DerivationError)),
-    "tensor_engine.param_geometry:per_example": guards(PG.per_example, (Mono.of(batch=1), "w"),
-                                                       [(Mono.of(batch=2), "w")], DerivationError),
     "tensor_engine.param_geometry:routed_share": guards(PG.routed_share, (4, Fraction(1, 2), "w"),
                                                         [(3, Fraction(1, 2), "w")], DerivationError),
     "tensor_engine.param_geometry:slice_bounds": guards(PG.slice_bounds, ((Fraction(1, 3), Fraction(2, 3)), 6),
