@@ -389,7 +389,8 @@ def test_an_irreducible_subclass_carrying_the_token_is_refused():
         replace(decided, irreducible=Sub(DataLaw, decided.irreducible.values))
 
 
-@pytest.mark.parametrize("law", [[0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]], ids=["list", "int", "bool", "mixed", "list one"])
+@pytest.mark.parametrize("law", [[0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]],
+                         ids=["list", "int", "bool", "mixed", "list one"])
 @pytest.mark.parametrize("name", ["tokens", "targets"])
 def test_a_data_law_is_a_tuple_of_floats(law, name):
     with pytest.raises(ValueError, match="probability vector"):
@@ -709,7 +710,8 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
     """No base build (shipped), or a synthetic example whose law decides the op (module): the check does not run."""
     confirmed, unrun = ((_assessed(1e-12), _shipped(_norm_mlp_unbuilt())) if path == "shipped"
                         else (_module(1.0), _module(1.0, inputs_are_data=False)))
-    # without base sizes the fans are unknown, so the tall readout W_out's backward is not certified: both readings stay stated
+    # without base sizes the fans are unknown, so the tall readout W_out's backward is not certified: both readings
+    # stay stated
     assert set(unrun["stated"]) - set(confirmed["stated"]) == (
         {RANDOM_BACKWARD_INDEPENDENCE.name, TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name} if path == "shipped" else set())
     _assert_counted_unchecked(unrun, confirmed, "unmeasured")

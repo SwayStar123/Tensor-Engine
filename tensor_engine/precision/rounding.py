@@ -145,6 +145,7 @@ class RoundingNoise:
     assumes: tuple[Stated, ...]
 
     def __post_init__(self):
+        # a collection point: the record is a report of its own (`precision.lint`), not collected into a derivation
         object.__setattr__(self, "assumes", beside(self.assumes))
 
     def _known(self) -> tuple[Quantity, Quantity, Quantity] | Undetermined:

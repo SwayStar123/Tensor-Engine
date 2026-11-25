@@ -313,8 +313,8 @@ class Stated:
 def beside(items) -> tuple:
     """``items`` as reported, each once, each statement's `Stated.remainder` right after it where not already stated:
     the one place remainders are placed, where a report collects its statements (a returned `Derivation`,
-    `solve.reported`; `Rule`; `Finding`; the precision records `RoundingNoise` and `AccumulationError`; a gauge's
-    text in `linting`)."""
+    `solve.reported`; `Rule`; `Finding`; the precision records `RoundingNoise` and `AccumulationError`;
+    `StepConstants.stated`; a gauge's text in `linting`)."""
     items = tuple(dict.fromkeys(items))
     out = []
     for item in items:
@@ -1953,11 +1953,11 @@ NORM_EPS_DOMINANCE = Stated(
 # A normaliser reading rows whose norm has a density at zero (`Primitive.vanishing_rows`): those rows leave the bound
 EPS_ATTENUATED_ROWS = Stated(
     "eps-attenuated rows",
-    "the leading positions of a normaliser's input whose rows have a density at zero at init (`Primitive.vanishing_rows`: "
-    "the delta rule's first read o_0 = beta_0 (q_0 . k_0) v_0) are not read under `norm eps dominance`: there eps "
-    "dominates a fixed share of rows at every size, so the output is attenuated below its unit RMS and the gradient "
-    "bounded by eps^-1/2 times its cotangent (the fallback `integrable normalised read` states). The finite-size rule is "
-    "conditional on those positions being a vanishing share of the rows (their count over the sequence); "
+    "the leading positions of a normaliser's input whose rows have a density at zero at init "
+    "(`Primitive.vanishing_rows`: the delta rule's first read o_0 = beta_0 (q_0 . k_0) v_0) are not read under "
+    "`norm eps dominance`: there eps dominates a fixed share of rows at every size, so the output is attenuated below "
+    "its unit RMS and the gradient bounded by eps^-1/2 times its cotangent (the fallback `integrable normalised read` "
+    "states). The finite-size rule is conditional on those positions being a vanishing share of the rows (their count over the sequence); "
     "`norm_eps_dominance` leaves them out of its per-row bound and reports how many it read.",
     unverifiable=Unverifiable.LIMIT)
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
@@ -1969,13 +1969,15 @@ NORMALISER_TAIL = Stated(
     "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
     "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
     "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.", unverifiable=Unverifiable.IDEALISED)
-# `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the threshold
+# `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the
+# threshold
 FIXED_EPS_PARTICLES = Stated(
     "fixed-eps particles",
     "a normaliser over a fixed statistic whose rows are particles, at width order 0, keeps its executed eps in the "
     "limit: eps bounds its derivatives (||DF|| <= eps^-1/2), so the pulled-back gradient's moments "
     "are finite; where its input's vanishing order is at most 4 (8 under a step linear in the gradient) or underived "
-    "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). Its "
+    "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). "
+    "Its "
     "particle error is read as the replicas' t-interval plus the `kappa particle bias` bound, uncertified at the run's "
     "N, screened (not certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling "
     "of V. Not derived.", unverifiable=Unverifiable.LIMIT)

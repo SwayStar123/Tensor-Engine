@@ -43,6 +43,7 @@ class AccumulationError:
     why: str | None = None              # round to nearest: why the gain is no power of K
 
     def __post_init__(self):
+        # a collection point: the record is a report of its own (`precision.lint`), not collected into a derivation
         object.__setattr__(self, "stated", beside(self.stated))
 
     def breaks(self, tolerance: float, axis: str, base_size: float) -> float | None:

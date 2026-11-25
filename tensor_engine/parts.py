@@ -26,6 +26,7 @@ from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scope
 class Part:
     param: str      # the parameter it is a part of
     reader: str     # the slice reading its rows
+    root: str       # the sliced parameter whose use the slice's path starts at
 
 
 @dataclass(frozen=True)
@@ -295,13 +296,11 @@ def dead_rows(graph: Graph, slices: Slices) -> dict[str, tuple[tuple[Fraction, F
     if not free:
         return {}
     read = init_provenance(graph).lineage
-    roots = {s.param: graph.params[s.param].out_dims for s in slices.found if s.reason is None}
     found: dict[str, tuple] = {}
     for name in free:
         part = slices.parts[name]
-        root = next(r for r in roots if f"{r}@{part.reader}" in slices.parts)
-        rows = _rows(read[part.reader].get(root))
-        if rows is not None and graph.params[part.param].out_dims == roots[root]:
+        rows = _rows(read[part.reader].get(part.root))
+        if rows is not None and graph.params[part.param].out_dims == graph.params[part.root].out_dims:
             found[part.param] = found.get(part.param, ()) + (rows,)
     return found
 
@@ -574,7 +573,7 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                     if op.param is not None:
                         new = made[id(op), i].param = replace(op.param, name=f"{op.param.name}@{reader}")
                         g.params[new.name] = new
-                        parts[new.name] = Part(op.param.name, reader)
+                        parts[new.name] = Part(op.param.name, reader, root.param.name)
                         copies.params.setdefault(op.param.name, []).append(new.name)
                     copies.tensors.setdefault(op.output.name, []).append(made[id(op), i].output.name)
                 previous = made[id(op), i].output

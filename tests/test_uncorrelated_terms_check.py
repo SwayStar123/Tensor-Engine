@@ -15,9 +15,9 @@ from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.route import MOE_BASE, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
-from tensor_engine.premise_checks import CHECKS, _term_sites, correlation_test, uncorrelated_terms
+from tensor_engine.premise_checks import CHECKS, term_sites, correlation_test, uncorrelated_terms
 from tensor_engine.validate import ERROR_RATE, NO_COPY, ShippedModel
-from tests.premise_fixtures import p_value, shipped
+from tests.premise_fixtures import shipped
 
 TRIALS = 200
 SHORTCONV = {"in": 8, "d": 16, "kernel": 4, "out": 8}
@@ -67,16 +67,16 @@ def test_the_null_fires_at_most_at_the_level():
         c = gram / (scale[..., :, None] * scale[..., None, :])
         c[..., range(4), range(4)] = 0
         return c
-    refuted = sum(p_value(correlation_test(correlations(False)), ERROR_RATE) < ERROR_RATE for _ in range(TRIALS))
+    refuted = sum(correlation_test(correlations(False)).p_value(ERROR_RATE) < ERROR_RATE for _ in range(TRIALS))
     assert refuted / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert all(p_value(correlation_test(correlations(True)), ERROR_RATE) < ERROR_RATE for _ in range(20))
+    assert all(correlation_test(correlations(True)).p_value(ERROR_RATE) < ERROR_RATE for _ in range(20))
 
 
 @pytest.mark.parametrize("kind", sorted(DEFAULTS))
 def test_the_default_models_confirm_on_declared_data(kind):
     model = _shipped(kind)
     found = uncorrelated_terms(model)
-    assert found.consistent and set(found.margins) == {op.output.name for op in _term_sites(model.derivation)}
+    assert found.consistent and set(found.margins) == {op.output.name for op in term_sites(model.derivation)}
 
 
 def tied_members_model(monkeypatch) -> ShippedModel:

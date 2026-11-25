@@ -523,7 +523,7 @@ def _expected_objective(t, y, law: torch.Tensor, batch: int):
     return -(torch.log_softmax(y, -1)[..., :len(law)] * law.to(y.dtype)).sum() / batch
 
 
-def _loss_positions(t, y, batch: int) -> int:
+def loss_positions(t, y, batch: int) -> int:
     """The positions T of loss input ``t`` (executed value ``y``) the mean runs over: a pairwise input's queries, else
     its lead (non-feature) entries per sequence (1 without a position axis, e.g. after a `position_reduce`)."""
     lead = y.dim() - len(t.dims)
@@ -531,10 +531,10 @@ def _loss_positions(t, y, batch: int) -> int:
 
 
 def _mean(graph, logits, batch: int, objective):
-    """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
+    """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`loss_positions`),
     so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different position counts
     raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
-    counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
+    counts = {loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                           "the count rescaling tensor gradients to the summed loss is ambiguous")
@@ -673,7 +673,7 @@ def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float
             for name, g in counted.items()}
 
 
-def _repeats(value, seen) -> bool:
+def repeats(value, seen) -> bool:
     """Whether ``value`` (a tensor or array, or a tuple of them) equals one of ``seen`` exactly, shape included."""
     def same(a, b):
         if isinstance(a, tuple):
@@ -697,7 +697,7 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
         raise UnsupportedMeasurementError(reason + f"{len(xs)} recorded inputs for {executions} executions")
     distinct = []
     for value in xs:
-        if not _repeats(value, distinct):
+        if not repeats(value, distinct):
             distinct.append(value)
     return len(distinct)
 
@@ -830,7 +830,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         "step than declared for every step, the layers' inputs coinciding at init "
                         "(`roles.init_coincident`); measure a later step")
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
-                count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
+                count = batch * loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
                     acc.setdefault(("forward", name), []).append(_rms(xs))
                     if all(x.grad is not None for x in xs):
@@ -1837,11 +1837,12 @@ class ShippedModel:
         return {op: [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
                      for found, layer, xs, _ in tape if found is op] for op in ops}
 
-    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None, steps: int = 0) -> GradientPass:
+    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None, steps: int = 0,
+                  backward: bool = True) -> GradientPass:
         """The `GradientPass` at ``seed`` (in ``dtype``; None: float64), on random targets from ``data``, after
         ``steps`` `EngineOptimizer` steps at ``stepping`` on the seed's inputs (fresh targets each, `_trained`): a use
         runs `GraphModel.execute`; a parameter's stored copies are the model's, one per layer (one for a depth-tied
-        one)."""
+        one). Without ``backward`` the pass is the forward alone: no use or copy carries a gradient."""
         graph, drawn, s = self.derivation.graph, {}, self.stepping
 
         def run(model, inputs):
@@ -1852,7 +1853,11 @@ class ShippedModel:
                                                              data=self.data))
                 model.tape = []
             drawn.update(inputs)
-            _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq, data=self.data)
+            if backward:
+                _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq, data=self.data)
+            else:
+                with torch.no_grad():
+                    model(None, inputs=inputs)
         taped = self._taped(seed, run, dtype)
         if isinstance(taped, str):
             return GradientPass({op: taped for op in ops}, {name: taped for name in params})
@@ -2086,11 +2091,13 @@ class UserModule:
             with torch.enable_grad():
                 return model, _tensors(model(*inputs))
 
-    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None, steps: int = 0):
+    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None, steps: int = 0,
+                  keep: bool = False):
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
-        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`); first
-        ``steps`` `EngineOptimizer` steps at ``stepping`` on the example (`_trained`; why not, with no optimizer)."""
+        why not, where its loss is not located); with it or ``keep`` every node keeps its value
+        (`_ModuleRecorder.rerun`); first ``steps`` `EngineOptimizer` steps at ``stepping`` on the example (`_trained`;
+        why not, with no optimizer)."""
         with _held_multipliers():
             model, inputs = self._instance(seed, dtype)
             multipliers = dict(_MULTIPLIERS)
@@ -2105,7 +2112,7 @@ class UserModule:
                          lambda: failed.append(self._backward(self._run(model, inputs, False, True))))
                 if why := next((why for why in failed if why is not None), None):
                     return why
-            recorder = self._run(model, inputs, backward, backward)
+            recorder = self._run(model, inputs, backward or keep, backward)
             if backward and (why := self._backward(recorder)) is not None:
                 return why
         return model, recorder, multipliers
@@ -2173,13 +2180,14 @@ class UserModule:
                  None, None) for names in nodes]
         return out
 
-    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None, steps: int = 0) -> GradientPass:
+    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None, steps: int = 0,
+                  backward: bool = True) -> GradientPass:
         """The `GradientPass` at ``seed`` (in ``dtype``; None: as built) on the module's mean loss over its returned
-        values (`_ModuleRecorder.loss`), after ``steps`` steps (`_recorded`): a use reruns the FX nodes from its inputs' to its output's
-        (`_ModuleRecorder.rerun`); a parameter's stored copies are the module's parameters the trace maps to it
-        (`Traced.engine_name`), one per block in a stack."""
+        values (`_ModuleRecorder.loss`), after ``steps`` steps (`_recorded`): a use reruns the FX nodes from its
+        inputs' to its output's (`_ModuleRecorder.rerun`); a parameter's stored copies are the module's parameters the
+        trace maps to it (`Traced.engine_name`), one per block in a stack. Without ``backward``, the forward alone."""
         located = {op: self._located((*op.inputs, op.output)) for op in ops}
-        recorded = self._recorded(seed, backward=True, dtype=dtype, steps=steps)
+        recorded = self._recorded(seed, backward=backward, dtype=dtype, steps=steps, keep=True)
         if isinstance(recorded, str):
             return GradientPass({op: recorded for op in ops}, {name: recorded for name in params})
         model, recorder, multipliers = recorded

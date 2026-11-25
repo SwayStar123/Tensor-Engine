@@ -14,8 +14,8 @@ from tensor_engine.assumptions import UNIFORM_IDS, DataLaw, Rung
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.premise_checks import CHECKS, POWER, collision_test, uniform_ids
-from tensor_engine.validate import ERROR_RATE, Outcome, UserModule, _repeats
-from tests.premise_fixtures import p_value, shipped
+from tensor_engine.validate import ERROR_RATE, Outcome, UserModule, repeats
+from tests.premise_fixtures import shipped
 from tests.derivation_grid import BASE
 
 TRIALS = 200
@@ -49,7 +49,7 @@ def _deduplicated(rng):
     kept = []
     for _ in range(8):
         ids = rng.integers(0, 6, (1, 2))
-        if not _repeats(ids, kept):
+        if not repeats(ids, kept):
             kept.append(ids)
     return kept, 6
 
@@ -60,7 +60,7 @@ def test_the_collision_test_fires_at_the_level_however_the_draws_are_sampled(dra
     binomial sds of the level (or below it: the count is discrete), whatever dependence a draw holds within itself and
     with repeats deduplicated."""
     rng = np.random.default_rng(1)
-    fired = sum(p_value(collision_test(*draw(rng)), ERROR_RATE) < ERROR_RATE for _ in range(TRIALS))
+    fired = sum(collision_test(*draw(rng)).p_value(ERROR_RATE) < ERROR_RATE for _ in range(TRIALS))
     assert fired / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
 
 
@@ -68,7 +68,7 @@ def test_the_collision_test_fires_on_skewed_ids_and_is_powered_at_the_operating_
     """Zipf ids refute; uniform ones at the operating point reach the power floor; one draw has no power."""
     rng = np.random.default_rng(2)
     skewed = [rng.choice(VOCAB, (4, 16), p=_zipf_law(VOCAB)) for _ in range(3)]
-    assert p_value(collision_test(skewed, VOCAB), ERROR_RATE) < ERROR_RATE / 10
+    assert collision_test(skewed, VOCAB).p_value(ERROR_RATE) < ERROR_RATE / 10
     assert collision_test(_iid(rng)[0], VOCAB).power(ERROR_RATE) >= POWER
     assert collision_test([rng.integers(0, VOCAB, (4, 16))], VOCAB).power(ERROR_RATE) == 0
 

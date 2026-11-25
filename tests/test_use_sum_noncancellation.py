@@ -16,10 +16,10 @@ from tensor_engine.assumptions import (USE_SUM_NONCANCELLATION, USE_SUM_NONCANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
-from tensor_engine.premise_checks import (ALTERNATIVE, CHECKS, POWER, _unit_axes, _unit_cotangents, coherence,
+from tensor_engine.premise_checks import (ALTERNATIVE, CHECKS, POWER, _entry_cotangents, _unit_axes, coherence,
                                           sign_flip_test, use_sum_noncancellation)
 from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule
-from tests.premise_fixtures import MLP, p_value, shipped
+from tests.premise_fixtures import MLP, shipped
 
 TRIALS = 400
 SEEDS, EXAMPLES, UNITS, ENTRIES = 8, 4, 16, 32       # the operating point: 8 seeds of batch 4, 16 positions
@@ -39,7 +39,7 @@ def _test(rng, shared: float = 0.0) -> tuple[float, float]:
             grams.append(v @ v.T)
         values.append(coherence(grams))
     test = sign_flip_test(values, [ALTERNATIVE - 1] * SEEDS, 1)
-    return p_value(test, ERROR_RATE), test.power(ERROR_RATE)
+    return test.p_value(ERROR_RATE), test.power(ERROR_RATE)
 
 
 def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
@@ -174,8 +174,8 @@ def test_the_units_partition_each_use_and_their_contributions_sum_to_the_gradien
     found = model.gradients(ops, sorted(PARAMS), 0)
     for op in ops:
         (use,) = found.uses[op]
-        axes = _unit_axes(op, use.grad)
-        units = [list(_unit_cotangents(use.grad, axes, b)) for b in range(use.grad.shape[axes[0]])]
+        example, axes = _unit_axes(op, use.grad)
+        units = [list(_entry_cotangents(use.grad, axes, [(example, b)])) for b in range(use.grad.shape[example])]
         assert [len(u) for u in units] == [model.traced.bases["seq"]] * 8
         torch.testing.assert_close(sum(c for u in units for c in u), use.grad)
         total = sum(g for u in units for c in u for g in found.contribution(op.param.name, use, c))

@@ -141,7 +141,7 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
-def attenuated_rows(op, ctx=None) -> float:
+def attenuated_rows(op, ctx=None) -> int | float:
     """How many leading positions of a feature-wise normaliser's input its producer declares vanishing
     (`Primitive.vanishing_rows`, at ``ctx``'s sizes), where its eps is positive: those rows are read under
     `EPS_ATTENUATED_ROWS`."""

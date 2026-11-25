@@ -13,7 +13,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parts import GRADIENT_FREE_SLICE
 from tensor_engine.precision.rounding import NORMAL_RANGE_BEYOND_SAMPLE, rounding_noise
 from tensor_engine.sde import TrainingScale
-from tensor_engine.premise_checks import _param_premises, damping_above_roundoff, gradient_free_slice, normal_range
+from tensor_engine.premise_checks import param_premises, damping_above_roundoff, gradient_free_slice, normal_range
 from tensor_engine.validate import NO_COPY, ShippedModel, Stepping, UserModule
 from tests.test_fused_slices import Attention, DetachedValue, derived, example
 
@@ -57,7 +57,7 @@ def test_damping_reads_the_attention_graph_and_not_the_module_surrogate_step():
     """The fused attention module returns logits: its step is on a surrogate loss, unmeasured at every stating matrix.
     The shipped graph steps on its cross-entropy and confirms in float64."""
     traced, d = derived(Attention, SOAP)
-    stating = set(_param_premises(d, DAMPING_ABOVE_ROUNDOFF.check))
+    stating = set(param_premises(d, DAMPING_ABOVE_ROUNDOFF.check))
     module = damping_above_roundoff(UserModule(Attention, example, traced, d, parameterize(d, SOAP), optimizer=SOAP),
                                     dtype=torch.float64)
     assert not module.margins and set(module.unmeasured) == stating

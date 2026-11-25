@@ -18,11 +18,11 @@ from tensor_engine.primitives.residual import UNCORRELATED_WRITES
 from tensor_engine.provenance import UNCORRELATED_COORDINATES, zero_set
 from tensor_engine.formats import BF16
 from tensor_engine.precision.accumulation import op_errors
-from tensor_engine.premise_checks import (ALTERNATIVE, _copy_sites, _param_premises, _sum_premises, copy_excess,
+from tensor_engine.premise_checks import (ALTERNATIVE, _copy_sites, param_premises, sum_premises, copy_excess,
                                           sign_flip_test, uncorrelated_coordinates, uncorrelated_copy_gradients,
                                           uncorrelated_writes)
 from tensor_engine.validate import ERROR_RATE, Outcome, ShippedModel
-from tests.premise_fixtures import p_value, shipped, trial_refuted
+from tests.premise_fixtures import shipped, trial_refuted
 from tests.derivation_grid import BASE, STACK
 
 TRIALS = 200
@@ -39,8 +39,8 @@ def _sites(d, check) -> set[str]:
     if check is uncorrelated_coordinates:
         return {r.op for r in provenance.rotated_reads(d.graph, zero_set(d))}
     if check is uncorrelated_writes:
-        return {op.output.name for op in _sum_premises(d, UNCORRELATED_WRITES.check)}
-    return set(_param_premises(d, UNCORRELATED_COPY_GRADIENTS.check))
+        return {op.output.name for op in sum_premises(d, UNCORRELATED_WRITES.check)}
+    return set(param_premises(d, UNCORRELATED_COPY_GRADIENTS.check))
 
 
 def _read_sites(d, check) -> set[str]:
@@ -70,7 +70,7 @@ def test_each_base_build_part_is_checked_and_its_remainder_stated_beside_it(mode
     assert names.index(UNCORRELATED_COORDINATES.remainder.name) == names.index(UNCORRELATED_COORDINATES.name) + 1
     assert {UNCORRELATED_COPY_GRADIENTS, UNCORRELATED_COPY_GRADIENTS.remainder} <= set(modern.param_stated["q_norm"])
     # by the sums' precision records
-    reported = [e.stated for op in _sum_premises(normalized, UNCORRELATED_WRITES.check)
+    reported = [e.stated for op in sum_premises(normalized, UNCORRELATED_WRITES.check)
                 for e in op_errors(normalized, op, BF16, "nearest") if UNCORRELATED_WRITES in e.stated]
     assert reported and all(s[s.index(UNCORRELATED_WRITES) + 1] == UNCORRELATED_WRITES.remainder for s in reported)
 
@@ -133,7 +133,7 @@ def _copy_p(rng, common: float) -> float:
             g[1] += common * g[0]
             grams.append(g @ g.T)
         values.append(copy_excess(grams))
-    return p_value(sign_flip_test(values, [2 * (ALTERNATIVE - 1)] * 10, 2), ERROR_RATE)
+    return sign_flip_test(values, [2 * (ALTERNATIVE - 1)] * 10, 2).p_value(ERROR_RATE)
 
 
 def test_the_copy_null_fires_at_most_at_the_level():

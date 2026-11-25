@@ -2,34 +2,39 @@
 default seeds: over independent trials (disjoint seed ranges) its false rate is within a binomial bound of its level
 and each trial reads exactly its sites, powered; its planted violation fires at least at `POWER`. Every bound is a
 binomial quantile at confidence 1 - ERROR_RATE / (the tests here), this file's own family. Each premise is read where
-it is stated: at init, or over the first steps (`common_copy_part`)."""
+it is stated: at init, or over the first steps (`common_copy_part`). A check with several statistics calibrates each:
+the dense inputs' law (`premise_checks.LAW_TESTS`) each statistic's null on its own and its alternative on the shipped
+path."""
 import math
+import zlib
 from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
 import pytest
+import torch
 from scipy import stats
 
-from tensor_engine import ADAM, premise_checks
-from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, DataLaw
+from tensor_engine import ADAM, ADAM_MINI, premise_checks
+from tensor_engine.assumptions import DataLaw
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models as M
-from tensor_engine.premise_checks import (ALTERNATIVE, POWER, _input_laws, _op_premises, _param_premises,
-                                          _sum_premises, _term_sites, gaussian_inputs, spread_attention,
-                                          uncorrelated_coordinates, uncorrelated_copy_gradients, uncorrelated_writes,
-                                          uniform_ids, use_sum_noncancellation)
+from tensor_engine.premise_checks import (ALTERNATIVE, LAW_TESTS, POWER, block_second_moment, dense_gradient_support,
+                                          gaussian_inputs, law_test, spread_attention, uncorrelated_coordinates,
+                                          uncorrelated_copy_gradients, uncorrelated_writes, uniform_ids,
+                                          use_sum_noncancellation)
 from tensor_engine.primitives import of
-from tensor_engine.solve import COPY_COMMON_PREFIX
-from tensor_engine.validate import ERROR_RATE, CheckReading, Outcome, ShippedModel
+from tensor_engine.validate import BATCH, ERROR_RATE, SEQ, CheckReading, Outcome, ShippedModel
 from tests import test_assumption_checks as planted
 from tests import test_init_uncorrelated_check as uncorrelated
 from tests import test_uncorrelated_terms_check as terms
 from tests import test_use_sum_noncancellation as use_sum
 from tests.derivation_grid import BASE, STACK
-from tests.premise_fixtures import MLP, Drawn, anisotropic, dense_mlp, shipped, trial_refuted
+from tests.premise_fixtures import MLP, Drawn, dense_mlp, shipped, trial_refuted
 
 NULL_TRIALS, POWER_TRIALS = 60, 20
 GATED = {"vocab": 8, "d": 16, "d_ff": 32}
+GAINS = {"in": 16, "hidden": 128, "out": 8}
 
 
 def _scaled_init(monkeypatch, model, name: str, factor: float):
@@ -52,8 +57,17 @@ def _transformer(data=None) -> ShippedModel:
     return shipped(M.transformer(), BASE, {}, data=data, inputs_are_data=True)
 
 
+def _alternative(statistic: str) -> Callable:
+    """Drawn inputs replaced by `LAW_TESTS`' alternative for ``statistic`` at their shape, seeded by each seed's own."""
+    def law(name, x):
+        rng = np.random.default_rng(zlib.crc32(x.numpy().tobytes()))
+        drawn = LAW_TESTS[statistic].alternative(rng, (1, 1, *x.shape)).reshape(x.shape)
+        return torch.from_numpy(drawn).to(x.dtype)
+    return law
+
+
 def _drawn(law) -> ShippedModel:
-    """The dense MLP on declared data of ``law`` (`Drawn`): the drawn inputs, or the check's alternative."""
+    """The dense MLP on declared data of ``law`` (`Drawn`): the drawn inputs, or a statistic's alternative."""
     return Drawn(shipped(dense_mlp(), MLP).derivation, ADAM, MLP, inputs_are_data=True, law=law)
 
 
@@ -61,36 +75,62 @@ def _deep_modern() -> ShippedModel:
     return shipped(M.deep_transformer(modern=True), BASE, STACK, inputs_are_data=True)
 
 
+def relu_gains() -> Graph:
+    """Frozen x -> W_in -> relu, then a learned per-feature gain -> frozen W_out, read one example at a time: each
+    gain's gradient is zero at a seed exactly where its unit is off, independently across units and seeds at one rate
+    (1/2): `_dense_support`'s null of chance zeros."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "relu", name="h")
+    g.loss(g.linear(g.gain(h, "gain", dims=(n,)), d_out, "W_out"))
+    g.freeze("W_in", "W_out")
+    return g
+
+
+def _off_units(model):
+    """A quarter of the units' input rows zeroed: their gains' gradients zero at every seed, which liveness (on the
+    unedited build) does not prove."""
+    for key, p in model.params.items():
+        if key.rsplit("__", 1)[0] == "W_in":
+            p[:p.shape[0] // 4] = 0
+
+
+def _gains(optimizer, edit=None) -> ShippedModel:
+    return shipped(relu_gains(), GAINS, optimizer=optimizer, batch=1, seq=1, edit=edit)
+
+
 def _sites(check, model) -> set[str]:
-    """The sites ``check`` binds on ``model``, as the engine states them."""
-    d = model.derivation
-    if check is gaussian_inputs:
-        return set(_input_laws(model)) | {op.output.name for op in _op_premises(d, check.check)}
-    if check in (spread_attention, uniform_ids):
-        return {op.output.name for op in _op_premises(d, check.check)}
-    if check is use_sum_noncancellation:
-        return set(_param_premises(d, check.check))
-    if check is premise_checks.uncorrelated_terms:
-        return {op.output.name for op in _term_sites(d)}
-    if check is premise_checks.writes_across_blocks:
-        return {op.output.name for op in [*_op_premises(d, check.check), *_sum_premises(d, check.check)]}
-    if check is premise_checks.symmetric_act_input:
-        return planted.reading_sites(d, SYMMETRIC_ACT_INPUT.name)
-    if check is premise_checks.balanced_exposure:
-        return {op.output.name for op in _op_premises(d, check.check)} | set(_param_premises(d, check.check))
-    if check is premise_checks.common_copy_part:
-        return {s.name[len(COPY_COMMON_PREFIX):] for s in d.stated if s.check == check.check}
-    return uncorrelated._sites(d, check)
+    """The sites ``check`` binds on ``model``, as the engine states them (`test_assumption_checks.BINDINGS`)."""
+    (_, stating), *_ = planted.BINDINGS[check.check]
+    return set(stating(model, check.check))
+
+
+def _shown(reading: CheckReading, sites: set[str]) -> bool:
+    """Whether a check that shows its premise (its null is the failure) fired: held; each site read to its test's
+    outcome, never inconclusive or unread."""
+    assert set(reading.premises) == sites and sites
+    assert set(reading.outcomes.values()) <= {Outcome.HELD, Outcome.PARTIAL}, dict(reading.inconclusive)
+    return any(outcome is Outcome.HELD for outcome in reading.outcomes.values())
+
+
+def _beyond_chance(reading: CheckReading, sites: set[str]) -> bool:
+    """Whether a dense support's chance tail fired: coordinates zero at every seed beyond chance (partial, not proved
+    dead); each site read, none proved dead here."""
+    assert set(reading.premises) == sites and sites
+    assert set(reading.outcomes.values()) <= {Outcome.HELD, Outcome.PARTIAL}, dict(reading.unmeasured)
+    return any("within chance" not in why for why in reading.partial.values())
 
 
 @dataclass(frozen=True)
 class Case:
     """A check's null model (a default model the premise holds on; for a check that shows its premise, one where it
-    fails) and its planted violation (for that check, one where it holds), each monkeypatch -> model."""
+    fails) and its planted violation (for that check, one where it holds), each monkeypatch -> model; ``fired``:
+    whether a trial's reading fired at its sites; ``null_trials``: its null's trials."""
     check: Callable
     null: Callable
     planted: Callable
-    shows: bool = False     # the check shows its premise (its null is the failure): it fires by holding
+    fired: Callable = trial_refuted
+    null_trials: int = NULL_TRIALS
 
 
 CASES = {
@@ -98,7 +138,7 @@ CASES = {
                              lambda mp: _scaled_init(mp, _transformer(), "W_q0", 2.0)),
     "uniform_ids": Case(uniform_ids, lambda mp: _transformer(), lambda mp: _transformer(_skewed_ids())),
     "use_sum_noncancellation": Case(use_sum_noncancellation, lambda mp: use_sum._shipped("tanh"),
-                                    lambda mp: use_sum._shipped("relu"), shows=True),
+                                    lambda mp: use_sum._shipped("relu"), _shown),
     "uncorrelated_coordinates": Case(
         uncorrelated_coordinates,
         lambda mp: _deep_modern(),
@@ -123,34 +163,33 @@ CASES = {
     "common_copy_part": Case(premise_checks.common_copy_part,
                              lambda mp: shipped(M.gated_residual(broadcast=True), GATED, STACK, inputs_are_data=True),
                              lambda mp: shipped(planted.gated_copies(), planted.GATED_COPIES, inputs_are_data=True),
-                             shows=True),
-    "gaussian_inputs": Case(gaussian_inputs, lambda mp: _drawn(lambda name, x: x), lambda mp: _drawn(anisotropic)),
+                             _shown),
+    # the anisotropy's alternative; the other statistics' below
+    "gaussian_inputs": Case(gaussian_inputs, lambda mp: _drawn(lambda name, x: x),
+                            lambda mp: _drawn(_alternative("anisotropy"))),
+    # units off at chance; a quarter of them off at every seed. Its rate is estimated, so its null is read on enough
+    # trials to resolve a rate twice the level (the rate plugged in as known fired 38 of 400)
+    "dense_gradient_support": Case(dense_gradient_support, lambda mp: _gains(ADAM),
+                                   lambda mp: _gains(ADAM, _off_units), _beyond_chance, 400),
+    "block_second_moment": Case(block_second_moment, lambda mp: _gains(ADAM_MINI),
+                                lambda mp: _gains(ADAM_MINI, _off_units), _beyond_chance, 400),
 }
-CONFIDENCE = 1 - ERROR_RATE / (2 * len(CASES))
-
-
-def _fired(case: Case, reading: CheckReading, sites: set[str]) -> bool:
-    """Whether a trial fired: refuted (`trial_refuted`), or for a check that shows its premise, held; each site read
-    to its test's outcome, never inconclusive or unread."""
-    if not case.shows:
-        return trial_refuted(reading, sites)
-    assert set(reading.premises) == sites and sites
-    assert set(reading.outcomes.values()) <= {Outcome.HELD, Outcome.PARTIAL}, dict(reading.inconclusive)
-    return any(outcome is Outcome.HELD for outcome in reading.outcomes.values())
+POWERED = [statistic for statistic in LAW_TESTS if statistic != "anisotropy"]     # anisotropy's is `CASES`'
+CONFIDENCE = 1 - ERROR_RATE / (2 * len(CASES) + len(LAW_TESTS) + len(POWERED))
 
 
 def _trials(case: Case, model, trials: int) -> int:
     seeds = case.check.__kwdefaults__["seeds"]
     sites = _sites(case.check, model)
-    return sum(_fired(case, case.check(model, first_seed=seeds * t), sites) for t in range(trials))
+    return sum(case.fired(case.check(model, first_seed=seeds * t), sites) for t in range(trials))
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", CASES)
 def test_the_null_fires_within_the_level(name, monkeypatch):
     case = CASES[name]
-    fired = _trials(case, case.null(monkeypatch), NULL_TRIALS)
-    assert fired <= stats.binom.ppf(CONFIDENCE, NULL_TRIALS, ERROR_RATE)
+    fired = _trials(case, case.null(monkeypatch), case.null_trials)
+    assert fired <= stats.binom.ppf(CONFIDENCE, case.null_trials, ERROR_RATE)
 
 
 @pytest.mark.slow
@@ -158,4 +197,27 @@ def test_the_null_fires_within_the_level(name, monkeypatch):
 def test_the_planted_violation_fires_at_the_power(name, monkeypatch):
     case = CASES[name]
     fired = _trials(case, case.planted(monkeypatch), POWER_TRIALS)
+    assert fired >= stats.binom.ppf(1 - CONFIDENCE, POWER_TRIALS, POWER)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("statistic", LAW_TESTS)
+def test_each_input_law_statistic_rejects_its_null_within_its_level(statistic):
+    """Each statistic on i.i.d. standard normal samples of the dense MLP's sample shape (its default seeds' distinct
+    batches), at its level in the family of the five."""
+    seeds = gaussian_inputs.__kwdefaults__["seeds"]
+    shape = (seeds, BATCH, SEQ, MLP["in"])
+    level = ERROR_RATE / len(LAW_TESTS)
+    rng = np.random.default_rng(0)
+    fired = sum(law_test(rng.standard_normal(shape), statistic).p_value(level) < level for _ in range(NULL_TRIALS))
+    assert fired <= stats.binom.ppf(CONFIDENCE, NULL_TRIALS, level)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("statistic", POWERED)
+def test_each_input_law_statistic_fires_on_its_alternative_at_the_power(statistic):
+    seeds = gaussian_inputs.__kwdefaults__["seeds"]
+    model = _drawn(_alternative(statistic))
+    sites = _sites(gaussian_inputs, model)
+    fired = sum(trial_refuted(gaussian_inputs(model, first_seed=seeds * t), sites) for t in range(POWER_TRIALS))
     assert fired >= stats.binom.ppf(1 - CONFIDENCE, POWER_TRIALS, POWER)

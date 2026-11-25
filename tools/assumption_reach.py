@@ -152,9 +152,9 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
             if run is not None:
                 v = run.verdict
                 entry.update(refuted=list(v.refuted), unmeasured=dict(v.unmeasured), partial=dict(v.partial),
-                             inconclusive=dict(v.inconclusive),
-                             failures=dict(v.failures), excluded=dict(v.excluded), not_rejected=[site for site, outcome in v.outcomes.items()
-                                                                      if outcome is Outcome.NOT_REJECTED])
+                             inconclusive=dict(v.inconclusive), failures=dict(v.failures), excluded=dict(v.excluded),
+                             not_rejected=[site for site, outcome in v.outcomes.items()
+                                           if outcome is Outcome.NOT_REJECTED])
     return out
 
 
@@ -263,7 +263,8 @@ def _table(header: list[str], rows: list[list]) -> list[str]:
 
 def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
     seen = {a["family"] for data in dump.values() for a in data["stated"].values()}
-    reach = {name: {"rungs": set(), "models": set(), "pairs": set()} for name in (*inventory(), *sorted(seen - set(inventory())))}
+    reach = {name: {"rungs": set(), "models": set(), "pairs": set()}
+             for name in (*inventory(), *sorted(seen - set(inventory())))}
     for model, data in dump.items():
         for a in data["stated"].values():
             entry = reach[a["family"]]
@@ -286,7 +287,8 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     out += ["", "## Families", "", "params: distinct (model, parameter) pairs resting on it "
             "(derivation-level statements count 0); every inventory family is listed, unexercised ones included.", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
-                  [[label(f), ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
+                  [[label(f), ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]),
+                    e["params"]] for f, e in rows])
     decided: dict[tuple, int] = defaultdict(int)
     for data in dump.values():
         for o in data["decided"]:
@@ -327,8 +329,9 @@ def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
                    for f in sorted(set(f0) | set(f1))])
     moved = removals(before, after)
     columns = ["removed", *(f"removed, {d.value} record" for d in Decision), "removed, no record", "added"]
-    out += ["", "## Instances (models in both dumps)", "", "removed: an assumption a model states before and not after, "
-            "by the decision record of its name after (the worst where several); added: stated after only.", ""]
+    out += ["", "## Instances (models in both dumps)", "",
+            "removed: an assumption a model states before and not after, by the decision record of its name after "
+            "(the worst where several); added: stated after only.", ""]
     out += _table(["family", *columns], [[label(f), *(e[c] for c in columns)] for f, e in sorted(moved.items())]
                   + [["total", *(sum(e[c] for e in moved.values()) for c in columns)]])
     out += ["", "## Models (unchecked)", ""]

@@ -1437,6 +1437,7 @@ class StepConstants:
         betas = Stated("first-step betas",
                        f"base betas={self.betas}, rendered per group by its clock rules; a momentum filter's first "
                        "step reads them", unverifiable=Unverifiable.IDEALISED)
+        # a collection point: the first step's own report, read beside a derivation's, not collected into it
         return beside(self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated
                       + (betas,))
 
