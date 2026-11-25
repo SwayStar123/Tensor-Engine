@@ -1187,9 +1187,9 @@ def test_a_limit_run_of_another_graph_is_refused():
         lint(mlp(2, "relu"), limit=run)
 
 
-@pytest.mark.xfail(strict=True, reason="owner lint-v2 lead: `solve._derive` reads only `Param.zero_init` for the "
-                   "attained-gradient zero set, not `init={name: 'zero'}` (cf. `solve.derive_for`'s zero set)")
 def test_an_init_override_to_zero_is_read_like_a_zero_init_weight():
     g = _readout(False)
-    assert derive_for(g, ADAM, init={"W_out": "zero"}).unattained_grads[0] == derive_for(
-        _readout(True), ADAM).unattained_grads[0] == {"W"}
+    overridden, flagged = derive_for(g, ADAM, init={"W_out": "zero"}), derive_for(_readout(True), ADAM)
+    assert overridden.unattained_grads[0] == flagged.unattained_grads[0] == {"W"}
+    assert overridden.unattained_cuts == flagged.unattained_cuts
+    assert [f.kind for f in lint(g, ADAM, derivation=overridden) if f.kind == "one_sided"] == ["one_sided"]
