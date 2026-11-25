@@ -28,6 +28,7 @@ import pytest
 import torch
 
 from tensor_engine import init_law, torch_ops
+from tests import bands
 from tests.cached import cache
 
 SEEDS = 16
@@ -123,8 +124,7 @@ def test_the_limit_is_not_the_trivial_one():
     """netsor_tanh_uniform (2): (1/n) sum (g0_i)^2 -> sigma_0^2, here sigma_0 = 1.7 (limit 2.89, not 0)."""
     n, sigma = 1024, 1.7
     ms = torch.tensor([_ms(sigma * _lin(torch.ones(n), _draw("uniform", n, 50 + s), n)) for s in range(SEEDS)])
-    z = (ms.mean() - sigma ** 2) / (ms.std() / math.sqrt(SEEDS))
-    assert abs(z) < Z_MAX, z
+    assert abs(float(ms.mean()) - sigma ** 2) < bands.mean(ms.numpy()), ms.mean()
     assert ms.mean() > 2.5
 
 
@@ -166,8 +166,9 @@ def test_two_matrix_witnesses_have_their_nonzero_limit(act, n):
         ms = _two_matrix_samples(law, n)[act]
         return float((ms.mean() - limit) / (ms.std() / math.sqrt(4 * SEEDS)))
 
-    assert abs(z("uniform")) < Z_MAX
-    assert abs(z("gaussian")) < Z_MAX
+    band = bands.t(4 * SEEDS - 1, tests=2)
+    assert abs(z("uniform")) < band
+    assert abs(z("gaussian")) < band
     assert abs(z("wide_uniform")) > 2 * Z_MAX
 
 
@@ -184,9 +185,8 @@ def test_the_engine_draws_have_the_declared_moments():
     for std in (1.0, 0.37):
         w = init_law.uniform_(torch.empty(n, n), std)
         assert float(w.abs().max()) <= math.sqrt(3) * std
-        sem = std / n                                    # sd of the entries over sqrt(n^2 samples)
-        assert abs(float(w.mean())) < 4 * sem
-        assert abs(float(w.pow(2).mean()) / std ** 2 - 1) < 4 * 0.9 / n    # var of x^2 / std^4 is 4/5: sd 0.9 / n
+        assert abs(float(w.mean())) < bands.gaussian_mean(n * n, std, tests=4)
+        assert abs(float(w.pow(2).mean()) / std ** 2 - 1) < bands.second_moment_rel(n * n, 9 / 5, tests=4)  # E x^4 / std^4
     # sub-Gaussian: the mgf of U(-a, a), sinh(a s) / (a s), is at most exp(s^2 / 2) when a = sqrt(3) (variance 1)
     a = math.sqrt(3)
     for s in torch.linspace(0.01, 12.0, 400).tolist():
@@ -283,7 +283,7 @@ def test_the_transposed_witness_separates_haar_from_gaussian(n):
     assert float((haar - 1).abs().max()) < 1e-12
     gauss = torch.tensor([ms_g1("gaussian", 100 + s) for s in range(4 * SEEDS)])
     z = (gauss.mean() - (2 + 1 / n)) / (gauss.std() / math.sqrt(4 * SEEDS))
-    assert abs(z) < Z_MAX, z
+    assert abs(z) < bands.t(4 * SEEDS - 1), z
     assert gauss.mean() - haar.mean() > 0.9
 
 
@@ -336,6 +336,7 @@ def _network_z(law: str, n: int) -> float:
 def test_network_law_with_uniform_hidden_matrix_at_initialisation():
     """netsor_mlp_t_steps_network_law_univ at t = 0: the output's second moment is the same under uniform and
     Gaussian W (null: two independent Gaussian runs), and a variance change of W is detected."""
-    assert abs(_network_z("uniform", 1024)) < Z_MAX
-    assert abs(_network_z("gaussian", 1024)) < Z_MAX
+    band = bands.t(SEEDS - 1, tests=2)
+    assert abs(_network_z("uniform", 1024)) < band
+    assert abs(_network_z("gaussian", 1024)) < band
     assert abs(_network_z("wide_uniform", 1024)) > 2 * Z_MAX

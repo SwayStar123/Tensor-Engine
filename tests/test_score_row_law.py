@@ -12,6 +12,7 @@ from tensor_engine.primitives.attend import (ATTEND_DEGREE, attend_between_seque
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
+from tests import bands
 from tests.cached import cache
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
@@ -61,6 +62,36 @@ def _gram(x):
     return (torch.einsum("np...,nq...->pq", x, x) / (x.shape[0] * x[0, 0].numel())).numpy()
 
 
+def _rounding(keys):
+    """The relative rounding of a row's sum of ``keys`` squared weights, each computed to a few ulps: all a row without
+    spread (one visible key, score RMS 0) has."""
+    return (keys + 2) * np.finfo(float).eps
+
+
+def _energy_rtol(weights, tests):
+    """Per-query rtol of the mean over the independent samples of ``weights`` (samples, queries, keys) of E Sum p^2."""
+    rows = (weights ** 2).sum(-1)
+    return np.array([bands.mean_rel(column, tests) for column in rows.T]) + _rounding(weights.shape[-1])
+
+
+def _overlap_rtol(weights, tests):
+    """rtol of every off-diagonal entry of ``mean @ mean.T`` (the means over the samples of ``weights``): rows t != u are
+    independent, so the entry's draw is linear in the samples to first order, Sum_k p_tk m_uk + m_tk p_uk, whose mean is
+    twice the entry."""
+    mean = weights.mean(0)
+    linear = np.einsum("ntk,uk->ntu", weights, mean) + np.einsum("tk,nuk->ntu", mean, weights)
+    queries = weights.shape[1]
+    rtol = np.zeros((queries, queries))
+    for t, u in zip(*np.nonzero(~np.eye(queries, dtype=bool))):
+        rtol[t, u] = 2 * bands.mean_rel(linear[:, t, u], tests)
+    return rtol + _rounding(weights.shape[-1])
+
+
+def _sampled_tests(queries):
+    """The mean energies of the queries and the overlaps of their distinct pairs: each one banded assertion."""
+    return queries + queries * (queries - 1) // 2
+
+
 @pytest.mark.parametrize("name", CASES)
 def test_score_rows_with_constant_keys_match_the_softmax_backward(name):
     """The query gradient Sum_s dS_ts k_s (keys and values independent across positions, zero key variance at the constant
@@ -97,8 +128,8 @@ def test_score_rows_with_constant_keys_match_the_softmax_backward(name):
     dk = torch.einsum("nts,ntc->nsc", gradient, _correlated(np.linalg.cholesky(query_cov), gen, c))
     valued = dataclasses.replace(rows, values=values)
     # the score gradient's row energy at the values' covariance, per unit readout variance
-    measured_energy = float(((gradient ** 2).sum(-1).mean(0).numpy() / np.diag(lam)).mean())
-    assert valued.energy == pytest.approx(measured_energy, rel=0.02)
+    energies = ((gradient ** 2).sum(-1).numpy() / np.diag(lam)).mean(-1)         # per sample, over the queries
+    assert valued.energy == pytest.approx(energies.mean(), rel=bands.mean_rel(energies))
     predicted = valued.source(lam * query_cov)
     assert np.abs(predicted[np.flatnonzero(constant)]).sum() > 0
     _assert_close(predicted, _gram(dk))
@@ -132,8 +163,9 @@ def test_a_part_shared_by_every_key_cancels(mask):
     np.testing.assert_allclose(row_rms[visible.sum(axis=1) > 1], sigma * (1 - rho) ** 0.5, rtol=1e-12)
     centred = dataclasses.replace(build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant),
                                   classes=classes)
-    energy = (p.detach() ** 2).sum(-1).mean(0).numpy()
-    np.testing.assert_allclose(weight_moments(visible, row_rms)[0], energy, rtol=0.01)
+    weights = p.detach().numpy()
+    energy = (weights ** 2).sum(-1).mean(0)
+    np.testing.assert_allclose(weight_moments(visible, row_rms)[0], energy, rtol=_energy_rtol(weights, queries))
     _assert_close(centred.query(lam), dq)
     uncentred = build_score_rows(visible, sigma, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
     assert not np.allclose(weight_moments(visible, sigma)[0], energy, rtol=0.05)
@@ -167,10 +199,11 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
         _assert_close(attend_between_sequence_covariance(law, lam / 2),
                       between.numpy() / (2 * SAMPLES))
         energy, overlap, _ = weight_moments(visible, score_rms, constant=constant)
-        np.testing.assert_allclose(energy, (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
-        mean = p.mean(0).numpy()
-        np.testing.assert_allclose(overlap[~np.eye(queries, dtype=bool)], (mean @ mean.T)[~np.eye(queries, dtype=bool)],
-                                   rtol=0.01)
+        weights, tests = p.numpy(), _sampled_tests(queries)
+        np.testing.assert_allclose(energy, (weights ** 2).sum(-1).mean(0), rtol=_energy_rtol(weights, tests))
+        mean = weights.mean(0)
+        off = ~np.eye(queries, dtype=bool)
+        np.testing.assert_allclose(overlap[off], (mean @ mean.T)[off], rtol=_overlap_rtol(weights, tests)[off])
 
 
 def test_a_sink_is_a_dropped_constant_slot():
@@ -181,10 +214,11 @@ def test_a_sink_is_a_dropped_constant_slot():
     with torch.no_grad():
         p = _weights(visible, np.zeros(4, dtype=bool), score_rms, torch.Generator().manual_seed(2), sink=0.7)[1]
     energy, overlap, _ = weight_moments(visible, score_rms, sink=0.7)
-    np.testing.assert_allclose(energy, (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
-    mean = p.mean(0).numpy()
+    weights, tests = p.numpy(), _sampled_tests(4)
+    np.testing.assert_allclose(energy, (weights ** 2).sum(-1).mean(0), rtol=_energy_rtol(weights, tests))
+    mean = weights.mean(0)
     off = ~np.eye(4, dtype=bool)
-    np.testing.assert_allclose(overlap[off], (mean @ mean.T)[off], rtol=0.01)
+    np.testing.assert_allclose(overlap[off], (mean @ mean.T)[off], rtol=_overlap_rtol(weights, tests)[off])
 
 
 def test_contract_classifies_operand_positions_by_their_variance():

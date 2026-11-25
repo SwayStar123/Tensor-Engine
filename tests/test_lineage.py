@@ -32,7 +32,7 @@ from tests.slope_null import expected_miss
 
 
 VOCAB = 4096
-SEEDS = 8       # draws of the weights behind an executed statistic: its band is read from their spread
+SEEDS = 16      # draws of the weights behind an executed statistic: its band is read from their spread
 # the executed growths a lineage reading misses, by graph (tests/known_misses.py)
 GROWTH_MISSES = listed("lineage growth")
 
@@ -484,16 +484,19 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
     (found,) = correlated_operands(g)[0]
     assert str(found) == _correlated("sum", "add", "attended", "attended2", "W_k", "W_q") and found.uncorrelated
     derivation = derive_for(g, ADAM)
-    torch.manual_seed(0)
-    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                       Shape({"width": 16, "head": 16, "classes": 4, "vocab": 64}, {"width": 8.0}, {})).double()
+    errors = []
+    for seed in range(SEEDS):
+        torch.manual_seed(seed)
+        model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                           Shape({"width": 16, "head": 16, "classes": 4, "vocab": 64}, {"width": 8.0}, {})).double()
+        model.tape = []
+        with torch.no_grad():
+            model(None, inputs=draw_inputs(model, 256, 8))
+        ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape}
+        errors.append(ms["sum"] / (ms["attended"] + ms["attended2"]) - 1)
+    _agrees(errors)     # no cross moment
     predicted = model.predicted_rms(8, batch=256)
     assert predicted["sum"][0] ** 2 == pytest.approx(predicted["attended"][0] ** 2 + predicted["attended2"][0] ** 2)
-    model.tape = []
-    with torch.no_grad():
-        model(None, inputs=draw_inputs(model, 256, 8))
-    ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape}
-    assert ms["sum"] == pytest.approx(ms["attended"] + ms["attended2"], rel=0.01)     # no cross moment
     with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
@@ -1128,7 +1131,7 @@ def test_a_score_bias_keeps_its_input_law_unless_a_random_table_skips_pairs(zero
 
 def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_read_one():
     """T5's bucket table read at min(q - k, 3): no operand pair (nothing found); the scores add the table's variance on
-    the visible pairs (executed, mean over 3 seeds), and two queries share an entry at a key only where both read one
+    the visible pairs (executed, mean over seeds), and two queries share an entry at a key only where both read one
     row (1 of the 20 visible pairs: q = 3, 4 at k = 0)."""
     from tensor_engine.primitives.score_bias import conformance_graph, shared_row
     from tensor_engine.validate import draw_inputs
@@ -1138,8 +1141,8 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
     assert shared_row(index) == pytest.approx(1 / 20)
     derivation = derive_for(g, ADAM)
     visible = torch.tensor(index) >= 0
-    measured = []
-    for seed in range(3):
+    errors = []
+    for seed in range(SEEDS):
         torch.manual_seed(seed)
         model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                            Shape({"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8},
@@ -1150,10 +1153,10 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
         model.tape = []
         with torch.no_grad():
             model(None, inputs=draw_inputs(model, 256, 5))
-        measured.append({op.output.name: value[:, visible].pow(2).mean().item() for op, _, _, value in model.tape
-                         if op.output.name in ("scores", "biased")})
+        biased = next(value for op, _, _, value in model.tape if op.output.name == "biased")
+        errors.append(biased[:, visible].pow(2).mean().item() / predicted["biased"][0] ** 2 - 1)
     assert table == 1.0
-    assert sum(m["biased"] for m in measured) / 3 == pytest.approx(predicted["biased"][0] ** 2, rel=0.05)
+    _agrees(errors)
 
 
 def test_every_primitive_declares_what_its_rules_read_as_independent():

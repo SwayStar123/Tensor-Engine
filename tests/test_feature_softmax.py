@@ -19,6 +19,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import Deviation, _checks, fired, measure, off, seed_mean
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER
+from tests import bands
 
 from .slope_checks import slope_check
 
@@ -77,7 +78,7 @@ def test_predicted_moments_match_the_executed_probabilities():
     g.loss(g.linear(probs, g.dim("out"), "W_out"))
     derivation = derive_for(g, ADAM)
     measured = []
-    for seed in range(8):           # the weights' moments average over the router's draws
+    for seed in range(32):          # the weights' moments average over the router's draws: one independent draw per seed
         torch.manual_seed(seed)
         model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                            Shape({"d": 64, "members": 8, "out": 4}, {"width": 1.0}, {}))
@@ -88,9 +89,10 @@ def test_predicted_moments_match_the_executed_probabilities():
         measured.append((p.pow(2).mean().item(), gram[~torch.eye(32, dtype=torch.bool)].mean().item(),
                          gram.diagonal().mean().item()))
     ms, cross, same = np.mean(measured, axis=0)
+    seeds_ms, seeds_cross, seeds_same = np.array(measured).T
     rms, rho = model.predicted_rms(32, with_rho=True)["probs"][0]
-    assert ms ** 0.5 == pytest.approx(rms, rel=0.03)
-    assert cross / same == pytest.approx(rho, rel=0.03)
+    assert ms ** 0.5 == pytest.approx(rms, rel=bands.mean_rel(seeds_ms, tests=2) / 2)      # the square root halves it
+    assert cross / same == pytest.approx(rho, rel=bands.ratio_rel(seeds_cross, seeds_same, tests=2))
     assert rho < 0.9                     # the logits' spread is resolved (uniform weights would give 1)
 
 

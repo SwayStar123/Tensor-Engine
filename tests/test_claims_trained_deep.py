@@ -66,7 +66,7 @@ def test_prop_alignment_alpha_statement(monkeypatch):
         derive_adam("1/2")
 
 
-SEEDS = 8       # replicates of each measured slope (seeds 0 and 1 are the committed pair)
+SEEDS = 32      # replicates of each measured slope (seeds 0 and 1 are the committed pair)
 
 
 def _measure(n, L, alpha, seeds=2, steps=3, tied=False):

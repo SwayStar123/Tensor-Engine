@@ -35,7 +35,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from scipy import optimize, stats
 
 from tensor_engine.validate import ERROR_RATE, _ratios_of, measure_first_step
-from tests import cached
+from tests import bands, cached
 from tests.known_misses import listed
 from tensor_engine.model_zoo.models import gpt, mlp
 
@@ -1448,6 +1448,24 @@ def _law(uses=8, rows=16, cols=16):
     return GradientLaw(rows, dense_columns(cols, uses, x), 1.0, Stat(0.1), float(uses), True, x)
 
 
+def _draw_replicates(monkeypatch, statistic, count=200):
+    """``statistic()`` on ``count`` other draws of the ensemble the drawn steps read at a fixed seed (the draw re-keyed)."""
+    default_rng = np.random.default_rng
+    values = []
+    with monkeypatch.context() as patch:
+        for key in range(1, count + 1):
+            patch.setattr(np.random, "default_rng", lambda seed, key=key: default_rng((seed, key)))
+            values.append(statistic())
+    return np.array(values)
+
+
+def _draw_band(replicates, tests):
+    """Half-width (per column) in which one further draw of the statistic falls: the t quantile of its spread over the
+    replicates, times sqrt(1 + 1 / n) for the mean estimated from the same n."""
+    n = len(replicates)
+    return bands.t(n - 1, tests) * replicates.std(axis=0, ddof=1) * math.sqrt(1 + 1 / n)
+
+
 def test_transform_first_steps_are_spectral_functions_of_one_draw():
     """Shampoo (power 1 - 2 (e_l + e_r)), SOAP (U V^T: the nuclear norm and sqrt(rank)), UnitRMS (a rescaling), Grafted (the norm's
     size with the direction's gain per step), checked against the singular values of the spectrum they all read."""
@@ -1560,10 +1578,10 @@ def test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step(uses, exact):
     assert DRAWN_STEP in sc.stated
 
 
-def test_drawn_steps_execute_the_transform_on_the_gradients_draw():
+def test_drawn_steps_execute_the_transform_on_the_gradients_draw(monkeypatch):
     """`drawn_step` / `drawn_action` run the executed step on `gradient_matrix`'s draw: on Muon (`gradient_spectrum`'s
     draw) they give `muon_spectrum_response` exactly, on the sign step and SGD the closed-form expectations up to the
-    draw's fluctuation."""
+    draw's fluctuation: the committed draw lies within the band of other draws' spread about them."""
     from tensor_engine.calculus import Elementwise, Identity, Orthogonal
     from tensor_engine.step_constants import drawn_action, drawn_step, muon_spectrum_response
     law = _law()
@@ -1571,10 +1589,14 @@ def test_drawn_steps_execute_the_transform_on_the_gradients_draw():
     assert (muon.gain, muon.fro) == (pytest.approx(spectrum.gain, rel=1e-9), pytest.approx(spectrum.fro, rel=1e-9))
     sign = drawn_step(law, Elementwise(), DEFAULT_BETAS)
     assert sign.fro == pytest.approx(math.sqrt(law.nonzero()), rel=1e-12)
-    assert sign.gain == pytest.approx(law.grad_l1(), rel=0.02)
     assert drawn_step(law, Identity(), DEFAULT_BETAS).gain == pytest.approx(law.grad_f2(), rel=1e-12)
-    assert drawn_action(law, Elementwise(), DEFAULT_BETAS) == pytest.approx(Elementwise().action_ratio(law, DEFAULT_BETAS), rel=0.02)
-    assert drawn_action(law, Identity(), DEFAULT_BETAS) == pytest.approx(Identity().action_ratio(law, DEFAULT_BETAS), rel=0.02)
+
+    def over_expectation():
+        """The sign gain, the sign step's action ratio and SGD's, each over its closed-form expectation."""
+        return np.array([drawn_step(law, Elementwise(), DEFAULT_BETAS).gain / law.grad_l1(),
+                         drawn_action(law, Elementwise(), DEFAULT_BETAS) / Elementwise().action_ratio(law, DEFAULT_BETAS),
+                         drawn_action(law, Identity(), DEFAULT_BETAS) / Identity().action_ratio(law, DEFAULT_BETAS)])
+    assert np.all(np.abs(over_expectation() - 1) <= _draw_band(_draw_replicates(monkeypatch, over_expectation), tests=3))
 
 
 @pytest.mark.parametrize("uses", [1, 8])
@@ -2054,12 +2076,18 @@ def test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics():
     graph.loss(graph.linear(graph.bias(h, "b", zero_init=False), out, "head"))
     d_ = derive_for(graph, ADAM)
     torch.manual_seed(0)
-    model = GraphModel(graph, d_, parameterize(d_, ADAM), Shape({"feats": 64, "d": 4096, "out": 8}, {"width": 1.0}, {}))
+    feats, width = 256, 1 << 15
+    model = GraphModel(graph, d_, parameterize(d_, ADAM), Shape({"feats": feats, "d": width, "out": 8}, {"width": 1.0}, {}))
     stat = step_constants(model, ADAM, batch=64, seq_len=4, betas=DEFAULT_BETAS).forward["b"][0]
     with torch.no_grad():
-        _, rec = model(torch.zeros(64, 4, dtype=torch.long), record=True, inputs={"f": torch.randn(64, 4, 64)})
-    y = rec["b"][0]
-    assert stat.kurt == pytest.approx(y.pow(4).mean().item() / y.pow(2).mean().item() ** 2, rel=0.05)
+        _, rec = model(torch.zeros(64, 4, dtype=torch.long), record=True, inputs={"f": torch.randn(64, 4, feats)})
+    y = rec["b"][0].double()
+    # the columns are the independent units (each has its own W row and b entry, shared by the positions); the kurtosis
+    # of their pooled moments has the delta method's relative spread, plus the finite-feats mixture of the relu part:
+    # E relu(h)^4 = 3/2 (1 + 2 / feats) over E y^4 = 7.5
+    fourth, second = y.pow(4).mean((0, 1)).numpy(), y.pow(2).mean((0, 1)).numpy()
+    band = bands.mean(fourth / fourth.mean() - 2 * second / second.mean()) + 2 / feats * 1.5 / 7.5
+    assert stat.kurt == pytest.approx(fourth.mean() / second.mean() ** 2, rel=band)
     assert stat.kurt == pytest.approx(7.5 / 2.25)
     offdiagonal = ~np.eye(4, dtype=bool)
     assert stat.uses.within[offdiagonal] == pytest.approx(stat.rho)
@@ -2351,7 +2379,8 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     upstream = torch.randn_like(x)
     eps = 4.0
     torch.nn.functional.layer_norm(x, (width,), eps=eps).backward(upstream)
-    measured = x.grad.square().mean().item() / upstream.square().mean().item()
+    gradients, signals = x.grad.double().square().mean(-1).numpy(), upstream.double().square().mean(-1).numpy()   # per row
+    measured = gradients.mean() / signals.mean()
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
@@ -2363,7 +2392,7 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item(), row=GAUSSIAN_ROWS)],
                              (1.0,), sc)
     predicted = rule.backward(Stat(1.0))[0].rms ** 2
-    assert measured == pytest.approx(predicted, rel=0.005)
+    assert measured == pytest.approx(predicted, rel=bands.ratio_rel(gradients, signals))     # the rows are independent
 
 
 def _dropout_graph():
