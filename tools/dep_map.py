@@ -24,15 +24,20 @@ import concurrent.futures
 import contextlib
 import gzip
 import hashlib
+import importlib
 import importlib.metadata
 import json
 import os
 import platform
+import random
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import types
+import warnings
 from pathlib import Path
 
 import _pytest
@@ -55,6 +60,10 @@ LEAN = frozenset({"lake", "lean"})
 SPAWNS = frozenset({"os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn"})
 IMPORTER = "<frozen importlib._bootstrap_external>"     # the import system (also a loader's `get_data`)
 STANDARD = str(Path(os.__file__).parent) + os.sep      # the standard library ("<frozen ...>" too), not site-packages
+PREIMPORT = "DEP_MAP_PREIMPORT"     # the test modules a file's process imports first (`collection`)
+SIZED = (dict, list, set, tuple, frozenset)
+# globals a test module's import may grow without changing a result: `tests.cached`'s caches (clearing one recomputes)
+REGISTRIES = frozenset({("tests/cached.py", "_caches")})
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 
 
@@ -91,21 +100,27 @@ def write_map(path, found: dict):
 
 def merge(maps: list[dict]) -> dict:
     """Maps of disjoint files measured at one commit, in one environment, with the same pytest arguments."""
-    heads = {(m["commit"], m["environment"], tuple(m["args"])) for m in maps}
+    heads = {(m["commit"], m["environment"], tuple(m["args"]), tuple(m["collection"]["flagged"])) for m in maps}
     if len(heads) != 1:
         raise ValueError(f"the maps differ in commit, environment or pytest arguments: {sorted(heads)}")
     files = [file for m in maps for file in m["files"]]
     if len(files) != len(set(files)):
         raise ValueError("a test file is in two maps")
-    return {**{key: maps[0][key] for key in ("commit", "environment", "args")},
+    return {**{key: maps[0][key] for key in ("commit", "environment", "args", "collection")},
             "files": {file: record for m in maps for file, record in sorted(m["files"].items())}}
+
+
+def repository_file(path) -> str | None:
+    """The repository-relative path of a file (not bytecode), or None."""
+    prefix = str(ROOT) + os.sep
+    return path[len(prefix):].replace(os.sep, "/") if path and path.startswith(prefix) and "__pycache__" not in path \
+        else None
 
 
 class Recorder:
     """Records what this process does in the repository, from its start until `part`."""
 
     def __init__(self):
-        self.prefix = str(ROOT) + os.sep
         self.files: dict[str, str | None] = {}
         self.found = collections.defaultdict(set)
         self.building = False
@@ -135,8 +150,7 @@ class Recorder:
         """The repository-relative path of a code object's or module's file, or None."""
         found = self.files.get(path, self)
         if found is self:
-            found = self.files[path] = (path[len(self.prefix):].replace(os.sep, "/")
-                                        if path.startswith(self.prefix) and "__pycache__" not in path else None)
+            found = self.files[path] = repository_file(path)
         return found
 
     def path(self, path) -> str | None:
@@ -411,8 +425,67 @@ def map_select(dep_map: dict, root: Path = ROOT, sample: bool = False) -> dict[s
     return selected
 
 
+def fingerprint() -> tuple[dict[str, object], dict[str, dict]]:
+    """Process-global state a test module's import may change for the files collected with it: torch's threads, RNG,
+    default dtype and determinism, numpy's and `random`'s RNG, the environment, `sys.path` (as imports resolve it), the
+    warning filters; and each repository module's globals (identity and type of each, the length of a container)."""
+    found = {"os.environ": hash(tuple(sorted(os.environ.items()))), "sys.path": tuple(dict.fromkeys(sys.path)),
+             "warnings.filters": tuple(map(str, warnings.filters)), "random": hash(random.getstate())}
+    if (torch := sys.modules.get("torch")) is not None:
+        found |= {"torch threads": (torch.get_num_threads(), torch.get_num_interop_threads()),
+                  "torch rng": hashlib.sha256(torch.get_rng_state().numpy().tobytes()).hexdigest(),
+                  "torch dtype": str(torch.get_default_dtype()),
+                  "torch determinism": torch.are_deterministic_algorithms_enabled()}
+    if (numpy := sys.modules.get("numpy")) is not None:
+        state = numpy.random.get_state()
+        found["numpy rng"] = (hashlib.sha256(state[1].tobytes()).hexdigest(), state[2])
+    modules = {file: {name: (id(value), type(value).__name__, len(value) if isinstance(value, SIZED) else -1)
+                      for name, value in vars(module).items()
+                      if type(value) is not types.ModuleType and (file, name) not in REGISTRIES}
+               for module in list(sys.modules.values())
+               if (file := repository_file(getattr(module, "__file__", None))) is not None}
+    return found, modules
+
+
+def side_effects(before, after) -> list[str]:
+    """What an import changed in ``before``'s state (modules it loaded are new, not changed). A global it added to a
+    module is no change when another module holds the same object (a lazy re-export)."""
+    (state, modules), (state_after, modules_after) = before, after
+    holders = collections.defaultdict(set)
+    for file, globals_ in modules_after.items():
+        for value in globals_.values():
+            holders[value[0]].add(file)
+    changed = [key for key, value in state.items() if state_after.get(key) != value]
+    for file, globals_ in modules.items():
+        now = modules_after[file]
+        added = [now[name][0] for name in now.keys() - globals_.keys()]
+        if any(now.get(name) != value for name, value in globals_.items()) or any(holders[key] == {file}
+                                                                                    for key in added):
+            changed.append(f"globals of {file}")
+    return changed
+
+
+def collection(out: str):
+    """Import every test module in turn, after conftest (as a full run does), and name those whose import changes
+    `fingerprint`: each file's process imports them first, so it starts from the state a full run's does."""
+    import tests.conftest  # noqa: F401
+    start, flagged = time.monotonic(), {}
+    for file in test_files():
+        before = fingerprint()
+        try:
+            importlib.import_module(file.removesuffix(".py").replace("/", "."))
+        except (Exception, pytest.skip.Exception):     # its own process reports it
+            continue
+        if changed := side_effects(before, fingerprint()):
+            flagged[file] = changed
+    Path(out).write_text(json.dumps({"seconds": round(time.monotonic() - start, 1), "flagged": flagged}))
+
+
 def child(out: str, file: str, args: list[str]):
     recorder = Recorder()
+    for flagged in filter(None, os.environ.get(PREIMPORT, "").split(",")):
+        if flagged != file:
+            importlib.import_module(flagged.removesuffix(".py").replace("/", "."))
     status = pytest.main([file, "-p", "no:xdist", "-p", "no:cacheprovider", *args],  # test-select: this child's file
                          plugins=[recorder])
     Path(out).write_text(json.dumps(recorder.part(int(status))))
@@ -425,6 +498,10 @@ def record(out: str, jobs: int, files: list[str] | None, args: list[str]):
         sys.exit("dep_map record: needs a clean tree (the map is keyed by HEAD)")
     files = files or test_files()
     with tempfile.TemporaryDirectory(prefix="dep-map-") as scratch:
+        command = [sys.executable, __file__, "collection", f"{scratch}/collection.json"]  # test-select: this script
+        subprocess.run(command, cwd=ROOT, check=True)
+        found = json.loads(Path(scratch, "collection.json").read_text())
+
         def run(file):
             work = Path(scratch, file.replace("/", "_"))
             (work / "cache").mkdir(parents=True)
@@ -432,15 +509,17 @@ def record(out: str, jobs: int, files: list[str] | None, args: list[str]):
             command = [  # test-select: this script
                 sys.executable, __file__, "child", str(part), file, "--", f"--basetemp={work / 'tmp'}", *args]
             done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
-                                  env={**os.environ, "DISK_CACHE_ROOT": str(work / "cache")})
+                                  env={**os.environ, "DISK_CACHE_ROOT": str(work / "cache"),
+                                       PREIMPORT: ",".join(sorted(found["flagged"]))})
             if not part.exists():
                 raise RuntimeError(f"recording {file} failed:\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}")
             return file, json.loads(part.read_text())
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             parts = dict(pool.map(run, files))
     write_map(out, {"commit": git("rev-parse", "HEAD").strip(), "environment": environment(), "args": args,
-                    "files": parts})
+                    "collection": found, "files": parts})
     failing = sorted(file for file, part in parts.items() if part["status"])
+    print(f"collection pass {found['seconds']} s, import side effects: {found['flagged']}")
     print(f"recorded {len(parts)} test files; not passing (always selected): {failing}")
 
 
@@ -457,6 +536,7 @@ def main():
     merging = commands.add_parser("merge", help="unite maps of disjoint files")
     merging.add_argument("out")
     merging.add_argument("maps", nargs="+")
+    commands.add_parser("collection").add_argument("out")     # the collection pass, started by `record`
     one = commands.add_parser("child")      # one file's process, started by `record`
     one.add_argument("part")
     one.add_argument("file")
@@ -471,6 +551,8 @@ def main():
         print(f"{len(selected)} of {len(test_files())} test files")
     elif options.command == "merge":
         write_map(options.out, merge([read_map(path) for path in options.maps]))
+    elif options.command == "collection":
+        collection(options.out)
     else:
         child(options.part, options.file, options.args)
 

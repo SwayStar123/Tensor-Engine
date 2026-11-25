@@ -70,6 +70,11 @@ FILES = {
     "tests/test_spawn.py": "import subprocess\nimport sys\n\n\ndef test_spawn():\n"
                            "    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n",
     "tests/test_failing.py": "def test_failing():\n    assert False\n",
+    "pkg/cfg.py": "FLAG = False\n",
+    "pkg/h.py": "def helper():\n    return True\n",
+    "pkg/chk.py": "from pkg import cfg\nfrom pkg.h import helper\n\n\ndef check():\n    return (not cfg.FLAG) or helper()\n",
+    "tests/test_flag_b.py": "from pkg.chk import check\n\n\ndef test_b():\n    assert check()\n",
+    "tests/test_flag_z.py": "from pkg import cfg\ncfg.FLAG = True\n\n\ndef test_z():\n    pass\n",
     "tests/test_plain.py": "def test_plain():\n    assert True\n",
 }
 TESTS = sorted(name for name in FILES if name.startswith("tests/test_"))
@@ -122,6 +127,7 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     found = read_map(repository.parent / "map.json.gz")
     assert sorted(found["files"]) == TESTS
     assert {file for file, record in found["files"].items() if record["status"]} == {"tests/test_failing.py"}
+    assert found["collection"]["flagged"] == {"tests/test_flag_z.py": ["globals of pkg/cfg.py"]}
     assert selected(repository).keys() == ALWAYS
 
 
@@ -141,9 +147,10 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"tests/test_plain.py": "def test_plain():\n    assert 1\n"}, {"tests/test_plain.py"}),
     ({"tests/test_new.py": "def test_new():\n    pass\n"}, {"tests/test_new.py"}),
     ({"pkg/new.py": "Y = 1\n"}, set()),
+    ({"pkg/h.py": "def helper():\n    return False\n"}, {"tests/test_flag_b.py"}),
 ], ids=["read-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file", "linecache-source",
         "session-fixture-and-getfixturevalue", "conftest-hook", "fixture-value", "module-level", "function-not-run",
-        "comment-only", "own-change", "new-test", "new-module"])
+        "comment-only", "own-change", "new-test", "new-module", "another-files-import-side-effect"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     assert changed(files).keys() == expected | ALWAYS
 
@@ -151,6 +158,24 @@ def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expe
 def test_the_selectors_and_conftest_select_everything(changed):
     assert changed({"tools/test_select.py": (ROOT / "tools/test_select.py").read_text() + "\n# x\n"}).keys() == {*TESTS}
     assert changed({"tests/conftest.py": textwrap.dedent(CONFTEST) + "\nX = 1\n"}).keys() == {*TESTS}
+
+
+def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tmp_path):
+    """Torch's thread count and a repository module's global; a lazy re-export and an unchanged import are not."""
+    files = {"tests/__init__.py": "", "tools/__init__.py": "", "pkg/__init__.py": "", "pkg/cfg.py": "FLAG = False\n",
+             "tests/conftest.py": "import torch\n",
+             "tests/test_threads.py": "import torch\ntorch.set_num_threads(torch.get_num_threads() + 1)\n",
+             "tests/test_flag.py": "from pkg import cfg\ncfg.FLAG = True\n",
+             "tests/test_alias.py": "import pkg\nfrom pkg.cfg import FLAG\npkg.FLAG = FLAG\n",
+             "tests/test_plain.py": "from pkg import cfg\n"}
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    for rel in ("tools/dep_map.py", "tools/test_select.py"):
+        shutil.copy(ROOT / rel, tmp_path / rel)
+    subprocess.run([sys.executable, "tools/dep_map.py", "collection", "out.json"], cwd=tmp_path, check=True)
+    assert json.loads((tmp_path / "out.json").read_text())["flagged"] == {
+        "tests/test_flag.py": ["globals of pkg/cfg.py"], "tests/test_threads.py": ["torch threads"]}
 
 
 def test_another_environment_selects_everything_and_an_incomplete_map_is_refused(repository):
