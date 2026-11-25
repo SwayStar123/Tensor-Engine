@@ -1690,35 +1690,44 @@ def test_every_recorded_pass_through_has_the_gradient_of_its_own_uses(forward, c
 
 
 class GainlessPreNormBlock(nn.Module):
-    def __init__(self, width):
+    def __init__(self, width, bias):
         super().__init__()
-        self.norm, self.proj = nn.LayerNorm(width, elementwise_affine=False), nn.Linear(width, width, bias=False)
+        self.norm, self.proj = nn.LayerNorm(width, elementwise_affine=False), nn.Linear(width, width, bias=bias)
 
     def forward(self, x):
         return x + self.proj(self.norm(x))
 
 
-class GainlessPreNormStack(nn.Module):
-    def __init__(self, width, depth):
-        super().__init__()
-        self.embed = nn.Embedding(32, width)
-        self.blocks = nn.ModuleList(GainlessPreNormBlock(width) for _ in range(depth))
-        self.head = nn.Linear(width, 8, bias=False)
+def gainless_pre_norm_stack(bias, pooled):
+    """Archfuzz seed 430's stack: ``x + Linear(LN(x))`` blocks without a gain; its head reads every token, or the last
+    one (a parameter-free read of the stream's last update)."""
+    class Stack(nn.Module):
+        def __init__(self, width, depth):
+            super().__init__()
+            self.embed = nn.Embedding(32, width)
+            self.blocks = nn.ModuleList(GainlessPreNormBlock(width, bias) for _ in range(depth))
+            self.head = nn.Linear(width, 8, bias=False)
 
-    def forward(self, ids):
-        x = self.embed(ids)
-        for block in self.blocks:
-            x = block(x)
-        return self.head(x)
+        def forward(self, ids):
+            x = self.embed(ids)
+            for block in self.blocks:
+                x = block(x)
+            return self.head(x[:, -1] if pooled else x)
+    return Stack
 
 
-def test_a_gainless_pre_norm_stack_conforms_along_depth():
-    """Archfuzz seed 430: the stream start's change reaches a gainless norm, so its embedding init is 1, not L^-1/2."""
+# (the biased pooled stack's update rows need ~12 seeds: `Check.seeds_needed`)
+@pytest.mark.parametrize("bias, pooled, seeds", [(False, False, MODULE_SEEDS), (True, True, powered_seeds(12))])
+def test_a_gainless_pre_norm_stack_conforms_along_depth(bias, pooled, seeds):
+    """Archfuzz seed 430: the stream start's change reaches every view of the stream (a gainless norm, a pooled
+    read), so the embedding's init has no depth factor (it was L^-1/2: the norms' changes grew like L^1/2)."""
+    model = gainless_pre_norm_stack(bias, pooled)
     example = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
-    traced = trace(GainlessPreNormStack, example, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+    traced = trace(model, example, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, ADAM)
-    checks = module_conformance(GainlessPreNormStack, example, traced, derivation, parameterize(derivation, ADAM),
-                                ADAM, ratios={"depth": (2, 4, 8)}, seeds=MODULE_SEEDS)
+    assert derivation.params["embed.weight"].sigma.get("depth") == 0
+    checks = module_conformance(model, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                ratios={"depth": (2, 4, 8)}, seeds=seeds)
     norms = {op.output.name for op in traced.graph.ops if op.kind == "norm"}
     assert [c for c in checks["depth"] if c.quantity == "delta" and c.name in norms]
     assert off(checks["depth"], MODULE_SIZES) == []

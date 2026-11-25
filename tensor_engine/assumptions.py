@@ -397,8 +397,8 @@ def attained_change_uncancelled(uses) -> Stated:
     (`solve.unattained_below`); ``uses``: a description of each."""
     return Stated("attained change not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
-                  "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
-                  "(`Derivation.unattained_delta`), assuming that part does not cancel it; where it does, the change "
+                  "whose unattained part (a claim, update or input part, or the blocks' writes beside a stream "
+                  "start's change) is not shown strictly below it on every axis (`Derivation.unattained_delta`), assuming that part does not cancel it; where it does, the change "
                   "can fall below its attained part.")
 
 

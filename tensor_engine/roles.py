@@ -588,6 +588,15 @@ def stream_maps(graph: Graph) -> dict[int, Mono]:
     return cached(("stream maps",), graph, compute)
 
 
+def identity_streams(graph: Graph) -> frozenset[Tensor]:
+    """The stream starts every update of whose stream keeps it (`Primitive.keeps_stream`): each view of the stream is
+    its start plus the blocks' writes, with no map between."""
+    updates = [op for op in graph.ops if of(op).stream_role == "update"]
+    starts = [op.output for op in graph.ops if of(op).stream_role == "start"]
+    return frozenset(start for start in starts
+                     if all(of(op).keeps_stream(op) for op in updates if Graph.stream_of(op.output) is start))
+
+
 def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
     """``(skip, branch)`` when ``op`` writes a branch into a stream: a declared update, or an op summing operands one
     of which is used to compute the other (the skip); else ``None``."""

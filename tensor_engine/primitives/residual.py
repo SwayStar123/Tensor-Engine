@@ -340,6 +340,9 @@ class Residual(Primitive):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
+    def keeps_stream(self, op):
+        return not _normalized(op)          # x + c f(x); nGPT's renormalisation maps the stream
+
     def param_is_multiplier(self, op):
         return op.param is not None         # a normalised residual's step is the branch multiplier
 

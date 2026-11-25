@@ -388,8 +388,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       (`onset.orders` step 0);
     - the graph check's budget does not bound a recurrence's roundoff (full Kimi K3 KDA, 2e-10 relative on some
       draws: the deeper build is seeded);
-    - a biased branch before a pooled head keeps the embedding at L^-1/2, with or without a gain: the pool reads a
-      stream with no exact forward, so `non_lazy` falls back to Sprop (findings 2026-11-25);
     - an unshrunk single-module candidate: seed 204 (Lion param row);
     - archfuzz seed 10: a block with a dropout and a post-norm layer is refused by the deeper-build graph
       check (output 0.012 off at depth 2; either part alone traces): likely the dropout draws' alignment, unverified.

@@ -267,6 +267,8 @@ class Build:
     frozen_params: frozenset = field(compare=False)    # the parameters they bound (noise channels' rows aside)
     capped: frozenset = field(compare=False)    # `_LPContext.capped`
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
+    # the tensors whose non-lazy row reads their identity stream's start change (`_start_change_read`) -> the stream
+    carried_reads: dict = field(compare=False)
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -461,6 +463,8 @@ class Derivation(DesiderataReport):
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
     uncertified_exchanges: dict[tuple[str, ...], str] = field(default_factory=dict)    # the others' params -> why
+    # the tensors whose non-lazy row read their identity stream's start change -> the stream (`Build.carried_reads`)
+    carried_reads: dict[str, str] = field(default_factory=dict)
 
     @property
     def settled(self) -> bool:
@@ -1300,12 +1304,17 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
     from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
     reads = _uncancelled_reads(d)
     tensors = d.uncancelled_non_lazy() if non_lazy else []
-    if not reads and not tensors:
+    # where the non-lazy rows bound, those reading a stream start's change rest on the blocks' writes not cancelling it
+    carried = d.carried_reads if non_lazy and "non_lazy" in d.enforced else {}
+    if not reads and not tensors and not carried:
         return
     statement = attained_change_uncancelled([f"{read.tensor} (read by {read.op})" for read in reads]
-                                            + [f"{name} (non-lazy)" for name in tensors])
+                                            + [f"{name} (non-lazy)" for name in tensors]
+                                            + [f"{name} (non-lazy, its stream {stream}'s start change)"
+                                               for name, stream in carried.items()])
     d.stated += (statement,)
-    for name in sorted({p for t in [read.tensor for read in reads] + tensors for p in nearest_params(graph, t)}):
+    for name in sorted({p for t in [read.tensor for read in reads] + tensors + list(carried)
+                        for p in nearest_params(graph, t)}):
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
@@ -1386,29 +1395,60 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
     runs = []
 
     def run() -> dict:
-        scratch = _LPContext(a, known)
-        # its `held` is not kept: the main build ran the same rule on the upper-bound variables
-        scratch.divisors, scratch.minimums, scratch.pieces = ctx.divisors, dict(ctx.minimums), dict(ctx.pieces)
-        scratch.minimum_rows = []
-        scratch.feeds = ctx.rows               # `RowLog.keep`
-        if exact is not None:
-            scratch.exact = {t.name: exact[t] for t in op.inputs}
+        scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs} if exact is not None else {})
         runs.append(scratch)
         return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
                             scratch)
     terms = run() if claims_ok else _attained_terms(graph, op, run)
     if terms is None:
         return {}
-    first = runs[0]
-    ctx.minimums.update(first.minimums)
-    ctx.pieces.update(first.pieces)
+    _keep_minimums(ctx, runs[0])
+    return terms
+
+
+def _scratch(ctx: _LPContext, exact: dict[str, Affine]) -> _LPContext:
+    """A re-run's context: ``ctx``'s divisors, deviations and exact minimums so far, ``exact`` the forward scales read
+    positively at their exact forms. Its `held` is not kept: the main build ran the same rule on the upper-bound
+    variables."""
+    scratch = _LPContext(ctx.assumptions, ctx.known)
+    scratch.divisors, scratch.deviations, scratch.exact = ctx.divisors, ctx.deviations, exact
+    scratch.minimums, scratch.pieces, scratch.minimum_rows = dict(ctx.minimums), dict(ctx.pieces), []
+    scratch.feeds = ctx.rows               # `RowLog.keep`
+    return scratch
+
+
+def _keep_minimums(ctx: _LPContext, scratch: _LPContext) -> None:
+    """The exact minimums a re-run (`_scratch`) added join the LP with their rows and case splits (`minimum`)."""
+    ctx.minimums.update(scratch.minimums)
+    ctx.pieces.update(scratch.pieces)
     was_frozen, ctx.frozen = ctx.frozen, False
-    for expr, why in first.minimum_rows:        # through `le`, as the main build's own rows
+    for expr, why in scratch.minimum_rows:        # through `le`, as the main build's own rows
         ctx.le(expr, ONE, why)
     ctx.frozen = was_frozen
-    ctx.disjunctions.extend(first.disjunctions)
-    ctx.known_reads.update(first.known_reads)
-    return terms
+    ctx.disjunctions.extend(scratch.disjunctions)
+    ctx.known_reads.update(scratch.known_reads)
+
+
+def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContext, exact: dict) -> dict[str, list]:
+    """``op``'s change per channel from the attained changes ``carried`` (operand -> per channel its terms) alone, its
+    other operands and parameter unchanged: its delta rule run on each operand's i-th terms together, at its inputs'
+    exact forward scales where they have one. Terms reading an upper bound positively are dropped, so each kept term
+    is a lower bound of the part the carried changes build (they do not cancel against the rest: stated where read,
+    `attained_change_uncancelled`). None where a run read the previous solve's scales (a divisor without an exact
+    form, `saturate`): that bound would rest on the fixed point."""
+    scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs if exact[t] is not None})
+    found = {c: [] for c in CHANNELS}
+    for i in range(max((len(terms) for change in carried.values() for terms in change.values()), default=0)):
+        change = {t: dict(NO_CHANGE) for t in rules.operands(op)}
+        for t, terms in carried.items():
+            change[t] = {c: terms[c][i] if i < len(terms.get(c, ())) else None for c in CHANNELS}
+        for c, terms in _delta_terms(op, xs, change, None, None, scratch).items():
+            found[c] += [term for term in terms if not isinstance(term, Affine)
+                         or not any(coefficient > 0 and _bound(v) for v, coefficient in term.coeffs)]
+    if scratch.known_reads:
+        return {c: [] for c in CHANNELS}
+    _keep_minimums(ctx, scratch)
+    return found
 
 
 def _init_structure(graph: Graph, zero: set[str]) -> InitStructure:
@@ -1458,10 +1498,18 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # tensors with change terms resting on an unattained claim or update -> per channel their attained-change variable
     # (bounded and split at its terms as a change variable is: `_term_splits`), None where nothing is attained
     partial: dict[Tensor, dict] = {}
-    start_writes: dict[str, list] = {}  # a stream's start's attained change, carried to every read of it by the identity path
     weak_params, unattained = unattained_gradients(graph, a, zero)
-    from .roles import stream_maps
+    from .roles import identity_streams, stream_maps
     maps = stream_maps(graph)
+    # Under non_lazy, built alike with and without the desiderata (their exact minimums are variables of both): the
+    # identity streams' starts (`roles.identity_streams`); their operands -> each one's whole change at exact scales
+    # per channel ({}: none); a start -> its attained change as a view of its stream receives it (`_start_change_read`);
+    # the tensors whose non-lazy row reads it -> their streams
+    non_lazy = "non_lazy" in a.desiderata
+    starts = identity_streams(graph) if non_lazy else frozenset()
+    start_inputs: dict[Tensor, dict] = {t: {} for start in starts for t in rules.operands(start.producer)}
+    start_changes: dict[Tensor, dict] = {}
+    carried_reads: dict[str, str] = {}
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
@@ -1625,7 +1673,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 reads.append(Read(out.name, op.kind, t.name, read.what, read.saturates, read.gain,
                                   t.name not in ctx.bounded, False, ratio=True, diagnostic=read.diagnostic))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
-        if with_desiderata and not _in_stream(op):
+        # (and for an identity stream's start, in both builds: `start_changes`)
+        if (with_desiderata or out in start_inputs) and not _in_stream(op):
             at_exact = terms
             if None not in exact_inputs:
                 # the same rule with positive reads exact: its minimums are the main build's (negative reads already
@@ -1638,11 +1687,16 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
-        # (built without the desiderata too: its exact minimums are variables of both builds)
-        carried = [] if _in_stream(op) or op.param is not None or not attained else _start_carried(
-            op, operand_xs, change, live.get(name), frozen.get(name), ctx, exact, start_writes)
-        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
+            if out in start_inputs:
+                start_inputs[out] = at_exact if whole and None not in exact_inputs else {}
+            at_exact = at_exact if with_desiderata else None
+        learns = non_lazy and not _in_stream(op) and attained
+        streams, carried = ((), []) if not learns or op.param is not None else _start_change_read(
+            op, operand_xs, start_changes, ctx, exact)
+        if with_desiderata and learns:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP] + carried
+            if carried and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
+                carried_reads[out.name] = ", ".join(streams)
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
             for f in init if own else ():
@@ -1659,8 +1713,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 ctx.le(term - grown, ONE, f"grown-map change of stream {stream}", RowSource("stream", grown_var))
             ctx.le(prop, ONE, f"stream {stream}'s init-map change is O(1) per step", RowSource("bound", prop_var))
             ctx.le(grown, ONE, f"stream {stream}'s grown-map change is O(1) per step", RowSource("bound", grown_var))
-            if primitives.of(op).stream_role == "start" and whole:
-                start_writes[stream] = [term for c in CHANNELS for term in terms[c]]
+            if out in starts and claims_ok and op.param is None:
+                start = _attained_runs(op, operand_xs, {t: start_inputs[t] for t in rules.operands(op)}, ctx, exact)
+                # as the stream's variables take them: its init-map change in Sprop, the rest in S
+                start_changes[out] = {**{c: [] for c in CHANNELS}, Channel.PROP: start[Channel.PROP],
+                                      Channel.PROP_GROWN: [term for c in CHANNELS if c != Channel.PROP
+                                                           for term in start[c]]}
             change[out] = {**NO_CHANGE, Channel.PROP: prop, Channel.PROP_GROWN: grown}
             change_terms_of[out] = [prop, grown]
             # a partial stream op carries no attained change: its change is the stream's S, which has no lower-bound form
@@ -1746,7 +1804,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
-                 capped=frozenset(ctx.capped), known_read=frozenset(known.read))
+                 capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads)
 
 
 def _binding_reads(ctx: _LPContext) -> list[Var]:
@@ -5174,6 +5232,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
     derivation.pruning = desiderata_build().pruning
+    derivation.carried_reads = desiderata_build().carried_reads
     if not couplings:
         return derivation
     _drop_superseded(since, variables, values)
@@ -7985,32 +8044,19 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
     return fractions, issues
 
 
-def _start_carried(op: Op, xs: list, change: dict, live, frozen, ctx, exact: dict,
-                   start_writes: dict[str, list]) -> list:
-    """A parameter-free op's change from each attained write of the stream starts it reads (``start_writes``), at its
-    inputs' exact scales: the identity path carries a start's change to every read of its stream, so these lower-bound
-    the stream's grown change (``S``, an upper bound) where the init-map change (``Sprop``) alone is read otherwise."""
-    reads = [t for t in rules.operands(op) if t.producer is not None and _in_stream(t.producer)]
-    writes = [(t, w) for t in reads for w in start_writes.get(Graph.stream_of(t).name, ())]
-    if not writes or any(exact[t] is None for t in op.inputs):
-        return []
-    found = []
-    for t, w in writes:
-        scratch = _LPContext(ctx.assumptions, ctx.known)
-        scratch.exact = {u.name: exact[u] for u in op.inputs}
-        scratch.divisors, scratch.deviations = ctx.divisors, ctx.deviations
-        scratch.minimums, scratch.pieces, scratch.minimum_rows = dict(ctx.minimums), dict(ctx.pieces), []
-        scratch.feeds = ctx.rows
-        carried = {**change, t: {**NO_CHANGE, Channel.PROP_GROWN: w}}
-        found += [term for terms in _delta_terms(op, xs, carried, live, frozen, scratch).values() for term in terms]
-        # its exact minimums join the LP with their rows and case splits, as `_attained_change`'s do
-        ctx.minimums.update(scratch.minimums)
-        ctx.pieces.update(scratch.pieces)
-        for expr, why in scratch.minimum_rows:
-            ctx.le(expr, ONE, why)
-        ctx.disjunctions.extend(scratch.disjunctions)
-        ctx.known_reads.update(scratch.known_reads)
-    return found
+def _start_change_read(op: Op, xs: list, start_changes: dict[Tensor, dict], ctx, exact: dict) -> tuple[tuple, list]:
+    """A parameter-free op's change from the attained change of the start of each identity stream it reads
+    (``start_changes``, `roles.identity_streams`), at its inputs' exact forward scales (`_attained_runs`): every view
+    of such a stream is its start plus the blocks' writes, so the start's change reaches it whole, a lower bound of
+    the stream's grown change (``S``, an upper bound) beside its init-map change (``Sprop``). Behind a map (post-norm,
+    nGPT) a change passes once only as a bound and a normaliser erases a write's radial part: not read. Returns the
+    streams' names and the terms."""
+    reads = {t: start_changes[Graph.stream_of(t)] for t in rules.operands(op)
+             if t.producer is not None and _in_stream(t.producer) and Graph.stream_of(t) in start_changes}
+    if not reads:
+        return (), []
+    terms = [term for terms in _attained_runs(op, xs, reads, ctx, exact).values() for term in terms]
+    return tuple(dict.fromkeys(Graph.stream_of(t).name for t in reads)), terms
 
 
 def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:

@@ -648,6 +648,11 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
 
+    def keeps_stream(self, op: Op) -> bool:
+        """For a stream update: whether its output is its stream input plus its writes (coefficient one, no map), so a
+        change of the stream's start reaches every later view of it (`roles.identity_streams`); default no."""
+        return False
+
     def identity_at_init(self, op: Op) -> bool:
         """Whether the op returns its one input unchanged at init, so that applied in every block of a stream it
         neither compounds nor expands there (`roles.maps_stream`); each primitive that does says so."""
