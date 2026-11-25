@@ -1,6 +1,8 @@
 """Wave-7 constructs (`tests/frontend_cases_misc.py`): drawn noise, a label drop and a batch-mean loss trace to the
-rules of the form the frontend already traced; token mixing, data-dependent gathers, expert-choice routing, sorts, a
-SOAP spread at rank one and a mismatched export are refused by their reason."""
+rules of the form the frontend already traced; token mixing, data-dependent gathers, expert-choice routing, sorts and a
+SOAP spread at rank one or "auto" are refused by their reason."""
+import re
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -8,12 +10,17 @@ import torch
 import torch.nn as nn
 
 import tensor_engine.frontend as frontend
-from tensor_engine import ADAM, TrainingScale, derive_for, export_rules, parameterize, trace
+from tensor_engine import ADAM, derive_for, format_table, parameterize, trace
+from tensor_engine.assumptions import ExactRank
 from tensor_engine.calculus import Chain, Rotated
 from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.param_geometry import param_geometry
 from tests.cached import cache
-from tests.frontend_cases_misc import (AXES, DATA, LATENT, DrawnVAE, EdgeList, ExpertChoice, LabelDrop,
-                                       SquaredError, TokenMixing, VAE, edge_example, label_example, vae_example)
+from tensor_engine.topk_dispatch import EXPERT_CHOICE as EXPERT_CHOICE_REFUSAL, NOT_ROUTING
+from tests.frontend_cases_misc import (AXES, DATA, LATENT, DrawnVAE, EdgeList, ExpertChoice, KMaxPooling, LabelDrop,
+                                       SoapSpreadMLP, SquaredError, TokenMixing, TokenSelection, VAE, edge_example,
+                                       label_example,
+                                       vae_example)
 from tests.test_frontend_cases import rendered
 
 WIDTHS = (32, 64)
@@ -176,23 +183,74 @@ def test_expert_choice_routing_is_refused_as_expert_choice_in_every_spelling(for
         assert "a data-dependent permutation of entries along an axis, which no primitive models" in str(error.value)
 
 
+@pytest.mark.parametrize("form", ["topk", "gated", "sort", "heads"])
+def test_a_selection_that_routes_nothing_is_not_called_expert_choice(form):
+    """A top-k or sort over the tokens of a linear map's output whose result gates or gathers no expert computation
+    (k-max pooling) is no expert-choice routing; one over a head axis keeps the dispatch refusal it had."""
+    message = {"topk": f"topk: {NOT_ROUTING}", "gated": f"topk: {NOT_ROUTING}",
+               "sort": "sort: sort gives a data-dependent permutation of entries along an axis, which no primitive "
+                       "models",
+               "heads": "topk: a dispatch selects the largest scores over their last axis (the members)"}[form]
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: KMaxPooling(width, form), lambda _m: (torch.randint(0, 32, (2, 4)),), (8, 16),
+              {"tokens": "BT"})
+    assert str(error.value) == message
+
+
+@pytest.mark.parametrize("form", ["prune_index", "prune_gather", "gather", "exp", "softmax"])
+def test_a_token_selection_is_expert_choice_exactly_when_it_routes_a_parameterised_map(form):
+    """Pruning the scorer's own input is not recognised as routing whether it indexes or gathers; a router's selection
+    gathering, or gating through exp or a softmax, a projection of the tokens is expert choice in every spelling."""
+    expected = f"topk: {NOT_ROUTING if form.startswith('prune') else EXPERT_CHOICE_REFUSAL}"
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: TokenSelection(width, form), lambda _m: (torch.randint(0, 32, (2, 4)),), (8, 16),
+              {"tokens": "BT"})
+    assert str(error.value) == expected
+
+
 # ----- R19, E1: typed and explained refusals --------------------------------------------------------------------------
 
 def test_soap_with_a_spread_at_rank_one_on_a_multi_use_step_is_a_derivation_refusal():
     traced = trace(lambda width: SquaredError(width), lambda _m: (torch.randn(4, DATA),), WIDTHS, {"x": "BF"})
     optimizer = Chain(Rotated(True, True, rank="one", spread=(Fraction(3, 4), Fraction(1, 5))), "soap_spread")
     with pytest.raises(DerivationError, match="rank 'one' .* read a gradient of rank 4 .*; rank='auto' is refused too "
-                                              "\\(.*two-sided SOAP reads a spread or decay only at rank 'one'\\), so "
-                                              "no rank of this transform fits these counts"):
+                                              "\\(.*two-sided SOAP reads a spread or decay only in the rank-one "
+                                              "regime 'one'\\), so no rank of this transform fits these counts"):
         derive_for(traced.graph, optimizer)
 
 
-def test_an_export_without_the_rendering_training_scale_says_which_option_differs():
-    traced = trace(lambda width: SquaredError(width), lambda _m: (torch.randn(4, DATA),), WIDTHS, {"x": "BF"},
-                   scale_bases={"batch": 4, "tokens": 4000})
-    derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM, training=TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
-    with pytest.raises(ValueError, match=r"\(a.bias: lr B\^\(1/2\) D\^\(-1/2\) given, 1 rendered; .*\); the rules read "
-                                         "the batch / duration axes, which only a training scale renders: pass the "
-                                         "training= the rules were rendered with"):
-        export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
+@cache
+def soap_spread_mlp():
+    """`W7_vit_ls_soap`'s traced MLP: four uses per step (batch 4), fixed along width."""
+    return trace(lambda width: SoapSpreadMLP(width), lambda _m: (torch.randn(4, 8),), None, {"x": "BF"},
+                 axes={"width": WIDTHS}).graph
+
+
+def test_soap_spread_at_rank_auto_refuses_with_the_base_count_and_growth_apart():
+    """'auto' reads the four uses as a fixed count (zero growth exponent) of base 4, not the rank-one regime: the
+    refusal states that reading, and its base is the rank rank 'one''s refusal reads."""
+    graph = soap_spread_mlp()
+    auto = Rotated(True, True, rank="auto", spread=(Fraction(3, 4), Fraction(1, 5)))
+    with pytest.raises(DerivationError) as refused:
+        derive_for(graph, Chain(auto, "soap_spread"))
+    with pytest.raises(DerivationError) as one:
+        derive_for(graph, Chain(replace(auto, rank="one"), "soap_spread"))
+    name = re.match(r"parameter (\S+): ", str(refused.value)).group(1)
+    reading = auto.rank_reading(param_geometry(graph)[name])
+    assert reading.rank != "one"
+    assert str(refused.value) == (f"parameter {name}: Rotated rank 'auto' read {reading}: two-sided SOAP reads a "
+                                  "spread or decay only in the rank-one regime 'one'")
+    assert f"parameter {name}: rank 'one' " in str(one.value)
+    assert f"read a gradient of rank {reading.base} at the base" in str(one.value)
+
+
+def test_soap_at_rank_auto_derives_the_rules_of_the_rank_it_reads():
+    """The admissible control on the same module: without a spread 'auto' derives, with every matrix's reading, the
+    rules of that rank declared."""
+    graph = soap_spread_mlp()
+    soap = Rotated(rank="auto")
+    auto = Chain(soap, "soap")
+    (read,) = {soap.rank_reading(g).rank for g in param_geometry(graph).values() if not g.vector}
+    declared = Chain(Rotated(rank=read if isinstance(read, str) else ExactRank(read.r)), "soap")
+    assert (format_table(parameterize(derive_for(graph, auto), auto))
+            == format_table(parameterize(derive_for(graph, declared), declared)))

@@ -195,12 +195,20 @@ def tokens_example(_model):
 
 LENGTH = 4
 CAUSAL = torch.ones(LENGTH, LENGTH, dtype=torch.bool).tril()
-VISIBLE = {"causal": CAUSAL, "window": CAUSAL & ~torch.ones(LENGTH, LENGTH, dtype=torch.bool).tril(-2)}
+VISIBLE = {"causal": CAUSAL, "window": CAUSAL & ~torch.ones(LENGTH, LENGTH, dtype=torch.bool).tril(-2),
+           "first_row_masked": CAUSAL & (torch.arange(LENGTH) > 0)[:, None]}
+LOWEST = torch.finfo(torch.float32).min
+FILLS = {"masked_fill": lambda s, visible: s.masked_fill(~visible, float("-inf")),
+         "where": lambda s, visible: torch.where(visible, s, float("-inf")),
+         "lowest": lambda s, visible: s.masked_fill(~visible, LOWEST),
+         "lowest_where": lambda s, visible: torch.where(visible, s, LOWEST),
+         "large_negative": lambda s, visible: s.masked_fill(~visible, -1e9),
+         "masked_fill_": lambda s, visible: s.masked_fill_(~visible, float("-inf"))}
 
 
 class MaskedAttention(nn.Module):
-    """Two-head attention under a fixed mask (``causal``, or a ``window`` of 2 keys): SDPA's ``attn_mask`` or the
-    scores filled by ``masked_fill`` / ``torch.where`` with -inf (``lowest``: the dtype's lowest value)."""
+    """Two-head attention under a fixed mask (``causal``, a ``window`` of 2 keys, or causal with no key for the first
+    query): SDPA's ``attn_mask`` or the scores filled as `FILLS` spells it."""
 
     def __init__(self, width, form, kind="causal"):
         super().__init__()
@@ -214,12 +222,7 @@ class MaskedAttention(nn.Module):
         if self.form == "sdpa":
             out = F.scaled_dot_product_attention(q, k, v, attn_mask=self.visible)
         else:
-            scores = q @ k.transpose(-1, -2) * (width // 2) ** -0.5
-            if self.form == "where":
-                scores = torch.where(self.visible, scores, float("-inf"))
-            else:
-                scores = scores.masked_fill(~self.visible, torch.finfo(torch.float32).min if self.form == "lowest"
-                                            else float("-inf"))
+            scores = FILLS[self.form](q @ k.transpose(-1, -2) * (width // 2) ** -0.5, self.visible)
             out = scores.softmax(-1) @ v
         return self.o(out.transpose(1, 2).reshape(batch, length, width))
 

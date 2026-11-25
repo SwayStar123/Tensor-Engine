@@ -76,10 +76,44 @@ class DiTBlock(nn.Module):
         return self.out(h)
 
 
+class Residual(nn.Module):
+    def __init__(self, attn):
+        super().__init__()
+        self.attn = attn
+
+    def forward(self, x):
+        return x + self.attn(x)
+
+
+class AttentionStack(nn.Module):
+    """A patch embedding, then ``depth`` residual attentions reading the stream itself (archfuzz's shrunk stack)."""
+
+    def __init__(self, width, depth, attention):
+        super().__init__()
+        self.patch = nn.Conv2d(4, width, 2, stride=2)
+        self.blocks = nn.ModuleList(Residual(MHAAttention(width) if attention == "mha" else
+                                             TimmAttention(width, attention)) for _ in range(depth))
+        self.out = nn.Linear(width, 16)
+        for name, parameter in self.named_parameters():     # MultiheadAttention's zero biases, in both forms
+            if name.endswith("bias"):
+                nn.init.zeros_(parameter)
+
+    def forward(self, x):
+        h = self.patch(x).flatten(2).transpose(1, 2)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(h)
+
+
 DIT_LAYOUTS = {"x": "BCHW", "c": "BF"}
-# the timm parameters' MultiheadAttention names: one fused q/k/v weight and bias in both forms
-MHA_NAMES = {"attn.mha.in_proj_weight": "attn.qkv.weight", "attn.mha.in_proj_bias": "attn.qkv.bias",
-             "attn.mha.out_proj.weight": "attn.proj.weight", "attn.mha.out_proj.bias": "attn.proj.bias"}
+
+
+
+def timm_name(name):
+    """A `MultiheadAttention` parameter's name in the timm form."""
+    for mha, timm in (("mha.in_proj_", "qkv."), ("mha.out_proj.", "proj.")):
+        name = name.replace(mha, timm)
+    return name
 
 
 def dit_example(_model):

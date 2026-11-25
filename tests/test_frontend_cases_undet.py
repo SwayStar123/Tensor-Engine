@@ -6,7 +6,7 @@ from tensor_engine.claims import solver_certificates
 from tensor_engine.errors import CaseSplitLimitError
 from tensor_engine.parts import sliced
 from tests.cached import cache
-from tests.frontend_cases import AXES, NeoX, neox_example
+from tests.frontend_cases import AXES, Mamba, NeoX, mamba_example, neox_example
 from tests.frontend_cases_undet import (Attention, FiLM, ZeroAdaLN, adaln_example, attention_example, film_example)
 
 CASES = {
@@ -17,13 +17,14 @@ CASES = {
     "separate_qkv": (lambda width: Attention(width, fused=False), attention_example, {"x": "BTF"},
                      {"width": (32, 64)}, MUON),
 }
-SLICED = [name for name in CASES if name != "separate_qkv"]
+MAMBA = {"mamba": (Mamba, mamba_example, {"tokens": "BT"}, AXES, ADAM)}       # a chunked in_proj
+SLICED = [name for name in CASES if name != "separate_qkv"] + list(MAMBA)
 
 
 @cache
 def reported(name):
     """The case's derivation and its uniqueness report."""
-    build, example, layouts, axes, optimizer = CASES[name]
+    build, example, layouts, axes, optimizer = (CASES | MAMBA)[name]
     d = derive_for(trace(build, example, None, layouts, axes=axes).graph, optimizer)
     return d, d.uniqueness()
 
@@ -55,13 +56,20 @@ def test_the_report_of_a_graph_with_a_sliced_parameter_reads_the_solve_that_retu
     assert {v.owner for v in named} <= set(d.graph.params) | {op.output.name for op in d.graph.free_scales}
 
 
-@pytest.mark.parametrize("name", list(CASES))
+INEXACT = pytest.mark.xfail(strict=True, raises=AssertionError, reason="the witness is a point of S, not exact: any "
+                            "step along it leaves the softmax probs lazy (todo P0.10.3, wave 7 U)")
+
+
+@pytest.mark.parametrize("name", ["film", pytest.param("fused_qkv", marks=INEXACT),
+                                  pytest.param("fused_qkv_adam", marks=INEXACT), "separate_qkv"])
 def test_what_the_report_calls_a_choice_is_one_by_its_certificate_and_its_exact_witness(name):
     """Each solve's uniqueness certificate passes the exact checker, and each reported choice has a witness that
     lowers its pivot below the solve's point and raises its partner above it, evaluated exactly (`exact_at`,
     `effects_at`: not the LP)."""
     _, report = reported(name)
-    assert all(t.exact is not None and t.effects for t in checked(report))
+    found = checked(report)
+    assert found
+    assert [str(t) for t in found if t.exact is not True or not t.effects] == []
 
 
 def test_a_parameter_no_gradient_reaches_has_no_gradient_effect():

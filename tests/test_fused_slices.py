@@ -17,6 +17,7 @@ import numpy as np
 
 from tests.cached import cache, copied
 from tests.slope_null import Mean, lowered, slopes
+from tests.test_frontend_cases import rendered
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
@@ -304,14 +305,85 @@ class Packed(nn.Module):
         return self.head(x + a)
 
 
-@pytest.mark.parametrize("packed, param, reason", [
-    (True, "attn.in_proj_weight", "shared by 3 uses"),
-    (False, "qkv.weight", "a reader on the way to its slices mixes rows or reads another input")])
-def test_a_sliced_parameter_that_cannot_be_split_is_stated(packed, param, reason):
-    _, d = derived(lambda w: Packed(w, packed))
+class Reused(nn.Module):
+    """One fused q / k / v projection used by two attention layers (a tied weight): each use reads every row."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.qkv = nn.Embedding(V, width), nn.Linear(width, 3 * width, bias=False)
+        self.head = nn.Linear(width, V, bias=False)
+
+    def attend(self, x):
+        q, k, v = (t.view(x.shape[0], T, HEADS, -1).transpose(1, 2) for t in self.qkv(x).chunk(3, -1))
+        return x + F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(x.shape[0], T, -1)
+
+    def forward(self, tokens):
+        return self.head(self.attend(self.attend(self.emb(tokens))))
+
+
+@pytest.mark.parametrize("build, param, reason", [
+    (lambda w: Packed(w, False), "qkv.weight", "a reader on the way to its slices mixes rows or reads another input"),
+    (Reused, "qkv.weight", "shared by 2 uses: its slices' rows are not known to be disjoint")],
+    ids=["normed", "reused"])
+def test_a_sliced_parameter_that_cannot_be_split_is_stated(build, param, reason):
+    _, d = derived(build)
     assert (param, reason) in [(s.param, s.reason) for s in sliced(d.graph)]
     (statement,) = [s for s in d.stated if s.name == "slice maximality unchecked"]
     assert f"{param} ({reason})" in statement.statement
+
+
+def test_a_packed_weight_used_once_per_slice_is_split():
+    """`nn.MultiheadAttention`'s in_proj, applied once per q / k / v slice: its uses read disjoint rows, so each slice
+    is its own parameter, nothing stated unchecked."""
+    _, d = derived(lambda w: Packed(w))
+    assert [(s.param, s.reason) for s in sliced(d.graph)] == [("attn.in_proj_weight", None)]
+    assert len(slices(d, "attn.in_proj_weight")) == 3
+    assert not [s for s in d.stated if s.name in ("slice maximality unchecked", "row-block step unchecked")]
+
+
+class CrossAttention(nn.Module):
+    """Queries from the tokens, keys and values from a memory, through one packed q / k / v projection: as
+    `nn.MultiheadAttention` ("mha") or by hand, the packed weight applied once per slice ("hand")."""
+
+    def __init__(self, width, form):
+        super().__init__()
+        self.form = form
+        self.emb, self.mem = nn.Embedding(V, width), nn.Embedding(V, width)
+        self.mha = nn.MultiheadAttention(width, HEADS, batch_first=True)
+        if form == "hand":
+            self.in_proj, self.out_proj = nn.Linear(width, 3 * width), nn.Linear(width, width)
+            for mine, theirs in ((self.in_proj, (self.mha.in_proj_weight, self.mha.in_proj_bias)),
+                                 (self.out_proj, (self.mha.out_proj.weight, self.mha.out_proj.bias))):
+                mine.weight.data.copy_(theirs[0].data)
+                mine.bias.data.copy_(theirs[1].data)
+            del self.mha
+        self.head = nn.Linear(width, V, bias=False)
+
+    def forward(self, tokens, memory):
+        x, m = self.emb(tokens), self.mem(memory)
+        if self.form == "mha":
+            return self.head(x + self.mha(x, m, m, need_weights=False)[0])
+        n = x.shape[-1]
+        q, k, v = (self.in_proj(t)[..., i * n:(i + 1) * n].view(t.shape[0], T, HEADS, -1).transpose(1, 2)
+                   for i, t in enumerate((x, m, m)))
+        a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(x.shape[0], T, -1)
+        return self.head(x + self.out_proj(a))
+
+
+CROSS_NAMES = {"mha.in_proj_weight": "in_proj.weight", "mha.in_proj_bias": "in_proj.bias",
+               "mha.out_proj.weight": "out_proj.weight", "mha.out_proj.bias": "out_proj.bias"}
+
+
+def test_packed_cross_attention_derives_the_hand_written_rules():
+    """Packed cross-attention (queries and keys / values from different inputs) splits per slice as self-attention
+    does: `nn.MultiheadAttention` and the same packed weight applied by hand derive the same coefficients."""
+    def rules(form):
+        traced = trace(lambda w: CrossAttention(w, form), lambda _m: (torch.randint(0, V, (2, T)),) * 2, (8, 16),
+                       {"tokens": "BT", "memory": "BT"})
+        d = derive_for(traced.graph, ADAM)
+        assert all(s.reason is None for s in sliced(d.graph))
+        return rendered(d, lambda name: CROSS_NAMES.get(name, name))
+    assert rules("mha") == rules("hand")
 
 
 def measured(build):
@@ -744,10 +816,10 @@ def test_axiswise_reads_plain_exponents_only():
         parts._axiswise(max, ONE, ENVELOPE)
 
 
-def test_a_shared_slices_unchecked_step_is_in_its_rule():
-    _, d = derived(lambda w: Packed(w), MUON)
+def test_an_unsplit_slices_unchecked_step_is_in_its_rule():
+    _, d = derived(Reused, MUON)
     (statement,) = [s for s in d.stated if s.name == "row-block step unchecked"]
-    assert statement in parameterize(d, MUON)["attn.in_proj_weight"].assumes
+    assert statement in parameterize(d, MUON)["qkv.weight"].assumes
 
 
 @pytest.mark.parametrize("optimizer, why", [
@@ -821,12 +893,12 @@ def test_slices_with_different_row_growth_are_reported(monkeypatch, optimizer):
         assert parts.ROW_BLOCK_SPECTRA in steps.param_stated[name]
 
 
-def test_a_slice_shared_by_several_uses_states_its_step_unchecked():
-    """The packed in_proj's slices are not split, so their gradients are unknown: stated for every step whose share
-    reads them, not for sign descent."""
+def test_an_unsplit_slices_step_is_stated_unchecked():
+    """A tied fused projection's slices are not split, so their gradients are unknown: stated for every step whose
+    share reads them, not for sign descent."""
     for optimizer, stated in ((MUON, True), (SGD, True), (ADAM, True), (LION, False)):
-        _, d = derived(lambda w: Packed(w), optimizer)
-        assert any(s.name == "row-block step unchecked" and "attn.in_proj_weight" in s.statement
+        _, d = derived(Reused, optimizer)
+        assert any(s.name == "row-block step unchecked" and "qkv.weight" in s.statement
                    for s in d.stated) == stated, optimizer.name
 
 

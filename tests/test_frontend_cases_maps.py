@@ -123,6 +123,31 @@ def test_a_map_has_the_rules_of_the_composition_it_equals(form, equal):
     assert rendered(derived(Gated, form)) == rendered(derived(Gated, equal))
 
 
+CLAMP_SPELLINGS = [("hardtanh_default", "clamp_unit"), ("hardtanh_min", "clamp_low"), ("hardtanh_max", "clamp_high"),
+                   ("hardtanh_inplace", "clamp_unit"), ("hardtanh_inplace_keyword", "clamp_unit"),
+                   ("hardtanh_", "clamp_unit"), ("hardtanh_module", "clamp_unit"), ("clamp_", "clamp_unit"),
+                   ("torch_clamp_", "clamp_unit"), ("clip_", "clamp"), ("clamp_min_", "clamp_min"),
+                   ("clamp_max_", "clamp_max")]
+
+
+@pytest.mark.parametrize("use_export", [False, True], ids=["fx", "dynamo"])
+@pytest.mark.parametrize("form, equal", CLAMP_SPELLINGS)
+def test_a_clamp_spelling_has_the_rules_of_the_clamp_with_its_bounds(form, equal, use_export):
+    """Omitted hardtanh bounds take its defaults (-1, 1), and an in-place clamp no other node reads is the clamp; the
+    graph check compares values. Dynamo records a call's arguments as written (fx binds hardtanh's defaults)."""
+    def derivation(name):
+        return derive_for(trace(lambda width: Gated(width, name), tokens_example, None, TOKENS, axes=AXES,
+                                use_export=use_export).graph, ADAM)
+    assert rendered(derivation(form)) == rendered(derivation(equal))
+
+
+@pytest.mark.parametrize("use_export", [False, True], ids=["fx", "dynamo"])
+@pytest.mark.parametrize("form, writer", [("clamp_read", "clamp_"), ("hardtanh_read", "hardtanh")])
+def test_an_in_place_clamp_another_node_reads_through_is_refused(form, writer, use_export):
+    with pytest.raises(FrontendError, match=re.escape(f"({writer}) writes in place while another node reads it")):
+        trace(lambda width: Gated(width, form), tokens_example, None, TOKENS, axes=AXES, use_export=use_export)
+
+
 def test_a_clamp_with_a_tensor_bound_is_refused():
     with pytest.raises(FrontendError, match="clamp with a tensor bound has no scale rule"):
         trace(lambda width: Gated(width, "clamp_tensor"), tokens_example, None, TOKENS, axes=AXES)

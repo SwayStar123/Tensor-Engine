@@ -4885,14 +4885,23 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     attained: dict[Var, dict[str, Fraction]] = {}     # stream changes lowered to what the stream's updates attain
 
     crossed = _crossed_fans(graph)
+    sizes = [dim.size for dim in graph.dims.values()]
+
+    def floating(axis: dict[str, Fraction]) -> set[str]:
+        """The inits solved, not held at their per-axis products, on rays along ``axis`` (none given or
+        init-independent): crossed fans', and every one where a dim grows along one axis and shrinks along another
+        (head_dim = width / heads): its reads switch pieces between the axes, so no rule is a per-axis product."""
+        if set(axis) & set(init_independent_of):
+            return set()
+        return {name for name in graph.params if name not in fixed
+                and (_crosses(sizes, axis) or name in crossed and _crosses(crossed[name], axis))}
 
     def pins(axis: str | dict[str, Fraction], hold: bool = False) -> dict[Var, Fraction]:
         if not isinstance(axis, str):
             # several axes together: stream changes, inits and multipliers restricted to some of the axes keep their
-            # per-axis solutions, but for crossed fans' inits (not given, held or init-independent; read over every axis
-            # named, so a component's rays share one support)
-            free = set() if hold or set(axis) & set(init_independent_of) else {
-                name for name, gaps in crossed.items() if name not in fixed and _crosses(gaps, axis)}
+            # per-axis solutions, but for the floated inits (read over every axis named, so a component's rays share
+            # one support)
+            free = set() if hold else floating(axis)
             pinned = {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
                       if v.kind in ("S", "Sprop") or (v.kind == "sigma" and v.owner not in free)
                       or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
@@ -5175,7 +5184,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits, bound=derivation.ray_binding)
     derivation.floated_inits = tuple(floated)
     if len(axes) > 1:
-        derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed))
+        free = set() if hold_inits else floating(dict.fromkeys(axes, Fraction(1)))
+        derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed
+                                             and v.owner not in free))
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = envelope

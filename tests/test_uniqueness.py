@@ -755,3 +755,35 @@ def test_a_gain_is_called_unbounded_only_on_an_exact_ray():
     assert ray[0] == 1 and all(sum(c * ray[i] for i, c in form.items()) <= 0 for form, _ in rows)
     assert uq._ray(rows, 2, {1: half}, 0) is None
     assert uq._ray([({0: one}, one)], 1, {}, 0) is None
+
+
+
+def _rounding_tie(*alternatives):
+    """The bounded tradeoff |a| + b <= 1 (a, b in [-1, 1]; x* = (1, 0)) with the desideratum (``alternatives``): b's
+    maximiser, the witness's float point, is (0, 1)."""
+    rows = [({A: 1, B: 1}, 1), ({A: -1, B: 1}, 1), ({A: 1}, 1), ({B: 1}, 1), ({A: -1}, 1), ({B: -1}, 1)]
+    return _lp([A, B], rows, [solve.Desideratum("non_lazy", alternatives, "tie")])
+
+
+TINY = F(1, 10 ** 8)        # below `HELD`: a float point violating a row by it holds the row
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_a_witness_skips_a_tied_alternative_that_rounding_breaks(first):
+    """At (0, 1), a <= -TINY ties with b <= 2: rounded, a is 0 and only b <= 2 holds. The witness lies on it, exactly,
+    whichever alternative comes first."""
+    assert TINY < uq.HELD
+    broken, held = _alt({A: 1}, -TINY), _alt({B: 1}, 2)
+    a = uq.analyse(_rounding_tie(*((broken, held) if first else (held, broken))))
+    (t,) = a.tradeoffs
+    assert (t.objective, t.partner, t.alternative) == (A, B, {A: 0, B: 1})
+    assert sc.verify_uniqueness(a.certificate) == []
+
+
+def test_a_choice_with_no_exact_piece_at_its_float_point_is_refused_by_name():
+    """At (0, 1), a <= -TINY and b <= 1 - TINY both hold within `HELD` and neither once rounded: the refusal names the
+    choice, the pieces tried and why each failed."""
+    with pytest.raises(solve.DerivationError) as raised:
+        uq.analyse(_rounding_tie(_alt({A: 1}, -TINY), _alt({B: 1}, 1 - TINY)))
+    assert re.fullmatch(r"no exact witness for the choice at mu\[a\] \(mu\[b\] rising\): 2 of the 2 pieces its float "
+                        r"point holds tried: 2 x rounding breaks a row \(.*\)", str(raised.value)), str(raised.value)

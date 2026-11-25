@@ -54,8 +54,11 @@ Nothing here is specific to a model, a layer role or an optimizer: it reads the 
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import combinations, islice, product
+from math import prod
 
 from . import provenance, rule_memo, solve
 from .claims import solver_certificates as sc
@@ -67,6 +70,7 @@ REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per pa
 TOL = 1e-9
 HELD = 1e-7                             # the violation up to which a float point holds a row
 MAX_LPS = 50000                         # LPs a proof search may spend before giving up
+MAX_PIECES = 256                        # exact completions (one LP each) a witness may try over its float point's pieces
 
 
 # ----- results ---------------------------------------------------------------------------------------
@@ -335,22 +339,33 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
 
 # ----- the analysis ------------------------------------------------------------------------------------
 
-def _held(space: Space, point: list[float]) -> list[Row]:
-    """The piece of S a float point of it lies on: the first alternative of each disjunction that holds there (the
-    least violated if rounding left none)."""
-    return [min(alternatives, key=lambda row: max(_violation(row, point), HELD))
-            for alternatives in space.cert.disjunctions]
+def _ties(space: Space, point: list[float]) -> list[list[Row]]:
+    """Per disjunction, the alternatives a float point of S holds within `HELD` (the least violated if rounding left
+    none)."""
+    ties = []
+    for alternatives in space.cert.disjunctions:
+        holding = [row for row in alternatives if _violation(row, point) <= HELD]
+        ties.append(holding or [min(alternatives, key=lambda row: _violation(row, point))])
+    return ties
 
 
-def _witness(space: Space, unproved: Unproved, fixed_extra, piece: list[Row]) -> list[Fraction] | None:
-    """An exact point of ``piece`` (`_held` of the float point) agreeing with x* on the pins and ``fixed_extra``, close
-    to the float point; None if rationalising it breaks a row."""
+def _pieces(ties: list[list[Row]]):
+    """The pieces of S the ties make, in a fixed order: each disjunction's first tie, then another tie swapped in at
+    one disjunction, at two, ... (a tie that rounding breaks is usually one row)."""
+    several = [k for k, tied in enumerate(ties) if len(tied) > 1]
+    for count in range(len(several) + 1):
+        for swapped in combinations(several, count):
+            for picks in product(*(ties[k][1:] for k in swapped)):
+                chosen = dict(zip(swapped, picks))
+                yield [chosen.get(k, tied[0]) for k, tied in enumerate(ties)]
+
+
+def _witness(space: Space, unproved: Unproved, fixed_extra, piece: list[Row]) -> list[Fraction]:
+    """An exact point of ``piece`` (one of the float point's `_pieces`) agreeing with x* on the pins and
+    ``fixed_extra``, close to the float point; ValueError if rationalising it breaks a row."""
     free = set(space.cert.order) - set(fixed_extra)
     fixed = {**space.fixed(fixed_extra), **{i: rational(unproved.point[i]) for i in free}}
-    try:
-        return sc._complete_point(space.rows + piece, space.n, fixed)
-    except ValueError:
-        return None
+    return sc._complete_point(space.rows + piece, space.n, fixed)
 
 
 def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqueness:
@@ -430,10 +445,20 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
             break
     else:
         raise ValueError(f"{names[p]} is a choice but nothing rises when it is lowered")
-    piece = _held(space, outcome.point)
-    point = _witness(space, outcome, others, piece)
-    if point is None or not point[p] < x[p] or not point[v] > x[v]:
-        raise ValueError(f"no exact witness for the choice at {names[p]}")
+    if not rational(outcome.point[p]) < x[p] or not rational(outcome.point[v]) > x[v]:
+        raise DerivationError(f"no exact witness for the choice at {names[p]}: rounded, its float point does not "
+                              f"lower it or raise {names[v]}")
+    ties, failures = _ties(space, outcome.point), []
+    for piece in islice(_pieces(ties), MAX_PIECES):
+        try:
+            point = _witness(space, outcome, others, piece)
+            break
+        except ValueError as error:
+            failures.append(f"rounding breaks a row ({error})")
+    else:
+        why = "; ".join(f"{n} x {reason}" for reason, n in Counter(failures).items())
+        raise DerivationError(f"no exact witness for the choice at {names[p]} ({names[v]} rising): {len(failures)} of "
+                              f"the {prod(map(len, ties))} pieces its float point holds tried: {why}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
     pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)
                     for d, level in zip(call.desiderata, cert.levels))
