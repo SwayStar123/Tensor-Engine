@@ -604,13 +604,11 @@ def changed_selection(ref):
 
 
 def map_selection(path, config):
-    """The test files the dependency map at ``path`` selects; its recording's `--replicas` must be this run's."""
-    found = dep_map.read_map(path)
-    recorded = config._parser.parse_known_args(found["args"]).replicas
-    if recorded != config.getoption("replicas"):
-        raise pytest.UsageError(f"--select-from-map: the map was recorded with --replicas {recorded}")
+    """The test files the dependency map at ``path`` selects (the map is the full suite's, at `--replicas full`)."""
+    if config.getoption("replicas") != "full":
+        raise pytest.UsageError("--select-from-map: the map is recorded with --replicas full")
     try:
-        return list(dep_map.map_select(found, ROOT))
+        return list(dep_map.map_select(dep_map.read_map(path), ROOT))
     except (subprocess.CalledProcessError, ValueError) as error:
         raise pytest.UsageError(f"--select-from-map: {getattr(error, 'stderr', None) or error}") from None
 

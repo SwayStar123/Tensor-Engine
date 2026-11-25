@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import tests.conftest
-from tools.dep_map import ROOT, map_select, read_map
+from tools.dep_map import ROOT, map_select, merge, read_map
 
 CONFTEST = '''
     import pytest
@@ -72,7 +72,20 @@ FILES = {
     "tests/test_spawn.py": "import subprocess\nimport sys\n\n\ndef test_spawn():\n"
                            "    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n",
     "tests/test_failing.py": "def test_failing():\n    assert False\n",
-    "pkg/cfg.py": "FLAG = False\n",
+    "pkg/cfg.py": "FLAG = False\nSET = {'mode': 'a'}\n",
+    "pkg/h2.py": "def helper():\n    return True\n",
+    "pkg/h3.py": "def helper():\n    return True\n",
+    "pkg/chk2.py": "from pkg import cfg\nfrom pkg.h2 import helper\n\n\ndef check():\n"
+                   "    return cfg.SET['mode'] == 'a' or helper()\n",
+    "pkg/lazy/__init__.py": "_EXPORTS = {'real': ('thing',)}\n\n\ndef __getattr__(name):\n"
+                            "    from pkg.lazy import real\n    return getattr(real, name)\n",
+    "pkg/lazy/real.py": "def thing():\n    return True\n",
+    "pkg/side.py": "X = 1\n",
+    "tests/test_side.py": "import pkg.side\n\n\ndef test_side():\n    pass\n",
+    "tests/test_nest_b.py": "from pkg.chk2 import check\n\n\ndef test_b():\n    assert check()\n",
+    "tests/test_nest_z.py": "from pkg import cfg\ncfg.SET['mode'] = 'z'\n",
+    "tests/test_lazy_b.py": "import pkg.lazy\n\n\ndef test_b():\n    assert pkg.lazy.thing()\n",
+    "tests/test_lazy_z.py": "import pkg.lazy\nfrom pkg.h3 import helper\npkg.lazy.thing = helper\n",
     "pkg/h.py": "def helper():\n    return True\n",
     "pkg/chk.py": "from pkg import cfg\nfrom pkg.h import helper\n\n\ndef check():\n"
                   "    return (not cfg.FLAG) or helper()\n",
@@ -130,7 +143,9 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     found = read_map(repository.parent / "map.json.gz")
     assert sorted(found["files"]) == TESTS
     assert {file for file, record in found["files"].items() if record["status"]} == {"tests/test_failing.py"}
-    assert found["collection"]["flagged"] == {"tests/test_flag_z.py": ["globals of pkg/cfg.py"]}
+    assert found["collection"]["flagged"] == {"tests/test_flag_z.py": ["globals of pkg/cfg.py"],
+                                              "tests/test_lazy_z.py": ["globals of pkg/lazy/__init__.py"],
+                                              "tests/test_nest_z.py": ["globals of pkg/cfg.py"]}
     assert selected(repository).keys() == ALWAYS
 
 
@@ -151,27 +166,41 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"tests/test_new.py": "def test_new():\n    pass\n"}, {"tests/test_new.py"}),
     ({"pkg/new.py": "Y = 1\n"}, set()),
     ({"pkg/h.py": "def helper():\n    return False\n"}, {"tests/test_flag_b.py"}),
+    ({"pkg/h2.py": "def helper():\n    return False\n"}, {"tests/test_nest_b.py"}),
+    ({"pkg/h3.py": "def helper():\n    return False\n"}, {"tests/test_lazy_b.py"}),
 ], ids=["read-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file", "linecache-source",
         "session-fixture-and-getfixturevalue", "conftest-hook", "fixture-value", "module-level", "function-not-run",
-        "comment-only", "own-change", "new-test", "new-module", "another-files-import-side-effect"])
+        "comment-only", "own-change", "new-test", "new-module", "another-files-import-side-effect",
+        "nested-side-effect", "lazy-package-monkeypatched"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     assert changed(files).keys() == expected | ALWAYS
 
 
-def test_the_selectors_and_conftest_select_everything(changed):
-    assert changed({"tools/test_select.py": (ROOT / "tools/test_select.py").read_text() + "\n# x\n"}).keys() == {*TESTS}
-    assert changed({"tests/conftest.py": textwrap.dedent(CONFTEST) + "\nX = 1\n"}).keys() == {*TESTS}
+@pytest.mark.parametrize("files", [
+    {"tools/test_select.py": (ROOT / "tools/test_select.py").read_text() + "\n# x\n"},
+    {"tests/conftest.py": textwrap.dedent(CONFTEST) + "\nX = 1\n"},
+    {"conftest.py": "import pytest\n"},
+    {"__init__.py": ""},
+    {"pkg/side.py": "from pkg import cfg\ncfg.OTHER = 1\nX = 1\n"},
+], ids=["selector", "conftest", "new-root-conftest", "new-root-package", "new-import-side-effect"])
+def test_these_changes_select_everything(changed, files):
+    assert changed(files).keys() == {*TESTS}
 
 
 def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tmp_path):
-    """Torch's thread count and a repository module's global; a lazy re-export and an unchanged import are not."""
-    files = {"tests/__init__.py": "", "tools/__init__.py": "", "pkg/cfg.py": "FLAG = False\n",
-             "pkg/__init__.py": "def __getattr__(name):\n    raise AttributeError(name)\n",
+    """Torch's threads, a global (also one level down, also by an import that then raises), a lazy package's attribute
+    set to anything but its export; not a lazy re-export (`_EXPORTS`) nor an import changing nothing."""
+    files = {"tests/__init__.py": "", "tools/__init__.py": "", "pkg/cfg.py": "FLAG = False\nSET = {'mode': 'a'}\n",
+             "pkg/__init__.py": "_EXPORTS = {'cfg': ('FLAG',)}\n\n\ndef __getattr__(name):\n"
+                                "    from pkg import cfg\n    return getattr(cfg, name)\n",
              "tests/conftest.py": "import torch\n",
              "tests/test_threads.py": "import torch\ntorch.set_num_threads(torch.get_num_threads() + 1)\n",
              "tests/test_flag.py": "from pkg import cfg\ncfg.FLAG = True\n",
              "tests/test_alias.py": "import pkg\nfrom pkg.cfg import FLAG\npkg.FLAG = FLAG\n",
              "tests/test_global.py": "from pkg import cfg\ncfg.NEW = []\n",
+             "tests/test_patch.py": "import pkg\npkg.FLAG = None\n",
+             "tests/test_nested.py": "from pkg import cfg\ncfg.SET['mode'] = 'z'\n",
+             "tests/test_raising.py": "from pkg import cfg\ncfg.SET['other'] = 1\nraise ImportError('late')\n",
              "tests/test_plain.py": "from pkg import cfg\n"}
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -181,22 +210,38 @@ def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tm
     subprocess.run([sys.executable, "tools/dep_map.py", "collection", "out.json"], cwd=tmp_path, check=True)
     assert json.loads((tmp_path / "out.json").read_text())["flagged"] == {
         "tests/test_flag.py": ["globals of pkg/cfg.py"], "tests/test_global.py": ["globals of pkg/cfg.py"],
-        "tests/test_threads.py": ["torch threads"]}
+        "tests/test_nested.py": ["globals of pkg/cfg.py"], "tests/test_patch.py": ["globals of pkg/__init__.py"],
+        "tests/test_raising.py": ["globals of pkg/cfg.py"], "tests/test_threads.py": ["torch threads"]}
 
 
 def test_another_environment_selects_everything_and_an_incomplete_map_is_refused(repository):
     found = read_map(repository.parent / "map.json.gz")
     assert map_select({**found, "environment": "other"}, repository).keys() == {*TESTS}
-    with pytest.raises(ValueError, match="test_plain"):
-        map_select({**found, "files": {k: v for k, v in found["files"].items() if k != "tests/test_plain.py"}},
-                   repository)
+    for partial in ({**found, "files": {k: v for k, v in found["files"].items() if k != "tests/test_plain.py"}},
+                    {**found, "part": "1/2"}, {**found, "sample": True}):
+        with pytest.raises(ValueError, match="not a whole map"):
+            map_select(partial, repository)
+
+
+def test_parts_merge_into_the_whole_map_and_a_missing_part_is_refused(repository):
+    def record(part):
+        out = repository.parent / f"part{part[0]}.json"
+        command = [sys.executable, "tools/dep_map.py", "record", "--out", str(out), "--part", part]
+        subprocess.run(command, cwd=repository, check=True, capture_output=True)
+        return read_map(out)
+    parts = [record("1/2"), record("2/2")]
+    whole = merge(parts, repository)
+    assert sorted(whole["files"]) == TESTS and "part" not in whole
+    assert map_select(whole, repository).keys() == ALWAYS
+    with pytest.raises(ValueError, match="not the parts"):
+        merge(parts[:1], repository)
 
 
 def test_select_from_map_collects_every_file_and_deselects_the_unselected(monkeypatch, tmp_path):
     """Both files are collected (imported); only the selected one's items run."""
     chosen, other = "tests/test_require_lean.py", "tests/test_markers.py"
     path = tmp_path / "map.json"
-    path.write_text(json.dumps({"args": []}))
+    path.write_text(json.dumps({}))
     monkeypatch.setattr(tests.conftest.dep_map, "map_select", lambda found, root: {chosen: "stub"})
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
 
@@ -212,3 +257,6 @@ def test_select_from_map_collects_every_file_and_deselects_the_unselected(monkey
     code = pytest.main(["-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--select-from-map", str(path), chosen,
                         other], plugins=[seen])
     assert (code, seen.ran, seen.deselected) == (pytest.ExitCode.OK, {chosen}, {other})
+    narrowed = ["-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--select-from-map", str(path),
+                "--replicas", "reduced", chosen]
+    assert pytest.main(narrowed) == pytest.ExitCode.USAGE_ERROR
