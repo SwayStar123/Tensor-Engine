@@ -10,7 +10,6 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
-from .assumptions import Coherence
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
 from .primitives import differs_at_init, of
@@ -384,36 +383,36 @@ def buffered_parts(graph: Graph) -> list[str]:
     return list(cached(("buffered parts",), graph, compute))
 
 
-def tied_gradient_sums(graph: Graph) -> dict[str, tuple[Coherence | None, str | None]]:
-    """By use (output name) in a stream's block of a parameter shared across depth (`Graph.tie_depth`): how its L
-    layers' gradient contributions J_l^T g_l (x) x_l add, g_l the stream's cotangent at layer l's write (read as sharing
-    the part the identity path carries from the loss to every write), J_l the Jacobian from the use's output to that
-    write (`_jacobian_mean`), x_l the inputs the gradient reads (`_gradient_reads`, as `_block_means` reads them).
-    Coherently (L) where J and every x carry a part identical in every layer (an upper bound where only a part is); as a
-    CLT sum (sqrt L) where J is mean zero given the other layers (odd in a layer's own draw, or zero at init), or J is
-    identical and an x mean zero; else (None, why neither is derived)."""
-    from .provenance import cached, init_provenance      # cycle: provenance reads the roles
+def tied_gradient_means(graph: Graph) -> dict[str, _Mean]:
+    """By use (output name) in a stream's block of a parameter shared across depth (`Graph.tie_depth`): the mean over
+    the L layers of its gradient contribution c_l, linear in J_l^T g_l: g_l the stream's cotangent at layer l's write
+    (read as sharing the part the identity path carries from the loss to every write), J_l the Jacobian from the use's
+    output to that write (`_jacobian_mean`); the inputs the gradient reads (`_gradient_reads`) as `_block_means`
+    reads them, per-layer buffers read as differing. WHOLE: c_l is the same in every layer (J and every read input
+    identical); ZERO_MEAN: odd in a layer's own sign-symmetric draw (J odd in one on the path, linear in the cotangent
+    whatever the rule; or J identical and the gradient multilinear in the read inputs, exactly one odd); else not
+    derived (``rest`` says why)."""
+    from .provenance import cached      # cycle: provenance reads the roles
 
     def compute():
-        out, zero = {}, init_provenance(graph).zero - graph.depth_tied
+        out = {}
         for block in blocks(graph).values():
-            means, odd = _block_means(graph, block, False), _local_draws(graph, block)[1] | zero
+            means, draws = _block_means(graph, block, True), _local_draws(graph, block)[1]
             for op in block.ops:
                 if op.param is not None and op.param.name in graph.depth_tied:
-                    out[op.output.name] = _contribution_sum(graph, block, op, means, odd)
+                    out[op.output.name] = _contribution_mean(graph, block, op, means, draws)
         return out
-    return cached(("tied gradient sums",), graph, compute)
+    return cached(("tied gradient means",), graph, compute)
 
 
-def _gradient_reads(op: Op) -> list[Tensor]:
+def _gradient_reads(op: Op) -> list[int]:
     """The inputs ``op``'s parameter gradient reads: all but those the parameter is added to (`Rescaling` ties)."""
     ties = of(op).rescaling(op).ties
-    return [t for i, t in enumerate(op.inputs) if not any(tie.get(PARAM) and tie.get(i) for tie in ties)]
+    return [i for i in range(len(op.inputs)) if not any(tie.get(PARAM) and tie.get(i) for tie in ties)]
 
 
-def _contribution_sum(graph: Graph, block: Block, use: Op, means: dict[int, _Mean],
-                      odd: set[str]) -> tuple[Coherence | None, str | None]:
-    """`tied_gradient_sums` of one use: its Jacobian's mean at the writes it reaches, then the contributions'."""
+def _contribution_mean(graph: Graph, block: Block, use: Op, means: dict[int, _Mean], draws: set[str]) -> _Mean:
+    """`tied_gradient_means` of one use: its Jacobian's mean at the writes it reaches, then its contribution's."""
     jac, at_writes = {id(use.output): WHOLE}, []
     for op in block.ops[block.ops.index(use) + 1:]:
         path = [jac[id(t)] for t in op.inputs if id(t) in jac]
@@ -422,41 +421,50 @@ def _contribution_sum(graph: Graph, block: Block, use: Op, means: dict[int, _Mea
         if op in block.updates:
             writes = summed_writes(op)
             weighs = [t for i, t in enumerate(op.inputs[1:], 1) if i not in writes]
-            summed = not _per_block_param(op, graph) and all(id(t) not in jac and means.get(id(t), WHOLE) == WHOLE
-                                                             for t in weighs)
+            summed = _same_in_every_block(op, graph) and all(
+                id(t) not in jac and means.get(id(t), WHOLE) == WHOLE for t in weighs)
             at_writes += path if summed else [_Mean(False, f"{op.kind} {op.output.name} does not sum the write it "
                                                            "reads with a weight identical in every block")]
         elif of(op).stream_role is not None:
             at_writes.append(_Mean(False, f"{op.kind} {op.output.name} is a stream, which evolves with depth"))
         else:
-            jac[id(op.output)] = _jacobian_mean(op, path, means, graph, odd)
+            jac[id(op.output)] = _jacobian_mean(op, path, means, graph, draws)
     if not at_writes:
-        return None, f"{use.output.name} reaches no write of its block"
+        return _Mean(False, f"{use.output.name} reaches no write of its block")
     j = _Mean(any(m.carries for m in at_writes), _worst(m.rest for m in at_writes))
-    xs = [means.get(id(t), WHOLE) for t in _gradient_reads(use)]
-    if j.carries and all(x.carries for x in xs):
-        return Coherence.ALIGNED, None
-    if j == ZERO_MEAN or (j == WHOLE and ZERO_MEAN in xs):
-        return Coherence.INDEPENDENT, None
-    return None, "; ".join(dict.fromkeys(m.rest for m in (j, *xs) if m.rest not in (None, MEAN_ZERO))) or (
-        f"{use.output.name}'s gradient reads inputs and a Jacobian whose product's mean over the blocks is not derived")
+    reads = _gradient_reads(use)
+    xs = [means.get(id(use.inputs[i]), WHOLE) for i in reads]
+    if j == ZERO_MEAN or (j == WHOLE and all(x == WHOLE for x in xs)):
+        return j
+    linear = of(use).linear_inputs(use)
+    if j == WHOLE and "param" in linear and set(reads) <= set(linear) and sorted(
+            xs, key=lambda x: x == WHOLE) == [ZERO_MEAN] + [WHOLE] * (len(xs) - 1):
+        return ZERO_MEAN
+    whys = [m.rest for m in (j, *xs) if m.rest not in (None, MEAN_ZERO)]
+    return _Mean(False, "; ".join(dict.fromkeys(whys)) or f"{use.kind} {use.output.name}: its gradient's mean over "
+                 "the blocks is not derived from its Jacobian's and its read inputs'")
 
 
-def _jacobian_mean(op: Op, path: list[_Mean], means: dict[int, _Mean], graph: Graph, odd: set[str]) -> _Mean:
-    """The mean over the blocks of the Jacobian from a use's output to ``op``'s, from its inputs' on the path
-    (``path``): their sum carried by a factor identical in every block (an affine op reading no per-block parameter, or
-    one whose operands are all identical); mean zero where an affine op's factor is linear in a parameter in ``odd`` (a
-    block's own sign-symmetric draw no other op reads, or one zero at init); else not derived."""
-    mean = _Mean(any(m.carries for m in path), _worst(m.rest for m in path))
+def _same_in_every_block(op: Op, graph: Graph) -> bool:
+    """Whether ``op`` reads nothing of its own per block at any step: no per-layer buffer, noise draw or parameter
+    copy that is trained or differs at init (a frozen constant is the same everywhere)."""
     p = op.param
-    reads = p is not None and p.name not in graph.depth_tied and not of(op).rescaling(op).param_summand
-    if of(op).affine and "buffer" not in op.attrs:
-        if reads and p.name in odd:
-            return ZERO_MEAN
-        if reads and differs_at_init(op):
-            return _Mean(False, f"{op.kind} {op.output.name}'s Jacobian reads {p.name}, whose value differs per block")
+    return not _per_block(op, graph, True) and (p is None or p.name in graph.depth_tied
+                                                or not (p.trainable or differs_at_init(op)))
+
+
+def _jacobian_mean(op: Op, path: list[_Mean], means: dict[int, _Mean], graph: Graph, draws: set[str]) -> _Mean:
+    """The mean over the blocks of the Jacobian from a use's output to ``op``'s, from its inputs' on the path
+    (``path``): their sum carried by a factor identical in every block (an affine op whose factor reads nothing of its
+    own per block, or one reading only identical operands); mean zero where an affine op's factor is linear in a
+    block's own sign-symmetric draw no other op reads (``draws``); else not derived."""
+    mean = _Mean(any(m.carries for m in path), _worst(m.rest for m in path))
+    p, fixed = op.param, "buffer" not in op.attrs and of(op).noise_channel(op) is None
+    if of(op).affine and fixed and (p is None or of(op).rescaling(op).param_summand or _same_in_every_block(op, graph)):
         return mean
-    if not _per_block(op, graph, True) and all(means.get(id(t), WHOLE) == WHOLE for t in op.inputs):
+    if of(op).affine and fixed and p.name in draws:
+        return ZERO_MEAN
+    if _same_in_every_block(op, graph) and all(means.get(id(t), WHOLE) == WHOLE for t in op.inputs):
         return mean
     return _Mean(False, f"{op.kind} {op.output.name}'s Jacobian reads values that differ per block")
 

@@ -2142,8 +2142,8 @@ class Assumptions:
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
         built from nothing that differs across blocks at init (`roles.identical_writes`). Their L branch outputs and
-        propagated changes add coherently (L), not as a random sum (sqrt L); a tied weight's gradient contributions do
-        only where every update of its block is listed (`solve._tied_gradient_gains`). None (default):
+        propagated changes add coherently (L), not as a random sum (sqrt L); so do a tied weight's gradient contributions
+        where every update of its block is listed, elsewhere as `provenance.depth_copy_sums` derives them. None (default):
         derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
     copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the

@@ -51,9 +51,14 @@ def test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream():
 
 def test_a_stack_level_table_read_by_every_block_is_one_tensor_along_depth():
     """A parameter no block owns but every block reads (T5's relative bias) is shared across depth; the embedding and the
-    final norm, outside the blocks' ops, are not."""
+    final norm, outside the blocks' ops, are not. Its L uses' gradients reach the writes through each layer's own output
+    projection: mean zero at init (a CLT sum), with a common part the trained weights after them build (coherent at
+    the training scale; `provenance.depth_copy_sums`)."""
+    from tensor_engine.provenance import depth_copy_sums
     traced = trace(lambda width, depth: T5(width, depth, causal=False), t5_example, None, T5_LAYOUTS, axes=AXES)
     assert traced.graph.depth_tied == {"encoder.relative_attention_bias.weight", "decoder.relative_attention_bias.weight"}
+    assert {traced.graph.tensors[c.site].producer.param.name: (c.identical, c.common, c.bound)
+            for c, _ in depth_copy_sums(traced.graph)} == dict.fromkeys(traced.graph.depth_tied, (False, True, None))
 
 
 def test_the_case_with_its_causal_mask_on_the_scores_is_refused_by_its_reason():

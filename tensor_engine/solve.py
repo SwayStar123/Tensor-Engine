@@ -118,11 +118,11 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
-                         broadcast_parameter_means, built_ceilings, capped_share, coherent_averages,
+                         broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          coherent_copies_stated, coherent_copy_sums, coherent_reads, contractions, copy_common,
-                         copy_sum_readers, copy_sums, correlated_operands, damp_propagation, derive_propagation,
-                         extrapolate_propagation, grows, init_coherence, nonlinear_gradients, own_reading,
-                         reads_copies_coherent, score_readers, share_owners, stated_for)
+                         copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
+                         derive_propagation, extrapolate_propagation, grows, init_coherence, nonlinear_gradients,
+                         own_reading, reads_copies_coherent, score_readers, share_owners, stated_for)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -1192,7 +1192,8 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     strong: set[str] = set()
     edges: set[tuple[int, int]] = set()
     uses: set[str] = set()
-    bounded = {c.site for c in coherent_copy_sums(graph, a)}    # a coherent sum over copies not identical: a bound
+    # a coherent sum over copies not identical, over depth or not: a bound
+    bounded = {c.site for c in coherent_copy_sums(graph, a)} | {c.site for c in _depth_copy_sums(graph, a) if c.bound}
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
@@ -6930,7 +6931,6 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op, assumptions))
     ctx.issues.extend(_across_issues(graph, fwd, assumptions))
     ctx.issues.extend(_buffer_issues(graph, assumptions))
-    ctx.issues.extend(_tied_gradient_issues(graph, assumptions))
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -7143,33 +7143,21 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
     return {t.name: mono_max(v for v in c.values() if v is not None) for t, c in change.items()}
 
 
+def _depth_copy_sums(graph: Graph, a: Assumptions) -> list[CopySum]:
+    """`provenance.depth_copy_sums` outside the blocks whose writes are all read as one vector
+    (`Assumptions.depth_tied`), whose tied gradients add coherently whatever the sum."""
+    tied = set(a.depth_tied or ())
+    return [c for c, updates in depth_copy_sums(graph) if not set(updates) <= tied]
+
+
 def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     """Use name -> the gain of the sum over layers of its gradient contributions, for a parameter shared by every layer
-    of its block: coherent (L) in a block whose writes are read as one vector (`Assumptions.depth_tied`), else as
-    `roles.tied_gradient_sums` derives it from the gradient path (one not derived read as a CLT sum,
-    `_tied_gradient_issues`)."""
-    from . import roles
-    sums, tied, gains = roles.tied_gradient_sums(graph), set(a.depth_tied or ()), {}
-    for block in roles.blocks(graph).values():
-        residuals = {op.output.name for op in block.updates}
-        depth = primitives.of(block.stream.producer).stream_depth(block.stream.producer)
-        for op in block.ops:
-            if op.output.name in sums:
-                how = Coherence.ALIGNED if residuals <= tied else sums[op.output.name][0] or Coherence.INDEPENDENT
-                gains[op.output.name] = mono_max(rules.sum_gains(depth, how))
-    return gains
-
-
-def _tied_gradient_issues(graph: Graph, a: Assumptions) -> list[str]:
-    """The depth sums of shared parameters' gradients `roles.tied_gradient_sums` does not derive, outside a block whose
-    writes are read as one vector."""
-    from . import roles
-    tied, sums = set(a.depth_tied or ()), roles.tied_gradient_sums(graph)
-    return [f"undetermined: the depth sum of {op.param.name}'s gradient contributions at {op.output.name} ({why}), "
-            "neither identical in every block nor mean zero given the others: read as a CLT sum (sqrt L), "
-            "coherent (L) if a part identical in every block survives"
-            for block in roles.blocks(graph).values() if not {u.output.name for u in block.updates} <= tied
-            for op in block.ops if (why := sums.get(op.output.name, (None, None))[1]) is not None]
+    of its block (`provenance.depth_copy_sums`): a CLT sum where they are mean zero, at init or with no training-built
+    common part (`CopySum.common`) at the training gradient scale; else coherent (L), identical or an upper bound."""
+    free = {c.site for c in _depth_copy_sums(graph, a) if not c.identical and c.bound is None
+            and not (c.common and a.gradient_scale == GradientScale.TRAINING)}
+    return {c.site: mono_max(rules.sum_gains(c.count, Coherence.INDEPENDENT if c.site in free else Coherence.ALIGNED))
+            for c, _ in depth_copy_sums(graph)}
 
 
 def _buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
@@ -7255,16 +7243,22 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "part neither identical in every block nor shown mean zero given the earlier blocks (a "
                              "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "
                              "across blocks would add coherently"))
-    tied, sums = set(a.depth_tied or ()), roles.tied_gradient_sums(graph)
-    coherent = [op.output.name for block in roles.blocks(graph).values()
-                if not {u.output.name for u in block.updates} <= tied for op in block.ops
-                if sums.get(op.output.name, (None,))[0] == Coherence.ALIGNED]
-    if coherent:
-        stated.append(Stated("depth-tied gradients coherent", f"{', '.join(coherent)}: every layer's use of the shared "
-                             "parameter reads inputs and a Jacobian to its write that carry a part identical in every "
-                             "layer, and the stream's cotangent at every write shares the part the identity path carries "
-                             "from the loss, so its L gradient contributions add coherently (L; an upper bound where "
-                             "only a part is identical)"))
+    training = a.gradient_scale == GradientScale.TRAINING
+    for c in _depth_copy_sums(graph, a):
+        if c.bound is not None:
+            stated.append(coherent_copies_stated(c))
+        elif c.identical:
+            stated.append(Stated(f"identical depth copies at {c.site}", "every layer's use reads the same inputs and "
+                                 "a Jacobian to its write the same in every layer, and the stream's cotangent at every "
+                                 "write shares the part the identity path carries from the loss: the L gradient "
+                                 "contributions add coherently (L)"))
+        elif c.common and training:
+            stated.append(_copy_stated(c.site))
+        else:
+            stated.append(Stated(f"independent depth copies at {c.site}", "the L layers' gradient contributions, each "
+                                 "mean zero (odd in its layer's own sign-symmetric draw), are read as uncorrelated: a "
+                                 "CLT sum (sqrt L), exact in the width limit only (finite width leaves correlations "
+                                 "through the shared stream)"))
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
         stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "

@@ -107,11 +107,14 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
     assert tied.assumptions.depth_tied == ("res_attn", "res_mlp")
     assert any(s.name == "depth-tied blocks" for s in tied.stated)
     assert not any(s.name == "depth-tied blocks" for s in untied.stated)
-    # the tie declared but the coherence assumption turned off: the shared weight still sums L layers' gradients, as a CLT
-    # sum (sqrt L) between the untied L^-1 and the coherent L^0 (the reading is a derived assumption, not a code path)
+    # the tie declared but the writes not read as one vector: the shared weight's L contributions read the stream, which
+    # evolves with depth, through no per-layer draw, so neither identical nor mean zero: coherent as a stated upper bound
+    # (`provenance.depth_copy_sums`), not a code path
     off = _deep(True, ADAM, Assumptions(depth_tied=()))
-    assert off.params["W_q"].grad == Mono.of(depth="-1/2", width=-1)
+    assert off.params["W_q"].grad == Mono.of(width=-1)
     assert not any(s.name == "depth-tied blocks" for s in off.stated)
+    (use,) = [op.output.name for op in off.graph.ops if op.param is not None and op.param.name == "W_q"]
+    assert f"coherent copies at {use}" in {s.name for s in off.stated}
 
 
 def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
@@ -587,23 +590,26 @@ def _gradient_curves(alpha):
     return [gradient_accumulation(alpha, SEEDS_PER_SET, first_seed=SEEDS_PER_SET * k) for k in range(SETS)]
 
 
-def _tied_at_init(alpha, depth_tied):
+def _tied_at_init(alpha):
     """The tied stack evaluated at the untied stack's derived point, the gradient at init like the measurement's, its tie
-    read coherently (`depth_tied` None: derived) or as given."""
+    read coherently (`roles.depth_tied_residuals`)."""
     graphs, d = _graphs(alpha)
-    tied = tuple(roles.depth_tied_residuals(graphs[True])) if depth_tied is None else depth_tied
+    tied = tuple(roles.depth_tied_residuals(graphs[True]))
     at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT, depth_tied=tied)
     return evaluate(graphs[True], d.scales, at_init, d.evaluated_factors)
 
 
 def _tied_gradient_gains(alpha):
     """The engine's init-scale gain of the tied W_q's gradient over one untied layer's, the tied stack read coherently
-    (`Assumptions.depth_tied` derived: `solve._tied_gradient_gains`' L) and, the competing reading, independently
-    (`depth_tied` empty: a CLT sum)."""
+    (`Assumptions.depth_tied` derived: `solve._tied_gradient_gains`' L) and, the competing reading, the same sum read
+    as a CLT sum (`rules.sum_gains`)."""
+    from tensor_engine.exponents import mono_max
     graphs, d = _graphs(alpha)
     at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
     untied = evaluate(graphs[False], d.scales, at_init, d.evaluated_factors).params["W_q"].grad
-    return tuple(float((_tied_at_init(alpha, tied).params["W_q"].grad - untied).get("depth")) for tied in (None, ()))
+    coherent = float((_tied_at_init(alpha).params["W_q"].grad - untied).get("depth"))
+    clt = (mono_max(rules.sum_gains(Mono.of(depth=1), how)) for how in ("independent", "aligned"))
+    return coherent, coherent + float((next(clt) - next(clt)).get("depth"))
 
 
 def test_at_one_over_sqrt_L_the_tied_weights_gradient_rests_on_the_violated_forward_bound():
@@ -611,8 +617,8 @@ def test_at_one_over_sqrt_L_the_tied_weights_gradient_rests_on_the_violated_forw
     bound by its coherent init sum over the stream (`depth_share`, the growth `test_measured_forward_sum_of_tied_branches`
     measures), and the tied W_q's gradient exponent rests on exactly those violations (`Derivation.unsound`): the engine
     claims no gain there. At L^-1 the gain rests on none."""
-    assert ("grad", "W_q") not in _tied_at_init("-1", None).unsound
-    e = _tied_at_init("-1/2", None)
+    assert ("grad", "W_q") not in _tied_at_init("-1").unsound
+    e = _tied_at_init("-1/2")
     excess = {}
     for name in roles.depth_tied_residuals(e.graph):
         op = e.graph.tensors[name].producer
@@ -634,7 +640,7 @@ def test_measured_tied_gradient_accumulation_is_coherent(alpha):
     last = slope_null.windows(_gradient_curves(alpha), DEPTHS)[-1]
     coherent, independent = _tied_gradient_gains(alpha)
     missed = slope_null.misses({"gain": last}, {"gain": coherent})
-    if ("grad", "W_q") not in _tied_at_init(alpha, None).unsound:
+    if ("grad", "W_q") not in _tied_at_init(alpha).unsound:
         assert last.rejects(independent, at=coherent), (last, coherent, independent)
         assert not missed, (last, coherent)
     else:
@@ -974,8 +980,10 @@ def test_an_evaluation_of_buffered_writes_states_their_attainment_premise():
     assert "per-layer buffers coincide" in {s.name for s in d.stated} & {s.name for s in e.stated}
 
 
+
 SHARED = {"bias": "b", "gain": "s"}     # kind -> the parameter shared across depth in `_shared_parameter_stack`
 SHARED_DEPTHS = (2, 4, 8, 16)
+SHARED_STEPS = 2        # Adam steps of every other weight before the trained reading is measured
 
 
 def _shared_parameter_stack(kind: str, tied: bool = True) -> Graph:
@@ -992,42 +1000,42 @@ def _shared_parameter_stack(kind: str, tied: bool = True) -> Graph:
     return g
 
 
-def _shared_use(graph: Graph, kind: str) -> str:
-    return next(op.output.name for op in graph.ops if op.param is not None and op.param.name == SHARED[kind])
+def _at_scale(graph: Graph, scale: GradientScale):
+    return derive_for(graph, ADAM, Assumptions(gradient_scale=scale))
 
 
-def _shared_gain(kind: str) -> Mono:
-    """The engine's gain of the shared parameter's gradient sum over depth (`solve._tied_gradient_gains`)."""
+def _shared_gain(kind: str, scale: GradientScale) -> Mono:
+    """The engine's gain of the shared parameter's gradient sum over depth at ``scale`` (`solve._tied_gradient_gains`)."""
     from tensor_engine.solve import _tied_gradient_gains
     g = _shared_parameter_stack(kind)
-    return _tied_gradient_gains(g, derive_for(g, ADAM).assumptions)[_shared_use(g, kind)]
+    return _tied_gradient_gains(g, _at_scale(g, scale).assumptions)[SHARED[kind]]
 
 
-@pytest.mark.parametrize("kind, how", [("bias", "aligned"), ("gain", "independent")])
-def test_a_shared_parameters_gradient_adds_over_depth_as_its_gradient_path_derives(kind, how):
+@pytest.mark.parametrize("kind, identical, coherent", [("bias", True, ("init", "training")), ("gain", False, ("training",))])
+def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, identical, coherent):
     """b's use reads no input and its write reaches the stream unweighted, so every layer's contribution is the stream's
-    cotangent, which the identity path carries alike to every write: one vector, a coherent sum (L). s multiplies each
-    layer's own projection, mean zero given the other layers (odd in W_l): a CLT sum (sqrt L). The gain is the shared
-    gradient's over one layer's (the untied graph's), in the gradient and in Adam's eps, which tracks it."""
-    from tensor_engine import parameterize
+    cotangent, which the identity path carries alike to every write: identical copies, coherent (L). s multiplies each
+    layer's own projection, odd in W_l: mean zero at init, a CLT sum (sqrt L); the weights trained after it move with the
+    cotangent every layer shares, a common part read coherent at the training scale. The gain is the shared gradient's
+    over one layer's (the untied graph's)."""
+    from tensor_engine import provenance
     from tensor_engine.exponents import mono_max
     tied, untied = _shared_parameter_stack(kind), _shared_parameter_stack(kind, tied=False)
-    assert roles.tied_gradient_sums(tied) == {_shared_use(tied, kind): (how, None)}
-    gain = _shared_gain(kind)
-    assert gain == mono_max(rules.sum_gains(Mono.of(depth=1), how))
-    name, d, u = SHARED[kind], derive_for(tied, ADAM), derive_for(untied, ADAM)
-    assert d.params[name].grad == u.params[name].grad + gain
-    assert parameterize(d, ADAM)[name].eps == parameterize(u, ADAM)[name].eps + gain
-    assert ("depth-tied gradients coherent" in {s.name for s in d.stated}) == (how == "aligned")
-    assert not [i for i in d.issues if "depth sum" in i]
+    (c, updates), = provenance.depth_copy_sums(tied)
+    assert (c.site, c.identical, c.common, c.bound, updates) == (SHARED[kind], identical, not identical, None, ("res",))
+    for scale in GradientScale:
+        how = "aligned" if scale in coherent else "independent"
+        d, u = _at_scale(tied, scale), _at_scale(untied, scale)
+        assert _shared_gain(kind, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
+        assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, scale)
 
 
-def test_a_shared_gain_reading_the_stream_leaves_its_depth_sum_undetermined():
+def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated():
     """h + L^-1 (s * norm(h) + W_l norm(h)): s's contributions read the normalised stream, which evolves with depth, so
-    they are neither identical in every layer nor mean zero given the others. The sum is reported undetermined, naming
-    that premise, and read as a CLT sum."""
+    they are neither identical in every layer nor mean zero: read coherent at either scale, an upper bound, stated with
+    that premise, its use's gradient unattained."""
     from tensor_engine.exponents import mono_max
-    from tensor_engine.solve import _tied_gradient_gains
+    from tensor_engine.solve import _tied_gradient_gains, unattained_paths
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
@@ -1035,42 +1043,72 @@ def test_a_shared_gain_reading_the_stream_leaves_its_depth_sum_undetermined():
     h = g.residual(h, g.add(g.gain(x, "s", (d,)), g.linear(x, d, "W"), "w"), "res", scale=Mono.of(depth=-1))
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
     g.tie_depth("s")
-    use = next(op.output.name for op in g.ops if op.param is not None and op.param.name == "s")
-    how, why = roles.tied_gradient_sums(g)[use]
-    assert how is None and "evolves with depth" in why
-    derived = derive_for(g, ADAM)
-    assert [i for i in derived.issues if "depth sum" in i] == [
-        i for i in derived.issues if i.startswith(f"undetermined: the depth sum of s's gradient contributions at {use} "
-                                                  f"({why})")] != []
-    assert _tied_gradient_gains(g, derived.assumptions)[use] == mono_max(rules.sum_gains(Mono.of(depth=1),
-                                                                                        "independent"))
+    for scale in GradientScale:
+        derived = _at_scale(g, scale)
+        assert _tied_gradient_gains(g, derived.assumptions)["s"] == mono_max(rules.sum_gains(Mono.of(depth=1),
+                                                                                            "aligned"))
+        (stated,) = [s.statement for s in derived.stated if s.name == "coherent copies at s"]
+        assert "an upper bound" in stated and "evolves with depth" in stated
+        assert "s" in unattained_paths(g, derived.assumptions, set())[3]
 
 
-def _shared_contribution_gain(kind: str, depth: int, seed: int, width: int = 256) -> float:
-    """At init in plain torch, `_shared_parameter_stack`'s |gradient of the shared b or s| (the sum of one copy per
-    layer, all one value) over the RMS of the L copies' gradients."""
+@functools.cache
+def _shared_executor(kind: str):
+    from tensor_engine import parameterize
+    graph = _shared_parameter_stack(kind, tied=False)
+    d = derive_for(graph, ADAM)
+    return graph, d, parameterize(d, ADAM)
+
+
+def _shared_contribution_gains(kind: str, depth: int, seed: int) -> list[float]:
+    """On the executor (`GraphModel`, `EngineOptimizer` at the derived rules), the untied stack with its b or s copies
+    one value (their init) and held there: |sum of the L copies' gradients| (the shared parameter's) over their RMS, at
+    init and after `SHARED_STEPS` Adam steps of every other weight."""
     import torch
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.validate import BASE_EPS, DEFAULT_BETAS, _classes, _inputs, _ratios, mean_loss
+    graph, d, rules_ = _shared_executor(kind)
     torch.manual_seed(seed)
-    h, readout = torch.randn(width), torch.randn(width)
-    copies = [(torch.zeros if kind == "bias" else torch.ones)(width, requires_grad=True) for _ in range(depth)]
+    shape = Shape({"vocab": 32, "d": 256}, _ratios("depth", depth / SHARED_DEPTHS[0]), {"stream": SHARED_DEPTHS[0]})
+    model = GraphModel(graph, d, rules_, shape)
+    copies = [p for k, p in model.params.items() if k.rsplit("__", 1)[0] == SHARED[kind]]
     for p in copies:
-        u = torch.randn(width, width) / width ** 0.5 @ (h / h.pow(2).mean().sqrt())
-        h = h + (u + p if kind == "bias" else p * u) / depth
-    (readout @ (h / h.pow(2).mean().sqrt())).backward()
-    grads = torch.stack([p.grad for p in copies])
-    return float(grads.sum(0).norm() / grads.norm(dim=1).pow(2).mean().sqrt())
+        p.requires_grad_(False)
+    opt = EngineOptimizer(param_groups(model, 1e-2, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS))
+    inputs, targets = _inputs(graph, shape, 4, 8), torch.randint(0, _classes(graph, shape), (4, 8))
+    out = []
+    for _ in range(SHARED_STEPS + 1):
+        opt.zero_grad()
+        for p in copies:
+            p.requires_grad_(True)
+        logits, _ = model(None, inputs=inputs)
+        mean_loss(graph, logits, targets, 4).backward()
+        grads = torch.stack([p.grad.flatten() for p in copies])
+        out.append(float(grads.sum(0).norm() / grads.norm(dim=1).pow(2).mean().sqrt()))
+        for p in copies:
+            p.grad = None
+            p.requires_grad_(False)
+        opt.step()
+    return [out[0], out[-1]]
 
 
 @pytest.mark.parametrize("kind", ["bias", "gain"])
-def test_measured_shared_parameter_gradient_gain_is_the_derived_one(kind):
-    """The shared parameter's gradient over one layer's contribution, measured at L = 2 .. 16: its last slope along depth
-    passes the conformance gate at the engine's gain (`_shared_gain`; `validate.gate`, its finite-size allowance: the
-    coherent sum's is L (1 - O(1/L))) and rejects the other kind's with power."""
+def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind):
+    """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps:
+    each last slope along depth passes the conformance gate at the engine's gain at that gradient scale (`validate.gate`
+    at its finite-size allowance: a coherent sum is L (1 - O(1/L))) and rejects the competing reading (the other
+    coherence's gain) with power."""
+    from tensor_engine.exponents import mono_max
     from tensor_engine.validate import SMALL_SIZES, Check, gate
-    curves = [[sum(_shared_contribution_gain(kind, depth, SEEDS_PER_SET * k + s) for s in range(SEEDS_PER_SET))
-               / SEEDS_PER_SET for depth in SHARED_DEPTHS] for k in range(SETS)]
-    last = slope_null.windows(curves, SHARED_DEPTHS)[-1]
-    derived, other = (float(_shared_gain(k).get("depth")) for k in (kind, next(o for o in SHARED if o != kind)))
-    assert last.rejects(other, at=derived), (last, derived, other)
-    assert gate([Check(slope_null.SLOPE, "gain", derived, last.value, last.se, round(last.df) + 1)], SMALL_SIZES) == (
-        [], []), (last, derived)
+    runs = [[[_shared_contribution_gains(kind, depth, SEEDS_PER_SET * k + s) for s in range(SEEDS_PER_SET)]
+             for depth in SHARED_DEPTHS] for k in range(SETS)]
+    for i, scale in enumerate((GradientScale.INIT, GradientScale.TRAINING)):
+        curves = [[sum(seed[i] for seed in at) / SEEDS_PER_SET for at in run] for run in runs]
+        last = slope_null.windows(curves, SHARED_DEPTHS)[-1]
+        derived = float(_shared_gain(kind, scale).get("depth"))
+        other, = {float(mono_max(rules.sum_gains(Mono.of(depth=1), how)).get("depth"))
+                  for how in ("aligned", "independent")} - {derived}
+        assert last.rejects(other, at=derived), (scale, last, derived, other)
+        assert gate([Check(slope_null.SLOPE, "gain", derived, last.value, last.se, round(last.df) + 1)],
+                    SMALL_SIZES) == ([], []), (scale, last, derived)
