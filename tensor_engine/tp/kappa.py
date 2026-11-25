@@ -31,14 +31,14 @@ E[a] > e_a and that estimate is below kappa. A stencil reaching a rule's nearest
 (`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
 (`LimitModel.degenerate_at_init`) refuses. Under `FIXED_EPS_PARTICLES`, `_doubling` screens the paired replicas for
 particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every source they share
-alike (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas and refuses a fired side.
+alike (`LimitModel.stream`), so `ratio` estimates kappa_g / kappa_h with its error on the paired replicas and
+refuses a fired side.
 """
 from __future__ import annotations
 
 import copy
 import functools
 import gc
-import itertools
 import math
 import sys
 from itertools import product
@@ -66,6 +66,7 @@ from ..validate import expected_loss, mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, keyed, transform_of, with_init
 from .series import ROUNDING, Saturated, Series
+from .slices import dense
 from .tape import Layout, Node
 from .updates import take_unreached
 from .width import NO_CERTIFICATE, ratio as width_ratio
@@ -104,11 +105,11 @@ _NO_GRADIENT = ("the targets' law is uniform and the init logits are class-const
 class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (module docstring): ``a``, ``b`` the replica means
     Richardson-extrapolated in the step, with standard errors ``a_se``, ``b_se`` and error estimates ``a_error``,
-    ``b_error`` at 2V (`_bounded`: bounds but for their rounding part, estimated, `KAPPA_ROUNDING_ESTIMATE`); ``kappa`` = b / a with
+    ``b_error`` at 2V (`_bounded`; their rounding part estimated, `KAPPA_ROUNDING_ESTIMATE`); ``kappa`` = b / a with
     its delta-method standard error ``se``, its uncertified particle-bias extrapolation ``bias`` (`_particle`) and
-    ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115 (92)'s error estimate on kappa at 2V (not on its particle
-    bias; a bound but for its rounding part, estimated); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho
-    (`_step_bound`); ``seeds`` the replica seeds and
+    ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115 (92)'s estimate of kappa's error at 2V (not of its
+    particle bias; its rounding part estimated); ``stated`` what the limit's value rests on; ``reach`` the stencil's
+    largest rho (`_step_bound`); ``seeds`` the replica seeds and
     ``virtual`` V, ``replicas`` per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls``
     its control variates (`_controls`) and ``rounding`` its estimated rounding (`_Replica.rounding`): what `ratio` pairs
     across models; ``limits`` the width limits of "a", "b" and "kappa" under the means' derived certificates
@@ -471,7 +472,8 @@ class _Line:
             return (size.expand(node.shape) * paired.coef.expand(node.shape).abs()).sum().item() / math.prod(grows)
         try:
             limit.forward(tokens, step=1, inputs=inputs)
-            nodes = {id(n): n for e in limit.tape.entries for n in (e.out, *e.inputs) if isinstance(n, Node)}
+            nodes = {id(n): n for e in limit.tape.entries for n in (e.out, *e.inputs) if isinstance(n, Node)
+                     and not (n is e.out and any(n.value is x.value for x in e.inputs))}     # an identity rounds nothing
             nodes.update({id(p): p for p in limit.params.values() if isinstance(p, Node)})
             sums = [(e.out, e.inputs, e.sums) for e in limit.tape.entries if e.sums]   # the backward drops entries
             (t,) = limit.graph.loss_inputs
@@ -486,8 +488,10 @@ class _Line:
                     total += sum(meets(node, g, e, term.coef.abs()) for e, term in node.value.terms.items())
             for out, operands, (fn, power, coef) in sums:
                 g = out.cotangent()
-                for parts in itertools.product(*(x.value.terms.items() for x in operands)) if g is not None else ():
-                    sizes = fn(*(t.coef.expand(x.shape).abs() for (_, t), x in zip(parts, operands))).abs()
+                if g is None:
+                    continue
+                for parts in product(*(x.value.terms.items() for x in operands)):
+                    sizes = fn(*(dense(t.coef).expand(x.shape).abs() for (_, t), x in zip(parts, operands))).abs()
                     total += coef * meets(out, g, sum(e for e, _ in parts) + power, sizes)
         except Saturated as e:
             raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
@@ -1051,7 +1055,7 @@ def _averaged(model, group: str, optimizer) -> bool:
 def _bounded(y: torch.Tensor, column: int, z: float, reach: float,
              rounding: torch.Tensor) -> tuple[float, float, float]:
     """(the 2V value of a mean, Richardson-extrapolated in the step, of columns ``column`` (h) and ``column`` + 2
-    (h/2) per width; its se; e, the bound on its error at 2V: t se, its removed h^2 term with its remainder
+    (h/2) per width; its se; e, the estimate of its error at 2V: t se, its removed h^2 term with its remainder
     (`_step_bound`) and each one's shift over the means' estimated ``rounding`` box (`_enclosed`); not its particle
     bias, `KAPPA_PARTICLE_BIAS`)."""
     def at(m, i):
@@ -1137,7 +1141,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
 
 @dataclass(frozen=True)
 class Unbounded(Undetermined):
-    """kappa undetermined by its own bound; ``estimate`` its `FirstStep` (``error`` >= ``kappa``), whose replicas a
+    """kappa undetermined by its own error estimate; ``estimate`` its `FirstStep` (``error`` >= ``kappa``), whose replicas a
     paired `ratio` may still bound."""
     estimate: FirstStep
 
@@ -1332,7 +1336,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
                 replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0, groups=None,
                 certificates=None) -> dict[str, FirstStep | Undetermined]:
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
-    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). Adam's eps
+    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own error estimate, its estimate kept). Adam's eps
     is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
     width exponent against the gradient's). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
     uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards

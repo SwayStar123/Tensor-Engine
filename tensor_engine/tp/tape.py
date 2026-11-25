@@ -497,8 +497,7 @@ class _Entry:
                                 # other operand's for each input)
     closes: frozenset = frozenset()     # the refusals of the data its vjp closes over (a selection's mask)
     pure: bool = False          # vjp only pulls: no null test (`nulltest.Resolution`'s budget), no other effect
-    sums: tuple | None = None   # a sum's (fn, power, coefficient): fn of its inputs' |coefficients| times the coefficient
-                                # is the sum of its terms' sizes at that power of r over the inputs' (`Tape._sizes`)
+    sums: tuple | None = None   # a sum's (fn, power, coefficient), `Tape._sizes`
 
 
 def _scale(g: Series) -> float:
@@ -853,10 +852,12 @@ class Tape:
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
             return [g.map(lambda c: back(c)[0])]
-        return self.record(node, [x], vjp, reads=False, sums=self._sizes(fn, over))
+        return self.record(node, [x], vjp, reads=False, sums=self._sizes(fn, over) if summed else None)
 
     def _sizes(self, fn, dims, shift=0) -> tuple:
-        """`_Entry.sums` for fn summing over ``dims``: a sum of sizes is a law of large numbers along every growing one
+        """`_Entry.sums` for fn summing terms over ``dims`` among others (an op summing none is one term per output, no
+        accumulation): fn of the inputs' |coefficients| times the coefficient is the sum of its terms' sizes at that power
+        of r over the inputs' orders, fn's own coefficients nonnegative; a law of large numbers along every growing dim
         (`Layout.sum_of`)."""
         grown = [d for d in dims if isinstance(d, Dim) and self.layout.grows(d)]
         return fn, shift + len(grown), math.prod(self.layout.base[d.name] / self.layout.vsize(d) for d in grown)
@@ -970,7 +971,7 @@ class Tape:
                                                back[1] if squares else None, dg | do, origin)
             return out.prune()
 
-        sums = self._sizes(fn, moment, shift)
+        sums = self._sizes(fn, moment, shift) if {*a.axes, *b.axes} - set(axes) else None     # else pointwise
         if weighted is None:
             return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)], reads="others", sums=sums)
 

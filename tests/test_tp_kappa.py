@@ -24,6 +24,7 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
+from tensor_engine.tp.tape import Tape
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
@@ -192,7 +193,6 @@ def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(m
     table (`Tape.backward`'s ``unread``: pure maps of frozen parameters alone), and a checkpoint's replay (the delta
     rule's scan) pulls all it did; the update, the stepped forward, the refusals, the statements and every null test's
     accounting (`nulltest.Resolution`) equal the unpruned run's."""
-    from tensor_engine.tp.tape import Tape
     g, base = _frozen_embedding(mixer)
     d = derive_for(g, ADAM)
     rules = {name: replace(rule, lr=None) if name == "embed" else rule for name, rule in parameterize(d, ADAM).items()}
@@ -469,14 +469,13 @@ def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_re
         assert running < alone * change if alone else running > kappa.RESOLUTION * change, (offset, running, change)
 
 
-
 def test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_refused(monkeypatch):
     """Z's update z through z + stop_gradient(relu(z + 2^60) - 2^60) (`_zero_branch`'s Z, a straight-through
     estimator): exactly 2z, the correction rounds to 0 at every c the stencil and ECnoise read, and the detach cuts the
     training gradient before its large operands; the running error carries the cotangent through it
-    (`Tape.through_detach`), so with ECnoise enabled the stencil refuses. Without the running error the row is the clean
-    model's to the bit (kappa off by the dropped half). Control: without the branch it passes, its running error below
-    1e-9 of the stencil's change."""
+    (`Tape.through_detach`), so with ECnoise enabled the stencil refuses. With the detach cutting the rounding pass too,
+    nothing refuses and the row is the clean model's to the bit, though the true slope along Z is twice it. Control:
+    without the branch it passes, its running error below 1e-9 of the stencil's change."""
     def straight_through(offset):
         g = Graph()
         x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
@@ -492,8 +491,13 @@ def test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_r
     assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
     with pytest.raises(LimitRefusal, match="estimated rounding"):
         kappa._seed_row(_model(straight_through(2.0 ** 60), ADAM, MLP_BASE), "Z", *probe, clean.step)
+    cut = Tape.detach
+
+    def cutting(self, x, name=""):
+        self.through_detach = False
+        return cut(self, x, name)
     with monkeypatch.context() as patch:
-        patch.setattr(kappa._Line, "running", lambda self, c: 0.0)
+        patch.setattr(Tape, "detach", cutting)
         blind, _ = kappa._seed_row(_model(straight_through(2.0 ** 60), ADAM, MLP_BASE), "Z", *probe, clean.step)
     assert blind.row == clean.row, (blind, clean)
     gen = torch.Generator().manual_seed(0)
@@ -504,6 +508,7 @@ def test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_r
         change = kappa._rms(line.forward(clean.step) - line.forward(-clean.step))
         running = line.running(clean.step)
         assert running < 1e-9 * change if offset is None else running > kappa.RESOLUTION * change, (offset, running)
+
 
 def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():
     """All four means 1 and a_(h/2) within 0.1: the Richardson value's largest shift is 4 / 0.9 / 3 - 1 / 3 - 1 =
