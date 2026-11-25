@@ -36,7 +36,7 @@ def _bias_before_norm():
     vocab, d, n, x = _copies(g)
     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
     read = g.bias(g.mix(gate, x, n, "read"), "rb", zero_init=False)
-    g.loss(g.linear(g.norm(read, "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(read, "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -50,7 +50,7 @@ def _heads_from_fixed_kv(heads_grow):
     v = g.expand(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (kv, head_dim), "W_v"), (heads, head_dim),
                  "v_rep", new=())
     o = g.linear(g.act(v, "tanh", name="a"), d, "W_o")
-    g.loss(g.linear(g.norm(o, "lnf", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(o, "lnf", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -71,7 +71,7 @@ def _shifted_read(shift, values="sigmoid"):
     v = g.expand(g.act(g.linear(g.input("tokens", vocab), d, "embed"), values, name="v"), (n, d), "copies", new=(0,))
     gate = g.act(g.bias(g.linear(g.norm(v, "vh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
     g.loss(g.linear(g.norm(g.offset(g.mix(gate, v, n, "read"), "shift", value=shift), "ln", gain=False), vocab,
-                    "head"))
+                    "head"), CROSS_ENTROPY)
     return g
 
 
@@ -117,7 +117,8 @@ def _read_through(fn):
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     v = g.expand(g.act(g.linear(g.input("tokens", vocab), d, "embed"), "tanh", name="v"), (n, d), "copies", new=(0,))
     gate = g.act(g.bias(g.linear(g.norm(v, "vh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
-    g.loss(g.linear(g.norm(g.act(g.mix(gate, v, n, "read"), fn, name="post"), "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(g.act(g.mix(gate, v, n, "read"), fn, name="post"), "ln", gain=False), vocab, "head"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -134,7 +135,7 @@ def _nested_sum(shift):
         first = g.offset(first, "shift", value=shift)
     second = g.act(g.linear(e, d, "W_s2"), "sigmoid", name="s2")
     total = g.add(g.add(g.mix(gate, v, n, "read"), first, "a1"), second, "a2")
-    g.loss(g.linear(g.norm(total, "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(total, "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -178,7 +179,7 @@ def _mixed_biased_written(**sinkhorn):
     read = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), x, n, "rd"), "l0")
     branch = g.linear(g.act(g.linear(read, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(branch, (n, d), "bx", new=(0,)), "write")
-    g.loss(g.linear(g.norm(g.add(mixed, write, "X1"), "ny", gain=False, over=(n, d)), vocab, "head"))
+    g.loss(g.linear(g.norm(g.add(mixed, write, "X1"), "ny", gain=False, over=(n, d)), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -189,7 +190,8 @@ def _gated_experts():
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     e = g.linear(g.input("tokens", vocab), d, "embed")
     gates = g.act(g.bias(g.linear(e, (n,), "W_r"), "S_r"), "sigmoid", name="A")
-    g.loss(g.linear(g.norm(g.mix(gates, g.linear(e, (n, d), "W_e"), n, "mixed"), "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(g.mix(gates, g.linear(e, (n, d), "W_e"), n, "mixed"), "ln", gain=False), vocab, "head"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -200,7 +202,7 @@ def _mixed_copies(sinkhorn=True):
     vocab, d, n, x = _copies(g)
     logits = g.bias(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), "S_res")
     mixing = g.sinkhorn(logits, n, n, "B") if sinkhorn else g.act(logits, "sigmoid", name="B")
-    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), vocab, "head"))
+    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -230,7 +232,7 @@ def _gated_mix(reshaped=False, normalised=False):
     y = g.mul(g.mix(g.sinkhorn(logits, n, n, "B", eps=0.0), x, n, "mixed"), gate, "gated")
     if normalised:
         y = g.norm(y, "ln", gain=False, over=y.dims)
-    g.loss(g.linear(y, vocab, "head"))
+    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -259,7 +261,7 @@ def _two_sources(shared):
     gate = g.act(g.mul(a, c, "ab"), "sigmoid", name="C")
     write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)),
                   "write")
-    g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims), vocab, "head"))
+    g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -275,7 +277,7 @@ def _written_read(copy=0.0):
     if copy:
         X = g.add(X, g.scale(g.expand(e, (n, d), "copies", new=(0,)), ONE, name="small", base_factor=copy), "X")
     A = g.act(g.bias(g.linear(g.norm(X, "xh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
-    g.loss(g.linear(g.norm(g.mix(A, X, n, "read"), "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(g.mix(A, X, n, "read"), "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -289,7 +291,7 @@ def _scaled_copies():
     X = g.mix(g.sinkhorn(logits, n, n, "B", iters=1, eps=1e-2), x, n, "mixed")
     pre = g.act(g.bias(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "S_head_pre"), "sigmoid",
                 name="head_pre")
-    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -303,7 +305,7 @@ def _capped():
     write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)),
                   "write")
     logits = g.linear(g.norm(write, "ny", gain=False, over=write.dims), vocab, "head")
-    g.loss(g.scale(logits, ONE, name="cap", base_factor=2.0))
+    g.loss(g.scale(logits, ONE, name="cap", base_factor=2.0), CROSS_ENTROPY)
     return g
 
 

@@ -476,8 +476,9 @@ class Graph:
         op.param.ball = ball
 
     def loss(self, logits: Tensor, objective: Objective | None = None) -> None:
-        """Mark ``logits`` as a loss boundary, read under ``objective`` (`objectives.Objective`: its law and its reductions
-        over features, positions and batch; None: nothing declared, refused wherever a reader needs a field)."""
+        """Mark ``logits`` as a loss boundary, read under ``objective`` (`objectives.Objective`: its law and its
+        reductions over features, positions and batch; None: nothing declared, refused wherever a reader needs a
+        field)."""
         from .primitives.base import pairwise_contractions, read_pairs
         objective = Objective() if objective is None else objective
         if not isinstance(objective, Objective):

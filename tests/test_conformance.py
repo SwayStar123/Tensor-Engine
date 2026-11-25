@@ -280,7 +280,8 @@ def _stream_read(read: str, crossed: bool) -> Graph:
     r = g.residual(s, g.linear(g.linear(g.norm(first, "ln", gain=False), code, "Q"), n, "W"), "res")
     out = g.residual(first, g.linear(g.norm(r, "ln1", gain=False), n, "V"), "res1") if crossed else r
     b = g.linear({"start": s, "update": r, "input": h}[read], code, "B", shared="W")
-    g.loss(g.add(g.linear(g.norm(out, "ln_f", gain=False), vocab, "unembed"), g.linear(b, vocab, "U2"), "logits"))
+    g.loss(g.add(g.linear(g.norm(out, "ln_f", gain=False), vocab, "unembed"), g.linear(b, vocab, "U2"), "logits"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -356,7 +357,7 @@ def test_a_row_measured_past_its_rank_crossover_is_undetermined():
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
-    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     base, ratios = {"in": 32, "hidden": 32, "out": 32}, (1, 2, 4)
     muon = _reading(MUON)
     measured_graph = validate.at_measurement(g, base, {}, batch=64, seq=1)
@@ -373,7 +374,7 @@ def test_a_row_measured_past_a_fixed_fan_out_crossover_is_undetermined():
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
-    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     base, ratios = {"in": 32, "hidden": 32, "out": 128}, (1, 2, 4, 8)
     muon = _reading(MUON)
     crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios,
@@ -391,7 +392,7 @@ def test_a_later_step_is_bounded_by_the_lifted_crossover_only():
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
-    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     base, ratios = {"in": 64, "hidden": 64, "out": 64}, (1, 2, 4)
     muon = _reading(MUON)
     d = derive_for(validate.at_measurement(g, base, {}, batch=16, seq=1), muon)
@@ -428,7 +429,7 @@ def _pairwise_mix(key_count=None):
     mixed = g.linear(g.contract(q, k, over=head_dim, name="scores", key_count=key_count), heads, "W_mix")
     probs = g.softmax(mixed, "probs", key_count=key_count)
     merged = g.reshape(g.attend(probs, v, "attn", key_count=key_count), (g.dim("merged", width=1),), "merge")
-    g.loss(g.linear(merged, g.dim("out"), "W_o"))
+    g.loss(g.linear(merged, g.dim("out"), "W_o"), CROSS_ENTROPY)
     return g, {"d": 16, "heads": 2, "head_dim": 8, "merged": 16, "out": 8}
 
 
@@ -629,7 +630,7 @@ def test_mlp_width_leaky_relu(slope):
     h = g.input("x", d_in)
     for i in range(2):
         h = g.act(g.bias(g.linear(h, n, f"W{i}"), f"b{i}"), "leaky_relu", f"h{i}", negative_slope=slope)
-    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"), CROSS_ENTROPY)
     checks = conformance(g, ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(g)
     assert off(checks, MLP_SIZES) == []
@@ -644,7 +645,7 @@ def _floored_sqrt() -> Graph:
     for i in range(2):
         z = g.bias(g.linear(h, n, f"W{i}"), f"b{i}")
         h = g.act(g.offset(g.mul(z, z, f"sq{i}"), f"one{i}", value=1.0), "sqrt", f"s{i}")
-    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"), CROSS_ENTROPY)
     return g
 
 
@@ -670,7 +671,7 @@ def _ranged_exp(depth: int = 2) -> Graph:
     for i in range(depth):
         h = g.bias(g.linear(h, n, f"W{i}"), f"b{i}")
         h = g.act(g.act(h, "tanh", name=f"t{i}"), "exp", name=f"e{i}")
-    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"), CROSS_ENTROPY)
     return g
 
 
@@ -713,7 +714,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "scaled", base_factor=factor), "exp", name="h0")
-    g.loss(g.linear(g.scale(h, Mono(), "shrunk", base_factor=math.exp(-9.0)), d_out, "W_out"))
+    g.loss(g.linear(g.scale(h, Mono(), "shrunk", base_factor=math.exp(-9.0)), d_out, "W_out"), CROSS_ENTROPY)
     assert _exp_premises(g) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     checks = conformance(g, ADAM, "width", **{**MLP_KWARGS, "seeds": 50})
     if factor == 1.0:
@@ -1297,7 +1298,7 @@ def test_a_structural_zero_the_engine_predicts_is_left_out():
     g = Graph()
     d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), width, "W_in"), "relu", name="h")
-    g.loss(g.linear(h, d_out, "W_out", zero_init=True))
+    g.loss(g.linear(h, d_out, "W_out", zero_init=True), CROSS_ENTROPY)
     got = measured(conformance(g, ADAM, "width", **MLP))
     zero_gradients = {("grad", "W_in"), ("grad", "h"), ("param", "W_in")}    # through the zero readout
     zero_changes = {("delta", "W_in"), ("delta", "h")}                        # W_in does not move on step one
@@ -2164,8 +2165,8 @@ def test_expected_quantities_follow_gradient_paths(detached):
         g.freeze("W_in")
     # A direct loss also trains the trunk in the detached case, while the auxiliary head does not.
     if detached:
-        g.loss(g.linear(g.tensors["h"], d_out, "W_main"))
-    g.loss(g.linear(h, d_out, "W_out"))
+        g.loss(g.linear(g.tensors["h"], d_out, "W_main"), CROSS_ENTROPY)
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     checks = conformance(g, ADAM, "width", **MLP)
     assert measured(checks) == expected_quantities(g)
     if detached:

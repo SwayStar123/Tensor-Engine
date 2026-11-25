@@ -7,6 +7,7 @@ first-step rules, `NEW_PRIMITIVES` in `tests/step_constants_cases.py`) plus the 
 mutant the comparison catches. Op-level statistics: the rule's moments against the executed op by Monte Carlo, at a
 stated sampling tolerance.
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import copy
 import functools
 import math
@@ -65,7 +66,7 @@ def sink_attention(keys: str = "dense", values: str = "dense", zero_init: bool =
     scores = g.contract(q, k, over=hd, name="scores", scale=Mono.of(width=-1))
     probs = (g.sink_softmax(scores, "probs", sink="sink", mask="causal", zero_init=zero_init) if sink
              else g.softmax(scores, "probs"))
-    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 

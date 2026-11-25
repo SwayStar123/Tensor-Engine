@@ -333,7 +333,7 @@ def scalar_gain_graph():
     g = Graph()
     h, d = dense(g)
     x = g.linear(g.gain(g.gain(h, "scalar", ()), "feature", (d,)), d, "W")
-    g.loss(g.linear(g.norm(x, "ln", eps=0.0), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(x, "ln", eps=0.0), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -621,7 +621,7 @@ def _chain_with_dead_linear(dead: bool):
     h, d = dense(g)
     t = g.act(h, "gelu", name="act")
     dead_tensor = g.linear(h, d, "dead") if dead else None
-    g.loss(g.linear(t, g.dim("out"), "W_out"))
+    g.loss(g.linear(t, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g, dead_tensor
 
 

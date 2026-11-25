@@ -544,7 +544,8 @@ def test_symmetric_pairs_need_copies_and_equal_right_slices():
         if g is third:
             h = g.gain(h, "W_3", (copies, d))
         h = g.gain(h, "W_1", (copies, d))
-        g.loss(g.gain(h, "W_2", (copies, d)) if w_2 == "gain" else g.linear(h, d_out, "W_2", zero_init=True), CROSS_ENTROPY)
+        g.loss(g.gain(h, "W_2", (copies, d)) if w_2 == "gain" else g.linear(h, d_out, "W_2", zero_init=True),
+               CROSS_ENTROPY)
     # W_2 keeps the copy axis (the mode moves its output: Gauss-Newton enters); W_3 is a third factor of the mode
     assert symmetric_pairs(derive_for(kept, SGD)) == symmetric_pairs(derive_for(third, SGD)) == []
     zero = Graph()

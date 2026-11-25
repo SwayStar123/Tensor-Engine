@@ -43,7 +43,7 @@ def normalised_projection() -> Graph:
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
-    g.loss(g.linear(y, vocab, "unembed"))
+    g.loss(g.linear(y, vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -342,7 +342,7 @@ def _small_readout() -> Graph:
     """loss(W_out relu(W_h x)): a width hidden layer under a readout whose init exponent the test pins."""
     g = Graph()
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
-    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -431,11 +431,11 @@ def offset_projection(offset: bool = True, kind: str = "layer", mixed: bool = Fa
     if offset:
         z = g.offset(z, "off", value=1.0)
     if not mixed:
-        g.loss(g.linear(g.norm(z, "ln_r", kind=kind), vocab, "unembed"))
+        g.loss(g.linear(g.norm(z, "ln_r", kind=kind), vocab, "unembed"), CROSS_ENTROPY)
         return g
     gate = g.act(g.norm(z, "ln_r", kind=kind, gain=False), "sigmoid")
     m = g.dim("m", width=Fraction(1, 2))
-    g.loss(g.linear(g.mix(gate, g.input("v", (k, m), "dense"), k, "mix"), vocab, "W_out"))
+    g.loss(g.linear(g.mix(gate, g.input("v", (k, m), "dense"), k, "mix"), vocab, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -488,7 +488,7 @@ def relu_after_readout(offset: float) -> Graph:
     vocab, n = g.dim("vocab"), g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", vocab), n, "W_in"), "tanh")
     z = g.bias(g.linear(h, vocab, "W_out"), "b")
-    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"))
+    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"), CROSS_ENTROPY)
     return g
 
 
@@ -498,7 +498,7 @@ def relu_after_scaled_input(offset: float) -> Graph:
     g = Graph()
     vocab = g.dim("vocab")
     z = g.bias(g.scale(g.input("x", vocab, encoding="dense"), Mono.of(width=Fraction(-1, 2)), "s"), "b")
-    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"))
+    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"), CROSS_ENTROPY)
     return g
 
 
@@ -528,7 +528,7 @@ def gain_on_relu(offset: float) -> Graph:
     g = Graph()
     vocab = g.dim("vocab")
     z = g.scale(g.input("x", vocab, encoding="dense"), Mono.of(width=Fraction(-1, 2)), "s")
-    g.loss(g.gain(g.act(g.offset(z, "off", value=offset), "relu", "r"), "gn", (vocab,)))
+    g.loss(g.gain(g.act(g.offset(z, "off", value=offset), "relu", "r"), "gn", (vocab,)), CROSS_ENTROPY)
     return g
 
 

@@ -799,7 +799,7 @@ def _positions_graph(positions: Mono = Mono.of(positions=1)) -> Graph:
     h = graph.input("x", graph.dim("in"))
     h = graph.act(graph.linear(h, n, "W_in"), "relu", name="h0")
     h = graph.act(graph.linear(h, n, "W_h1"), "relu", name="h1")
-    graph.loss(graph.linear(h, graph.dim("out"), "W_out"))
+    graph.loss(graph.linear(h, graph.dim("out"), "W_out"), CROSS_ENTROPY)
     return graph
 
 
@@ -1051,7 +1051,7 @@ def _concat_graph(c_axes: dict, frozen: str | None) -> Graph:
     d_in, d_out = g.dim("in"), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in, encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
     c = g.linear(g.input("t", d_in, encoding="dense"), g.dim("c", **c_axes), "W_c")
-    g.loss(g.linear(g.concat([h, c], (g.dim("cat", width=1),), "y"), d_out, "W_out"))
+    g.loss(g.linear(g.concat([h, c], (g.dim("cat", width=1),), "y"), d_out, "W_out"), CROSS_ENTROPY)
     if frozen is not None:
         g.freeze(frozen)
     return g
@@ -1243,7 +1243,7 @@ def _two_heads(scaled: bool) -> Graph:
     """The diluted concat read by W_out (SGD) and W_out2 (Adam), W_out's output scaled by n^-1 if ``scaled``."""
     g, y, d_out = _diluted_concat()
     head = g.linear(y, d_out, "W_out")
-    g.loss(g.scale(head, Mono.of(width=-1)) if scaled else head)
+    g.loss(g.scale(head, Mono.of(width=-1)) if scaled else head, CROSS_ENTROPY)
     g.loss(g.linear(y, d_out, "W_out2"))
     return g
 
@@ -1254,14 +1254,14 @@ SGD_HEAD = calculus.Assignment([(lambda p, _: p.name == "W_out", SGD, None), (la
 
 def _sigmoid_reader() -> Graph:
     g, y, d_out = _diluted_concat()
-    g.loss(g.linear(g.act(y, "sigmoid"), d_out, "W_out"))
+    g.loss(g.linear(g.act(y, "sigmoid"), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
 def _frozen_reader() -> Graph:
     """y -> frozen square A (entries n^-1/2) -> SGD readout: its update reaches y through A^T A y."""
     g, y, d_out = _diluted_concat()
-    g.loss(g.linear(g.linear(y, g.dim("m", width=1), "A"), d_out, "W_out"))
+    g.loss(g.linear(g.linear(y, g.dim("m", width=1), "A"), d_out, "W_out"), CROSS_ENTROPY)
     g.freeze("A")
     return g
 
@@ -1290,7 +1290,7 @@ def test_a_frozen_reader_does_not_make_the_concat_slices_alike():
 
 def _one_head() -> Graph:
     g, y, d_out = _diluted_concat()
-    g.loss(g.linear(y, d_out, "W_out"))
+    g.loss(g.linear(y, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1381,7 +1381,7 @@ def _lifting_shared_reader(deciding_heads: bool) -> Graph:
     out = g.add(g.linear(y, d_out, "W2"), g.linear(z, d_out, "head", shared="W2", scale=Mono.of(width=Fraction(1, 2))))
     if deciding_heads:
         out = g.add(out, g.add(g.linear(y, d_out, "W_out"), g.linear(z, d_out, "W_zout")))
-    g.loss(out)
+    g.loss(out, CROSS_ENTROPY)
     return g
 
 
@@ -1414,7 +1414,7 @@ def _trained_diluted_part() -> Graph:
     c = g.scale(g.act(g.linear(g.input("t", d_in, encoding="dense"), k, "W_c"), "tanh"),
                 Mono.of(width=Fraction(-1, 2)), name="cc")
     g.loss(g.linear(g.concat([g.linear(g.input("x", d_in, encoding="dense"), n, "W_h"), c], (cat,), "y"), d_out,
-                    "W_out"))
+                    "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1458,7 +1458,7 @@ def _row_weighted_reader() -> Graph:
     y = g.concat([g.input("x", (n, d_out), encoding="dense"), c], (cat, d_out), "y")
     weights = g.concat([g.scale(g.input("u", n, encoding="dense"), Mono.of(width=Fraction(-1, 2)), name="uu"),
                         g.input("v", k, encoding="dense")], (cat,), "s")
-    g.loss(g.mix(g.stop_gradient(weights, name="sd"), g.linear(y, d_in, "W", over=(d_out,)), cat, "red"))
+    g.loss(g.mix(g.stop_gradient(weights, name="sd"), g.linear(y, d_in, "W", over=(d_out,)), cat, "red"), CROSS_ENTROPY)
     return g
 
 

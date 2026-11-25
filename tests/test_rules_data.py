@@ -38,7 +38,7 @@ def _hand_graph(hidden=True):
     width = graph.dim("hidden", width=1) if hidden else fixed
     x = graph.input("x", fixed)
     h = graph.act(graph.linear(x, width, "in"), "relu")
-    graph.loss(graph.linear(h, fixed, "out"))
+    graph.loss(graph.linear(h, fixed, "out"), CROSS_ENTROPY)
     return graph
 
 
@@ -257,7 +257,8 @@ def test_a_dropped_loss_invariant_parameter_exports_a_zero_init_not_an_unreached
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
-    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"), CROSS_ENTROPY)
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"),
+               CROSS_ENTROPY)
     derivation = derive_for(graph, ADAM)
     assert "shift" in derivation.unstepped and "shift" not in derivation.unreached | derivation.graph.params.keys()
     rules = parameterize(derivation, ADAM)
@@ -278,7 +279,8 @@ def test_derive_for_prunes_the_graph_once(monkeypatch):
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
-    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"), CROSS_ENTROPY)
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"),
+               CROSS_ENTROPY)
     assert "shift" in derive_for(graph, ADAM).unstepped
     assert [args[0] is graph for args in calls] == [True]
 

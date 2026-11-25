@@ -368,7 +368,7 @@ def fixed_bottleneck() -> Graph:
     h0 = g.act(g.linear(g.input("x", d_in), n, "V"), "relu", name="h0")
     h = g.act(g.linear(g.linear(h0, code, "A"), n, "B"), "relu", name="h")
     g.freeze("B")
-    g.loss(g.linear(h, d_out, "W"))
+    g.loss(g.linear(h, d_out, "W"), CROSS_ENTROPY)
     return g
 
 

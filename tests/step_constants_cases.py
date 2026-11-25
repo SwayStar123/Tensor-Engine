@@ -407,7 +407,8 @@ def _rectangular_attention(cap=False, query_extent=None, keys=6):
     if cap:
         scores = g.act(scores, "tanh", "capped")
     probs = g.softmax(scores, "probs", mask="none", key_count=count)
-    g.loss(g.linear(g.attend(probs, g.linear(memory, head, "W_v"), "attended", key_count=count), classes, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.attend(probs, g.linear(memory, head, "W_v"), "attended", key_count=count), classes, "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -1062,7 +1063,8 @@ def test_each_depth_instance_carries_its_own_score_classes():
     x = g.stream(g.input("x", width, encoding="dense"), "stream", depth=Mono.of(depth=1))
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
     attended = g.attend(g.softmax(scores, "probs", mask="none"), g.linear(x, head, "W_v"), "attended")
-    g.loss(g.linear(g.residual(x, g.linear(attended, width, "W_o"), "write", scale=Mono()), classes, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.residual(x, g.linear(attended, width, "W_o"), "write", scale=Mono()), classes, "W_out"),
+           CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {"depth": 1, "width": 1}, {"stream": 2}))
     result = step_constants(model, ADAM, batch=4, seq_len=4, betas=DEFAULT_BETAS)
@@ -1274,7 +1276,8 @@ def test_an_elementwise_map_of_the_scores_drops_the_softmax_row_structure():
     x = g.input("x", width, encoding="dense")
     q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
     capped = g.act(g.contract(q, k, over=head, name="scores"), "tanh", "capped")
-    g.loss(g.linear(g.attend(g.softmax(capped, "probs", mask="causal"), v, "attended"), classes, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.attend(g.softmax(capped, "probs", mask="causal"), v, "attended"), classes, "W_out"),
+           CROSS_ENTROPY)
     from tensor_engine.primitives.contract import INDEPENDENT_ROWS
     from tensor_engine.primitives.softmax import SCORE_ROWS
     result = predict(g, ADAM, ATTENTION_BASE, {}, 4, 4)
@@ -2196,7 +2199,7 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     g = Graph()
     vocab, d, h = _head(g)
     centred = g.norm(h, "layer", kind="layer", eps=0.25)
-    g.loss(g.linear(centred, vocab, "out"))
+    g.loss(g.linear(centred, vocab, "out"), CROSS_ENTROPY)
     result = predict(g, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
     rms_graph = Graph()
     vocab, d, h = _head(rms_graph)
@@ -2615,7 +2618,8 @@ def _expanded():
 def _rotated():
     g = Graph()
     hd = g.dim("hd", width=1)
-    g.loss(g.linear(g.rope(g.linear(g.input("x", g.dim("in")), hd, "W_q"), "q_rope", over=hd), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.rope(g.linear(g.input("x", g.dim("in")), hd, "W_q"), "q_rope", over=hd), g.dim("out"), "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -2631,7 +2635,8 @@ def _mixed():
     g = Graph()
     n, d = g.dim("n"), g.dim("d", width=1)
     x = g.input("x", d)
-    g.loss(g.linear(g.mix(g.linear(x, n, "W_w"), g.linear(x, (n, d), "W_v"), n, "mixed"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.mix(g.linear(x, n, "W_w"), g.linear(x, (n, d), "W_v"), n, "mixed"), g.dim("out"), "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -2753,7 +2758,8 @@ def _contract_head(readout=False):
     if readout:
         g.loss(g.linear(x, g.dim("out"), "W_out"), CROSS_ENTROPY)
         return g
-    g.loss(g.act(g.contract(g.linear(x, head, "W_a"), g.linear(x, head, "W_b"), over=head, name="s"), "tanh", "t"), CROSS_ENTROPY)
+    g.loss(g.act(g.contract(g.linear(x, head, "W_a"), g.linear(x, head, "W_b"), over=head, name="s"), "tanh", "t"),
+           CROSS_ENTROPY)
     return g
 
 

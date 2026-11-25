@@ -206,7 +206,8 @@ TASKS = {
                  CROSS_ENTROPY, loss=lm_loss, classification=False, batch_size=32, pretrained=True,
                  centre={"sp": -9.0, "mup": -7.0, "hyperp": -6.0}),
     "gpt": Task("gpt", lambda w, d: GPT(w, n_layer=d, vocab=256, block_size=GPT_SEQ, head_dim=GPT_HEAD), (64, 128),
-                lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "stories", CROSS_ENTROPY,
+                lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "stories",
+                CROSS_ENTROPY,
                 loss=lm_loss, classification=False, batch_size=32,
                 centre={"sp": -9.0, "mup": -7.0, "hyperp": -6.0}),
 }

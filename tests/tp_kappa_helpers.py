@@ -58,7 +58,7 @@ def _zero_branch(factor: float | None) -> Graph:
     h = g.act(g.linear(x, n, "W_in"), "tanh")
     z = g.linear(h, n, "Z", zero_init=True)
     s = g.add(g.linear(h, n, "W"), z if factor is None else g.scale(z, Mono.of(), base_factor=factor), "sum")
-    g.loss(readout(g, s, g.dim("out"), "R"))
+    g.loss(readout(g, s, g.dim("out"), "R"), CROSS_ENTROPY)
     return g
 
 

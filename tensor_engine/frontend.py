@@ -6809,7 +6809,8 @@ class _Builder:
         for item in fields(Objective):
             mine, theirs = getattr(declared, item.name), getattr(traced, item.name)
             if None not in (mine, theirs) and mine != theirs:
-                raise FrontendError(f"output: the objective declares {item.name} {mine!r}, the module traces {theirs!r}")
+                raise FrontendError(f"output: the objective declares {item.name} {mine!r}, the module traces "
+                                    f"{theirs!r}")
             merged[item.name] = theirs if theirs is not None else mine
         return Objective(**merged)
 

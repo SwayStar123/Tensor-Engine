@@ -67,7 +67,8 @@ def _dense_mlp(act: str) -> Graph:
     """Dense x -> W_in -> act -> W_out, every use counted per position (a count growing along seq)."""
     g = Graph(uses=Mono.of(seq=1))
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    g.loss(g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), act, name="h"), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), act, name="h"), d_out, "W_out"),
+           CROSS_ENTROPY)
     return g
 
 

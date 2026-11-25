@@ -1051,7 +1051,8 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     marked = partial(ReluStack, block=MarkedReluBlock)
     axes = {"width": (8, 16), "depth": (1, 2)}
     traced = trace(marked, example, None, {"x": "BTF"}, axes=axes, objective=CROSS_ENTROPY)
-    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes, objective=CROSS_ENTROPY).graph),
+    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes,
+                                      objective=CROSS_ENTROPY).graph),
                        ADAM)
     derivation = derive(traced.graph, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)

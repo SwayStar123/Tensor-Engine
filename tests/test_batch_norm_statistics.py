@@ -1,6 +1,7 @@
 """Statistics over the batch (BatchNorm in training, an l2 norm over the batch): the derivation states the examples'
 coupling exactly where a norm's statistic sums over the batch, the batch rules carry it, the constants that read the
 statistic refuse, and the width exponents hold on the user's module (`validate.module_conformance`)."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
 from fractions import Fraction
 
@@ -89,7 +90,7 @@ CASES = {
 
 
 def _derived(build, example, layout, widths=(16, 32)):
-    traced = trace(build, example, widths, {"x": layout})
+    traced = trace(build, example, widths, {"x": layout}, objective=CROSS_ENTROPY)
     return traced, derive_for(traced.graph, ADAM)
 
 

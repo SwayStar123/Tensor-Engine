@@ -74,7 +74,8 @@ def _copy_axis(w):
     a, b, c = (w.dim(n, 8, width=1) for n in "abc")
     u = w("expand", w("linear", _embedded(w, vocab), a, "W_in"), (c, a), "u", new=(0,))
     rows = w("linear", u, b, "W", over=(a,))
-    w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"), CROSS_ENTROPY)
+    w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"),
+      CROSS_ENTROPY)
 
 
 def _bias_lineage_reread_only(self, op, ins, sweep):
@@ -93,7 +94,8 @@ def _broadcast_bias(w):
     """summed[b] = sum_c (z[c, b] + B[b]) = sum_c z[c, b] + C B[b]: one random bias along c, coherent."""
     vocab, b, c = w.dim("vocab", 16), w.dim("b", 8, width=1), w.dim("c", 8, width=1)
     y = w("bias", w("linear", _embedded(w, vocab), (c, b), "W_in"), "B", dims=(b,), zero_init=False)
-    w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"), CROSS_ENTROPY)
+    w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"),
+      CROSS_ENTROPY)
 
 
 _NORM_LINEAGE = norm.Norm.lineage
@@ -117,7 +119,8 @@ def _rotated_normed_copies(w):
     u = w("expand", w("linear", _embedded(w, vocab), h, "W_u"), (c, h), "u", new=(0,))
     normed = w("norm", w("rope", u, "ru", over=h), "n", gain=False, over=(h,))
     rows = w("linear", normed, b, "W", over=(h,))
-    w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"), CROSS_ENTROPY)
+    w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"),
+      CROSS_ENTROPY)
 
 
 def _no_contract_copies():
@@ -182,7 +185,8 @@ def _relu_data_mean(w):
     """summed[b] = mean_c relu(x[c, b]) of dense data: E relu(x), Theta(1)."""
     b, c = w.dim("b", 4), w.dim("c", 8, width=1)
     y = w("act", w("input", "x", (c, b), "dense"), "relu", "y")
-    w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "mean", (2,), False), w.dim("o", 4), "head"), CROSS_ENTROPY)
+    w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "mean", (2,), False), w.dim("o", 4), "head"),
+      CROSS_ENTROPY)
 
 
 # ----- where each bug fires: positional patterns on a built graph (op kinds, edges, axis positions, dim growth, never

@@ -1,4 +1,5 @@
 """First-step coefficients for mHC stream mixing, including Sinkhorn and hyper-residual graphs."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import dataclasses
 import math
 from fractions import Fraction
@@ -216,7 +217,7 @@ def _gated_read(offset=0.5):
     vocab, d, n, x = _copies(g)
     z = g.bias(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "S_pre")
     gate = g.gain(g.offset(g.act(z, "sigmoid", name="sig"), "shift", value=offset), "alpha", (n,))
-    g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"))
+    g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -270,7 +271,7 @@ def test_a_profiled_gradient_reaching_a_read_of_copies_is_refused():
     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
     read = g.mix(gate, x, n, "read")
     kept = g.slice(read, (g.dim("half", width=1),), "kept", select={0: (Fraction(0), Fraction(1, 2))})
-    g.loss(g.linear(kept, vocab, "head"))
+    g.loss(g.linear(kept, vocab, "head"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1}), {}))
     with pytest.raises(UnsupportedFirstStepError, match="mix.*declares no map of a gradient's per-coordinate scale"):
@@ -291,7 +292,7 @@ def test_copies_through_an_undeclared_op_are_refused_at_a_read_of_the_streams(th
     g = Graph()
     vocab, d, n, kept = _undeclared_copies(g, through)
     gate = g.act(g.linear(g.norm(kept, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
-    g.loss(g.linear(g.norm(g.mix(gate, kept, n, "read"), "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(g.mix(gate, kept, n, "read"), "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
     with pytest.raises(FirstStepRefused, match="reads the entries of kept along n.*correlated operands"):
         _step(g, ADAM)
 
@@ -300,7 +301,8 @@ def test_copies_through_a_concat_are_refused_under_a_step_that_is_not_entrywise(
     """Its output's along is not derived after a correlated input: Muon on a weight reading it refuses."""
     g = Graph()
     vocab, d, n, kept = _undeclared_copies(g, "concat")
-    g.loss(g.linear(g.norm(g.linear(g.norm(kept, "xh", gain=False), d, "W_read"), "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(g.linear(g.norm(kept, "xh", gain=False), d, "W_read"), "ln", gain=False), vocab, "head"),
+           CROSS_ENTROPY)
     with pytest.raises(
         UnsupportedFirstStepError, match="input entries may be correlated along fixed axes.*not entrywise"
     ):
@@ -327,7 +329,7 @@ def _shifted_logits():
     vocab, d, n, x = _copies(g)
     flat = g.offset(g.linear(g.norm(x, "xh", gain=False), (g.dim("nn"),), "W_res"), "shift", value=3.0)
     mixing = g.sinkhorn(g.reshape(flat, (n, n), "square"), n, n, "B")
-    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), vocab, "head"))
+    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 

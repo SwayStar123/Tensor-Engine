@@ -307,7 +307,8 @@ def _tied_critical(n: int) -> torch.Tensor:
 def _tied_graph() -> Graph:
     g = Graph()
     vocab, n = g.dim("vocab", width=1), g.dim("n", width=1)
-    g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), vocab, "U", shared="E", parameter_transpose=True), CROSS_ENTROPY)
+    g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), vocab, "U", shared="E", parameter_transpose=True),
+           CROSS_ENTROPY)
     return g
 
 

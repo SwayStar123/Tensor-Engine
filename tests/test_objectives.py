@@ -122,7 +122,7 @@ def test_a_traced_batch_sum_scales_the_step_by_the_batch():
 
 
 def test_a_traced_batch_reduction_is_the_returned_objective():
-    """Only a mean or sum over every axis, returned and read by nothing, folds; a declaration contradicting it raises."""
+    """Only a mean or sum over every axis, returned and read by nothing, folds; a contradicting declaration raises."""
     for reduce, match in ((lambda e: e.sum(0), "a mean or sum over every axis"),
                           (lambda e: e.mean() * 2, "read it nowhere")):
         with pytest.raises(FrontendError, match=match):

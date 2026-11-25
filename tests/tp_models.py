@@ -156,7 +156,7 @@ def lora_block(rank_dim: str = "rank") -> Graph:
     h = g.act(g.linear(g.input("x", d_in), hidden, "W_in"), "relu", name="h")
     adapter = g.linear(g.linear(h, rank, "A"), hidden, "B", zero_init=True)
     y = g.act(g.add(g.linear(h, hidden, "W"), adapter, "sum"), "relu", name="y")
-    g.loss(g.linear(y, d_out, "W_out"))
+    g.loss(g.linear(y, d_out, "W_out"), CROSS_ENTROPY)
     g.freeze("W_in", "W", "W_out")
     return g
 
@@ -175,7 +175,7 @@ def lora_stack(pretrained=None) -> Graph:
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
     u = g.act(adapted(g.norm(h, "ln", gain=False), "W_up"), "tanh", name="u")
     h = g.residual(h, adapted(u, "W_down"), "res", scale=Mono.of(depth=-1))
-    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "unembed"), CROSS_ENTROPY)
     g.freeze("embed", "W_up", "W_down", "unembed", pretrained=pretrained)
     return g
 

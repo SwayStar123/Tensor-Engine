@@ -54,7 +54,8 @@ def _trace(body, setup=None, **options):
         def forward(self, x):
             return self.out(body(self, self.inp(x)))
 
-    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"}, **options)
+    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"}, **options,
+                 objective=CROSS_ENTROPY)
 
 
 def _trace_inputs(body, fan_in=None):
@@ -461,7 +462,7 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
     probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
     dense = g.linear(g.input("y", width, encoding="dense"), head, "W_v2")
     g.loss(g.linear(g.add(g.attend(probs, v, "attended"), g.attend(probs, dense, "attended2"), "sum"), classes,
-                    "W_out"))
+                    "W_out"), CROSS_ENTROPY)
     (found,) = correlated_operands(g)[0]
     assert str(found) == _correlated("sum", "add", "attended", "attended2", "W_k", "W_q") and found.uncorrelated
     derivation = derive_for(g, ADAM)

@@ -7,9 +7,10 @@ carrying per-use factors (`Stat.gated`) is read conditioned on their fixed-size 
 * Forward: each op's init statistics (RMS, cross-position correlation: `Primitive.predict`; mean absolute value and the
   rest of its first-step rule: `Primitive.first_step`) from its inputs'.
 * Backward: the mean square of every gradient from the loss (its objective's law at the boundary, times its seed:
-  `constants.cross_entropy_gradient_ms` for a cross-entropy, 4 (ms(y) + ms(targets)) for a squared error) back through each op's `StepRule.backward`; gradients of a tensor read by several ops add in mean square (their
-  paths are uncorrelated at init). A feature slice's zero padding gives its gradient a per-coordinate scale fixed across
-  uses (`Stat.profile`), which the gradient law reads per row.
+  `constants.cross_entropy_gradient_ms` for a cross-entropy, 4 (ms(y) + ms(targets)) for a squared error) back through
+  each op's `StepRule.backward`; gradients of a tensor read by several ops add in mean square (their paths are
+  uncorrelated at init). A feature slice's zero padding gives its gradient a per-coordinate scale fixed across uses
+  (`Stat.profile`), which the gradient law reads per row.
 * Parameter: each parameter use reports the law of its summed gradient (`GradientLaw`: G_ij = k Sum_u delta_ui x_uj over K
   uses, Gaussian given the forward values), and its transform (`Transform.first_step`) the first-order gain
   <G, T(G)> and the step size ||T(G)||_F per unit lr. A parameter on a normalised sphere takes steps of length lr
@@ -1446,11 +1447,11 @@ class StepConstants:
         positions and for repeated inputs: measured up to 3x low for matrices that feed attention or are fed by repeated
         tokens, 0.9 for the readout and the vector parameters). ``curvature``: the Gauss-Newton second-order term of the
         loss along the step, per unit lr squared, at the logits the gain reads (the mean cross-entropy's Hessian on them
-        is (diag p - pp') s / K per use, s its objective's seed) for a change isotropic over the classes and
-        independent of p: (1 - E|p|^2) s rms^2, E|p|^2 from the loss gradient's mean square ((1 - 1/V) rms^2 at
-        vanishing logits); a squared error's is 2 s / K, so 2 V s rms^2; a lower bound on that term, as rms is. ``greedy``: gain / curvature, the lr that minimises this
-        quadratic model: the best one-step lr of the group alone, an upper bound by the same lower bound (the dropped
-        term dL/df . d2f[u, u] has either sign)."""
+        is (diag p - pp') s / K per use, s its objective's seed) for a change isotropic over the classes and independent
+        of p: (1 - E|p|^2) s rms^2, E|p|^2 from the loss gradient's mean square ((1 - 1/V) rms^2 at vanishing logits); a
+        squared error's is 2 s / K, so 2 V s rms^2; a lower bound on that term, as rms is. ``greedy``: gain / curvature,
+        the lr that minimises this quadratic model: the best one-step lr of the group alone, an upper bound by the same
+        lower bound (the dropped term dL/df . d2f[u, u] has either sign)."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)

@@ -711,7 +711,8 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed")
     dense = g.linear(x, experts, "router_dense", shared="router")
-    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"), CROSS_ENTROPY)
+    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -817,7 +818,8 @@ def _top1_scores(router: bool):
     h = g.input("x", d, encoding="dense")
     logits = g.linear(h, experts, "router") if router else g.input("l", experts, encoding="dense")
     scores = g.act(g.bias(logits, "router_bias", zero_init=False), "sigmoid", "scores")
-    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"), CROSS_ENTROPY)
+    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"),
+           CROSS_ENTROPY)
     return g
 
 

@@ -1302,7 +1302,8 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
         ["W_q0: no derived rule"]
     # an unstepped parameter no loss reaches (no corpus model has one) is not dropped: it reads why
     graph = Graph()
-    graph.loss(graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), graph.dim("out", width=1), "W"), CROSS_ENTROPY)
+    graph.loss(graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), graph.dim("out", width=1), "W"),
+               CROSS_ENTROPY)
     graph.linear(graph.input("y", graph.dim("in2"), encoding="dense"), graph.dim("out2", width=1), "W_unused")
     d = derive(graph)
     assert d.unreached == {"W_unused"} and not d.dropped

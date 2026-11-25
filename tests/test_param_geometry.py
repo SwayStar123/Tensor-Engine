@@ -137,7 +137,7 @@ def _concat(head, zero: bool) -> Graph:
     rest = g.zero(x, "z") if zero else g.act(g.linear(x, n, "W_b"), "tanh", "b")
     cat = g.concat([g.act(g.linear(x, g.dim("k", base_size=16), "W_a"), "tanh", "a"), rest],
                    (g.dim("cat", width=1, base_size=80),), "cat")
-    g.loss(g.linear(head(g, cat), g.dim("out", base_size=8), "W_out"))
+    g.loss(g.linear(head(g, cat), g.dim("out", base_size=8), "W_out"), CROSS_ENTROPY)
     return g
 
 

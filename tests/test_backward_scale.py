@@ -176,7 +176,8 @@ def test_each_use_is_certified_in_its_own_orientation():
     n, o = g.dim("hidden", width=1, base_size=64), g.dim("out", base_size=16)
     h = g.act(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), n, "V", base_uses=USES), "tanh", "a")
     y = g.act(g.linear(h, o, "W", base_uses=USES), "tanh", "y")
-    g.loss(g.act(g.linear(y, n, "Wt", shared="W", parameter_transpose=True, base_uses=USES), "tanh", "h"), CROSS_ENTROPY)
+    g.loss(g.act(g.linear(y, n, "Wt", shared="W", parameter_transpose=True, base_uses=USES), "tanh", "h"),
+           CROSS_ENTROPY)
     found = budgets(g, Assumptions(steps=3, weight_reads=()))
     assert found["W"].certified and found["W"].reason.startswith("W at W: tall, fan_out / fan_in = 16/64")
     assert found["Wt"].reason == "W at Wt: its aspect fan_out / fan_in grows along width"

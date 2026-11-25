@@ -5,6 +5,7 @@ and per-use factors m is read at its mean (stated with its Jensen gap), else it 
 part left for the norm before it (the projection applies once). Checked on the executed op and on the shipped first
 step, each against a mutant: the concentration step (m at its mean), the projection applied twice, an atom read at
 its mean."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -123,7 +124,7 @@ def per_head(norm, twice=False, eps=1e-12):
         q = g.norm(q, "head_norm", over=(head,), gain=False, eps=eps)
     if twice:
         q = g.norm(q, "again", over=(head,), gain=False)
-    g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"))
+    g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"), CROSS_ENTROPY)
     return g
 
 
@@ -213,7 +214,7 @@ def norm_into_damped_norm():
     feats, head, out = g.dim("feats"), g.dim("head", width=1), g.dim("out")
     q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (head,), "W")
     q = g.norm(g.norm(q, "first", gain=False), "damped", gain=False, eps=1e-2)
-    g.loss(g.linear(q, out, "readout"))
+    g.loss(g.linear(q, out, "readout"), CROSS_ENTROPY)
     return g
 
 
@@ -238,7 +239,7 @@ def dropped_heads(p, norm=True, eps=1e-12, after=None, kind="rms"):
         q = after(g, q, a)
     if norm:
         q = g.norm(q, "head_norm", over=(head,), gain=False, eps=eps, kind=kind)
-    g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"))
+    g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"), CROSS_ENTROPY)
     return g
 
 
@@ -324,7 +325,8 @@ def activated_heads(head_grows):
     d = g.dim("d", width=1) if head_grows else g.dim("d")
     q = g.act(g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads, head), "W"),
               "tanh", name="a")
-    g.loss(g.linear(g.reshape(g.norm(q, "head_norm", over=(head,), gain=False), (d,), "merge"), out, "readout"))
+    g.loss(g.linear(g.reshape(g.norm(q, "head_norm", over=(head,), gain=False), (d,), "merge"), out, "readout"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -360,7 +362,7 @@ def relu_mlp(fan_in_grows=True, norm=True, p=0.0):
     if p:
         a = g.dropout(a, p, "drop")
     y = g.linear(a, d, "W2")
-    g.loss(g.linear(g.norm(y, "out_norm", gain=False) if norm else y, out, "readout"))
+    g.loss(g.linear(g.norm(y, "out_norm", gain=False) if norm else y, out, "readout"), CROSS_ENTROPY)
     return g
 
 
@@ -410,7 +412,7 @@ def copied_rows():
     feats, d, h, out = g.dim("feats"), g.dim("d", width=1), g.dim("h", width=1), g.dim("out")
     x = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), d, "W")
     y = g.norm(g.expand(x, (d, h), "copies", new=(1,)), "copy_norm", over=(h,), gain=False)
-    g.loss(g.linear(g.linear(y, out, "W_out"), g.dim("classes"), "readout"))
+    g.loss(g.linear(g.linear(y, out, "W_out"), g.dim("classes"), "readout"), CROSS_ENTROPY)
     return g
 
 
@@ -512,7 +514,7 @@ def row_atom_after(hidden, after, eps):
         a = g.dropout(a, 0.5, "d1")
     y = g.linear(a, d, "W2")
     y = g.dropout(y, 0.02, "d2") if after == "dropout" else g.act(y, "relu", name="r2")
-    g.loss(g.linear(g.norm(y, "out_norm", gain=False, eps=eps), out, "readout"))
+    g.loss(g.linear(g.norm(y, "out_norm", gain=False, eps=eps), out, "readout"), CROSS_ENTROPY)
     return g
 
 

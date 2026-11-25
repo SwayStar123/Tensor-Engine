@@ -729,7 +729,7 @@ def routed_experts_graph(growing_topk: bool, dense_scores: bool = False):
     routed = g.add(g.route(scores, values, experts, top, "routed"), shared, "moe")
     if dense_scores:
         routed = g.add(routed, g.linear(scores, d, "score_readout"), "moe_scores")
-    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 

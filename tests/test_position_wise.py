@@ -165,7 +165,8 @@ def test_norm_over_slots_does_not_permute():
     over = {"batch_norm": (0,), "position_norm": (1,)}
     for name, axes in over.items():
         extents = tuple(Count(Mono.of(batch=1), "batch") if layout[a] == "batch" else Count(g.seq) for a in axes)
-        g.loss(g.norm(x, name, gain=False, kind="l2", eps=0.0, over=Reduction.of(g, extents, "norm", (axes, 3))), CROSS_ENTROPY)
+        g.loss(g.norm(x, name, gain=False, kind="l2", eps=0.0, over=Reduction.of(g, extents, "norm", (axes, 3))),
+               CROSS_ENTROPY)
     _fires(g, {"d": 3}, set(over))
 
 

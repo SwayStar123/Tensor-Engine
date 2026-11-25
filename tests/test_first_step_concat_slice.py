@@ -71,7 +71,8 @@ def _graph(kind):
     if kind in ("rms", "layer"):
         h = g.norm(h, "normed", kind=kind, gain=False)
     if kind in ("sliced", "rms", "layer"):
-        g.loss(g.linear(g.slice(h, (g.dim("quarter", width=1),), "kept", select=QUARTER), classes, "W_out"), CROSS_ENTROPY)
+        g.loss(g.linear(g.slice(h, (g.dim("quarter", width=1),), "kept", select=QUARTER), classes, "W_out"),
+               CROSS_ENTROPY)
         return g
     if kind == "joined":
         a = g.linear(g.input("x2", g.dim("in2"), encoding="dense"), g.dim("narrow", width=1), "W_a")

@@ -75,7 +75,8 @@ def test_equal_feature_dimensions_count_unmatched_gain_occurrence_as_a_use():
 
     example = lambda m: (torch.randn(m.batch, m.seq, m.gain.numel(), m.gain.numel()),)  # noqa: E731
     traced = trace(Gain, example, widths=None,
-                   axes={"width": (2, 4), "batch": (2, 6), "seq": (3, 12)}, layouts={"x": "BTFF"}, objective=CROSS_ENTROPY)
+                   axes={"width": (2, 4), "batch": (2, 6), "seq": (3, 12)}, layouts={"x": "BTFF"},
+                   objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.param is traced.graph.params["gain"])
     assert op.attrs["uses"] == Mono.of(batch=1, seq=1, width=1)
     assert param_geometry(traced.graph)["gain"].uses == Mono.of(batch=1, seq=1, width=1)
@@ -570,7 +571,8 @@ def test_frontend_sets_hard_parameter_uses_from_batch_and_positions(widths):
             return self.proj(x)
 
     traced = trace(Projection, lambda m: (torch.ones(m.batch, m.seq, m.proj.in_features),), widths=None,
-                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"}, objective=CROSS_ENTROPY)
+                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"},
+                   objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "linear")
     assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
     assert op.attrs["positions"] == Mono()
@@ -650,7 +652,8 @@ def test_traced_elementwise_parameter_owners_record_hard_uses():
             return torch.lerp(y, x, self.blend)
 
     traced = trace(Owners, lambda m: (torch.randn(m.batch, m.seq, m.gain.numel()),), widths=None,
-                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"}, objective=CROSS_ENTROPY)
+                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"},
+                   objective=CROSS_ENTROPY)
     expected = {
         "proj.weight": "linear",
         "proj.bias": "bias",
@@ -1439,7 +1442,8 @@ def test_graph_check_compares_every_returned_tensor_and_gradient():
     assert len(traced.graph.return_inputs) == 2
     assert len(traced.graph.loss_inputs) == 1
     rules = parameterize(derive(traced.graph), ADAM)
-    single = trace(lambda width: MultipleOutputs(width, "single"), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
+    single = trace(lambda width: MultipleOutputs(width, "single"), example, (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
     single_rules = parameterize(derive(single.graph), ADAM)
     assert rules == single_rules
     assert rules["o.weight"].init_std == n(-1)
@@ -1807,7 +1811,8 @@ def test_parameter_only_math_is_explicit():
     example = lambda m: (torch.randn(2, 8),)  # noqa: E731
     traced = trace(lambda width: ParameterMath(width, "sqrt"), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert "a" in traced.graph.params
-    squared = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
+    squared = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"},
+                    objective=CROSS_ENTROPY)
     assert "a" in squared.graph.fixed_inits
     with pytest.raises(FrontendError, match=r"parameters \['a', 'b'\]"):
         trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
@@ -1827,7 +1832,8 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
         def forward(self, x):
             return x * self.gain.square()
 
-    traced = trace(SquaredGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
+    traced = trace(SquaredGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "gain")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
                           multiplier=lambda operation: 3.0)
@@ -2053,7 +2059,8 @@ def test_graph_model_executes_parameter_map_chains_after_perturbation():
             return h * self.gain.sqrt() + h * self.gain.square()
 
     example = lambda m: (torch.randn(2, 8),)  # noqa: E731
-    traced = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
+    traced = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
     model = ParameterMath(16, "square")
     engine, _ = _build_check_graph(traced, model)
     with torch.no_grad():
@@ -3012,7 +3019,8 @@ def test_traced_counts_are_the_engine_batch_axis_and_executed_conv_pool_extents(
         def forward(self, x):
             return F.normalize(self.fc(x), dim=0)
 
-    traced = trace(Projected, lambda m: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+    traced = trace(Projected, lambda m: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, check=True,
+                   objective=CROSS_ENTROPY)
     assert next(op for op in traced.graph.ops if op.kind == "norm").attrs["over"].size == Mono.of(batch=1)
 
     class ConvPoolNorm(nn.Module):       # a pool needs a fixed position count, so it runs at a width ratio
@@ -3056,7 +3064,8 @@ def test_step_constants_refuse_an_input_with_several_position_axes(width):
         def forward(self, x):
             return self.linear(x)
 
-    traced = trace(Projection, lambda m: (torch.randn(2, 4, width, 3),), (8, 16), {"x": "BHWF"}, objective=CROSS_ENTROPY)
+    traced = trace(Projection, lambda m: (torch.randn(2, 4, width, 3),), (8, 16), {"x": "BHWF"},
+                   objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
@@ -6195,7 +6204,8 @@ def test_declared_family_keys_must_be_read_module_buffers(keys, message):
 
 
 def test_family_built_per_build_is_accepted_when_it_reproduces_every_buffer():
-    traced = trace(_tabled(["table"]), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    traced = trace(_tabled(["table"]), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"},
+                   objective=CROSS_ENTROPY)
     assert any("buffer_family" in op.attrs for op in traced.graph.ops)
 
 
@@ -6882,7 +6892,8 @@ def test_non_token_layout_operations_reject_before_return(check, operation):
         trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check, objective=CROSS_ENTROPY)
     else:
         with pytest.raises(FrontendError, match="non-token physical layout"):
-            trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check, objective=CROSS_ENTROPY)
+            trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check,
+                  objective=CROSS_ENTROPY)
 
 
 def test_non_token_layout_scalar_multiplication_executes_exactly():
@@ -6970,7 +6981,8 @@ def test_sequence_first_attention_transpose_executes():
         def forward(self, x):
             return self.attn(x, x, x, need_weights=False)[0].transpose(0, 1)
 
-    trace(Model, lambda model: (torch.randn(3, 2, model.attn.embed_dim),), (4, 8), {"x": "TBF"}, objective=CROSS_ENTROPY)
+    trace(Model, lambda model: (torch.randn(3, 2, model.attn.embed_dim),), (4, 8), {"x": "TBF"},
+          objective=CROSS_ENTROPY)
 
 
 def test_parameterless_unequal_stack_member_is_rejected():

@@ -220,7 +220,7 @@ def _biased(appended: bool, zero_init: bool = False) -> Graph:
                        source_extent=("add", ("input", "x", 1), 1))
     else:
         out = g.add(h, g.bias(g.zero(h, "zero"), "b0", zero_init=zero_init), "sum")
-    g.loss(g.linear(out, g.dim("out"), "W_out"))
+    g.loss(g.linear(out, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -581,7 +581,7 @@ def _tied_head(between=lambda g, h: h, embed_dims=None, extra=None):
     h = g.linear(g.input("tokens", vocab), embed_dims(g) if embed_dims else d, "embed")
     if extra is not None:
         h = extra(g, h)
-    g.loss(g.linear(between(g, h), vocab, "head", shared="embed"))
+    g.loss(g.linear(between(g, h), vocab, "head", shared="embed"), CROSS_ENTROPY)
     return g
 
 
@@ -832,7 +832,7 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
     from tensor_engine.frontend import trace
     from tensor_engine.tp.finite import finite_trace
     from tensor_engine.model_zoo.torch_models import GPT
-    t = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
+    t = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"}, objective=CROSS_ENTROPY)
     d = derive_for(t.graph, ADAM)
     rules = parameterize(d, ADAM)
     base = {name: size for name, size in t.base_sizes.items() if name in t.graph.dims}

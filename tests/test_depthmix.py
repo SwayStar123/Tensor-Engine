@@ -9,6 +9,7 @@
   its gradient sums over the blocks (`solve._repeated_reads`), measured along depth;
 * `roles.blocks`: per-layer ops inside a block that do not read the stream are repeated with the block.
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import re
 
 import pytest
@@ -690,7 +691,7 @@ def cross_kv_graph(branch_scale=None):
     h = g.residual(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_x", scale=branch_scale)
     m = g.act(g.linear(g.norm(h, "ln_mlp"), d_ff, "W_up"), "gelu", name="act")
     h = g.residual(h, g.linear(m, d, "W_down"), "res_mlp", scale=branch_scale)
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
