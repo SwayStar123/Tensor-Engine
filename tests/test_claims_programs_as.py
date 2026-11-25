@@ -13,6 +13,7 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
+from tests import bands
 
 from .test_claims_programs import (D, XBAR, _limit_deg, _limit_g, _limit_m, _mlp_forward, _mlp_sgd_step, _prog_mlp,
                                    _run_g, _run_m, _stats_g, _stats_mlp)
@@ -106,7 +107,7 @@ def degenerate():
         runs = [_run_m(prog, width, gen) for _ in range(SEEDS)]
         devs.append(np.array([_stats_mlp(g, mm, torch) for g, mm in runs]) - targets)
         pivots.append([float(torch.sqrt(((mm[4] * g[2] * (1 - torch.tanh(g[3]) ** 2)) ** 2).mean())) for g, mm in runs])
-    return dict(L=L, z=z, L_free=L_free, m4_free=m_free[4], se4=float(pairs.std(ddof=1) / math.sqrt(len(pairs))),
+    return dict(L=L, z=z, L_free=L_free, m4_free=m_free[4], band4=bands.mean(pairs),
                 dev=np.array(devs), pivots=np.array(pivots))
 
 
@@ -120,8 +121,8 @@ def test_the_program_is_degenerate_at_the_operating_point(degenerate):
     √(2/π) (E tanh²Z3)^(1/2) (E (Z2 act'(Z3))²)^(1/2), computed from the limit row map: the pivot is Θ(n^-1/2),
     nonzero at every n."""
     L, L_free, z, piv = degenerate["L"], degenerate["L_free"], degenerate["z"], degenerate["pivots"]
-    m4_free, se4 = degenerate["m4_free"], degenerate["se4"]
-    assert abs(m4_free) < 4 * se4, (m4_free, se4)                           # f*_0 = 0 (4 se: two-sided 6e-5)
+    m4_free, band4 = degenerate["m4_free"], degenerate["band4"]
+    assert abs(m4_free) < band4, (m4_free, band4)                           # f*_0 = 0
     assert L_free[5, 5] == 0.0 and L[3, 3] > 0.3                            # zero limit pivot from the recursion; a later one is not
     logistic_L55 = _limit_deg(_prog_mlp(), samples=400_000)[0][5, 5]
     assert logistic_L55 > 0.1, logistic_L55                                  # the same code reads a positive pivot
@@ -130,7 +131,7 @@ def test_the_program_is_degenerate_at_the_operating_point(degenerate):
     predicted = (math.sqrt(2 / math.pi) * math.sqrt(np.mean(np.tanh(z[3]) ** 2))
                  * math.sqrt(np.mean((z[2] * (1 - np.tanh(z[3]) ** 2)) ** 2)))
     mean, se = scaled.mean(axis=1), scaled.std(axis=1, ddof=1) / math.sqrt(SEEDS)
-    print(f"limit pivot L*_55 {L_free[5, 5]} (logistic {logistic_L55:.3f}); m*_4 MC {m4_free:.1e} (se {se4:.1e}); "
+    print(f"limit pivot L*_55 {L_free[5, 5]} (logistic {logistic_L55:.3f}); m*_4 MC {m4_free:.1e} (band {band4:.1e}); "
           f"min empirical pivot {piv.min():.1e}; sqrt(n) pivot {np.round(mean, 3)} (se {np.round(se, 3)}), "
           f"predicted {predicted:.3f}")
     # finite-n bias of the limit row map: widths >= 128; 4 se with 3 widths: family-wise error 2e-4
@@ -205,8 +206,8 @@ def test_executed_output_converges_along_a_coupled_sequence_of_widths():
     dev = outs - fstar
     z = np.sqrt(widths) * dev / sigma
     print(f"f* {fstar:.5f} (MC se {se:.1e}), sigma {sigma:.3f}, kurtosis {kurt:.2f}, mean z^2 {np.mean(z ** 2):.3f}")
-    se_z2 = math.sqrt((kurt - 1) / len(z))
-    assert abs(np.mean(z ** 2) - 1) < 3.3 * se_z2, (np.mean(z ** 2), se_z2)                       # (1)
+    band_z2 = bands.second_moment_rel(len(z), kurt, tests=2)
+    assert abs(np.mean(z ** 2) - 1) < band_z2, (np.mean(z ** 2), band_z2)                       # (1)
 
     def scaled_tail_sup(d):
         """√n0 max_(n >= n0) |d_n| / σ for every n0 of the sequence."""

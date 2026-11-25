@@ -463,6 +463,17 @@ CASES = [
      "def test_x(se):\n    assert abs(draw() - 1) < Z * se\n",
      "import sys\nfrom tensor_engine.sampling import draw\nEPS = sys.float_info.epsilon\ndef test_x(x):\n"
      "    assert abs(draw() - x) < 8 * EPS * max(1.0, abs(x)) and abs(draw() - x) < 1e-12 * x ** 0.5\n"),
+    ("bare-tolerance", "tests/test_a.py",             # a band excuses no slack; a computed-with parameter, a budget
+     "from tests import bands\nfrom tensor_engine.sampling import draw\nBAND = 0.05\ndef test_x(xs):\n"
+     "    assert abs(draw() - 1) < BAND * xs.mean() + bands.mean(xs)\n    assert abs(draw()) < BAND * xs.max()\n",
+     "import math\nfrom tensor_engine.sampling import draw, step\nB1 = 0.9\nBUDGET = 0.1  # budget: stated engine "
+     "approximation error\ndef test_x(xs):\n    bound = (1 - B1) / math.sqrt(xs.mean())\n    step(B1)\n"
+     "    assert abs(draw()) <= bound\n    assert abs(draw() - 1) <= BUDGET * xs.mean()\n"),
+    ("bare-tolerance", "tests/test_a.py",             # a hand z on a band; a unit conversion of a band is derived
+     "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
+     "    assert abs(draw() - 1) < 3 * bands.mean(xs)\n",
+     "import math\nfrom tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, ys, n):\n"
+     "    assert abs(draw() - 1) < 0.5 * bands.ratio_rel(xs, ys) + math.sqrt((math.pi / 2 - 1.5) / n)\n"),
     ("bare-tolerance", "tests/test_a.py",             # an engine-stated allowance and a unit roundoff are not hand-set
      "from tensor_engine.sampling import draw\ndef test_x(se):\n    assert abs(draw() - 1) < 0.3 + 2 * se\n",
      "from mpmath import mp\nfrom tensor_engine.depth_read import ALLOWANCE\nfrom tensor_engine.sampling import draw\n"

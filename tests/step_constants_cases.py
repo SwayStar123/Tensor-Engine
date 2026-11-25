@@ -32,7 +32,7 @@ from tensor_engine.relative import started_matrices
 from tensor_engine.step_constants import GAUSSIAN_ROWS, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from scipy import optimize, stats
+from scipy import integrate, optimize, stats
 
 from tensor_engine.validate import ERROR_RATE, _ratios_of, measure_first_step
 from tests import bands, cached
@@ -665,7 +665,7 @@ SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradi
 # UNVERIFIED: the signal-covariance model's error relative to each measured matrix (`softmax.SCORE_ROWS`). The measured
 # deficit grows with T (1800 seeds, findings 2026-10-24). With three jackknife standard errors added (3-9% of the
 # within-sequence matrix's norm for W_q and W_k), the effective within budget is 20-35% for them, 13-17% for W_v.
-UNVERIFIED_SIGNAL_BUDGET = 0.10
+UNVERIFIED_SIGNAL_BUDGET = 0.10  # budget: the signal-covariance model's unverified error (above)
 SIGNAL_SEEDS = 1800
 SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, SIGNAL_SEED_BLOCK)
 
@@ -1449,7 +1449,7 @@ def _law(uses=8, rows=16, cols=16):
 
 
 def _draw_replicates(monkeypatch, statistic, count=200):
-    """``statistic()`` on ``count`` other draws of the ensemble the drawn steps read at a fixed seed (the draw re-keyed)."""
+    """``statistic()`` on ``count`` other draws of the ensemble the drawn steps read at a fixed seed (re-keyed)."""
     default_rng = np.random.default_rng
     values = []
     with monkeypatch.context() as patch:
@@ -1593,10 +1593,12 @@ def test_drawn_steps_execute_the_transform_on_the_gradients_draw(monkeypatch):
 
     def over_expectation():
         """The sign gain, the sign step's action ratio and SGD's, each over its closed-form expectation."""
-        return np.array([drawn_step(law, Elementwise(), DEFAULT_BETAS).gain / law.grad_l1(),
-                         drawn_action(law, Elementwise(), DEFAULT_BETAS) / Elementwise().action_ratio(law, DEFAULT_BETAS),
-                         drawn_action(law, Identity(), DEFAULT_BETAS) / Identity().action_ratio(law, DEFAULT_BETAS)])
-    assert np.all(np.abs(over_expectation() - 1) <= _draw_band(_draw_replicates(monkeypatch, over_expectation), tests=3))
+        sign, sgd = Elementwise(), Identity()
+        return np.array([drawn_step(law, sign, DEFAULT_BETAS).gain / law.grad_l1(),
+                         drawn_action(law, sign, DEFAULT_BETAS) / sign.action_ratio(law, DEFAULT_BETAS),
+                         drawn_action(law, sgd, DEFAULT_BETAS) / sgd.action_ratio(law, DEFAULT_BETAS)])
+    band = _draw_band(_draw_replicates(monkeypatch, over_expectation), tests=3)
+    assert np.all(np.abs(over_expectation() - 1) <= band)
 
 
 @pytest.mark.parametrize("uses", [1, 8])
@@ -2077,7 +2079,8 @@ def test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics():
     d_ = derive_for(graph, ADAM)
     torch.manual_seed(0)
     feats, width = 256, 1 << 15
-    model = GraphModel(graph, d_, parameterize(d_, ADAM), Shape({"feats": feats, "d": width, "out": 8}, {"width": 1.0}, {}))
+    shape = Shape({"feats": feats, "d": width, "out": 8}, {"width": 1.0}, {})
+    model = GraphModel(graph, d_, parameterize(d_, ADAM), shape)
     stat = step_constants(model, ADAM, batch=64, seq_len=4, betas=DEFAULT_BETAS).forward["b"][0]
     with torch.no_grad():
         _, rec = model(torch.zeros(64, 4, dtype=torch.long), record=True, inputs={"f": torch.randn(64, 4, feats)})
@@ -2086,7 +2089,7 @@ def test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics():
     # of their pooled moments has the delta method's relative spread, plus the finite-feats mixture of the relu part:
     # E relu(h)^4 = 3/2 (1 + 2 / feats) over E y^4 = 7.5
     fourth, second = y.pow(4).mean((0, 1)).numpy(), y.pow(2).mean((0, 1)).numpy()
-    band = bands.mean(fourth / fourth.mean() - 2 * second / second.mean()) + 2 / feats * 1.5 / 7.5
+    band = bands.mean(fourth / fourth.mean() - 2 * second / second.mean()) + 2 / feats / 5     # 1.5 / 7.5 = 1 / 5
     assert stat.kurt == pytest.approx(fourth.mean() / second.mean() ** 2, rel=band)
     assert stat.kurt == pytest.approx(7.5 / 2.25)
     offdiagonal = ~np.eye(4, dtype=bool)
@@ -2293,9 +2296,17 @@ def test_norm_prediction_includes_epsilon_and_layer_centring(kind):
     x = torch.randn(2000, 1, 8, generator=torch.Generator().manual_seed(42))
     if kind != "layer":
         x = x / x.square().mean(dim=-1, keepdim=True).sqrt()
-    measured = model(None, inputs={"x": x})[0][0].square().mean().sqrt().item()
+    rows = model(None, inputs={"x": x})[0][0].square().mean(-1).flatten().double().numpy()   # a mean square per row
     predicted = model.predicted_rms(1, unit_inputs=True)["norm"][0]
-    assert measured == pytest.approx(predicted, rel=0.02 if kind == "layer" else 1e-6)
+    if kind != "layer":                     # unit rows give every row the same output, up to round-off
+        assert rows.mean() ** 0.5 == pytest.approx(predicted, rel=1e-6)
+        return
+    # the prediction is the mean field c / (c + eps) at the centred mean square's mean c = (d - 1) / d; executed rows
+    # follow the exact law (c ~ chi2_(d-1) / d), whose expectation sits below it by Jensen (2% here)
+    c = (8 - 1) / 8
+    assert predicted == pytest.approx((c / (c + 4.0)) ** 0.5, rel=1e-12)
+    exact = integrate.quad(lambda u: u / 8 / (u / 8 + 4.0) * stats.chi2.pdf(u, 8 - 1), 0, np.inf)[0]
+    assert rows.mean() == pytest.approx(exact, rel=bands.mean_rel(rows))
 
 
 def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execution():
@@ -2379,7 +2390,8 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     upstream = torch.randn_like(x)
     eps = 4.0
     torch.nn.functional.layer_norm(x, (width,), eps=eps).backward(upstream)
-    gradients, signals = x.grad.double().square().mean(-1).numpy(), upstream.double().square().mean(-1).numpy()   # per row
+    gradients = x.grad.double().square().mean(-1).numpy()           # per row
+    signals = upstream.double().square().mean(-1).numpy()
     measured = gradients.mean() / signals.mean()
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm

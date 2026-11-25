@@ -91,8 +91,8 @@ def test_unchanged_fraction_matches_monte_carlo(fmt, ratio_to_u, law):
     n = 400_000
     predicted = unchanged_fraction(fmt, weight_rms, lambda x: law.cdf(x / rms))
     measured = _monte_carlo(fmt, weight_rms, _steps(law, rms), n, seed=0)
-    # 5 binomial standard errors (double rounding through float32 moves a fraction ~2^-16 of the tie band only)
-    assert abs(measured - predicted) <= 5 * math.sqrt(predicted * (1 - predicted) / n) + 1 / n
+    # the binomial band (double rounding through float32 moves a fraction ~2^-16 of the tie band only)
+    assert abs(measured - predicted) <= bands.proportion(n, predicted) + 1 / n
 
 
 @pytest.mark.parametrize("fmt", [BF16, FP16])

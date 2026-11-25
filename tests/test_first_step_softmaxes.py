@@ -30,6 +30,7 @@ from tests.known_misses import listed
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
+SCORE_ENERGY_BUDGET = 0.10  # budget: the score-row law's error on the row energy (plain 4%, sink 6.5% measured)
 SINK_BASE = {"feats": 16, "vocab": 16, "d": 32, "heads": 8, "head_dim": 2, "classes": 8}
 # Model error per configuration (the sampling margin comes on top). Achieved |predicted / measured - 1| at 100 seeds
 # (theory leaves the first-step model's finite-batch error open, so these are measured bounds just above the worst
@@ -216,12 +217,12 @@ def _score_energy(sink, count=300):
 
 def _check_score_energy(sink):
     """The engine's score-gradient row energy per unit weight-gradient variance (`ScoreRows.energy`: the claims' row
-    energy over the row law) against the executed one, within 10% plus the sampling margin (the plain softmax's
-    measured error on this quantity here is 4%, the sink's 6.5%)."""
+    energy over the row law) against the executed one, within `SCORE_ENERGY_BUDGET` plus the sampling margin (the plain
+    softmax's measured error on this quantity here is 4%, the sink's 6.5%)."""
     sc = predict(sink_attention(sink=sink), ADAM, SINK_BASE, {"width": 1.0}, 4, 8)
     ratio, error = _score_energy(sink)
     predicted = sc.backward["scores"][0] / sc.backward["probs"][0]
-    assert abs(predicted / ratio - 1) <= 0.10 + error, (predicted, ratio, error)
+    assert abs(predicted / ratio - 1) <= SCORE_ENERGY_BUDGET + error, (predicted, ratio, error)
 
 
 @pytest.mark.slow
