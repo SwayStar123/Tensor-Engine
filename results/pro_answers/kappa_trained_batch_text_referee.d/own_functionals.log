@@ -1,0 +1,8 @@
+D 3258, kept eigen-directions 8104, |m| cv 0.244
+a_out: mine 30.2737  stored 30.2737  ratio 1.00000  per-token corr 1.00000
+b_out: mine 100.133  stored 100.133  ratio 1.00000  per-token corr 1.00000
+a_norm: mine 0.0867874  stored 0.0876424  ratio 0.99024  per-token corr 0.99943
+b_norm_coh: mine 1.65854e-05  stored 1.66524e-05  ratio 0.99598  per-token corr 0.99902
+b_perp: mine 0.336515  stored 0.336515  ratio 1.00000  per-token corr 1.00000
+a_out: actual next token 30.274, target integrated over unigram law 16.3, ratio 1.857
+a_norm: actual next token 0.086787, target integrated over unigram law 0.019145, ratio 4.533

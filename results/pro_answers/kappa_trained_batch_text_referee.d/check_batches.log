@@ -1,0 +1,64 @@
+seed 300: counts verified; held windows overlapping a step window 1, step-step overlaps 0
+seed 301: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 302: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 303: counts verified; held windows overlapping a step window 0, step-step overlaps 1
+seed 304: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 310: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 311: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 312: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 313: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 314: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 315: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 316: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 317: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 318: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 319: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 320: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 321: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 322: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 323: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+seed 324: counts verified; held windows overlapping a step window 0, step-step overlaps 0
+model A 5 k_out 3.281±0.016 k_out_plain 3.273±0.025 diff_out -0.008212±0.015 k_out_perbatch_mean 3.292±0.015 k_norm 3.552±0.064 k_norm_plain 3.714±0.092 diff_norm 0.1622±0.09 k_norm_perbatch_mean 3.576±0.064 a_out 30.93±0.14 b_out 101.5±0.7 a_norm 0.09474±0.0017 b_norm 0.3365±9.3e-07
+model B 10 k_out 3.337±0.037 k_out_plain 3.388±0.036 diff_out 0.05163±0.031 k_out_perbatch_mean 3.35±0.034 k_norm 3.655±0.071 k_norm_plain 3.758±0.044 diff_norm 0.103±0.069 k_norm_perbatch_mean 3.678±0.069 a_out 30.5±0.22 b_out 101.8±1.2 a_norm 0.09207±0.0018 b_norm 0.3365±8.1e-07
+model C 5 k_out 3.391±0.069 k_out_plain 3.389±0.067 diff_out -0.002335±0.038 k_out_perbatch_mean 3.404±0.071 k_norm 3.645±0.046 k_norm_plain 3.661±0.084 diff_norm 0.01519±0.041 k_norm_perbatch_mean 3.659±0.04 a_out 30.37±0.25 b_out 103±1.7 a_norm 0.09232±0.0012 b_norm 0.3365±1.3e-06
+model pooled 20 k_out 3.337±0.026 k_out_plain 3.359±0.027 diff_out 0.0225±0.019 k_out_perbatch_mean 3.349±0.025 k_norm 3.628±0.038 k_norm_plain 3.722±0.037 diff_norm 0.09452±0.037 k_norm_perbatch_mean 3.648±0.039 a_out 30.57±0.1 b_out 102±0.72 a_norm 0.09277±0.00097 b_norm 0.3365±6e-07
+emp A 5 k_out 3.29±0.017 k_out_plain 3.273±0.025 diff_out -0.0169±0.015 k_out_perbatch_mean 3.301±0.015 k_norm 3.559±0.065 k_norm_plain 3.714±0.092 diff_norm 0.1553±0.089 k_norm_perbatch_mean 3.584±0.064 a_out 30.87±0.14 b_out 101.5±0.7 a_norm 0.09456±0.0017 b_norm 0.3365±9.2e-07
+emp B 10 k_out 3.345±0.037 k_out_plain 3.388±0.036 diff_out 0.04311±0.031 k_out_perbatch_mean 3.359±0.035 k_norm 3.662±0.071 k_norm_plain 3.758±0.044 diff_norm 0.0959±0.069 k_norm_perbatch_mean 3.686±0.069 a_out 30.43±0.22 b_out 101.8±1.2 a_norm 0.0919±0.0018 b_norm 0.3365±8.1e-07
+emp C 5 k_out 3.4±0.069 k_out_plain 3.389±0.067 diff_out -0.01123±0.038 k_out_perbatch_mean 3.413±0.071 k_norm 3.652±0.046 k_norm_plain 3.661±0.084 diff_norm 0.008174±0.041 k_norm_perbatch_mean 3.667±0.039 a_out 30.31±0.25 b_out 103±1.7 a_norm 0.09214±0.0012 b_norm 0.3365±1.3e-06
+emp pooled 20 k_out 3.345±0.026 k_out_plain 3.359±0.027 diff_out 0.01385±0.019 k_out_perbatch_mean 3.358±0.025 k_norm 3.635±0.038 k_norm_plain 3.722±0.037 diff_norm 0.08748±0.037 k_norm_perbatch_mean 3.655±0.039 a_out 30.51±0.1 b_out 102.1±0.72 a_norm 0.09259±0.00097 b_norm 0.3365±6e-07
+cell  model  emp2000  realised20 (se)  z(real-emp)
+bg0 in0  0.31501 0.32057 0.31964 (1.3e-03) -0.7
+bg0 in1  0.14930 0.14407 0.14404 (1.6e-03) -0.0
+bg0 in3  0.08939 0.08949 0.09199 (1.5e-03) +1.7
+bg0 in9  0.07981 0.08005 0.07632 (1.2e-03) -3.2
+bg0 in33  0.06704 0.06688 0.07123 (1.3e-03) +3.3
+bg0 in129  0.12479 0.12524 0.12487 (1.3e-03) -0.3
+bg1 in1  0.01368 0.01320 0.01257 (3.5e-04) -1.8
+bg1 in3  0.01147 0.01126 0.01133 (3.3e-04) +0.2
+bg1 in9  0.00959 0.00948 0.00889 (3.8e-04) -1.6
+bg1 in33  0.00846 0.00836 0.00867 (3.7e-04) +0.8
+bg1 in129  0.02056 0.02024 0.02019 (4.6e-04) -0.1
+bg2 in1  0.00166 0.00166 0.00167 (1.3e-04) +0.1
+bg2 in3  0.00646 0.00647 0.00673 (3.0e-04) +0.9
+bg2 in9  0.00707 0.00703 0.00678 (3.3e-04) -0.8
+bg2 in33  0.00517 0.00522 0.00527 (2.5e-04) +0.2
+bg2 in129  0.01443 0.01436 0.01406 (5.9e-04) -0.5
+bg4 in3  0.00124 0.00128 0.00105 (1.2e-04) -2.0
+bg4 in9  0.00522 0.00526 0.00477 (4.4e-04) -1.1
+bg4 in33  0.00512 0.00520 0.00540 (3.1e-04) +0.6
+bg4 in129  0.01003 0.01011 0.00942 (4.5e-04) -1.5
+bg8 in9  0.00280 0.00283 0.00320 (4.6e-04) +0.8
+bg8 in33  0.00451 0.00450 0.00517 (4.3e-04) +1.6
+bg8 in129  0.00765 0.00781 0.00914 (5.6e-04) +2.4
+bg16 in9  0.00089 0.00091 0.00046 (2.0e-04) -2.3
+bg16 in33  0.00991 0.00989 0.00978 (3.7e-04) -0.3
+bg16 in129  0.02873 0.02860 0.02736 (5.0e-04) -2.5
+chi2 realised vs emp weights over 26 cells: 61.35616770028665
+fraction of held positions in windows overlapping a step window: 0.0001953125
+a_out mean overlapping 107.2361366231791 non-overlapping 30.23598494775142 share of total from overlapping 0.0006923586423589002
+a_norm mean overlapping 0.2241723024674505 non-overlapping 0.09038487822183626 share of total from overlapping 0.0004842734697272578
+model a_out share from n_bg>=1: 0.7809035145280901 weight n_bg>=1: 0.1746517386205399
+model a_norm share from n_bg>=1: 0.9419880037582452 weight n_bg>=1: 0.1746517386205399
+emp a_out share from n_bg>=1: 0.7800868515829299 weight n_bg>=1: 0.17370745849609373
+emp a_norm share from n_bg>=1: 0.9417655085371796 weight n_bg>=1: 0.17370745849609373
+raw fraction n_bg>=1 among held tokens: 0.171917724609375

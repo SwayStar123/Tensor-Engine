@@ -1,0 +1,14 @@
+own weights vs author's: max diff 0.0 sum 1.0
+a_out 18.959 ± 0.1
+a_out_plain 19.207 ± 0.19
+b_out 99.675 ± 0.58
+b_out_plain 102.01 ± 1.4
+a_norm 0.033115 ± 0.00031
+a_norm_plain 0.033547 ± 0.00037
+b_norm 0.3365 ± 5.6e-07
+b_norm_plain 0.3365 ± 5.8e-07
+k_out 5.2573 ± 0.022
+k_out_plain 5.3109 ± 0.03
+k_norm 10.161 ± 0.094
+k_norm_plain 10.03 ± 0.11
+text/iid a_out ratio (author model wts): 1.6124268974009923  a_norm: 2.801371571641288  b_out: 1.023351738387527  b_norm: 1.0001180002179488
