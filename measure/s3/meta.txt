@@ -1,0 +1,7 @@
+start=1795589186 end=1795591211 elapsed=2025
+nproc=4
+MemTotal:       16473316 kB
+exit=0
+================ 3612 passed, 25 warnings in 2022.05s (0:33:42) ================
+	Maximum resident set size (kbytes): 9093940
+NOTE: dropped --write-file-times (errors with -m) and --expect-failure (requires --write-file-times); first attempts errored in 2s (--write-file-times needs a complete run, not -m; --expect-failure needs --write-file-times)
