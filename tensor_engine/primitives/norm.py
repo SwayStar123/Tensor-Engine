@@ -354,16 +354,19 @@ class Norm(Primitive):
 
     # ----- structural zeros: over a provably nonzero divisor a zero input gives a zero output and a finite Jacobian -
     def divisor_nonzero(self, op, z, values=None):
-        """A floor (eps, clamp), or per entry a statistic of known values that is positive; never a statistic of
-        unknown or zero entries (0 / 0: NaN, times any gain)."""
+        """A floor (eps, clamp), or per entry a known statistic above rounding of its row's scale (the executed
+        centring may leave 0 where this one leaves a residue); zero flags never prove an unfloored one nonzero."""
         import torch
         if values is None or self.floored(op):
             return self.floored(op)
+        def mean(t, axes):
+            return t.mean(axes, keepdim=True)
         x = values[0]
+        scale = _per_statistic(op, x.pow(2), mean)
         if op.attrs.get("norm_kind", "rms") == "layer":
-            x = x - _per_statistic(op, x, lambda t, axes: t.mean(axes, keepdim=True))
-        statistic = _per_statistic(op, x.pow(2), lambda t, axes: t.mean(axes, keepdim=True))
-        return torch.nan_to_num(statistic, nan=0.0) > 0
+            x = x - _per_statistic(op, x, mean)
+        statistic = _per_statistic(op, x.pow(2), mean)
+        return torch.nan_to_num(statistic, nan=0.0) > 1e-6 * torch.nan_to_num(scale, nan=0.0)
 
     def forward_zero(self, op, z, pz):
         if not self.divisor_nonzero(op, z):

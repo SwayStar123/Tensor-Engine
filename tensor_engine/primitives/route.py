@@ -573,9 +573,8 @@ class Route(Primitive):
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
     # normalised weights s / sum(s) at a zero sum are 0 / 0, NaN when executed: no zero is claimed there
     def divisor_nonzero(self, op, z, values=None):
-        """Unnormalised: no divisor. Normalised, s / sum(s) over the selected scores: scores certified positive
-        (`entry_floor`), or per position known scores all of one sign; never zero or unsigned ones (1 and -1 sum to 0,
-        a relu's or an underflowed sigmoid's selected zeros too)."""
+        """s / sum(s) of the selected scores (normalised): scores certified positive (`entry_floor`) or, per position,
+        known scores all of one sign; never unsigned ones (1 and -1 sum to 0) or merely nonnegative ones."""
         import torch
         if not op.attrs["normalize"]:
             return True

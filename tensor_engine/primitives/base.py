@@ -1117,11 +1117,9 @@ class Primitive:
         after; ``dp``: the parameter changes; ``pz0``: it is zero before. From the op's exact finite difference."""
         raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
 
-    def divisor_nonzero(self, op: Op, z: list[bool], values: list | None = None):
-        """Whether every divisor the op executes is provably nonzero: from its inputs' zero flags ``z`` (a bool), or
-        per entry from their known values ``values`` (`dependence.Step.constants`, NaN unknown: a bool tensor). Every
-        zero, constant and change rule of a dividing op reads it (`changes` at both endpoints). Default: True, an op
-        dividing by nothing that can vanish."""
+    def divisor_nonzero(self, op: Op, z: list[bool], values: list | None = None) -> "bool | torch.Tensor":
+        """Whether every divisor the op executes is provably nonzero, from zero flags ``z`` or per entry from known
+        values (`dependence.Step.constants`). Every zero, constant and change rule of a dividing op reads it."""
         return True
 
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
