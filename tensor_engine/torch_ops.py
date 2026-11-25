@@ -472,7 +472,7 @@ def _one_hot_ids(x: torch.Tensor) -> torch.Tensor:
 
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
-    ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
+    ids = torch.arange(tokens.shape[-1], device=tokens.device).expand_as(tokens)
     return F.one_hot(ids, size).to(torch.get_default_dtype())
 
 
