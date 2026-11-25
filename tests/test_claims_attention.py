@@ -8,6 +8,7 @@ say.
     using the claims) and fail until it is integrated.
 """
 from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.attend import attend
 
 from fractions import Fraction as F
@@ -698,7 +699,7 @@ def test_a_weight_reaching_the_other_operand_through_the_stream_keeps_the_produc
     keys = graph.linear(x, k, "Wk")
     score = graph.contract(graph.linear(graph.norm(h, "ln"), k, "Wq"), keys, k, "score", scale=None)
     out = graph.residual(h, graph.linear(keys, d, "Wwrite"), "res", scale=None)
-    graph.loss(graph.linear(graph.norm(out, "lnf"), d, "head"), "sum")
+    graph.loss(graph.linear(graph.norm(out, "lnf"), d, "head"), CROSS_ENTROPY)
     graph.loss(score)
     if tied:
         graph.tie_depth("Wk", "Wq", "Wwrite", "ln")

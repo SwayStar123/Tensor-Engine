@@ -30,6 +30,7 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
@@ -433,7 +434,7 @@ def _minimal_routed_positions():
     value_x = g.input("value_x", d, encoding="dense")
     scores = g.act(g.linear(router_x, experts, "router"), "sigmoid", "scores")
     values = g.grouped(value_x, experts, d, "expert")
-    g.loss(g.route(scores, values, experts, top, "routed"), "sum")
+    g.loss(g.route(scores, values, experts, top, "routed"), CROSS_ENTROPY)
     return g
 
 
@@ -630,7 +631,7 @@ def _router_with(extra):
     logits, dense = extra(g, g.linear(x, experts, "router"), experts)
     scores = g.act(logits, "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed")
-    g.loss(routed if dense is None else g.add(routed, dense(scores, d), "out"), "sum")
+    g.loss(routed if dense is None else g.add(routed, dense(scores, d), "out"), CROSS_ENTROPY)
     return g
 
 
@@ -658,7 +659,7 @@ def _top_router(top, normalize=True, readout=False):
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, top(g), "routed", normalize=normalize)
-    g.loss(g.add(routed, g.linear(scores, d, "readout"), "out") if readout else routed, "sum")
+    g.loss(g.add(routed, g.linear(scores, d, "readout"), "out") if readout else routed, CROSS_ENTROPY)
     return g
 
 
@@ -710,7 +711,7 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed")
     dense = g.linear(x, experts, "router_dense", shared="router")
-    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"), "sum")
+    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"), CROSS_ENTROPY)
     return g
 
 
@@ -804,7 +805,7 @@ def test_a_locally_invariant_router_keeps_its_gauge(bias):
     if bias:
         logits = g.bias(logits, "router_bias", zero_init=False)
     g.loss(g.route(g.act(logits, "sigmoid", "scores"), g.grouped(h, experts, d, "expert"), experts,
-                   g.dim("top", base_size=1), "routed"), "sum")
+                   g.dim("top", base_size=1), "routed"), CROSS_ENTROPY)
     (gauge,) = gauges(g, adam)
     assert gauge.basis == ({"W1": 1, "expert": -1, "router": -1},)
 
@@ -816,7 +817,7 @@ def _top1_scores(router: bool):
     h = g.input("x", d, encoding="dense")
     logits = g.linear(h, experts, "router") if router else g.input("l", experts, encoding="dense")
     scores = g.act(g.bias(logits, "router_bias", zero_init=False), "sigmoid", "scores")
-    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"), "sum")
+    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"), CROSS_ENTROPY)
     return g
 
 
@@ -841,7 +842,7 @@ def test_an_exactly_invariant_key_bias_stays_finite():
     h = g.input("x", d, encoding="dense")
     k = g.bias(g.linear(h, hd, "W_k"), "b_k")
     probs = g.softmax(g.contract(g.linear(h, hd, "W_q"), k, over=hd, name="scores"), "probs")
-    g.loss(g.attend(probs, g.linear(h, d, "W_v"), "att"), "sum")
+    g.loss(g.attend(probs, g.linear(h, d, "W_v"), "att"), CROSS_ENTROPY)
     assert invariant_params(g) == invariant_params(g, finite=True) == {"b_k"}
 
 
@@ -856,7 +857,7 @@ def test_member_vectors_and_detached_reads_keep_routed_support():
     values = g.grouped(x, experts, d, "expert")
     values = g.bias(values, "expert_bias", values.dims)
     routed = g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed")
-    g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"), "sum")
+    g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"), CROSS_ENTROPY)
     graph = g.along({"positions": 1, "experts": 1, "top": 0})
     derive_for(graph, ADAM)
     for name in ("router", "expert", "expert_bias"):
@@ -871,7 +872,7 @@ def _reshaped_values(order):
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     values = g.reshape(g.linear(x, (d, experts), "proj"), (experts, d), "values", order=order)
-    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"), "sum")
+    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"), CROSS_ENTROPY)
     return g
 
 
@@ -924,7 +925,7 @@ def test_a_member_keeping_flatten_keeps_the_selection():
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     values = g.reshape(g.grouped(x, experts, (h, hd), "expert"), (experts, d), "values")
-    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"), "sum")
+    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"), CROSS_ENTROPY)
     assert _op_of(g, "expert").attrs["support_over"] is experts
 
 
@@ -1790,7 +1791,7 @@ def _detached_router_graph():
     z = g.linear(g.stop_gradient(h, "detached"), experts, "U")
     routed = g.route(g.act(z, "sigmoid", "scores"), g.grouped(x, experts, one, "V"), experts,
                      g.dim("top", base_size=2, top=1), "routed")
-    g.loss(h, "sum")
+    g.loss(h, CROSS_ENTROPY)
     g.loss(routed)
     g = g.along({"width": 1, "positions": 0, "experts": 0, "top": 0})
     g.params["V"].trainable = False
@@ -3540,7 +3541,7 @@ def _counterexample(case: str) -> Graph:
     scores = {"a": lambda: g.act(z, "sigmoid", "scores"), "b": lambda: g.feature_softmax(z, members, "scores"),
               "c": lambda: g.bias(z, "b", zero_init=False), "d": lambda: z}[case]()
     if case in "cd":
-        g.loss(z, "sum")
+        g.loss(z, CROSS_ENTROPY)
     g.loss(g.route(scores, values, members, top, "routed", normalize=False))
     return g
 

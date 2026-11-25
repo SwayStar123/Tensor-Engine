@@ -9,6 +9,7 @@ import mpmath as mp
 import pytest
 
 from tensor_engine import crossover as crossover_module
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
@@ -34,7 +35,7 @@ def head(vocab_size=50, uses=200, width_out=False):
     d = g.dim("d", width=1, base_size=64)
     vocab = g.dim("vocab", width=1, base_size=vocab_size) if width_out else g.dim("vocab", base_size=vocab_size)
     h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=uses)
-    g.loss(g.linear(h, vocab, "head", base_uses=uses), "sum")
+    g.loss(g.linear(h, vocab, "head", base_uses=uses), CROSS_ENTROPY)
     return g
 
 

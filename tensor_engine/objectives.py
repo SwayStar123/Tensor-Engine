@@ -1,0 +1,71 @@
+"""The objective at a loss boundary (`Graph.loss`): the law of its derivative per entry and its reduction over the
+boundary's feature entries, its positions per example and the batch. Readers bind the law (`law`) and the backward seed
+the reductions give (`seed`); a field a coefficient reads but nobody declared raises, never a default."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from .exponents import ONE, Mono
+
+LAWS = ("cross_entropy", "mse", "value")
+REDUCTIONS = ("sum", "mean")
+
+
+@dataclass(frozen=True)
+class Objective:
+    """``law``: "cross_entropy" (over the boundary's one class dim, against class targets), "mse" (the squared error
+    against real targets), "value" (the boundary's entries are the loss terms, a traced objective: derivative one) or a
+    supplied cotangent law ``law(y, targets)`` -> the derivative per entry. ``features``, ``positions``, ``batch``:
+    "sum" or "mean" over each. None: undeclared. A weighted or sparse reduction is not declarable."""
+    law: str | Callable | None = None
+    features: str | None = None
+    positions: str | None = None
+    batch: str | None = None
+
+    def __post_init__(self):
+        if self.law is not None and not callable(self.law) and self.law not in LAWS:
+            raise ValueError(f"objective law {self.law!r} is not one of {LAWS} or a cotangent law")
+        for axis in ("features", "positions", "batch"):
+            if getattr(self, axis) not in (None, *REDUCTIONS):
+                raise ValueError(f"objective {axis} reduction {getattr(self, axis)!r} is not 'sum' or 'mean'")
+
+
+CROSS_ENTROPY = Objective("cross_entropy", "sum", "mean", "mean")     # torch's F.cross_entropy
+MSE = Objective("mse", "mean", "mean", "mean")                        # torch's MSELoss()
+
+
+def law(graph, t) -> str | Callable:
+    """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+    found = graph.objectives[t.name].law
+    if found is None:
+        raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                         "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+    return found
+
+
+def seed(graph, t) -> Mono:
+    """Loss input ``t``'s backward seed per entry, one at the base, relative to the solver's convention (a sum over its
+    feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,
+    times the position count under a position sum. The batch's reduction is read by `sde` alone (fixed batch here)."""
+    from .counts import absolute, position_counts
+    objective = graph.objectives[t.name]
+    features = _count(objective.features, sum((dim.size for dim in t.dims), ONE), t, "feature entries")
+    count = absolute(position_counts(graph)[t.name])
+    positions = _count(objective.positions, None if count is None or count.source is not None else count.scale, t,
+                       "positions per example")
+    return (-features if objective.features == "mean" else ONE) + (positions if objective.positions == "sum" else ONE)
+
+
+def _count(reduction: str | None, count: Mono | None, t, what: str) -> Mono:
+    """The count a reduction reads; a growing or underived one must be declared, and a sum or mean over an underived
+    count is refused."""
+    if count is not None and not count.powers:
+        return ONE
+    if reduction is None:
+        grows = "are not derived" if count is None else f"grow as {count}"
+        raise ValueError(f"{t.name}'s {what} {grows}: declare how its objective reduces them, Graph.loss(t, "
+                         "Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+    if count is None and reduction == "sum":
+        raise ValueError(f"{t.name}: a sum over its {what}, whose count is not derived")
+    return ONE if count is None else count

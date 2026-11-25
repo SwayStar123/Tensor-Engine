@@ -100,6 +100,7 @@ from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, total_size
+from .objectives import seed as objective_seed
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
@@ -4586,8 +4587,8 @@ def _bypass(g: Graph, op: Op) -> None:
     for reader in g.ops:
         reader.inputs = tuple(x if t is y else t for t in reader.inputs)
     g.loss_inputs = [x if t is y else t for t in g.loss_inputs]
-    if y.name in g.loss_reductions:
-        g.loss_reductions[x.name] = g.loss_reductions.pop(y.name)
+    if y.name in g.objectives:
+        g.objectives[x.name] = g.objectives.pop(y.name)
     g.return_inputs = [x if t is y else t for t in g.return_inputs]
     g.unit_tensors = [t for t in g.unit_tensors if t is not y]
     g.ops.remove(op)
@@ -8224,8 +8225,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
     if seeds is None:
-        # per entry, the inverse of the loss's reduction count (`Graph.loss_denominator`), auxiliary losses included
-        seeds = {t: [-graph.loss_denominator(t)] for t in graph.loss_inputs}
+        # per entry, the one each loss's objective reduces to (`objectives.seed`), auxiliary losses included
+        seeds = {t: [objective_seed(graph, t)] for t in graph.loss_inputs}
     for t, values in seeds.items():
         contributions[t].extend(values)
         for a in axes(t):

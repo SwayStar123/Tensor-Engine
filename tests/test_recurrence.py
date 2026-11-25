@@ -20,6 +20,7 @@ from scipy import stats
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
@@ -996,7 +997,7 @@ def _traced_conv(length):
 
 def _traced_slice(select):
     return trace(lambda width, batch: _SlicedRead(width, batch, select), lambda m: (torch.randn(m.batch, 6, m.a.in_features),),
-                 None, {"x": "BTF"}, axes={"width": (8, 16), "batch": (2, 4)}, loss_reduction="sum").graph
+                 None, {"x": "BTF"}, axes={"width": (8, 16), "batch": (2, 4)}, objective=CROSS_ENTROPY).graph
 
 
 class _PooledRead(nn.Module):

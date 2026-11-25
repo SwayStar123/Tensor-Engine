@@ -20,6 +20,7 @@ import torch
 from experiments.precision_emulation import recursive_sum, relative_rms_error
 from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
                                        TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
 from tensor_engine.exponents import ONE, mono_max
@@ -991,7 +992,7 @@ def test_a_linear_use_reads_its_own_output_gradient():
     d = g.dim("d", width=1)
     y = g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), d, "W")
     y.producer.attrs["parameter_detached"] = True
-    g.loss(g.linear(y, d, "W_out"), "sum")
+    g.loss(g.linear(y, d, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert d.params["W"].mu is None and d.grad["W"] is not None
     op = next(op for op in d.graph.ops if op.output.name == "W")

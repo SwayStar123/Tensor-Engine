@@ -11,6 +11,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
@@ -782,7 +783,7 @@ def test_a_parameter_with_two_exposures_raises():
     values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
     tied = g.linear(x, experts, "router_dense", shared="router")
     g.loss(g.add(g.route(scores, values, experts, g.dim("top", base_size=3), "routed"), g.linear(tied, d, "readout"),
-                 "out"), "sum")
+                 "out"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
         lint(g, sizes=EXPERT_SIZES)
 

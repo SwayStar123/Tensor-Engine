@@ -20,6 +20,7 @@ from experiments.timed import Overtime, WorkerLost, timed_call
 from experiments.tp_reference import (format_summary, generic_bases, shrink_tasks, still_real, summary,
                                       verdict_family)
 from tensor_engine import ADAM, SGD, Graph, Mono
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 from tensor_engine.torch_ops import ENCODINGS
 from tensor_engine.tp.reference import POSITIONS
@@ -100,7 +101,7 @@ def test_generic_bases_keep_a_head_merge_whole():
     g = Graph()
     d, heads, head_dim = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     q = g.linear(g.input("x", g.dim("in")), (heads, head_dim), "W_q")
-    g.loss(g.linear(g.reshape(q, (g.dim("merged", width=1),), "merge"), d, "W_o"), "sum")
+    g.loss(g.linear(g.reshape(q, (g.dim("merged", width=1),), "merge"), d, "W_o"), CROSS_ENTROPY)
     assert generic_bases(g)[0] == {"d": 16, "heads": 16, "head_dim": 8, "in": 8, "merged": 128}
 
 

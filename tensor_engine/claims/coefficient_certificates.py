@@ -134,6 +134,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..exponents import Mono
+from ..objectives import seed as objective_seed
 from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS
 from . import act_lower
@@ -1180,9 +1181,11 @@ def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str
 
 # ----- backward (init) ----------------------------------------------------------------------------------------
 
-def _loss_gradient(t, fwd, cfg: Config, denominator: Mono):
-    """The cross-entropy gradient's per-entry reading, divided by the loss's reduction count (`Graph.loss_denominator`,
-    one at the base)."""
+def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono):
+    """The cross-entropy gradient's per-entry reading, times its objective's seed (`objectives.seed`, one at the
+    base); another law has none."""
+    if law != "cross_entropy":
+        return Unavailable(f"loss gradient: law {law!r} has no reading")
     logits = fwd[t.name]
     if isinstance(logits, Unavailable):
         return Unavailable(f"loss gradient: {logits.reason}")
@@ -1192,7 +1195,7 @@ def _loss_gradient(t, fwd, cfg: Config, denominator: Mono):
     v = cfg.size(t.dims)
     vi = v.inv()
     one_minus = Q(sub(ONE_E, vi.e))
-    reduced = Q(ONE_E, -denominator)
+    reduced = Q(ONE_E, seed)
     return _reading(vi * one_minus * reduced * reduced, None, "deterministic", ("cross_entropy_uniform_gradient",),
                     ("vanishing_logits",),
                     abs_=vi * one_minus * C(2) * reduced, exact=True)
@@ -1421,7 +1424,8 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
         if op.param is not None:
             occurrences += (op.param.name,)
         forward_occurrences[op.output.name] = occurrences
-    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg, graph.loss_denominator(t))
+    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg, graph.objectives[t.name].law,
+                                                                    objective_seed(graph, t))
                                                for t in graph.loss_inputs}
     parts: dict[str, list] = {}
     for op in reversed(graph.ops):

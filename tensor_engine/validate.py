@@ -14,9 +14,9 @@ theory (an experiment), never an input to a derivation.
 Conventions matching the engine's: the step is the mean loss's (over the batch and the loss's positions,
 `torch_model.loss_fn`; on a user's module, `_ModuleRecorder.loss`), the mean over a parameter's uses the rules assume
 (`rules.param_activation`) wherever a parameter is used once per loss position; tensor gradients are reported on the
-loss summed over the batch and positions (`Derivation.grad`, per output entry the inverse of the boundary's reduction
-count, `Graph.loss_denominator`); base_eps is relative to the position-summed loss's gradient at the run's base seq
-(`BASE_EPS`, held as positions grow), so the step runs base_eps / seq; block tensors are averaged over layers.
+loss summed over the batch and positions (`Derivation.grad`, per output entry its objective's seed, `objectives.seed`);
+base_eps is relative to the position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow),
+so the step runs base_eps / seq; block tensors are averaged over layers.
 A slope and its standard error come from the seeds (`fit`); finite sizes bias slopes from the exponent, which the gate
 (`off`) admits as a stated allowance.
 """
@@ -44,6 +44,8 @@ from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
+from .objectives import law as objective_law
+from .objectives import seed as objective_seed
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -482,12 +484,22 @@ def _classes(graph, shape: Shape) -> int:
     return shape.size(graph, logits.dims[0].name)
 
 
-def _objective(t, y, targets, batch: int):
-    """The loss of one loss input ``t`` (executed value ``y``), summed over positions and averaged over the batch:
-    cross-entropy over its classes (its one feature dim) against ``targets`` (uniform random classes, drawn now if
-    None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a pairwise (batch, queries, keys,
-    *dims) tensor such as a top-k selector's scores (`keymask.objective`), cross-entropy over the keys against a
-    uniform random visible (finite) key per row (rows without one are left out)."""
+def _objective(graph, t, y, targets, batch: int):
+    """The loss of one loss input ``t`` (executed value ``y``) under its objective's law (`objectives.law`), summed over
+    its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature
+    dim) against ``targets`` (uniform random classes, drawn now if None; the first positions if ``y`` has fewer, e.g.
+    after a `pool`), or, for a pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores
+    (`keymask.objective`), over the keys against a uniform random visible (finite) key per row (rows without one are
+    left out); the squared error against real ``targets`` (independent standard normal entries if None); the value
+    itself; or a supplied cotangent law's linear objective, whose gradient is that law."""
+    law = objective_law(graph, t)
+    if callable(law):
+        return (y * law(y, targets).detach()).sum() / batch
+    if law == "value":
+        return y.sum() / batch
+    if law == "mse":
+        targets = torch.randn_like(y) if targets is None else targets
+        return (y - targets).square().sum() / batch
     if y.dim() == 3 + len(t.dims):
         rows = y.movedim(2, -1).reshape(-1, y.shape[2])
         finite = torch.isfinite(rows)
@@ -506,9 +518,11 @@ def _objective(t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
-def _expected_objective(t, y, law: torch.Tensor, batch: int):
+def _expected_objective(graph, t, y, law: torch.Tensor, batch: int):
     """`_objective` integrated exactly over its target, which the data law draws independently of the inputs: a class
     cross-entropy against ``law`` (over the first ``len(law)`` classes), a pairwise one against a uniform visible key."""
+    if objective_law(graph, t) != "cross_entropy":
+        raise UnsupportedMeasurementError(f"{t.name}: an expected loss integrates a cross-entropy's class targets")
     if y.dim() == 3 + len(t.dims):
         rows = y.movedim(2, -1).reshape(-1, y.shape[2])
         finite = torch.isfinite(rows)
@@ -532,36 +546,36 @@ def _loss_positions(t, y, batch: int) -> int:
 
 def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | None):
     """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
-    so the step averages each parameter's uses (`rules.param_activation`), each over its reduction count
-    (`Graph.loss_denominator`) at axis ``ratios``. Loss inputs of different position counts raise: the T that rescales
-    tensor gradients to the summed loss's would be ambiguous."""
+    so the step averages each parameter's uses (`rules.param_activation`), each times its objective's seed
+    (`objectives.seed`) at axis ``ratios``. Loss inputs of different position counts raise: the T that rescales tensor
+    gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                           "the count rescaling tensor gradients to the summed loss is ambiguous")
-    total = sum(objective(t, y) / _denominator(graph, t, ratios) for t, y in zip(graph.loss_inputs, logits))
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) for t, y in zip(graph.loss_inputs, logits))
     return total / counts.pop()
 
 
-def _denominator(graph, t, ratios: Mapping[str, float] | None) -> float:
-    """Loss input ``t``'s reduction count (`Graph.loss_denominator`) at ``ratios``, one at the base; a growing one
-    needs the ratios."""
-    denominator = graph.loss_denominator(t)
+def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
+    """Loss input ``t``'s objective seed (`objectives.seed`) at ``ratios``, one at the base; a growing one needs the
+    ratios."""
+    seed = objective_seed(graph, t)
     if ratios is None:
-        if denominator.axes:
-            raise ValueError(f"{t.name}'s loss reduction count {denominator} grows: pass the run's axis ratios")
+        if seed.axes:
+            raise ValueError(f"{t.name}'s objective seed {seed} grows: pass the run's axis ratios")
         return 1.0
-    return denominator.value(ratios)
+    return seed.value(ratios)
 
 
 def mean_loss(graph, logits, targets, batch: int, ratios: Mapping[str, float] | None = None):
     """The mean loss (`_mean`) of every loss input's `_objective`."""
-    return _mean(graph, logits, batch, lambda t, y: _objective(t, y, targets, batch), ratios)
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
 
 
 def expected_loss(graph, logits, law: torch.Tensor, batch: int, ratios: Mapping[str, float] | None = None):
     """`mean_loss` with each objective's target integrated exactly (`_expected_objective`; ``law`` the targets')."""
-    return _mean(graph, logits, batch, lambda t, y: _expected_objective(t, y, law, batch), ratios)
+    return _mean(graph, logits, batch, lambda t, y: _expected_objective(graph, t, y, law, batch), ratios)
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
@@ -815,7 +829,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         for seed in range(seed_offset, seed_offset + seeds):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
-            single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
+            single = (len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
+                      and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
             opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
                                                base_betas=base_betas))
 
@@ -1125,13 +1140,13 @@ class _ModuleRecorder(torch.fx.Interpreter):
                                               "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
-    def loss(self, roles_at, denominator: float):
+    def loss(self, roles_at, seed: float):
         """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the loss boundary, the
-        first returned value (`Graph.loss`), its entries' sum over its reduction count ``denominator``, plus every
-        auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss inputs); a
-        mask's -inf scores carry no loss."""
+        first returned value (`Graph.loss`), its entries' sum times its objective's ``seed`` (`objectives.seed`), plus
+        every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
+        inputs); a mask's -inf scores carry no loss."""
         batch, positions = self.rows(roles_at)
-        total = (self.values[self.returned[0]].sum() / denominator
+        total = (self.values[self.returned[0]].sum() * seed
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
 
@@ -1357,10 +1372,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
                                                  device, init_law)
                     traced.hold_modes(model.eval())
-                    denominator = _denominator(d.graph, boundary, traced.ratios(scale))
+                    seed = _seeded(d.graph, boundary, traced.ratios(scale))
                     recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                     recorder.run(*inputs)
-                    recorder.loss(roles_at, denominator).backward()
+                    recorder.loss(roles_at, seed).backward()
                     batch, T = recorder.rows(roles_at)
                     rows.add(batch * T)
                     eps = base_eps / T if eps is None else eps
@@ -1384,7 +1399,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         traced.hold_modes(model.train())
                         stepper = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                         stepper.run(*inputs)
-                        stepper.loss(roles_at, denominator).backward()
+                        stepper.loss(roles_at, seed).backward()
                         if counted:
                             def input_values(t):
                                 position, role = _structural_position(traced, base_positions, t.name)

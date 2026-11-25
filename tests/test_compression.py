@@ -5,6 +5,7 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 
 """
 from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.attend import attend_moments
 from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, Decision
 from tensor_engine.claims import CONVEX_COMBINATION_DIAMETER
@@ -257,7 +258,7 @@ def test_a_pooled_count_of_a_block_dim_executes_and_predicts():
         def forward(self, x):
             return pool(self.v(x), self.z(x), 2).unsqueeze(1)
 
-    traced = trace(Pooled, lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"}, check=True, loss_reduction="sum")
+    traced = trace(Pooled, lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
     (count,) = [extent for op in traced.graph.ops for extent in op.attrs.get("physical_shape", ())
                 if isinstance(extent, tuple)]
     assert count[0] == "floordiv"

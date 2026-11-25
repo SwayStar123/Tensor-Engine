@@ -50,6 +50,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, SGD, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import CDC_MASTER_REAL_RATIOS
 from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
@@ -131,7 +132,7 @@ def _graph():
     x, one = (g.input(name, scalar, encoding="dense") for name in ("x", "one"))
     z0 = g.linear(g.expand(x, (f,), "x0", new=()), t, "A")
     z1 = g.linear(g.act(g.add(z0, g.expand(one, (t,), "ones", new=()), "z0+1"), "tanh", name="x1"), f, "At", shared="A")
-    g.loss(g.linear(g.act(z1, "tanh", name="x2"), t, "A2", shared="A"), "sum")
+    g.loss(g.linear(g.act(z1, "tanh", name="x2"), t, "A2", shared="A"), CROSS_ENTROPY)
     return g
 
 

@@ -15,6 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, claims, rules
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, resolve
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.errors import DerivationError
@@ -915,7 +916,7 @@ def test_disjoint_recorded_scale_masks_keep_multiplier_bounds_stated(n):
     for tensor, mask in zip((first, second), masks):
         tensor.producer.attrs["table_value"] = mask
         assert torch.tensor(mask, dtype=torch.float64).square().mean().item() == 0.5
-    graph.loss(second, "sum")
+    graph.loss(second, CROSS_ENTROPY)
 
     gen = torch.Generator().manual_seed(210)
     x = torch.randn(4, 1, n, generator=gen, dtype=torch.float64, requires_grad=True)

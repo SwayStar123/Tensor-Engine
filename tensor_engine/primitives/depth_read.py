@@ -38,6 +38,7 @@ from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE
 from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
+from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
                         Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
@@ -404,7 +405,7 @@ def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono
         u = g.act(g.linear(m, d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
         partial = g.add(partial, branch(g.linear(u, d, f"W_down{i}"), f"scale_mlp{i}"), f"sum_mlp{i}")
     stack = g.depth_push(stack, partial, "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=zero_init), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=zero_init), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

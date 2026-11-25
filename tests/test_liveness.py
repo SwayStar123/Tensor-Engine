@@ -18,6 +18,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, derive, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
@@ -611,7 +612,7 @@ def test_softmax_shift_is_an_invariance_cut(mask):
     features, heads, head_dim = graph.dim("features"), graph.dim("heads", width=1), graph.dim("head_dim")
     hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
     shifted = graph.bias(graph.contract(hidden, hidden, over=head_dim, name="scores"), "score_shift", dims=(heads,))
-    graph.loss(graph.softmax(shifted, "probabilities", mask=mask), "sum")
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask), CROSS_ENTROPY)
     assert check(graph).reasons == {"score_shift__0": (Cut("invariant", "softmax 'probabilities'@0"),)}
 
 

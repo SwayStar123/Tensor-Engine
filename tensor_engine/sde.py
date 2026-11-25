@@ -78,6 +78,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
+    training = _objective_batch(d.graph, training)
     exposures = parameter_exposures(d.graph, d.trained_uses)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
@@ -126,6 +127,21 @@ UNREAD_DURATION_EXPONENT = (
     "an asserted duration exponent sets a joint drift-diffusion match's tokens power; a declared response or a "
     "mean-dominated drift-only rule takes its D power from its own statement instead (the whole schedule refused)"
 )
+
+
+def _objective_batch(graph, training):
+    """``training`` as the objectives' batch reduction reads it: a mean is the step's; a sum scales the step's
+    gradient, its mean A and its noise alike, by B. Undeclared, or differing between loss inputs, raises."""
+    reductions = {graph.objectives[t.name].batch for t in graph.loss_inputs}
+    if None in reductions or len(reductions) != 1:
+        raise DerivationError(f"batch rules read the objectives' batch reduction, here {sorted(map(str, reductions))}: "
+                              "declare one, Graph.loss(t, Objective(batch=...)) or trace(objective=)")
+    if reductions != {"sum"}:
+        return training
+
+    def summed(scale):
+        return replace(scale, mean_gradient=scale.mean_gradient + B, token_noise=scale.token_noise + B)
+    return {k: summed(v) for k, v in training.items()} if isinstance(training, Mapping) else summed(training)
 
 
 def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:

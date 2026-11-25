@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Assumptions, Decision)
 from tensor_engine.backward_scale import band, budgets, width_threshold
@@ -137,7 +138,7 @@ def _square(out=None, grows: bool = True) -> Graph:
     n = g.dim("hidden", base_size=64, **({"width": 1} if grows else {}))
     m = n if out is None else out(g)
     h = g.act(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), n, "V", base_uses=USES), "tanh", "a")
-    g.loss(g.act(g.linear(h, m, "W", base_uses=USES), "tanh", "h"), "sum")
+    g.loss(g.act(g.linear(h, m, "W", base_uses=USES), "tanh", "h"), CROSS_ENTROPY)
     return g
 
 
@@ -158,7 +159,7 @@ def test_structural_failures_are_not_certified(graph, why):
 def test_unknown_sizes_detached_and_non_gaussian_sources_are_not_certified():
     g = Graph()
     n = g.dim("hidden", width=1)
-    g.loss(g.linear(g.act(g.linear(g.input("x", n, encoding="dense"), n, "V"), "tanh", "a"), n, "W"), "sum")
+    g.loss(g.linear(g.act(g.linear(g.input("x", n, encoding="dense"), n, "V"), "tanh", "a"), n, "W"), CROSS_ENTROPY)
     assert reason(g) == "W: its fans at the base build are unknown"
     detached = chain()
     next(op for op in detached.ops if op.output.name == "W").attrs["parameter_detached"] = True     # as `trace` marks
@@ -175,7 +176,7 @@ def test_each_use_is_certified_in_its_own_orientation():
     n, o = g.dim("hidden", width=1, base_size=64), g.dim("out", base_size=16)
     h = g.act(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), n, "V", base_uses=USES), "tanh", "a")
     y = g.act(g.linear(h, o, "W", base_uses=USES), "tanh", "y")
-    g.loss(g.act(g.linear(y, n, "Wt", shared="W", parameter_transpose=True, base_uses=USES), "tanh", "h"), "sum")
+    g.loss(g.act(g.linear(y, n, "Wt", shared="W", parameter_transpose=True, base_uses=USES), "tanh", "h"), CROSS_ENTROPY)
     found = budgets(g, Assumptions(steps=3, weight_reads=()))
     assert found["W"].certified and found["W"].reason.startswith("W at W: tall, fan_out / fan_in = 16/64")
     assert found["Wt"].reason == "W at Wt: its aspect fan_out / fan_in grows along width"

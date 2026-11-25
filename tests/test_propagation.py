@@ -14,6 +14,7 @@ from fractions import Fraction
 import pytest
 
 from experiments.tp_engine_check import base_lr
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
                            parameterize, rules, solve)
 from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict, nested_share
@@ -457,7 +458,7 @@ def _uses() -> Graph:
     """x -> u -> v -> w -> loss: the uses the fake steps name."""
     g = Graph()
     n = g.dim("hidden", width=1)
-    g.loss(g.linear(g.linear(g.linear(g.input("x", n), n, "u"), n, "v"), n, "w"), "sum")
+    g.loss(g.linear(g.linear(g.linear(g.input("x", n), n, "u"), n, "v"), n, "w"), CROSS_ENTROPY)
     return g
 
 

@@ -12,6 +12,7 @@ import pytest
 import torch
 
 from tensor_engine import Assumptions, Graph, derive_for, export_rules, load_rules, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Momentum, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
@@ -315,7 +316,7 @@ def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     pooled_tensor = g.pool(values_tensor, values_tensor, g.dim("block"), "pooled", bias=False)
     routed_read = g.linear(routed_tensor, d, "route_read")
     pooled_read = g.linear(pooled_tensor, d, "pool_read")
-    g.loss(g.add(routed_read, pooled_read, "loss"), "sum")
+    g.loss(g.add(routed_read, pooled_read, "loss"), CROSS_ENTROPY)
     laws = input_laws(g, {t: Mono() for t in g.tensors})
     assert laws["routed"] is Law.UNKNOWN
     assert laws["pooled"] is Law.UNKNOWN
@@ -428,7 +429,7 @@ def test_convolution_mean_capture_requires_a_patch_decomposition():
     channels = g.dim("channels", width=1)
     hidden = g.linear(g.input("x", channels, encoding="dense"), channels, "W_in")
     mean_input = g.act(hidden, "gelu", "mean_input")
-    g.loss(g.conv(mean_input, channels, g.dim("kernel"), "W_conv"), "sum")
+    g.loss(g.conv(mean_input, channels, g.dim("kernel"), "W_conv"), CROSS_ENTROPY)
 
     certificate = derive_for(g, RANK_ONE).capture["W_conv"]
     assert certificate.law is Law.MEAN
@@ -447,7 +448,7 @@ def test_grouped_mean_capture_requires_a_grouped_vjp_decomposition():
     hidden = g.linear(g.input("x", channels, encoding="dense"), channels, "W_in")
     mean_input = g.act(hidden, "gelu", "mean_input")
     output = g.grouped(mean_input, members, channels, "W_grouped")
-    g.loss(output, "sum")
+    g.loss(output, CROSS_ENTROPY)
 
     op = output.producer
     certificate = derive_for(g, RANK_ONE).capture["W_grouped"]
@@ -804,7 +805,7 @@ def test_stream_premises_come_only_from_co_leading_writes():
         routed = g.route(g.input("scores", experts, encoding="dense"),
                          g.input("members", (experts, width), encoding="dense"),
                          experts, Mono(), "routed", top_base_size=1)
-        g.loss(g.residual(stream, routed, "write", scale=scale), "sum")
+        g.loss(g.residual(stream, routed, "write", scale=scale), CROSS_ENTROPY)
         stated = {}
         laws = input_laws(g, {name: Mono() for name in g.tensors},
                           assumptions=Assumptions(capture_joint_law="independent"), stated=stated)
@@ -824,7 +825,7 @@ def test_parameter_premises_come_only_from_co_leading_uses():
                          experts, Mono(), "routed", top_base_size=1)
         routed = g.scale(routed, scale, "small_routed")
         conditional = g.linear(routed, width, "W_routed", shared="W")
-        g.loss(g.add(direct, conditional, "loss"), "sum")
+        g.loss(g.add(direct, conditional, "loss"), CROSS_ENTROPY)
         derivation = derive_for(g, RANK_ONE, Assumptions(capture_joint_law="independent"))
         assert derivation.capture["W"].law is Law.DIFFUSE
         assert derivation.capture["W"].law_stated == expected
@@ -885,7 +886,7 @@ def test_normalized_residual_capture_uses_difference_and_learned_step_scale():
     stream = g.stream(x, "stream", depth=Mono.of(depth=1))
     mean = g.act(x, "gelu", name="mean")
     stream = g.residual(stream, mean, "write", scale=Mono(), normalized="step")
-    g.loss(stream, "sum")
+    g.loss(stream, CROSS_ENTROPY)
     scales = {name: Mono() for name in g.tensors}
     scales["mean"] = Mono.of(width=-1)
     laws = input_laws(g, scales, param_scales={"step": Mono.of(width=-1)})

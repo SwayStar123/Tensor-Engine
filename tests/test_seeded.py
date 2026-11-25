@@ -9,6 +9,7 @@ import torch
 from experiments import seeded_escape_curved as curved
 from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint, seeded
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
 from tensor_engine.errors import DerivationError, LimitRefusal
@@ -488,7 +489,7 @@ def test_reduction_seed_counts_positions_and_exposure():
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     g.loss(g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed"),
-           "sum")
+           CROSS_ENTROPY)
     exposures = parameter_exposures(g, {op.output.name for op in g.ops if op.param is not None})
     assert exposures["expert"].scale == Mono.of(experts=-1)     # B a / N, a fixed
     for name in ("router", "expert"):
@@ -543,7 +544,7 @@ def test_symmetric_pairs_need_copies_and_equal_right_slices():
         if g is third:
             h = g.gain(h, "W_3", (copies, d))
         h = g.gain(h, "W_1", (copies, d))
-        g.loss(g.gain(h, "W_2", (copies, d)) if w_2 == "gain" else g.linear(h, d_out, "W_2", zero_init=True), "sum")
+        g.loss(g.gain(h, "W_2", (copies, d)) if w_2 == "gain" else g.linear(h, d_out, "W_2", zero_init=True), CROSS_ENTROPY)
     # W_2 keeps the copy axis (the mode moves its output: Gauss-Newton enters); W_3 is a third factor of the mode
     assert symmetric_pairs(derive_for(kept, SGD)) == symmetric_pairs(derive_for(third, SGD)) == []
     zero = Graph()

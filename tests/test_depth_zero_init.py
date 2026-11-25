@@ -5,6 +5,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (
     DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Coherence, Propagation)
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
@@ -94,7 +95,7 @@ def test_grown_near_identity_is_stated_only_on_a_growing_stream():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stream = graph.stream(graph.input("x", width), "stream", depth=Mono())
-    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()), "sum")
+    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()), CROSS_ENTROPY)
     fixed = derive_for(graph, ADAM)
     assert GROWN_MAP_NEAR_IDENTITY in zero.stated
     assert GROWN_MAP_NEAR_IDENTITY not in fixed.stated

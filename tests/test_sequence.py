@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
@@ -771,7 +772,7 @@ def _headed_lookup_attention(normed_over_heads: bool) -> Graph:
                over=(heads, d) if normed_over_heads else (d,))
     q, k, v = (g.linear(h, hd, f"W_{c}", over=(d,)) for c in "qkv")
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")
-    g.loss(g.linear(g.reshape(o, (g.dim("merged", width=2),), "merge"), vocab, "unembed"), "sum")
+    g.loss(g.linear(g.reshape(o, (g.dim("merged", width=2),), "merge"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -807,7 +808,7 @@ def test_a_falling_read_leaves_the_eps_of_norms_downstream_uncertified():
     read, and the upper-bound issue says the norm downstream is not certified where it falls."""
     g = _normed_attention(False, N(1), features=1)
     o = g.tensors["o"]
-    g.loss(g.norm(g.reshape(o, (g.dim("hn", width=1),), "merged"), "o_norm"), "sum")
+    g.loss(g.norm(g.reshape(o, (g.dim("hn", width=1),), "merged"), "o_norm"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     (issue,) = d.issues
     assert d.eps_crossovers() == set() and issue.endswith(

@@ -26,6 +26,7 @@ from unittest import mock
 import pytest
 import torch
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules,
                            torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
@@ -383,7 +384,7 @@ def _coherent_sums() -> Graph:
     h = g.act(g.linear(x, n, "W"), "relu", name="h")
     g.loss(g.feature_reduce(g.gain(h, "a", ()), (n,), (), "s", "sum", (2,), False))
     q, k = (g.expand(g.linear(x, n, f"W_{m}"), (n, n), m, new=(1,)) for m in "qk")
-    g.loss(g.contract(q, k, over=(n,), name="scores"), "sum")
+    g.loss(g.contract(q, k, over=(n,), name="scores"), CROSS_ENTROPY)
     return g
 
 
@@ -507,7 +508,7 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
     read = {id(t) for op in graph.ops for t in op.inputs} | {id(t) for t in graph.loss_inputs}
     for t in replaced[0]:
         if id(t) not in read:
-            graph.loss(t, "sum")
+            graph.loss(t, CROSS_ENTROPY)
     return graph
 
 

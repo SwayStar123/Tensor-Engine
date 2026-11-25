@@ -9,6 +9,7 @@ from torch import nn
 from experiments import sphere_step_rank as S
 from experiments import xarch_common as X
 from tensor_engine.calculus import Identity
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_optim import EngineOptimizer
 
 
@@ -129,7 +130,7 @@ def test_measurement_names_missing_scaling_metadata():
 
 def test_measure_closes_hooks_and_records_divergence(monkeypatch):
     tiny = X.Task("vit", lambda width, depth: nn.Sequential(nn.Linear(3, width, bias=False)), (2, 4),
-                  lambda model: (torch.randn(2, 3),), {"input_1": "BF"}, {}, "tiny", "sum", batch_size=2,
+                  lambda model: (torch.randn(2, 3),), {"input_1": "BF"}, {}, "tiny", CROSS_ENTROPY, batch_size=2,
                   check=False)
     monkeypatch.setitem(S.TASKS, "vit", tiny)
     X.engine.cache_clear()
@@ -244,7 +245,7 @@ def test_cli_smoke_writes_and_reports_two_widths(tmp_path, monkeypatch, capsys):
         {"input_1": "BF"},
         {},
         "tiny",
-        "sum",
+        CROSS_ENTROPY,
         batch_size=4,
         check=False,
     )

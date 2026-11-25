@@ -13,6 +13,7 @@ import pytest
 import torch
 
 from tensor_engine import Assumptions, Graph, Mono, rules
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import compression as C
 from tensor_engine.claims import routing
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
@@ -184,7 +185,7 @@ def _pool_op():
     d, block = g.dim("d", width=1), g.dim("block", compression=1)
     x = g.input("x", d, encoding="dense")
     out = g.pool(x, g.input("z", d, encoding="dense"), block, "pooled")
-    g.loss(out, "sum")
+    g.loss(out, CROSS_ENTROPY)
     return out.producer
 
 

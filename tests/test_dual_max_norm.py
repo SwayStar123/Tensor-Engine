@@ -11,6 +11,7 @@ import torch
 from scipy.optimize import minimize
 
 from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import Chain
 from tensor_engine.dual import DUAL, Dual
@@ -624,7 +625,7 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
     itself) and, on the user's module through the traced param groups, steps each third to unit RMS along its own
     gradient."""
     traced = trace(_Attention, _example, (8, 16), {name: "BTF" for name in ("query", "key", "value")},
-                   loss_reduction="sum")
+                   objective=CROSS_ENTROPY)
     norm = param_geometry(traced.graph)["attn.in_proj_bias"].norm
     assert norm.kind == "columns" and [use.slice for use in norm.uses] == THIRDS
     rules = parameterize(derive_for(traced.graph, DUAL), DUAL)

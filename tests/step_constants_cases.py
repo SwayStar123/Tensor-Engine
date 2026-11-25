@@ -20,6 +20,7 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine.errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
                            Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
@@ -79,7 +80,7 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
             return self.linear(source.transpose(1, 2))
 
     traced = trace(Projection, lambda model: (torch.randn(2, model.linear.in_features, 5),),
-                   (4, 8), {"source": "BFT"}, loss_reduction="sum")
+                   (4, 8), {"source": "BFT"}, objective=CROSS_ENTROPY)
     assert traced.graph.position_extents == {("source", 2): (5, Mono())}
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
@@ -2260,7 +2261,7 @@ def test_norm_prediction_includes_epsilon_and_layer_centring(kind):
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, kind=kind, eps=4.0)
-    graph.loss(output, "sum")
+    graph.loss(output, CROSS_ENTROPY)
     model = GraphModel(graph, None, {}, Shape({"d": 8}, {"width": 1.0}, {}))
     x = torch.randn(2000, 1, 8, generator=torch.Generator().manual_seed(42))
     if kind != "layer":
@@ -2274,7 +2275,7 @@ def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execu
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, default_eps=True)
-    graph.loss(output, "sum")
+    graph.loss(output, CROSS_ENTROPY)
     model = GraphModel(graph, None, {}, Shape({"d": 4}, {"width": 1.0}, {})).double()
     x = torch.full((1, 1, 4), 1e-5, dtype=torch.float64)
     executed = model(None, inputs={"x": x})[0][0].square().mean().sqrt()
@@ -2290,7 +2291,7 @@ def test_l2_prediction_matches_torch_across_dimensions_and_epsilon(dimensions, e
     graph = Graph()
     dims = tuple(graph.dim(f"d{i}", width=1) for i in range(len(dimensions)))
     output = graph.norm(graph.input("x", dims), "norm", gain=False, kind="l2", eps=eps)
-    graph.loss(output, "sum")
+    graph.loss(output, CROSS_ENTROPY)
     shape = Shape({d.name: size for d, size in zip(dims, dimensions)}, {"width": 1.0}, {})
     model = GraphModel(graph, None, {}, shape).double()
     x = torch.ones((1, 1, *dimensions), dtype=torch.float64)
@@ -2314,7 +2315,7 @@ def test_layer_norm_states_its_centring_assumption(source):
     else:
         x = graph.norm(x, "first", gain=False, kind="layer", eps=0.0)
     output = graph.norm(x, "norm", gain=False, kind="layer", eps=4.0)
-    graph.loss(output, "sum")
+    graph.loss(output, CROSS_ENTROPY)
     stated = PRIMITIVES["norm"].stated(output.producer)
     assumption = next(item for item in stated if item.name == "LayerNorm uncorrelated coordinates")
     assert "sum_{i != j} E[x_i x_j] = 0" in assumption.statement      # what `centred_mean_square` needs
@@ -2712,7 +2713,7 @@ def _self_attention_on_input():
     width, head = g.dim("width", width=1), g.dim("head", width=1)
     x = g.input("x", width, encoding="dense")
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
-    g.loss(g.attend(g.softmax(scores, "probs", mask="causal"), x, "attended"), "sum")
+    g.loss(g.attend(g.softmax(scores, "probs", mask="causal"), x, "attended"), CROSS_ENTROPY)
     return g
 
 
@@ -2723,7 +2724,7 @@ def _tanh_stack(layers):
     h = g.input("x", g.dim("in"), encoding="dense")
     for i in range(1, layers + 1):
         h = g.act(g.linear(h, width, f"W_{i}"), "tanh", f"h{i}")
-    g.loss(h, "sum")
+    g.loss(h, CROSS_ENTROPY)
     return g
 
 

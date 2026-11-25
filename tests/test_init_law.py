@@ -10,6 +10,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 from tensor_engine.model_zoo.models import mlp
@@ -317,7 +318,7 @@ def _hidden_only():
     g = Graph()
     d = g.dim("d", width=1)
     h = g.norm(g.linear(g.input("x", d), d, "W1"), "ln")
-    g.loss(g.linear(g.act(h, "relu"), d, "W2"), "sum")
+    g.loss(g.linear(g.act(h, "relu"), d, "W2"), CROSS_ENTROPY)
     return g
 
 

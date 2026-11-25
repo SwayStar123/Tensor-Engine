@@ -30,6 +30,7 @@ import torch
 
 from experiments.attn_step2 import closed_form
 from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE, SPREAD_ATTENTION_BEYOND_SAMPLE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import attnres_graph
@@ -442,7 +443,7 @@ def test_sink_softmax_states_the_rate_through_its_sink():
     """Data-only scores: the trained sink logit is the one trained logit, over the growing keys."""
     g = Graph(seq=Mono.of(seq=1))
     heads = g.dim("heads", width=1)
-    g.loss(g.sink_softmax(g.input("scores", heads, encoding="dense"), "probs"), "sum")
+    g.loss(g.sink_softmax(g.input("scores", heads, encoding="dense"), "probs"), CROSS_ENTROPY)
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
 
 
@@ -455,7 +456,7 @@ def _sinkhorn_graph(count: dict[str, int]):
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", **count)
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    g.loss(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"), "sum")
+    g.loss(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"), CROSS_ENTROPY)
     return g
 
 

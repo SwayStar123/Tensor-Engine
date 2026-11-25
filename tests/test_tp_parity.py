@@ -13,6 +13,7 @@ import pytest
 import torch
 
 from tensor_engine.graph import Graph
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.provenance import OWN, Parity, odd_product, par_mul, source
 from tensor_engine.tp.series import UNDETERMINED, Families, Scalar, Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
@@ -680,7 +681,7 @@ def test_a_smooth_map_onto_other_growing_dims_that_loses_a_source_is_refused():
     from tensor_engine.tp.program import LimitModel
     graph = Graph()
     scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
-    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"), "sum")
+    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"), CROSS_ENTROPY)
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1, "e": 1}, virtual=64)
     u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
@@ -699,7 +700,7 @@ def test_a_drop_that_is_no_sum_is_refused_and_a_sum_or_a_kept_axis_is_not():
     from tensor_engine.tp.program import LimitModel
     graph = Graph()
     scalar, d = graph.dim("scalar"), graph.dim("d", width=1)
-    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"), "sum")
+    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"), CROSS_ENTROPY)
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1}, virtual=64)
     u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
@@ -719,7 +720,7 @@ def test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused():
     from tensor_engine.tp.program import LimitModel
     graph = Graph()
     scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
-    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"), "sum")
+    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"), CROSS_ENTROPY)
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1, "e": 1}, virtual=64)
     u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
@@ -928,7 +929,7 @@ def test_expanded_coordinates_do_not_count_as_independent_contraction_samples():
     graph = Graph()
     scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
     h = graph.linear(graph.input("x", scalar, encoding="dense"), d, "W")
-    graph.loss(h, "sum")
+    graph.loss(h, CROSS_ENTROPY)
     derivation = derive_for(graph, SGD)
     virtual = 64
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,

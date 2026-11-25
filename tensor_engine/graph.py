@@ -27,6 +27,7 @@ from .assumptions import Stated
 from .errors import DerivationError
 from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
 from .norm_ball import NormBall, is_column_lookup
+from .objectives import Objective
 
 
 @dataclass(frozen=True)
@@ -361,7 +362,7 @@ class Graph:
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
-        self.loss_reductions: dict[str, str] = {}      # loss input -> its external objective's reduction (`loss`)
+        self.objectives: dict[str, Objective] = {}    # loss input -> its objective (`loss`)
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
@@ -474,32 +475,22 @@ class Graph:
             raise ValueError(f"parameter {op.param.name!r} already has the norm ball {op.param.ball}, not {ball}")
         op.param.ball = ball
 
-    def loss(self, logits: Tensor, reduction: str | None = None) -> None:
-        """Mark ``logits`` as the loss boundary, averaged over its positions (`solve.mean_shares`): a traced objective
-        (no feature dims) or an external one's input, whose ``reduction`` of each position's entries is "sum" (or a
-        fixed count) or "mean" (`loss_denominator`); a weighted or sparse one is not declarable. Undeclared over a
-        growing dim, or with nothing to reduce, raises."""
-        from .primitives.base import read_pairs
-        if reduction not in (None, "sum", "mean"):
-            raise ValueError(f"{logits.name}: loss reduction {reduction!r} is not 'sum' or 'mean'")
-        if reduction is not None and not logits.dims:
-            raise ValueError(f"{logits.name} has no feature entries left to reduce: its traced reduction is the "
-                             "objective's, declare none")
-        if reduction is None and any(dim.size.powers for dim in logits.dims):
-            raise ValueError(f"{logits.name}'s dims {[str(d) for d in logits.dims]} grow: declare how its external "
-                             "objective reduces them, Graph.loss(t, 'sum' | 'mean') or trace(loss_reduction=), or "
-                             "trace the objective")
+    def loss(self, logits: Tensor, objective: Objective | None = None) -> None:
+        """Mark ``logits`` as a loss boundary, read under ``objective`` (`objectives.Objective`: its law and its reductions
+        over features, positions and batch; None: nothing declared, refused wherever a reader needs a field)."""
+        from .primitives.base import pairwise_contractions, read_pairs
+        objective = Objective() if objective is None else objective
+        if not isinstance(objective, Objective):
+            raise ValueError(f"{logits.name}: a loss objective is an `Objective`, not {objective!r}")
+        if logits.name in self.objectives:
+            raise ValueError(f"{logits.name} is already a loss boundary: one objective per tensor")
+        if not logits.dims and not pairwise_contractions(logits) and (
+                objective.features is not None or objective.law in ("cross_entropy", "mse")):
+            raise ValueError(f"{logits.name} has no feature entries: its traced reductions are the objective's, "
+                             "declare neither a feature reduction nor a law over classes or targets")
         self.loss_inputs.append(logits)
-        if reduction is not None:
-            self.loss_reductions[logits.name] = reduction
+        self.objectives[logits.name] = objective
         read_pairs(logits)
-
-    def loss_denominator(self, t: Tensor) -> Mono:
-        """The count loss input ``t``'s external objective divides each position's sum by, relative to the base:
-        its feature entries' under a declared mean (`loss`), else one. The backward seed is its inverse."""
-        if self.loss_reductions.get(t.name) != "mean":
-            return ONE
-        return sum((dim.size for dim in t.dims), ONE)
 
     # ----- internals ----------------------------------------------------------------
     @staticmethod

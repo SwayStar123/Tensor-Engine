@@ -14,6 +14,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import Mono, derive
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
@@ -1284,7 +1285,7 @@ def test_eval_batch_norm_whose_running_variance_grows_with_the_width_rejects():
 
     def traced(variance):
         return trace(lambda width: Norm(width, variance), lambda m: (torch.randn(4, m.norm.num_features),),
-                     (128, 256), {"x": "BF"}, loss_reduction="sum")
+                     (128, 256), {"x": "BF"}, objective=CROSS_ENTROPY)
 
     assert traced(lambda width: 1.0)
     with pytest.raises(FrontendError, match="norm: the running variance's inverse deviation has RMS .* changes with "
@@ -1739,10 +1740,10 @@ class _RandomBranch(nn.Module):
 @pytest.mark.parametrize("probability", [0.0, 0.5])
 def test_random_control_flow_rejects_in_training_and_traces_in_eval(probability, use_export):
     build = lambda train: lambda width: _RandomBranch(width, probability).train(train)  # noqa: E731
-    traced = trace(build(False), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export, loss_reduction="sum")
+    traced = trace(build(False), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export, objective=CROSS_ENTROPY)
     assert set(traced.graph.params) == {"layer.weight", "layer.bias"}
     with pytest.raises(FrontendError) as error:
-        trace(build(True), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export, loss_reduction="sum")
+        trace(build(True), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export, objective=CROSS_ENTROPY)
     assert str(error.value) == (
         "the forward branches on a random draw (e.g. LayerDrop: `if torch.rand([]) < p`); torch reports its condition "
         "computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace with the branch "
@@ -1763,8 +1764,8 @@ def test_python_and_numpy_random_control_flow_rejects_in_training(draw):
         random.seed(seed)
         numpy.random.seed(seed)
         with pytest.raises(FrontendError, match="FX tracing failed .the forward drew random numbers in Python"):
-            trace(lambda width: Drop(width, 0.5).train(), TOKENS, (8, 16), {"x": "BTF"}, loss_reduction="sum")
-    traced = trace(lambda width: Drop(width, 0.5).eval(), TOKENS, (8, 16), {"x": "BTF"}, loss_reduction="sum")
+            trace(lambda width: Drop(width, 0.5).train(), TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    traced = trace(lambda width: Drop(width, 0.5).eval(), TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     assert set(traced.graph.params) == {"layer.weight", "layer.bias"}
 
 
@@ -1934,7 +1935,7 @@ def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spelling
     """``einsum`` is its definition, a batched matmul between permutations; a parameter readout ``x @ W.t()`` is
     ``F.linear(x, W)``."""
     from tensor_engine import ADAM, MUON
-    graphs = {s: trace(lambda width: model(width, s), example, (8, 16), layouts, loss_reduction=reduction).graph
+    graphs = {s: trace(lambda width: model(width, s), example, (8, 16), layouts, objective=reduction).graph
               for s in ("einsum", *spellings)}
     assert all([op.kind for op in graphs[s].ops] == [op.kind for op in graphs["einsum"].ops] for s in spellings)
     for optimizer in (ADAM, MUON):

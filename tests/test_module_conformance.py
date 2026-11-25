@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
@@ -967,7 +968,7 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
             return self.conv(x)
 
     example = lambda model: (torch.randn(2, model.conv.in_channels, 4, 4),)  # noqa: E731
-    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, loss_reduction="sum")
+    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
                                 parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
@@ -1027,7 +1028,7 @@ def test_user_module_conformance_rejects_unequal_stack_blocks():
 def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multiplier():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
-                   loss_reduction="sum")
+                   objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
@@ -1049,8 +1050,8 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     marked = partial(ReluStack, block=MarkedReluBlock)
     axes = {"width": (8, 16), "depth": (1, 2)}
-    traced = trace(marked, example, None, {"x": "BTF"}, axes=axes, loss_reduction="sum")
-    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes, loss_reduction="sum").graph),
+    traced = trace(marked, example, None, {"x": "BTF"}, axes=axes, objective=CROSS_ENTROPY)
+    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes, objective=CROSS_ENTROPY).graph),
                        ADAM)
     derivation = derive(traced.graph, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
@@ -1128,7 +1129,7 @@ PRENORM_EXAMPLE = lambda model: (torch.randn(2, 4, model.blocks[0].up.in_feature
 
 def _prenorm_case():
     traced = trace(PreNormStack, PRENORM_EXAMPLE, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
-                   loss_reduction="sum")
+                   objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     return traced, derivation, parameterize(derivation, ADAM)
 
@@ -1164,7 +1165,7 @@ class RootPreNormStack(nn.Module):
 def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
     traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
-                   loss_reduction="sum")
+                   objective=CROSS_ENTROPY)
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,

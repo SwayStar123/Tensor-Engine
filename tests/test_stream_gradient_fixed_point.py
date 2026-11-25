@@ -4,6 +4,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation, fixpoint, solve
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import ONE, freed, mono_max
 from tensor_engine.onset import loss_ignored
 from tensor_engine.rules import ParamScales
@@ -17,7 +18,7 @@ def _block(sigma):
     width = graph.dim("hidden", base_size=2, width=1)
     start = graph.stream(graph.input("x", width, encoding="dense"), "stream", depth=ONE)
     branch = graph.linear(start, width, "W")
-    graph.loss(graph.residual(start, branch, "res", scale=n(width="-1/2")), "sum")
+    graph.loss(graph.residual(start, branch, "res", scale=n(width="-1/2")), CROSS_ENTROPY)
     graph.freeze("W")
     return graph, {"W": ParamScales(n(width=sigma), None)}
 

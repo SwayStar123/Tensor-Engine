@@ -18,6 +18,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules, solve
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED, PEAK_STEP_ONSET, SGD_PEAK,
                                        UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
 from tensor_engine.claims.core import read_under
@@ -91,7 +92,7 @@ def gated_mix(readout: bool = True) -> Graph:
     if readout:
         g.loss(g.linear(mixed, vocab, "W_out"))
     else:
-        g.loss(mixed, "sum")
+        g.loss(mixed, CROSS_ENTROPY)
     return g
 
 

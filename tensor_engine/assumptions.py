@@ -1951,6 +1951,7 @@ class DataLaw:
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
+    target_rms: float = 1.0           # a squared error's real targets: zero-mean, independent entries (`mse_targets`)
     declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
 
     def __post_init__(self):
@@ -1977,6 +1978,11 @@ class DataLaw:
         return cls(None if tokens is None else law(tokens),
                    law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None,
                    targets_filled=targets is None and tokens is not None)
+
+    def mse_targets(self) -> Stated:
+        """What a squared error's first step reads of its targets."""
+        return Stated("squared-error targets", f"real targets zero-mean, RMS {self.target_rms:g}, independent of the "
+                      "inputs and across entries")
 
     def statements(self) -> tuple[Stated, ...]:
         """What the constants assume about the data, for the report."""

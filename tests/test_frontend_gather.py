@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for, format_table, parameterize, structural
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.lipschitz import Measured, const
@@ -492,7 +493,7 @@ def test_a_slice_by_a_runtime_extent_executes_at_other_extents():
         def forward(self, x):
             return self.proj(x)[:, :x.shape[1] // 2]
 
-    traced = trace(Halved, TOKENS, (8, 16), {"x": "BTF"}, loss_reduction="sum")
+    traced = trace(Halved, TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     for positions in (6, 7):
         _check_at(Halved(8), (torch.randn(2, positions, 3),), traced)
 

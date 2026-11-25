@@ -47,8 +47,11 @@ from scipy import optimize, stats
 from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                            KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
+from ..exponents import ONE
 from ..graph import Dim, Op
 from ..init_law import InitLaw
+from ..objectives import law as objective_law
+from ..objectives import seed as objective_seed
 from ..parameterization import Status
 from ..sde import Undetermined
 from ..torch_ops import ENCODINGS
@@ -192,10 +195,14 @@ def _rms(x: torch.Tensor) -> float:
 
 def _readout(graph) -> Op:
     """The loss input's producer, refused unless it is the limit readout the estimator integrates (`KAPPA_LIMIT_READOUT`):
-    one loss input, a plain linear map of an untied parameter from growing to fixed dims, the classes one fixed dim."""
+    one loss input, a cross-entropy at seed one (`objectives.seed`, every axis), a plain linear map of an untied
+    parameter from growing to fixed dims, the classes one fixed dim."""
     if len(graph.loss_inputs) != 1:
         raise LimitRefusal(f"{len(graph.loss_inputs)} loss inputs: the limit readout reads one")
     (t,) = graph.loss_inputs
+    if objective_law(graph, t) != "cross_entropy" or objective_seed(graph, t) != ONE:
+        raise LimitRefusal(f"{t.name}: the limit readout's residual and Hessian are a cross-entropy's at seed one "
+                           f"(here law {objective_law(graph, t)!r}, seed {objective_seed(graph, t)})")
     op = t.producer
     if op is None or op.param is None or not executes_plain_linear(op):
         raise LimitRefusal(f"the loss input {t.name} is not a plain linear readout's output: the class contractions of the "
