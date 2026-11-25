@@ -2278,7 +2278,9 @@ def _structural_zeros(graph):
              "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1}
     first["step"] = first["own"] = first["param"]      # a class's own step moves nothing where its update is zero
     first["init"] = lambda n: False     # a zero init is not measured (`_module_measure`)
-    first["decay"] = lambda n: False    # a nonzero weight decays (a zero one is not measured, `_class_changes`)
+    # a nonzero weight decays (a zero one is not measured, `_class_changes`), reaching the loss inputs only through a use
+    # whose output's gradient is nonzero at init
+    first["decay"] = lambda n: all(o.grad[op.output.name] != 1 for op in param_uses(graph, n))
     return lambda quantity, name: first[quantity](name)
 
 

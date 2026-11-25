@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.validate import Check, module_conformance, n_tests, t_isf
+from tensor_engine.validate import Check, Finding as Deterministic, module_conformance, n_tests, t_isf
 
 ALPHA = 0.05        # the level of one run's test (a module under one optimizer, every axis)
 PILOT = 4
@@ -95,7 +95,8 @@ def gated(checks: Mapping[Key, Check]) -> dict[Key, Check]:
 
 
 def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_seed: int, scale: int = 1) -> Look:
-    """One `module_conformance` run at ``case.ratios`` times ``scale``; an exactly zero row raises `ZeroRow`."""
+    """One `module_conformance` run at ``case.ratios`` times ``scale``; an exactly zero row raises `ZeroRow`, a failing
+    deterministic finding (no slope: `validate.Finding`) a ValueError."""
     ratios = {axis: tuple(scale * r for r in rs) for axis, rs in case.ratios.items()}
     try:
         result = module_conformance(case.build, case.example, traced, derivation, rules, optimizer, ratios=ratios,
@@ -106,7 +107,11 @@ def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_see
             raise
         quantity, name, form, axis = zero.groups()
         raise ZeroRow(quantity, name, axis, form.startswith("unexpected")) from error
-    look = Look({(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks})
+    failed = [str(c) for checks in result.values() for c in checks if isinstance(c, Deterministic) and c.failed]
+    if failed:
+        raise ValueError(f"deterministic findings fail: {failed}")
+    look = Look({(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks
+                 if isinstance(c, Check)})
     look.unobservable = tuple((u.axis, u.quantity, u.name) for u in result.unobservable)
     return look
 
