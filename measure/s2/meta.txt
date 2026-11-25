@@ -1,0 +1,10 @@
+shard=2/8 commit=36af1ac7d1bd744ac0a50ac4003d46bd2fda91f4
+start_utc_epoch=1795592706
+end_utc_epoch=1795596187
+elapsed_s=3481
+nproc=4
+total_ram=MemTotal:       16473316 kB
+exit_code=1
+summary=1 failed, 2790 passed, 1 xfailed, 83 warnings in 3478.64s (0:57:58)
+max_rss_kb=4273404
+note=--write-file-times rejects -m, and --expect-failure needs --write-file-times; both dropped (file_rows.diff empty). First attempts: usage errors, then a run killed at ~97% when its wrapper was stopped (log_killed_attempt1.txt); this is the complete rerun.

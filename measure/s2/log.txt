@@ -1,0 +1,1454 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2792 items]
+
+........................................................................ [  2%]
+........................................................................ [  5%]
+...............................................................x........ [  7%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+..................................F..................................... [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................                 [100%]
+=================================== FAILURES ===================================
+__________ test_limit_parameter_map_runs_forward_backward_and_update ___________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_limit_parameter_map_runs_forward_backward_and_update():
+        graph = Graph()
+        d = graph.dim("d")
+        output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
+        op = output.producer
+        op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square())
+        graph.loss(output)
+        derivation = derive_for(graph, SGD)
+        model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                           {"d": 3}, base_lr=0.1, virtual=8, sample=16)
+        parameter = model.params["gain__0"]
+        parameter.value = model.param_init["gain__0"] = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
+        x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
+        values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
+        torch.testing.assert_close(values[("gain", 0)].value.coef(0), 16 * x)
+        model.backward(torch.zeros(1, 1, dtype=torch.long))
+        upstream = torch.softmax(16 * x, -1)
+        upstream[..., 0] -= 1
+        expected_gradient = (upstream * x * 8).reshape(-1)
+>       torch.testing.assert_close(parameter.grad.coef(0), expected_gradient)
+                                   ^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'coef'
+
+tests/test_tp_review_regressions.py:66: AttributeError
+=============================== warnings summary ===============================
+tests/test_release_train.py: 56 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py: 18 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py::test_sparse_moe_runs_forward_and_backward_under_bf16_autocast
+  /usr/local/lib/python3.13/site-packages/torch/nn/functional.py:3012: UserWarning: Mismatch dtype between input and weight: input dtype = c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/layer_norm.cpp:347.)
+    return torch.rms_norm(input, normalized_shape, weight, eps)
+
+tests/test_propagation.py::test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight[sgd]
+tests/test_tp_exact_zeros.py::test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps[1]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+  /home/user/Tensor-Engine/tensor_engine/activations.py:443: RuntimeWarning: overflow encountered in exp
+    "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
+
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_streaming_writer_has_bounded_writes
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=2554) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+--------------------- generated xml file: /tmp/m/junit.xml ---------------------
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================== slowest durations ===============================
+816.92s call     tests/test_tp_kappa_conformance.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[sgd]
+787.04s call     tests/test_tp_kappa_conformance.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[adam]
+676.96s call     tests/test_tp_kappa_conformance.py::test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance
+478.89s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step
+432.29s call     tests/test_tp_kappa_rescale_adam.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[adam]
+359.15s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[adam]
+330.94s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[sgd]
+93.21s call     tests/test_release_train.py::test_resume_is_bit_exact[deepseek]
+91.67s call     tests/test_release_train.py::test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants[deepseek]
+50.54s call     tests/test_fuzz_understate.py::test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own
+46.05s call     tests/test_delta_rule_value.py::test_a_hidden_value_rule_is_detected_and_the_exchanged_point_is_not
+35.20s call     tests/test_coupled_gate.py::test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau
+33.35s call     tests/test_delta_rule_value.py::test_a_deeper_unnormalised_erasing_key_measures_its_derived_slopes
+32.73s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_the_tolerance[0.125]
+30.76s call     tests/test_propagation.py::test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo[two_stage_stack]
+30.02s call     tests/test_delta_rule_value.py::test_an_unnormalised_erasing_key_is_kept_a_contraction_once_trained
+28.50s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_the_tolerance[-0.125]
+28.27s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_zero_drift_for_falls
+27.82s call     tests/test_frontier_replicas_kimi_k3.py::test_liveness_matches_the_replica_modules_gradients[kimi_k3_residual]
+22.90s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_when_divergence_depends_on_the_loss
+22.73s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_every_layers_indexer_is_live_through_its_own_objective[deepseek_v41_headwise]
+22.43s call     tests/test_fuzz_understate.py::test_a_flagged_recipe_is_confirmed_minimised_and_reconfirmed_on_fresh_seeds
+19.47s setup    tests/test_fuzz_understate.py::test_a_hunt_writes_consistent_records_and_resumes
+18.64s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt1-<lambda>2]
+17.95s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-sgd]
+16.99s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-ngpt]
+16.82s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-adam]
+16.80s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-muon]
+16.57s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_normalized_alpha_half-muon]
+16.22s setup    tests/test_delta_rule_value.py::test_value_and_mixer_slopes_match_the_engine
+16.17s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_tiny_noise
+15.77s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt0-<lambda>2]
+15.47s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-hyperp]
+15.09s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[readout_stack-sgd]
+15.07s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_liveness_matches_the_replica_modules_gradients[deepseek_v41_headwise]
+14.77s call     tests/test_coupled_gate.py::test_gate_pipeline_fixes_a_nearly_noiseless_zero_drift_at_two_compared_seeds
+14.76s call     tests/test_tp_parity.py::test_a_trace_is_identical_with_and_without_the_sliced_products[moe-one-hot]
+14.53s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_normalized_alpha_half-sgd]
+14.46s call     tests/test_kappa_limit_readout.py::test_p84_old_readout_series
+14.39s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_normalized_alpha_half-hyperp]
+13.83s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_normalized_alpha_half-adam]
+13.40s call     tests/test_step_constants_3.py::test_shipped_optimizers_take_a_first_step_on_a_multi_position_model
+12.31s call     tests/test_held_rules.py::test_a_crossed_init_held_is_refused_only_where_a_failed_requirement_reads_it[upstream]
+11.96s call     tests/test_delta_rule_value.py::test_a_deeper_unnormalised_erasing_key_keeps_its_erasure
+11.59s call     tests/test_tp_compare_conventions.py::test_an_update_before_its_width_onset_is_onset[readout_into_stack-mid.up]
+11.44s call     tests/test_held_rules.py::test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed
+11.33s call     tests/test_tp_parity.py::test_a_trace_is_identical_with_and_without_the_sliced_products[moe-gathered]
+10.92s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_normalized_alpha_half-ngpt]
+10.74s call     tests/test_claim_readers.py::test_reading_them_needs_no_torch
+9.88s call     tests/test_delta_mixers_gate.py::test_every_damped_optimizer_sizes_eps_at_the_runs_smallest_reading[adam]
+9.81s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_alpha_half-adam]
+9.68s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_alpha_half-muon]
+9.47s call     tests/test_claims_norm_adam.py::test_relu_outputs_concentrate
+9.41s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_alpha_half-ngpt]
+9.27s call     tests/test_exchange.py::test_certified_points_train_identically_at_two_depths[muon]
+9.20s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_alpha_half-sgd]
+9.00s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[quartic]
+8.83s call     tests/test_exchange.py::test_certified_points_train_identically_at_two_depths[adam]
+7.95s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_alpha_half-muon]
+7.83s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_alpha_half-hyperp]
+7.64s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_alpha_half-sgd]
+7.59s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_alpha_half-hyperp]
+7.43s call     tests/test_propagation.py::test_a_share_above_its_per_axis_product_that_no_failed_requirement_rests_on_is_kept_and_noted
+7.37s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[diverge]
+7.32s call     tests/test_fuzz_understate.py::test_a_hunt_through_disposable_workers_matches_its_in_process_records
+6.75s call     tests/test_release_train.py::test_ddp_checkpoint_stores_the_replicated_state_once
+6.67s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[hdit]
+6.56s call     tests/test_tp_parity.py::test_growing_output_fluctuation_laws_match_finite_width_sums
+6.51s call     tests/test_fuzz_understate.py::test_nothing_is_floored_where_no_quantity_is_an_exact_zero
+6.45s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[deep_normalized_alpha_half]
+6.20s call     tests/test_delta_mixers_gate.py::test_every_row_of_the_limit_agrees_under_the_engines_rules[kda]
+6.07s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[hdit-adam]
+5.93s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[qk-sgd]
+5.79s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_alpha_half-ngpt]
+5.79s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_normalized_alpha_half-sgd]
+5.77s call     tests/test_exchange.py::test_certified_points_train_identically_at_two_depths[sgd]
+5.76s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[hdit-sgd]
+5.53s call     tests/test_release_train.py::test_fsdp_checkpoint_preserves_absent_optimizer_state
+5.49s call     tests/test_tp_parity.py::test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout
+5.48s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_normalized_alpha_half-adam]
+5.38s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_alpha_half-adam]
+5.36s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[mnar]
+5.22s call     tests/test_demos_seeds.py::test_simulate_runs_each_sequential_design_at_its_own_spending
+5.18s call     tests/test_kappa_limit_readout.py::test_p84_limit_readout_has_no_k_over_v_term[4-2]
+5.15s call     tests/test_release_stage1.py::test_coord_resumes_a_killed_run_exactly
+4.89s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[cubic]
+4.87s call     tests/test_coupled_gate.py::test_gate_pipeline_fails_the_reviews_well_jumping_drift[256]
+4.84s call     tests/test_release_train.py::test_two_process_cpu_matches_single_process[fsdp]
+4.83s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[moe]
+4.62s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case1]
+4.62s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[edge]
+4.61s call     tests/test_release_train.py::test_two_process_cpu_matches_single_process[ddp]
+4.57s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[moe_unnormalized-adam]
+4.55s call     tests/test_held_rules.py::test_a_crossed_init_held_on_init_independent_rays_is_stated
+4.51s call     tests/test_release_train.py::test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants[llama]
+4.46s call     tests/test_propagation.py::test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo[hourglass]
+4.05s call     tests/test_kappa_limit_readout.py::test_p84_limit_readout_has_no_k_over_v_term[4-4]
+4.03s call     tests/test_step_constants_3.py::test_large_correlated_gradient_draw_keeps_rank_one
+4.02s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[readout_stack]
+4.02s call     tests/test_calculus.py::test_depth_rules_match_qiu_et_al_appendix_c
+3.91s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[moe_unnormalized]
+3.91s call     tests/test_fuzz_understate.py::test_every_candidate_is_confirmed_on_the_wide_window_under_its_own_key
+3.87s setup    tests/test_axis_rule_diff.py::test_rows_are_the_derivations
+3.87s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[moe-adam]
+3.85s call     tests/test_calculus.py::test_full_rank_shampoo_and_soap_are_orthogonalisation
+3.79s call     tests/test_decay_reading.py::test_a_blocks_step_share_is_l_to_the_alpha_minus_one[alpha1]
+3.79s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_headwise_replica_traces_both_query_stacks_and_the_matrix_assignment
+3.76s call     tests/test_kappa_limit_readout.py::test_p84_limit_readout_has_no_k_over_v_term[2-2]
+3.69s call     tests/test_kappa_limit_readout.py::test_p84_limit_readout_has_no_k_over_v_term[2-4]
+3.66s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_known_reads_name_the_full_replicas_ops[deepseek_v41_headwise]
+3.66s call     tests/test_tp_parity.py::test_a_trace_is_identical_with_and_without_the_sliced_products[tied transformer-one-hot]
+3.60s call     tests/test_release_stage1.py::test_coord_output_killed_while_published_is_not_taken_as_done
+3.58s call     tests/test_frontier_replicas_kimi_k3.py::test_known_reads_name_the_full_replicas_ops[kimi_k3_residual]
+3.45s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_alpha_half-adam]
+3.43s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[qk-muon]
+3.41s call     tests/test_kappa_limit_readout.py::test_plug_in_square_has_the_k_over_v_bias
+3.38s call     tests/test_min_width_residual.py::test_the_child_process_draws_the_in_process_values_bit_for_bit
+3.35s call     tests/test_tp_parity.py::test_bit_masks_pickle_by_entries_across_processes
+3.31s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_alpha_half-sgd]
+3.29s call     tests/test_fuzz_understate.py::test_the_confirmation_measures_every_quantity_on_the_wide_window
+3.25s call     tests/test_held_rules.py::test_a_crossed_init_held_is_refused_only_where_a_failed_requirement_reads_it[entered]
+3.22s call     tests/test_tp_compare_conventions.py::test_a_cancelled_key_bias_is_held_at_its_init_and_the_limit_agrees[sgd]
+3.16s call     tests/test_provenance.py::test_rank_bottleneck_onset_from_the_graph
+3.16s call     tests/test_calculus.py::test_chains_give_the_classic_closed_forms
+3.16s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[deep_alpha_half]
+3.07s call     tests/test_release_stage1.py::test_coord_refuses_a_checkpoint_of_other_code[uncommitted edits]
+3.06s call     tests/test_release_stage1.py::test_coord_refuses_to_resume_a_gate_under_another_schedule
+3.06s call     tests/test_stream_fixed_point.py::test_random_routed_streams_settle_at_the_kleene_limit[6]
+3.02s call     tests/test_first_step_pool.py::test_the_gain_gate_catches_the_wrong_shared_input_factor[plain-16-480-False]
+3.00s setup    tests/test_held_rules.py::test_a_crossed_init_held_on_budget_reports_its_gap_and_exports_it
+2.96s call     tests/test_tp_compare_conventions.py::test_step_orders_read_the_forward_at_that_step[sgd]
+2.95s call     tests/test_propagation.py::test_a_routed_stack_reads_its_change_on_the_active_members_rows
+2.94s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[qk-adam]
+2.89s call     tests/test_release_stage1.py::test_coord_refuses_a_checkpoint_of_other_code[unknown commit]
+2.88s call     tests/test_stream_fixed_point.py::test_a_route_flip_stream_settles_at_its_least_fixed_point
+2.87s call     tests/test_claims_stable_degree.py::test_degree_p_averages_of_the_trained_network_converge
+2.83s call     tests/test_delta_rule_value.py::test_the_projection_order_does_not_pick_the_point_on_the_orbit
+2.83s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[readout_stack-adam]
+2.82s call     tests/test_fuzz_understate.py::test_the_one_sided_excess_is_the_least_band_at_which_a_run_does_not_fire[growth-tolerance]
+2.80s call     tests/test_fuzz_understate.py::test_pure_seed_noise_fires_under_at_most_at_the_stated_level
+2.78s call     tests/test_precision_rounding.py::test_round_to_nearest_null_drops_small_updates_and_sr_keeps_them[fmt1]
+2.77s call     tests/test_release_stage1.py::test_coord_refuses_a_checkpoint_of_other_code[commit]
+2.76s call     tests/test_stream_fixed_point.py::test_random_routed_streams_settle_at_the_kleene_limit[5]
+2.73s call     tests/test_claim_readers.py::test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field
+2.73s call     tests/test_fuzz_understate.py::test_the_one_sided_excess_is_the_least_band_at_which_a_run_does_not_fire[shrinkage-over_tolerance]
+2.71s call     tests/test_stream_fixed_point.py::test_random_routed_streams_settle_at_the_kleene_limit[4]
+2.70s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[attnres-sgd]
+2.67s call     tests/test_param_groups.py::test_no_base_weight_decay_is_no_decay_not_the_optimizers_default
+2.66s call     tests/test_release_stage1.py::test_coord_refuses_a_checkpoint_of_another_run
+2.61s call     tests/test_claims_attention_heads.py::test_limit_exact_matches_monte_carlo
+2.54s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[pretrained_ngpt-adam]
+2.53s call     tests/test_first_step_pool.py::test_refusals_name_what_is_missing
+2.48s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case11]
+2.48s call     tests/test_propagation.py::test_a_tied_head_has_no_opposite_source_because_the_embedding_lookup_has_no_input_change
+2.43s call     tests/test_tp_compare_conventions.py::test_an_update_before_its_width_onset_is_onset[two_stage_stack-b.up]
+2.41s call     tests/test_tp_parity.py::test_a_trace_is_identical_with_and_without_the_sliced_products[tied transformer-gathered]
+2.38s call     tests/test_exchange.py::test_a_certificate_holds_for_its_optimizer_only
+2.37s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[moe-sgd]
+2.36s call     tests/test_optimizer_references.py::test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer
+2.34s call     tests/test_precision_rounding.py::test_round_to_nearest_null_drops_small_updates_and_sr_keeps_them[fmt0]
+2.33s call     tests/test_release_train.py::test_resume_is_bit_exact[llama]
+2.30s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[moe_unnormalized-sgd]
+2.30s call     tests/test_tp_compare_conventions.py::test_a_stack_read_through_a_final_norm_is_compared_under_normalised_steps[muon]
+2.28s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[512-2]
+2.27s call     tests/test_stream_fixed_point.py::test_random_routed_streams_settle_at_the_kleene_limit[0]
+2.25s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case9]
+2.23s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case7]
+2.21s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[readout_stack_final_norm]
+2.18s call     tests/test_propagation.py::test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_under_reads
+2.18s call     tests/test_exchange.py::test_a_certificate_holds_for_any_optimizer_with_its_update_data
+2.16s call     tests/test_calculus.py::test_optimizer_state_dicts_load_with_weights_only
+2.15s call     tests/test_share_bound_properties.py::test_a_budgeted_relative_part_is_an_upper_bound_exact_where_its_note_says
+2.14s call     tests/test_exchange.py::test_a_width_exchange_of_matrices_trains_identically_at_two_widths[adam]
+2.11s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[attnres]
+2.11s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[2-2]
+2.10s call     tests/test_release_stage1.py::test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_margin
+2.08s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case2]
+2.07s call     tests/test_decay_reading.py::test_fixed_point_reading_is_completeps_alpha_half_decay
+2.06s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case0]
+2.04s call     tests/test_optimizer_references.py::test_grafted_hidden_lr_against_its_norms
+2.01s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[8-2]
+1.97s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[pretrained_ngpt-sgd]
+1.96s call     tests/test_fuzz_understate.py::test_a_lost_worker_is_that_tasks_record_and_the_others_complete
+1.93s call     tests/test_release_stage1.py::test_coord_fails_a_result_missing_an_arms_rows
+1.93s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[50304-2]
+1.93s call     tests/test_stream_fixed_point.py::test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so
+1.93s call     tests/test_delta_rule_value.py::test_the_query_value_exchange_is_a_reported_exact_gauge
+1.92s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[attnres-adam]
+1.90s call     tests/test_held_rules.py::test_a_crossed_init_held_is_bounded_with_its_uses_multiplier[inner^-2 outer^-2]
+1.90s call     tests/test_held_rules.py::test_a_crossed_init_held_is_bounded_with_its_uses_multiplier[outer^-1]
+1.89s call     tests/test_optimizer_references.py::test_normuon_hidden_depth_lr_of_the_engine_derivation
+1.89s call     tests/test_provenance.py::test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent[lingain]
+1.88s call     tests/test_exchange.py::test_a_width_exchange_of_matrices_trains_identically_at_two_widths[sgd]
+1.85s call     tests/test_release_stage1.py::test_coord_refuses_a_cap_reaching_the_selectors_seeds_and_a_first_look_below_two[looks0-the registered cap 1000000 reaches the selector's seeds]
+1.85s call     tests/test_fuzz_understate.py::test_the_detector_can_fire_on_noise_at_a_looser_level
+1.84s call     tests/test_release_stage1.py::test_the_slope_checks_err_at_their_share_of_the_fail_share
+1.83s call     tests/test_exchange.py::test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart
+1.82s call     tests/test_provenance.py::test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument
+1.81s call     tests/test_delta_mixers_gate.py::test_every_row_of_the_limit_agrees_under_the_engines_rules[gdn]
+1.80s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[pretrained_ngpt]
+1.78s call     tests/test_release_stage1.py::test_coord_refuses_a_cap_reaching_the_selectors_seeds_and_a_first_look_below_two[looks1-the looks need 2 \u2264 n0 \u2264 cap]
+1.78s call     tests/test_exchange.py::test_order_point_fixes_the_named_order
+1.73s call     tests/test_stream_fixed_point.py::test_random_routed_streams_settle_at_the_kleene_limit[7]
+1.71s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[pretrained_deep-adam]
+1.70s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[50304-2]
+1.70s call     tests/test_stream_fixed_point.py::test_random_routed_streams_settle_at_the_kleene_limit[1]
+1.70s call     tests/test_first_step_pool.py::test_the_independent_reading_fails_where_the_shared_input_is_refused
+1.69s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[8-adamuon]
+1.69s call     tests/test_tp_compare_conventions.py::test_a_stack_read_through_a_final_norm_is_compared_under_normalised_steps[muon_hidden_adam_edges]
+1.68s call     tests/test_param_groups.py::test_per_row_sphere_keeps_each_stream_vector_norm[plain]
+1.65s call     tests/test_stream_fixed_point.py::test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exactly
+1.65s call     tests/test_tp_compare_conventions.py::test_a_cancelled_key_bias_is_held_at_its_init_and_the_limit_agrees[adam]
+1.64s call     tests/test_stream_fixed_point.py::test_a_free_pass_s_solve_takes_its_budget
+1.64s call     tests/test_propagation.py::test_a_broadcast_stack_derives_as_the_matrix_it_stacks[latent1-heads1]
+1.62s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[deep_modern_tied_pos]
+1.61s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[contract-adam-tied]
+1.59s call     tests/test_tp_compare_conventions.py::test_a_stack_read_through_a_final_norm_is_compared_under_normalised_steps[adam]
+1.58s call     tests/test_release_stage1.py::test_coord_conformance_checks_are_the_engine_arms_named_by_axis
+1.58s call     tests/test_delta_mixers_gate.py::test_the_gdn_mixer_with_f_normalize_has_the_unclamped_limit_rows
+1.57s call     tests/test_demos_seeds.py::test_simulate_reproduces_the_fixed_gate_draw_by_draw_and_flags_the_null
+1.57s call     tests/test_kappa_limit_readout.py::test_sign_step_matches_full_readout
+1.57s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[delta_rule-sgd-untied]
+1.57s call     tests/test_stream_fixed_point.py::test_random_routed_streams_settle_at_the_kleene_limit[2]
+1.55s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[contract-sgd-tied]
+1.54s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[8-2]
+1.53s call     tests/test_optimizer_references.py::test_adam_mini_derives_adamw_exponents
+1.52s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_modern_tied_pos-adam]
+1.50s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[deep_normalized_logit]
+1.49s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[pretrained_deep-sgd]
+1.48s call     tests/test_provenance.py::test_traced_selects_and_grouped_convs_link_by_position
+1.48s call     tests/test_held_rules.py::test_a_crossed_init_whose_shares_oscillate_is_held_and_stated
+1.47s call     tests/test_stream_fixed_point.py::test_random_routed_streams_settle_at_the_kleene_limit[3]
+1.47s call     tests/test_tp_compare_conventions.py::test_step_orders_read_the_forward_at_that_step[adam]
+1.46s call     tests/test_optimizer_references.py::test_adafactor_box_constants
+1.45s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[512-2]
+1.44s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[transformer_heads_qk_glu]
+1.44s call     tests/test_propagation.py::test_the_derived_reading_is_the_operator_norm_bound_where_every_consumer_is_maximal[<lambda>3]
+1.44s call     tests/test_prenorm_depth_alpha.py::test_shared_derivations_equal_fresh_ones_and_follow_every_argument[_external_derivation-args1-others1]
+1.44s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[readout_stack_final_norm-sgd]
+1.43s call     tests/test_release_stage1.py::test_coord_refuses_gate_seeds_reaching_the_selectors
+1.42s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[1-adamuon]
+1.41s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[readout_stack_final_norm-adam]
+1.40s call     tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[adam-overlap bias]
+1.40s call     tests/test_tp_exact_zeros.py::test_a_gate_before_a_norm_is_unstepped[sgd]
+1.39s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[pretrained_deep]
+1.39s call     tests/test_precision_rounding.py::test_accumulated_ratio_with_the_filter_memory[1.6]
+1.37s call     tests/test_release_train.py::test_engine_init_does_not_depend_on_whether_the_trace_was_cached
+1.35s call     tests/test_precision_rounding.py::test_accumulated_ratio_with_the_filter_memory[10.0]
+1.32s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[delta_rule-sgd-tied]
+1.32s call     tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[sgd-overlap bias]
+1.32s call     tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[adam-overlap bias]
+1.32s call     tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[adam-uniform overlap bias]
+1.31s call     tests/test_orthogonaliser.py::test_exact_polar_correlation_map_is_its_simulated_map
+1.31s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case12]
+1.28s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt1-tied_roundtrip]
+1.27s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case6]
+1.27s call     tests/test_release_stage1.py::test_a_diagnostic_measures_beside_an_arm_whose_evaluation_is_refused
+1.27s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[deep]
+1.27s call     tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[adam-uniform]
+1.26s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[False-adam-transformer]
+1.24s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[8-normuon]
+1.23s call     tests/test_propagation.py::test_the_derived_reading_is_the_operator_norm_bound_where_every_consumer_is_maximal[<lambda>1]
+1.20s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[1-normuon]
+1.20s call     tests/test_precision_rounding.py::test_sr_is_unbiased_with_the_predicted_variance[fmt0]
+1.19s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[2-2]
+1.19s call     tests/test_propagation.py::test_the_derived_reading_is_the_operator_norm_bound_where_every_consumer_is_maximal[<lambda>2]
+1.19s call     tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[sgd-uniform overlap bias]
+1.18s call     tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[adam-uniform overlap bias]
+1.18s call     tests/test_step_constants_3.py::test_scaled_attention_metadata_is_explicitly_unsupported
+1.18s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-graft_relative_adam_muon]
+1.17s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-graft_sgd_shampoo]
+1.16s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_normalized_logit-adam]
+1.14s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case10]
+1.14s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-graft_sgd_sign_muon]
+1.14s call     tests/test_provenance.py::test_orders_follow_structural_onset_past_sixteen_steps
+1.14s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_normalized_logit-sgd]
+1.13s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt0-tied_roundtrip]
+1.13s call     tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[sgd-plain]
+1.13s call     tests/test_claims_attention_heads.py::test_scores_delayed
+1.12s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case8]
+1.12s call     tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[adam-plain]
+1.11s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[delta_rule-adam-untied]
+1.11s call     tests/test_tp_review_regressions.py::test_fading_per_example_dropout_has_the_rare_event_limit_and_correct_order
+1.10s call     tests/test_decay_reading.py::test_a_blocks_step_share_is_l_to_the_alpha_minus_one[alpha0]
+1.09s call     tests/test_provenance.py::test_coherence_diagnostic_accepts_resolved_and_explicit_tensors
+1.09s call     tests/test_geometry.py::test_every_preset_derives_cleanly[synthesis]
+1.08s call     tests/test_provenance.py::test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term[False-None]
+1.07s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[deep_biases_posembed]
+1.07s call     tests/test_first_step_pool.py::test_the_gain_gate_catches_the_wrong_shared_input_factor[uniform-4-120-False]
+1.06s call     tests/test_propagation.py::test_the_derived_reading_is_the_operator_norm_bound_where_every_consumer_is_maximal[<lambda>4]
+1.06s call     tests/test_release_train.py::test_llama_smoke_dims_trace_derives_with_sdpa_gqa
+1.05s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[False-adam-deep]
+1.04s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[512-4]
+1.03s call     tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[sgd-uniform]
+1.03s call     tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[sgd-overlap bias]
+1.03s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[False-sgd-deep]
+1.02s call     tests/test_optimizer_references.py::test_adamuon_hidden_lr_against_the_adam_vectors
+1.02s call     tests/test_geometry.py::test_normalized_stream_capture_uses_derived_steps_and_reports_obligations
+1.02s call     tests/test_release_train.py::test_axis_rule_diff_width_classes_agree_with_the_arms_shapes
+1.01s call     tests/test_tp_review_regressions.py::test_depth_tied_stack_finite_width_converges_to_limit
+1.01s call     tests/test_calculus.py::test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups[chain0]
+1.00s call     tests/test_precision_rounding.py::test_accumulated_ratio_under_a_linear_decay_with_short_memory[0.0001]
+1.00s call     tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[sgd-uniform overlap bias]
+0.99s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[50304-4]
+0.99s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[transformer]
+0.99s call     tests/test_prenorm_depth_alpha.py::test_shared_derivations_equal_fresh_ones_and_follow_every_argument[_gained_derivation-args0-others0]
+0.98s call     tests/test_kappa_limit_readout.py::test_sampled_readout_step
+0.98s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[delta_rule-adam-tied]
+0.98s call     tests/test_geometry.py::test_ngpt_scaling_vectors_against_the_paper
+0.98s call     tests/test_param_groups.py::test_graph_model_groups_are_the_bridge_groups
+0.97s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-graft_adam_dual]
+0.97s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case3]
+0.97s call     tests/test_provenance.py::test_a_sphere_step_breaks_the_saddle
+0.96s call     tests/test_propagation.py::test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init[sgd]
+0.96s call     tests/test_calculus.py::test_sphere_vectors_follow_the_inner_optimizers_vector_rule
+0.96s call     tests/test_geometry.py::test_every_preset_derives_cleanly[ngpt]
+0.95s call     tests/test_attention_coherence.py::test_channels_follow_primitive_dataflow_not_names
+0.95s call     tests/test_step_constants_3.py::test_selecting_input_overrides_are_reported[tokens]
+0.95s call     tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[sgd-uniform]
+0.95s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-graft_polar_adam]
+0.95s call     tests/test_held_rules.py::test_held_inits_name_only_the_inits_not_solved_jointly
+0.95s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[8-4]
+0.95s call     tests/test_exchange.py::test_a_far_clip_in_a_grafts_norm_trains_apart_once_it_binds
+0.94s call     tests/test_precision_rounding.py::test_ratio_exponents_on_model_zoo[adam-deep]
+0.94s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[transformer_heads_qk_glu-adam]
+0.94s call     tests/test_step_constants_3.py::test_selecting_input_overrides_are_reported[positions]
+0.93s call     tests/test_claims_transformer_adam.py::test_lean_gauge_is_the_engine_run_but_the_query_and_key_eps
+0.91s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[False-muon-deep]
+0.91s call     tests/test_precision_rounding.py::test_sr_is_unbiased_with_the_predicted_variance[fmt1]
+0.91s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case4]
+0.91s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-graft_shampoo_sgd]
+0.90s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep-sgd]
+0.89s call     tests/test_precision_rounding.py::test_accumulated_ratio_under_a_linear_decay_with_short_memory[0.05]
+0.89s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-shampoo_every_7]
+0.89s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-graft_adam_lion]
+0.89s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-unit_rms_shampoo]
+0.89s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[1-lamb_matrices]
+0.88s call     tests/test_provenance.py::test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coherent[TF]
+0.88s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[1-adafactor]
+0.88s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[1-ademamix]
+0.88s call     tests/test_fuzz_understate.py::test_every_stage_runs_in_the_plant_and_leaves_the_engine_restored
+0.88s call     tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[adam-plain]
+0.88s call     tests/test_calculus.py::test_transforms_state_their_assumptions_and_derive_for_reports_them
+0.87s call     tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case5]
+0.87s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-unit_rms_sign_muon]
+0.87s call     tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[sgd-plain]
+0.87s call     tests/test_propagation.py::test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight[adam]
+0.87s call     tests/test_provenance.py::test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coherent[zero]
+0.86s call     tests/test_propagation.py::test_without_the_bound_a_jumping_built_evaluation_does_not_settle
+0.85s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[1-lars_matrices]
+0.84s call     tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[adam-uniform]
+0.84s call     tests/test_kappa_limit_readout.py::test_p86_rho_integrated_formulas[8]
+0.84s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[transformer_heads_qk_glu-sgd]
+0.84s call     tests/test_attention_coherence.py::test_the_engine_s_decay_gives_every_group_the_same_product
+0.84s call     tests/test_calculus.py::test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups[chain1]
+0.83s call     tests/test_propagation.py::test_a_derived_share_below_one_states_the_nested_share_premise_for_its_owners[prenorm_attention_block]
+0.83s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-mars_shampoo]
+0.83s call     tests/test_delta_mixers_gate.py::test_every_damped_optimizer_sizes_eps_at_the_runs_smallest_reading[soap]
+0.83s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_biases_posembed-sgd]
+0.82s call     tests/test_provenance.py::test_a_reshape_does_not_change_a_sum_s_coherence
+0.82s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep-adam]
+0.82s call     tests/test_claims_trained_stack.py::test_gain_stack_stream_change_is_order_one[1]
+0.81s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-relative_muon]
+0.81s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[False-muon-transformer]
+0.81s call     tests/test_provenance.py::test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coherent[T-only]
+0.81s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_biases_posembed-adam]
+0.81s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-post_moment_sign_muon]
+0.81s call     tests/test_calculus.py::test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups[chain2]
+0.81s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[50304-4]
+0.80s call     tests/test_calculus.py::test_soap_on_the_sphere_keeps_the_radius
+0.80s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[deep_modern_tied_pos-sgd]
+0.80s call     tests/test_exchange.py::test_clipping_inside_a_graft_keeps_the_statement_and_trains_apart
+0.79s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[1-adam_mini]
+0.79s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-trust_shampoo]
+0.79s call     tests/test_delta_mixers_gate.py::test_every_damped_optimizer_sizes_eps_at_the_runs_smallest_reading[shampoo]
+0.79s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[8-lamb_matrices]
+0.79s call     tests/test_release_stage1.py::test_coord_gate_elsewhere_is_a_check_without_a_verdict[registered1-2]
+0.78s call     tests/test_calculus.py::test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups[chain3]
+0.78s call     tests/test_geometry.py::test_every_preset_derives_cleanly[block_unit_rms]
+0.78s call     tests/test_provenance.py::test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coherent[TT]
+0.78s call     tests/test_precision_rounding.py::test_ratio_exponents_on_model_zoo[sgd-deep]
+0.78s call     tests/test_frontend_scan.py::test_roll_on_a_channels_last_image
+0.78s call     tests/test_tp_exact_zeros.py::test_a_gate_before_a_norm_is_unstepped[adam]
+0.77s call     tests/test_calculus.py::test_orthogonal_assumptions_follow_each_executed_parameter_transform[graph1]
+0.77s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[1-mars]
+0.77s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[8-ademamix]
+0.77s call     tests/test_provenance.py::test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term[True-None]
+0.77s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[512-4]
+0.76s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[hourglass]
+0.76s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[2-4]
+0.76s call     tests/test_delta_mixers_gate.py::test_every_damped_optimizer_sizes_eps_at_the_runs_smallest_reading[muon]
+0.76s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[8-mars]
+0.75s call     tests/test_provenance.py::test_a_mix_reads_a_drawn_bias_repeated_along_any_summed_axis[True]
+0.75s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-relative_shampoo_clamped]
+0.75s call     tests/test_prenorm_depth_alpha.py::test_imposed_alpha_reaches_derived_and_executed_rules[alpha1-lr_depth1-eps_depth1]
+0.75s call     tests/test_first_step_pool.py::test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances
+0.75s call     tests/test_delta_mixers_gate.py::test_every_damped_optimizer_sizes_eps_at_the_runs_smallest_reading[adafactor]
+0.74s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[8-lars_matrices]
+0.74s call     tests/test_fuzz_understate.py::test_a_new_under_statement_on_a_second_op_of_the_same_kind_fails_the_gate
+0.73s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-graft_balanced_adam]
+0.73s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[8-adafactor]
+0.72s call     tests/test_geometry.py::test_every_preset_derives_cleanly[hyperp]
+0.72s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[8-4]
+0.72s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[transformer-sgd]
+0.72s call     tests/test_fuzz_understate.py::test_a_centred_norms_mean_over_its_own_axis_is_float32_rounding_and_unobservable
+0.72s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-dual_solve]
+0.72s call     tests/test_coupled_gate.py::test_gate_pipeline_reads_seed_1s_extension_and_cuts_at_divergence
+0.71s call     tests/test_provenance.py::test_a_mix_reads_a_drawn_bias_repeated_along_any_summed_axis[False]
+0.70s call     tests/test_tp_compare_conventions.py::test_a_too_small_init_downstream_of_an_untrained_zero_bias_is_real[W_o]
+0.70s call     tests/test_claims_transformer_adam.py::test_engine_table
+0.68s call     tests/test_exchange.py::test_the_executed_check_can_fire
+0.68s call     tests/test_claims_trained_stack.py::test_gain_stack_stream_change_is_order_one[1/2]
+0.68s call     tests/test_provenance.py::test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coherent[FF]
+0.67s call     tests/test_tp_exact_zeros.py::test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order[6]
+0.67s call     tests/test_propagation.py::test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight[sgd]
+0.67s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[hourglass-adam]
+0.66s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[transformer-adam]
+0.66s call     tests/test_geometry.py::test_every_preset_derives_cleanly[mup]
+0.66s call     tests/test_claims_trained_stack.py::test_muon_final_evaluation_equals_the_differentially_checked_adam_one[1/2]
+0.65s call     tests/test_step_constants_3.py::test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps[8-adam_mini]
+0.65s call     tests/test_geometry.py::test_every_preset_derives_cleanly[unit]
+0.65s call     tests/test_tp_compare_conventions.py::test_a_too_small_init_downstream_of_an_untrained_zero_bias_is_real[head]
+0.65s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-relative_adam]
+0.65s call     tests/test_propagation.py::test_a_derived_share_below_one_states_the_nested_share_premise_for_its_owners[hourglass]
+0.65s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[hourglass-sgd]
+0.65s call     tests/test_release_stage1.py::test_a_design_with_an_arm_whose_evaluation_outgrows_the_scale_cap_is_refused
+0.64s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[attn_scaled-sgd]
+0.63s call     tests/test_provenance.py::test_a_drawn_gain_sum_keeps_its_unproved_mean_reading_upper_only[partial]
+0.63s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-mars_factored]
+0.63s call     tests/test_provenance.py::test_a_drawn_bias_keeps_independent_coordinates_when_broadcast_off_the_sum[True]
+0.63s call     tests/test_provenance.py::test_a_drawn_bias_keeps_independent_coordinates_when_broadcast_off_the_sum[False]
+0.63s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-ademamix_eps_on_squares]
+0.62s call     tests/test_exchange.py::test_the_derivation_imports_no_torch
+0.62s call     tests/test_provenance.py::test_a_contraction_reads_copies_along_its_contracted_axis_not_a_free_one_of_the_same_dim
+0.62s call     tests/test_coupled_gate.py::test_gate_pipeline_fails_the_reviews_well_jumping_drift[16]
+0.62s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-factored]
+0.61s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[pair-adafactor_unclipped]
+0.61s call     tests/test_release_train.py::test_mup_matches_sp_only_at_base_width
+0.61s call     tests/test_propagation.py::test_the_forward_pass_through_the_opposite_orientation_builds_the_change_a_detached_input_has[opt1]
+0.61s call     tests/test_propagation.py::test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init[adam]
+0.60s call     tests/test_release_stage1.py::test_coord_skips_conformance_in_a_check_and_has_no_result
+0.60s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[linear-sgd-tied]
+0.59s call     tests/test_provenance.py::test_odd_activations_keep_parity_sin_included
+0.58s call     tests/test_claims_trained_stack.py::test_muon_trained_stream_change_is_order_one_in_width_and_depth[1/2]
+0.58s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[linear-sgd-untied]
+0.58s call     tests/test_provenance.py::test_a_mix_of_score_biases_sharing_one_table_entry_across_heads_is_coherent
+0.58s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[contract-sgd-untied]
+0.58s call     tests/test_share_bound_properties.py::test_a_group_read_from_above_breaks_the_relative_part_property
+0.57s call     tests/test_calculus.py::test_optimizers_outside_the_paper_follow_their_transform_against_adam
+0.57s call     tests/test_propagation.py::test_a_broadcast_stack_derives_as_the_matrix_it_stacks[latent0-heads0]
+0.57s call     tests/test_claims_trained_stack.py::test_muon_final_evaluation_equals_the_differentially_checked_adam_one[1]
+0.57s call     tests/test_tp_exact_zeros.py::test_the_full_series_vjp_keeps_the_radial_identity_at_every_order[layer]
+0.56s call     tests/test_release_train.py::test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint[before-rename]
+0.56s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt1-<lambda>0]
+0.55s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[2-4]
+0.55s call     tests/test_tp_exact_zeros.py::test_the_full_series_vjp_keeps_the_radial_identity_at_every_order[rms]
+0.55s call     tests/test_tp_exact_zeros.py::test_the_full_series_vjp_keeps_the_radial_identity_at_every_order[l2]
+0.55s call     tests/test_claims_trained_stack.py::test_muon_trained_stream_change_is_order_one_in_width_and_depth[1]
+0.54s call     tests/test_exchange.py::test_a_far_clip_under_a_post_second_moment_trains_apart_once_it_binds
+0.53s call     tests/test_step_constants_3.py::test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw
+0.53s call     tests/test_held_rules.py::test_a_coupled_init_whose_evaluation_fails_is_held_and_stated
+0.53s call     tests/test_propagation.py::test_the_forward_pass_through_the_opposite_orientation_builds_the_change_a_detached_input_has[opt0]
+0.53s call     tests/test_claims_attention_heads.py::test_step2_tokens_oracle
+0.53s call     tests/test_first_step_pool.py::test_overlap_boundary_gradient_profiles_match_the_executed_signals[W_v]
+0.52s call     tests/test_release_stage1.py::test_coord_runs_conformance_at_each_looks_seeds_and_a_diagnostic_at_its_own
+0.51s call     tests/test_provenance.py::test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent[twouse]
+0.51s call     tests/test_violations.py::test_conformance_reports_a_parameter_row_resting_on_a_violation_undetermined
+0.50s call     tests/test_release_train.py::test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint[after-shards]
+0.50s call     tests/test_release_train.py::test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint[before-manifest]
+0.50s call     tests/test_exchange.py::test_a_clip_beyond_the_sampled_gradients_keeps_the_statement_by_its_declaration
+0.50s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[contract-adam-untied]
+0.49s call     tests/test_release_stage1.py::test_ordinary_prediction_honours_the_arms_init_where_the_trace_reads_a_zero
+0.48s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[linear-adam-tied]
+0.48s call     tests/test_first_step_pool.py::test_random_pool_factor_multiplies_the_rounded_score_row_baseline
+0.48s call     tests/test_release_train.py::test_ema_evaluates_at_the_end_and_resumes_bit_exact
+0.47s call     tests/test_first_step_pool.py::test_the_loss_uses_are_the_logits_positions_without_a_pool
+0.47s call     tests/test_provenance.py::test_a_joint_sum_bounds_partial_sharing_and_matches_successive_execution[axes1]
+0.47s call     tests/test_probes.py::test_reported_variance_matches_the_estimators_spread
+0.47s call     tests/test_release_train.py::test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint[before-cleanup]
+0.47s call     tests/test_provenance.py::test_a_joint_sum_bounds_partial_sharing_and_matches_successive_execution[axes0]
+0.47s call     tests/test_release_train.py::test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint[after-rng]
+0.46s call     tests/test_claims_calculus.py::test_orthogonal_rank_cap_cancels_in_the_lr
+0.46s call     tests/test_claims_attention_heads.py::test_first_step_shrinks
+0.46s call     tests/test_frontend_scan.py::test_scan_over_fixed_positions_derives_as_the_unscanned_model[cumprod_method]
+0.46s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt1-two_heads]
+0.46s call     tests/test_calculus.py::test_soap_spread_interpolates_from_the_rank_one_rule_to_adams
+0.45s call     tests/test_tp_review_regressions.py::test_depth_tied_parameters_share_one_update_state
+0.45s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[attn_norm_unit-adam]
+0.44s call     tests/test_claims_attention_heads.py::test_init_scores_vanish
+0.44s call     tests/test_precision_rounding.py::test_ratio_exponents_on_model_zoo[adam-attention]
+0.43s call     tests/test_claims_trained_stack.py::test_engine_muon_flat_gains_have_the_lean_exponents[1-0.0]
+0.43s call     tests/test_claims_trained_stack.py::test_muon_step_operator_norm_at_most_1_21_lr[1/2]
+0.43s call     tests/test_claims_trained_stack.py::test_engine_gain_rules_for_the_stack[1-0.0]
+0.42s call     tests/test_kappa_limit_readout.py::test_toy_kernels
+0.42s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[attn_norm_unit-sgd]
+0.42s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[attn_scaled-adam]
+0.42s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[512-64]
+0.42s call     tests/test_claims_trained_stack.py::test_engine_gain_rules_for_the_stack[1/2--0.5]
+0.41s call     tests/test_frontend_scan.py::test_scan_over_fixed_positions_derives_as_the_unscanned_model[cumprod]
+0.41s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[linear-adam-untied]
+0.41s call     tests/test_claims_attention_heads.py::test_limit_numeric
+0.41s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt0-<lambda>0]
+0.40s call     tests/test_step_constants_3.py::test_the_rank_cap_range_reads_the_claims_constants
+0.40s setup    tests/test_release_stage1.py::test_every_independent_sweep_config_loads[small]
+0.40s call     tests/test_claims_attention_heads.py::test_step2_closed_form_oracle
+0.39s call     tests/test_frontend_scan.py::test_scan_over_fixed_positions_derives_as_the_unscanned_model[cumsum]
+0.39s call     tests/test_claims_trained_stack.py::test_muon_step_operator_norm_at_most_1_21_lr[1]
+0.39s call     tests/test_propagation.py::test_without_the_opposite_orientation_source_the_roundtrip_reads_as_independent
+0.39s call     tests/test_tp_compare_conventions.py::test_forward_downstream_of_a_zero_init_bias_is_judged_at_init[sgd]
+0.39s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt1-<lambda>1]
+0.38s call     tests/test_precision_rounding.py::test_ratio_exponents_on_model_zoo[sgd-attention]
+0.38s call     tests/test_claims_stable_degree.py::test_uniform_integrability_cannot_be_dropped
+0.38s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[attn_plain-sgd]
+0.38s call     tests/test_delta_mixers_gate.py::test_the_kda_bottleneck_takes_the_readouts_and_the_input_layers_rules[sgd]
+0.38s call     tests/test_step_constants_3.py::test_a_probe_leaves_the_flat_default_where_the_spectrum_is_not_identified
+0.38s call     tests/test_release_train.py::test_throughput_is_reported_only_after_the_warmup_steps
+0.37s call     tests/test_exchange.py::test_a_certified_balanced_step_survives_fp16_row_norm_overflow[1-out]
+0.37s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[attn_plain-adam]
+0.37s call     tests/test_step_constants_3.py::test_the_clt_constant_is_stated_by_a_random_linear_maps_read_only[attention]
+0.37s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[attn_scaled]
+0.37s call     tests/test_claims_trained_stack.py::test_engine_muon_flat_gains_have_the_lean_exponents[1/2--1.0]
+0.36s call     tests/test_delta_mixers_gate.py::test_the_kda_bottleneck_takes_the_readouts_and_the_input_layers_rules[adam]
+0.36s call     tests/test_frontend_scan.py::test_scan_over_fixed_positions_derives_as_the_unscanned_model[cumsum_method]
+0.36s call     tests/test_coupled_gate.py::test_gate_pipeline_fails_the_reviews_well_jumping_drift[2]
+0.36s call     tests/test_tp_parity.py::test_null_calibration_of_the_resolution
+0.36s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[attn_norm_unit]
+0.36s call     tests/test_step_constants_3.py::test_the_rank_cap_range_counts_the_executed_normalisation_and_steps
+0.36s call     tests/test_propagation.py::test_a_built_sweep_past_its_search_budget_is_read_at_the_bound
+0.35s call     tests/test_share_bound_properties.py::test_a_pinned_share_of_a_tied_weight_qualifies_the_rules_its_other_uses_reach[sgd]
+0.35s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt0-two_heads]
+0.35s call     tests/test_release_stage1.py::test_coord_selector_records_a_conformance_measurement_error
+0.35s call     tests/test_share_bound_properties.py::test_a_pinned_share_of_a_tied_weight_qualifies_the_rules_its_other_uses_reach[adam]
+0.35s call     tests/test_release_stage1.py::test_coord_trains_every_objective_the_graph_takes_as_a_loss_input
+0.35s call     tests/test_frontend_scan.py::test_rolled_token_ids_derive_as_the_unrolled_model
+0.34s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[attn_plain]
+0.34s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt0-<lambda>1]
+0.34s call     tests/test_release_stage1.py::test_coord_selector_can_skip_conformance
+0.34s call     tests/test_prenorm_depth_alpha.py::test_imposed_alpha_reaches_derived_and_executed_rules[alpha0-lr_depth0-eps_depth0]
+0.33s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[final_norm-allowed_changes0]
+0.33s call     tests/test_provenance.py::test_step_one_reads_a_zero_bias_on_every_axis[sgd]
+0.33s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[mix-sgd-untied]
+0.33s call     tests/test_prenorm_depth_alpha.py::test_experiment_forward_and_gradients_are_the_shipped_graph
+0.33s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_per_head_unit_rms_executes_member_by_member
+0.33s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[rms_eps-allowed_changes2]
+0.33s call     tests/test_provenance.py::test_step_one_reads_a_zero_bias_on_every_axis[adam]
+0.33s call     tests/test_claims_calculus.py::test_orthogonal_rank_cap_leaves_gradients_and_eps_unchanged
+0.33s call     tests/test_exchange.py::test_a_certified_balanced_step_survives_fp16_row_norm_overflow[11-in]
+0.33s call     tests/test_exchange.py::test_a_certified_balanced_step_survives_fp16_row_norm_overflow[1-in]
+0.32s call     tests/test_provenance.py::test_transposed_drawn_bias_reduction_uses_executed_axes[3]
+0.32s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[50304-64]
+0.32s call     tests/test_provenance.py::test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_product
+0.32s call     tests/test_release_stage1.py::test_coord_gate_elsewhere_is_a_check_without_a_verdict[registered0-1]
+0.31s call     tests/test_prenorm_depth_alpha.py::test_external_instance_uses_public_graph_and_reports_poolable_parts
+0.31s call     tests/test_release_stage1.py::test_coord_returns_an_existing_outputs_verdict
+0.31s call     tests/test_exchange.py::test_a_certified_relative_step_rescales_weights_across_fp16_square_underflow[0.5-1.5-False]
+0.31s call     tests/test_propagation.py::test_a_derived_share_below_one_states_the_nested_share_premise_for_its_owners[mlp_with_positions]
+0.31s call     tests/test_provenance.py::test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term[False-1]
+0.30s call     tests/test_claims_trained_stack.py::test_muon_and_adam_derivations_agree_on_init_and_branch[1/2]
+0.30s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[gelu_d-box2]
+0.30s call     tests/test_first_step_pool.py::test_the_gain_gate_catches_the_wrong_shared_input_factor[plain-16-480-True]
+0.30s call     tests/test_propagation.py::test_a_derived_share_below_one_states_the_nested_share_premise_for_its_owners[tied_roundtrip]
+0.30s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[pretrained_mlp-sgd]
+0.29s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[gelu_d-box3]
+0.29s call     tests/test_provenance.py::test_a_drawn_gain_sum_keeps_its_unproved_mean_reading_upper_only[coordinate]
+0.29s call     tests/test_exchange.py::test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_declaration[graft_of_graft]
+0.29s setup    tests/test_release_stage1.py::test_every_independent_sweep_config_loads[large]
+0.29s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[gelu_d-box1]
+0.28s call     tests/test_step_constants_3.py::test_depth_tied_constants_raise_before_any_uses_are_dropped
+0.28s call     tests/test_provenance.py::test_transposed_drawn_bias_reduction_uses_executed_axes[2]
+0.28s call     tests/test_first_step_pool.py::test_coupled_gradients_are_refused_where_not_derived
+0.28s call     tests/test_claims_trained_stack.py::test_muon_and_adam_derivations_agree_on_init_and_branch[1]
+0.28s call     tests/test_tp_compare_conventions.py::test_forward_downstream_of_a_zero_init_bias_is_judged_at_init[adam]
+0.28s call     tests/test_frontend_scan.py::test_cumsum_over_a_fixed_feature_dim_derives_as_the_unscanned_model
+0.28s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[gelu_d-box0]
+0.27s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[mix-sgd-tied]
+0.27s call     tests/test_release_stage1.py::test_coord_selector_runs_its_seeds_and_records_conformance_without_a_verdict
+0.27s call     tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[features]
+0.27s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[512-64]
+0.27s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[pretrained_mlp-adam]
+0.27s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[mix-adam-tied]
+0.26s call     tests/test_exchange.py::test_a_certified_muon_step_survives_fp16_frobenius_norm_overflow
+0.26s call     tests/test_orthogonaliser.py::test_exact_polar_cites_no_newton_schulz_certificate
+0.26s call     tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[mix-adam-untied]
+0.26s call     tests/test_exchange.py::test_exchange_certificates_keep_the_execution_arithmetic_premise[optimizer2]
+0.25s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[8-64]
+0.25s call     tests/test_tp_parity.py::test_a_matrix_applied_to_a_refused_vector_conditions_its_later_products_on_it
+0.25s call     tests/test_first_step_pool.py::test_overlap_boundary_gradient_profiles_match_the_executed_signals[W_z]
+0.25s call     tests/test_release_train.py::test_a_diverged_run_keeps_its_checkpoints_for_diagnosis
+0.25s call     tests/test_first_step_pool.py::test_conditional_gram_evaluator_matches_the_uniform_closed_form[True]
+0.25s call     tests/test_propagation.py::test_a_stop_gradient_input_has_nothing_built_through_the_weight
+0.25s call     tests/test_provenance.py::test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term[True-1]
+0.25s call     tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[method]
+0.25s call     tests/test_propagation.py::test_a_capped_share_is_the_bound_without_negating_its_change
+0.25s call     tests/test_fuzz_understate.py::test_a_recipe_over_the_element_budget_is_refused_before_it_runs
+0.25s call     tests/test_release_stage1.py::test_coord_gate_elsewhere_is_a_check_without_a_verdict[registered2-1]
+0.24s call     tests/test_exchange.py::test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_declaration[graft_muon]
+0.24s call     tests/test_calculus.py::test_every_transform_states_its_vector_rule
+0.24s call     tests/test_release_stage1.py::test_coord_diagnostic_is_no_verdict_even_at_the_registered_widths
+0.24s call     tests/test_kappa_limit_readout.py::test_p86_rho_integrated_formulas[2]
+0.24s call     tests/test_release_stage1.py::test_coord_refuses_the_gate_of_a_model_whose_looks_are_pending
+0.24s call     tests/test_release_stage1.py::test_ordinary_scales_reject_an_unreadable_init_and_a_gradient_dependent_step
+0.24s call     tests/test_exchange.py::test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_declaration[graft_post_moment]
+0.24s call     tests/test_step_constants_3.py::test_a_loss_without_a_first_step_law_is_refused
+0.23s call     tests/test_tp_compare_conventions.py::test_a_wrong_init_beside_a_zero_init_bias_stays_real[above-bound]
+0.23s call     tests/test_first_step_pool.py::test_the_profile_gate_catches_a_wrapped_boundary
+0.23s call     tests/test_release_stage1.py::test_every_independent_sweep_config_loads[large]
+0.23s call     tests/test_exchange.py::test_a_certified_graft_survives_fp16_frobenius_norm_overflow[True]
+0.23s call     tests/test_exchange.py::test_exchange_certificates_keep_the_execution_arithmetic_premise[optimizer3]
+0.23s call     tests/test_tp_compare_conventions.py::test_saturation_at_step_zero_is_a_real_row
+0.23s call     tests/test_exchange.py::test_a_certified_relative_step_rescales_weights_across_fp16_square_underflow[0.5-1.5-True]
+0.23s call     tests/test_exchange.py::test_a_certified_relative_step_rescales_weights_across_fp16_square_underflow[0.0-inf-False]
+0.23s call     tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[tuple_shift_int_dim]
+0.23s call     tests/test_exchange.py::test_a_certified_relative_step_rescales_weights_across_fp16_square_underflow[0.0-inf-True]
+0.23s call     tests/test_claims_attention_heads.py::test_engine_rules
+0.23s call     tests/test_exchange.py::test_exchange_certificates_keep_the_execution_arithmetic_premise[optimizer1]
+0.23s call     tests/test_demos_seeds.py::test_a_draw_decided_without_the_test_has_no_estimand[fixed-beyond]
+0.22s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[mlp3_tanh_nobias]
+0.22s call     tests/test_share_bound_properties.py::test_a_pinned_share_is_owned_around_its_weight_and_qualifies_exactly_their_rules[W_o2]
+0.22s call     tests/test_tp_parity.py::test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean[64]
+0.22s call     tests/test_first_step_pool.py::test_the_aligned_gate_catches_the_unpooled_use_count
+0.22s call     tests/test_tp_compare_conventions.py::test_a_zero_op_is_exactly_zero_at_init_as_the_engine_predicts
+0.22s call     tests/test_exchange.py::test_a_certified_graft_survives_fp16_frobenius_norm_overflow[False]
+0.22s call     tests/test_release_stage1.py::test_a_diagnostic_reads_no_seed_of_the_gate_or_the_selector
+0.22s call     tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[keywords]
+0.21s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[50304-64]
+0.21s call     tests/test_claims_shift_exp.py::test_shift_claim_bound_matches_certified_coefficient[MlpSigmoidMuon-sigmoid-monotone_expectation_bound]
+0.21s call     tests/test_exchange.py::test_a_certified_balanced_step_survives_fp16_row_norm_overflow[11-out]
+0.21s call     tests/test_claims_shift_exp.py::test_shift_claim_bound_matches_certified_coefficient[MlpGeluAdam-gelu-adam_expectation_bound]
+0.21s call     tests/test_share_bound_properties.py::test_a_pinned_share_owned_by_its_weight_alone_fails_the_owner_check
+0.21s call     tests/test_exchange.py::test_exchange_certificates_keep_the_execution_arithmetic_premise[optimizer0]
+0.21s call     tests/test_claims_shift_exp.py::test_shift_claim_bound_matches_certified_coefficient[MlpTanhAdam-tanh-monotone_expectation_bound]
+0.21s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[False-muon-mlp]
+0.21s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[pretrained_mlp]
+0.20s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[2-64]
+0.20s call     tests/test_release_stage1.py::test_coord_at_its_looks_and_the_registered_widths_on_a_gpu_is_the_gate
+0.20s call     tests/test_propagation.py::test_derive_propagation_lists_only_non_default_shares
+0.20s call     tests/test_stream_fixed_point.py::test_a_prediction_off_an_unsettled_evaluation_is_refused
+0.20s call     tests/test_tp_exact_zeros.py::test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order[10]
+0.20s call     tests/test_step_constants_3.py::test_a_post_moment_first_step_on_one_use_is_its_closed_form[rows]
+0.20s call     tests/test_propagation.py::test_a_given_propagation_is_used_as_is
+0.20s call     tests/test_release_train.py::test_finished_run_keeps_no_checkpoint_and_a_rerun_prunes_a_killed_pruning
+0.20s call     tests/test_release_stage1.py::test_coord_gate_fails_when_a_check_fails
+0.20s call     tests/test_provenance.py::test_a_drawn_gain_sum_keeps_its_unproved_mean_reading_upper_only[scalar]
+0.20s call     tests/test_experiments_import.py::test_imports_resolve[experiments/precision_rounding.py]
+0.20s call     tests/test_kappa_limit_readout.py::test_integrated_unbiased[8-64]
+0.20s call     tests/test_frontend_scan.py::test_rolled_ids_beside_their_unrolled_use_roll_the_lookup
+0.20s call     tests/test_probes.py::test_optimizer_response_detects_nonlinear_rademacher_incoherence[1024]
+0.20s call     tests/test_release_stage1.py::test_coord_runs_its_models_registered_widths_by_default
+0.20s call     tests/test_provenance.py::test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent[normgroup]
+0.20s call     tests/test_step_constants_3.py::test_a_post_moment_first_step_on_one_use_is_its_closed_form[columns]
+0.19s call     tests/test_calculus.py::test_rank_one_orthogonal_keeps_muons_lr
+0.19s call     tests/test_propagation.py::test_the_derived_reading_is_the_operator_norm_bound_where_every_consumer_is_maximal[<lambda>0]
+0.19s call     tests/test_tp_parity.py::test_a_trained_runs_selection_reports_unproved_coordinate_covariance[64]
+0.19s call     tests/test_frontend_scan.py::test_twice_rolled_ids_compose
+0.19s call     tests/test_first_step_pool.py::test_the_gain_gate_catches_overlap_halves_summed
+0.19s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[gelu_sq-box2]
+0.19s call     tests/test_exchange.py::test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_declaration[graft_relative]
+0.19s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[gelu_sq-box1]
+0.19s call     tests/test_propagation.py::test_derivation_and_evaluation_agree_on_the_derived_reading
+0.19s call     tests/test_exchange.py::test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_declaration[post_moment]
+0.19s call     tests/test_tp_compare_conventions.py::test_a_wrong_init_beside_a_zero_init_bias_stays_real[smaller]
+0.18s call     tests/test_provenance.py::test_nonproduct_persistent_deficit_does_not_claim_product_onset
+0.18s call     tests/test_propagation.py::test_shares_all_one_state_no_nested_share_premise[W_side's share None]
+0.18s call     tests/test_calculus.py::test_orthogonal_assumptions_follow_each_executed_parameter_transform[graph0]
+0.18s call     tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[two_axes]
+0.18s call     tests/test_tp_review_regressions.py::test_unsupported_width_varying_dropout_names_the_case[coordinate-exponent1]
+0.18s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[gelu_sq-box3]
+0.18s call     tests/test_tp_parity.py::test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean[4]
+0.18s call     tests/test_tp_parity.py::test_many_slices_of_a_dense_inputs_weight_are_sources_and_merge_conservatively
+0.18s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Dual(kind='spectral', fan_in=None, fan_out=None, rows=None, flipped=False, uses=(), rank='full', momentum=0.95, memory_class='fixed', solve=False, gap=1e-06, orthogonaliser='newton_schulz')]
+0.18s call     tests/test_release_train.py::test_a_crash_before_final_json_keeps_a_loadable_checkpoint
+0.18s call     tests/test_exchange.py::test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_declaration[graft_adam]
+0.18s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[gelu_sq-box0]
+0.18s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[mlp2_unitbias]
+0.17s call     tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[int_shift_tuple_dims]
+0.17s call     tests/test_tp_compare_conventions.py::test_a_too_small_init_downstream_of_a_zero_init_bias_is_real
+0.17s call     tests/test_release_stage1.py::test_every_independent_sweep_config_loads[small]
+0.17s call     tests/test_tp_review_regressions.py::test_unsupported_width_varying_dropout_names_the_case[example-exponent2]
+0.17s call     tests/test_release_stage1.py::test_coord_gates_a_conformance_measurement_error[AssertionError]
+0.17s call     tests/test_release_stage1.py::test_coord_never_looks_again_at_an_existing_output
+0.17s call     tests/test_release_stage1.py::test_every_independent_sweep_config_loads[medium]
+0.17s call     tests/test_tp_parity.py::test_a_refusal_opens_only_the_rows_reading_it[False]
+0.17s call     tests/test_share_bound_properties.py::test_a_pinned_share_is_owned_around_its_weight_and_qualifies_exactly_their_rules[W_c]
+0.17s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[attention]
+0.17s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogonaliser='newton_schulz')]
+0.17s call     tests/test_provenance.py::test_orders_cut_a_geometric_recurrence_at_no_fixed_step
+0.17s call     tests/test_kappa_limit_readout.py::test_sampled_unbiased[2-64]
+0.17s call     tests/test_tp_parity.py::test_an_exactly_zero_gradient_through_a_refused_factor_is_refused
+0.17s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[two_layer-iid]
+0.17s call     tests/test_release_train.py::test_stop_asks_for_a_requeue_through_a_marker_and_a_finished_run_does_not
+0.16s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Corrected(inner=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='ema', orthogonaliser='newton_schulz'), gain=0.475)]
+0.16s call     tests/test_release_stage1.py::test_coord_records_the_code_it_ran
+0.16s call     tests/test_claims_stable_degree.py::test_exponent_convention
+0.16s call     tests/test_release_train.py::test_engine_group_coefficients_controls_and_roles
+0.16s call     tests/test_decay_reading.py::test_a_zero_init_stores_only_its_steps[mlp2_relu]
+0.16s call     tests/test_first_step_pool.py::test_conditional_gram_evaluator_matches_the_uniform_closed_form[False]
+0.16s call     tests/test_propagation.py::test_a_use_whose_evaluation_outgrows_the_scale_cap_alone_is_read_at_the_bound
+0.16s call     tests/test_probes.py::test_optimizer_response_detects_nonlinear_rademacher_incoherence[256]
+0.16s call     tests/test_release_stage1.py::test_ordinary_scales_reject_an_init_zero_at_some_sizes_only
+0.16s call     tests/test_release_stage1.py::test_coord_gates_a_conformance_measurement_error[RuntimeError]
+0.16s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Dual(kind='spectral', fan_in=None, fan_out=None, rows=None, flipped=False, uses=(), rank='full', momentum=0.95, memory_class='fixed', solve=False, gap=1e-06, orthogonaliser='exact_polar')]
+0.16s call     tests/test_demos_seeds.py::test_a_draw_decided_without_the_test_has_no_estimand[registered-short]
+0.15s call     tests/test_release_train.py::test_a_timer_checkpoint_on_the_last_step_is_not_saved_again_as_final
+0.15s call     tests/test_param_groups.py::test_target_scale_rejects_missing_and_unknown_axes
+0.15s call     tests/test_propagation.py::test_shares_all_one_state_no_nested_share_premise[shares 1]
+0.15s call     tests/test_claim_readers.py::test_the_attainment_table_credits_no_reader
+0.15s call     tests/test_exchange.py::test_a_clip_two_levels_under_renormalising_wrappers_is_refused
+0.15s call     tests/test_release_stage1.py::test_coord_gates_a_conformance_measurement_error[ValueError]
+0.15s call     tests/test_probes.py::test_optimizer_response_detects_nonlinear_rademacher_incoherence[64]
+0.15s call     tests/test_claims_routing.py::test_weights_split_identity_and_reading
+0.15s call     tests/test_param_groups.py::test_absolute_batch_and_duration_targets_apply_sde_factors
+0.15s call     tests/test_tp_parity.py::test_a_refusal_opens_only_the_rows_reading_it[True]
+0.15s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogonaliser='exact_polar')]
+0.15s call     tests/test_precision_rounding.py::test_undetermined_schedule_keeps_width
+0.15s call     tests/test_propagation.py::test_a_ratio_read_past_the_cap_states_built_shares_bounded
+0.15s call     tests/test_claims_update_actions.py::test_muon_operator_norm_every_input
+0.15s call     tests/test_release_preprocess.py::test_download_fetches_the_dataset_tokenizer_and_gpt2_reference_checkpoint
+0.14s call     tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[function]
+0.14s call     tests/test_provenance.py::test_init_gradients_drop_the_default_mean_but_keep_a_supplied_one
+0.14s call     tests/test_precision_rounding.py::test_missing_training_entry_is_named
+0.14s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Corrected(inner=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='ema', orthogonaliser='exact_polar'), gain=0.475)]
+0.14s call     tests/test_first_step_pool.py::test_the_gain_gate_catches_a_rule_that_drops_the_logits_law
+0.14s call     tests/test_demos_seeds.py::test_a_draw_decided_without_the_test_has_no_estimand[fixed-short]
+0.14s call     tests/test_first_step_pool.py::test_shared_pool_refuses_an_unresolved_iid_baseline
+0.14s call     tests/test_demos_seeds.py::test_a_draw_decided_without_the_test_has_no_estimand[registered-beyond]
+0.14s call     tests/test_param_groups.py::test_base_eps_is_required_where_the_rule_scales_eps
+0.14s call     tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+0.14s call     tests/test_stream_fixed_point.py::test_a_copy_sum_read_alone_outgrowing_the_scale_cap_states_its_reading_for_every_parameter
+0.14s call     tests/test_claims_norm_adam.py::test_executed_program_is_the_shipped_adam_run
+0.14s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[True-muon-transformer]
+0.14s call     tests/test_tp_parity.py::test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported[False]
+0.13s call     tests/test_calculus.py::test_grafting_mixed_component_dampings_shares_the_smaller
+0.13s call     tests/test_first_step_pool.py::test_random_logits_of_a_shared_input_state_the_conditional_gram_law
+0.13s call     tests/test_first_step_pool.py::test_shared_pool_refuses_positive_baseline_with_large_sampling_error
+0.13s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[mlp3_tanh_nobias-adam]
+0.13s call     tests/test_param_groups.py::test_traced_stream_sides_are_ngpts[llama-plain]
+0.13s call     tests/test_experiments_import.py::test_imports_resolve[experiments/compounding_bias.py]
+0.13s call     tests/test_step_constants_3.py::test_op_scales_are_composed_in_forward_and_backward_constants
+0.13s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[mlp2_relu-adam]
+0.13s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[True-muon-deep]
+0.13s call     tests/test_demos_seeds.py::test_a_draw_decided_without_the_test_has_no_estimand[equal-beyond]
+0.13s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[False-sgd-transformer]
+0.13s call     tests/test_tp_parity.py::test_an_untracked_selector_refuses_the_rows_reading_the_selection
+0.13s call     tests/test_tp_review_regressions.py::test_fading_per_example_correction_is_retained_within_the_series_window[exponent0]
+0.13s call     tests/test_param_groups.py::test_extra_leading_size_one_stored_dims_are_not_rows
+0.13s call     tests/test_tp_review_regressions.py::test_radial_normalizer_backward_keeps_the_later_matrix_dependency
+0.13s call     tests/test_provenance.py::test_joint_reduction_reads_partial_source_sharing_per_axis[True-2]
+0.13s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[mlp2_unitbias-sgd]
+0.13s call     tests/test_demos_seeds.py::test_a_draw_decided_without_the_test_has_no_estimand[equal-short]
+0.13s call     tests/test_tp_parity.py::test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported[True]
+0.13s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[mlp2_unitbias-adam]
+0.13s call     tests/test_gain_lr.py::test_engine_coefficients_for_gain_square_linear_fixed_readout
+0.13s call     tests/test_provenance.py::test_joint_reduction_reads_partial_source_sharing_per_axis[True-3]
+0.12s setup    tests/test_release_stage1.py::test_every_independent_sweep_config_loads[medium]
+0.12s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[True-sgd-transformer]
+0.12s call     tests/test_tp_review_regressions.py::test_fading_per_example_correction_is_retained_within_the_series_window[exponent1]
+0.12s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[linear]
+0.12s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[True-adam-transformer]
+0.12s call     tests/test_tp_review_regressions.py::test_fading_dropout_in_eval_mode_is_identity
+0.12s call     tests/test_provenance.py::test_joint_reduction_reads_partial_source_sharing_per_axis[True-1]
+0.12s call     tests/test_precision_rounding.py::test_ratio_exponents_on_model_zoo[adam-mlp]
+0.12s call     tests/test_tp_review_regressions.py::test_unsupported_width_varying_dropout_names_the_case[coordinate-exponent0]
+0.12s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[True-sgd-deep]
+0.12s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[zero_slot_cross_4q_6k-iid]
+0.12s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[mlp2_relu-sgd]
+0.12s call     tests/test_claims_update_actions.py::test_sign_row_action_against_the_gaussian_sign_model[16.0]
+0.12s call     tests/test_step_constants_3.py::test_a_post_moment_first_step_on_one_use_is_its_closed_form[entry]
+0.12s call     tests/test_axis_rule_diff.py::test_axis_the_engine_moves_nothing_along_has_no_contradiction
+0.12s call     tests/test_release_train.py::test_a_stop_during_the_final_evaluation_aborts_it_requeues_and_the_resume_evaluates[STOP file]
+0.12s call     tests/test_propagation.py::test_a_readout_is_the_losss_only_consumer_so_its_input_change_is_fully_built[opt1]
+0.12s call     tests/test_release_train.py::test_the_trained_ema_is_the_recursion_over_the_parameters_after_every_optimizer_step
+0.12s call     tests/test_release_train.py::test_a_stop_during_the_final_evaluation_aborts_it_requeues_and_the_resume_evaluates[SIGUSR1]
+0.12s call     tests/test_step_constants_3.py::test_dense_input_default_is_gaussian_and_can_be_stated_explicitly
+0.12s call     tests/test_decay_reading.py::test_unit_share_groups_move_no_coefficient[mlp3_tanh_nobias-sgd]
+0.12s call     tests/test_precision_rounding.py::test_mup_hidden_matrix_values_and_crossings
+0.12s call     tests/test_propagation.py::test_a_readout_is_the_losss_only_consumer_so_its_input_change_is_fully_built[opt0]
+0.12s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[True-adam-deep]
+0.12s call     tests/test_provenance.py::test_nonbroadcast_bias_needs_no_mean_assumption
+0.12s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu_tanh-claim2-3.0]
+0.12s call     tests/test_tp_review_regressions.py::test_fading_per_example_correction_outside_the_series_window_is_rejected[exponent1]
+0.12s call     tests/test_tp_review_regressions.py::test_fading_per_example_correction_outside_the_series_window_is_rejected[exponent0]
+0.11s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[attention_frozen]
+0.11s call     tests/test_tp_review_regressions.py::test_disjoint_example_support_has_a_finite_fluctuation_driven_step[muon]
+0.11s call     tests/test_first_step_pool.py::test_shared_pool_refuses_diagonal_but_unequal_output_gradient_variances
+0.11s call     tests/test_param_groups.py::test_traced_stream_sides_are_ngpts[gpt-plain]
+0.11s call     tests/test_tp_parity.py::test_a_top_k_reads_its_selectors_refusals
+0.11s call     tests/test_experiments_import.py::test_imports_resolve[experiments/dropout_noise.py]
+0.11s call     tests/test_first_step_pool.py::test_shared_pool_refuses_positive_energy_with_large_sampling_error
+0.11s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[lookup-iid]
+0.11s call     tests/test_coupled_gate.py::test_gate_rates_read_the_registered_looks_until_a_pass
+0.11s call     tests/test_first_step_pool.py::test_shared_pool_refuses_a_shared_output_gradient
+0.11s call     tests/test_first_step_pool.py::test_shared_pool_refuses_a_fixed_projection_pseudo_input
+0.11s call     tests/test_first_step_pool.py::test_shared_pool_refuses_a_nondrawn_nonzero_logit_map
+0.11s call     tests/test_release_stage1.py::test_coord_refuses_one_seed_unless_conformance_is_skipped
+0.11s call     tests/test_provenance.py::test_joint_reduction_reads_partial_source_sharing_per_axis[False-2]
+0.11s call     tests/test_claims_update_actions.py::test_sign_row_action_against_the_gaussian_sign_model[1.0]
+0.11s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[linear_cut]
+0.11s call     tests/test_first_step_pool.py::test_shared_pool_refuses_overridden_gaussian_input_moments[0.25-x lacks the independent Gaussian position statistics]
+0.11s call     tests/test_first_step_pool.py::test_shared_pool_refuses_overridden_gaussian_input_moments[0.0-x is supplied by input_stats]
+0.11s call     tests/test_release_train.py::test_large_lr_divergence_is_recorded
+0.11s call     tests/test_stream_fixed_point.py::test_a_peak_recurrence_outgrowing_the_scale_cap_leaves_the_derivation_unsettled
+0.11s call     tests/test_tp_compare_conventions.py::test_where_the_init_forward_is_refused_a_bounded_row_is_open
+0.10s call     tests/test_claim_readers.py::test_every_claim_calculus_names_has_its_reader_or_mention
+0.10s call     tests/test_release_train.py::test_sparse_moe_runs_forward_and_backward_under_bf16_autocast
+0.10s call     tests/test_provenance.py::test_orders_read_zero_inits_from_the_derivation
+0.10s call     tests/test_prenorm_depth_alpha.py::test_gained_experiment_uses_engine_groups_and_exact_split
+0.10s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[T4-iid]
+0.10s call     tests/test_precision_rounding.py::test_ratio_exponents_on_model_zoo[sgd-mlp]
+0.10s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[MUON]
+0.10s call     tests/test_stream_fixed_point.py::test_an_unsettled_derivation_s_coefficients_are_refused
+0.10s call     tests/test_provenance.py::test_init_reading_of_a_resolved_training_derivation_matches_init_grads
+0.10s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[T4_w32-skewed_targets]
+0.10s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[T8-iid]
+0.10s call     tests/test_provenance.py::test_joint_reduction_reads_partial_source_sharing_per_axis[False-1]
+0.10s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[key_bias-iid]
+0.10s call     tests/test_tp_review_regressions.py::test_disjoint_example_support_has_a_finite_fluctuation_driven_step[adam]
+0.10s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[head32-iid]
+0.10s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[window3_6q_4k-iid]
+0.10s call     tests/test_provenance.py::test_override_of_a_training_only_default_applies_at_init_and_is_stated
+0.10s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[mix]
+0.10s call     tests/test_release_train.py::test_the_trained_executors_are_causal[deepseek-mixers3]
+0.10s call     tests/test_claims_stable_degree.py::test_engine_adam_rules_are_the_network
+0.10s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[causal_4q_6k-iid]
+0.10s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[T16-skewed_targets]
+0.10s call     tests/test_propagation.py::test_relative_part_is_exact_where_only_the_negated_whole_outgrows_the_cap[11]
+0.10s call     tests/test_tp_parity.py::test_a_selection_decided_by_monte_carlo_noise_is_reported[direct]
+0.10s call     tests/test_claims_update_actions.py::test_sign_row_action_against_the_gaussian_sign_model[64.0]
+0.09s call     tests/test_provenance.py::test_repeated_lineage_reads_a_stated_coherent_sum[31-True]
+0.09s call     tests/test_provenance.py::test_repeated_lineage_reads_a_stated_coherent_sum[17-True]
+0.09s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[unmasked-iid]
+0.09s call     tests/test_provenance.py::test_assumptions_naming_what_no_loss_reaches_are_reported_as_dropped
+0.09s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[SOAP_BOTH_BLOCKED]
+0.09s call     tests/test_provenance.py::test_repeated_lineage_reads_a_stated_coherent_sum[43-True]
+0.09s call     tests/test_step_constants_3.py::test_input_reports_identify_supplied_correlations
+0.09s call     tests/test_claims_update_actions.py::test_sign_row_action_against_the_gaussian_sign_model[4.0]
+0.09s call     tests/test_provenance.py::test_orders_skip_parameters_the_loss_ignores
+0.09s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[SOAP_LEFT]
+0.09s call     tests/test_tp_review_regressions.py::test_a_grown_adam_reader_refuses_a_fixed_near_balanced_loss
+0.09s call     tests/test_step_constants_3.py::test_input_override_names_must_be_graph_inputs
+0.09s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu_tanh-claim2-30.0]
+0.09s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu_tanh-claim2-0.3]
+0.09s call     tests/test_step_constants_3.py::test_probe_group_constants_use_unprobed_theory
+0.09s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[ADAM]
+0.09s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu_tanh-claim2-0.01]
+0.09s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu_tanh-claim2-1.0]
+0.09s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[SOAP_BOTH]
+0.09s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[SHAMPOO_HALF_BLOCKED]
+0.09s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[SHAMPOO_QUARTER]
+0.09s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[SHAMPOO_HALF]
+0.08s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[SHAMPOO_QUARTER_BLOCKED]
+0.08s call     tests/test_stream_fixed_point.py::test_the_solver_s_refusal_refuses_a_nested_proof_and_only_marks_a_plain_run_unsettled
+0.08s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[expand]
+0.08s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu-claim1-3.0]
+0.08s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu-claim1-0.3]
+0.08s call     tests/test_propagation.py::test_the_two_consumer_fixed_point_equations_have_one_solution
+0.08s call     tests/test_provenance.py::test_repeated_lineage_reads_a_stated_coherent_sum[17-False]
+0.08s call     tests/test_release_stage1.py::test_coord_resumes_a_killed_gate_replaying_its_decided_looks
+0.08s call     tests/test_stream_fixed_point.py::test_the_refusal_carries_every_unsettled_reason
+0.08s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu-claim1-1.0]
+0.08s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu-claim1-30.0]
+0.08s call     tests/test_frontier_replicas_kimi_k3.py::test_moe_replica_runs_and_traces_along_each_axis[kimi_k3_residual]
+0.08s call     tests/test_coupled_gate.py::test_gate_pipeline_reads_a_compared_divergence_inside_seed_1s_block_as_missing
+0.08s call     tests/test_provenance.py::test_repeated_lineage_reads_a_stated_coherent_sum[43-False]
+0.08s call     tests/test_provenance.py::test_repeated_lineage_reads_a_stated_coherent_sum[31-False]
+0.08s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[gelu-claim1-0.01]
+0.08s call     tests/test_calculus.py::test_width_rules_match_qiu_et_al_table[SGD]
+0.08s call     tests/test_release_train.py::test_finished_run_is_idempotent
+0.08s call     tests/test_prenorm_depth_alpha.py::test_pre_and_post_kappa_match_independent_fixed_seed_reference
+0.08s call     tests/test_tp_parity.py::test_a_selection_decided_by_monte_carlo_noise_is_reported[softmax]
+0.08s call     tests/test_tp_parity.py::test_a_selection_decided_by_monte_carlo_noise_is_reported[add]
+0.08s call     tests/test_tp_parity.py::test_a_selection_decided_by_monte_carlo_noise_is_reported[offset]
+0.08s call     tests/test_param_groups.py::test_traced_stream_sides_are_ngpts[gpt-stacks]
+0.08s call     tests/test_precision_rounding.py::test_variance_bound_on_a_stored_step_and_its_factor[fmt0]
+0.07s call     tests/test_step_constants_3.py::test_first_step_random_map_states_its_exact_clt_constant[init-False-False]
+0.07s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[shortconv]
+0.07s call     tests/test_release_train.py::test_final_json_is_written_after_the_log_it_summarises_is_durable
+0.07s call     tests/test_release_train.py::test_final_record_contains_complete_typed_config
+0.07s call     tests/test_param_groups.py::test_traced_stream_sides_are_ngpts[llama-stacks]
+0.07s call     tests/test_step_constants_3.py::test_the_clt_constant_is_stated_by_a_random_linear_maps_read_only[tanh_tanh]
+0.07s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[False-adam-mlp]
+0.07s call     tests/test_step_constants_3.py::test_first_step_random_map_states_its_exact_clt_constant[training-True-False]
+0.07s call     tests/test_step_constants_3.py::test_first_step_random_map_states_its_exact_clt_constant[training-False-False]
+0.07s call     tests/test_step_constants_3.py::test_input_report_identifies_default_gaussian_law
+0.07s call     tests/test_step_constants_3.py::test_first_step_random_map_states_its_exact_clt_constant[init-True-False]
+0.07s call     tests/test_measure_signals_batched.py::test_a_forward_that_draws_raises
+0.07s call     tests/test_provenance.py::test_standard_graphs_match_the_engine
+0.07s call     tests/test_precision_rounding.py::test_variance_bound_on_a_stored_step_and_its_factor[fmt1]
+0.07s call     tests/test_measure_signals_batched.py::test_a_measurement_seeds_the_cpu_generator_only
+0.07s call     tests/test_release_train.py::test_mup_classifies_every_parameter_from_its_shape[deepseek]
+0.06s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[rope]
+0.06s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[expand_frozen]
+0.06s call     tests/test_precision_rounding.py::test_executed_lifetime_weights[100]
+0.06s call     tests/test_release_preprocess.py::test_streaming_writer_has_bounded_writes
+0.06s call     tests/test_claims_act_lower.py::test_gelu_lower_bounds_are_sharp_where_claimed
+0.06s call     tests/test_step_constants_3.py::test_first_step_random_map_states_its_exact_clt_constant[training-False-True]
+0.06s call     tests/test_violations.py::test_the_gradients_and_parameter_rows_rest_on_the_scales_their_backward_pass_reads
+0.06s call     tests/test_step_constants_3.py::test_first_step_random_map_states_its_exact_clt_constant[init-False-True]
+0.06s call     tests/test_claims_update_actions.py::test_sign_gaussian_model_is_a_case_of_the_coherence_lemma[2.0-0.5]
+0.06s call     tests/test_precision_rounding.py::test_executed_lifetime_weights[1]
+0.06s call     tests/test_claims_act_lower.py::test_quadrature_constants_lie_in_the_brackets_at_every_scale[1e6-gelu]
+0.06s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Elementwise(power=1, damped=False, memory_class='fixed', moment='entry')]
+0.06s call     tests/test_step_constants_3.py::test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it[linear_parameter_detached]
+0.06s call     tests/test_fuzz_understate.py::test_every_known_entry_is_where_its_mechanism_places_a_bug
+0.06s call     tests/test_release_train.py::test_a_checkpoint_syncs_the_log_it_records_and_what_the_resume_reads
+0.06s call     tests/test_propagation.py::test_a_built_part_evaluated_above_the_change_is_read_at_the_change_and_stated
+0.06s call     tests/test_release_train.py::test_sigusr1_handler_stops_at_step_boundary
+0.06s call     tests/test_param_groups.py::test_scale_bases_cannot_replace_a_traced_stack_base
+0.05s call     tests/test_claims_routing.py::test_forward_identity_monte_carlo
+0.05s call     tests/test_provenance.py::test_propagation_share_naming_a_dead_use_is_dropped_with_an_issue
+0.05s call     tests/test_propagation.py::test_a_built_sweep_rerun_at_coarser_ratios_is_noted_on_the_part_and_in_its_verdict
+0.05s call     tests/test_propagation.py::test_an_audited_share_below_one_states_the_nested_share_premise
+0.05s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Dual(kind='columns', fan_in=None, fan_out=None, rows=None, flipped=False, uses=(), rank='full', momentum=0.95, memory_class='fixed', solve=False, gap=1e-06, orthogonaliser='newton_schulz')]
+0.05s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[False-sgd-mlp]
+0.05s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Dual(kind='columns', fan_in=None, fan_out=None, rows=None, flipped=False, uses=(), rank='full', momentum=0.95, memory_class='fixed', solve=False, gap=1e-06, orthogonaliser='exact_polar')]
+0.05s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Dual(kind='rows', fan_in=None, fan_out=None, rows=None, flipped=False, uses=(), rank='full', momentum=0.95, memory_class='fixed', solve=False, gap=1e-06, orthogonaliser='exact_polar')]
+0.05s call     tests/test_release_train.py::test_mup_init_and_lr_follow_tp5_table_3_base_width_form[4-deepseek]
+0.05s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Dual(kind='rows', fan_in=None, fan_out=None, rows=None, flipped=False, uses=(), rank='full', momentum=0.95, memory_class='fixed', solve=False, gap=1e-06, orthogonaliser='newton_schulz')]
+0.05s call     tests/test_tp_parity.py::test_zdot_raw_moment_sems_match_repeated_monte_carlo_variation
+0.05s call     tests/test_claims_transpose_limit.py::test_an_ordered_rectangular_transposed_use_is_the_sandwich_identity[2.0-zero pivot]
+0.05s call     tests/test_propagation.py::test_the_derived_share_changes_the_audited_change_only_for_the_weak_consumer
+0.05s call     tests/test_provenance.py::test_a_feature_reduction_finds_a_unique_dim_in_a_layout_out_of_dims_order
+0.05s call     tests/test_tp_exact_zeros.py::test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps[1]
+0.05s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[True-muon-mlp]
+0.05s call     tests/test_claims_update_actions.py::test_sign_gaussian_model_is_a_case_of_the_coherence_lemma[1.0-3.0]
+0.05s call     tests/test_geometry.py::test_every_preset_trains_and_keeps_its_spheres[synthesis]
+0.05s call     tests/test_geometry.py::test_every_preset_trains_and_keeps_its_spheres[hyperp]
+0.05s call     tests/test_claims_transpose_limit.py::test_an_ordered_rectangular_transposed_use_is_the_sandwich_identity[0.5-distinct inputs]
+0.05s call     tests/test_claims_transpose_limit.py::test_an_ordered_rectangular_transposed_use_is_the_sandwich_identity[2.0-distinct inputs]
+0.05s call     tests/test_tp_parity.py::test_a_selection_tied_in_every_kept_order_is_refused
+0.05s call     tests/test_experiments_import.py::test_imports_resolve[experiments/coord_check_frontend.py]
+0.05s call     tests/test_propagation.py::test_a_built_sweep_that_outgrew_the_cap_is_not_run_again_for_another_use
+0.04s call     tests/test_release_train.py::test_indexer_kl_only_trains_indexer_and_does_not_change_logits
+0.04s call     tests/test_violations.py::test_conformance_reports_an_exponent_unsound_along_its_axis_undetermined[key1]
+0.04s call     tests/test_violations.py::test_conformance_reports_an_exponent_unsound_along_its_axis_undetermined[key0]
+0.04s call     tests/test_propagation.py::test_a_consumer_much_weaker_than_the_other_builds_a_vanishing_part_of_the_change
+0.04s call     tests/test_violations.py::test_a_branch_outgrowing_the_stream_leaves_what_rests_on_its_dropped_term_unsound
+0.04s call     tests/test_violations.py::test_a_violation_on_a_later_stream_op_reaches_the_earlier_ones_through_membership
+0.04s call     tests/test_frontend_scan.py::test_growing_positions_refused[cumsum_after_parameter]
+0.04s call     tests/test_propagation.py::test_a_capped_share_in_an_unsettled_evaluation_is_recorded_capped
+0.04s call     tests/test_propagation.py::test_a_share_whose_evaluation_does_not_settle_is_the_whole_change_built
+0.04s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[True-sgd-mlp]
+0.04s call     tests/test_claims_transpose_limit.py::test_an_ordered_rectangular_transposed_use_is_the_sandwich_identity[0.5-zero pivot]
+0.04s call     tests/test_claims_update_actions.py::test_sign_gaussian_model_is_a_case_of_the_coherence_lemma[0.7-2.0]
+0.04s call     tests/test_violations.py::test_compare_refuses_a_parameter_row_without_the_rules
+0.04s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[sigmoid_d-box3]
+0.04s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Corrected(inner=Elementwise(power=1, damped=False, memory_class='fixed', moment='entry'), gain=0.475)]
+0.04s call     tests/test_provenance.py::test_orders_reach_the_derivation_without_a_deficit[True-adam-mlp]
+0.04s call     tests/test_release_train.py::test_mup_init_std_scales_by_parameter_kind[deepseek]
+0.04s call     tests/test_violations.py::test_a_violation_is_unsound_only_along_the_rays_it_fails_on
+0.04s call     tests/test_violations.py::test_a_bounded_branch_leaves_nothing_unsound
+0.04s call     tests/test_step_constants_3.py::test_the_clt_constant_is_stated_by_a_random_linear_maps_read_only[tanh]
+0.04s call     tests/test_violations.py::test_a_norm_is_invariant_to_its_input_forward_violation_but_its_change_rests_on_it
+0.04s call     tests/test_provenance.py::test_shared_parameter_means_are_per_use_before_aggregation
+0.04s call     tests/test_geometry.py::test_every_preset_trains_and_keeps_its_spheres[block_unit_rms]
+0.04s call     tests/test_tp_review_regressions.py::test_fading_per_example_correction_reaches_gradient_and_sgd_update[exponent0]
+0.04s call     tests/test_provenance.py::test_nonzero_mean_on_a_structurally_zero_use_is_stated
+0.04s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Dual(kind='sign', fan_in=None, fan_out=None, rows=None, flipped=False, uses=(), rank='full', momentum=0.95, memory_class='fixed', solve=False, gap=1e-06, orthogonaliser='exact_polar')]
+0.04s call     tests/test_orthogonaliser.py::test_declared_monotonicity_matches_the_executed_stateless_step[Dual(kind='sign', fan_in=None, fan_out=None, rows=None, flipped=False, uses=(), rank='full', momentum=0.95, memory_class='fixed', solve=False, gap=1e-06, orthogonaliser='newton_schulz')]
+0.04s call     tests/test_tp_exact_zeros.py::test_the_directional_jvp_path_matches_the_enumerated_path
+0.04s call     tests/test_claims_transformer_adam.py::test_lean_step_is_the_lean_gauge_run
+0.04s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_moe_replica_runs_and_traces_along_each_axis[deepseek_v41_headwise]
+0.04s call     tests/test_experiments_import.py::test_imports_resolve[experiments/calculus_transfer.py]
+0.04s call     tests/test_experiments_import.py::test_imports_resolve[experiments/coupled_widths.py]
+0.04s call     tests/test_experiments_import.py::test_imports_resolve[experiments/p06_jupiter.py]
+0.04s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[two_layer-skewed]
+0.04s call     tests/test_release_stage1.py::test_deepseek_bench_configs_are_sparse_dense_pairs
+0.04s call     tests/test_release_stage1.py::test_coord_gate_fails_an_underpowered_conformance_check
+0.04s call     tests/test_release_train.py::test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups
+0.04s call     tests/test_tp_review_regressions.py::test_initialization_cancellation_preserves_later_subwindow_updates[order0]
+0.03s call     tests/test_claims_attention_heads.py::test_program_is_sgd
+0.03s call     tests/test_experiments_import.py::test_imports_resolve[experiments/models/deepseek.py]
+0.03s call     tests/test_tp_review_regressions.py::test_limit_detached_parameter_use_has_no_tape_gradient
+0.03s call     tests/test_release_stage1.py::test_coord_gate_passes_powered_conformance_checks_within_the_band
+0.03s call     tests/test_tp_review_regressions.py::test_initialization_cancellation_preserves_later_subwindow_updates[order1]
+0.03s call     tests/test_provenance.py::test_mean_on_a_pruned_use_is_accepted_and_states_nothing
+0.03s call     tests/test_precision_rounding.py::test_expected_variance_against_monte_carlo[gaussian-1e-06]
+0.03s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[gain_rate-allowed_changes7]
+0.03s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-0.01]
+0.03s call     tests/test_release_stage1.py::test_coord_gate_fails_a_conformance_run_without_checks
+0.03s call     tests/test_geometry.py::test_every_preset_trains_and_keeps_its_spheres[ngpt]
+0.03s call     tests/test_precision_rounding.py::test_expected_variance_against_monte_carlo[gaussian-0.003]
+0.03s call     tests/test_precision_rounding.py::test_expected_variance_against_monte_carlo[gaussian-0.0001]
+0.03s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[frozen_head-allowed_changes3]
+0.03s call     tests/test_experiments_import.py::test_imports_resolve[tools/formalization_map.py]
+0.03s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[silu_d-box2]
+0.03s call     tests/test_tp_review_regressions.py::test_fading_per_example_correction_reaches_gradient_and_sgd_update[exponent1]
+0.03s call     tests/test_coupled_gate.py::test_calibration_rows_print_a_dash_where_no_draw_is_in_the_null
+0.03s call     tests/test_tp_parity.py::test_a_fold_equals_the_walk_of_every_key
+0.03s call     tests/test_probes.py::test_noise_scale_gaussian_known_covariance
+0.03s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[sigmoid_d-box0]
+0.03s call     tests/test_release_stage1.py::test_deepseek_compile_probe_block_is_the_block_training_builds
+0.03s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[silu_d-box0]
+0.03s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[silu_d-box3]
+0.03s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[silu_d-box1]
+0.03s call     tests/test_decay_reading.py::test_an_undetermined_share_round_trips_and_holds_only_at_the_base
+0.03s call     tests/test_tp_parity.py::test_bit_mask_parities_and_families_follow_the_dict_and_set_algebra
+0.03s call     tests/test_experiments_import.py::test_imports_resolve[experiments/demos/predictions.py]
+0.03s call     tests/test_precision_rounding.py::test_lifetime_weight_from_each_momentum_filter[AdEMAMix(inner=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), alpha=5.0, memory=1000.0, warmup=0)]
+0.03s call     tests/test_precision_rounding.py::test_expected_variance_against_monte_carlo[constant-1e-06]
+0.03s call     tests/test_precision_rounding.py::test_expected_variance_against_monte_carlo[constant-0.0001]
+0.03s call     tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_attention.py]
+0.03s call     tests/test_tp_parity.py::test_a_slice_view_under_jvp_has_the_dense_tangent_and_a_tangent_operand_is_not_densified_silently
+0.03s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[tanh_d-box0]
+0.03s call     tests/test_tp_review_regressions.py::test_fading_per_example_correction_reaches_gradient_and_sgd_update[exponent2]
+0.03s call     tests/test_experiments_import.py::test_imports_resolve[experiments/release/coord.py]
+0.03s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[sigmoid_d-box2]
+0.03s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[sigmoid_d-box1]
+0.03s call     tests/test_claims_attention_heads.py::test_weights_have_outer_product_form
+0.03s call     tests/test_release_train.py::test_mup_init_and_lr_follow_tp5_table_3_base_width_form[4-llama]
+0.03s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[adam_eps-allowed_changes4]
+0.03s call     tests/test_release_train.py::test_the_trained_executors_are_causal[llama-mixers1]
+0.03s call     tests/test_optimizer_references.py::test_normalised_ema_lr_against_p16
+0.03s call     tests/test_geometry.py::test_every_preset_trains_and_keeps_its_spheres[unit]
+0.03s call     tests/test_decay_reading.py::test_readings_round_trip_the_rules_data[run0]
+0.03s call     tests/test_geometry.py::test_every_preset_trains_and_keeps_its_spheres[mup]
+0.03s call     tests/test_stream_fixed_point.py::test_inside_bounded_an_undecided_channel_is_read_at_its_threshold
+0.03s call     tests/test_tp_review_regressions.py::test_a_cancellation_through_a_scans_per_coordinate_prune_is_refused_not_a_decided_zero
+0.03s call     tests/test_experiments_import.py::test_imports_resolve[experiments/step_group_constants.py]
+0.03s call     tests/test_tp_parity.py::test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused
+0.03s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[lookup-skewed]
+0.03s call     tests/test_provenance.py::test_exact_zero_override_of_a_default_mean_is_stated
+0.02s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[zero_slot_cross_4q_6k-skewed]
+0.02s call     tests/test_release_train.py::test_manifest_previous_is_the_newest_usable_older_checkpoint
+0.02s call     tests/test_claims_act_lower.py::test_quadrature_constants_lie_in_the_brackets_at_every_scale[1e6-silu]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_depth.py]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/decay_regime.py]
+0.02s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[a-allowed_changes5]
+0.02s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[T8-skewed_targets]
+0.02s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[embedding_rate-allowed_changes8]
+0.02s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[b-allowed_changes6]
+0.02s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[softplus-allowed_changes1]
+0.02s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[causal_4q_6k-skewed]
+0.02s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry[deepseek_v41_headwise-enc.0.attn.hc]
+0.02s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[causal_4q_6k-skewed_targets]
+0.02s call     tests/test_tp_parity.py::test_expanded_coordinates_do_not_count_as_independent_contraction_samples
+0.02s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[key_bias-skewed]
+0.02s call     tests/test_tp_parity.py::test_a_drop_that_is_no_sum_is_refused_and_a_sum_or_a_kept_axis_is_not
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/tp_alignment.py]
+0.02s call     tests/test_tp_parity.py::test_a_smooth_map_onto_other_growing_dims_that_loses_a_source_is_refused
+0.02s call     tests/test_release_train.py::test_checkpoint_manifest_keeps_the_newest_two_and_writes_no_latest_file
+0.02s call     tests/test_provenance.py::test_key_indexed_softmax_bias_retains_broadcast_gradient
+0.02s call     tests/test_frontend_scan.py::test_refused[growing_features]
+0.02s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[window3_6q_4k-skewed]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/coord_check_axes.py]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[tools/coefficient_certificates.py]
+0.02s call     tests/test_decay_reading.py::test_the_runs_c_chooses_the_reading
+0.02s call     tests/test_tp_review_regressions.py::test_parameter_maps_dropping_growing_storage_axes_refuse_unproved_coordinate_provenance
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[sigmoid_sq-box2]
+0.02s call     tests/test_frontend_scan.py::test_rolled_ids_read_by_another_op_are_refused
+0.02s call     tests/test_measure_signals_batched.py::test_each_seed_of_the_batch_is_the_single_seed_pass[T4-skewed_targets]
+0.02s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[hardswish-claim3-1.0]
+0.02s call     tests/test_tp_parity.py::test_a_momentum_no_transform_takes_is_refused
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[sigmoid_sq-box1]
+0.02s call     tests/test_release_train.py::test_the_trained_executors_are_causal[llama-mixers2]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/graphs.py]
+0.02s call     tests/test_tp_review_regressions.py::test_gaussian_conditioning_state_and_lookup_are_bounded
+0.02s call     tests/test_decay_reading.py::test_readings_round_trip_the_rules_data[run1]
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[sigmoid_sq-box3]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[tools/assumption_reach.py]
+0.02s call     tests/test_tp_review_regressions.py::test_limit_parameter_map_runs_forward_backward_and_update
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[tools/solver_certificates.py]
+0.02s call     tests/test_decay_reading.py::test_readings_round_trip_the_rules_data[run2]
+0.02s call     tests/test_frontend_scan.py::test_refused[no_dims]
+0.02s call     tests/test_stream_fixed_point.py::test_a_stream_outgrowing_the_scale_cap_unsolved_is_too_complex_not_unsettled
+0.02s call     tests/test_claims_calculus.py::test_executed_adam_two_sided_regimes
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/demos/architecture_part.py]
+0.02s call     tests/test_frontend_scan.py::test_refused[batch]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/controls.py]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/hf_pergroup.py]
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[sigmoid_sq-box0]
+0.02s call     tests/test_stream_fixed_point.py::test_a_ceiling_is_not_read_on_a_sweep_that_is_not_monotone
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/hf_transfer.py]
+0.02s call     tests/test_release_train.py::test_mup_init_std_scales_by_parameter_kind[llama]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/eps_duration.py]
+0.02s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[mean_of_ratios-allowed_changes9]
+0.02s call     tests/test_prenorm_depth_alpha.py::test_external_bisection_option_changes_only_named_factor[beta2-allowed_changes10]
+0.02s call     tests/test_release_train.py::test_checkpoint_falls_back_to_previous_complete_checkpoint
+0.02s call     tests/test_provenance.py::test_broadcast_mean_override_inherits_the_named_statistic
+0.02s call     tests/test_prenorm_depth_alpha.py::test_engine_rule_arm_uses_the_default_alpha_half_derivation
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[tools/behaviour_dump.py]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_transport.py]
+0.02s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+0.02s call     tests/test_propagation.py::test_relative_part_with_a_group_read_from_above_under_states[4]
+0.02s call     tests/test_step_constants_3.py::test_a_block_step_on_one_use_is_the_mean_of_executed_gains[heavy-rows]
+0.02s call     tests/test_provenance.py::test_every_name_carrying_field_is_handled_on_a_dead_name
+0.02s call     tests/test_step_constants_3.py::test_a_block_step_on_one_use_is_the_mean_of_executed_gains[heavy-columns]
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[tanh_d-box1]
+0.02s call     tests/test_release_train.py::test_a_skipped_unusable_checkpoint_is_reported_with_its_reason
+0.02s call     tests/test_release_train.py::test_mup_init_and_lr_follow_tp5_table_3_base_width_form[1-deepseek]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/coupled_optimum.py]
+0.02s call     tests/test_decay_reading.py::test_unequal_tied_shares_and_an_unled_forward_are_undetermined
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/frontier_mhc_depth.py]
+0.02s call     tests/test_provenance.py::test_mean_on_a_use_without_copies_is_an_error
+0.02s call     tests/test_claims_act_lower.py::test_quadrature_constants_lie_in_the_brackets_at_every_scale[1e6-sigmoid]
+0.02s call     tests/test_step_constants_3.py::test_a_block_step_on_one_use_is_the_mean_of_executed_gains[gaussian-columns]
+0.02s call     tests/test_frontend_scan.py::test_growing_positions_refused[cumprod]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/precision_lint.py]
+0.02s call     tests/test_step_constants_3.py::test_a_block_step_on_one_use_is_the_mean_of_executed_gains[gaussian-rows]
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[silu_sq-box2]
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[silu_sq-box3]
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[silu_sq-box1]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/release/arms.py]
+0.02s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_headwise_query_projection_preserves_replica_logits
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/alpha_half_interior.py]
+0.02s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[hardswish-claim3-0.01]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/optim.py]
+0.02s call     tests/test_fuzz_understate.py::test_a_planted_half_excess_is_an_under_statement_and_a_half_deficit_an_over_statement
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/mutants.py]
+0.02s call     tests/test_release_train.py::test_sparse_moe_matches_dense_and_checker_fires
+0.02s call     tests/test_tp_parity.py::test_a_product_keeping_the_slices_dims_is_one_product_split_per_slice[aligned]
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[tanh_d-box3]
+0.02s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[tanh_d-box2]
+0.02s call     tests/test_tp_review_regressions.py::test_a_max_pool_winner_is_not_decided_by_an_order_at_its_floor
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/tp_reference.py]
+0.02s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-0.3]
+0.02s call     tests/test_claims_calculus.py::test_executed_adam_step_obeys_the_bound
+0.02s call     tests/test_frontend_scan.py::test_growing_positions_refused[cumsum]
+0.02s call     tests/test_experiments_import.py::test_imports_resolve[experiments/copy_deviation.py]
+0.02s call     tests/test_release_train.py::test_checkpoint_preserves_absent_optimizer_state_and_rejects_incomplete
+0.02s call     tests/test_release_train.py::test_dropped_optimizer_state_must_be_exactly_the_parameters_without_a_gradient
+0.02s call     tests/test_held_rules.py::test_a_crossed_init_held_on_budget_reports_its_gap_and_exports_it
+0.01s call     tests/test_violations.py::test_a_change_rule_violation_leaves_forward_scales_sound
+0.01s call     tests/test_claims_act_lower.py::test_pair_minorant[gelu_tanh]
+0.01s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[silu_sq-box0]
+0.01s call     tests/test_release_train.py::test_checkpoint_round_trips_the_ema
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/gate.py]
+0.01s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[hardswish-claim3-3.0]
+0.01s call     tests/test_release_train.py::test_the_trained_executors_are_causal[llama-mixers0]
+0.01s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-3.0]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[tools/lean_cache.py]
+0.01s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-1.0]
+0.01s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[hardswish-claim3-30.0]
+0.01s call     tests/test_claims_transformer_adam.py::test_lean_backward_is_autograd
+0.01s call     tests/test_calculus.py::test_soap_rank_one_step_needs_a_damping_above_the_arithmetic_noise
+0.01s call     tests/test_tp_parity.py::test_a_product_keeping_the_slices_dims_is_one_product_split_per_slice[rolled]
+0.01s call     tests/test_claims_calculus.py::test_identity_and_elementwise_entries_come_from_their_claims
+0.01s call     tests/test_release_stage1.py::test_coord_refuses_to_skip_conformance_for_the_gate
+0.01s call     tests/test_claims_norm_adam.py::test_eps0_run_is_the_clipped_program
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/eps_onset_check.py]
+0.01s call     tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[hardswish-claim3-0.3]
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_is_what_the_executed_step_does
+0.01s call     tests/test_fuzz_understate.py::test_a_hunt_records_a_task_over_its_deadline_and_summarises_it
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Elementwise(power=2, damped=True, memory_class='slow', moment='factored')0]
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_mis_declarations_fail_the_check[Transform-True]
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_mis_declarations_fail_the_check[PostSecondMoment-True]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/depth_coherence.py]
+0.01s call     tests/test_decay_reading.py::test_the_fixed_point_reading_drops_the_equilibrium_premise
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/seeded_escape_curved.py]
+0.01s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[tanh_sq-box2]
+0.01s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[tanh_sq-box1]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_sign_step.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/release/sweep.py]
+0.01s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[tanh_sq-box3]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/models/kimi.py]
+0.01s call     tests/test_orthogonaliser.py::test_the_quintic_singular_value_map_decreases_exactly
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_transfer.py]
+0.01s call     tests/test_optimizer_references.py::test_scg_batch_against_the_normalised_after_filter_transforms
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_mis_declarations_fail_the_check[Wrapper-True]
+0.01s call     tests/test_claims_act_lower.py::test_quadrature_constants_lie_in_the_brackets_at_every_scale[1e6-tanh]
+0.01s call     tests/test_propagation.py::test_relative_part_past_the_cap_is_an_upper_bound[4-True]
+0.01s call     tests/test_claims_act_lower.py::test_finding_silu_forward_scale_needs_no_bounded_input
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/tp_lora_limit.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/calibration.py]
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_mis_declarations_fail_the_check[Grafted-True]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/demos/vast/run.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/run.py]
+0.01s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[tanh_sq-box0]
+0.01s call     tests/test_precision_rounding.py::test_torch_sr_lands_on_the_format_grid_with_the_exact_variance[fmt0]
+0.01s call     tests/test_step_constants_3.py::test_one_use_direction_is_what_the_executed_step_does
+0.01s call     tests/test_release_train.py::test_mup_classifies_every_parameter_from_its_shape[llama]
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Kronecker(e_left=0.25, e_right=0.25, block=None, rank='full', every=10, memory_class='slow')]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/exact_arithmetic.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/duration_gamma_probes.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/attention_coherence.py]
+0.01s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[relu_d-box1]
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_mis_declarations_fail_the_check[Dual-False]
+0.01s call     tests/test_propagation.py::test_relative_part_past_the_cap_is_an_upper_bound[6-False]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/lora_gap.py]
+0.01s call     tests/test_precision_rounding.py::test_torch_sr_lands_on_the_format_grid_with_the_exact_variance[fmt1]
+0.01s call     tests/test_orthogonaliser.py::test_the_rank_cut_breaks_monotonicity_within_its_slack[dtype0]
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[Rotated-gradient]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/attn_seq_nonlazy.py]
+0.01s call     tests/test_prenorm_depth_alpha.py::test_gain_controls_change_only_structurally_selected_norm_gains
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/clocks.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/verdicts.py]
+0.01s call     tests/test_claims_update_actions.py::test_adam_sharp_bound_and_the_duration_finding
+0.01s call     tests/test_demos_seeds.py::test_truth_on_the_registered_grid_is_the_laws_estimand[0.08333333333333333]
+0.01s call     tests/test_claims_stable_degree.py::test_tail_bound_and_clipped_lipschitz[1]
+0.01s call     tests/test_propagation.py::test_relative_part_past_the_cap_is_an_upper_bound[5-True]
+0.01s call     tests/test_demos_seeds.py::test_truth_on_the_registered_grid_is_the_laws_estimand[-0.08333333333333333]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/mhc_grown_coherence.py]
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[Kronecker-gradient]
+0.01s call     tests/test_calculus.py::test_engine_optimizer_rejects_sparse_gradient_atomically_with_parameter_name
+0.01s call     tests/test_tp_exact_zeros.py::test_l2_clamp_tie_reads_products_below_the_series_window[1]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/paired_power.py]
+0.01s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[relu_d-box2]
+0.01s call     tests/test_claims_act_lower.py::test_box_brackets_hold_over_the_box[relu_d-box3]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/dropout_transfer.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/duration_gamma.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/release_models.py]
+0.01s call     tests/test_tp_exact_zeros.py::test_norm_eps_is_always_retained_and_distant_crossovers_are_reported[1e-12-True]
+0.01s call     tests/test_claims_stable_degree.py::test_tail_bound_and_clipped_lipschitz[3]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/damping_regime.py]
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Balanced(rank='full', momentum=0.95, tau=0.001, iterations=11, side='in')]
+0.01s call     tests/test_claims_stable_degree.py::test_degree_transfer_estimate[3]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/width_butterfly.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[tools/absint_queue.py]
+0.01s call     tests/test_claims_stable_degree.py::test_tail_bound_and_clipped_lipschitz[2]
+0.01s call     tests/test_claims_stable_degree.py::test_degree_transfer_estimate[2]
+0.01s call     tests/test_claims_act_lower.py::test_finding_gauss_hermite_was_inaccurate_at_large_input_scale_and_is_fixed
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_constants.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/width_butterfly_saturation.py]
+0.01s call     tests/test_fuzz_understate.py::test_a_reproducers_shrink_stops_at_the_sizes_the_band_is_calibrated_at
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/understate.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/release/collect.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/demos/plan.py]
+0.01s call     tests/test_release_stage1.py::test_coord_criteria_fail_a_slope_off_the_derived_exponent
+0.01s call     tests/test_release_train.py::test_mup_init_and_lr_follow_tp5_table_3_base_width_form[1-llama]
+0.01s call     tests/test_tp_exact_zeros.py::test_norm_eps_is_always_retained_and_distant_crossovers_are_reported[0.01-False]
+0.01s call     tests/test_probes.py::test_capture_from_real_forward_backward_and_groups
+0.01s call     tests/test_claims_stable_degree.py::test_degree_transfer_estimate[1]
+0.01s call     tests/test_claims_act_lower.py::test_quadrature_constants_lie_in_the_brackets_at_every_scale[1e4-gelu]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/p38_checks.py]
+0.01s call     tests/test_claims_update_actions.py::test_muon_steps_satisfy_the_bound_and_attain_it
+0.01s call     tests/test_propagation.py::test_relative_part_past_the_cap_is_an_upper_bound[9-True]
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Relative(inner=Kronecker(e_left=0.25, e_right=0.25, block=None, rank='full', every=10, memory_class='fixed'), normalised=True, floor=0.0, ceiling=inf)]
+0.01s call     tests/test_release_train.py::test_training_oom_is_only_handled_for_bench[bench-True]
+0.01s call     tests/test_claim_readers.py::test_a_function_reads_a_claim_only_when_it_computes_from_it
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[Grafted-sign]
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_mis_declarations_fail_the_check[Grafted-False]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry0-0.0]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/release/train.py]
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Relative(inner=Elementwise(power=1, damped=True, memory_class='fixed', moment='entry'), normalised=True, floor=0.0, ceiling=inf)]
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Elementwise(power=1, damped=True, memory_class='slow', moment='entry')]
+0.01s call     tests/test_provenance.py::test_weight_reuse_makes_init_contractions_coherent
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogonaliser='newton_schulz')]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_drift_theory.py]
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[Grafted-None]
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[SignOrthogonal-gradient]
+0.01s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric[deepseek_v41_headwise-enc.0.attn.hc]
+0.01s call     tests/test_provenance.py::test_reshape_links_are_the_executed_index_map
+0.01s call     tests/test_provenance.py::test_muon_hidden_updates_are_finite_rank
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[relu6-claim0-0.01]
+0.01s call     tests/test_release_train.py::test_checkpoint_refuses_another_world_size_and_an_unreadable_manifest
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Grafted(norm=Balanced(rank='full', momentum=0.95, tau=0.001, iterations=11, side='in'), direction=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'))]
+0.01s call     tests/test_fuzz_understate.py::test_a_lower_bound_never_fires_under_whatever_its_excess
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/ops.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/p37_checks.py]
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[1.0-4.0-Grafted(norm=Balanced(rank='full', momentum=0.95, tau=0.001, iterations=11, side='in'), direction=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'))]
+0.01s call     tests/test_propagation.py::test_relative_part_with_a_group_read_from_above_under_states[5]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/release/analyze.py]
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_mis_declarations_fail_the_check[Balanced-True]
+0.01s call     tests/test_decay_reading.py::test_param_groups_refuse_an_infeasible_decay_step
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/seeded_escape_shipped.py]
+0.01s call     tests/test_decay_reading.py::test_param_groups_render_a_chosen_reading_only_within_its_range
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/frontier_check.py]
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[Balanced-sign]
+0.01s call     tests/test_decay_reading.py::test_horizon_crossover_is_where_the_attained_box_meets_the_remnant[run0]
+0.01s call     tests/test_claims_act_lower.py::test_moment_only_bounds_on_non_gaussian_laws
+0.01s call     tests/test_decay_reading.py::test_fixed_point_crossover_is_where_its_remnant_meets_its_coherent_box
+0.01s call     tests/test_claims_trained_stack.py::test_first_muon_step_rank_one_closed_form[shape1-0.4]
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_mis_declarations_fail_the_check[Balanced-False]
+0.01s call     tests/test_working_precision.py::test_each_formed_names_its_dtype[torch.float8_e4m3fn]
+0.01s call     tests/test_decay_reading.py::test_horizon_crossover_is_where_the_attained_box_meets_the_remnant[run1]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/last_block_c_out.py]
+0.01s call     tests/test_decay_reading.py::test_an_envelope_share_is_rendered_at_its_actual_value
+0.01s call     tests/test_release_train.py::test_training_oom_is_only_handled_for_bench[W-False]
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-UnitRMS(inner=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogonaliser='newton_schulz'), gamma=0.2, by='shape')]
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Grafted(norm=Kronecker(e_left=0.25, e_right=0.25, block=None, rank='full', every=10, memory_class='slow'), direction=Identity(memory_class='slow'))]
+0.01s call     tests/test_adam_uniform_constants.py::test_quoted_magnitudes
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/frontier_transfer.py]
+0.01s call     tests/test_optimizer_references.py::test_mars_batch_study_at_fixed_steps
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[Balanced-None]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/sphere_step_rank.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/optimum_power.py]
+0.01s call     tests/test_claims_calculus.py::test_tangent_duality_holds_for_the_executed_projection_and_balls[shape0]
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-1e4]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/tied_knorm.py]
+0.01s call     tests/test_claims_calculus.py::test_marchenko_pastur_knee_and_nesterov_effective_sample_range
+0.01s call     tests/test_release_train.py::test_engine_arm_refuses_rules_adamw_would_drop[not_plain]
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-9]
+0.01s call     tests/test_step_constants_3.py::test_keeps_sign_mis_declarations_fail_the_check[AdEMAMix-False]
+0.01s call     tests/test_tp_parity.py::test_a_repeated_pre_transpose_input_has_no_zdot_but_a_changed_input_keeps_it
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-100]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry0--0.3]
+0.01s call     tests/test_claims_calculus.py::test_kronecker_comes_from_its_claims
+0.01s call     tests/test_claims_calculus.py::test_executed_newton_schulz_orbit_and_band
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[1.0-4.0-Balanced(rank='full', momentum=0.95, tau=0.001, iterations=11, side='in')]
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-2]
+0.01s call     tests/test_fuzz_understate.py::test_a_hunt_writes_consistent_records_and_resumes
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-16]
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-4]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry0-0.125]
+0.01s call     tests/test_exchange.py::test_each_declared_covariance_matches_execution[4.0-1.0-Grafted(norm=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogonaliser='exact_polar'), direction=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'))]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/attn_step2_gap.py]
+0.01s call     tests/test_claims_calculus.py::test_executed_soap_first_step_counts_rotated_entries
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/duration_stats.py]
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[AdEMAMix-gradient]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/prenorm_depth_alpha.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/xarch_common.py]
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-1]
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-0.5]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry1-0.0]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/lora_coord_check.py]
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-0.25]
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[PostSecondMoment-None]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry1-0.125]
+0.01s call     tests/test_claims_act_lower.py::test_moment_lower_constants[sin-claim1-0.1]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_jupiter/stage.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/pretrained_base_coord.py]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[tools/lean_imports.py]
+0.01s call     tests/test_step_constants_3.py::test_one_use_mis_declarations_fail_the_check[AdEMAMix-None]
+0.01s call     tests/test_experiments_import.py::test_imports_resolve[experiments/cross_arch_toys.py]
+
+(7063 durations < 0.005s hidden.  Use -vv to show these durations.)
+=========================== short test summary info ============================
+FAILED tests/test_tp_review_regressions.py::test_limit_parameter_map_runs_forward_backward_and_update
+===== 1 failed, 2790 passed, 1 xfailed, 83 warnings in 3478.64s (0:57:58) ======
+Command exited with non-zero status 1
+	Command being timed: "env PYTHONHASHSEED=0 python -m pytest --shard 2/8 -n 4 --dist loadfile --basetemp=/tmp/m/bt -m not slow and not lean --ignore=tests/test_conformance_coverage.py --junitxml=/tmp/m/junit.xml --durations=0 -p no:cacheprovider"
+	User time (seconds): 5909.14
+	System time (seconds): 80.21
+	Percent of CPU this job got: 172%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 58:01.06
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 4273404
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 13987
+	Minor (reclaiming a frame) page faults: 41945278
+	Voluntary context switches: 138298
+	Involuntary context switches: 85477
+	Swaps: 0
+	File system inputs: 1737848
+	File system outputs: 348736
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 1
