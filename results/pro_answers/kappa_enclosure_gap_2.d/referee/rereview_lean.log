@@ -1,0 +1,11 @@
+== L3on
+'taylor_second_order_on' depends on axioms: [propext, Classical.choice, Quot.sound]
+== L5vec
+'softmax_centered_l1_variance_vec' depends on axioms: [propext, Classical.choice, Quot.sound]
+== L6
+'k_consts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'q_consts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'cQQ_le' depends on axioms: [propext, Classical.choice, Quot.sound]
+'k_pathwise_on_G' depends on axioms: [propext, Classical.choice, Quot.sound]
+'q_pathwise_on_G' depends on axioms: [propext, Classical.choice, Quot.sound]
+'total_on_G' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -374,7 +374,7 @@ plausible although transport costs λ^{-1/2}.
 - Sufficient by Lemma S (under H2): a constant K' independent of C^ with
   Σ_brackets ∫_{φ_B = 0} ψ_B |Q_Δ(∇φ_B)| / |∇φ_B| p_C dH ≤ K' ρ² for all correlation matrices C ≻ 0; the regular part is
   universally bounded (a.e. second derivatives of Z are ≤ ρ(1+ρ) × a polynomial of degree 4 in the inverse norms
-  with coefficients depending only on (T, D, H); proof of P(ii), |C^_ab| ≤ 1).
+  with coefficients depending only on (T, D, H); proof of P(iii), regular part, |C^_ab| ≤ 1).
 - Scaling heuristic (not a proof). Let C^ → C_0 singular with range-support V. A bracket that vanishes to order j
   on V (in the thin directions, scale √λ) has density at 0 of order λ^{-j/2}, gradient λ^{(j−1)/2} and
   Q_Δ ≲ αλ |∇φ|², so (surface term)/ρ² ≍ λ^{j/2 − 1}: unbounded only for j = 1 (a bracket vanishing linearly on V), as

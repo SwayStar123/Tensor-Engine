@@ -13,10 +13,10 @@ see; **OPEN**.
 | Lemma G2 as displayed (left side E_{C_s} Z(e; X, C^), Z2 of degree 2 with a second moment and a pathwise bound c2 ρ²(1+ρ) on G, c2 independent of C^) | **OPEN**. No counterexample: numerically (change)/ρ² ≤ 0.24 at generic C^ and ≤ 2.3 as λ_min → 1e-5 at α = ½ (`literal/`, NUMERICAL, not refereed at that size) |
 | **Theorem G2-B** (Taylor form): the tube increment \|Att(C') − Att(C^)\| and sup_s \|J(C_s)[Δ]\| with θ multiplying a second-order functional only; explicit Z2; c2 = 4252 on G; moments below order 16 | **PROVED** (§2). This is what Theorem 1's step 3 uses |
 | θ-free variant: z = U1 + ½ V1*, V1* = 300.32 ρ² + 759.82 ρ³ in closed form, for every PSD unit-diagonal C^ (no λ_min, no α) | **PROVED** (§2, E3) |
-| The literal display with Z2 = Z2^T (transport form; contains C^^{-1}X; constant ∝ λ_min^{-1/2}) | **PROVED** under α < 1 (§3) |
-| The literal display with Z2 = (Z^τ − Z) + Z2^τ (Price on the smoothed Z): C^-independent pathwise bound of order ρ^{3/2}, not ρ² | **PROVED** (§3; the first version's moment order was wrong and is corrected) |
-| Price applied to Z itself yields a pointwise Z2 | **REFUTED as a route** (surface term on the bracket zero sets) |
-| "No such Z2 exists because of a singularity at \|k_a\| → 0" | **REFUTED as a mechanism** (§4): every majorant here has finite moments below order 16 uniformly in C |
+| The literal display with Z2 = Z2^T (transport form; contains C^^{-1}X; constants grow at least like λ_min^{-1/2}) | **PROVED** under α < 1 (§3) |
+| The literal display with Z2 = (Z^τ − Z) + Z2^τ (Price on the smoothed Z): C^-independent pathwise bound of order ρ^{3/2}, not ρ² | **PROVED** (§3; the first version's moment order was wrong and is corrected); "not ρ²" given a regular zero of a bracket in G (NUMERICAL, rows of 2, D = 16) |
+| Price applied to Z itself yields a pointwise Z2 | **REFUTED as a route** (surface term on the bracket zero sets); exact surface formula under H2, L^p blow-up given a regular zero in G (NUMERICAL at reduced size) |
+| "No such Z2 exists because of a singularity at \|k_a\| → 0" | **REFUTED as a mechanism** (§4): every majorant of §2 has finite moments below order 16 uniformly in C (Z2^T below 64/3, the smoothed Z2^τ below 64/6) |
 | Smallest moment order that fails | **PROVED for the majorants**: 16 uniformly over correlation matrices (attained at perfect correlation), 32 for a fixed nonsingular C. Whether \|h\| itself loses its 16th moment: OPEN (not needed) |
 | Cost at the reference setting (§5) | **NUMERICAL** (point estimates, not certified) |
 | Lean 4 / Mathlib (§6) | finite inequalities PROVED in Lean; Price, the majorants and the moments are not formalised |
@@ -74,8 +74,9 @@ it is absent. The second line of (E1) with (E2) is G2's display with |J(C_s)[Δ]
 1. *Price to second order across the singular set* (`analysis.md` Lemmas M0, R, P, Cor. P2): Φ(s) = E_{C_s} F(X; C_s) is
    C² on [0, 1] with Φ' = E_{C_s} j, Φ'' = E_{C_s} h, for any segment of PSD unit-diagonal matrices (positive definiteness
    not needed; cutoff near {x_b = 0}, dominated by Σ w_{m+1_b+1_{b'}}, integrable because L_δ² differentiates each
-   vector at most twice: 4 < 64). Referee: pathwise d²/ds² against E h, PD and three singular C, rms z 0.69–1.51;
-   wrong alternatives rejected at rms 2.4–96.
+   vector at most twice: 4 < 64). Referee (T = 4, D = 12, H = 2): pathwise d²/ds² against E h on a PD segment, rms z 0.76; the
+   integrated identity of step 2 on a PD segment, rms z 1.04, and on three segments with a singular endpoint, rms z
+   1.51, 0.97, 0.69; wrong alternatives rejected at rms 2.4–96.
 2. *Taylor* (Theorem T): Att(C') − Att(C^) = J(C^)[Δ] + ∫_0^1 (1 − s) E_{C_s} h ds.
 3. *Exact formulas*: h = head-mean(h^K + h^Q). Provers: nested autograd, 1e-15 / 5e-14. Referee's own oracle (all
    roles at once), 11 cases incl. rank-2 C, diagonal and cross-row entries: 3.8e-14.
@@ -90,7 +91,7 @@ it is absent. The second line of (E1) with (E2) is G2's display with |J(C_s)[Δ]
    matrix (generalised Hölder on the marginals), so a norm-only majorant has the same moment bound at every C_s: (E3).
 
 **Sharpenings of θ (PROVED, small):** α'² = min(α², tr(|C^^{-1}| e |C^^{-1}| e)), β = min(α', |e|_op/λ_min):
-θ² → exp(160 α'²/(1 − β²)) − 1; a Hölder form E_Q W ≤ E_P W + ‖W − c‖_p (2TV)^{1−2/p} χ^{2/p}. Gain ≤ ~13% on θ.
+θ² → exp(160 α'²/(1 − β²)) − 1; a Hölder form E_Q W ≤ E_P W + ‖W − c‖_p (2TV)^{1−2/p} χ^{2/p}. Gain ≤ ~13% on θ on synthetic C^ (NUMERICAL, not refereed).
 
 **How loose it is (NUMERICAL).** At the reference states the true remainder is ≤ 0.28 ρ² within rows and ≤ 0.007 ρ² in
 the cross block (20000 groups, six Δ), E Z2 (entry widening) is 1.0–4.2 ρ² and 0.07–0.12 ρ², and V1* is 301 ρ².
@@ -148,15 +149,17 @@ mattering about 100× earlier and the first order alone sets the cost.
 
 **What is not affordable yet.** (i) The closed-form rule is uniform in ρ² = (max e)² while E Z1 in the cross block is
 ≈ 0.03 ρ: it is worse than the old rule there. (ii) A certified upper bound for E Z2 and E Z2²: Z2 costs 8–12 s per
-sample at T = 64 and its range on G is 1678 ρ² + 4251 ρ³, so a Maurer–Pontil range term below 10% of the cross-block
-first order needs of order 10⁴–10⁵ samples per layer (refnum's 3600 assumed a range of 300 ρ²). Within rows a few
-hundred suffice. (iii) Independently of θ: gap 1(e)'s N_J ≥ 21240 groups for U1 at 0.74 s per group (4.4 h per layer),
+sample at T = 64 and its range on G is 1678 ρ² + 4251 ρ³, so a Maurer–Pontil range term ½·7BL/(3(N−1)) below 10% of the
+first order needs N ≥ 7.6e3, 1.1e4, 2.0e4 samples in the cross block at layers 1–3 (45–68 h at layer 3) and 630–790
+within rows (refnum's 3600 and 140 assumed a range of 300 ρ²); without the ½, twice as many
+(`referee/r2_cost_check.log`). (iii) Independently of θ: gap 1(e)'s N_J ≥ 21240 groups for U1 at 0.74 s per group (4.4 h per layer),
 whose range term 0.05 ρ is 150% of E Z1 in the cross block.
 
-**Two corrections to the reference run.**
+**Three remarks on the reference run.**
 - `ld.py` (HARD_kappa_certificate) applied `rotary` to a (group, row, position, head, channel) tensor; `torch_ops.rope`
   rotates along dim 1, i.e. by row index, which cancels in the scores: the reference attention had no RoPE
-  (`validate_zsampler.log`: its A equals the no-RoPE weights to 7e-16). `refnum/ld_rope.py` fixes it; within-row
+  (`referee/r1_rope_check.log`: its A equals the no-RoPE weights to 5.0e-16 and differs from position-RoPE weights by
+  0.46; `refnum/validate_zsampler.log`: 0.52 against the position-RoPE sampler). `refnum/ld_rope.py` fixes it; within-row
   kernel means move by up to 1.5e-3–2.8e-3 (21–68 standard errors), λ_min, ρ, θ barely. The limit-direct referee's
   `common.py` rotates by position.
 - The quoted θ = 0.41, 0.94, 3.43 is the coverage run `p15q0c`; the quoted |e| values are the run without coverage.
@@ -181,7 +184,9 @@ about the softmax map, the moment bounds, the Gaussian chi-square identity.
 - Anything at the reference size (T = 64, D = 64, H = 4): its tests stop at r ≤ 4, D ≤ 16, H ≤ 3 (the formulas are
   pointwise identities in T and D; the provers checked `h_K` pieces at D = 64, r = 3–8).
 - The workers' numerical tables: all of §5, `kcalc` sizes/slack, `qcalc` typical/cost, `literal` §4.2–4.4.
-- Price (step 1) numerically at d ≤ 8: the thresholds 2 < d, 4 < d rest on the proof.
+- Price (step 1) numerically at d ≤ 8: the thresholds 2 < d, 4 < d rest on the proof; the referee's Monte Carlo for
+  step 1 is at T = 4, D = 12, H = 2. `analysis`' `toy_price` and its χ² size study.
+- A regular zero of a bracket in G at D = 64 (the ρ^{3/2} and L^p statements of §3 rest on rows of 2, D = 16).
 - `literal.md`: Lemma D under adversarial ascent (random draws only), the constants c₁, c₂ of Prop. P(iii) (existence),
   Lemma S(d) and H2, Prop. U3's hypothesis. `analysis.md` C3 and `kcalc` Cor. 7(b): proofs read, no numerics.
 - §8 below was not refereed.
@@ -191,10 +196,10 @@ about the softmax map, the moment bounds, the Gaussian chi-square identity.
 1. **Mean-value form with one scalar interval per layer** (`scout_structure.md`). Exact identity
    â − a* = Σ_l [T_l(x_l + ξ_l) − T_l(x_l)], T_l the continuation from attention output l, ξ_l the sampling error; first
    order = mean of ĝ_l·Y_i − its expectation (bounded summands; pooled across a stratum's patterns by Maurer–Pontil
-   Thm 11), remainder = second order in ξ_l. It removes the 2080 entrywise boxes, the cross-block range terms (62% of
-   the radius) and the Z concentration (13 h per pattern) from the first order; what remains is a crude enclosure of
-   D²Att over a tube, which is exactly §2's Z2 with the closed-form V1* (crude is enough there: it multiplies two
-   small quantities). Measured on one pattern: radius 2.15e-5 against 5.7e-5 (1.08e-4 with θ) at N = 4e5; pooled
+   Thm 11), remainder = second order in ξ_l. It removes the 2080 entrywise boxes, the range terms (62% of the radius,
+   58% from the cross block) and the Z concentration (13 h per pattern) from the first order; what remains is a crude enclosure of
+   D²Att over a tube, for which §2's Z2 with V1* is the ingredient (two directions by polarisation, chain rule through N;
+   not written out; crude is enough there: it multiplies two small quantities). Measured on one pattern: radius 2.15e-5 against 5.7e-5 (1.08e-4 with θ) at N = 4e5; pooled
    estimate 4.7e-7 at N = 4e4 (assumes every pattern has (15, 0)'s variance). To prove: enclosures of R_l and of the
    gradient-error term.
 2. **GDN/KDA mixers, after 1** (`scout_hybrid.md`). The delta-rule summands are bounded (every transition a

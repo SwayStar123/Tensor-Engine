@@ -15,7 +15,7 @@ All numbers NUMERICAL (floating point Monte Carlo, logs next to scripts in this 
    layers: l2 rho 1.100e-3, |e|_F 2.230e-2; l3 1.696e-3, 4.780e-2. Layer 1 is identical in both (no z before it).
 3. **RoPE bug in the reference (ld.heads).** The engine's `rotary` takes dim 1 as the sequence; `ld.heads` calls it on a
    (g, row, pos, h, c) tensor, so it rotates by the ROW index (S by 0, H by a constant angle that cancels in <q~, k~>):
-   the reference kernel is **NoPE attention** (`validate_zsampler.log`: A_ld equals NoPE weights to 7e-16), while
+   the reference kernel is **NoPE attention** (`referee/r1_rope_check.log`: A_ld equals NoPE weights to 5.0e-16 and differs from position-RoPE weights by 0.46; `validate_zsampler.log`: 0.52 against the position-RoPE sampler), while
    `ld.lipschitz_bound` rotates the D, g vectors back by position (inconsistent). The referee's `common.py`,
    `check_price.py`, kcalc and qcalc rotate by position (correct). `ld_rope.py` patches `ld.heads`; `ref_states.py ... rope`
    reruns the recursion with it. Effect (`rope_effect.log`): layer 0 unaffected (C^ = K_0 has zero within-row

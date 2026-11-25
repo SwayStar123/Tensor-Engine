@@ -1,0 +1,5 @@
+shape passed to rotary: (3, 2, 32, 4, 64) -> torch_ops.rope uses x.shape[1] = 2 as the sequence length
+max |A_ld - A(no RoPE)|          = 5.00e-16
+max |A_ld - A(RoPE by position)| = 4.64e-01
+row 0: cos of the rotation angle of feature pair 0 at positions 0, 1, 5, 31: [1.0, 1.0, 1.0, 1.0]   (cos 1 = 0.540302)
+row 1: cos of the rotation angle of feature pair 0 at positions 0, 1, 5, 31: [0.540302, 0.540302, 0.540302, 0.540302]   (cos 1 = 0.540302)
