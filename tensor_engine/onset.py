@@ -234,7 +234,8 @@ def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = No
     use of it is. ``copies``: the axes (positions) along which each tensor's slices are identical (one block's, `_blocks`), at which
     some invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on
     a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores whatever
-    their values (none of their uses only locally invariant, `LOCAL`)."""
+    their values (none of their uses only locally invariant, `LOCAL`, nor through a premised one,
+    `Primitive.exact_invariances`)."""
     return frozenset(invariant_reliance(graph, copies, zero, finite))
 
 
@@ -286,6 +287,8 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
             [of(op).operand_invariances(op, o, [copies.get(t.name, frozenset()) for t in op.inputs])
              if op.output.name not in dominated else [passes(o)] * (len(op.inputs) + (op.param is not None))
              for o in (out, frozenset())])
+        if finite:
+            operands, own = of(op).exact_invariances(op, out, operands), of(op).exact_invariances(op, frozenset(), own)
         stated = of(op).rescaling(op).stated
         slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
         # a slot inherits the output's reliance where the output's invariance changed what the op derived for it, and

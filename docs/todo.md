@@ -515,6 +515,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- Lint `redundant` on a norm's exact scale invariance (eps = 0) says "invariant to every change": it holds for every change keeping the gain's sign (a sign flip flips the output).
 - `codegen.init_` redraws an embedding's padding_idx row (torch keeps it at zero; liveness's `stops` cut freezes it).
 - **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver, each analysis a domain; migrate
   index maps and vanishing order first (a `Jet` through forward and the executed pullback, replacing

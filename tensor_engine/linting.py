@@ -141,24 +141,23 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
     redundant_where: dict[str, dict[int, str]] = {}     # ... and what only a loss invariance zeroes
     cuts: dict[str, set] = {}                       # parameter -> why, the dead entries' cuts
     redundant_cuts: dict[str, set] = {}
-    relies: dict[str, tuple] = {}                   # parameter -> what its invariance zeros rest on
     copies: dict[str, int] = {}
     alive: dict[str, bool] = {}                     # parameter -> whether some copy has a live entry
     for key, mask in live.params.items():
         name, layer = key.rsplit("__", 1)
         copies[name] = copies.get(name, 0) + 1
         alive[name] = alive.get(name, False) or bool(mask.any())
+        # entries dead only by a local invariance (a finite change matters) are neither: `_unstepped` names such
         invariant = live.invariant.get(key, torch.zeros_like(mask))
-        for where, dead_mask, kinds, into in ((dead_where, ~mask & ~invariant, set(CUTS) - {"invariant"}, cuts),
-                                              (redundant_where, invariant, {"invariant"}, redundant_cuts)):
+        finite = invariant & ~live.local.get(key, torch.zeros_like(mask))
+        for where, dead_mask, kinds, into in ((dead_where, ~mask & ~invariant, set(CUTS) - {"invariant", "local"},
+                                               cuts), (redundant_where, finite, {"invariant"}, redundant_cuts)):
             if not dead_mask.any():
                 continue
             slices = "; ".join(f"{dim} {ranges(idx)}" for dim, idx in live.dead_slices(key, dead_mask).items())
             where.setdefault(name, {})[int(layer)] = ("all of it" if dead_mask.all() else
                                                       slices or f"{int(dead_mask.sum())} of {mask.numel()} entries")
             into.setdefault(name, set()).update(c for c in live.reasons[key] if c.kind in kinds)
-        if invariant.any():
-            relies[name] = (*relies.get(name, ()), *live.relies.get(key, ()))
     found, geometry = unused, param_geometry(graph)
 
     def locate(name: str, per_layer: dict[int, str]) -> str:
@@ -179,7 +178,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
             f"{'; '.join(map(str, sorted(redundant_cuts[name], key=str)))}",
             "harmless to the loss in exact arithmetic; its rounding residue ~u times its terms becomes "
             f"{_residue(name, graph, optimizer, rules, geometry)}", f"none needed; remove it to save its memory and "
-            f"step{part}", tuple(dict.fromkeys((EXACT_CANCELLATION, *relies[name])))))
+            f"step{part}", (EXACT_CANCELLATION,)))
     return found, {name for name, live_entry in alive.items() if not live_entry}
 
 
@@ -192,7 +191,9 @@ def _unstepped(derivation, named: set[str], ran: bool) -> list[Finding]:
     finite = frozenset() if ran else invariant_params(derivation.source, finite=True)
     return [Finding("redundant" if name in finite else "dead", (name,),
                     "the derivation does not step it: " + "; ".join(s.name for s in why),
-                    "no optimizer step: it keeps its init", "remove it" if name in finite else "remove it, or freeze it",
+                    "no optimizer step: it keeps its init",
+                    "remove it" if name in finite else
+                    "freeze it (it moves the loss where the stated reasons fail: removing it changes the model)",
                     why)
             for name, why in sorted(derivation.unstepped.items()) if name not in named]
 

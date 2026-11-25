@@ -658,6 +658,63 @@ def test_a_normalised_top1_router_is_dead_not_redundant():
     assert all("router" not in f.params for f in found if f.kind == "gauge")
 
 
+def gain_before_norm(eps: float, vector: bool) -> Graph:
+    """A learned gain (one entry, or one per feature) between two matrices before an RMSNorm with ``eps``."""
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    h = g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), d, "W_in")
+    y = g.linear(g.gain(h, "scale", (d,) if vector else ()), d, "W")
+    g.loss(g.linear(g.norm(y, "ln", kind="rms", eps=eps), g.dim("out", base_size=4), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("vector", [False, True])
+def test_a_gain_before_a_norm_with_eps_is_not_redundant(vector):
+    """With eps > 0 the loss is scale invariant in the gain only while the norm's moment dominates eps (as the gain goes
+    to 0, eps sets the output): no exact finite invariance, so no redundant finding, with liveness or without it
+    (`_unstepped`'s fallback, `onset.invariant_params` finite). The scalar is the derivation's unstepped parameter,
+    resting on the eps premise; the vector a gauge."""
+    graph = gain_before_norm(1e-5, vector)
+    found = lint(graph)
+    assert [f for f in found if f.kind == "redundant"] == []
+    unstepped = linting._unstepped(derive_for(graph, ADAM), set(), False)
+    assert [(f.kind, f.params) for f in unstepped] == ([] if vector else [("dead", ("scale",))])
+    if not vector:
+        (dead,) = [f for f in found if "scale" in f.params]
+        assert dead.kind == "dead" and NORM_EPS_DOMINANCE in dead.assumes and dead.fix.startswith("freeze it")
+
+
+def test_a_gain_before_a_norm_without_eps_is_redundant():
+    """Without eps the norm is exactly scale invariant: a one-entry gain before it is redundant, resting on exact
+    cancellation only, with liveness and without it."""
+    graph = gain_before_norm(0.0, False)
+    (found,) = [f for f in lint(graph) if "scale" in f.params]
+    assert (found.kind, found.assumes) == ("redundant", (EXACT_CANCELLATION,))
+    assert found.reason == ("the loss is invariant to every change of it (all of it): norm 'ln'@0 is invariant to its "
+                            "changes")
+    assert [(f.kind, f.params) for f in linting._unstepped(derive_for(graph, ADAM), set(), False)] == [
+        ("redundant", ("scale",))]
+
+
+def test_a_bias_before_a_top1_route_is_not_redundant():
+    """A per-expert bias on the scores of normalised top-1 weights: its gradient is identically zero, but a finite
+    change re-selects (`LOCAL`), so it is the derivation's unstepped parameter, never redundant."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, top = g.dim("experts", base_size=4), g.dim("top", base_size=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.bias(g.linear(x, experts, "router"), "router_bias", (experts,))
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
+    g.loss(g.linear(g.norm(g.add(h, g.route(scores, values, experts, top, "routed", normalize=True), "res"), "ln_f"),
+                    vocab, "head"))
+    found = lint(g, sizes={"experts": 4, "top": 1})
+    assert [f for f in found if f.kind == "redundant"] == []
+    (bias,) = [f for f in found if "router_bias" in f.params]
+    assert bias.kind == "dead" and bias.reason == "the derivation does not step it: loss-invariant parameter"
+    assert bias.fix.startswith("freeze it")
+
+
 class FusedAttention(nn.Module):
     """timm's attention layout: one fused linear for queries, keys and values, unbound per head (two heads), the keys
     through an identity norm."""
