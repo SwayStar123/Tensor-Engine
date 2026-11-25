@@ -285,7 +285,8 @@ def test_parts_merge_into_the_whole_map_and_a_missing_part_is_refused(repository
 def test_a_rename_is_a_write_and_a_recording_that_changes_the_tree_is_refused(tmp_path):
     files = {"tests/__init__.py": "", "tools/__init__.py": "", "data/a.txt": "1\n",
              "tests/test_move.py": "import os\n\n\ndef test_move():\n    os.replace('data/a.txt', 'data/b.txt')\n"
-                                   "    os.replace('data/b.txt', 'data/a.txt')\n",
+                                   "    os.replace('data/b.txt', 'data/a.txt')\n"
+                                   "    os.symlink('a.txt', 'data/c.txt')\n    os.remove('data/c.txt')\n",
              "tests/test_dirty.py": "import os\n\n\ndef test_dirty():\n    os.remove('data/a.txt')\n"}
     root = built(tmp_path / "repo", files)
     git(root, "init", "-q")
@@ -299,7 +300,7 @@ def test_a_rename_is_a_write_and_a_recording_that_changes_the_tree_is_refused(tm
     git(root, "checkout", "--", ".")
     assert record("tests/test_move.py").returncode == 0
     assert read_map(tmp_path / "map.json")["files"]["tests/test_move.py"]["written"] == ["data/a.txt",
-                                                                                                 "data/b.txt"]
+                                                                                                 "data/b.txt", "data/c.txt"]
 
 
 def test_the_writers_and_what_saw_their_paths_are_recorded_again_alone():

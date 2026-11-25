@@ -84,9 +84,10 @@ ATOMS = frozenset({int, float, complex, str, bytes, bool, type(None), Fraction})
 # boundary clears each; clearing one only makes it recompute)
 REGISTRIES = frozenset({("tests/cached.py", "_caches")})
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
-# audit events changing a path (`os.replace` and `os.unlink` raise "os.rename" and "os.remove"): (event, path arguments)
-CHANGES = {"os.rename": 2, "os.remove": 1, "os.rmdir": 1, "os.mkdir": 1, "shutil.rmtree": 1, "os.truncate": 1,
-           "os.chmod": 1}
+# audit events changing a path (`os.replace` and `os.unlink` raise "os.rename" and "os.remove"): the positions of the
+# paths they change (a link's source is unchanged)
+CHANGES = {"os.rename": (0, 1), "os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,), "shutil.rmtree": (0,),
+           "os.truncate": (0,), "os.chmod": (0,), "os.symlink": (1,), "os.link": (1,)}
 # the standard library's callers of `os.stat` that answer only whether and what a path is (`probed`)
 KIND_QUERIES = frozenset({"exists", "lexists", "_lexists", "isfile", "isdir", "islink", "ismount", "isjunction",
                           "is_file", "is_dir", "is_symlink", "is_mount", "is_junction", "realpath"})
@@ -288,7 +289,7 @@ class Recorder:
             write = any(c in mode for c in "wax+") if mode else bool(flags & WRITE_FLAGS)
             self.found["written" if write else "opened"].add(file)
         elif event in CHANGES:
-            for path in args[:CHANGES[event]]:
+            for path in map(args.__getitem__, CHANGES[event]):
                 if (file := self.path(path)) is not None and not self.machinery():
                     self.found["written"].add(file)
         elif event in ("os.listdir", "os.scandir"):     # the import system's finding modules: `imports` covers it
