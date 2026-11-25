@@ -1,24 +1,22 @@
 """Executed checks on every release model (`experiments.release_models`, at its CPU sizes, whose rules are its traced
-release config's), so that a wrong init, multiplier or lr exponent is a failing test or a listed miss
-(`tests/known_misses.py`, its model named: the miss fails every coefficient of that model and blocks the release,
-`tools/release_tree.py`). Shown caught: lr faults (the renderer-fault plant). Eps exponents are not shown caught: no
-eps fault is planted, the conformance and first-step runs are in the sign regime, and an eps fault reaches a LAW row
-only through the isolated update's departure from sign, which the LAW row divides out up to OFF_SIGN_CAP. Weight decay
-is not exercised: the checks claim nothing about it.
+release config's), so that a wrong init, multiplier or lr exponent is a failing test or a non-passing release row
+(`tests/release_status.py`: each blocks its model's export and fails its coefficients; a "miss" is also a strict xfail
+naming its owner). Shown caught: lr faults (the renderer-fault plant). Eps exponents are not shown caught: no eps fault
+is planted, the runs are in the sign regime, and an eps fault reaches a LAW row only through the isolated update's
+departure from sign, which the LAW row divides out up to OFF_SIGN_CAP. Weight decay is not exercised.
 
 Conformance: `validate.module_conformance` on the traced module as released, width to 16 times its base, its gradient
 and parameter rows (measured at init) read at the derivation's init gradients. Its change rows are every group's joint
 step: the logits' row is not a check of the head's own rule. First step: each group the derivation steps, stepped alone
 on the shipped executor (`validate.measure_first_step`, the released rules). A matrix's own output (`_law_uses`) is
-compared, as U = sign(G)'s move (the measured one over the isolated update's departure from sign, capped at
-OFF_SIGN_CAP), with the sign step's finite-width law on its init kernels times the derivation's step scale
-(`tests/sign_law.py`: exact under its premises, so no allowance; gated at the null's own critical for its shape and
-level, `_law_null`; its premise checked on the kernels by rotation, `sign_law.premise_p`); every other layer output with
-the derivation with that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). A check misses
-where it fails its allowance plus its seed margin, Bonferroni over the model's checks; is underpowered where that does
-not resolve its power target (a LAW row: LAW_POWER); is undefined where its measured slope is not finite and invalid
-where its prediction is not; and a listed miss must keep its category. The LAW gate is calibrated held out at each
-model's level and LAW row shapes on the law's own model, the margin's spread on a held-out seed block; a renderer
+compared, as U = sign(G)'s move, with the sign step's finite-width law on its init kernels times the derivation's step
+scale (`tests/sign_law.py`), gated at the row's own null: rotations of its inputs at its own cotangents and Gram, exact
+under the law's premise, which the row's own rotation test (`premise_p`) must not refute, else the row is unresolved.
+Every other layer output is compared with the derivation with that group alone stepped (`slope_null.alone`,
+allowance `validate.SMALL_SIZES`). A check misses where it fails its gate, Bonferroni over the model's checks; is
+underpowered where that does not resolve its power target; is undefined where its measured slope is not finite and
+invalid where its prediction is not; the release status must equal these readings. The LAW null is calibrated on fresh
+draws of the premise and held out on each row's rotations, the margin's spread on a held-out seed block; a renderer
 fault fires both checks and the release gate, its predictions unchanged. Executed: conformance runs the traced module
 with `Traced.param_groups`, which the release arm's groups (`arms.make_groups`) are tied to; the first steps run
 `GraphModel` with `torch_model.param_groups`, the same rules.
@@ -33,7 +31,7 @@ import torch
 from scipy import stats
 
 from experiments.release import arms
-from experiments.release_models import CPU, config, names, release
+from experiments.release_models import CPU, CPU_ARCH, V41_TRACE_SEQ, config, names, release, trained
 from tensor_engine import ADAM, Mono
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, bounds
@@ -42,20 +40,20 @@ from tensor_engine.torch_model import AxisRatios, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, backward_pass, compared, fit,
                                     measure_first_step, module_conformance, n_tests)
-from tests import cached, known_misses
-from tests.known_misses import RELEASE_MODELS, listed
-from tests.sign_law import LawCheck, LawNull, law_check, law_statistic, mean_square, moves, premise_p
+from tests import cached, known_misses, release_status
+from tests.known_misses import RELEASE_MODELS
+from tests.sign_law import (LawCheck, _pair_sums, _resampled, law_check, law_statistic, mean_square, move, moves,
+                            null_draws, premise_p, row_null)
 
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
-POOL = 200                      # the law null's draws per width in each pool, which its resamples bootstrap
-POOLS = 4                       # independent pools per row shape: their spread is the pool's own uncertainty
-DESIGN_POOLS = 2                # pools (seeds after the calibration's) whose union the gate's critical is drawn from
-EXPECTED_ALARMS = 20            # the law null's resamples per pool: this many over the gate's level
-CRITICAL_ALARMS = 100           # the critical's resamples: this many beyond it
-POWERED = 0.99                  # powered shape: this share of design resamples resolves LAW_POWER (held out: 1 - 2%)
-BATCH = 2 ** 15                 # null resamples per array
+CELL_DRAWS = 128                # a LAW row's rotations per size, design and held out each (`_cell_draws` per seed)
+MIN_CELL_DRAWS = 4              # at least this many per cell, so a cell's conditional law has a spread to resample
+EXPECTED_ALARMS = 20            # the held-out check's resamples: this many over the gate's level
+CRITICAL_ALARMS = 100           # the null's resamples: this many beyond its quantiles
+POWERED = 0.99                  # powered row: this share of its null's resamples resolves LAW_POWER
+PREMISE_LEVEL = ERROR_RATE      # a LAW row whose premise reads p at most this (per row, not Bonferroni) is unresolved
 CALIBRATION = 2                 # the declared size tolerance: the gate's false-alarm rate within twice its level
 RESOLUTION = 0.01               # the LAW rows' declared slope resolution: the scale of the observed law gaps
 LAW_POWER = RESOLUTION / 2      # powered: margin within it, so a missed RESOLUTION gap is a null alarm
@@ -63,7 +61,6 @@ OFF_SIGN_CAP = RESOLUTION / 2   # the most the executed step's departure from si
 ACTION_TIE = 1e-6               # change over action, equal across seeds within it (above a difference's roundoff)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
 PERTURBATION = Mono.of(width=Fraction(1, 2))    # the negative control's shift of an lr exponent
-NULL_TOKENS = (128, 512)    # the first steps' batches (the Llamas' 8 x 16, V4.1's 8 x 64): the law null's
 LAW = "finite law"      # a first-step row's kind when `sign_law` predicts it (else "delta": the derivation's exponent)
 
 
@@ -143,9 +140,14 @@ def _key(key: str) -> tuple:
     return name, int(use)
 
 
-def _mean_squares(r, uses: dict, ratio, seed, measured) -> dict:
-    """{parameter: (the law's mean square (`sign_law.mean_square`), off, action, (fan-in, outputs), `sign_law.moves`)} of
-    the ``uses`` on the init kernels of the pass ``measured`` (`measure_first_step` at ``seed``) records, tied to it by
+def _cell_draws(seeds: int) -> int:
+    """A LAW row's rotations per cell, design and held out each: CELL_DRAWS per size over the seeds."""
+    return max(MIN_CELL_DRAWS, -(-CELL_DRAWS // seeds))
+
+
+def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
+    """{parameter: (the law's mean square (`sign_law.mean_square`), off, action, (fan-in, outputs), `sign_law.moves`,
+    2 ``draws`` `sign_law.null_draws`: design, then held out)} of the ``uses`` on the init kernels of the pass ``measured`` (`measure_first_step` at ``seed``) records, tied to it by
     bit-equal gradient norms (float64, one thread order). U = sign(G), independent of the rendered eps; its zeros are
     structural only (an output with no cotangent, an input column that is zero: any other zero entry raises).
     ``action``: the norm of the isolated update's output X ΔWᵀ (`StepMeasure.updates`, per unit lr); ``off``: its log
@@ -177,10 +179,10 @@ def _mean_squares(r, uses: dict, ratio, seed, measured) -> dict:
         sign = groups[key]["lr"] * float((Xc @ U.T).norm())
         assert sign > 0 or action == 0, f"{name}: its update moves its output, U does not"
         if action == 0:     # no move: its measured change is zero, so the row is `_undefined`
-            out[name] = 0.0, math.nan, action, (Xc.shape[1], len(G)), (math.nan, math.nan)
+            out[name] = 0.0, math.nan, action, (Xc.shape[1], len(G)), (math.nan, math.nan), None
             continue
         out[name] = (mean_square(Xc, D, rows), math.log(action / sign), action, (Xc.shape[1], len(G)),
-                     moves(Xc, D, gen))
+                     moves(Xc, D, gen), null_draws(Xc, D, rows, gen, 2 * draws))
     return out
 
 
@@ -196,7 +198,7 @@ def _undefined(values) -> str | None:
 
 
 @cached.cache
-def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
+def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -> dict:
     """{("width", kind, "group -> tensor"): Check}: each stepped group's first step alone, its layer outputs' change
     slope along width (``perturbed``: `_release`'s renderer fault). A `_law_uses` matrix's own output (kind LAW), over
     the executed update's departure from sign, against the finite law on that seed's init kernels times the
@@ -204,13 +206,13 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
     output (kind "delta") against the derivation with that group alone stepped (selections re-drawn, as the measured
     step re-draws them), read as conformance reads a change row (`validate.compared`: undetermined across a crossover
     or on violated requirements, one-sided where bounded). A row with a zero or non-finite change is undefined
-    (`_undefined`)."""
+    (`_undefined`). Each LAW row carries its null at the checks' level (`row_null` on its design rotations); ``only``:
+    the groups stepped (default all)."""
     from tests.slope_null import alone, evaluated
     r = _release(model, perturbed)
     graph, d = r.traced.graph, r.derivation    # release_derivation: todo O22 (#418's declared P_eff at this shape)
     batch, seq = r.example(None)[0].shape
-    assert batch * seq in NULL_TOKENS, "the law statistic's null is not calibrated at this batch"
-    groups = _stepped(r)
+    groups = [g for g in _stepped(r) if not only or g in only]
     assert [g for g in groups if r.rules[g].lr is None] == [], "a group the derivation steps has no rendered lr"
     uses = {g: op for g, op in _law_uses(graph).items() if g in groups}
     drawn = range(first_seed, first_seed + seeds)
@@ -220,7 +222,7 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
             m = measure_first_step(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq, seed=seed,
                                    base_depth=graph.base_depths, derivation=d, rules=r.rules,
                                    groups={g: [g] for g in groups}, updates=uses)
-            squares[ratio].append(_mean_squares(r, uses, ratio, seed, m))
+            squares[ratio].append(_mean_squares(r, uses, ratio, seed, m, _cell_draws(seeds)))
             runs[ratio].append(replace(m, updates={}))
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     checks = {}
@@ -246,8 +248,10 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
             assert all(a[g][3] == shape for shape, ratio in zip(shapes, WIDTH_RATIOS) for a in squares[ratio]), \
                 f"{g}: its (fan-in, outputs) differ over seeds, so one null shape does not calibrate it"
             actual, rotated = ([[a[g][4][k] for a in squares[ratio]] for ratio in WIDTH_RATIOS] for k in (0, 1))
+            draws = np.array([[a[g][5] for a in squares[ratio]] for ratio in WIDTH_RATIOS])
             checks["width", LAW, f"{g} -> {t}"] = law_check(f"{g} -> {t}", x, measured.pop(t), law, off, shapes,
-                                                            tokens=batch * seq, premise=premise_p(x, actual, rotated))
+                                                            tokens=batch * seq, premise=premise_p(x, actual, rotated),
+                                                            draws=draws)
         if not measured:
             continue
         slopes = {t: fit(x, values, 1) for t, values in measured.items()}
@@ -271,17 +275,29 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
             check = compared(key, e.delta[t], f, seeds, "width", WIDTH_RATIOS, rows=[key], unsound=unsound,
                              crossed=crossed, bound=one_sided.get(key), stated=e.stated)
             checks["width", "delta", f"{g} -> {t}"] = replace(check, name=f"{g} -> {t}")
-    return checks
+    level = _level(checks)
+    return {key: replace(c, null=_null(c, level)) if isinstance(c, LawCheck) and c.draws is not None else c
+            for key, c in checks.items()}
 
 
-def _missed(checks: dict, underpowered: bool = True, level: float | None = None) -> dict:
+def _null(c: LawCheck, level: float):
+    """``c``'s null at ``level`` from its design rotations (`row_null`)."""
+    return row_null(_x(), c.draws[:, :, :c.draws.shape[2] // 2], level, LAW_POWER, CRITICAL_ALARMS)
+
+
+def _x() -> np.ndarray:
+    return np.log(np.array(WIDTH_RATIOS, dtype=float))
+
+
+def _missed(checks: dict, level: float | None = None) -> dict:
     """{key: (category, why)} of the checks undetermined (with why), undefined (a measured slope that is not finite:
     undetermined), "invalid" (a finite measured slope against a prediction that is not: no comparison), failing
-    their allowance plus their margin ("miss") or (``underpowered``) not resolving their power target, Bonferroni over
-    all of them (`_level`) unless ``level`` is given. A LAW row's allowance is 0 (the law is exact under its premises),
-    its margin the null's own critical at its shape and level (`_law_null`) and its power target LAW_POWER, which a
-    row whose shape the null finds underpowered never meets; an executed step whose departure from sign adds
-    OFF_SIGN_CAP or more leaves it undetermined. An exponent row's allowance and target are SMALL_SIZES."""
+    their allowance plus their margin ("miss") or not resolving their power target ("underpowered"), Bonferroni over
+    all of them (`_level`) unless ``level`` is given. A LAW row is gated at its own null (`row_null`: the law is exact
+    under its premise, so no allowance) with power target LAW_POWER; it is unresolved where its premise reads p at most
+    PREMISE_LEVEL (`premise_p`: the null and the law rest on it, and no other gate covers the row) and undetermined
+    where the executed step's departure from sign adds OFF_SIGN_CAP or more. An exponent row's allowance and target
+    are SMALL_SIZES."""
     level = _level(checks) if level is None else level
     out = {}
     for key, c in checks.items():
@@ -294,15 +310,19 @@ def _missed(checks: dict, underpowered: bool = True, level: float | None = None)
         if law and c.undetermined is None and abs(c.correction) >= OFF_SIGN_CAP:
             c = replace(c, undetermined=f"off sign: the executed step's departure from sign adds {c.correction:+.4f} "
                                         "to its slope")
-        if law and c.undetermined is None:
-            c = replace(c, null=_law_null(c.tokens, c.shapes, level, c.seeds))
         if c.undetermined is not None:
             out[key] = f"undetermined ({c.undetermined.split(':')[0]})", str(c)
-        elif (why := c.failure(0.0 if law else SMALL_SIZES, level)) is not None:
+            continue
+        if law and c.premise[1] <= PREMISE_LEVEL:
+            out[key] = "unresolved (premise refuted)", f"{c}: premise shift {c.premise[0]:+.4f}, p {c.premise[1]:.2g}"
+            continue
+        if law and (c.null is None or c.null.level != level):
+            c = replace(c, null=_null(c, level))
+        if (why := c.failure(0.0 if law else SMALL_SIZES, level)) is not None:
             out[key] = "miss", why
-        elif underpowered and law and c.null.power < POWERED:
-            out[key] = "underpowered", f"{c}: its shape underpowered at {c.seeds} seeds (power {c.null.power:.3f})"
-        elif underpowered and (n := c.seeds_needed(LAW_POWER if law else SMALL_SIZES, level)) is not None:
+        elif law and c.null.power < POWERED:
+            out[key] = "underpowered", f"{c}: its null resolves LAW_POWER in {c.null.power:.3f} of resamples"
+        elif (n := c.seeds_needed(LAW_POWER if law else SMALL_SIZES, level)) is not None:
             out[key] = "underpowered", f"{c}: underpowered, needs ~{n} seeds"
     return out
 
@@ -344,11 +364,29 @@ def test_the_ratchet_rejects_unlisted_moved_closed_and_absent_rows():
     assert all(title in str(every.value) for title in ("unlisted", "closed", "not measured"))
 
 
-def test_the_release_models_are_the_known_miss_lists():
-    """A miss is charged to a release model exactly when it is in one of this file's groups, so a ratchet reads it."""
+def test_every_release_status_row_is_a_release_models_and_every_miss_has_an_owner():
+    """The status rows (`release_status`) are the release models' checks' groups, and each "miss" names its owner."""
     assert names() == RELEASE_MODELS
-    groups = {"release conformance", "release first step"}
-    assert [m for m in known_misses.MISSES if (m.model in RELEASE_MODELS) != (m.group in groups)] == []
+    found = release_status.status()
+    assert {model for model, _ in found} <= set(RELEASE_MODELS)
+    assert {group for _, group in found} <= set(release_status.GROUPS)
+    assert [(m, g, k) for (m, g), rows in found.items() for k, (state, _) in rows.items()
+            if state == "miss" and release_status.owner(m, g, k) is None] == []
+
+
+def _miss_params() -> list:
+    return [pytest.param(model, group, key, id=f"{model}-{group}-{key[-1]}", marks=pytest.mark.xfail(
+                strict=True, reason=f"owner: {release_status.owner(model, group, key)}"))
+            for (model, group), rows in sorted(release_status.status().items())
+            for key, (state, _) in rows.items() if state == "miss"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("model, group, key", _miss_params())
+def test_release_row_passes(model, group, key):
+    """A release row the checks find missing: a strict xfail naming its owner, which fails once the row passes."""
+    checks = (_conformance if group == "release conformance" else _first_steps)(model)
+    assert key not in _missed(checks), _missed(checks)[key]
 
 
 @pytest.mark.slow       # a release-size derivation: up to 2 minutes and 13 GiB (DeepSeek-V4.1)
@@ -358,9 +396,30 @@ def test_the_checked_rules_are_the_traced_release_rules(model):
     training sequence) but for their shape labels."""
     released = release(model).rules
     arms._cached_engine.cache_clear()        # a release-size trace holds gigabytes
-    checked = _release(model).rules
+    _same_rules(_release(model).rules, released)
+
+
+def _same_rules(checked: dict, released: dict) -> None:
     assert checked.keys() == released.keys()
     assert {name: replace(rule, shape=released[name].shape) for name, rule in checked.items()} == released
+
+
+@pytest.mark.slow       # three CPU-size derivations of DeepSeek-V4.1, one at 8 x 1024 positions
+def test_the_v41_rules_do_not_depend_on_the_traced_batch_and_sequence():
+    """At the CPU sizes, V4.1's rules traced at the checks' batch, at 1 x V41_TRACE_SEQ (the release-size trace's,
+    `test_the_checked_rules_are_the_traced_release_rules`) and at the release arm's own (`release_models.trained`:
+    TRACE_BATCH x its training sequence, whose release-size trace exceeds the memory budget) agree but for shape
+    labels. Evidence for the release-size substitution, not a proof: the release width is traced at 1 x 512 only."""
+    shipped = trained(cpu=True)
+    rules = []
+    for sequences, seq in ((None, CPU_ARCH["deepseek"]["seq"]), (1, V41_TRACE_SEQ),
+                           (trained().reference.get("trace_seqs", arms.TRACE_BATCH), trained().seq)):
+        reference = {**shipped.reference, **({} if sequences is None else {"trace_seqs": sequences})}
+        rules.append(arms.derived(replace(shipped, seq=seq, reference=reference))[2])
+        arms._cached_engine.cache_clear()
+    assert rules[1].keys() == rules[0].keys() == rules[2].keys()
+    for other in rules[1:]:
+        _same_rules(other, rules[0])
 
 
 @pytest.mark.slow       # a CPU-size derivation and model per release model
@@ -382,7 +441,7 @@ def test_the_release_arm_executes_the_checked_groups(model):
 @pytest.mark.slow
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_release_model_conforms_or_its_misses_are_listed(model):
-    _ratchet(listed("release conformance", model), _conformance(model))
+    _ratchet(release_status.rows(model, "release conformance"), _conformance(model))
 
 
 @pytest.mark.slow
@@ -393,7 +452,7 @@ def test_release_model_first_steps_move_their_layers_as_derived_or_are_listed(mo
     heads = [f"{t.producer.param.name} -> {t.name}" for t in _release(model).traced.graph.loss_inputs
              if t.producer is not None and t.producer.param is not None]
     assert heads and [h for h in heads if ("width", LAW, h) not in checks] == []
-    _ratchet(listed("release first step", model), checks)
+    _ratchet(release_status.rows(model, "release first step"), checks)
 
 
 def _inputs(tokens: int, n: int, gen) -> torch.Tensor:
@@ -424,104 +483,77 @@ def test_the_law_estimate_is_unbiased_under_its_premises():
     assert abs(mean - (diagonal + coherent * (n - 2) / (n - 4))) > band
 
 
-@cached.cache
-def _pool(tokens: int, shapes: tuple, seed: int) -> list:
-    """POOL draws per size of the law's own model at one row's shapes ((fan-in, outputs) per width ratio): `_inputs`,
-    Gaussian cotangents independent of them, one sign step; (the step's output RMS, `mean_square`). Each size draws
-    on its own, as the release fit's seeds do (each width's batch is drawn after its init)."""
-    gen = torch.Generator().manual_seed(seed)
-    out = []
-    for n, m in shapes:
-        drawn = []
-        for _ in range(POOL):
-            inputs = _inputs(tokens, n, gen)
-            cotangents = torch.randn(tokens, m, generator=gen, dtype=torch.float64)
-            change = float((torch.sign(cotangents.T @ inputs) @ inputs.T).pow(2).mean().sqrt())
-            drawn.append((change, mean_square(inputs, cotangents, torch.ones(m, dtype=torch.bool))))
-        out.append(np.array(drawn))
-    return out
-
-
-@cached.cache
-def _law_null(tokens: int, shapes: tuple, level: float, seeds: int = STEP_SEEDS) -> LawNull:
-    """The LAW gate's null at one row's shapes, ``level`` and ``seeds``: ceil(CRITICAL_ALARMS / level) resamples of
-    ``seeds`` draws per size from the union of the design pools (DESIGN_POOLS `_pool` seeds after the calibration's
-    POOLS), their errors recentred on the union's own (a bootstrap under the null). The critical: |error| / se's
-    1 - level quantile; the power: the share whose critical x se is within LAW_POWER (a slope leaves se unchanged)."""
-    union = [np.concatenate(p) for p in zip(*(_pool(tokens, shapes, k) for k in range(POOLS, POOLS + DESIGN_POOLS)))]
-    rng = np.random.default_rng(0)
-    x = np.log(np.array(WIDTH_RATIOS, dtype=float))
-    centre, _ = law_statistic(x, np.stack([p[:, 0] ** 2 for p in union]), np.stack([p[:, 1] for p in union]))
-    resamples, ratios, ses = math.ceil(CRITICAL_ALARMS / level), [], []
-    for start in range(0, resamples, BATCH):
-        count = min(BATCH, resamples - start)
-        drawn = np.stack([p[rng.integers(0, len(p), (count, seeds))] for p in union], 1)
-        error, se = law_statistic(x, drawn[..., 0] ** 2, drawn[..., 1])
-        ratios.append(np.abs(error - centre) / se)
-        ses.append(se)
-    critical = float(np.quantile(np.concatenate(ratios), 1 - level, method="higher"))
-    return LawNull(level, critical, float((critical * np.concatenate(ses) <= LAW_POWER).mean()))
-
-
 def _upper(rates) -> float:
-    """The one-sided 95% upper bound of the mean of independent pools' rates (Student t over the pools)."""
+    """The one-sided 95% upper bound of the mean of independent units' rates (Student t over them)."""
     rates = np.asarray(rates, dtype=float)
     return float(rates.mean() + stats.t.ppf(0.95, len(rates) - 1) * rates.std(ddof=1) / math.sqrt(len(rates)))
 
 
-@pytest.mark.slow       # an hour or more: (POOLS + DESIGN_POOLS) x POOL sign steps per width at each LAW row shape
+def test_the_pair_sums_series_is_the_direct_sum():
+    """`sign_law._pair_sums`' series (wide fan: small s) equals the direct leave-two-out loop to roundoff."""
+    gen = torch.Generator().manual_seed(0)
+    X = torch.randn(64, 300, generator=gen, dtype=torch.float64)
+    C = X.T @ X
+    C.fill_diagonal_(0)
+    A = torch.randn(5, 300, generator=gen, dtype=torch.float64)
+    q, a2 = (A ** 2).sum(1), A ** 2
+    rest = q[:, None, None] - a2[:, :, None] - a2[:, None, :]
+    rest.diagonal(dim1=1, dim2=2).fill_(1)
+    direct = (A[:, :, None] * A[:, None, :] * C / rest).sum((1, 2))
+    assert torch.allclose(_pair_sums(A, C), direct, rtol=1e-11, atol=0)
+
+
+def test_the_row_null_holds_its_level_on_fresh_draws_of_the_premise():
+    """`row_null` at level 0.1 on rows drawn afresh from the law's premise (`_inputs`' Gaussian columns, independent
+    Gaussian cotangents; fan 8, 16, 32 x 4 outputs over 32 rows, STEP_SEEDS seeds, 8 rotations per cell): the share of
+    rows whose own statistic falls outside their null is within a binomial band at ERROR_RATE of the level."""
+    gen, x, level, rows = torch.Generator().manual_seed(0), _x(), 0.1, 200
+    ones = torch.ones(4, dtype=torch.bool)
+    alarms = 0
+    for _ in range(rows):
+        actual, draws = [], []
+        for n in (8, 16, 32):
+            cells = [(_inputs(32, n, gen), torch.randn(32, 4, generator=gen, dtype=torch.float64))
+                     for _ in range(STEP_SEEDS)]
+            actual.append([(move(X, D), mean_square(X, D, ones)) for X, D in cells])
+            draws.append([null_draws(X, D, ones, gen, 8) for X, D in cells])
+        actual = np.array(actual)
+        error, se = law_statistic(x, actual[..., 0], actual[..., 1])
+        null = row_null(x, np.array(draws), level, LAW_POWER, EXPECTED_ALARMS)
+        alarms += not null.low <= error / se <= null.high
+    assert stats.binomtest(alarms, rows, level, alternative="greater").pvalue > ERROR_RATE
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("model", RELEASE_MODELS)
-def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
-    """The LAW gate (`_law_null`'s critical, from the design pools) at the model's level and every LAW row shape, held
-    out on POOLS other pools of the law's own model, resampled and recentred as the design's are (this certifies the
-    critical's transfer to independent pools): false alarms within CALIBRATION times the level; a powered shape
-    unpowered held out in at most CALIBRATION x (1 - POWERED) and missing a planted RESOLUTION slope at most at
-    CALIBRATION times the level; an underpowered shape's rows never pass; where the fan grows, the limit reading (mean
-    square growing like the fan squared) fails in every resample. Not calibrated: a rank-one Gram (P_eff = 1)."""
+def test_the_law_gate_is_calibrated_on_each_rows_held_out_rotations(model):
+    """Each gated LAW row's null (`row_null` on its design rotations) at the model's level against its held-out
+    rotations (as many, independent), ceil(EXPECTED_ALARMS / level) resamples of them (`sign_law._resampled`, each a
+    draw of the row's conditional law). Over the rows (`_upper`): false alarms within CALIBRATION times the level; a
+    planted RESOLUTION slope missed while resolved at most at that rate; the held-out unpowered share of a row its null
+    finds powered within CALIBRATION x (1 - POWERED). Rows read unresolved, undetermined or invalid are not gated."""
     checks = _first_steps(model)
-    level = _level(checks)
-    batch, seq = _release(model).example(None)[0].shape
-    x = np.log(np.array(WIDTH_RATIOS, dtype=float))
-    resamples = math.ceil(EXPECTED_ALARMS / level)
-    missed = _missed(checks)
-    found, underpowered = {}, {}
-    for shapes in sorted({c.shapes for c in checks.values() if isinstance(c, LawCheck) and c.shapes}):
-        null = _law_null(batch * seq, shapes, level)
-        limit = np.array([float(n) ** 2 for n, _ in shapes])[:, None]
-        rates = {"alarms": [], "missed": [], "unpowered": [], "limit passed": []}
-        for seed in range(POOLS):
-            pool = _pool(batch * seq, shapes, seed)
-            centre, _ = law_statistic(x, np.stack([p[:, 0] ** 2 for p in pool]), np.stack([p[:, 1] for p in pool]))
-            rng = np.random.default_rng(seed)
-            counts = dict.fromkeys(rates, 0)
-            for start in range(0, resamples, BATCH):
-                drawn = np.stack([p[rng.integers(0, POOL, (min(BATCH, resamples - start), STEP_SEEDS))]
-                                  for p in pool], 1)
-                M, law = drawn[..., 0] ** 2, drawn[..., 1]
-                error, se = law_statistic(x, M, law)
-                error, margin = error - centre, null.critical * se
-                powered = margin <= LAW_POWER
-                counts["alarms"] += int((np.abs(error) > margin).sum())
-                counts["unpowered"] += int((~powered).sum())
-                counts["missed"] += int((powered & (np.abs(error + RESOLUTION) <= margin)).sum())
-                limit_error, limit_se = law_statistic(x, M, np.broadcast_to(limit, law.shape))
-                counts["limit passed"] += int((np.abs(limit_error) <= null.critical * limit_se).sum())
-            for name, count in counts.items():
-                rates[name].append(count / resamples)
-        found[shapes] = {name: _upper(r) for name, r in rates.items()} | {"limit passed": max(rates["limit passed"]),
-                                                                          "null": null}
-        if null.power < POWERED:
-            rows = [k for k, c in checks.items() if isinstance(c, LawCheck) and c.shapes == shapes]
-            underpowered[shapes] = (null, {k: missed.get(k, ("pass",))[0] for k in rows})
-    grows = lambda shapes: shapes[-1][0] > shapes[0][0]   # noqa: E731
-    bad = {shapes: f for shapes, f in found.items()
-           if f["alarms"] > CALIBRATION * level or grows(shapes) and f["limit passed"] > 0
-           or f["null"].power >= POWERED and (f["missed"] > CALIBRATION * level
-                                               or f["unpowered"] > CALIBRATION * (1 - POWERED))}
-    print(f"level {level:.3g}; UNDERPOWERED shapes at {STEP_SEEDS} seeds:",
-          {shapes: f"power {null.power:.3f}, critical {null.critical:.2f}" for shapes, (null, _) in underpowered.items()})
-    passed = {k for _, rows in underpowered.values() for k, category in rows.items() if category == "pass"}
-    assert found and bad == {} and passed == set(), (level, bad, passed)
+    level, missed, x = _level(checks), _missed(checks), _x()
+    resamples, rng = math.ceil(EXPECTED_ALARMS / level), np.random.default_rng(1)
+    rates = {"alarms": [], "missed": [], "unpowered": []}
+    for key, c in checks.items():
+        if not isinstance(c, LawCheck) or missed.get(key, ("gated",))[0] not in ("gated", "miss", "underpowered"):
+            continue
+        held = c.draws[:, :, c.draws.shape[2] // 2:]
+        counts = dict.fromkeys(rates, 0)
+        for start in range(0, resamples, 2 ** 14):
+            error, se = _resampled(x, held, min(2 ** 14, resamples - start), rng)
+            resolved = (c.null.high - c.null.low) / 2 * se <= LAW_POWER
+            outside = lambda e: (e / se < c.null.low) | (e / se > c.null.high)     # noqa: E731
+            counts["alarms"] += int(outside(error).sum())
+            counts["missed"] += int((resolved & ~outside(error + RESOLUTION)).sum())
+            counts["unpowered"] += int((~resolved).sum()) if c.null.power >= POWERED else 0
+        for name, count in counts.items():
+            rates[name].append(count / resamples)
+    found = {name: _upper(r) for name, r in rates.items()}
+    print(f"level {level:.3g}; {len(rates['alarms'])} gated LAW rows; upper rates {found}")
+    assert found["alarms"] <= CALIBRATION * level and found["missed"] <= CALIBRATION * level
+    assert found["unpowered"] <= CALIBRATION * (1 - POWERED)
 
 
 def _premise_rate(columns, trials: int, level: float, gen) -> float:
@@ -548,24 +580,6 @@ def test_the_premise_check_is_exact_under_the_premise_and_fires_on_copied_column
     assert stats.binomtest(round(_premise_rate(premise, trials, level, gen) * trials), trials, level,
                            alternative="greater").pvalue > ERROR_RATE
     assert _premise_rate(copies, 20, level, gen) >= 0.9
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("model", RELEASE_MODELS)
-def test_the_listed_law_misses_rest_on_a_refuted_premise(model):
-    """A listed LAW miss caused by `known_misses.PREMISE_REFUTED` has its premise refuted: U's move on its init kernels
-    against the same on a rotation of its inputs (`sign_law.premise_p`, exact under the premise) differs at ERROR_RATE
-    split over the model's LAW rows, on the miss's side of the law; any other listed LAW miss has not (so a change of
-    reading re-diagnoses it). Every LAW row's reading is printed."""
-    checks = _first_steps(model)
-    laws = {k: c for k, c in checks.items() if isinstance(c, LawCheck) and c.premise}
-    assert laws, "no LAW row's premise read"
-    misses = {m.key: m.cause == known_misses.PREMISE_REFUTED for m in known_misses.MISSES
-              if m.model == model and m.group == "release first step" and m.key[1] == LAW and m.value == "miss"}
-    print({k[2]: f"shift {c.premise[0]:+.4f}, p {c.premise[1]:.2g}" + (" (listed miss)" if k in misses else "")
-           for k, c in laws.items()})
-    refuted = lambda c: c.premise[1] <= ERROR_RATE / len(laws) and np.sign(c.premise[0]) == np.sign(c.error)  # noqa
-    assert {k: cause for k, cause in misses.items() if refuted(checks[k]) != cause} == {}
 
 
 def test_an_invalid_prediction_is_its_own_category_and_fails_a_listed_miss():
@@ -639,8 +653,9 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
     rendered rules whose own checks pass with their lr exponents raised by PERTURBATION. Every check's prediction is
     unchanged (the derivation and the kernels are; a LAW row's off sign cancels the lr in its correction, to roundoff);
     one row read against the derivation fails an own change row of each check upward (beyond the margin), one the finite
-    law reads fails its first-step LAW row (its joint conformance row sits below its exponent at these widths, so the
-    shift only reaches SMALL_SIZES there); unlisted for each ratchet, and listed they make the release tree refuse."""
+    law reads fails its first-step LAW row at its own null (its joint conformance row sits below its exponent at these
+    widths, so the shift only reaches SMALL_SIZES there); unlisted for each ratchet, and as release status rows they
+    make the release tree refuse."""
     from tests.test_release_tree import Rules
     from tools import release_tree
     model = RELEASE_MODELS[0]
@@ -668,23 +683,24 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
         moved = [k for k in clean if not (math.isclose(clean[k].engine, faulty[k].engine, abs_tol=1e-9)
                                           or math.isnan(clean[k].engine) and math.isnan(faulty[k].engine))]
         assert moved == [], f"the renderer fault moved these predictions: {moved}"
-    fired = {group: _missed(checks(model, perturbed=targets), underpowered=False) for group, checks in groups.items()}
+    fired = {group: _missed(checks(model, perturbed=targets)) for group, checks in groups.items()}
     for group, checks in groups.items():
         planted_keys = set()
         for target in {"release conformance": (exponent,), "release first step": (exponent, law)}[group]:
-            mine = {k for k in own(fired[group], target) if k[1] in ("delta", LAW) and raised(checks, k)}
+            mine = {k for k in own(fired[group], target)
+                    if k[1] in ("delta", LAW) and fired[group][k][0] == "miss" and raised(checks, k)}
             assert mine, (target, fired[group])
             planted_keys |= mine
         with pytest.raises(AssertionError, match="unlisted") as rejected:
-            _ratchet(listed(group, model), checks(model, perturbed=targets))
+            _ratchet(release_status.rows(model, group), checks(model, perturbed=targets))
         assert all(repr(k) in str(rejected.value) for k in planted_keys)
-    planted = tuple(known_misses.Miss(group, key, why, "planted", "none", category, model=model)
-                    for group, found in fired.items() for key, (category, why) in found.items())
-    others = tuple(m for m in known_misses.MISSES if not m.model)    # the gate is silent without release misses
+    planted = {(model, group): {key: found for key, found in rows.items()} for group, rows in fired.items()}
+    others = tuple(m for m in known_misses.MISSES if not m.model)    # the gate is silent without release blockers
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: {"README.md": (0o644, b"readme\n"),
                                                              ".gitignore": (0o644, b"build/")})
     monkeypatch.setattr(known_misses, "MISSES", others)
+    monkeypatch.setattr(release_status, "status", dict)
     assert release_tree.main(tmp_path / "clean") == 0
-    monkeypatch.setattr(known_misses, "MISSES", others + planted)
+    monkeypatch.setattr(release_status, "status", lambda: planted)
     assert release_tree.main(tmp_path / "planted") == 1 and not (tmp_path / "planted").exists()

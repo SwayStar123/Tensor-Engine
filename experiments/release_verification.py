@@ -1,7 +1,6 @@
-"""Once per release: the rows `tests/known_misses.py` lists underpowered, re-read by the suite's checks on fresh seeds
-at PLAN's pre-specified design, one level (ERROR_RATE over those rows); one part per (model, group) into DIR, `report`
-for findings. PLAN's seeds are the power rule's on the rows as listed at 748a74f: 144 first-step seeds power all 56
-law rows; 256 conformance seeds 56 of V4.1's 59 (three need 391-519)."""
+"""Once per release: the rows `tests/release_status.py` reads underpowered, re-read by the suite's checks on fresh
+seeds at PLAN's design, fixed before any run, one level (ERROR_RATE over those rows); one part per (model, group) into
+DIR, `report` for findings. A first-step part steps only its rows' groups (`_first_steps(only=...)`)."""
 import argparse
 import json
 import subprocess
@@ -13,12 +12,13 @@ CHECKS = {"release first step": "_first_steps", "release conformance": "_conform
 
 
 def rows() -> dict:
-    """{(model, group): [check key]} of the release models' rows listed underpowered."""
-    from tests.known_misses import MISSES
+    """{(model, group): [check key]} of the release models' rows read underpowered."""
+    from tests.release_status import status
     out = {}
-    for miss in MISSES:
-        if miss.model and miss.value == "underpowered":
-            out.setdefault((miss.model, miss.group), []).append(miss.key)
+    for (model, group), found in status().items():
+        keys = [key for key, (state, _) in found.items() if state == "underpowered"]
+        if keys:
+            out[model, group] = keys
     return out
 
 
@@ -26,7 +26,7 @@ def level() -> float:
     from tensor_engine.validate import ERROR_RATE
     n = sum(map(len, rows().values()))
     if n != PLAN["rows"]:
-        raise ValueError(f"{n} rows are listed underpowered; the plan was fixed for {PLAN['rows']}")
+        raise ValueError(f"{n} rows read underpowered; the plan was fixed for {PLAN['rows']}")
     return ERROR_RATE / n
 
 
@@ -41,12 +41,13 @@ def _path(model: str, group: str) -> Path:
 
 
 def run(model: str, group: str) -> dict:
-    """One part: ``model``'s listed underpowered rows of ``group`` on PLAN's seeds, read by the suite's `_missed` at
-    `level` ("pass" where nothing fails or is unresolved)."""
+    """One part: ``model``'s underpowered rows of ``group`` on PLAN's seeds, read by the suite's `_missed` at `level`
+    ("pass" where nothing fails or is unresolved)."""
     from tests import test_release_checks as checks_module
     head, keys, at = _head(), rows()[model, group], level()
     build = getattr(checks_module, CHECKS[group])
-    checks = build(model, first_seed=PLAN["first_seed"], seeds=PLAN["seeds"][group])
+    only = {"only": tuple(sorted({key[2].split(" -> ")[0] for key in keys}))} if group == "release first step" else {}
+    checks = build(model, first_seed=PLAN["first_seed"], seeds=PLAN["seeds"][group], **only)
     found = checks_module._missed({key: checks[key] for key in keys}, level=at)
     part = {"head": head, "plan": PLAN, "level": at, "model": model, "group": group,
             "rows": {repr(key): {"verdict": found[key][0] if key in found else "pass",

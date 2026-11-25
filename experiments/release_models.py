@@ -32,19 +32,28 @@ def names() -> tuple[str, ...]:
 
 def config(name: str, cpu: bool = False):
     """``name``'s engine-arm run config as released (``cpu``: at the CPU sizes, tracing the base width and twice)."""
-    from experiments.release.config import RunConfig
-    from experiments.release.sweep import PROTOCOL, base_config
     if name == V41:
-        width, depth = PROTOCOL["proxy"]["deepseek"]
-        run = base_config("small", "P", "deepseek", "engine", width, depth, 0.0, 1)
-        reference = {**run["reference"], "trace_seqs": 1}
-        cfg = RunConfig(**{**run, "name": name, "seq": V41_TRACE_SEQ, "reference": reference})
+        shipped = trained()
+        cfg = replace(shipped, seq=V41_TRACE_SEQ, reference={**shipped.reference, "trace_seqs": 1})
     else:
         from experiments.demos.predictions import TRACE_SEQ, proxy_config
         cfg = proxy_config(name.removeprefix("llama "), seq=TRACE_SEQ)
-    if not cpu:
-        return cfg
-    reference = {key: value for key, value in cfg.reference.items() if key != "trace_seqs"}    # the default batch
+    return _cpu(cfg) if cpu else cfg
+
+
+def trained(cpu: bool = False):
+    """V4.1's engine-arm run config as the release arm trains and traces it (its sequence, `arms.TRACE_BATCH`
+    sequences), not as `config` traces it (``cpu``: at the CPU sizes)."""
+    from experiments.release.config import RunConfig
+    from experiments.release.sweep import PROTOCOL, base_config
+    width, depth = PROTOCOL["proxy"]["deepseek"]
+    cfg = RunConfig(**{**base_config("small", "P", "deepseek", "engine", width, depth, 0.0, 1), "name": V41})
+    return _cpu(cfg) if cpu else cfg
+
+
+def _cpu(cfg):
+    """``cfg`` at the executed checks' sizes (`CPU`), tracing the base width and twice, at the default batch."""
+    reference = {key: value for key, value in cfg.reference.items() if key != "trace_seqs"}
     sizes = {**CPU, **CPU_ARCH[cfg.arch], "reference": reference}
     if cfg.arch == "deepseek":
         from experiments.models.deepseek import Dims

@@ -2107,17 +2107,18 @@ def grid_shares() -> dict[str, dict[str, float]]:
 
 
 def release_rules() -> dict[str, dict]:
-    """The release models' rules under Adam as released (`experiments.release_models`), their listed misses applied
-    (`verification.failed`). Expensive (minutes, gigabytes)."""
+    """The release models' rules under Adam as released (`experiments.release_models`), their listed misses and release
+    check rows that do not pass applied (`verification.failed`). Expensive (minutes, gigabytes)."""
     from experiments.release import arms
     from experiments.release_models import names, release
     from tensor_engine.verification import failed
     from tests.known_misses import RELEASE_MODELS, model_misses
+    from tests.release_status import blockers
     if set(names()) != set(RELEASE_MODELS):
         raise SystemExit(f"release models {sorted(names())} are not the known-miss list's {RELEASE_MODELS}")
     out = {}
     for model in names():
-        out[model] = failed(release(model).rules, model_misses(model))
+        out[model] = failed(release(model).rules, model_misses(model) + blockers(model))
         arms._cached_engine.cache_clear()        # a proxy trace holds gigabytes: one at a time
     return out
 

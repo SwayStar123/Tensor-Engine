@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import known_misses
+from tests import known_misses, release_status
 from tools import release_tree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -150,13 +150,12 @@ class Rules:
     (b"see lib/b.md\n", 1), (b"see `b.md`\n", 1),  # a reference with no citation, by path or by its unique name
 ])
 def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path, monkeypatch):
-    from tests import known_misses
-    monkeypatch.setattr(known_misses, "MISSES", tuple(m for m in known_misses.MISSES if not m.model))  # see below
     files = {"README.md": (0o644, readme), ".gitignore": (0o644, b"build/"), "tools/run.sh": (0o755, b"#!/bin/sh\n"),
              "internal/x.md": (0o644, b"private\n"), "lib/a.md": (0o644, b"# a\n"), "lib/b.md": (0o644, b"# b\n")}
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: files)
     monkeypatch.setattr(known_misses, "MISSES", ())     # the tree's own blockers only
+    monkeypatch.setattr(release_status, "status", dict)
     assert release_tree.main(tmp_path) == code
     written = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert written == ({"README.md", ".gitignore", "tools/run.sh"} if code == 0 else set())
@@ -173,4 +172,15 @@ def test_main_refuses_while_a_release_model_has_a_known_miss(tmp_path, monkeypat
     monkeypatch.setattr(release_tree, "head_files", lambda: files)
     miss = known_misses.Miss("g", "ln_f", "0.44 of the executed step", "undiagnosed", "todo R1", model="llama dense")
     monkeypatch.setattr(known_misses, "MISSES", (miss,))
+    monkeypatch.setattr(release_status, "status", dict)
+    assert release_tree.main(tmp_path) == 1 and not any(tmp_path.iterdir())
+
+
+def test_main_refuses_while_a_release_check_row_does_not_pass(tmp_path, monkeypatch):
+    files = {"README.md": (0o644, b"readme\n"), ".gitignore": (0o644, b"build/")}
+    monkeypatch.setattr(release_tree, "private", lambda: Rules)
+    monkeypatch.setattr(release_tree, "head_files", lambda: files)
+    monkeypatch.setattr(known_misses, "MISSES", ())
+    row = {("width", "finite law", "w -> w"): ("underpowered", "needs ~40 seeds")}
+    monkeypatch.setattr(release_status, "status", lambda: {("llama dense", "release first step"): row})
     assert release_tree.main(tmp_path) == 1 and not any(tmp_path.iterdir())
