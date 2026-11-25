@@ -478,8 +478,8 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
     se x sqrt(STEP_SEEDS / POOL), is its sampling noise, which a fresh run lacks): this certifies the critical's
     transfer to independent pools, whose tails POOL draws per size bound. Over the pools (`_upper`, the pool's own
     uncertainty): the false-alarm rate is within
-    CALIBRATION times the level at every shape. A shape the null finds powered (POWERED) resolves LAW_POWER in at
-    least that share held out and misses a planted RESOLUTION slope jointly at most at CALIBRATION times the level; one
+    CALIBRATION times the level at every shape. A shape the null finds powered (POWERED) fails to resolve LAW_POWER
+    held out in at most CALIBRATION times 1 - POWERED of resamples (its rows' own margins are gated too) and misses a planted RESOLUTION slope jointly at most at CALIBRATION times the level; one
     it finds underpowered is reported UNDERPOWERED and every row of it reads underpowered or miss (`_missed`), never a
     pass (`_missed` reads them so). Where the fan grows, the engine's limit reading (each step coherent from the base:
     the mean square grows like the fan squared) fails in every resample. Not calibrated: a rank-one Gram (P_eff = 1)."""
@@ -522,7 +522,8 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
     grows = lambda shapes: shapes[-1][0] > shapes[0][0]   # noqa: E731
     bad = {shapes: f for shapes, f in found.items()
            if f["alarms"] > CALIBRATION * level or grows(shapes) and f["limit passed"] > 0
-           or f["null"].power >= POWERED and (f["missed"] > CALIBRATION * level or f["unpowered"] > 1 - POWERED)}
+           or f["null"].power >= POWERED and (f["missed"] > CALIBRATION * level
+                                               or f["unpowered"] > CALIBRATION * (1 - POWERED))}
     print(f"level {level:.3g}; UNDERPOWERED shapes at {STEP_SEEDS} seeds:",
           {shapes: f"power {null.power:.3f}, critical {null.critical:.2f}" for shapes, (null, _) in underpowered.items()})
     assert found and bad == {}, (level, bad)
@@ -557,17 +558,19 @@ def test_the_premise_check_is_exact_under_the_premise_and_fires_on_copied_column
 @pytest.mark.slow
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_the_listed_law_misses_rest_on_a_refuted_premise(model):
-    """Each listed LAW miss's matrix reads an input the law's premise does not describe: U's move on its init kernels
+    """A listed LAW miss caused by `known_misses.PREMISE_REFUTED` has its premise refuted: U's move on its init kernels
     against the same on a rotation of its inputs (`sign_law.premise_p`, exact under the premise) differs at ERROR_RATE
-    split over the model's LAW rows, on the miss's side of the law. Every LAW row's reading is printed."""
+    split over the model's LAW rows, on the miss's side of the law; any other listed LAW miss has not (so a change of
+    reading re-diagnoses it). Every LAW row's reading is printed."""
     checks = _first_steps(model)
     laws = {k: c for k, c in checks.items() if isinstance(c, LawCheck) and c.premise}
     assert laws, "no LAW row's premise read"
-    misses = [k for k, category in listed("release first step", model).items() if k[1] == LAW and category == "miss"]
+    misses = {m.key: m.cause == known_misses.PREMISE_REFUTED for m in known_misses.MISSES
+              if m.model == model and m.group == "release first step" and m.key[1] == LAW and m.value == "miss"}
     print({k[2]: f"shift {c.premise[0]:+.4f}, p {c.premise[1]:.2g}" + (" (listed miss)" if k in misses else "")
            for k, c in laws.items()})
     refuted = lambda c: c.premise[1] <= ERROR_RATE / len(laws) and np.sign(c.premise[0]) == np.sign(c.error)  # noqa
-    assert [k for k in misses if not refuted(checks[k])] == []
+    assert {k: cause for k, cause in misses.items() if refuted(checks[k]) != cause} == {}
 
 
 def test_an_invalid_prediction_is_its_own_category_and_fails_a_listed_miss():

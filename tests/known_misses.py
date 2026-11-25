@@ -55,10 +55,11 @@ _JOINT_LOGITS = ("the logits' JOINT change under every group's first step, not t
                  "passing 'finite law' row): upstream sign steps not yet coherent, read through the init readout")
 _JOINT_TODO = ("results/pro_answers/verify/release_misses_diagnosis.md (branch cl-diagnose-misses) sections 3 and 6.4: "
                "the logits' joint first-step change, a theorem to ask for")
-_MIXER_INPUT = ("not diagnosed; candidate: the law's Gaussian-coordinate premise, as the matrix reads its mixer's "
-                "output (attention or delta rule); its first step's slope sits 0.006-0.013 below the law's")
-_MHC_INPUT = ("not diagnosed; candidate: the law's Gaussian-coordinate premise, as the matrix reads the mHC streams' "
-              "mix; its first step's slope sits 0.01-0.03 below the law's")
+PREMISE_REFUTED = ("the law's premise (input columns iid N(0, Sigma), cotangents independent of them) is refuted on "
+                   "the kernels on the miss's side (`sign_law.premise_p`: U's move against its inputs' rotation): the "
+                   "matrix reads a mix (attention or delta-rule output, mHC's copied streams), so the law does not apply")
+_LAW_UNEXPLAINED = ("undiagnosed: the matrix reads its delta-rule mixer's output, but the law's premise is not refuted "
+                    "on the miss's side (`sign_law.premise_p`, U's move against its inputs' rotation)")
 _KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
              "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
 _SINKHORN_READING = ("an engine misreading, fixed by PR #473 (`HyperResidual.unattained_inputs` reads the mixing "
@@ -87,7 +88,7 @@ _RELEASE = (
     ("llama dense", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
         ("width", "delta", "out.weight"): "slope -0.35 se 0.006 against +0.00",
     }),
-    ("llama dense", "release first step", _MIXER_INPUT, _RELEASE_TODO, "miss", {
+    ("llama dense", "release first step", PREMISE_REFUTED, _RELEASE_TODO, "miss", {
         ("width", "finite law", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
             "slope -0.201 se 0.002 against the law's -0.190",
         ("width", "finite law", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
@@ -96,7 +97,7 @@ _RELEASE = (
     ("llama gdn", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
         ("width", "delta", "out.weight"): "slope -0.45 se 0.007 against +0.00",
     }),
-    ("llama gdn", "release first step", _MIXER_INPUT, _RELEASE_TODO, "miss", {
+    ("llama gdn", "release first step", _LAW_UNEXPLAINED, _RELEASE_TODO, "miss", {
         ("width", "finite law", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
             "slope -0.306 se 0.002 against the law's -0.298",
         ("width", "finite law", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
@@ -104,7 +105,7 @@ _RELEASE = (
         ("width", "finite law", "blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight"):
             "slope -0.305 se 0.001 against the law's -0.299",
     }),
-    ("llama kda", "release first step", _MIXER_INPUT, _RELEASE_TODO, "miss", {
+    ("llama kda", "release first step", _LAW_UNEXPLAINED, _RELEASE_TODO, "miss", {
         ("width", "finite law", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
             "slope -0.312 se 0.001 against the law's -0.301",
         ("width", "finite law", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
@@ -162,6 +163,8 @@ _RELEASE = (
             "slope -0.16 se 0.002 against the law's -0.16: needs ~21 seeds",
     }),
     ("llama gdn", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
+            "slope -0.29 se 0.001 against the law's -0.29: its shape underpowered at 16 seeds (power 0.084)",
         ('width', 'finite law', 'blocks.0.mixer.a_proj.weight -> blocks.0.mixer.a_proj.weight'):
             "slope -0.25 se 0.002 against the law's -0.25: needs ~33 seeds",
         ('width', 'finite law', 'blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight'):
@@ -369,7 +372,7 @@ _RELEASE = (
             'slope -0.63 se 0.061 against -0.50: underpowered, needs ~62 seeds',
         ('width', 'param', 'collapse.alpha'): 'slope -1.48 se 0.078 against -1.50: underpowered, needs ~96 seeds',
     }),
-    ("deepseek_v41", "release first step", _MHC_INPUT, _RELEASE_TODO, "miss", {
+    ("deepseek_v41", "release first step", PREMISE_REFUTED, _RELEASE_TODO, "miss", {
         ("width", "finite law", "enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight"):
             "slope -0.32 se 0.002 against the law's -0.29",
         ("width", "finite law", "enc.0.moe.hc.fn.weight -> enc.0.moe.hc.fn.weight"):
@@ -386,6 +389,16 @@ _RELEASE = (
             'per-width mean RMS 0.00198, 3.45e-08, 2.21e-16 at ratios (1, 4, 16); a zero or non-finite change at [16]',
     }),
     ("deepseek_v41", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'enc.0.attn.body.wq_a.weight -> enc.0.attn.body.wq_a.weight'):
+            "slope -0.33 se 0.001 against the law's -0.33: its shape underpowered at 16 seeds (power 0.941)",
+        ('width', 'finite law', 'enc.0.attn.body.wgate_c.weight -> enc.0.attn.body.wgate_c.weight'):
+            "slope -0.33 se 0.001 against the law's -0.33: its shape underpowered at 16 seeds (power 0.199)",
+        ('width', 'finite law', 'enc.0.moe.body.shared_gate.weight -> enc.0.moe.body.shared_gate.weight'):
+            "slope -0.34 se 0.001 against the law's -0.34: its shape underpowered at 16 seeds (power 0.941)",
+        ('width', 'finite law', 'dec.0.attn.body.wq_a.weight -> dec.0.attn.body.wq_a.weight'):
+            "slope -0.35 se 0.001 against the law's -0.35: its shape underpowered at 16 seeds (power 0.941)",
+        ('width', 'finite law', 'dec.0.moe.body.shared_gate.weight -> dec.0.moe.body.shared_gate.weight'):
+            "slope -0.36 se 0.001 against the law's -0.36: its shape underpowered at 16 seeds (power 0.941)",
         ('width', 'finite law', 'collapse.fn.weight -> collapse.fn.weight'):
             "slope -0.33 se 0.003 against the law's -0.33: needs ~93 seeds",
         ('width', 'finite law', 'dec.0.attn.body.indexer.weights.weight -> dec.0.attn.body.indexer.weights.weight'):
