@@ -1,0 +1,2 @@
+(empty above = clean tree after all generators that ran and formalization_map --credit; arm (d) inputs was OOM-killed twice, exit -9 / 137, peak ~10.3 GB used)
+head peak: peak used 7274 MB (free -m sampled); master peak: peak used 7008 MB (free -m sampled)

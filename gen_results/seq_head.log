@@ -1,0 +1,12 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 1/1 worker
+1 worker [3 items]
+
+...                                                                      [100%]
+lean skips: 0
+======================== 3 passed in 452.22s (0:07:32) =========================
