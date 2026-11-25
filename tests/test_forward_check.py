@@ -967,3 +967,24 @@ def test_a_forward_writing_class_storage_leaves_it_as_it_was(monkeypatch):
     before = ClassStored.table.clone()
     _setup(traced, derivation, rules, ClassStored(64), {"width": 64}, "param_groups")
     assert torch.equal(ClassStored.table, before)
+
+
+class TiedHead(nn.Module):
+    """A head tied to the embedding and read through it (`F.linear` on the embedding's weight): the head module is
+    never called, so a fold holds no copy of it."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed, self.mid = nn.Embedding(32, width), nn.Linear(width, width)
+        self.head = nn.Linear(width, 32, bias=False)
+        self.head.weight = self.embed.weight
+
+    def forward(self, ids):
+        return F.linear(torch.relu(self.mid(self.embed(ids))), self.embed.weight)
+
+
+def test_a_tied_alias_the_graph_never_calls_is_no_untying():
+    traced = trace(TiedHead, lambda _: (torch.randint(0, 32, (2, 4)),), (16, 32), {"ids": "BT"})
+    derivation, rules = _rules(traced)
+    for step in SETUP:
+        _setup(traced, derivation, rules, TiedHead(64), {"width": 64}, step)

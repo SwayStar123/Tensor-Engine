@@ -1482,15 +1482,16 @@ def _sharing(model: nn.Module, outside: Mapping[str, frozenset[str]]) -> dict[st
     return out
 
 
-def _parameter_fact(model: nn.Module, sharing: Mapping[str, set], outside: Mapping[str, frozenset[str]], name: str,
-                    fact: str):
-    """``model``'s parameter ``name``'s ``fact`` (`Reads.parameter`): its requires_grad, or the names sharing its tensor
-    (``sharing``, its `_sharing`); None where it has no such parameter."""
+def _parameter_fact(model: nn.Module, sharing: Mapping[str, set], common: set, outside: Mapping[str, frozenset[str]],
+                    name: str, fact: str):
+    """``model``'s parameter ``name``'s ``fact`` (`Reads.parameter`): its requires_grad, or the names of ``common``
+    (those every build holds: a fold holds only the modules its graph calls) sharing its tensor (``sharing``, its
+    `_sharing`); None where it has no such parameter."""
     if fact == "requires_grad":
         parameter = dict(model.named_parameters(remove_duplicate=False)).get(name)
         return None if parameter is None else parameter.requires_grad
     tensors = sharing.get(_sharing_key(outside, name))
-    return None if tensors is None else sorted(tensors)
+    return None if tensors is None else sorted(tuple(n for n in names if n in common) for names in tensors)
 
 
 def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
@@ -4979,6 +4980,7 @@ class _Builder:
         made in every build is its rule's to compare."""
         builds, outside = len(self.models), self.traced.stack_outside
         sharing = [_sharing(self.raw_modules[k][""], outside) for k in range(builds)]
+        common = set.intersection(*(set(names) for names in sharing))
         found: dict[tuple, set] = {}
         for kind, where, slot, build in self.read_log.seen:
             found.setdefault((kind, where, slot), set()).add(build)
@@ -4986,7 +4988,7 @@ class _Builder:
             if 0 in read and len(read) < builds:
                 name = {"setting": f"{where}.{slot}", "parameter": f"{where} {slot}"}.get(
                     kind, f"{where} {'.'.join(map(str, slot))}")
-                self.compare(name, [_parameter_fact(self.raw_modules[k][""], sharing[k], outside, where, slot)
+                self.compare(name, [_parameter_fact(self.raw_modules[k][""], sharing[k], common, outside, where, slot)
                                     if kind == "parameter"
                                     else self.read_log.value(kind, where, slot, k, self.raw_modules)
                                     for k in range(builds)])
