@@ -40,9 +40,9 @@ from scipy import stats
 from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
-from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
+from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .calculus import Optimizer
-from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
+from .errors import REFUSALS, DerivationError, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
@@ -936,6 +936,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
+    # the first step at the derivation's use counts; None where positions grow along the axis (their counts differ)
     first = optimizer if step == 1 and positions.get(axis) == 0 else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
     counted = counted_uses(d, optimizer, lifted)
@@ -1307,6 +1308,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             continue
         engine = engine_slope(m, axis, ratios)
         bound, floor = own_bound if quantity == "own" else one_sided.get(key), None
+        if bound is not None and bound.side == UNDETERMINED:
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+                                undetermined=f"its derived exponent's side is undetermined: {bound.why}"))
+            continue
         if quantity in CLASS_QUANTITIES:
             bound = Bound(UPPER, "one class's own step, or its decay, moves the loss inputs at most as the whole step "
                                  "does (a change's exponent is the largest of its contributions)")
@@ -1356,16 +1361,23 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
 
 
 def first_update(d: Derivation, name: str, optimizer) -> dict:
-    """``d``'s scales with ``name``'s update at its first step's order (`onset.orders`): a step linear in the gradient
-    is sized by its gradient at init, which can sit below its training-scale one."""
-    return d.scales | {name: replace(d.scales[name], mu=orders(d, optimizer).at("update", name, 1))}
+    """``d``'s scales with ``name``'s update at its step-1 order (`onset.orders`): a step linear in the gradient is
+    sized by its init-scale gradient, which can sit below its training-scale one; a scale-invariant step's is its
+    steady one (a no-op). A parameter that never steps keeps its scales; one whose first update comes later refuses."""
+    s = d.scales.get(name)
+    first = orders(d, optimizer).update[0]
+    if s is None or s.mu is None or name not in first:
+        return d.scales
+    if first[name] is None:
+        raise DerivationError(f"{name}: no update at step 1 (`onset`), so no first-step own change")
+    return d.scales | {name: replace(s, mu=first[name])}
 
 
 def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tuple:
     """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): none where a use leading it over
     ``ratios`` is two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's
-    rank-one lift) merged; opposite sides refuse (`bounds._merged`). At a first step (``first_step``, the executed
-    optimizer) ``name`` steps by its step-1 update (`first_update`)."""
+    rank-one lift and activation alignment) merged; opposite sides or an undetermined bound refuse. At a first step
+    (``first_step``) it reads `first_update`."""
     e = _own_reading(d, name, axis, None if first_step is None else first_update(d, name, first_step))
     rows = {op.output.name: e.delta[op.output.name] for op in param_uses(d.graph, name)
             if e.delta.get(op.output.name) is not None}
@@ -1378,6 +1390,8 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tupl
                if engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
     if None in leading:         # a two-sided use attains the lead
         return m, None
+    if undetermined := [b.why for b in leading if b.side == UNDETERMINED]:
+        raise DerivationError(f"{name}: its leading use's bound is undetermined: {undetermined}")
     return m, reduce(lambda a, b: _merged(("own", name), a, b), leading)
 
 
