@@ -33,6 +33,16 @@ on cl-train-v44 with #421 restored.
   rule, stated as not cancelled by the writes. Init 1 over the 16-config grid (`test_identity_streams`); the plain and
   the biased pooled stack conform along depth. PrenormTanhHalfSgd's certificates moved (its ln rows read mu[U], not a
   change bound), maxima unchanged. Reading S itself (an upper bound) had let mean-zero gated writes go lazy.
+- **A gainless pre-norm stack** (seed 430; Adam / Lion / Adafactor): the norm's change along depth +0.6 to +0.8 over
+  three seed sets, widths 16 and 64 alike. `non_lazy` read a parameter-free op's own change as the stream's init-map
+  change alone (Sprop), so the saturated norm capped the embedding's init at L^-1/2: a grown start whose norms' changes
+  grow like L^1/2 below the saturation. The identity path carries a stream start's attained change to every read, so
+  it now joins that fallback (at exact input scales): the embedding gets init 1, as with a gain. Reading the grown
+  change S itself (an upper bound) instead let mean-zero gated writes go lazy. Open: a biased branch before a pooled
+  head keeps L^-1/2 with or without a gain (the pool reads a stream with no exact forward).
+- **Full Kimi K3's deeper-build graph check** (KDA gradients 5e-8 relative off on one draw): roundoff, by precision
+  scaling (`roundoff`: the difference grows 2^15.3 of the predicted 2^16 with 16 bits fewer); the check's limit: a
+  well-conditioned entry is held to 1e-8 relative (a 5e-9 mismatch passes), an ill-conditioned one to 2^8 its roundoff.
 Fresh runs of the 50 seeds of these buckets: the other depth / stream misses are seed 204's Lion param row (single,
 unshrunk) and sphere stacks; most other outcomes are the fuzzer referee's crashes on v44's `validate` (zero first-step
 RMS, KeyErrors outside the engine).

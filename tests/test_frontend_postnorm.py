@@ -5,9 +5,9 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, derive_for, parameterize
-from tensor_engine import frontend
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _block_calls, _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.frontend import (_block_calls, _check_graph, _check_stack_edges, _exact_record, _stream_leaves,
+                                    _symbolic_trace, trace)
 from tensor_engine.primitives.stream_map import TRANSPORT
 from tensor_engine.roles import blocks
 from tensor_engine.validate import module_conformance, off, powered_seeds
@@ -484,7 +484,7 @@ def test_the_edge_check_leaves_buffers_and_mode_as_they_were():
     model = BatchNormStack(16, 2).train()
     before = {name: buffer.clone() for name, buffer in model.named_buffers()}
     calls = _block_calls(model, (torch.randn(8, 16),), {"blocks": ("0", "1")})
-    assert [(block, tuple(output.shape)) for block, _, output in calls["blocks"]] == [("0", (8, 16)), ("1", (8, 16))]
+    assert [(block, tuple(output.shape)) for block, *_, output in calls["blocks"]] == [("0", (8, 16)), ("1", (8, 16))]
     assert all(torch.equal(buffer, before[name]) for name, buffer in model.named_buffers())
     assert model.training and all(block.training for block in model.blocks)
 
@@ -497,16 +497,8 @@ class DriftingBlock(PostNormBlock):
         return self.second_norm(x + write + 1e-7 * (write - write.detach()))
 
 
-def test_a_small_gradient_mismatch_at_the_deeper_build_is_refused(traced, monkeypatch):
-    """The second block's gradients off by 1e-7 relative, far above their roundoff: the cancellation and Monte Carlo
-    arithmetic roundoff bounds (both run) do not absorb it."""
-    seeds = []
-
-    class Counted(frontend.MonteCarloArithmetic):
-        def __init__(self, seed):
-            super().__init__(seed)
-            seeds.append(seed)
-
+def test_a_small_gradient_mismatch_at_the_deeper_build_is_refused(traced):
+    """The second block's gradients off by 1e-7 relative, far above their roundoff: no roundoff stage absorbs it."""
     torch.manual_seed(0)
     model = PostNorm(16, 2)
     inputs = example(model)
@@ -516,10 +508,38 @@ def test_a_small_gradient_mismatch_at_the_deeper_build_is_refused(traced, monkey
     drifting = DriftingBlock(16)
     drifting.load_state_dict(model.blocks[1].state_dict())
     model.blocks[1] = drifting
-    monkeypatch.setattr(frontend, "MonteCarloArithmetic", Counted)
     with pytest.raises(FrontendError, match="parameter gradient differs"):
         _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), ratios)
-    assert seeds == [seed for seed in range(frontend.ROUNDOFF_RUNS) for _ in ("module", "graph")]   # run once
+
+
+class GatedBlock(PostNormBlock):
+    def forward(self, gate, x):
+        x = self.first_norm(x + self.first(x))
+        return self.second_norm(x + self.second(x) * (1 if gate is None else gate))
+
+
+class LaterGated(PostNorm):
+    """The first block gets no gate (None, which has no argument leaf), later ones a stream-shaped gate before the
+    stream: the stream is the first call's leaf 0 and a later call's leaf 1."""
+    block = GatedBlock
+
+    def forward(self, x):
+        x = self.embed_norm(self.embed(x))
+        gate = torch.ones_like(x)
+        for index, block in enumerate(self.blocks):
+            x = block(None if index == 0 else gate, x)
+        return self.head(x)
+
+
+def test_a_block_called_with_arguments_of_another_structure_is_refused():
+    """Where a call receives its stream is read from the first call's argument structure, so another is refused (here
+    leaf 0 of the later call is the gate, of the stream's shape: read by position alone it would pass)."""
+    model = LaterGated(16, 2)
+    inputs = example(model)
+    calls = _block_calls(model, inputs, {"blocks": ("0", "1")})
+    leaves = _stream_leaves(calls, {"blocks": (32, 16)})
+    with pytest.raises(FrontendError, match="block 1 is called with arguments structured otherwise"):
+        _check_stack_edges(calls, leaves)
 
 
 class OneLinearPostNormBlock(nn.Module):
