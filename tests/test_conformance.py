@@ -1054,7 +1054,8 @@ def test_frontend_integer_power_conformance(power):
     traced = trace(Power, example, (32, 64), {"x": "BF"}, check=True)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(Power, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                         ratios=(1, 4, 16), seeds=24, allow_unobservable=True)
+                                         ratios=(1, 4, 16), seeds=validate.powered_seeds(25),   # head's damped row
+                                         allow_unobservable=True)
     assert {u.name for u in checks.unobservable} == {f"pow_1_power{i}" for i in range(2, power)}
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])

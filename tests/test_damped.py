@@ -236,16 +236,21 @@ def _encoder_decoder():
     return g
 
 
-def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer():
+def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer(monkeypatch):
     """`DepthRead.layer_spread` (`QUERY_UPDATE`): the encoder block's read of the stack it pushes to is sized at its
-    smallest layer, n^-1 below; the decoder block reads the completed stack, the full history at every layer, and a
-    read outside any block has one layer: neither moves."""
+    smallest layer; the decoder block reads the completed stack, the full history at every layer, and a read outside
+    any block has one layer: neither moves (their eps is the one without the spread)."""
+    from tensor_engine.primitives.depth_read import DepthRead
     from tensor_engine.solve import executed_eps_readings
+    names = ["read_enc", "read_dec", "enc_out"]
     d = derive_for(_encoder_decoder(), ADAM, init_independent_of=())
-    readings = executed_eps_readings(d, ADAM, ["read_enc", "read_dec", "enc_out"], frozenset())[0]
+    readings = executed_eps_readings(d, ADAM, names, frozenset())[0]
     spread = {name: {r.smallest_layer.name for r in found if r.smallest_layer} for name, found in readings.items()}
     assert spread == {"read_enc": {"query update as a readout"}, "read_dec": set(), "enc_out": set()}
-    assert parameterize(d, ADAM)["read_dec"].eps.get("enc") == Fraction(1, 2)
+    monkeypatch.setattr(DepthRead, "layer_spread", lambda self, op, block, graph: None)
+    unspread = parameterize(derive_for(_encoder_decoder(), ADAM, init_independent_of=()), ADAM)
+    eps = parameterize(d, ADAM)
+    assert {name for name in names if eps[name].eps != unspread[name].eps} == {"read_enc"}
 
 
 def test_eps_reads_a_centred_gradients_noise_and_leaves_an_open_mean_one_sided():

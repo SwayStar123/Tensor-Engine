@@ -508,7 +508,7 @@ def test_a_class_probe_that_moves_nothing_reads_exactly_zero(monkeypatch):
     found, probed = [], validate._class_changes
     monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
     monkeypatch.setattr(validate, "_class_changes", lambda *a: found.append(probed(*a)) or found[-1])
-    with pytest.raises(ValueError, match="unexpected zero RMS"):
+    with pytest.raises(ValueError, match=r"damped statistics measured for \[\]"):     # a step that adds no eps
         _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
     assert found and all(value == 0 for changes, _ in found for value in changes.values())
 
@@ -534,7 +534,7 @@ BIASED_INTERNALS = {"up.weight": ("up", UNBIASED), "norm.weight": ("norm", UNBIA
 
 
 def test_the_pre_bias_tensors_of_biased_ops_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=12)    # at 8 two param checks are underpowered
+    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=powered_seeds(17))  # norm.weight's damped row
     assert traced.internal_nodes == BIASED_INTERNALS
     _assert_internals_measured_and_conform(traced, result, list(BIASED_INTERNALS))
     assert expected_quantities(traced.graph) <= measured(result["width"])
