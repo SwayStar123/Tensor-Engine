@@ -413,8 +413,8 @@ def _cancelling(offset: float | None) -> Graph:
 @pytest.mark.parametrize("offset", [1e8, 1e10, 1e12, 1e13, 1e14, 1e16])
 def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offset):
     """`KAPPA_ROUNDING_ESTIMATE` sees the whole forward: through relu(u + offset) - offset the replica at the clean
-    model's step moves a and b off the clean ones, and each estimate covers that move within 1000 times (the running
-    error is a first-order worst-case sum; the final
+    model's step moves a and b off the clean ones, and each estimate covers that move within 100 sqrt(N) times (the
+    running error reads N held-out entries' row-local rounding up to sqrt(N) high, `_Line.running`; the final
     readout's 1e-10 share alone was 70-170 times below it at 1e8); from 1e12 the stencil no longer resolves the logits'
     change (the noise against `RESOLUTION`, or from 1e14 a window held in one rounding cell, ECnoise's blind spot) and
     refuses. Control: the clean model passes with estimates below 1e-8 of a and b."""
@@ -426,14 +426,21 @@ def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offse
             kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
         return
     lossy, _ = kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
+    gen = torch.Generator().manual_seed(0)
+    model = _model(_cancelling(offset), ADAM, MLP_BASE)
+    line = kappa._stepped(model, "W", kappa._alone(model, "W"), ADAM, DEFAULT_BETAS, 8, 0, PROBE["data"],
+                          *(kappa.probe(model.graph, MLP_BASE, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)))
+    entries = line.joint[0][line.held:].numel() * len(line.readout.classes.scales)
     moved = [abs(x - y) for x, y in zip(clean.row, lossy.row)]
-    assert all(0 < m <= r <= 1000 * m for m, r in zip(moved, lossy.rounding)), (moved, lossy.rounding)
+    assert all(0 < m <= r <= 100 * math.sqrt(entries) * m for m, r in zip(moved, lossy.rounding)), (moved, lossy)
 
 
-def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_refused():
+def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_refused(monkeypatch):
     """u + (relu(u + 2^48) - 2^48): the branch rounds to 0 at every c the stencil and ECnoise read, so the logits' slope
-    is half the true one; the running error (`_Line.running`) reads the branch's own |u + 2^48| and the stencil refuses
-    (here also seen as the sum's 2^-4 steps). Control: without the branch it passes."""
+    is half the true one; the running error (`_Line.running`) reads the branch's own |u + 2^48| (alone above
+    `RESOLUTION` of the stencil's change, below 1e-9 of it without the branch) and the stencil refuses, by the running
+    error alone where ECnoise is silenced (here the sum's 2^-4 steps also freeze its window). Control: without the
+    branch it passes."""
     def skip(offset):
         g = Graph()
         n = g.dim("hidden", width=1)
@@ -447,6 +454,18 @@ def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_re
     assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
     with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
         kappa._seed_row(_model(skip(2.0 ** 48), ADAM, MLP_BASE), "W", *probe, clean.step)
+    with monkeypatch.context() as patch:
+        patch.setattr(kappa, "_noise", lambda *args: (0.0, 0.0))
+        with pytest.raises(LimitRefusal, match="estimated rounding"):
+            kappa._seed_row(_model(skip(2.0 ** 48), ADAM, MLP_BASE), "W", *probe, clean.step)
+    gen = torch.Generator().manual_seed(0)
+    batches = [kappa.probe(skip(None), MLP_BASE, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
+    for offset, alone in ((None, 1e-9), (2.0 ** 48, None)):      # the running error alone, against the signal 2c f
+        model = _model(skip(offset), ADAM, MLP_BASE)
+        line = kappa._stepped(model, "W", kappa._alone(model, "W"), ADAM, DEFAULT_BETAS, 8, 0, PROBE["data"], *batches)
+        change = kappa._rms(line.forward(clean.step) - line.forward(-clean.step))
+        running = line.running(clean.step)
+        assert running < alone * change if alone else running > kappa.RESOLUTION * change, (offset, running, change)
 
 
 def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():

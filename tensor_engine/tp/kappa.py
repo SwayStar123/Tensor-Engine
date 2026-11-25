@@ -445,31 +445,39 @@ class _Line:
         return self._halves(self.limit.params[self.readout.key].value)
 
     def running(self, c: float) -> float:
-        """The held-out logits' float64 rounding at c, per entry (RMS): Linnainmaa's first-order running error (1976;
-        Higham, Accuracy and Stability, ch. 3) of y = <s, logits>, s a fixed +-1 seed over the held-out entries:
-        u sum |dy / dv| |v| over every value v the forward computes (its leading coefficients, a growing axis's
-        particles read as one coordinate each), from one recorded forward and its backward (`Tape.backward`), over
-        sqrt(entries). It reaches every op's rounding, a branch the forward rounds away included."""
+        """The held-out logits' float64 rounding at c, per entry: Linnainmaa's first-order running error (1976;
+        Higham, Accuracy and Stability, ch. 3) of y = <s, logits>, s a fixed +-1 seed over the N held-out entries:
+        u sum |dy / dv| |v| over every node the recorded forward's tape holds, its ops' operands included (a sum's
+        terms, so its cancellation), each value order paired with the cotangent order that meets it at order 0 (a
+        growing axis's particles one coordinate each), over sqrt(N): per entry for a node all entries share, up to
+        sqrt(N) above it for one row's. Rounding alike at +-c, which the central difference cancels, counts too. A
+        primitive's checkpointed replay (its inner nodes) is not visited. One recorded forward and its backward."""
         limit = self.limit
         self._at(c)
         tokens, targets, inputs = self.joint
-        limit.tape.clear()
         limit.tape.recording = True
         try:
             limit.forward(tokens, step=1, inputs=inputs)
+            nodes = {id(n): n for e in limit.tape.entries for n in (e.out, *e.inputs) if isinstance(n, Node)}
+            nodes.update({id(p): p for p in limit.params.values() if isinstance(p, Node)})
             (t,) = limit.graph.loss_inputs
             seed = torch.zeros(limit.values[(t.name, limit._final_layer(t))].shape, dtype=limit.dtype)
             held = seed[self.held:]
             held.copy_(2.0 * torch.randint(0, 2, held.shape, generator=torch.Generator().manual_seed(0)) - 1)
             limit.backward(targets, loss_grads={t.name: seed})
             total = 0.0
-            for node in (*limit.values.values(), *(p for p in limit.params.values() if isinstance(p, Node))):
+            for node in nodes.values():
                 g = node.cotangent()
-                if g is None or node.value.lead is None or g.lead is None:
+                if g is None:
                     continue
-                particles = math.prod(n for d, n in zip(node.axes, node.shape) if isinstance(d, Dim) and Layout.grows(d))
-                total += (node.value.terms[node.value.lead].coef.abs()
-                          * g.terms[g.lead].coef.abs()).sum().item() / particles
+                grows = [n for d, n in zip(node.axes, node.shape) if isinstance(d, Dim) and Layout.grows(d)]
+                for e, term in node.value.terms.items():
+                    paired = g.terms.get(-e - len(grows))
+                    if paired is not None:
+                        total += (term.coef.expand(node.shape).abs()
+                                  * paired.coef.expand(node.shape).abs()).sum().item() / math.prod(grows)
+        except Saturated as e:
+            raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
         finally:
             limit.tape.clear()
             limit.tape.recording = False
@@ -591,8 +599,8 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     explicit = [key for key, p in limit.params.items()
                 if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None]
     limit.step(1)
-    return _Line(limit, explicit, (tokens, targets, inputs), held, _ReadoutRun(op, layer, key, _masks(node, op), classes),
-                 _unread(limit, explicit, tokens[held:], inputs))
+    readout = _ReadoutRun(op, layer, key, _masks(node, op), classes)
+    return _Line(limit, explicit, (tokens, targets, inputs), held, readout, _unread(limit, explicit, tokens[held:], inputs))
 
 
 def _unread(limit: LimitModel, explicit: list, ids: torch.Tensor, given: dict) -> bool:
@@ -766,8 +774,9 @@ def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tens
     by ECnoise (Moré and Wild 2011): from the order-k differences of the forward at c (1 + j `NOISE_STEP`), j = 0..k
     (k = `NOISE_ORDER`; k + 1 forwards), sqrt(gamma_k mean (Delta^k)^2), gamma_k = (k!)^2 / (2k)!, pooled over the
     entries (an RMS floor, not each entry's): an estimate derived from ECnoise at a fixed order, the smooth part's
-    k-th difference, of order (c NOISE_STEP)^k, read as noise too. Refused where the entries whose k + 1 values are equal (one rounding cell
-    holds the window: quantised output, ECnoise's blind spot) carry over `RESOLUTION` of the stencil ``change``."""
+    k-th difference, of order (c NOISE_STEP)^k, read as noise too. Refused where the entries whose k + 1 values are
+    equal (one rounding cell holds the window: quantised output, ECnoise's blind spot) carry over `RESOLUTION` of the
+    stencil ``change``."""
     logits, inputs = [], []
     for j in range(NOISE_ORDER + 1):
         logits.append(line.forward(c * (1 + j * NOISE_STEP)))
@@ -795,8 +804,8 @@ def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
-    """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step moved,
-    `_unread`, without a step given): its run is released on return, so no two are alive at once."""
+    """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step
+    moved, `_unread`, without a step given): its run is released on return, so no two are alive at once."""
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
     if line.unread:     # exact zeros, no step read: a later replica pilots
         return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
@@ -1108,7 +1117,8 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     if error < found.kappa:
         return found
     return Unbounded(f"kappa {found.kappa:.6g} is within its error bound {error:.3g} of 0 (E[a] {a:.4g} with error "
-                     f"bound {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's uncertified particle bias {bias:.3g}, step term "
+                     f"bound {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's uncertified particle bias {bias:.3g}, "
+                     "step term "
                      f"{step_error:.3g})", found)
 
 
@@ -1149,7 +1159,8 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     if (source.seeds, source.virtual) != (target.seeds, target.virtual):
         raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
                          f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")
-    x, controls = (torch.cat(pair, 1) for pair in ((source.replicas, target.replicas), (source.controls, target.controls)))
+    x = torch.cat((source.replicas, target.replicas), 1)
+    controls = torch.cat((source.controls, target.controls), 1)
     y = _adjusted(x, controls)
     rounding = _adjusted_rounding(x, controls, torch.cat((source.rounding, target.rounding), 1))
 

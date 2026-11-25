@@ -664,8 +664,9 @@ KAPPA_AT_INIT = Stated(
     "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
     "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
-    "vocabulary (`tp.kappa`), by Monte Carlo at the finite virtual width 2V with an error estimate (`FirstStep.error`: "
-    "its Monte Carlo and step terms with the estimated rounding, `KAPPA_ROUNDING_ESTIMATE`); the particle bias to the width limit is uncertified (`KAPPA_PARTICLE_BIAS`) "
+    "vocabulary (`tp.kappa`), by Monte Carlo at the finite virtual width 2V with an error estimate "
+    "(`FirstStep.error`: its Monte Carlo and step terms with the estimated rounding, `KAPPA_ROUNDING_ESTIMATE`); "
+    "the particle bias to the width limit is uncertified (`KAPPA_PARTICLE_BIAS`) "
     "unless a width certificate bounds a mean (`FirstStep.limits`). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
     "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
@@ -728,10 +729,11 @@ KAPPA_ROUNDING_ESTIMATE = Stated(
     "kappa rounding estimate",
     "`tp.kappa`'s float64 rounding is estimated, not bounded: per entry the larger of the final readout's "
     "`tp.series.ROUNDING` share and sqrt(2) / 2c times the larger of the stencil logits' ECnoise level near the step "
-    "(`kappa._noise`, a fixed-order estimate pooled over entries, +c only) and their first-order running error "
-    "(`kappa._Line.running`: Linnainmaa's u sum |dy / dv| |v| over every computed value, through the tape's backward). "
-    "The sqrt(2) reads the stencil's two ends' rounding as of equal variance and uncorrelated. A window held in one "
-    "rounding cell, or a stencil not resolved to `kappa.RESOLUTION`, refuses. A bound needs certified arithmetic (#451).")
+    "(`kappa._noise`, fixed order, pooled, +c only) and their first-order running error (`kappa._Line.running`: "
+    "Linnainmaa's u sum |dy / dv| |v| over the recorded tape's nodes and operands, read per entry up to sqrt(N) "
+    "high; the logits only, the readout input by ECnoise). The sqrt(2) reads the two ends' rounding as of equal "
+    "variance and uncorrelated. A window held in one rounding cell, or a stencil not resolved to `kappa.RESOLUTION`, "
+    "refuses. A bound needs certified arithmetic (#451).")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
