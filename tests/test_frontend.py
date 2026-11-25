@@ -1513,6 +1513,36 @@ def test_graph_check_replays_functional_dropout_in_training_mode():
     trace(FunctionalDropout, lambda m: (torch.randn(3, 8),), (16, 32), {"x": "BF"})
 
 
+class _PatchPostNormDropout(nn.Module):
+    """Patch tokens (a transposed view), h = RMSNorm(h + proj(h)) and h + dropout(h): torch's fused norm returns a
+    contiguous tensor where the graph's keeps the transposed strides, so torch would draw the two masks in different
+    memory orders."""
+
+    def __init__(self, width, conv):
+        super().__init__()
+        self.stem = nn.Conv2d(3, width, 2, stride=2, bias=False)
+        self.conv = conv
+        self.proj = nn.Conv1d(width, width, 1, bias=False) if conv else nn.Linear(width, width, bias=False)
+        self.norm = nn.RMSNorm(width, elementwise_affine=False)
+        self.drop = nn.Dropout(0.1)
+        self.head = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        h = self.stem(x).flatten(2).transpose(1, 2)
+        h = self.norm(h + (self.proj(h.transpose(1, 2)).transpose(1, 2) if self.conv else self.proj(h)))
+        return self.head(h + self.drop(h))
+
+
+def test_graph_check_draws_dropout_masks_independently_of_the_input_strides():
+    """The module's and the graph's dropout inputs hold equal values in different strides: the check replays the
+    same mask on both, and the Linear and its kernel-1 Conv1d writing get equal coefficients."""
+    coefficients = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+    tables = [{name: tuple(getattr(rule, field) for field in coefficients) for name, rule in parameterize(derive_for(
+        trace(lambda width, conv=conv: _PatchPostNormDropout(width, conv), lambda m: (torch.randn(4, 3, 8, 8),),
+              (8, 16), {"x": "BCHW"}).graph, ADAM), ADAM).items()} for conv in (False, True)]
+    assert tables[0] == tables[1]
+
+
 def test_graph_check_enables_autograd_and_checks_constant_and_random_projections(monkeypatch):
     from tensor_engine.torch_model import GraphModel
 
