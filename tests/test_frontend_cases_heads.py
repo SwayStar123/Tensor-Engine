@@ -4,17 +4,16 @@ import pytest
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, _groups, normal, without_axes
+from tensor_engine.solve import EXCHANGE_MIDPOINT
 from tests.cached import cache
 from tests.frontend_cases_heads import Fused, Grouped, Scores, example
 from tests.test_frontend_cases import COEFFICIENTS
 
 WIDTH, HEADS, HEAD_DIM = (32, 64), (2, 4), (16, 32)
-ATTENTION = [Scores, Fused]
+ATTENTION = [Fused]
 MODELS = [*ATTENTION, Grouped]      # Grouped: heads change the graph without attention
-# q and k trade exactly and are taken at their midpoint, a mean of per-axis exponents (`solve._order_choices`): k's
-# joint-ray init, an envelope over width and heads, has no such mean, so the heads exponent follows the coordinates
-MIDPOINT = pytest.mark.xfail(strict=True, raises=AssertionError, reason="an exchange midpoint is per axis (todo)")
 
 
 def derivation(build, axes):
@@ -75,8 +74,8 @@ def test_the_rules_carry_heads(cls):
     assert any(hasattr(scale, "at") and without_axes(scale, "heads") != scale for scale in rules)
 
 
-@pytest.mark.parametrize("cls, heads", [pytest.param(cls, heads, marks=MIDPOINT if (cls, heads) == (Scores, 1) else ())
-                                        for cls in MODELS for heads in (0, 1)])
+@pytest.mark.parametrize("cls", MODELS)
+@pytest.mark.parametrize("heads", [0, 1])
 def test_the_coordinates_agree_on_the_shared_rays(cls, heads):
     """Along width at rate 1 and heads at ``heads`` (head_dim at 1 - heads), the generators of the cone where head_dim
     does not shrink (0: heads fixed, 1: head_dim fixed), the (width, heads) and (head_dim, heads) rules agree."""
@@ -85,7 +84,7 @@ def test_the_coordinates_agree_on_the_shared_rays(cls, heads):
             == {cell: exponent(scale, {"head_dim": 1 - heads, "heads": heads}) for cell, scale in theirs.items()})
 
 
-@pytest.mark.parametrize("cls", [pytest.param(Scores, marks=MIDPOINT), Fused, Grouped])
+@pytest.mark.parametrize("cls", MODELS)
 def test_the_rules_agree_under_the_change_of_coordinates(cls):
     """The (width, heads) rules read in head coordinates, on the cone where head_dim does not shrink, are the
     (head_dim, heads) ones."""
@@ -98,3 +97,16 @@ def test_head_averaged_scores_are_stated_in_both_coordinates(cls):
     """Heads grow at a fixed head_dim on a ray of either trace, though along no axis of the (width, heads) one."""
     assert HEAD_AVERAGED_SCORES in along_derivation(cls, ("width", "heads")).stated
     assert HEAD_AVERAGED_SCORES in per_head_derivation(cls).stated
+
+
+def test_a_midpoint_of_inits_solved_on_joint_rays_is_refused():
+    """Hand-split q and k trade exactly and are taken at the mean of their per-axis rules. Along width and heads their
+    inits are solved on joint rays (head_dim = width / heads crosses the axes), where the mean's heads exponent
+    followed the coordinates; along width alone, or along head_dim and heads, the mean is their rule."""
+    with pytest.raises(DerivationError, match=r"^joint-ray midpoint not derived: k\.weight, q\.weight trade exactly "
+                                              r"and are taken at the mean of their per-axis rules, but along "
+                                              r"\(heads, width\) a size grows on one axis and shrinks on another"):
+        along_derivation(Scores, ("width", "heads"))
+    for d in (along_derivation(Scores, ("width",)), per_head_derivation(Scores)):
+        assert EXCHANGE_MIDPOINT in {stated.name for stated in d.stated}
+    assert not along_derivation(Scores, ("heads",)).unresolved

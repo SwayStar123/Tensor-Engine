@@ -591,10 +591,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Unattributed failed requirements.** A held crossed init reads only `Derivation.violations`; the unit-scale check,
   primitives' `issues` (rope's), `_across_issues`, `_buffer_issues` and gradient rules' checks reach `issues` with no
   row. A case-split row failing at a held per-axis product: no instance known.
-- **Exchange midpoints are per axis.** With q and k at their midpoint (a mean of per-axis exponents), hand-split
-  attention traced along (width, heads) and along (head_dim, heads) disagrees in the heads exponent of q / k (strict
-  xfails in `test_frontend_cases_heads.py`); a midpoint on joint rays needs the mean of the orders' envelopes. The
-  out-of-budget gain report lost its only bounded-gain case (strict xfail in `test_frontend_cases_undet.py`).
+- **Joint-ray exchange midpoint.** An exchange midpoint is a mean of per-axis exponents; where a traded init is solved
+  on joint rays (hand-split q / k along width and heads) the derivation is refused ("joint-ray midpoint not derived").
+  Derive it as the mean of the orders' envelopes on each ray. The out-of-budget gain report has no bounded-gain case
+  since the midpoint (strict xfail in `test_frontend_cases_undet.py`).
 - **Router inits held on a work budget.** With every init whose dims cross the axes floated, the DeepSeek replicas'
   router atlas exhausts `PARAMETRIC_REGION_BUDGET` before the coupled derivation is evaluated (master evaluated it and
   it failed): same held inits and coefficients, but the reason is a budget, not a derived failure.

@@ -5121,6 +5121,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         except (Infeasible, Unbounded) as error:
             raise DerivationError(f"{what} leaves no solution: {_reason(error)}") from error
 
+    if joint := sorted({v.owner for v in choices.moved} & floating(axes)):
+        # the midpoint is a mean of per-axis exponents: an init solved on joint rays (`floating`) has no such mean
+        raise DerivationError(
+            f"joint-ray midpoint not derived: {', '.join(joint)} trade exactly and are taken at the mean of their "
+            f"per-axis rules, but along ({', '.join(axes)}) a size grows on one axis and shrinks on another, where "
+            "their inits are no per-axis products; trace along axes whose sizes all grow (head_dim and heads for "
+            "width and heads)")
     if choices.exchanges:
         before = {v: dict(values[v]) for v in order}
         derivation = resolved(choices.exchanges, f"fixing the exchanges at their midpoint ({choices.moved})")
