@@ -140,10 +140,9 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   Per stencil $\kappa_h=\bar b_h/\bar a_h$ with its delta-method influence $\psi_h$; reported at $2V$,
   $\kappa=(4\kappa_{h/2}-\kappa_h)/3$, $\psi=(4\psi_{h/2}-\psi_h)/3$ (`FirstStep.a`, `b`: the extrapolated means).
   Its SE bounds only the replica scatter at fixed $V$. The bound is the sum of: $t_{R-1}$-quantile SE
-  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), the $2V$ value's particle
-  bias from $V/2,V,2V$ on the same replicas: with $d_0,d_1$ the two changes, $c_1/V+c_2/V^2$ solved gives
-  $d_1-(d_0-2d_1)/3$, plus $|d_0-2d_1|/6$ for the next order (at most the $c_2$ term at $2V$, stated:
-  `KAPPA_PARTICLE_BIAS`), each with its paired $t$-quantile SE. The readout is integrated in its width limit (P115:
+  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method); the $2V$ value's particle
+  bias is uncertified (`KAPPA_PARTICLE_BIAS`: three widths do not identify the limit, a cubic in $1/V$ refutes the
+  old $c_1/V+c_2/V^2$ bound) unless a derived width certificate bounds a mean (`tp.width`). The readout is integrated in its width limit (P115:
   reduced class space, $b$ from two particle halves), so no readout Gram is a particle average and no $K/N$ bias
   arises; the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
   $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas
@@ -191,8 +190,8 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   norm → readout: $W_v$'s limit κ 13.1 ± 5.9 against executed 11.8 ± 0.9 / 12.1 ± 0.6 (width 1 / 4), unmoved by the
   norm's $\epsilon$ from $10^{-12}$ to $10^{-3}$; $W_q$'s executed κ 1250 ± 1180 at $10^{-12}$, 13 ± 52 at
   $10^{-3}$ (refused). The rest keep κ. Ratios are paired over the shared replicas (`tp.kappa.ratio`) and bounded as κ
-  is, on $R$ itself: its se, its own $|R_V-R_{2V}|$ with paired se, its $O(1/R)$ bias, the $h^2$ term of $R_h$ with
-  its remainder; a side whose κ its own particle bias refuses (`Unbounded`, its estimate kept) still pairs when its
+  is, on $R$ itself at $2V$: its se, its $O(1/R)$ bias, the $h^2$ term of $R_h$ with its remainder and the
+  stencils' rounding; a side whose κ its own bound refuses (`Unbounded`, its estimate kept) still pairs when its
   Monte Carlo and step terms alone bound it away from 0 (else $R$'s delta method fails and $R_h$ gains a pole); `tp.kappa.executed` runs the
   estimator on the executed model (`experiments/demos/kappa_check.py`).
 
