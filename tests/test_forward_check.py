@@ -11,7 +11,7 @@ from torch.nn.utils import parametrize
 from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.forward_check import Law
-from tensor_engine.frontend import _state_of
+from tensor_engine.frontend import _forward_state, _state_of
 from tensor_engine.read_log import REGISTRIES
 from tensor_engine.parameterization import UnitInit
 
@@ -760,3 +760,22 @@ def test_a_target_whose_blocks_the_trace_rewrites_finds_its_stream_where_the_dee
     for step in SETUP:
         _setup(traced, derivation, rules, model, scale, step)
     assert traced.checked[model][1] == {"blocks": tuple(str(k) for k in range(depth))}
+
+
+class Conjugated(Mixed):
+    """`Mixed` holding a complex table as a conjugate view (a rotary table's form), which no entry digest reads."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.register_buffer("table", torch.randn(4, dtype=torch.cfloat).conj())
+
+
+def test_a_tensor_whose_entries_cannot_be_read_sets_up_and_always_reads_as_changed():
+    """Its state never keys a cached pass, so every setup checks the target again. (Traced without the trace's graph
+    check, which reads every buffer in float64.)"""
+    traced = trace(Conjugated, lambda _: (torch.randn(2, 3, 8, 8),), (16, 32), {"x": "BCHW"}, check=False)
+    derivation, rules = _rules(traced)
+    model = Conjugated(64)
+    for step in SETUP:
+        _setup(traced, derivation, rules, model, {"width": 64}, step)
+    assert _forward_state(model) != _forward_state(model)

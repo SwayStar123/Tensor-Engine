@@ -993,7 +993,8 @@ class Traced:
                 new.meta["nn_module_stack"] = {key: (rename(path), kind)
                                                for key, (path, kind) in node.meta["nn_module_stack"].items()}
             env[realized[position]] = new
-        used, counts = self.forward.probes.traced_names        # the rewrites name the nodes they add as in the base
+        # the base trace's names (the fold's own are its entries', a subset): the rewrites name added nodes as there
+        used, counts = self.forward.probes.traced_names
         graph._graph_namespace._used_names, graph._graph_namespace._base_count = set(used), dict(counts)
         folded = fx.GraphModule(_deep_copy(root, memo), graph)
         folded.tensor_engine_buffer_families = {rename(key): family for key, family in
@@ -1391,7 +1392,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     examples = [example(m) for m in models]
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
         gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
-    forward = entries(gms[0], lambda n: node_block(n, outside))     # before any rewrite
+    def block_of(node):
+        return node_block(node, outside)
+
+    forward = entries(gms[0], block_of)     # before any rewrite
     traced_targets = tuple(node.target for node in gms[0].graph.nodes)
     namespace = gms[0].graph._graph_namespace
     traced_names = (frozenset(namespace._used_names), dict(namespace._base_count))
@@ -1405,9 +1409,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             inputs = example(built[a])
         with torch.enable_grad():
             deeper = _symbolic_trace(built[a], inputs, use_export=use_export)
-        traced_carried |= stream_positions(deeper.graph.nodes, lambda n: node_block(n, outside))
+        traced_carried |= stream_positions(deeper.graph.nodes, block_of)
         _canonical(deeper, built[a], inputs)
-        carried |= stream_positions(deeper.graph.nodes, lambda n: node_block(n, outside))
+        carried |= stream_positions(deeper.graph.nodes, block_of)
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
                     outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_targets,
                     traced_names, traced_carried, carried)
@@ -2162,9 +2166,9 @@ class Probes:
     redraw: dict
     pretrained: object
     traced_targets: tuple        # the base build's node targets before the rewrites (`entries`' order)
-    traced_names: tuple          # its graph's used names and their counts then, which name the nodes the rewrites add
-    traced_carried: dict         # where a deeper build's blocks carry the stream, before the rewrites (`stream_positions`)
-    carried: dict                # the same after the rewrites
+    traced_names: tuple          # its fx namespace then: (used names, counts)
+    traced_carried: dict         # a deeper build's stream positions (`stream_positions`) before the rewrites
+    carried: dict                # and after
 
     @functools.cached_property
     def dtype(self) -> torch.dtype | None:
@@ -2350,6 +2354,9 @@ def _state(model: nn.Module, contents: list | None) -> bytes:
     return digest.digest()
 
 
+_UNREAD = itertools.count()     # an unread tensor's token: a fresh one each time, so it always reads as changed
+
+
 def _entries(tensor: torch.Tensor, contents: list | None) -> None:
     """Append ``tensor``'s entries' digest to ``contents`` (None on the meta device; an unreadable one's identity)."""
     if contents is None:
@@ -2357,9 +2364,9 @@ def _entries(tensor: torch.Tensor, contents: list | None) -> None:
     if tensor.device.type == "meta":
         contents.append(None)
         return
-    if tensor.layout != torch.strided or tensor.is_quantized or type(tensor) not in (torch.Tensor, nn.Parameter,
-                                                                                     nn.Buffer):
-        contents.append(f"unread {id(tensor)}")     # sparse, quantized, a subclass: never a cache hit
+    if (tensor.layout != torch.strided or tensor.is_quantized or tensor.is_conj()
+            or type(tensor) not in (torch.Tensor, nn.Parameter)):
+        contents.append(("unread", next(_UNREAD)))     # sparse, quantized, a conjugate view, a subclass: never a hit
         return
     contents.append((str(tensor.device), tuple(tensor.stride()), tensor.storage_offset(), tensor.is_contiguous()))
     entries = tensor.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy()
