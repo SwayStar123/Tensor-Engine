@@ -57,6 +57,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.modules.batchnorm import _BatchNorm
+from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
@@ -1452,11 +1453,14 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
 
 @contextlib.contextmanager
 def _state_restored(model: nn.Module):
-    """Each module's registered buffer and parameter slots as they were: a None slot (a lazy cache) None again, a name
-    registered during the run removed, a reassigned tensor put back, each tensor's value restored (running statistics,
-    route state, a ``max_norm`` table renormalised in place; `.data`: no version bump). Plain attributes are not."""
-    slots = [(store, dict(store)) for module in model.modules() for store in (module._buffers, module._parameters)]
-    values = [(tensor, tensor.detach().clone()) for _, saved in slots for tensor in saved.values() if tensor is not None]
+    """Each module's registered buffers, parameters and submodules as they were: a None slot (a lazy cache) None again,
+    a name registered during the run removed, a reassigned one put back, each initialised tensor's value and shape
+    restored (running statistics, route state, a ``max_norm`` table renormalised in place; through `.data`, no version
+    bump). Plain attributes are not."""
+    slots = [(store, dict(store)) for module in model.modules()
+             for store in (module._buffers, module._parameters, module._modules)]
+    values = [(tensor, tensor.detach().clone()) for _, saved in slots for tensor in saved.values()
+              if isinstance(tensor, torch.Tensor) and not isinstance(tensor, UninitializedTensorMixin)]
     try:
         yield
     finally:
@@ -1464,7 +1468,10 @@ def _state_restored(model: nn.Module):
             store.clear()
             store.update(saved)
         for tensor, value in values:
-            tensor.data.copy_(value)
+            if tensor.shape == value.shape:
+                tensor.data.copy_(value)        # the same storage: views of it stay views
+            else:
+                tensor.data = value
 
 
 def _record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
@@ -2164,15 +2171,8 @@ class _UntracedForward(torch.fx.proxy.TraceError):
 
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
               leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
-    """`_fx_trace_forward` with ``m``'s state as it was (`_state_restored`: tracing runs its forward, which may fill a
-    cache)."""
-    with _state_restored(m):
-        return _fx_trace_forward(m, inputs, use_export=use_export, leaf_modules=leaf_modules)
-
-
-def _fx_trace_forward(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
-                      leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
-    """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
+    """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it. Either runs the
+    forward, which may fill a cache: ``m``'s state is restored after it (`_state_restored`)."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):     # a torch.nn module without a rule: traced through its forward
             return path in leaf_modules or super().is_leaf_module(module, path) and _module_rule(module) is not None
@@ -2197,7 +2197,8 @@ def _fx_trace_forward(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fa
         generators = _global_generators()        # not a user torch.Generator or CUDA's
         states = [get() for get, _ in generators]
         try:
-            graph = _unregistered(tracer.trace(m))
+            with _state_restored(m):
+                graph = _unregistered(tracer.trace(m))
             if _fingerprint([get() for get, _ in generators]) == _fingerprint(states):
                 return narrows_as_slices(stacks_as_cat(fx.GraphModule(m, graph)))
             symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
@@ -2210,7 +2211,8 @@ def _fx_trace_forward(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fa
                             "would give equal input extents one symbol")
     torch._dynamo.allow_in_graph(multiplier)           # a no-op once registered
     try:
-        with torch.fx.experimental._config.patch(use_duck_shape=False):   # equal extents keep their own symbols
+        # equal extents keep their own symbols
+        with torch.fx.experimental._config.patch(use_duck_shape=False), _state_restored(m):
             exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
     except Exception as export_error:
         branch = _data_dependent_branch(export_error)

@@ -6,8 +6,8 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, derive_for, parameterize
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import (_block_calls, _check_graph, _check_stack_edges, _exact_record, _stream_leaves,
-                                    _symbolic_trace, trace)
+from tensor_engine.frontend import (_block_calls, _check_graph, _check_stack_edges, _exact_record, _fx_trace,
+                                    _stream_leaves, _symbolic_trace, trace)
 from tensor_engine.primitives.stream_map import TRANSPORT
 from tensor_engine.roles import blocks
 from tensor_engine.validate import module_conformance, off, powered_seeds
@@ -490,22 +490,32 @@ def test_the_edge_check_leaves_buffers_and_mode_as_they_were():
 
 
 class CachingBlock(PostNormBlock):
-    """Fills a buffer registered as None on its first call (a lazy cache) and registers another."""
+    """On its first call fills a buffer registered as None (a lazy cache), registers another and a submodule."""
     def __init__(self, width):
         super().__init__(width)
+        self.width = width
         self.register_buffer("cache", None)
 
     def forward(self, x):
         if self.cache is None:
-            self.cache = torch.ones_like(self.first_norm.weight)
+            self.cache = torch.ones(self.width)
             self.register_buffer("seen", torch.ones(()))
+            self.extra = nn.Identity()
         x = self.first_norm(x + self.first(x))
         return self.second_norm(x + self.second(x))
 
 
-def test_tracing_leaves_a_lazy_cache_unfilled():
-    """Every build trace makes and the caller's own module keep the None cache and no added buffer: the block probe
-    and every trace of the live module restore each registered slot."""
+def assert_unfilled(blocks):
+    assert blocks
+    assert all(block.cache is None for block in blocks)
+    assert all("seen" not in block._buffers for block in blocks)
+    assert all("extra" not in block._modules for block in blocks)
+
+
+def test_tracing_leaves_a_lazy_cache_unfilled(monkeypatch):
+    """`trace` on the caller's modules and `_fx_trace` on one (fx.Tracer's path: Dynamo's export is not reached)
+    leave the None slot None, and no buffer or submodule registered in the forward."""
+    monkeypatch.setattr(torch._dynamo, "export", lambda *args, **kwargs: pytest.fail("Dynamo export path"))
     built = []
 
     def build(width, depth):
@@ -514,9 +524,54 @@ def test_tracing_leaves_a_lazy_cache_unfilled():
 
     trace(build, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
     model = stack(CachingBlock)(16, 2)
+    _fx_trace(model, example(model))
+    assert_unfilled([block for module in [*built, model] for block in module.blocks])
+
+
+class StatefulBlock(PostNormBlock):
+    """Eagerly counts its calls in a buffer, regrows another, swaps a parameter for a new one and fills a cache."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.register_buffer("count", torch.zeros(()))
+        self.register_buffer("history", torch.zeros(2))
+        self.register_buffer("cache", None)
+
+    def forward(self, x):
+        self.count.add_(1)
+        self.history.resize_(3).fill_(1)
+        self.first_norm.weight = nn.Parameter(2 * self.first_norm.weight.detach())
+        self.cache = torch.ones(())
+        x = self.first_norm(x + self.first(x))
+        return self.second_norm(x + self.second(x))
+
+
+def test_the_block_probe_restores_values_shapes_and_identities():
+    model = stack(StatefulBlock)(16, 2)
+    blocks = list(model.blocks)
+    before = [(block.count, block.history, block.first_norm.weight, block.first_norm.weight.detach().clone())
+              for block in blocks]
     _block_calls(model, example(model), {"blocks": ("0", "1")})
-    blocks = [block for module in [*built, model] for block in module.blocks]
-    assert blocks and all(block.cache is None and "seen" not in block._buffers for block in blocks)
+    for block, (count, history, weight, value) in zip(blocks, before):
+        assert block.count is count and float(count) == 0
+        assert block.history is history and torch.equal(history, torch.zeros(2))
+        assert block.first_norm.weight is weight and torch.equal(weight, value)
+        assert block.cache is None
+
+
+class LazyBlock(PostNormBlock):
+    def __init__(self, width):
+        super().__init__(width)
+        self.lazy = nn.LazyLinear(width)
+
+    def forward(self, x):
+        return super().forward(x + self.lazy(x))
+
+
+def test_the_block_probe_runs_over_uninitialised_parameters():
+    """An uninitialised lazy parameter has no value to snapshot: only its slot is kept."""
+    model = stack(LazyBlock)(16, 1)
+    calls = _block_calls(model, example(model), {"blocks": ("0",)})
+    assert [block for block, *_ in calls["blocks"]] == ["0"]
 
 
 class DriftingBlock(PostNormBlock):

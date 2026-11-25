@@ -175,3 +175,8 @@ def test_null_calibration_over_thousands_of_roundoff_entries():
     sd = (level / 2 * (1 - level / 2) / entries) ** 0.5
     assert abs(growth_refused - level / 2) <= 4 * sd and window_refused <= level / 2 + 4 * sd
     assert bool(verdicts.all())
+
+
+def test_the_two_precisions_draw_disjoint_seeds():
+    assert [len(roundoff.seeds(lost)) for lost in PRECISIONS] == [SEEDS] * 2
+    assert not set(roundoff.seeds(FINE)) & set(roundoff.seeds(COARSE))
