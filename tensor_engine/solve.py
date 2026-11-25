@@ -96,7 +96,7 @@ from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationE
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
-from .bound_types import Divisors, lower, marked, typed, typed_run
+from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -1357,16 +1357,16 @@ def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ..
     return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
 
 
-def unattained_below(d: Derivation, name: str, axis: str | None = None) -> bool:
+def unattained_below(d: Derivation, name: str) -> bool:
     """Whether the unattained part of ``name``'s change (`Derivation.unattained_delta`) is shown strictly below its
-    attained part, on every axis either grows on (`_strictly_below`) or along ``axis``: a sufficient condition for it
-    not to cancel the leading attained term (`attained_change_uncancelled` otherwise)."""
+    attained part on every axis either grows on (`_strictly_below`): a sufficient condition for it not to cancel the
+    leading attained term (`attained_change_uncancelled` otherwise)."""
     attained, rest = d.attained_delta.get(name), d.unattained_delta.get(name)
     if rest is None:
         return True
     if attained is None:
         return False
-    return rest.get(axis) < attained.get(axis) if axis is not None else _strictly_below(rest, attained)
+    return _strictly_below(rest, attained)
 
 
 def _strictly_below(low, high) -> bool:
@@ -3648,8 +3648,8 @@ def gradient_coefficients(d: Derivation, optimizer, geometry, name: str) -> tupl
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
     """State, per trainable parameter whose gradient is only an upper bound, the coefficients read from it: the lr of a
     step that scales with the gradient, the weight decay derived from that lr, and epsilon."""
-    weak, _ = d.unattained_grads          # by order (`_attained_by_order`)
-    readers = {name: found for name in sorted(weak) if (found := gradient_coefficients(d, optimizer, geometry, name))}
+    weak = [name for _, name in quantity_types(d, ("param",))]      # by order (`_attained_by_order`)
+    readers = {name: found for name in weak if (found := gradient_coefficients(d, optimizer, geometry, name))}
     if not readers:
         return
     stated = one_sided_gradient_coefficients(readers)
