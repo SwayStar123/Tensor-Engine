@@ -1272,7 +1272,7 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
-        use = op.output.name if op.param is not None and of(op).applies_matrix else None     # W0^T g reaches input 0
+        use = op.output.name if op.param is not None and of(op).applies_matrix(op) else None     # W0^T g reaches input 0
         flows[op] = [(t.name, readings((r for index, r in regimes if index == i), use if i == 0 else None))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
@@ -1480,7 +1480,7 @@ def contractions(graph: Graph) -> list:
     from .primitives import of
     out = []
     for op in graph.ops:
-        if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
+        if op.param is not None and op.param.is_matrix and of(op).applies_matrix(op):
             fan_in, fan_out = of(op).propagation_fans(op)
             if not fan_in.le(fan_out):
                 out.append(op)
@@ -1514,7 +1514,7 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
         return (optimizer.transform_for(p, geometry[name]).keeps_sign
                 and optimizer.manifold_for(p, geometry[name]) is None)
     matrices = [c for c in graph.ops if c.param is not None and c.param.trainable and c.param.is_matrix
-                and of(c).applies_matrix]
+                and of(c).applies_matrix(c)]
     for use in contractions(graph):
         x, share = use.inputs[0], built_share(d.assumptions, use)
         if share is None or d.scales[use.param.name].sigma is None or d.delta[x.name] is None:

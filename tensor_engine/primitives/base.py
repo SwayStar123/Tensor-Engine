@@ -736,10 +736,6 @@ class Primitive:
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
-    # its parameter is a weight matrix applied to its input (W x): a random source at init unless zero-initialised,
-    # whose init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and a Gaussian matrix in the
-    # infinite-width limit when both its sides grow
-    applies_matrix: bool = False
     # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
     affine: bool = False
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
@@ -782,9 +778,19 @@ class Primitive:
         map per index). Only ops with a parameter define it."""
         raise NotImplementedError(f"{self.kind} has no parameter")
 
+    def applies_matrix(self, op: Op) -> bool:
+        """Whether its parameter is a weight matrix applied to its input (W x): summed against it and indexing what it
+        writes (`param_roles` "in" and "out"). Such a parameter is a random source at init unless zero-initialised, its
+        init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and it is a Gaussian matrix in the
+        infinite-width limit when both its sides grow."""
+        return op.param is not None and {"in", "out"} <= set(self.param_roles(op))
+
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
-        tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`)."""
+        tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`).
+        Default: an op applying no matrix has no orientation (False); one applying a matrix declares it, else refused."""
+        if self.applies_matrix(op):
+            raise DerivationError(f"{self.kind} {op.output.name}: its matrix's orientation is not declared")
         return False
 
     def gradient_support(self, op: Op) -> str | None:

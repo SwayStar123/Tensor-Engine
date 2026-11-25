@@ -5353,7 +5353,7 @@ def _built_fans(op: Op) -> tuple[Mono, Mono]:
     from .primitives import of
     from .primitives.linear import read_fans
     norm, primitive = use_norm(op), of(op)
-    if not primitive.applies_matrix:
+    if not primitive.applies_matrix(op):
         return norm.fan_in, norm.fan_out
     return norm.fan_in, norm.fan_out + primitive.propagation_fans(op)[1] - read_fans(op)[1]
 
@@ -7227,7 +7227,7 @@ def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> lis
     out = []
     for op in Graph.upstream_ops(tuple(branches)):
         x = op.inputs[0] if op.inputs else None
-        if (op.param is None or not op.param.trainable or not op.param.is_matrix or not primitives.of(op).applies_matrix
+        if (op.param is None or not op.param.trainable or not op.param.is_matrix or not primitives.of(op).applies_matrix(op)
                 or x not in change or change[x][Channel.PROP] is None and change[x][Channel.PROP_GROWN] is None):
             continue
         (fi, fo), how, rank = read_fans(op), rules.param_structure(op, a), rules.update_rank(op, a)
@@ -7757,7 +7757,7 @@ def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
 def reads_own_row(op: Op, a: Assumptions) -> bool:
     """Whether ``op`` is a weight's use coherent at init: its input may carry the weight's own rows
     (`claims.LINEAR_INIT_COHERENT`)."""
-    return primitives.of(op).applies_matrix and rules.init_coherent(op, a)
+    return primitives.of(op).applies_matrix(op) and rules.init_coherent(op, a)
 
 
 @dataclass(frozen=True)

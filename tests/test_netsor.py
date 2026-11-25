@@ -202,7 +202,7 @@ def test_default_is_outside_for_every_other_primitive():
     group, d = g.dim("group"), g.dim("d", width=1)
     g.grouped(g.input("x", d, encoding="dense"), group, d, "G")
     ctx = SimpleNamespace(init_law=InitLaw.GAUSSIAN)
-    assert "a grouped weight" in of(op_of(g, "G")).netsor(op_of(g, "G"), ctx).reason
+    assert of(op_of(g, "G")).netsor(op_of(g, "G"), ctx) == Outside("grouped 'G': not a NETSOR instruction at init")
 
 
 def test_program_is_the_upstream_chain_in_order():

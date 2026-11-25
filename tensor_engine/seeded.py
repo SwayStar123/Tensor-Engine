@@ -286,7 +286,7 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
                               "declaring a column gradient, so the addends one entry's gradient sums are not derived")
     for t in lookups:
         examples += LOOKUP_ENCODINGS[t.encoding].share(t.size, sequence_uses(op))
-    if not of(op).applies_matrix:
+    if not of(op).applies_matrix(op):
         return {"examples": examples}
     fan_in, fan_out = _fans(op)
     if lookups:         # the forward selects a column: no sum
@@ -304,7 +304,7 @@ def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
         if not (of(op).affine or of(op).elementwise):
             raise DerivationError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
                              "sums internally over lengths no primitive rule declares")
-        if of(op).applies_matrix:
+        if of(op).applies_matrix(op):
             forward, backward = _fans(op)
         else:
             ins, outs = ({dim.name: dim for dim in t.dims} for t in (op.inputs[i], op.output))
