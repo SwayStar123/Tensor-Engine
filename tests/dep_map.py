@@ -25,6 +25,7 @@ import collections
 import contextlib
 import functools
 import json
+import operator
 import os
 import shutil
 import subprocess
@@ -376,7 +377,8 @@ class Recorder:
         writers = {s.writer for s in [*self.stack, segment] if s.writer} | segment.nested
         file = next((s.name for s in reversed(self.stack) if s.kind == "file"), None)
         references = {}     # the file's pending writes stay to reset where they can be told apart
-        for key in self.state.changed():
+        changed = self.state.changed()
+        for key in changed:
             then = segment.pending.get(key)
             if then is not None and self.state.same(key, then):
                 references[key] = self.state.reference[key]
@@ -386,7 +388,7 @@ class Recorder:
             holders = self.state.holders(key)
             for writer in writers | ({file} if then is not None and key not in references else set()):
                 self.taint_holders(holders, writer)
-        self.state.accept(references)
+        self.state.accept(references, changed)
 
     def taint_holders(self, holders, writer):
         for holder in holders:
@@ -500,7 +502,7 @@ class State:
     def __init__(self, recorder):
         self.recorder = recorder
         self.kinds = {}
-        self.accept()
+        self.rebuild()
 
     def kind(self, value) -> str | None:
         cls = type(value)
@@ -518,32 +520,42 @@ class State:
         file = self.recorder.file(getattr(sys.modules.get(cls.__module__), "__file__", None))
         return file not in (None, self.recorder.own)
 
-    def walk(self):
-        """id -> (part, kind) of every reachable part, and id -> the ids of the parts holding it (a module: its file)."""
-        parts, parents, stack = {}, collections.defaultdict(list), []
+    def rebuild(self):
+        """Walk the whole graph afresh (forgetting parts no longer reachable) and take it as the reference."""
+        self.parts, self.parents, self.reference = {}, collections.defaultdict(set), {}
+        self.extend([])
+
+    def extend(self, keys):
+        """Add the parts reachable from ``keys`` and from the modules imported since, with their current contents."""
+        stack = list(keys)
         for module in list(sys.modules.values()):
-            if (file := self.recorder.file(getattr(module, "__file__", None))) is not None:
-                parts[id(module)] = (module, "module")
-                parents[id(module)].append(file)
+            if id(module) not in self.parts and (file := self.recorder.file(getattr(module, "__file__", None))):
+                self.add(module, "module")
+                self.parents[id(module)].add(file)
                 stack.append(id(module))
         while stack:
             key = stack.pop()
-            value, part = parts[key]
-            for item in children(value, part):
+            for item in children(*self.parts[key]):
                 if (inner := self.kind(item)) is None:
                     continue
-                if id(item) not in parts:
-                    parts[id(item)] = (item, inner)
+                if id(item) not in self.parts:
+                    self.add(item, inner)
                     stack.append(id(item))
-                parents[id(item)].append(key)
-        return parts, parents
+                self.parents[id(item)].add(key)
 
-    def accept(self, references=None):
-        """Take the current state as the reference, except the parts ``references`` gives one for."""
+    def add(self, value, part):
+        self.parts[id(value)] = (value, part)
+        if part not in FIXED:
+            self.reference[id(value)] = contents(value, part)
+
+    def accept(self, references=None, changed=None):
+        """Take the current state as the reference, except the parts ``references`` gives one for (``changed``: the
+        changed parts, when known)."""
         references = references or {}
-        self.parts, self.parents = self.walk()
-        self.reference = {key: references[key] if key in references else contents(value, part)
-                          for key, (value, part) in self.parts.items() if part not in FIXED}
+        changed = self.changed() if changed is None else changed
+        for key in changed:
+            self.reference[key] = references[key] if key in references else self.now(key)
+        self.extend(changed)
 
     def now(self, key):
         return contents(*self.parts[key])
@@ -552,7 +564,8 @@ class State:
         return same(kept, *self.parts[key])
 
     def changed(self) -> list[int]:
-        return [key for key, kept in self.reference.items() if not self.same(key, kept)]
+        parts = self.parts
+        return [key for key, kept in self.reference.items() if not same(kept, *parts[key])]
 
     def holders(self, key) -> set[str]:
         """The files of the modules a part is reachable from."""
@@ -582,11 +595,14 @@ class State:
 
     def restore(self) -> set[str]:
         """Reset every changed part; the holders of those that refuse."""
-        refused = set()
-        for key in self.changed():
+        refused, changed = set(), self.changed()
+        for key in changed:
             if not reset(*self.parts[key], self.reference[key]):
                 refused |= self.holders(key)
-        self.accept()
+        if changed:
+            self.rebuild()      # what the file added is unreachable now
+        else:
+            self.extend([])
         return refused
 
 
@@ -652,12 +668,17 @@ def contents(value, part):
 
 
 def same(kept, value, part) -> bool:
-    now = contents(value, part)
+    """Whether a part still holds what ``kept`` holds (the same objects)."""
     if part == "set":
-        return kept == now
+        return kept == set(value)
     if part in ("seq", "cell"):
-        return len(kept) == len(now) and all(a is b for a, b in zip(kept, now))
-    return len(kept) == len(now) and all(now.get(key, same) is item for key, item in kept.items())
+        now = contents(value, part) if part == "cell" else value
+        return len(kept) == len(now) and all(map(operator.is_, kept, now))
+    now = value if part == "map" else contents(value, part) if part == "module" else vars(value)
+    if not kept:
+        return not now
+    return (len(kept) == len(now) and kept.keys() == now.keys()
+            and all(map(operator.is_, map(now.__getitem__, kept), kept.values())))
 
 
 def reset(value, part, kept) -> bool:
