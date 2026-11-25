@@ -701,8 +701,8 @@ def test_mqa_random_limit():
     # (2) the conditional limit varies with the keys by a Theta(1) amount: there is no deterministic limit
     assert limits.std() > 0.02
     assert avgs.std() > 0.02
-    # std(avgs) ~ std(limits): avgs = limits + an independent finite-width error, so Var avgs = Var limits + Var error
-    # (the paired ratio, delta method on the rows' centred squares)
+    # avgs = limits + a finite-width error independent of the keys: Var avgs = Var limits + Var error (no covariance;
+    # the paired ratio, delta method on the rows' centred squares)
     error = avgs - limits
     spread = (limits - limits.mean()) ** 2 + (error - error.mean()) ** 2
     ratio = np.var(avgs) / spread.mean()
@@ -737,8 +737,8 @@ def test_mqa_key_groups_random_limit(groups):
     avgs, limits = np.array(avgs), np.array(limits)
     assert np.abs(avgs - limits).max() < 0.025                               # the average of the conditional limits
     assert limits.std() > 0.01 and avgs.std() > 0.01                         # still random for a fixed number of key heads
-    # std(avgs) ~ std(limits): avgs = limits + an independent finite-width error, so Var avgs = Var limits + Var error
-    # (the paired ratio, delta method on the rows' centred squares)
+    # avgs = limits + a finite-width error independent of the keys: Var avgs = Var limits + Var error (no covariance;
+    # the paired ratio, delta method on the rows' centred squares)
     error = avgs - limits
     spread = (limits - limits.mean()) ** 2 + (error - error.mean()) ** 2
     ratio = np.var(avgs) / spread.mean()

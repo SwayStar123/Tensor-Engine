@@ -565,7 +565,8 @@ def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_
             x = np.log(sizes)
             weights = np.abs(x - x.mean()) / ((x - x.mean()) ** 2).sum()
             summation = max(sizes) ** 2 * torch.finfo(torch.double).eps      # a sum of n^2 terms (rank one: no spread)
-            allowance = FINITE_SIZE_OFFSET + bands.mean(slopes, tests=4) + weights.sum() * summation
+            offset = FINITE_SIZE_OFFSET if rank == "full" else 0.0     # rank one: no spread, the slope is exact
+            allowance = offset + bands.mean(slopes, tests=4) + weights.sum() * summation
             assert abs(np.mean(slopes) - inner_slope) < allowance, (rank, block, slopes)
             assert t.entry(Mono.of(gradient=1), n, n) == ONE
 

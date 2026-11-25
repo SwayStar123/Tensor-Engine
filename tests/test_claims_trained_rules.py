@@ -389,7 +389,8 @@ def _witness_adam_curves(widths, first_seed, c, eps, betas):
 def test_witness_adam_history_scales_and_frozen_gradient():
     """`histAdamE`: t steps of the shipped Adam direction on the frozen gradient, eta = c (W_in), c/N (W_h1, W_out). On a
     constant gradient the executed direction is g / (|g| + eps) at every count (`adamDir_const`); the steps are bounded
-    by eta (adamBound), nonzero, and change the activations at the engine's scales (Theta(1) per step, `Mlp2.vals`)."""
+    by eta (adamBound), nonzero, and change the activations at the engine's scales (Theta(1) per step, `Mlp2.vals`). The
+    width curves scale epsilon with the gradient's rms (`_witness_adam_curves`), unlike `histAdamE`'s fixed epsilon."""
     c, eps, betas = 0.3, 1e-3, (0.9, 0.99)
     w = _Witness.random(16, 0)
     g = w.closed_form_grads()[0]
