@@ -32,7 +32,7 @@ from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_labe
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
+from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, exact, gets_gradient,
                               pairwise_contractions, passes)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
@@ -234,8 +234,8 @@ def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = No
     use of it is. ``copies``: the axes (positions) along which each tensor's slices are identical (one block's, `_blocks`), at which
     some invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on
     a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores whatever
-    their values (none of their uses only locally invariant, `LOCAL`, nor through a premised one,
-    `Primitive.exact_invariances`)."""
+    their values (none of their uses only locally invariant, `LOCAL`, nor only rescaling invariant,
+    `primitives.base.exact`)."""
     return frozenset(invariant_reliance(graph, copies, zero, finite))
 
 
@@ -288,7 +288,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
              if op.output.name not in dominated else [passes(o)] * (len(op.inputs) + (op.param is not None))
              for o in (out, frozenset())])
         if finite:
-            operands, own = of(op).exact_invariances(op, out, operands), of(op).exact_invariances(op, frozenset(), own)
+            operands, own = exact(operands), exact(own)
         stated = of(op).rescaling(op).stated
         slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
         # a slot inherits the output's reliance where the output's invariance changed what the op derived for it, and

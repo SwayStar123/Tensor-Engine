@@ -6840,7 +6840,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     crossovers.update(_param_crossovers(graph, ctx))
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
-    zero = {n for n, p in graph.params.items() if p.zero_init or _zero_init(scales.get(n))}   # the effective init
+    zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]

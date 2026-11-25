@@ -4,6 +4,7 @@ import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
+import dataclasses
 from fractions import Fraction
 
 import pytest
@@ -668,37 +669,27 @@ def gain_before_norm(eps: float, vector: bool) -> Graph:
     return g
 
 
+@pytest.mark.parametrize("eps", [0.0, 1e-5])
 @pytest.mark.parametrize("vector", [False, True])
-def test_a_gain_before_a_norm_with_eps_is_not_redundant(vector):
-    """With eps > 0 the loss is scale invariant in the gain only while the norm's moment dominates eps (as the gain goes
-    to 0, eps sets the output): no exact finite invariance, so no redundant finding, with liveness or without it
-    (`_unstepped`'s fallback, `onset.invariant_params` finite). The scalar is the derivation's unstepped parameter,
-    resting on the eps premise; the vector a gauge."""
-    graph = gain_before_norm(1e-5, vector)
+def test_a_gain_before_a_norm_is_never_redundant(vector, eps):
+    """A norm is invariant to positive rescalings of its input only: a sign flip of the gain (a finite change) flips its
+    output, and with eps > 0 the output bends as the gain goes to 0. No exact invariance to every change, so no
+    redundant finding, with liveness or without it (`_unstepped`'s fallback, `onset.invariant_params` finite). The
+    scalar is the derivation's unstepped parameter, to be frozen, not removed; the vector is not unstepped."""
+    graph = gain_before_norm(eps, vector)
     found = lint(graph)
     assert [f for f in found if f.kind == "redundant"] == []
     unstepped = linting._unstepped(derive_for(graph, ADAM), set(), False)
     assert [(f.kind, f.params) for f in unstepped] == ([] if vector else [("dead", ("scale",))])
     if not vector:
         (dead,) = [f for f in found if "scale" in f.params]
-        assert dead.kind == "dead" and NORM_EPS_DOMINANCE in dead.assumes and dead.fix.startswith("freeze it")
-
-
-def test_a_gain_before_a_norm_without_eps_is_redundant():
-    """Without eps the norm is exactly scale invariant: a one-entry gain before it is redundant, resting on exact
-    cancellation only, with liveness and without it."""
-    graph = gain_before_norm(0.0, False)
-    (found,) = [f for f in lint(graph) if "scale" in f.params]
-    assert (found.kind, found.assumes) == ("redundant", (EXACT_CANCELLATION,))
-    assert found.reason == ("the loss is invariant to every change of it (all of it): norm 'ln'@0 is invariant to its "
-                            "changes")
-    assert [(f.kind, f.params) for f in linting._unstepped(derive_for(graph, ADAM), set(), False)] == [
-        ("redundant", ("scale",))]
+        assert dead.kind == "dead" and dead.fix.startswith("freeze it")
+        assert (NORM_EPS_DOMINANCE in dead.assumes) == (eps > 0)
 
 
 def test_a_bias_before_a_top1_route_is_not_redundant():
     """A per-expert bias on the scores of normalised top-1 weights: its gradient is identically zero, but a finite
-    change re-selects (`LOCAL`), so it is the derivation's unstepped parameter, never redundant."""
+    change re-selects (`LOCAL`): liveness names it dead by that local cut, to be frozen, never redundant."""
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
     experts, top = g.dim("experts", base_size=4), g.dim("top", base_size=1)
@@ -711,8 +702,9 @@ def test_a_bias_before_a_top1_route_is_not_redundant():
     found = lint(g, sizes={"experts": 4, "top": 1})
     assert [f for f in found if f.kind == "redundant"] == []
     (bias,) = [f for f in found if "router_bias" in f.params]
-    assert bias.kind == "dead" and bias.reason == "the derivation does not step it: loss-invariant parameter"
-    assert bias.fix.startswith("freeze it")
+    assert bias.kind == "dead" and bias.reason == ("gets no gradient from the loss (all of it): route 'routed'@0 is "
+                                                   "invariant to its small changes only")
+    assert bias.fix.startswith("freeze it: a finite change of it changes route 'routed'@0's output")
 
 
 class FusedAttention(nn.Module):
@@ -1188,6 +1180,27 @@ def test_a_fan_in_over_two_axes_is_read_at_the_joint_target():
                                   "the base and the target may lie before it")
 
 
+def test_a_meeting_whose_count_moves_along_another_scaled_axis_leaves_the_target_at_most_possible():
+    """The meeting scales with P_eff, bounded by the uses count: where that count moves along another axis of the
+    target (here positions, planted on the recorded crossover), the meeting is placed at the base only, so a target
+    past it on width alone is no longer cleared."""
+    traced = _mlp_trace(256)
+    derivation = derive_for(traced.graph, ADAM)
+    moves = Mono.of(positions=1)
+
+    def moved(c):
+        return dataclasses.replace(c, base=tuple(dataclasses.replace(b, size=moves) if b.input == "positions" else b
+                                                 for b in c.base))
+
+    planted = dataclasses.replace(derivation, crossovers={k: tuple(map(moved, cs))
+                                                          for k, cs in derivation.crossovers.items()})
+    (width_only,) = linting._finite_width(traced.graph, planted, {"width": 100})
+    assert width_only.reason.endswith("the base may lie before it")
+    (joint,) = linting._finite_width(traced.graph, planted, {"width": 100, "positions": 4})
+    assert joint.reason.endswith("the base and the target may lie before it (its counts move along positions too: "
+                                 "the meeting is placed at the base only)")
+
+
 def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
     traced = _mlp_trace(256)
     declared = finite_width.declare(derive_for(traced.graph, ADAM), ADAM, effective_positions.declared(256, "iid"),
@@ -1260,9 +1273,8 @@ def test_a_saturated_limit_basis_is_reported_with_the_virtual_count_that_clears_
 
 def test_a_run_that_stopped_early_is_given_no_clearing_virtual_count():
     """A run that left the bounded-map regime offered the basis fewer columns than a full rerun would."""
-    from dataclasses import replace
     g, d, run = _limit_run(1)
-    stopped = replace(run, saturated=2, saturation="stopped")
+    stopped = dataclasses.replace(run, saturated=2, saturation="stopped")
     fixes = {f.fix for f in lint(g, derivation=d, limit=stopped) if f.kind == "rank_saturation"}
     assert fixes == {"increase virtual"}
 

@@ -99,12 +99,14 @@ FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
     "detached": "remove the detach at {op}, or freeze the parameter",
     "parameter": "remove what {op} never reads of it (where it reads none: the parameter at that use)",
     "zeroed": "check whether {op}'s forward reads them (the interpreter refused it); drop them if it does not",
+    "local": "freeze it: a finite change of it changes {op}'s output (removing it changes the model)",
     "stops": "deliberate in {op}'s own definition (e.g. an embedding's padding_idx stops that row's lookup gradient; "
              "weight decay still moves a nonzero row): accept it, or drop that option to train those entries"}
 # how a `liveness.Cut.kind` leaves the gradient zero; a blocked, stopped or detached value still reaches the loss
 EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss", "parameter": "never reaches the loss",
            "blocks": "gets no gradient from the loss", "detached": "gets no gradient from the loss",
-           "stops": "gets no gradient from the loss", "zeroed": "gets no gradient from the loss"}
+           "stops": "gets no gradient from the loss", "zeroed": "gets no gradient from the loss",
+           "local": "gets no gradient from the loss"}
 SCHEDULED = ("lr", "eps", "weight_decay")     # the coefficients `sde.schedule` sets from B*E and D*E
 
 
@@ -147,11 +149,11 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         name, layer = key.rsplit("__", 1)
         copies[name] = copies.get(name, 0) + 1
         alive[name] = alive.get(name, False) or bool(mask.any())
-        # entries dead only by a local invariance (a finite change matters) are neither: `_unstepped` names such
+        # an entry invariant to small changes only (a finite change matters) is dead, never redundant
         invariant = live.invariant.get(key, torch.zeros_like(mask))
-        finite = invariant & ~live.local.get(key, torch.zeros_like(mask))
-        for where, dead_mask, kinds, into in ((dead_where, ~mask & ~invariant, set(CUTS) - {"invariant", "local"},
-                                               cuts), (redundant_where, finite, {"invariant"}, redundant_cuts)):
+        local = invariant & live.local.get(key, torch.zeros_like(mask))
+        for where, dead_mask, kinds, into in ((dead_where, ~mask & ~invariant | local, set(CUTS) - {"invariant"}, cuts),
+                                              (redundant_where, invariant & ~local, {"invariant"}, redundant_cuts)):
             if not dead_mask.any():
                 continue
             slices = "; ".join(f"{dim} {ranges(idx)}" for dim, idx in live.dead_slices(key, dead_mask).items())
@@ -426,7 +428,8 @@ def _starved(graph, rules, training) -> list[Finding]:
 def _finite_width(graph, derivation, ratios) -> list[Finding]:
     """Sign-like reads whose hard-count coherence crossover (`SignAction`) may lie past the base or the joint target
     (every axis in ``ratios`` scaled at once) in fan-in: before the meeting the derived lr exponent does not hold.
-    Only at a target."""
+    Only at a target. A meeting whose counts (its P_eff bound) move along another scaled axis is placed at the base
+    only: the target end is then at most "may"."""
     reads = {}
     for c in dict.fromkeys(c for cs in derivation.crossovers.values() for c in cs):
         op = graph.tensors[c.tensor].producer
@@ -440,31 +443,38 @@ def _finite_width(graph, derivation, ratios) -> list[Finding]:
         high = math.inf if c.crossover is None else c.crossover
         if c.span:
             low, high = c.span
-        reads.setdefault(c.tensor, (op, count, []))[2].append((c, count.base * low ** rate, count.base * high ** rate))
+        moved = {a for b in c.base for a in b.size.axes if a in ratios and a != c.axis}
+        read = reads.setdefault(c.tensor, (op, count, [], set()))
+        read[2].append((c, count.base * low ** rate, count.base * high ** rate))
+        read[3].update(moved)
     found = []
-    for op, count, meetings in reads.values():
+    for op, count, meetings, moved in reads.values():
         target = count.base * math.exp(count.size.at({a: math.log(r) for a, r in ratios.items()}))
         low, high = min(m[1] for m in meetings), max(m[2] for m in meetings)
         ends = {"base": count.base, "target": target}
         sure = [end for end, n in ends.items() if n < low]
-        maybe = [end for end, n in ends.items() if low <= n < high]
+        maybe = [end for end, n in ends.items() if low <= n < high or end == "target" and moved and end not in sure]
+        if moved and "target" in sure:
+            sure.remove("target")
+            maybe.append("target")
         if sure or maybe:
             scaled = ", ".join(f"{a} {r:g}x" for a, r in ratios.items() if a in count.size.axes)
-            found.append(_finite_width_finding(op.param.name, count, meetings, target, scaled, sure, maybe))
+            found.append(_finite_width_finding(op.param.name, count, meetings, target, scaled, sure, maybe, moved))
     return found
 
 
 def _finite_width_finding(param: str, count, meetings, target: float, scaled: str, sure: list[str],
-                          maybe: list[str]) -> Finding:
+                          maybe: list[str], moved: set[str]) -> Finding:
     """One read's finding: ``sure`` names the ends (base, target) that lie before the meeting, ``maybe`` those that
-    may; ``meetings`` its (crossover, fan-in low, fan-in high) per scaled axis, whose span is the band."""
+    may; ``meetings`` its (crossover, fan-in low, fan-in high) per scaled axis, whose span is the band; ``moved`` the
+    other scaled axes its counts move along."""
     c = meetings[0][0]
     axes = ", ".join(m[0].axis for m in meetings)
     bound = (f", at most: P_eff <= {next(b for b in c.base if b.input == SignAction.reads).base:g}"
              if c.conservative and c.span is None else
              f", between {c.span[0]:.3g}x and {c.span[1]:.3g}x" if c.span and c.span[0] < c.span[1] else "")
     ends = sorted({m[2] for m in meetings})
-    if c.crossover is None:
+    if any(m[0].crossover is None for m in meetings):
         meeting = "from an undetermined fan-in"
     elif len(ends) > 1:
         meeting = f"from fan-in between {ends[0]:.4g} and {ends[-1]:.4g} (the band of the per-axis meetings along {axes})"
@@ -482,7 +492,8 @@ def _finite_width_finding(param: str, count, meetings, target: float, scaled: st
         "finite_width", (param,),
         f"{param} lr{where}: its update's coherent term overtakes its own term {meeting}; "
         f"fan-in {count.base:g} at the base and {target:g} at the target ({scaled} the base): "
-        f"{' and '.join(verdict)}",
+        f"{' and '.join(verdict)}" + (f" (its counts move along {', '.join(sorted(moved))} too: the meeting is placed "
+                                      "at the base only)" if moved else ""),
         f"the derived lr exponent in {axes} holds from the meeting on; before it the step is a finite-size "
         f"departure from it{step_one}",
         "tune the base at or past the meeting (base fan-in at least the meeting's); or declare the input law "
@@ -607,15 +618,16 @@ def _rank_saturated(limit) -> list[Finding]:
     if limit is None:
         return []
 
-    def refused(s):
-        rows = [k for k, r in limit.refused.items() if f"{s.matrix}: {SATURATED}" in r]
-        return f"{len(rows)} rows, from {min(rows, key=lambda k: k[1])}" if rows else "no row"
+    def refused(matrix):
+        steps = [k[1] for k, r in limit.refused.items() if f"{matrix}: {SATURATED}" in r]
+        return (f"the run refused {len(steps)} rows reading {matrix}, from step {min(steps)}" if steps else
+                f"the run refused no row reading {matrix} yet")
 
     return [Finding(
         "rank_saturation", (s.param,),
         f"the limit run's {s.basis} basis of {s.matrix} ({s.side}) holds rank {s.rank}, all {s.particles} particles of "
         f"that side, by step {s.step}: the side's Z-dot regressions fit any input in-sample (`program.SATURATED`)",
-        f"the run refused {refused(s)} for it, not checked",
+        f"{refused(s.matrix)} (its saturated bases' rows are refused, not checked)",
         "increase virtual" if limit.saturated is not None else
         f"rerun the limit with virtual >= {s.clearing}: its particles then exceed the {s.bound} columns the run could "
         "span")

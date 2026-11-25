@@ -232,7 +232,7 @@ class GrownMatrix:
         self.c_out, self.base_out, self.grow_out = layout.space(out_dims)
         self.c_in, self.base_in, self.grow_in = layout.space(in_dims)
         self.scale = scale
-        self.sides = {False: (layout, in_dims), True: (layout, out_dims)}     # per side (transpose): its particles' layout
+        self.layout, self.dims = layout, {False: in_dims, True: out_dims}     # per side (transpose): its dims
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         self.sampled = False                      # whether the last `act` read a sampled moment
         self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (`act`)
@@ -304,13 +304,13 @@ class GrownMatrix:
         for transpose in (False, True):
             offered = {side: self.gauss.side_bases(side, ("basis",))["basis"].offered
                        for side in (transpose, not transpose)}
-            layout, dims = self.sides[transpose]
+            dims = self.dims[transpose]
             for name, b in self.gauss.side_bases(transpose).items():
                 if b.size < b.cols.data.shape[0]:
                     continue
                 bound = offered[transpose] + (offered[not transpose] if name == "regression" else 0)
-                virtual = layout.virtual
-                while layout.space(dims, virtual)[0] <= bound:
+                virtual = self.layout.virtual
+                while self.layout.space(dims, virtual)[0] <= bound:
                     virtual += 1
                 found.append(RankSaturation(self.param, self.key, "W^T y" if transpose else "W x",
                                             "conditioning" if name == "basis" else name, t, b.size,
@@ -1397,7 +1397,6 @@ class LimitModel:
                                   for k, p in self.params.items() if p.refused or k in self.update_refused})
             for v in values.values():
                 v.clear()
-        record(t)       # the products since the last record (the step's update) count in the offered columns
         self.tape.clear()
         trace.resolution = self.resolution
         unreached = take_unreached()
