@@ -484,19 +484,22 @@ def test_a_detached_use_has_no_weight_gradient_reduction():
 
 
 def test_reduction_seed_counts_the_selected_addends_of_a_routed_use():
-    """A use carrying a route's selection (router and members alike) sums nonzero addends only at the positions
-    selecting the member, its share k / N (`op_share`) of its hard uses; P_eff is no addend count."""
+    """A use carrying a route's selection sums nonzero addends only at the positions selecting the member, its share
+    k / N (`op_share`) of its hard uses (P_eff is no addend count): counted for the router, full support apart from the
+    selection; a stack of members declares no support, so its count is refused."""
     g = Graph(positions=Mono.of(coherent=1), uses=Mono.of(positions=1))
     d = g.dim("d", width=1)
     experts = g.dim("experts", base_size=8, experts=1, top=1)
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     g.loss(g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed"))
-    for op in (op for op in g.ops if op.param is not None):
-        share = op_share(op).scale
-        assert share == Mono.of(experts=-1)     # B a / N, a fixed
-        assert reductions(g, op.param.name)["examples"] == g.batch + sequence_uses(op) + share == Mono.of(
-            batch=1, positions=1, experts=-1)
+    router = next(op for op in g.ops if op.param is not None and op.param.name == "router")
+    share = op_share(router).scale
+    assert share == Mono.of(experts=-1)     # B a / N, a fixed
+    assert reductions(g, "router")["examples"] == g.batch + sequence_uses(router) + share == Mono.of(
+        batch=1, positions=1, experts=-1)
+    with pytest.raises(DerivationError, match="expert: grouped expert declares no full or column gradient support"):
+        reductions(g, "expert")
     assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # one use per example, no routing
 
 
@@ -542,6 +545,28 @@ def test_a_lookups_examples_count_one_entrys_addends():
     g.loss(g.linear(g.gain(g.input("ids", d, encoding=POSITION_INDEX), "G", (d,)), d, "W"))
     with pytest.raises(DerivationError, match="G: gain .* reads lookup input ids without declaring a column gradient"):
         reductions(g, "G")
+
+
+def test_reductions_refuse_a_use_whose_gradient_carries_its_own_share():
+    """A pool's bias reads a share of the positions (its slots), a depth read's query sums its sources within one
+    use: neither declares full or column `gradient_support`, so the plain count would be wrong and is refused; the
+    plain linear and gain beside them are counted."""
+    g = Graph(uses=Mono.of(seq=1))
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W_in")
+    pooled = g.pool(h, g.linear(h, d, "W_logits", zero_init=True), g.dim("block", compression=1), "pooled",
+                    zero_init=False)
+    g.loss(g.linear(g.gain(pooled, "G", (d,)), g.dim("classes"), "W_out"))
+    bias = next(op for op in g.ops if op.kind == "pool")
+    with pytest.raises(DerivationError, match=f"{bias.param.name}: pool pooled declares no full or column gradient"):
+        reductions(g, bias.param.name)
+    for name in ("W_in", "W_logits", "G", "W_out"):
+        assert reductions(g, name)["examples"] == Mono.of(batch=1, seq=1)
+    g = Graph()
+    stack = g.depth_stack(g.input("x", g.dim("hidden", width=1)), "stack", depth=Mono.of(depth=1))
+    g.loss(g.depth_read(stack, "read", zero_init=False))
+    with pytest.raises(DerivationError, match="read: depth_read read declares no full or column gradient"):
+        reductions(g, "read")
 
 
 def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_layers(monkeypatch):

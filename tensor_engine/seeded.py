@@ -21,6 +21,7 @@ from .param_geometry import LOOKUP_ENCODINGS, is_lookup_input, op_share, sequenc
 from .parameterization import Rule, parameterize
 from .primitives import of
 from .primitives.base import backward_cuts
+from .primitives.route import SELECTION_ATTRS
 from .provenance import backward_regimes_at
 from .solve import Derivation, path_change, state
 from .tp.spaces import index_spaces, param_spaces
@@ -232,21 +233,28 @@ def _fans(op: Op) -> tuple[Mono, Mono]:
 
 def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     """Lengths of the reductions parameter ``name``'s op runs each step: its matrix's forward fan-in (none for a column
-    lookup) and backward fan-out (`_fans`; an op applying no matrix has neither), and its weight gradient's sum over examples, counted per
-    entry in nonzero addends (zero addends add exactly, so they seed nothing): the batch (`Graph.batch`) times the use's
-    hard uses per example (`sequence_uses`; positions and broadcast copies, not P_eff), times the share k / N of them a
-    route's selection leaves nonzero (`use_terms`) or, for a column lookup, the share holding one entry's id
-    (`LookupLaw`)."""
+    lookup) and backward fan-out (`_fans`; an op applying no matrix has neither), and its weight gradient's sum over
+    examples, counted per entry in nonzero addends (zero addends add exactly, so they seed nothing): the batch
+    (`Graph.batch`) times the use's hard uses per example (`sequence_uses`; positions and broadcast copies, not P_eff),
+    times the share k / N of them a route's selection leaves nonzero (`use_terms`) and, for a column lookup, the share
+    holding one entry's id (`LookupLaw`). Refused unless the use apart from the selection declares full or column
+    `gradient_support`: another's gradient may carry its own share or within-use terms (a pool's slots, a depth
+    read's sources)."""
     op = _use(graph, name)
     if op.attrs.get("parameter_detached"):
         raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")
+    unrouted = replace(op, attrs={key: value for key, value in op.attrs.items() if key not in SELECTION_ATTRS})
+    support = of(op).gradient_support(unrouted)
+    if support not in ("full", "columns"):
+        raise DerivationError(f"{name}: {op.kind} {op.output.name} declares no full or column gradient support, so "
+                              "the share of its weight gradient's terms one entry sums is not derived")
     terms = use_terms(sequence_uses(op), None, op_share(op) if "support_over" in op.attrs else None)
     if terms is None:
         raise DerivationError(f"{name}: its route records no exposure, so its weight gradient's nonzero addends are "
                               "not derived")
     examples = graph.batch + terms[0]
     lookups = [t for t in op.inputs if is_lookup_input(t)]
-    if lookups and of(op).gradient_support(op) != "columns":
+    if lookups and of(op).gradient_support(op) != "columns":      # routed: the routing's dependence on the id
         raise DerivationError(f"{name}: {op.kind} {op.output.name} reads lookup input {lookups[0].name} without "
                               "declaring a column gradient, so the addends one entry's gradient sums are not derived")
     for t in lookups:

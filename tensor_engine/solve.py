@@ -99,14 +99,14 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axe
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
-from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, total_size
+from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .param_geometry import ParamGeometry, param_geometry, support_premises, use_norm
+from .param_geometry import ParamGeometry, param_geometry, sequence_uses, support_premises, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -3694,17 +3694,17 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
 
 
 def _use_counts(op, graph: Graph) -> tuple[Mono | Envelope, ...]:
-    """The counts a parameter's gradient sums over across its uses: the op's hard uses and the P_eff its primitive gives
-    its weight gradient (`Primitive.gradient_positions`, which `weight_gradient` reads). Not `weight_gradient`'s
-    ``within`` terms (a depth read's sources): they are summed inside one use, aligned under `TRAINED_GAIN_READING`,
-    not across uses; its ``share`` and routed fractions only shrink the count."""
-    return op.attrs.get("uses", ONE), primitives.of(op).gradient_positions(op, graph)
+    """The counts a parameter's gradient sums over across its uses: the op's hard uses per example (`sequence_uses`)
+    and the P_eff its primitive gives its weight gradient (`Primitive.gradient_positions`, which `weight_gradient`
+    reads). Not `weight_gradient`'s ``within`` terms (a depth read's sources): they are summed inside one use, aligned
+    under `TRAINED_GAIN_READING`, not across uses; its ``share`` and routed fractions only shrink the count."""
+    return sequence_uses(op), primitives.of(op).gradient_positions(op, graph)
 
 
 def _grows_per_example(scale) -> bool:
-    """Whether a count grows along an axis other than the batch (any term of an envelope)."""
+    """Whether a count grows without its batch factor (`graph.batch_factor`; any term of an envelope)."""
     monos = [scale] if is_mono(scale) else [m for group in scale.groups for m in group]
-    return any(power > 0 for m in monos for axis, power in m.powers if axis != "batch")
+    return any(power > 0 for m in monos for _, power in (m - batch_factor(m, None, "a use count")).powers)
 
 
 def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
