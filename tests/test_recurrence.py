@@ -509,10 +509,16 @@ HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk"
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_heads_regime_conforms(opt):
     """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
-    per-step-change slope within the allowance of the engine (measured with no exceptions)."""
+    per-step-change slope within the allowance of the engine. The Muon preset's polar rule reads a full rank its
+    16-row first step lacks, so its matrices' own changes are undetermined (`validate._first_rank_unread`), and a
+    fan-out of 4 meets those 16 rows inside the ratios (the first step's rank crossover)."""
     checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
-    assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False))
-    assert off(checks, HEADS_SIZES) == []
+    assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False), first_step=True)
+    undetermined = [c for c in checks if c.undetermined is not None]
+    assert all(c.quantity == "own" and "rank_one_lifts" in c.undetermined
+               or c.quantity == "update" and "its first step's rank crossover" in c.undetermined for c in undetermined)
+    assert bool(undetermined) == (opt is MUON)
+    assert off([c for c in checks if c.undetermined is None], HEADS_SIZES) == []
 
 
 def test_the_heads_gate_fires_on_a_mutated_init():

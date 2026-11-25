@@ -222,7 +222,7 @@ def test_mlp_width(opt, init_law):
     checks it is undetermined), so its biases start at unit scale."""
     graph = mlp(zero_bias=not opt.transform.weight_relative)
     checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law)
-    assert measured(checks) == expected_quantities(graph)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, MLP_SIZES) == []
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
     # `update_norms.SIGN_RANK_ONE_STEP`) bounds the changes it reaches from below where the lift grows; exactly those
@@ -398,15 +398,20 @@ def test_a_later_step_is_bounded_by_the_lifted_crossover_only():
     assert later and all(c.regime == "past step one" for found in later.values() for c in found)
     assert not set(later) & set(d.crossed_along("width", ratios, step=1))
     _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=16, seq=1, seeds=1,
-                                             step=2), later, g)
+                                             step=2), later, g, first_step=False)
 
 
-def _assert_crossed_undetermined(checks, crossed, graph):
-    """Each crossed row is reported undetermined with its crossovers (and never passes); every other row is still
-    checked against its derived exponent."""
-    assert measured(checks) == expected_quantities(graph)
+def _assert_crossed_undetermined(checks, crossed, graph, *, first_step=True):
+    """Each crossed row is reported undetermined with its crossovers (and never passes), a parameter's own change with
+    its use's, its first displacement only with its own first step's rank crossover; every other row is still checked
+    against its derived exponent."""
+    assert measured(checks) == expected_quantities(graph, first_step=first_step)
+    crossed = {**crossed, **{("own", op.param.name): crossed["delta", op.output.name] for op in graph.ops
+                             if op.param is not None and ("delta", op.output.name) in crossed}}
     for c in checks:
-        if (c.quantity, c.name) in crossed:
+        if c.quantity == "update" and c.undetermined is not None:
+            assert ("own", c.name) in crossed and "its first step's rank crossover" in c.undetermined
+        elif (c.quantity, c.name) in crossed:
             assert c.undetermined is not None and math.isnan(c.engine) and math.isnan(c.error)
             assert all(str(found) in c.undetermined for found in crossed[c.quantity, c.name])
         else:
@@ -607,7 +612,7 @@ def test_mlp_width_tangent_step(opt):
     slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
     transform's step size)."""
     checks = conformance(mlp(), opt, "width", **{**MLP_KWARGS, "seeds": powered_seeds(9)})   # 9 needed
-    assert measured(checks) == expected_quantities(mlp())
+    assert measured(checks) == expected_quantities(mlp(), first_step=True)
     assert off(checks, MLP_SIZES) == []
 
 
@@ -615,7 +620,7 @@ def test_mlp_width_tangent_step(opt):
 def test_mlp_width_activation(activation):
     """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu."""
     checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
-    assert measured(checks) == expected_quantities(mlp(act=activation))
+    assert measured(checks) == expected_quantities(mlp(act=activation), first_step=True)
     assert off(checks, MLP_SIZES) == []
 
 
@@ -630,7 +635,7 @@ def test_mlp_width_leaky_relu(slope):
         h = g.act(g.bias(g.linear(h, n, f"W{i}"), f"b{i}"), "leaky_relu", f"h{i}", negative_slope=slope)
     g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
     checks = conformance(g, ADAM, "width", **MLP_KWARGS)
-    assert measured(checks) == expected_quantities(g)
+    assert measured(checks) == expected_quantities(g, first_step=True)
     assert off(checks, MLP_SIZES) == []
 
 
@@ -655,7 +660,7 @@ def test_mlp_width_sqrt_on_a_floored_input(opt):
     assert {s for s in derive(_floored_sqrt()).stated if s.name.startswith("positive input floor")} == {
         positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
-    assert measured(checks) == expected_quantities(_floored_sqrt())
+    assert measured(checks) == expected_quantities(_floored_sqrt(), first_step=True)
     assert off(checks, MLP_SIZES) == []
     with pytest.raises(DerivationError, match="no positive floor for its input"):
         mlp(act="sqrt")
@@ -685,7 +690,7 @@ def test_mlp_width_exp_on_a_bounded_range(opt):
     claims = range_claims("exp")
     assert _exp_premises(_ranged_exp()) == {bounded_input_range(f"e{i}", "exp", claims) for i in range(2)}
     checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
-    assert measured(checks) == expected_quantities(_ranged_exp())
+    assert measured(checks) == expected_quantities(_ranged_exp(), first_step=True)
     assert off(checks, MLP_SIZES) == []
 
 
@@ -697,7 +702,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     assert _exp_premises(graph) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
     checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(16)})    # 16 needed
-    assert measured(checks) == expected_quantities(graph)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, MLP_SIZES) == []
 
 
@@ -741,7 +746,7 @@ def _transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
                          base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
                          gradient_scale="init", init_law=init_law)
-    assert measured(checks) == expected_quantities(deep_transformer(modern=True))
+    assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return tuple(expect(checks, HEAD, "width"))
 
 
@@ -778,7 +783,7 @@ def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS, init_law=init_law)
     graph = deep_transformer(modern=True)
-    assert measured(checks) == expected_quantities(graph)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
     # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence)
     updates = {("delta", op.output.name) for op in graph.ops if of(op).stream_role == "update"}
@@ -1301,7 +1306,7 @@ def test_a_structural_zero_the_engine_predicts_is_left_out():
     zero_gradients = {("grad", "W_in"), ("grad", "h"), ("param", "W_in")}    # through the zero readout
     zero_changes = {("delta", "W_in"), ("delta", "h")}                        # W_in does not move on step one
     assert not got & (zero_gradients | zero_changes)
-    assert expected_quantities(g) == got
+    assert expected_quantities(g, first_step=True) == got
 
 
 # ----- the gate (`validate.off`): allowance + k se, one-sided for bounds and deviations, powered, seeded ------------
@@ -2203,7 +2208,7 @@ def test_expected_quantities_follow_gradient_paths(detached):
         g.loss(g.linear(g.tensors["h"], d_out, "W_main"))
     g.loss(g.linear(h, d_out, "W_out"))
     checks = conformance(g, ADAM, "width", **MLP)
-    assert measured(checks) == expected_quantities(g)
+    assert measured(checks) == expected_quantities(g, first_step=True)
     if detached:
         assert ("grad", "h_detached") not in measured(checks)
         assert ("delta", "h_detached") in measured(checks)

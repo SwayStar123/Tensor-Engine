@@ -2541,7 +2541,7 @@ def test_granularity_conformance():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     ratios = (1, 2, 4, 8, 16, 32)
     d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
-    assert set(checks) == expected_quantities(graph)
+    assert set(checks) == expected_quantities(graph, first_step=True)
     rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in TWO_GAP]
     assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
     assert gate([c for c in checks.values() if c.quantity in ("grad", "param")], SMALL_SIZES) == ([], [])
@@ -3296,7 +3296,7 @@ def test_granularity_conformance_muon():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     seeds = MUON_GRANULARITY_SEEDS
     d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
-    assert set(checks) == expected_quantities(graph)
+    assert set(checks) == expected_quantities(graph, first_step=True)
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
     assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray

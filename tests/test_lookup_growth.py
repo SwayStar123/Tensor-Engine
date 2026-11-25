@@ -117,12 +117,14 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     whose rule crossover is unplaced (the token table's `linear_lookup_rows`) are undetermined, not compared."""
     checks = conformance(lookup_mlp(positions=True), opt, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
-    assert measured(checks) == expected_quantities(lookup_mlp(positions=True))
+    assert measured(checks) == expected_quantities(lookup_mlp(positions=True), first_step=True)
     by = {(c.quantity, c.name): c for c in checks}
     assert ("forward", "embed") in by and ("delta", "embed") in by and ("delta", "pos_embed") in by
     unplaced = {key for key, found in derive_for(lookup_mlp(positions=True), opt).crossovers.items()
                 if key[0] == "param" and any(c.axis == "width" and c.crossover is None for c in found)}
-    assert {key for key, c in by.items() if c.undetermined is not None} == unplaced
+    # a first-step row is undetermined on its own grounds (`_update_checks`, `own_bounded`): SGD's update reads the
+    # unplaced gradient, Muon's own change runs another first-step rank than its rules read
+    assert {key for key, c in by.items() if c.undetermined is not None and key[0] not in ("update", "own")} == unplaced
     sparse = tuple(dev for dev in SPARSE if ("param", dev.name) not in unplaced)
     checks = expect([c for c in checks if c.undetermined is None], sparse, "width")
     assert [c.name for c in checks if c.expected is not None] == [dev.name for dev in sparse] != []
@@ -142,7 +144,7 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
     monkeypatch.setitem(vocabulary.FLAGS, "selects", lambda env: False)      # the rules' fan-in
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
-    assert measured(checks) == expected_quantities(lookup_mlp())
+    assert measured(checks) == expected_quantities(lookup_mlp(), first_step=True)
     gap = float((lookup - _rules(lookup_mlp(), ADAM)[1]["embed"].init_std).get("width"))
     assert gap == 0.5
     # below the engine by more than the gap less the allowance, plus its margin: gated from below only

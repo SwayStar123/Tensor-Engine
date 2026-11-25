@@ -119,5 +119,5 @@ def test_per_head_unit_rms_conforms_to_ratio_16(axis):
     checks = validate.conformance(_per_head_graph(), BLOCK_UNIT_RMS, axis, ratios=(1, 2, 4, 8, 16), base=PER_HEAD_BASE,
                                   batch=PER_HEAD_BATCH, seq=PER_HEAD_SEQ, seeds=12, gradient_scale="init")
     query = [check for check in checks if check.name == "query"]
-    assert {check.quantity for check in query} == {"forward", "grad", "delta", "param"}
+    assert {check.quantity for check in query} == {"forward", "grad", "delta", "param", "update", "own"}
     assert validate.off(query, validate.SMALL_SIZES) == []
