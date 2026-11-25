@@ -450,7 +450,7 @@ class DeltaRule(Primitive):
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
 
-    def vanishing_rows(self, op, ctx=None):
+    def vanishing_rows(self, op, carried, ctx=None):
         """Position t's read has order min(t + 1, dk, dv) (`DELTA_RULE_ROWS`: t + 1 writes from the zero state): order 1
         at t = 0 at every build, o_0 = beta_0 (q_0 . k_0) v_0, and everywhere where a side has one entry."""
         if ctx is None:

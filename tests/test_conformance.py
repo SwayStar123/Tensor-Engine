@@ -1361,8 +1361,8 @@ def test_only_a_derived_offset_is_spared_being_seen_and_only_where_its_premise_i
     """An ordinary offset within the allowance must still be seen (`stale`); one derived under a premise
     (`Deviation.derived`, `Deviation.premises`) is not, and attaching it to a run that does not state the premise raises
     (`expect`)."""
-    from tensor_engine.assumptions import Stated
-    premise = Stated("a test premise", "the offset's theory")
+    from tensor_engine.assumptions import Stated, Unverifiable
+    premise = Stated("a test premise", "the offset's theory", unverifiable=Unverifiable.IDEALISED)
     ordinary = Deviation("forward", "x", UPPER, "a small offset", offset=-0.1)
     derived = replace(ordinary, derived=True, premises=(premise,))
     run = [replace(_check(-0.1), stated=(premise,))]
