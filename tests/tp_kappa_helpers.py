@@ -13,8 +13,6 @@ from tensor_engine.validate import _ratios_of
 
 BATCH, SEQ = 8, 4
 PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8), "run": kappa.Run()}
-XFAIL = ("#471: the fixed-sphere b_perp zero is derived only under a pure sign step (kappa._perp guard); an SGD / "
-         "damped step behind the final norm refuses")
 Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
 REPLICAS = 64   # the held-out a's scatter needs them for a bound below kappa
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
