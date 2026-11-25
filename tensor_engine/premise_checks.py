@@ -2207,6 +2207,48 @@ def sign_flip_test(values, shifts, sides: int) -> Randomisation:
     return Randomisation(float(fold(v.sum())), lambda rng, n: fold(_signs(rng, n, v.size) @ v), v.size, power)
 
 
+class MeanTest(NamedTuple):
+    """`cantelli_mean_test`'s test, read as a `Randomisation` is (`_tested`, `_shown`)."""
+    values: np.ndarray
+    shift: float
+
+    @property
+    def units(self) -> int:
+        return len(self.values)
+
+    def p_value(self, level: float) -> float:
+        return cantelli_p(self.values)
+
+    def power(self, level: float) -> float:
+        """1 where the draws reject the alternative itself at ``level`` (their mean significantly above ``shift``: a
+        non-rejection is then evidence, not a lack of it); else its chance to reject at ``level`` on the draws' own
+        values, centred, shifted by ``shift`` and resampled with replacement (none at no spread)."""
+        if cantelli_p(self.shift - self.values) < level:
+            return 1.0
+        drawn = np.random.default_rng(1).choice(self.values - self.values.mean(), (POWER_DRAWS, self.units))
+        return float(np.mean([cantelli_p(x) < level for x in drawn + self.shift]))
+
+
+def cantelli_p(values) -> float:
+    """The one-sided p-value of a negative mean of independent ``values``: 1 / (1 + t^2), t = -mean / se (Cantelli's
+    inequality at the estimated standard error); 1 at a non-negative mean or no spread (all equal: no variance read)."""
+    v = np.asarray(values, dtype=np.float64)
+    sd = float(v.std(ddof=1)) if v.size > 1 else 0.0
+    t = -float(v.mean()) / (sd / math.sqrt(v.size)) if sd > 0 else 0.0
+    return 1 / (1 + t * t) if t > 0 else 1.0
+
+
+def cantelli_mean_test(values, shift: float) -> MeanTest:
+    """A test of E X >= 0 from independent draws ``values`` of X, rejected at a significantly negative mean
+    (`cantelli_p`); its alternative a mean ``shift``. Cantelli's bound holds for every law at its true variance, so its
+    size rests only on the sample standard error standing for it: simulated within the level at 32 draws under skewed
+    zero-mean laws up to skewness 13 (rare large positive values, centred exponential, lognormal and gamma; skewness
+    33 needs 64; `tests/test_mean_test.py`).
+    No mean test is valid for every law at finitely many draws (Bahadur-Savage); draws all equal read no variance and
+    never reject (inconclusive)."""
+    return MeanTest(np.asarray(values, dtype=np.float64), shift)
+
+
 def _pattern(ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """(the counts of ``ids``' distinct ids in order of first occurrence, its equality pattern: each entry's id's rank
     in that order, in ``ids``' shape)."""
@@ -2995,47 +3037,29 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
     return _term_reading(model, UNCORRELATED_TERMS, seeds, first_seed, True, _correlations, correlation_test)
 
 
-NONNEGATIVE_LEAST_SEEDS = 8     # where `negative_term_test`'s power tracks the simulated rejection rate
+NONNEGATIVE_SEEDS = 32      # `nonnegative_terms`' seeds: `cantelli_mean_test`'s simulated size holds at its level
 
 
-def negative_term_test(moments) -> Randomisation:
-    """The `Randomisation` of -sum_sbij M_sbij over the off-diagonal raw cross moments of K terms (``moments``: seed s,
-    block b, diagonal kept) under independent sign flips of each seed's terms, one per term over all its blocks
-    (`correlation_test`'s null at zero cross moments, the premise's boundary): a negative summed cross moment raises
-    it. Its alternative: per seed, E y^2 = s^2 sum_i E u_i^2 / `ALTERNATIVE`, the summed cross moment -(1 - 1 /
-    ALTERNATIVE) times the seed's diagonal sum spread equally over the pairs, planted on the seeds' cross moments less
-    their mean over the seeds (the seeds' own spread, as `sign_flip_test`'s) under random flips h; each sample is
-    tested against its own flips g, read as a = g h: the spread's part a a S is shared, the plant's is per sample."""
+def nonnegative_mean_test(moments) -> MeanTest:
+    """`cantelli_mean_test` of the seeds' summed off-diagonal raw cross moments of K terms (``moments``: seed s, block
+    b, diagonal kept): the premise's population mean, not a per-seed ratio. Its alternative: E y^2 = s^2 sum_i E u_i^2
+    / `ALTERNATIVE`, a mean cross moment -(1 - 1 / ALTERNATIVE) times the seeds' mean diagonal sum."""
     m = np.asarray(moments, dtype=np.float64).sum(axis=1)
-    seeds, k = m.shape[0], m.shape[-1]
     diagonal = np.einsum("sii->s", m)
-    off = m * (1 - np.eye(k))
-    spread = off - off.mean(0)
-    planted = -(1 - 1 / ALTERNATIVE) * diagonal / (k * (k - 1))       # per seed, each pair's planted cross moment
-
-    def flipped(signs, cross):
-        return -np.einsum("nsi,nsj,sij->n", signs, signs, cross)
-
-    def power(level):
-        rng = np.random.default_rng(1)
-        a, h = _signs(rng, _null_draws(level, 0), seeds, k), _signs(rng, POWER_DRAWS, seeds, k)
-        shared, observed = flipped(a, spread), flipped(h, spread) - k * (k - 1) * planted.sum()
-        return float(np.mean([_p_value(o, shared - ((np.einsum("nsi,si->ns", a, g) ** 2 - k) * planted).sum(-1))
-                              < level for o, g in zip(observed, h)]))
-    return Randomisation(float(-off.sum()), lambda rng, n: flipped(_signs(rng, n, seeds, k), off), seeds * k, power)
+    return cantelli_mean_test(m.sum((1, 2)) - diagonal, -(1 - 1 / ALTERNATIVE) * diagonal.mean())
 
 
 @checks(NONNEGATIVE_TERMS.check)
-def nonnegative_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
+def nonnegative_terms(model: ShippedModel | UserModule, *, seeds: int = NONNEGATIVE_SEEDS,
+                      first_seed: int = 0) -> CheckReading:
     """`primitives.mix.NONNEGATIVE_TERMS` checked at init (`_term_reading`, coherent or not): refuted where the terms'
     summed raw cross moments (`_cross_moments`: what E y^2 - s^2 sum_i E u_i^2 adds, not correlations, which weigh
-    unequal terms alike) are significantly negative against independent sign-symmetric terms across the seeds
-    (`negative_term_test`). Exact where each term's sign is its own random source's; an approximation where later terms
-    read earlier ones. Its power is an approximation, overstated at few seeds (by 0.1-0.2 at 3-4 seeds in simulation),
-    so it needs at least `NONNEGATIVE_LEAST_SEEDS`. A site of one term has no cross moment: unmeasured."""
-    if seeds < NONNEGATIVE_LEAST_SEEDS:
-        raise ValueError(f"nonnegative_terms reads at least {NONNEGATIVE_LEAST_SEEDS} seeds, not {seeds}")
-    return _term_reading(model, NONNEGATIVE_TERMS.check, seeds, first_seed, False, _cross_moments, negative_term_test)
+    unequal terms alike) are significantly negative in mean over the seeds (`nonnegative_mean_test`: each seed one
+    init draw, its rows sharing it). A site of one term has no cross moment: unmeasured."""
+    if seeds < 2:
+        raise ValueError(f"nonnegative_terms compares the seeds' spread: at least 2 seeds, not {seeds}")
+    return _term_reading(model, NONNEGATIVE_TERMS.check, seeds, first_seed, False, _cross_moments,
+                         nonnegative_mean_test)
 
 
 WIDER = 4       # the wider build's width ratio over the base build (`term_moments`)
@@ -3044,32 +3068,44 @@ WIDER = 4       # the wider build's width ratio over the base build (`term_momen
 SLOPE_ALTERNATIVE = math.log(ALTERNATIVE) / (2 * math.log(WIDER))     # a term second moment ALTERNATIVE off at WIDER
 
 
-def slope_margin(errors: np.ndarray, level: float) -> tuple[float, float]:
-    """((allowance + k se) / |mean| of the seeds' slope ``errors``, k Student t's 1 - level / 2 quantile: below 1 where
-    their mean lies beyond the finite-size allowance `validate.SMALL_SIZES` on either side at ``level``, half per side;
-    0 for a non-finite error, inf for a zero mean; its power at ``level`` against a mean `SLOPE_ALTERNATIVE` beyond the
-    allowance at the seeds' own spread, noncentral t). Normal seed means make both exact; an approximation otherwise."""
-    if not np.isfinite(errors).all():
-        return 0.0, 1.0
-    n, sd, mean = len(errors), float(errors.std(ddof=1)), abs(float(errors.mean()))
-    k = t_ppf(1 - level / 2, n - 1)
-    reach = SMALL_SIZES + k * sd / math.sqrt(n)
-    power = 1.0 if sd == 0 else float(stats.nct.sf(k, n - 1, SLOPE_ALTERNATIVE * math.sqrt(n) / sd))
-    return (reach / mean if mean > 0 else math.inf), power
-
-
-def op_margin(errors: np.ndarray, level: float) -> tuple[float, float]:
-    """An op's (margin, power): the least `slope_margin` and the least power over its terms (``errors`` per seed and
-    term)."""
-    found = [slope_margin(errors[:, i], level) for i in range(errors.shape[1])]
-    return min(m for m, _ in found), min(p for _, p in found)
-
-
-def term_slopes(base: np.ndarray, wide: np.ndarray) -> np.ndarray:
-    """Per term, its RMS's log-log slope along width from its mean squares at the base build and at `WIDER` times its
-    width (non-finite where one is zero)."""
+def mean_slopes(base: np.ndarray, wide: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per term (``base`` / ``wide``: seeds x terms, its mean squares at the base build and at `WIDER` times its
+    width, the same seed paired), (the RMS log-log slope of its population mean squares, log(mean wide / mean base)
+    / (2 log WIDER), its delta-method standard error over the paired seeds; non-finite where a mean is zero)."""
+    n, scale = base.shape[0], 2 * math.log(WIDER)
+    mb, mw = base.mean(0), wide.mean(0)
     with np.errstate(divide="ignore", invalid="ignore"):
-        return np.log(wide / base) / (2 * math.log(WIDER))
+        slope = np.log(mw / mb) / scale
+        cov = ((base - mb) * (wide - mw)).sum(0) / (n - 1)
+        var = base.var(0, ddof=1) / mb ** 2 + wide.var(0, ddof=1) / mw ** 2 - 2 * cov / (mb * mw)
+        return slope, np.sqrt(np.maximum(var, 0.0) / n) / scale
+
+
+def slope_margin(error: float, se: float, n: int, level: float) -> tuple[float, float]:
+    """(margin (allowance + k se) / |error| of a slope ``error`` (the term's `mean_slopes` less the derived slope) at
+    standard error ``se`` over ``n`` seeds, k Student t's 1 - level / 2 quantile: below 1 beyond the finite-size
+    allowance `validate.SMALL_SIZES` on either side at ``level``; 0 for a non-finite error, inf for a zero one; its power
+    at ``level`` against an error `SLOPE_ALTERNATIVE` beyond the allowance at ``se`` (noncentral t), 1 where the
+    interval excludes that alternative, 0 at no spread (no variance read: inconclusive)). The delta method and normal
+    seed means make it exact; an approximation otherwise."""
+    if not np.isfinite(error):
+        return 0.0, 1.0
+    k = t_ppf(1 - level / 2, n - 1)
+    reach = SMALL_SIZES + k * se
+    margin = reach / abs(error) if error else math.inf
+    if se == 0:
+        return margin, 0.0
+    if abs(error) + k * se < SMALL_SIZES + SLOPE_ALTERNATIVE:
+        return margin, 1.0
+    return margin, float(stats.nct.sf(k, n - 1, SLOPE_ALTERNATIVE / se))
+
+
+def op_margin(base: np.ndarray, wide: np.ndarray, derived: float, level: float) -> tuple[float, float]:
+    """An op's (margin, power): the least `slope_margin` and the least power over its terms' `mean_slopes` less the
+    ``derived`` slope (``base`` / ``wide``: seeds x terms)."""
+    slopes, ses = mean_slopes(base, wide)
+    found = [slope_margin(float(e), float(se), base.shape[0], level) for e, se in zip(slopes - derived, ses)]
+    return min(m for m, _ in found), min(p for _, p in found)
 
 
 def _term_moments(found: GradientPass, op, slot, axes: tuple[int, ...]) -> np.ndarray | str:
@@ -3084,13 +3120,14 @@ def _term_moments(found: GradientPass, op, slot, axes: tuple[int, ...]) -> np.nd
 @checks(TERM_MOMENTS.check)
 def term_moments(model: ShippedModel | UserModule, *, seeds: int = 16, first_seed: int = 0) -> CheckReading:
     """`primitives.mix.TERM_MOMENTS` checked at init at two widths: per op stating it (`_located_terms`), each term's
-    mean square (`_term_moments`) at the base build and at `WIDER` times its width (`model.scaled`) gives per seed its
-    RMS slope along width (`term_slopes`), less the derived slope of the statement's term: the op's multiplier times
-    the product of its operands at their init scales (`derived_factor`, `Derivation.forward`). Margin and power
-    `op_margin`, the family's level over the terms read (`_level`); not rejected below `POWER`: inconclusive. Null:
-    independent operands at the derived scales, whose seed-mean slope error is 0 up to subleading finite-size terms,
-    which the allowance admits. A term zero at both widths is not read (partial; every term: unmeasured); one zero at
-    one width only refutes."""
+    mean square (`_term_moments`) at the base build and at `WIDER` times its width (`model.scaled`), the seeds paired,
+    gives the RMS slope of its population mean squares along width (`mean_slopes`), less the derived slope of the
+    statement's term: the op's multiplier times the product of its operands at their init scales (`derived_factor`,
+    `Derivation.forward`). Margin and power `op_margin`, the family's level over the terms read (`_level`); not
+    rejected below `POWER`: inconclusive. Null: independent operands at the derived scales, whose slope error is 0 up
+    to subleading finite-size terms, which the allowance admits. A seed zero at both widths counts in the means; a term
+    zero at both widths at every seed is not read (partial; every term: unmeasured); one zero at one width only
+    refutes."""
     if seeds < 2:
         raise ValueError(f"term_moments compares the seeds' spread: at least 2 seeds, not {seeds}")
     d = model.derivation
@@ -3106,34 +3143,37 @@ def term_moments(model: ShippedModel | UserModule, *, seeds: int = 16, first_see
         else:
             sites[op] = found
     params = sorted({op.param.name for op, (slot, _) in sites.items() if slot == PARAM})
-    errors: dict = {op: [] for op in sites}
-    zero: dict = {op: False for op in sites}       # per op, which terms are zero at both widths at some seed
+    moments: dict = {op: [] for op in sites}        # per op, per seed: its terms' (base, wide) mean squares
     derived = {op: engine_slope(sum((d.forward[x.name] for x in op.inputs), derived_factor(op, d)), "width", (1, WIDER))
                for op in sites}
     for seed in _seeds(first_seed, seeds, sites):
         found = [build.gradients(list(sites), params, seed, backward=False) for build in (model, wide)]
         for op, (slot, axes) in sites.items():
-            base, widened = (_term_moments(f, op, slot, axes) for f in found)
-            why = next((m for m in (base, widened) if isinstance(m, str)), None)
-            if why is None and base.shape != widened.shape:
-                why = f"the builds execute {base.size} and {widened.size} terms"
-            if why is not None:
+            pair = tuple(_term_moments(f, op, slot, axes) for f in found)
+            why = next((m for m in pair if isinstance(m, str)), None)
+            if why is None and pair[0].shape != pair[1].shape:
+                why = f"the builds execute {pair[0].size} and {pair[1].size} terms"
+            if why is None:
+                moments[op].append(pair)
+            else:
                 unmeasured.setdefault(op.output.name, why)
-                continue
-            zero[op] = zero[op] | ((base == 0) & (widened == 0))
-            errors[op].append(term_slopes(base, widened) - derived[op])
-    read = {op: np.array(found)[:, ~zero[op]] for op, found in errors.items() if len(found) > 1}
-    partial = {op.output.name: f"{int(zero[op].sum())} of {zero[op].size} terms zero at both widths: not read"
-               for op in read if zero[op].any()}
-    for op in [op for op, e in read.items() if not e.shape[1]]:
-        unmeasured.setdefault(op.output.name, partial.pop(op.output.name))
-        del read[op]
-    for op in sites.keys() - read.keys():
-        unmeasured.setdefault(op.output.name, f"{len(errors[op])} of {seeds} seeds read: no spread to compare")
-    level = _level(sum(e.shape[1] for e in read.values()))
+    read, partial = {}, {}
+    for op, found in moments.items():
+        if len(found) < 2:
+            unmeasured.setdefault(op.output.name, f"{len(found)} of {seeds} seeds read: no spread to compare")
+            continue
+        base, widened = (np.array(part) for part in zip(*found))
+        zero = (base.sum(0) == 0) & (widened.sum(0) == 0)
+        if zero.all():
+            unmeasured.setdefault(op.output.name, "every term zero at both widths at every seed: none read")
+            continue
+        if zero.any():
+            partial[op.output.name] = f"{int(zero.sum())} of {zero.size} terms zero at both widths at every seed"
+        read[op] = base[:, ~zero], widened[:, ~zero]
+    level = _level(sum(b.shape[1] for b, _ in read.values()))
     margins, inconclusive = {}, {}
-    for op, e in read.items():
-        margin, power = op_margin(e, level)
+    for op, (base, widened) in read.items():
+        margin, power = op_margin(base, widened, derived[op], level)
         margins[op.output.name] = (margin,)
         if margin >= 1 and power < POWER:
             inconclusive[op.output.name] = _underpowered(power, level)

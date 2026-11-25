@@ -1,6 +1,7 @@
 """The DeepSeek-V4.1 replica's release rules (`tools.formalization_map.release_rules`' engine arm, misses not applied) as
-one row per (parameter, coefficient): its value, verification level and whether its parameter's gradient is read
-attained. Stable row keys, so two checkouts or two configurations diff line by line.
+one row per (parameter, coefficient): its value, verification level, whether its parameter's gradient is read attained,
+and the premises it rests on (`Verification.stated`, sorted). Stable row keys, so two checkouts or two configurations
+diff line by line.
 
     python tools/release_rule_rows.py > a.tsv
     python tools/release_rule_rows.py --coherent-mixes > b.tsv   # every mix read coherent along its summed dims
@@ -37,8 +38,9 @@ def rows(coherent_mixes: bool) -> list[str]:
         rule = rules[name]
         gradient = "upper bound" if name in weak else "attained"
         for field in COEFFICIENTS:
-            level = rule.verification[field].level.value if rule.verification and field in rule.verification else "-"
-            out.append(f"{name}\t{field}\t{getattr(rule, field)}\t{level}\t{gradient}")
+            found = rule.verification.get(field) if rule.verification else None
+            level, premises = (found.level.value, "; ".join(sorted(found.stated))) if found else ("-", "-")
+            out.append(f"{name}\t{field}\t{getattr(rule, field)}\t{level}\t{gradient}\t{premises}")
     return out
 
 
