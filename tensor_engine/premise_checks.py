@@ -2177,13 +2177,25 @@ def _tested(tests: Mapping) -> tuple[dict, dict]:
         p = test.p_value(level)
         margins[key] = p / level
         if p >= level and (power := test.power(level)) < POWER:
-            inconclusive[key] = _underpowered(power, level)
+            inconclusive[key] = _underpowered(test, power, level)
     return margins, inconclusive
 
 
-def _underpowered(power: float, level: float) -> str:
-    return (f"not rejected at power {power:.2f} below {POWER} against its alternative (x{ALTERNATIVE}) at the level "
-            f"{level:.3g}")
+def _underpowered(test, power: float, level: float) -> str:
+    """Why ``test``'s non-rejection is inconclusive; for a `MeanTest` whose seeds cannot reach ``level`` (each at its
+    upper bound), the seeds that would."""
+    why = (f"not rejected at power {power:.2f} below {POWER} against its alternative (x{ALTERNATIVE}) at the level "
+           f"{level:.3g}")
+    if not isinstance(test, MeanTest) or (least := _least_p(test, test.units, level)) < level:
+        return why
+    need = next(n for n in itertools.count(test.units + 1) if _least_p(test, n, level) < level)
+    return f"{why}; {test.units} seeds reach p {least:.2g} at best, {need} would"
+
+
+def _least_p(test, seeds: int, level: float) -> float:
+    """``test``'s p over ``seeds`` seeds each at its first seed's upper bound: the least it reaches."""
+    bounds = test.bounds[0]
+    return MeanTest((bounds[1],) * seeds, (bounds,) * seeds, (0.0,) * seeds, test.sides).p_value(level)
 
 
 def _shown(tests: Mapping, what: str) -> tuple[dict, dict, dict]:
@@ -2199,7 +2211,7 @@ def _shown(tests: Mapping, what: str) -> tuple[dict, dict, dict]:
         if p < level:
             continue
         if (power := test.power(level)) < POWER:
-            inconclusive[key] = _underpowered(power, level)
+            inconclusive[key] = _underpowered(test, power, level)
         else:
             partial[key] = (f"{what} not shown on {test.units} seeds with distinct data: p = {p:.3g} not below the "
                             f"level {level:.3g}")
@@ -2685,11 +2697,12 @@ def pair_tests(correlations, live) -> dict:
 def row_flip(reader, slot: int, dims: Sequence[Dim], module: bool) -> str | None:
     """Why a sign flip of one entry along ``dims`` of input ``slot`` of op ``reader`` is an exact init symmetry negating
     that entry alone (None: not derived): its producer applies a matrix (linear in it) whose rows those dims index, its
-    law invariant under a row's sign flip, read by no input of the producer, no other input of ``reader`` nor its
-    parameter, and ``reader`` reads the entry at that slot alone. On a ``module`` the law is its traced one."""
+    law invariant under a row's sign flip, not tied (a depth-tied matrix reaches its own inputs through earlier
+    layers), read by no input of the producer, no other input of ``reader`` nor its parameter, and ``reader`` reads
+    the entry at that slot alone. On a ``module`` the law is its traced one."""
     t = reader.inputs[slot]
     op = t.producer
-    if op is None or not of(op).applies_matrix(op) or op.value_mapped or not sign_symmetric_draw(op):
+    if op is None or not of(op).applies_matrix(op) or op.value_mapped or not sign_symmetric_draw(op) or op.param.tied:
         return None
     name, rows = op.param.name, op.param.in_dims if of(op).param_transposed(op) else op.param.out_dims
     others = [x for i, x in enumerate(reader.inputs) if i != slot]
@@ -2740,9 +2753,7 @@ def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = P
                 read = [_coordinate_correlations(xs[r.operand], t, r.axis) for xs, _, _ in runs]
                 blocks[r.op, r.operand].append(tuple(np.concatenate(found) for found in zip(*read)))
     tests, partial_reads = _correlation_tests(blocks, unmeasured)
-    margins, inconclusive = _tested(tests)
-    margins, inconclusive, reads = _by_site(margins, _unreachable(tests, inconclusive), _keys(tests),
-                                            {key: tests[key].units for key in tests})
+    margins, inconclusive, reads = _by_site(*_tested(tests), _keys(tests), {key: tests[key].units for key in tests})
     return CheckReading(UNCORRELATED_COORDINATES.check, dict.fromkeys(ops, stated), margins, unmeasured,
                         partial_reads, tested=True, inconclusive=inconclusive, reads=reads,
                         derived={name: why for name, why in derived.items() if name not in unmeasured})
@@ -2766,23 +2777,6 @@ def _correlation_tests(blocks: Mapping, unmeasured: dict) -> tuple[dict, dict]:
                 partial_reads.setdefault(name, unread[0])
             tests |= {(name, key, shape, *pair): test for pair, test in pair_tests(c, live).items()}
     return tests, partial_reads
-
-
-def _least_p(seeds: int) -> float:
-    """The least two-sided p a `mean_test` reaches over ``seeds`` (every seed at its bound)."""
-    return 2 / float(np.mean([(1 + share) ** seeds for share in STAKES]))
-
-
-def _unreachable(tests: Mapping, inconclusive: Mapping) -> dict[str, str]:
-    """``inconclusive`` with, per test of a site whose pair tests cannot reach their family's level at their seeds, why
-    and the seeds that would."""
-    level, out = _level(len(tests)), dict(inconclusive)
-    for site, found in _keys(tests).items():
-        if _least_p(n := min(tests[k].units for k in found)) >= level:
-            need = next(m for m in itertools.count(n) if _least_p(m) < level)
-            out |= dict.fromkeys(found, f"{len(tests)} pair tests split the level to {level:.2g}: {n} seeds reach p "
-                                        f"{_least_p(n):.2g} at best, {need} would")
-    return out
 
 
 def _keys(tests: Mapping) -> dict[str, list]:
@@ -3036,7 +3030,7 @@ def _term_flip(op, located, module: bool) -> str | None:
     if slot != PARAM:
         t = op.inputs[slot]
         return row_flip(op, slot, [t.dims[len(t.dims) + a] for a in axes], module)
-    if not sign_symmetric_draw(op) or op.param.name in upstream_params(list(op.inputs)) or (
+    if not sign_symmetric_draw(op) or op.param.tied or op.param.name in upstream_params(list(op.inputs)) or (
             module and op.param.init_law != "normal"):
         return None
     return f"{op.output.name} is linear in {op.param.name}, whose slice's sign flip negates its term alone"
@@ -3045,12 +3039,12 @@ def _term_flip(op, located, module: bool) -> str | None:
 @checks(UNCORRELATED_TERMS)
 def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = PAIR_SEEDS,
                        first_seed: int = 0) -> CheckReading:
-    """The init orthogonality of a sum's terms checked at init (`term_sites`): per op stating it, the terms its
-    primitive locates (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their correlation
-    matrices over the sampled rows per seed, execution and output entry (`_term_correlations`), against independent
-    held where a slice's sign flip is an init symmetry negating its term alone (`_term_flip`), else each term pair's
-    seed means of mean 0 (`pair_tests`; within one seed rows and blocks share the init); margin p / level over every
-    pair, an op's the least of its sums' (one per term count). An op read coherent at init along every summed dim
+    """The init orthogonality of a sum's terms checked at init (`term_sites`): per op stating it, held where a slice's
+    sign flip is an init symmetry negating its term alone (`_term_flip`); else the terms its primitive locates
+    (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their correlation matrices over the
+    sampled rows per seed, execution and output entry (`_term_correlations`), each pair's seed means of mean 0
+    (`pair_tests`; within one seed rows and blocks share the init); margin p / level over every pair, an op's the least
+    of its sums' (one per term count). An op read coherent at init along every summed dim
     (`rules.coherent_dims`) takes nothing orthogonal, and along some its orthogonal part is not separated: either is
     unmeasured. Read on the forward alone, where the inputs are evidence about the user's data (`model.undeclared`)."""
     if seeds < 1:
@@ -3095,9 +3089,7 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = PAIR_SE
         for key, found_blocks in drawn.items():
             blocks.setdefault(key, []).append(tuple(np.concatenate(part) for part in zip(*found_blocks)))
     tests, partial_reads = _correlation_tests(blocks, unmeasured)
-    margins, inconclusive = _tested(tests)
-    margins, inconclusive, reads = _by_site(margins, _unreachable(tests, inconclusive), _keys(tests),
-                                            {key: tests[key].units for key in tests})
+    margins, inconclusive, reads = _by_site(*_tested(tests), _keys(tests), {key: tests[key].units for key in tests})
     return CheckReading(UNCORRELATED_TERMS, _named(premises), margins, unmeasured, partial_reads, tested=True,
                         inconclusive=inconclusive, reads=reads, derived=derived)
 

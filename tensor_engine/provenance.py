@@ -53,6 +53,7 @@ from itertools import product
 from typing import NamedTuple
 
 from . import exponents, fixpoint, lineage, rule_memo
+from .assumptions import RATIO_READING
 from .assumptions import (NESTED_SHARE, BroadcastMean, Check, Checked, GradientScale, Propagation, Stated, Structure,
                           Verdict, Unverifiable)
 from .claims.core import regimes_active
@@ -863,7 +864,7 @@ UNCORRELATED_COORDINATES = Stated(
     "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived. "
     "Checked at init at the base build on the sampled rows: each pair's correlations across independent "
     "seeds have mean 0, or hold by a row-flip symmetry of the init law (`premise_checks.uncorrelated_coordinates`)"
-    "; read as a normalised ratio's mean, exact where the numerator's sign is independent of the norms",
+    "; " + RATIO_READING,
     check=Check("uncorrelated_coordinates"), remainder=UNCORRELATED_COORDINATES_BEYOND_SAMPLE)
 
 

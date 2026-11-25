@@ -42,7 +42,7 @@ from tensor_engine.premise_checks import (block_second_moment, bounded_radial_sh
                                           uncorrelated_writes, uniform_ids, unreached_parameter,
                                           use_sum_noncancellation)
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import Sums, UndeclaredSums
+from tensor_engine.primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.relative import LAMB
@@ -937,6 +937,35 @@ def test_a_row_flip_symmetry_is_derived_only_where_the_flip_negates_one_read_ent
     assert premise_checks.row_flip(ops["plain"], 0, [n], True) is None        # no traced law
     g.params["W"].init_law = "normal"
     assert "its traced 'normal' init" in premise_checks.row_flip(ops["plain"], 0, [n], True)
+    g.tie_depth("W")        # one matrix at every layer reaches its own inputs through the earlier ones
+    assert premise_checks.row_flip(ops["plain"], 0, [n], False) is None
+
+
+def test_a_term_flip_is_derived_for_a_matrix_s_slices_and_its_input_s_rows_unless_tied():
+    g, n, _, _, _ = _flip_graph()
+    k = next(op for op in g.ops if op.param is not None and op.param.name == "K")
+    assert premise_checks._term_flip(k, (PARAM, (-1,)), False).startswith("K is linear in K")
+    assert premise_checks._term_flip(k, (0, (-1,)), False).startswith("W = W applied")
+    assert premise_checks._term_flip(k, (OUTPUT, (-1,)), False) is None
+    g.tie_depth("K")
+    assert premise_checks._term_flip(k, (PARAM, (-1,)), False) is None
+
+
+def test_a_derived_term_s_cross_moments_vanish_on_the_executed_draws():
+    """K h's terms from K's columns 0 and 1 (K[:, j] h_j), sampled over seeds of the shipped executor: the seeds' mean
+    correlation within the two-sided t band at the level."""
+    g, *_ = _flip_graph()
+    model = shipped(g, {"in": 16, "hidden": 8, "two": 2}, inputs_are_data=True)
+    op = next(o for o in model.derivation.graph.ops if o.param is not None and o.param.name == "K")
+    assert premise_checks._term_flip(op, (PARAM, (-1,)), False) is not None
+    found = []
+    for seed in range(200):
+        (xs, w, _), *_ = model.executions([op], seed)[op]
+        h, w = xs[0].double().reshape(-1, 8), w.double().reshape(8, 8)
+        a, b = (torch.outer(h[:, j], w[:, j]).flatten() for j in (0, 1))
+        found.append(float(a @ b / (a.norm() * b.norm())))
+    band = stats.t.ppf(1 - ERROR_RATE / 2, len(found) - 1) * np.std(found, ddof=1) / math.sqrt(len(found))
+    assert abs(np.mean(found)) <= band
 
 
 def test_a_derived_coordinate_s_cross_moments_vanish_on_the_executed_draws():

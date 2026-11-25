@@ -81,6 +81,7 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchR
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
+from .assumptions import RATIO_READING
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
@@ -7170,7 +7171,7 @@ def _copy_stated(site: str) -> Stated:
                   unverifiable=Unverifiable.TRAINING)
     return Stated(f"{COPY_COMMON_PREFIX}{site}",
                   f"on the base build after the check's first steps at the user's stepping, the copies' gradients at "
-                  f"{site} share a common part: ||sum_k g_k||^2 / sum_k ||g_k||^2 - 1 of positive mean over the seeds; read as a normalised ratio's mean, exact where the numerator's sign is independent of the norms",
+                  f"{site} share a common part: ||sum_k g_k||^2 / sum_k ||g_k||^2 - 1 of positive mean over the seeds; {RATIO_READING}",
                   check=COMMON_COPY_PART, remainder=rest)
 
 
