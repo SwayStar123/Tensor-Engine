@@ -250,10 +250,10 @@ certified κ is out of reach for the release).
   - The legacy bound is not run: the export skips `cross_arch.architecture_part`'s first steps (matching does not
     read them), so no particle-expansion or step-remainder refusal or premise enters. The export's `stated` lists only
     what the estimate and the matching use.
-- **Operating point:** κ's probe batches are `architecture_part.KAPPA_BATCH` = 1 sequence × `predictions.TRACE_SEQ` = 32
-  positions, not the proxy's 256-sequence batch.
 - **Law:** the limit runs the trained proxy's init (the trace's base values: nn.Linear's 1/(3 fan_in) variance redrawn
   Gaussian, decay_bias -4), Adam eps 1e-8 and decoupled weight decay 0.1 (`architecture_part.run`).
+- **Operating point:** κ's probe batches are `architecture_part.KAPPA_BATCH` = 1 sequence × `predictions.TRACE_SEQ` = 32
+  positions, not the proxy's 256-sequence batch.
   - At 256 the limit refuses whatever the compute: rank saturation at `blocks.0.mixer.wq` (P410).
   - The binding side at V = 64 is the GDN / KDA per-head gates. Their transpose has 4·(V/2) = 128 particles, and its
     regression can use all 2BP joint forward columns (step and held-out, P411). So only B = 1 (64 columns) clears both

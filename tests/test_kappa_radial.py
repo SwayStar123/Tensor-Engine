@@ -50,7 +50,7 @@ def model(k: int) -> GraphModel:
 
 
 def probe(k: int) -> dict:
-    return {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(k)}
+    return {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(k), "run": kappa.Run()}
 
 
 def engine(m: GraphModel, group: str, k: int) -> list[tuple[float, float, int]]:

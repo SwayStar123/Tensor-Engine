@@ -350,3 +350,31 @@ def test_stated_names_what_each_law_covers_and_the_vector_like_set():
         assert "vector-like parameters (W_in, W_out, b_h1, b_in, b_out)" in statement
         assert "W_h1" not in statement
     assert "vector-like" not in stated("uniform", _hidden_only())[0].statement
+
+
+class _Scaled(nn.Module):
+    """A linear layer, a LayerScale-style constant gain 0.1 and a bias -4, then a readout."""
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+        self.scale = nn.Parameter(torch.full((width,), 0.1))
+        self.shift = nn.Parameter(torch.full((width,), -4.0))
+
+    def forward(self, x):
+        return self.out(torch.tanh(self.inp(x) * self.scale + self.shift))
+
+
+def test_traced_constants_start_where_the_module_does_and_predict_reads_them():
+    """`Traced.engine_model` keeps the module's constant gain 0.1 and bias -4 (`Traced.base_values`), its draws at the
+    trace's std, and `predict`'s gain value (`init_value`) is the executed one."""
+    from tensor_engine.primitives.base import init_value
+    traced = trace(_Scaled, lambda m: (torch.randn(4, 8),), widths=(16, 32), layouts={"x": "BF"})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    model = traced.engine_model(dict(traced.bases), rules, derivation)
+    stored = {key.rsplit("__", 1)[0]: p.detach() for key, p in model.params.items()}
+    gain = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "scale")
+    assert torch.all(stored["shift"] == -4.0)
+    assert torch.allclose(stored["scale"], torch.tensor(0.1, dtype=torch.float64))
+    assert init_value(gain, model.ctx) == pytest.approx(0.1 * model.ctx.multiplier(gain), rel=1e-6)
+    assert traced.base_values()["inp.weight"] == pytest.approx(float(traced.base_init["inp.weight"][1]))

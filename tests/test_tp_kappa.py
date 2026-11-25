@@ -99,12 +99,12 @@ def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monk
     calls = []
     shifted = []
     monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(shifted))
-    kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12,
-                   pilot=12, virtual=8, seed=3)
+    kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+                   run=kappa.Run(), replicas=12, pilot=12, virtual=8, seed=3)
     assert [step for _, _, step in shifted] == [None, None] + [0.04] * 46    # seed 3's pilot step, 0.01 · (1 + 3)
     monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(calls))
     found = kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
-                           replicas=12, pilot=12, virtual=8)
+                           run=kappa.Run(), replicas=12, pilot=12, virtual=8)
     assert [seed for _, seed, _ in calls] == [s for s in range(24) for _ in "gh"]
     assert [step for _, _, step in calls] == [None, None] + [0.01] * 46    # seed 0's step, 0.01 · (1 + 0)
     rows, controls = [], []
@@ -134,7 +134,7 @@ def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monke
             return rows(*args[:8], offset + (args[8] - offset) % 12 if reuse else args[8], args[9])
         monkeypatch.setattr(kappa, "_seed_row", seed_row)
         return kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
-                              replicas=12, pilot=12, virtual=8, seed=offset)
+                              run=kappa.Run(), replicas=12, pilot=12, virtual=8, seed=offset)
     draws = 1000
 
     def calibration(reuse):
@@ -170,7 +170,8 @@ def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkey
     monkeypatch.setattr(kappa, "_seed_row", refusing)
     underived = _model(mlp(), ADAM, MLP_BASE)
     underived.derivation = None
-    settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12, pilot=12, virtual=8)
+    settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), run=kappa.Run(), replicas=12, pilot=12,
+                    virtual=8)
     assert kappa.estimate(underived, _TINY, "g", "h", ADAM, **settings).reason == (
         "the limit does not run this model: the model carries no derivation")
     assert kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason == "the init forward saturates a bounded map: x"

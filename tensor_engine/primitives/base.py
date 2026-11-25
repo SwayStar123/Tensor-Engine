@@ -1536,11 +1536,17 @@ def own_sum(inexact: str | None = None) -> OwnGains:
 MOVES_COORDINATES = "its output's coordinates are not its input's, which the own rows' are read at"
 
 
+def start_value(op: Op, ctx, default: float = 1.0) -> float | None:
+    """The effective value (RMS, if drawn) of a constant-start parameter's entries at init before its parameter map:
+    its traced base (`Context.base_init`, else ``default``) x its rule's scale x its multiplier; None at a zero init."""
+    scale = ctx.init_scale(op)
+    return None if scale is None else ctx.base_init.get(op.param.name, default) * scale * ctx.multiplier(op)
+
+
 def init_value(op: Op, ctx) -> float:
-    """The effective value of a constant-init parameter's entries at init (gains start at their scale; 0 at a zero
-    init), through its parameter map."""
-    value = ctx.init_scale(op)
-    value = None if value is None else value * ctx.multiplier(op)
+    """The effective value of a constant-init parameter's entries at init (`start_value`; 0 at a zero init), through
+    its parameter map."""
+    value = start_value(op, ctx)
     if "parameter_map" in op.attrs:
         value, _ = mapped_parameter(op.attrs["parameter_map"], value)
     return 0.0 if value is None else value
@@ -1591,8 +1597,9 @@ def refuse_unknown_gain(op: Op) -> None:
 
 
 def constant_start(op: Op, shape, scale, ctx, default: float = 1.0):
-    """A constant-param primitive's start: its traced base value (`Context.base_init`, else ``default``) times
-    ``scale``, as a constant, or, under a traced "normal" law, `draw`n at that RMS."""
+    """A constant-param primitive's stored start (`start_value` before the multiplier): its traced base value
+    (`Context.base_init`, else ``default``) times ``scale``, as a constant, or, under a traced "normal" law, `draw`n at
+    that RMS."""
     import torch
     value = ctx.base_init.get(op.param.name, default) * scale
     return draw(op, shape, value, ctx) if op.param.init_law == "normal" else torch.full(shape, value)
@@ -1608,9 +1615,9 @@ def base_value(op: Op, ctx) -> float:
 
 
 def stored_std(op: Op, ctx) -> float:
-    """Entry std of an op's stored parameter at init, from the rules (0: a zero init)."""
+    """Entry RMS of an op's stored parameter at init, from the rules (0: a zero init; a traced constant's magnitude)."""
     scale = ctx.init_scale(op)
-    return 0.0 if scale is None else base_value(op, ctx) * scale
+    return 0.0 if scale is None else abs(base_value(op, ctx)) * scale
 
 
 def weight_std(op: Op, ctx) -> float:

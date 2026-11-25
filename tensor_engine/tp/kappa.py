@@ -78,7 +78,8 @@ REDUCED = "~classes"   # marks the reduced class dim (`_reclassed`) and its read
 @dataclass(frozen=True)
 class Run:
     """The trained run's base optimizer constants the first step reads, each times the rule's: Adam's ``eps`` and the
-    decoupled ``weight_decay`` (`torch_bridge.param_groups`)."""
+    decoupled ``weight_decay`` (`torch_bridge.param_groups`); required of every caller (`Run()`: `EngineOptimizer`'s
+    default eps, no decay)."""
     eps: float = DEFAULT_EPS
     weight_decay: float = 0.0
 
@@ -391,10 +392,11 @@ class _Scaled:
 
 class _Line:
     """theta0 (1 - c lambda) + c u on a run stepped once at base constant 1 (``explicit``: its explicit parameters,
-    each rebuilt from its init and its moves, `with_init`; ``decay``: per parameter lambda, `_decay`): `forward` sets c
-    and returns the held-out rows' reduced logits (r^0) per particle half. A step moving the input of a rule degenerate at init (`LimitModel.degenerate_at_init`: a
-    normaliser's statistic zero or eps-dominated) is refused through the logits it reaches (`_logits`), with each
-    degeneracy's consequence (`cross_arch_conversion.md` §2, R1 / R2)."""
+    each rebuilt from its init and its moves, `with_init`; ``decay``: per parameter lambda, `line_decay`): `forward`
+    sets c and returns the held-out rows' reduced logits (r^0) per particle half. A step moving the input of a rule
+    degenerate at init (`LimitModel.degenerate_at_init`: a normaliser's statistic zero or eps-dominated) is refused
+    through the logits it reaches (`_logits`), with each degeneracy's consequence (`cross_arch_conversion.md` §2, R1
+    / R2)."""
 
     def __init__(self, limit: LimitModel, explicit: list, joint, held: int, readout: _ReadoutRun, decay: dict):
         self.limit, self.joint, self.held, self.readout, self.decay = limit, joint, held, readout, decay
@@ -410,8 +412,9 @@ class _Line:
 
     def forward(self, c: float) -> torch.Tensor:
         for key in self.explicit:
-            init = self.limit.param_init[key].scale(1 - c * self.decay.get(_name(key), 0.0))
-            self.limit.params[key].value = with_init(init, self.limit.moves[key].scale(c))
+            init, decay = self.limit.param_init[key], self.decay.get(_name(key))
+            self.limit.params[key].value = with_init(init.scale(1 - c * decay) if decay else init,
+                                                     self.limit.moves[key].scale(c))
         for m, updates in self.grown:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
         for m, scale, decay in self.decayed:
@@ -483,7 +486,7 @@ def _name(key: str) -> str:
     return key.rsplit("__", 1)[0]
 
 
-def _decay(limit: LimitModel, name: str, weight_decay: float) -> float:
+def line_decay(limit: LimitModel, name: str, weight_decay: float) -> float:
     """lambda = lr wd of ``name``'s decoupled decay in the limit (AdamW's theta0 (1 - c lr wd) along the line, at base
     ``weight_decay`` times the rule's): its r^0 coefficient, 0 where it vanishes; refused where it grows or is
     gradient-coupled (an L2 term in the gradient, not on the line)."""
@@ -544,7 +547,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     explicit = [key for key, p in limit.params.items()
                 if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None]
     limit.step(1)
-    decay = {name: _decay(limit, name, run.weight_decay) for name in limit.hyper}
+    decay = {name: line_decay(limit, name, run.weight_decay) for name in limit.hyper}
     readout = _ReadoutRun(op, layer, key, _masks(node, op), classes)
     return _Line(limit, explicit, (tokens, targets, inputs), held, readout, decay)
 
@@ -789,12 +792,13 @@ def _unrun(model) -> str | None:
     unrun = ["the model carries no derivation"] if model.derivation is None else []
     unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
         ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN)) if differs]
-    unrun += [f"{name}'s module init is kept, rescaled: neither model rebuilds it" for name, p in model.graph.params.items()
-              if p.init_law == "rescaled"]
+    unrun += [f"{name}'s module init is kept, rescaled: neither model rebuilds it"
+              for name, p in model.graph.params.items() if p.init_law == "rescaled"]
     return f"the limit does not run this model: {'; '.join(unrun)}" if unrun else None
 
 
-def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas, virtual, seed) -> FirstStep | Unbounded:
+def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas, virtual,
+           seed) -> FirstStep | Unbounded:
     if _averaged(model, h, optimizer):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
                        "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
@@ -969,7 +973,7 @@ def _coefficients(x: torch.Tensor, controls: torch.Tensor) -> tuple[list[int], t
 
 
 def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int,
-             data: DataLaw, run: Run = Run(), replicas: int = REPLICAS, pilot: int = REPLICAS,
+             data: DataLaw, run: Run, replicas: int = REPLICAS, pilot: int = REPLICAS,
              virtual: int = VIRTUAL, seed: int = 0) -> Estimate | Undetermined:
     """kappa_g(source) / kappa_h(target) as a finite-2V estimate: each group stepping alone in the limit at virtual
     width 2V only (`_run`), both on the same probe batches per seed (common random numbers, `LimitModel.stream`). An
@@ -1014,12 +1018,12 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
-                run: Run = Run(), replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
+                run: Run, replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
                 groups=None) -> dict[str, FirstStep | Undetermined]:
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
     rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept), under the
     trained ``run``'s eps (in the limit: vanishing, held or dominating by its width exponent against the gradient's)
-    and decoupled decay (`_decay`).
+    and decoupled decay (`line_decay`).
     ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init
     logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same at V and 2V), shared
     by the model's groups. The init is the model's (`GraphModel.base_init`, the trace's one source)."""
@@ -1056,7 +1060,7 @@ class Executed:
 
 
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
-             data: DataLaw, run: Run = Run()) -> Executed:
+             data: DataLaw, run: Run) -> Executed:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the

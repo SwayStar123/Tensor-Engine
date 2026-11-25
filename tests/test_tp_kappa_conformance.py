@@ -69,9 +69,9 @@ def test_decoupled_weight_decay_matches_the_executed_first_step(group):
     the decay misses it (the test can fire)."""
     graph, run = mlp(sphere=False), Run(weight_decay=0.5)
     model = _model(graph, ADAM, MLP_BASE)
-    found, without = (first_steps(model, ADAM, **PROBE, run=r, replicas=REPLICAS, groups={group})[group]
+    found, without = (first_steps(model, ADAM, **{**PROBE, "run": r}, replicas=REPLICAS, groups={group})[group]
                       for r in (run, Run()))
     assert isinstance(found, FirstStep) and isinstance(without, FirstStep), (found, without)
-    done = executed(_model(graph, ADAM, MLP_BASE, 16.0), ADAM, group, **PROBE, seeds=range(64), run=run)
+    done = executed(_model(graph, ADAM, MLP_BASE, 16.0), ADAM, group, **{**PROBE, "run": run}, seeds=range(64))
     assert abs(done.kappa - found.kappa) - Z * done.se <= found.error, (done, found)
     assert abs(done.kappa - without.kappa) - Z * done.se > without.error, (done, without)

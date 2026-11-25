@@ -3,12 +3,13 @@ from experiments.demos.architecture_part import data_law
 from tensor_engine import ADAM, architecture_part, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.tp.kappa import Run
 from tensor_engine.validate import _ratios_of
 
 
 def _kappa(model) -> dict:
     """Matching tests: kappa's Monte Carlo at its cheapest (`tests/test_tp_kappa.py`) on a skewed target law."""
-    return {"replicas": 2, "virtual": 8, "data": data_law(model)}
+    return {"replicas": 2, "virtual": 8, "data": data_law(model), "run": Run()}
 
 
 def _model_from_setup(setup, base, depth=None):

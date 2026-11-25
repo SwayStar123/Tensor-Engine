@@ -70,7 +70,7 @@ def _parts(name, configure):
     if (a.betas, a.batch_seqs, a.seq) != (b.betas, b.batch_seqs, b.seq):
         raise ValueError(f"{name}: A and B differ in betas, batch or sequence")
     models = [graph_model(cfg) for cfg in configs]
-    part = architecture_part(*models, ADAM, betas=tuple(b.betas), batch=KAPPA_BATCH, seq_len=b.seq,
+    part = architecture_part(*models, ADAM, betas=tuple(b.betas), batch=KAPPA_BATCH, seq_len=b.seq, run=run(b),
                              data=data_law(models[1]), kappa=False)
     return configs, models, part
 

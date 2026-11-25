@@ -12,7 +12,8 @@ from experiments.release import arms
 from tensor_engine import ADAM
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.torch_model import GraphModel
-from tensor_engine.tp.kappa import _decay
+from tensor_engine.primitives.base import base_value
+from tensor_engine.tp.kappa import line_decay
 from tensor_engine.tp.program import GroupedMatrix, GrownMatrix, LimitModel
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("one_thread")]
@@ -75,7 +76,8 @@ def _misses(stored: dict, plan_: dict) -> set[str]:
 def test_graph_model_and_limit_init_are_the_trained_proxys(proxy):
     """`architecture_part.graph_model` and the `LimitModel` built from it start where the trained proxy does, parameter
     by parameter (the limit's effective weights, multiplier folded in); the model without the trace's base values (the
-    law the limit ran before) fails the same tests on every hidden matrix and decay_bias."""
+    law the limit ran before) fails the same tests wherever its base differs from the trace's (every hidden matrix,
+    decay_bias)."""
     cfg, _, plan_, _, _ = proxy
     model = architecture_part.graph_model(cfg)
     limit = _limit(model, cfg)
@@ -94,8 +96,11 @@ def test_graph_model_and_limit_init_are_the_trained_proxys(proxy):
             misses.append(name)
     assert not misses, misses
     master = GraphModel(model.graph, model.derivation, model.rules, model.shape)
+    ops = {op.param.name: op for op in reversed(model.graph.ops) if op.param is not None}
+    differs = {name for name, (kind, value) in plan_.items()
+               if kind != "zero" and abs(base_value(ops[name], master.ctx) / model.base_init[name] - 1) > 0.05}
     fired = _misses({key.rsplit("__", 1)[0]: p.detach() for key, p in master.params.items()}, plan_)
-    assert {name for name in plan_ if name.endswith(("wq.weight", "decay_bias"))} <= fired
+    assert differs and differs <= fired, sorted(differs - fired)
 
 
 def test_limit_eps_and_decay_are_the_trained_proxys(proxy):
@@ -106,7 +111,7 @@ def test_limit_eps_and_decay_are_the_trained_proxys(proxy):
     limit = _limit(architecture_part.graph_model(cfg), cfg)
     assert (cfg.eps, cfg.weight_decay) == (1e-8, 0.1)
     found = {g["name"]: (g["eps"], limit.hyper[traced.engine_name(g["name"])].eps,
-                         g["lr"] * g["weight_decay"], _decay(limit, traced.engine_name(g["name"]), cfg.weight_decay))
+                         g["lr"] * g["weight_decay"], line_decay(limit, traced.engine_name(g["name"]), cfg.weight_decay))
              for g in groups}
     assert all(abs(eps.coef / trained_eps - 1) < 1e-12 and decay > 0 and abs(lam / decay - 1) < 1e-12
                for trained_eps, eps, decay, lam in found.values()), found
