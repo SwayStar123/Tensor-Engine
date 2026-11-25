@@ -1,6 +1,5 @@
-"""`--dep-map` and the map rule (`tools/test_select.py --map`) on a small repository: each way a test file can depend
-on a change (a file it reads, a directory it lists, a function it runs, module-level state, a value another file cached,
-a broad fixture, a process it starts) selects it, and an unrelated change does not."""
+"""`tools/dep_map.py` on a small repository: the recording driver (each test file in its own process), and the map rule
+on each way a test file can depend on a change; `--select-from-map` collects every file and deselects."""
 import json
 import shutil
 import subprocess
@@ -10,56 +9,71 @@ from pathlib import Path
 
 import pytest
 
-from tools.test_select import ROOT
+import tests.conftest
+from tools.dep_map import ROOT, map_select, read_map
 
 CONFTEST = '''
     import pytest
-
-    from tests import dep_map
-
-
-    def pytest_addoption(parser):
-        dep_map.addoption(parser)
-
-
-    def pytest_configure(config):
-        dep_map.configure(config)
 
 
     @pytest.fixture(scope="session")
     def shared():
         from pkg import fix
         return fix.make()
+
+
+    @pytest.fixture(scope="session")
+    def store():
+        return {}
+
+
+    def pytest_collection_modifyitems(config, items):
+        from pkg.gate import skip_y
+        for item in items:
+            if item.nodeid.startswith("tests/test_skipped.py") and skip_y():
+                item.add_marker(pytest.mark.skip(reason="gate"))
 '''
+GETSOURCE = "import inspect\nfrom pkg.src import f\n\n\ndef test_src():\n    assert 'return' in inspect.getsource(f)\n"
+WEAK = "from pkg.weak import get\n\n\ndef test_weak():\n    assert get() == 1\n"
 FILES = {
-    ".gitignore": "__pycache__/\n",
+    ".gitignore": "__pycache__/\nignored/\n",
     "tests/__init__.py": "",
     "tools/__init__.py": "",
     "pkg/__init__.py": "",
     "pkg/helper.py": "def helper():\n    return 1\n",
     "pkg/calc.py": "import functools\n\nfrom pkg.helper import helper\n\n\n@functools.cache\ndef value():\n"
                    "    return helper()\n",
-    "pkg/compute.py": "def compute():\n    return 1\n",
-    "pkg/memo.py": "from pkg.compute import compute\n\n_MEMO = {}\n\n\ndef get():\n    if 'k' not in _MEMO:\n"
-                   "        _MEMO['k'] = compute()\n    return _MEMO['k']\n",
     "pkg/fix.py": "def make():\n    return 1\n",
+    "pkg/fill.py": "def fill():\n    return 1\n",
     "pkg/consts.py": "X = 1\n\n\ndef unused():\n    return 1\n",
+    "pkg/src.py": "def f():\n    return 1\n",
+    "pkg/weak.py": "import weakref\n\nfrom pkg.helper import helper\n\n\nclass K:\n    pass\n\n\nKEY = K()\n"
+                   "_C = weakref.WeakKeyDictionary()\n\n\ndef get():\n    if KEY not in _C:\n        _C[KEY] = helper()\n"
+                   "    return _C[KEY]\n",
+    "pkg/gate.py": "def skip_y():\n    return True\n",
     "data/table.txt": "1\n",
     "tests/conftest.py": CONFTEST,
     "tests/test_reads.py": "def test_reads():\n    assert open('data/table.txt').read()\n",
+    "tests/test_ignored.py": "def test_ignored():\n    assert open('ignored/input.txt').read()\n",
     "tests/test_lists.py": "import os\n\n\ndef test_lists():\n    assert os.listdir('data')\n",
     "tests/test_cached_a.py": "from pkg.calc import value\n\n\ndef test_a():\n    assert value() == 1\n",
     "tests/test_cached_b.py": "from pkg.calc import value\n\n\ndef test_b():\n    assert value() == 1\n",
-    "tests/test_memo_a.py": "from pkg.memo import get\n\n\ndef test_a():\n    assert get() == 1\n",
-    "tests/test_memo_b.py": "from pkg.memo import get\n\n\ndef test_b():\n    assert get() == 1\n",
+    "tests/test_weak_a.py": WEAK,
+    "tests/test_weak_b.py": WEAK,
+    "tests/test_source_a.py": GETSOURCE,
+    "tests/test_source_b.py": GETSOURCE,
     "tests/test_fix_a.py": "def test_a(shared):\n    assert shared == 1\n",
-    "tests/test_fix_b.py": "def test_b(shared):\n    assert shared == 1\n",
+    "tests/test_fix_b.py": "def test_b(request):\n    assert request.getfixturevalue('shared') == 1\n",
+    "tests/test_store.py": "from pkg.fill import fill\n\n\ndef test_store(store):\n    store.setdefault('x', fill())\n",
+    "tests/test_skipped.py": "def test_y():\n    assert False\n",
     "tests/test_const.py": "from pkg.consts import X\n\n\ndef test_x():\n    assert X == 1\n",
     "tests/test_spawn.py": "import subprocess\nimport sys\n\n\ndef test_spawn():\n"
                            "    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n",
+    "tests/test_failing.py": "def test_failing():\n    assert False\n",
     "tests/test_plain.py": "def test_plain():\n    assert True\n",
 }
-ALWAYS = {"tests/test_spawn.py"}      # a process whose execution is not recorded: every change selects it
+TESTS = sorted(name for name in FILES if name.startswith("tests/test_"))
+ALWAYS = {"tests/test_spawn.py", "tests/test_failing.py"}    # an unrecorded process; a failure at the map's commit
 
 
 def git(root, *args):
@@ -69,68 +83,101 @@ def git(root, *args):
 
 @pytest.fixture(scope="module")
 def repository(tmp_path_factory):
-    """The repository, committed, with its map (outside it) measured at that commit by an ordinary serial run."""
+    """The repository, committed (with an ignored input), and its map recorded by the driver, two files at once."""
     root = tmp_path_factory.mktemp("repo")
-    for rel, text in FILES.items():
+    for rel, text in {**FILES, "ignored/input.txt": "1\n"}.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(textwrap.dedent(text))
-    for rel in ("tests/dep_map.py", "tools/test_select.py"):
+    for rel in ("tools/dep_map.py", "tools/test_select.py"):
         shutil.copy(ROOT / rel, root / rel)
     git(root, "init", "-q")
     git(root, "add", ".")
     git(root, "commit", "-qm", "base")
-    run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist",
-                          "--dep-map", str(root.parent / "map.json")], cwd=root, capture_output=True, text=True)
-    assert run.returncode == 0, run.stdout + run.stderr
+    done = subprocess.run([sys.executable, "tools/dep_map.py", "record", "--out", str(root.parent / "map.json.gz"),
+                           "-j", "2"], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
     return root
 
 
 def selected(root) -> dict[str, str]:
-    out = subprocess.run([sys.executable, "tools/test_select.py", "--map", str(root.parent / "map.json")], cwd=root,
+    out = subprocess.run([sys.executable, "tools/dep_map.py", "select", str(root.parent / "map.json.gz")], cwd=root,
                          check=True, capture_output=True, text=True).stdout.splitlines()
     return dict(line.split("  ", 1) for line in out[:-1])
 
 
 @pytest.fixture
 def changed(repository):
-    """Apply ``{path: text or None (delete)}`` to the working tree; the tree is reset afterwards."""
+    """Apply ``{path: text}`` to the working tree, return the selection; the tree is reset afterwards."""
     def change(files):
         for rel, text in files.items():
-            path = Path(repository, rel)
-            if text is None:
-                path.unlink()
-            else:
-                path.write_text(text)
+            Path(repository, rel).write_text(text)
         return selected(repository)
     yield change
     git(repository, "checkout", "--", ".")
     git(repository, "clean", "-qfd")
+    Path(repository, "ignored/input.txt").write_text("1\n")
 
 
-def test_the_run_maps_every_test_file_and_no_change_selects_none(repository):
-    tests = sorted(name for name in FILES if name.startswith("tests/test_"))
-    assert json.loads((repository.parent / "map.json").read_text())["complete"] == tests
-    assert selected(repository) == {}
+def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(repository):
+    found = read_map(repository.parent / "map.json.gz")
+    assert sorted(found["files"]) == TESTS
+    assert {file for file, record in found["files"].items() if record["status"]} == {"tests/test_failing.py"}
+    assert selected(repository).keys() == ALWAYS
 
 
 @pytest.mark.parametrize("files, expected", [
     ({"data/table.txt": "2\n"}, {"tests/test_reads.py"}),
+    ({"ignored/input.txt": "2\n"}, {"tests/test_ignored.py"}),
     ({"data/new.txt": "x\n"}, {"tests/test_lists.py"}),
-    ({"pkg/helper.py": "def helper():\n    return 2\n"}, {"tests/test_cached_a.py", "tests/test_cached_b.py"}),
-    ({"pkg/compute.py": "def compute():\n    return 2\n"}, {"tests/test_memo_a.py", "tests/test_memo_b.py"}),
+    ({"pkg/helper.py": "def helper():\n    return 2\n"},
+     {"tests/test_cached_a.py", "tests/test_cached_b.py", "tests/test_weak_a.py", "tests/test_weak_b.py"}),
+    ({"pkg/src.py": "def f():\n    return 2\n"}, {"tests/test_source_a.py", "tests/test_source_b.py"}),
     ({"pkg/fix.py": "def make():\n    return 2\n"}, {"tests/test_fix_a.py", "tests/test_fix_b.py"}),
+    ({"pkg/gate.py": "def skip_y():\n    return False\n"}, {"tests/test_skipped.py"}),
+    ({"pkg/fill.py": "def fill():\n    return 2\n"}, {"tests/test_store.py"}),
     ({"pkg/consts.py": "X = 2\n\n\ndef unused():\n    return 1\n"}, {"tests/test_const.py"}),
     ({"pkg/consts.py": "X = 1\n\n\ndef unused():\n    return 2\n"}, set()),
     ({"pkg/helper.py": "def helper():\n    return 1  # same code\n"}, set()),
     ({"tests/test_plain.py": "def test_plain():\n    assert 1\n"}, {"tests/test_plain.py"}),
     ({"tests/test_new.py": "def test_new():\n    pass\n"}, {"tests/test_new.py"}),
-], ids=["read-file", "listed-directory", "cached-by-another-file", "module-dict-filled-by-another-file",
-        "session-fixture", "module-level", "function-not-run", "comment-only", "own-change", "new-test"])
-def test_each_dependency_selects_its_tests_and_nothing_else(changed, files, expected):
+    ({"pkg/new.py": "Y = 1\n"}, set()),
+], ids=["read-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file", "linecache-source",
+        "session-fixture-and-getfixturevalue", "conftest-hook", "fixture-value", "module-level", "function-not-run",
+        "comment-only", "own-change", "new-test", "new-module"])
+def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     assert changed(files).keys() == expected | ALWAYS
 
 
-def test_the_selectors_and_the_session_select_everything(changed):
-    every = {name for name in FILES if name.startswith("tests/test_")}
-    assert changed({"tools/test_select.py": (ROOT / "tools/test_select.py").read_text() + "\n# x\n"}).keys() == every
-    assert changed({"tests/conftest.py": textwrap.dedent(CONFTEST) + "\nX = 1\n"}).keys() == every
+def test_the_selectors_and_conftest_select_everything(changed):
+    assert changed({"tools/test_select.py": (ROOT / "tools/test_select.py").read_text() + "\n# x\n"}).keys() == {*TESTS}
+    assert changed({"tests/conftest.py": textwrap.dedent(CONFTEST) + "\nX = 1\n"}).keys() == {*TESTS}
+
+
+def test_another_environment_selects_everything_and_an_incomplete_map_is_refused(repository):
+    found = read_map(repository.parent / "map.json.gz")
+    assert map_select({**found, "environment": "other"}, repository).keys() == {*TESTS}
+    with pytest.raises(ValueError, match="test_plain"):
+        map_select({**found, "files": {k: v for k, v in found["files"].items() if k != "tests/test_plain.py"}},
+                   repository)
+
+
+def test_select_from_map_collects_every_file_and_deselects_the_unselected(monkeypatch, tmp_path):
+    """Both files are collected (imported); only the selected one's items run."""
+    chosen, other = "tests/test_require_lean.py", "tests/test_markers.py"
+    path = tmp_path / "map.json"
+    path.write_text(json.dumps({"args": []}))
+    monkeypatch.setattr(tests.conftest.dep_map, "map_select", lambda found, root: {chosen: "stub"})
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+
+    class Seen:
+        ran, deselected = set(), set()
+
+        def pytest_runtest_logreport(self, report):
+            self.ran.add(report.nodeid.split("::", 1)[0])
+
+        def pytest_deselected(self, items):
+            self.deselected.update(item.nodeid.split("::", 1)[0] for item in items)
+    seen = Seen()
+    code = pytest.main(["-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--select-from-map", str(path), chosen,
+                        other], plugins=[seen])
+    assert (code, seen.ran, seen.deselected) == (pytest.ExitCode.OK, {chosen}, {other})

@@ -570,10 +570,9 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
 
 An integration train runs, on its frozen merged head, the test files the newest master dependency map selects (all
 markers; below): the commands below with `--select-from-map MAP` in place of `--write-file-times` and
-`--expect-failure`. Every third train, and a train whose newest map is older than its last full run, runs the full suite
-instead, as do the nightly runs on master, which also refresh the map (`--dep-map map_I.json` per machine, merged with
-`python tools/test_select.py --merge MAP map_1.json ... map_12.json`). Three bounds a miss the stated assumptions let
-through to two trains when trains outpace nightlies. The full suite runs as twelve machines (I = 1, ..., 12), each after
+`--expect-failure`. Every third train, a train whose newest map is older than its last full run, and the nightly run on
+master run the full suite; the nightly also records the map (`python tools/dep_map.py record`). Three bounds a miss the
+stated assumptions let through to two trains when trains outpace nightlies. The full suite runs as twelve machines (I = 1, ..., 12), each after
 `python tools/lean_cache.py build` (warm cache):
 
 ```bash
@@ -614,17 +613,15 @@ modules together, and conftest reaches the corpus builder). `tools/test_select.p
 preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
 reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
 
-The dependency map (`tests/dep_map.py`) is recorded by an ordinary run on a clean tree with `--dep-map OUT`: per test
-file, the functions it ran, the files it read, checked or listed, the modules it imported, the broad fixtures it used
-and the processes it started (a process other than `lake` / `lean` makes it depend on everything), plus what each
-module's import ran or read; between files, caches and the repository modules' state are reset so no file reads another
-file's results. `--select-from-map MAP` (and `python tools/test_select.py --map MAP`, which prints each file's reason)
-selects, for the change from the map's commit to the working tree: the files that ran a function whose body changed;
-for a change outside function bodies (module-level code, a signature, a class body, a docstring), every file reaching
-the module through module-level imports; the readers of a changed file and the listers of a directory whose members
-changed; changed, new and incompletely mapped test files; and everything when the environment (interpreter,
-distributions, `lake`, PYTHONHASHSEED, TE_*) or a `test_select.EVERYTHING` input changed. Its residual assumptions are
-in `tests/dep_map.py`'s docstring; `tools/dep_map_mutation.py` checks the rule against injected faults.
+`python tools/dep_map.py record --out MAP.json.gz -j N [--files ...] [-- PYTEST ARGS]` records the dependency map on a
+clean tree: every test file runs alone in a fresh interpreter, which records from its start the functions it ran, the
+modules it imported, the repository paths it read, checked or listed (with what it saw, ignored files included), the
+processes it started (any but `lake` / `lean` and the shared builds makes it depend on everything), and its exit status
+(`merge` unites the maps of disjoint `--files`). `--select-from-map MAP` collects every test file and deselects all but
+those `python tools/dep_map.py select MAP` lists with a reason: new, changed or not passing at the map's commit; ran a
+function whose body changed, or any code of a module changed otherwise; saw a path that now differs; or everything,
+when the environment or an `EVERYTHING` input changed. The rule assumes test files are order-independent (assumptions
+in `tools/dep_map.py`); `tools/dep_map_mutation.py` checks it against injected faults.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts

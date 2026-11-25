@@ -22,8 +22,7 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -m "not lean"                           # no Lean toolchain needed
     python -m pytest --shard 2/3 ...                         # machine 2 of 3: whole files balanced by file_times.json
     python -m pytest -n 4 --dist loadfile --write-file-times   # refresh both tables from a complete run or shard
-    python -m pytest -n 4 --dist loadfile --dep-map OUT        # also record the dependency map (tests/dep_map.py)
-    python -m pytest -n 4 --dist loadfile --select-from-map MAP   # only the files a change since MAP's commit reaches
+    python -m pytest -n 4 --dist loadfile --select-from-map MAP   # the files a change since MAP's commit reaches
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 `--write-file-times` records durations by test class in `file_times.json` and Linux per-file peak RSS in
 `file_memory.json`. With `--dist loadfile`, files above one worker's share of `--memory-budget GiB` (Linux default:
@@ -57,14 +56,15 @@ import pytest
 import torch
 from packaging.requirements import Requirement
 
-from tests import cached, dep_map, disk_cache, prebuild
+from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
-from tools import test_select
+from tools import dep_map, test_select
 
 ROOT = Path(__file__).parent.parent
 CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of its collected tests}, from its workers
 CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
+MAP_SELECTION = pytest.StashKey[list]()     # --select-from-map: the test files whose items are not deselected
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
 FILE_TIMES = Path(__file__).with_name("file_times.json")
@@ -419,15 +419,14 @@ def pytest_addoption(parser):
     parser.addoption("--changed-since", metavar="REF",
                      help="collect only the test files a change since the git REF can affect (tools/test_select.py)")
     parser.addoption("--select-from-map", metavar="MAP",
-                     help="collect only the test files the dependency map MAP selects (tools/test_select.py)")
-    dep_map.addoption(parser)
+                     help="collect every test file, run only those the dependency map MAP selects (tools/dep_map.py)")
 
 
 def pytest_report_header(config):
     lines = [f"frontier replicas: {config.getoption('replicas')} (--replicas)"]
     if config.getoption("select_from_map") is not None:
-        lines.append(f"dependency-map selection: {len(config.stash[CHANGED_SELECTION])} of {len(suite_files())} "
-                     "test files (python tools/test_select.py --map MAP lists them with reasons)")
+        lines.append(f"dependency-map selection: {len(config.stash[MAP_SELECTION])} of {len(suite_files())} "
+                     "test files (python tools/dep_map.py select MAP lists them with reasons)")
     return lines
 
 
@@ -547,7 +546,6 @@ def merged_times(table, seconds, ran):
 
 
 def pytest_configure(config):
-    dep_map.configure(config)
     budget = config.getoption("memory_budget")
     if budget is not None and (not math.isfinite(budget) or budget <= 0):
         raise pytest.UsageError("--memory-budget needs a positive, finite number of GiB")
@@ -589,10 +587,11 @@ def pytest_configure(config):
     ref, map_path = config.getoption("changed_since"), config.getoption("select_from_map")
     if ref is not None and map_path is not None:
         raise pytest.UsageError("--changed-since and --select-from-map are two selections: give one")
-    if ref is not None or map_path is not None:     # computed once, by the controller; xdist workers get it as input
-        config.stash[CHANGED_SELECTION] = (config.workerinput["changed_selection"] if hasattr(config, "workerinput")
-                                           else changed_selection(ref) if ref is not None
-                                           else map_selection(map_path, config.getoption("replicas")))
+    worker = getattr(config, "workerinput", None)    # computed once, by the controller; xdist workers get it as input
+    if ref is not None:
+        config.stash[CHANGED_SELECTION] = worker["changed_selection"] if worker else changed_selection(ref)
+    if map_path is not None:
+        config.stash[MAP_SELECTION] = worker["map_selection"] if worker else map_selection(map_path, config)
 
 
 def changed_selection(ref):
@@ -604,15 +603,16 @@ def changed_selection(ref):
     return test_select.Graph(ROOT).select(changed)
 
 
-def map_selection(path, replicas):
-    """The test files the dependency map at ``path`` selects (a test file named on the command line runs regardless)."""
-    found = test_select.read_map(path)
-    if found["replicas"] != replicas:
-        raise pytest.UsageError(f"--select-from-map: the map was measured with --replicas {found['replicas']}")
+def map_selection(path, config):
+    """The test files the dependency map at ``path`` selects; its recording's `--replicas` must be this run's."""
+    found = dep_map.read_map(path)
+    recorded = config._parser.parse_known_args(found["args"]).replicas
+    if recorded != config.getoption("replicas"):
+        raise pytest.UsageError(f"--select-from-map: the map was recorded with --replicas {recorded}")
     try:
-        return list(test_select.map_select(found, ROOT))
-    except subprocess.CalledProcessError as error:
-        raise pytest.UsageError(f"--select-from-map: {error.stderr.strip()}") from None
+        return list(dep_map.map_select(found, ROOT))
+    except (subprocess.CalledProcessError, ValueError) as error:
+        raise pytest.UsageError(f"--select-from-map: {getattr(error, 'stderr', None) or error}") from None
 
 
 @pytest.hookimpl(wrapper=True)
@@ -680,6 +680,8 @@ def pytest_configure_node(node):
         _, node.workerinput["heavy_peaks"], _ = memory_plan(node.config, node.workerinput["workercount"])
     if CHANGED_SELECTION in node.config.stash:
         node.workerinput["changed_selection"] = node.config.stash[CHANGED_SELECTION]
+    if MAP_SELECTION in node.config.stash:
+        node.workerinput["map_selection"] = node.config.stash[MAP_SELECTION]
 
 
 def pytest_ignore_collect(collection_path, config):
@@ -962,6 +964,8 @@ def pytest_terminal_summary(terminalreporter):
 def pytest_collection_modifyitems(config, items):
     if config.getoption("shard") is not None:
         select_shard(config, items)
+    if MAP_SELECTION in config.stash:
+        deselect_unmapped(config, items)
     for item in items:
         if any(m.kwargs.get("reason") == LEAN_SKIP_REASON for m in item.iter_markers("skipif")):
             item.add_marker(pytest.mark.lean)
@@ -981,6 +985,15 @@ def pytest_collection_modifyitems(config, items):
             return (-heavy[file], file) if file in heavy else (0, "")
         items.sort(key=order)
     return result
+
+
+def deselect_unmapped(config, items):
+    """Keep the items of the map-selected files; the others are deselected, never left uncollected, so every process
+    imports what a full run's does."""
+    selected = set(config.stash[MAP_SELECTION])
+    dropped = [item for item in items if file_of(item.nodeid) not in selected]
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = [item for item in items if file_of(item.nodeid) in selected]
 
 
 def grouped_by_share(items):
