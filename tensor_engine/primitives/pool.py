@@ -123,7 +123,7 @@ class Pool(Primitive):
         from . import of
         producer = op.inputs[0].producer
         rows = 0 if producer is None else of(producer).vanishing_rows(producer, ctx)
-        if rows is None or rows in (0, math.inf):
+        if rows is None or rows == 0 or math.isinf(rows):
             return rows
         return None if ctx is None else rows // ctx.size(op.attrs["block"])
 
