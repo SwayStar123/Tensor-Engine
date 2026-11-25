@@ -1531,6 +1531,9 @@ class _ModuleRecorder(torch.fx.Interpreter):
             self.returned = [n.name for n in items]
             return value
         if isinstance(value, torch.Tensor) and value.is_floating_point():
+            # a pass-through (nn.Identity, eval dropout) returns its input: a view records the node's own gradient
+            if any(value is x for x in torch.utils._pytree.tree_leaves(self.fetch_args_kwargs_from_env(node))):
+                value = value.view_as(value)
             if node in self.stream_inputs.values() and not value.requires_grad and torch.is_grad_enabled():
                 value = value.detach().requires_grad_().clone()    # a stream's gradient is read where it enters
             if value.requires_grad:
