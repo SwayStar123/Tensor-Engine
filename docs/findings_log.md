@@ -26,7 +26,8 @@ score change stays listed.
 `understate.reselect(CONFIRM_SPAN)` selects (0.09, 0.09) on the train (at 823cfae36 and 1ebb08ed7, two cloud runs);
 #432 selected 0.08 on its own branch, without the train's other changes to `validate`'s measurements (#434's pooled
 null rows among them; which one moves it is not bisected). `CONFIRMATION` is re-pinned to the selection; the over band
-is unchanged.
+is unchanged. At 0.09 the long hunt no longer confirms seed 32's step-3 deltas of `copies17` and `ln16` (their step-1
+reads stay confirmed); `KNOWN_OPS` drops them.
 
 ## 2026-11-24 — Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose
 
