@@ -19,8 +19,8 @@ def derived(build, example, layouts, axes=AXES):
 
 
 @cache
-def residual(skip="plain"):
-    return derived(lambda width, depth: Residual(width, depth, skip), images, IMAGE)
+def residual(skip="plain", enter=None):
+    return derived(lambda width, depth: Residual(width, depth, skip, enter and enter()), images, IMAGE)
 
 
 def token_stack(block):
@@ -126,6 +126,14 @@ def test_a_stream_read_through_a_module_returning_its_input_is_the_stream(skip):
 
     assert rendered(residual(skip)) == rendered(residual())
     assert ops(residual(skip)) == ops(residual())
+
+
+@pytest.mark.parametrize("enter", [torch.nn.Identity, lambda: torch.nn.Dropout(0.0)])
+def test_a_stream_entering_its_stack_through_a_module_returning_its_input_is_the_stream(enter):
+    """The blocks read the stream through the module's node: their adds stay the stack's residuals."""
+    kinds = [op.kind for op in residual().graph.ops]
+    assert "residual" in kinds and [op.kind for op in residual(enter=enter).graph.ops] == kinds
+    assert rendered(residual(enter=enter)) == rendered(residual())
 
 
 # ----- blocks compared on the builds' concrete traces ----------------------------------------------------------------

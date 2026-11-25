@@ -3560,7 +3560,7 @@ class _Builder:
         if not isinstance(arg, fx.Node):
             return arg
         prefix = self.current_stack
-        if prefix is not None and self.stream_input.get(prefix) == arg.name:
+        if prefix is not None and self.stream_input.get(prefix) == identity_root(arg).name:
             return self.streams[prefix]
         return self.values[arg.name]
 

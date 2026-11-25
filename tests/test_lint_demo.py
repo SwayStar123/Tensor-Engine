@@ -34,8 +34,13 @@ TIMM_DEAD = ("dead", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [
                                             "scaled_dot_product_attention_probs"))
 GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
                 "weighted by the top-k values")
-SD3 = ("view: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
-       "layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule")
+SD3_ATTN = "model.transformer_blocks.0.attn."
+SD3_QK = tuple(SD3_ATTN + p + s for p in ("add_k_proj.", "add_q_proj.", "to_k.", "to_q.") for s in ("bias", "weight"))
+SD3 = [("unchecked", (), "the graph loads module buffers ['model.pos_embed.pos_embed']"),
+       ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
+       ("gauge", SD3_QK, "fixed multipliers 'hidden_states_5_scores' = n^(-1/2) (derived n^-1)"), ("gauge", SD3_QK),
+       ("gauge", tuple(SD3_ATTN + p for p in ("add_v_proj.bias", "add_v_proj.weight", "to_out.0.weight", "to_v.bias",
+                                              "to_v.weight")))]
 
 LLAMA, LLAMA_LAYER = "model.model.", "model.model.layers.0."
 LLAMA_GAUGES = [
