@@ -47,6 +47,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
+  - The arm (d) export (`architecture_part --write`) needs ~160 GiB: tok.weight's κ run holds its lookup table
+    densely (50304 × 256·2V = 12.3 GiB f64 at V = 64), ~13 copies alive in the backward (measured +2.3 / 5.0 / 10.0 GiB
+    at V = 1 / 2 / 4). Fix: hold a lookup-only parameter, its gradient, moves and Adam state on the rows the run's ids
+    reach (≤ 64), drawn by row chunks of the same stream (bit-identical when a chunk is a multiple of 16 entries);
+    first show that `Slices` and the tape's sums over its vocab slices read only those rows.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)
     (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
