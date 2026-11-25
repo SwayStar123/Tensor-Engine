@@ -47,7 +47,7 @@ from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import gradient_tracked, invariant_layers, null_blocks, onset, zero_init_params
+from .onset import gradient_tracked, invariant_layers, null_blocks, onset, orders, zero_init_params
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -1355,11 +1355,18 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
     return mono_max([e.delta[t] for t in uses if e.delta.get(t) is not None])
 
 
+def first_update(d: Derivation, name: str, optimizer) -> dict:
+    """``d``'s scales with ``name``'s update at its first step's order (`onset.orders`): a step linear in the gradient
+    is sized by its gradient at init, which can sit below its training-scale one."""
+    return d.scales | {name: replace(d.scales[name], mu=orders(d, optimizer).at("update", name, 1))}
+
+
 def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tuple:
     """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): none where a use leading it over
     ``ratios`` is two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's
-    rank-one lift) merged; opposite sides refuse (`bounds._merged`)."""
-    e = _own_reading(d, name, axis)
+    rank-one lift) merged; opposite sides refuse (`bounds._merged`). At a first step (``first_step``, the executed
+    optimizer) ``name`` steps by its step-1 update (`first_update`)."""
+    e = _own_reading(d, name, axis, None if first_step is None else first_update(d, name, first_step))
     rows = {op.output.name: e.delta[op.output.name] for op in param_uses(d.graph, name)
             if e.delta.get(op.output.name) is not None}
     m = mono_max(list(rows.values()))

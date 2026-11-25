@@ -18,6 +18,21 @@ the shipped path (`Traced.init_`, `param_groups`, `EngineOptimizer`), first step
 - Buckets 27 (seed 557), 42 (seed 591) (SGD, fixed-rank bottleneck): every missing row is an `onset.alignment_params`
   update (TRAINED_ALIGNMENT); at step one the backward sum over the fixed-fan-in up's transpose is CLT (n^-1/2), as
   measured. The referee compares the first step with training-scale change rows. Seed 593 now refuses (zero-RMS seed).
+## 2026-11-25 — The fuzzer's attention-score misses were the first step compared with trained readings
+
+archfuzz (#464) buckets 2, 17, 46 and 53 (SGD and Adam; 1/sqrt(d) and 1/d scores, with and without qk-norm): the
+scores' and probs' first-step change measured below the engine's Theta(1), W_q / W_k's own change below n^-1/4. An
+independent hand-written run (bucket 2, widths 16 .. 512, three seed sets) agrees and gives the asymptote: score
+gradient n^-1/2 (the init reading: dp = g . v sums independent terms), own dq n^-3/4, score change n^-1/2 (local
+slopes -1.1 at 16 .. 32, -0.4 .. -0.6 at 256 .. 512). No coefficient is wrong: the derived exponents are the trained
+step's (onset's fixed point, step 2 here). Two first-step readings were compared two-sided with them:
+- SGD's step 1 is sized by the init-scale gradient (W_q: n^-5/4 against n^-3/4), so its update is onset's step-1
+  n^-7/4, not mu = n^-5/4. `own` now reads the step-1 update (`validate.first_update`).
+- The scores' change reads dq . k aligned (`ACTIVATION_ALIGNMENT`); at step 1 the change from upstream (W_q dx) is
+  independent of k (CLT, n^-1/2), as the 2026-11-06 entry found, which kept the aligned reading as an upper bound.
+  `bounds` now makes a first step's change above its independent reading an upper bound floored there.
+The four buckets no longer miss (underpowered: the small widths sit below the floor). Bucket 63 (Muon) is another
+cause: gradient rows and a head bias's forward, open.
 
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 

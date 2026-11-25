@@ -1,7 +1,7 @@
 """Which derived exponents are one-sided bounds along an axis, on which side, and what each rests on.
 
 A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
-claim attained. Three such places, all read from the derivation's structure:
+claim attained. Four such places, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
     (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
     (`Derivation.unattained_grads`) are upper bounds, the gradient only along the axes on which its reading is the
@@ -12,20 +12,24 @@ claim attained. Three such places, all read from the derivation's structure:
   * a first step (no history) of a matrix with one declared outer-product use (`ParamGeometry.uses`: batch x sequence x
     broadcast copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain
     differs from its resolved gain it moves above or below its rule by that ratio; its output's change and every
-    change downstream are lower or upper bounds respectively.
+    change downstream are lower or upper bounds respectively;
+  * a first step's aligned activation sums: no training has yet correlated a change with what it contracts with, so a
+    change read aligned (`ACTIVATION_ALIGNMENT`) above its independent reading is an upper bound, that reading its
+    floor (findings 2026-11-25).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from . import claims, primitives, roles, rulelang
-from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
+from .assumptions import ACTIVATION_ALIGNMENT, GROWN_MAP_ATTAINMENT, Coherence, Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, mono_max
 from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
-from .solve import unattained_below
+from .provenance import scoped, zero_set
+from .solve import evaluate_resolved, unattained_below
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 
@@ -47,6 +51,9 @@ def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
+    if first_step is not None:
+        for key, bound in _unbuilt_alignment(d, axis).items():
+            found[key] = _with_floor_below(key, found[key], bound, axis) if key in found else bound
     return found
 
 
@@ -60,6 +67,31 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
             raise DerivationError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
     return Bound(a.side, f"{a.why}; {b.why}", a.stated if a.stated is not None else b.stated,
                  a.floor if a.floor is not None else b.floor)
+
+
+def _with_floor_below(key, a: Bound, b: Bound, axis: str) -> Bound:
+    """`_merged` of two upper bounds whose floors differ: the lower floor along ``axis`` (none if either has none), the
+    first's assumption kept."""
+    if a.side != b.side:
+        raise DerivationError(f"{key}: bounded on both sides ({a.why}; {b.why})")
+    floor = None if None in (a.floor, b.floor) else min(a.floor, b.floor, key=lambda f: f.get(axis))
+    return Bound(a.side, f"{a.why}; {b.why}", a.stated if a.stated is not None else b.stated, floor)
+
+
+def _unbuilt_alignment(d, axis: str) -> dict[tuple[str, str], Bound]:
+    independent = replace(d.assumptions, activation_alignment=Coherence.INDEPENDENT)
+    if independent == d.assumptions:
+        return {}
+    with scoped(zero_set(d)):
+        e = evaluate_resolved(d.graph, d.scales, independent, d.evaluated_factors)
+    out = {}
+    for name, delta in d.delta.items():
+        low = e.delta.get(name)
+        if delta is not None and (low is None or low.get(axis) < delta.get(axis)):
+            floor = e.attained_delta.get(name) if low is not None and unattained_below(e, name, axis) else None
+            out["delta", name] = Bound(UPPER, "a first step: its change reads a change and what it contracts with as "
+                                              "aligned, which training has not built yet", ACTIVATION_ALIGNMENT, floor)
+    return out
 
 
 def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
