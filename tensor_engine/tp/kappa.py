@@ -5,13 +5,13 @@ L_h(c): the mean cross-entropy on a held-out probe batch after group h alone tak
 independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) in the width limit
 (`program.LimitModel`) at fixed batch, positions, depth and vocabulary K. kappa = E[b] / E[a] over replicas.
 
-The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish,
-so the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature
-term vanishes), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0
-behind an eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c under a
-pure sign step, refused otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K,
-r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets are integrated over a law's targets, or are a stream's actual next tokens (`DataLaw.stream`: the
-targets the inputs shifted, so dependent on them; its replicas post-stratified, `_pooled`). A run carries no K-sized
+The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish, so
+the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature term
+vanishes), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0 behind an
+eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c under a pure sign
+step, refused otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) /
+K); the held-out targets are integrated over a law's targets, or are a stream's actual next tokens (`DataLaw.stream`:
+the targets the inputs shifted, so dependent on them; its replicas post-stratified, `_pooled`). A run carries no K-sized
 array: its readout writes a reduced class space (`_classes`) on which every hidden backward is exact. Under a step
 linear in the gradient (SGD) and a law the step's targets are integrated too (two reduced rows); otherwise they are
 sampled (one row per class of the step's targets and one for the rest). b reads fdot's square as the product of two
@@ -114,7 +114,7 @@ class FirstStep:
     ``virtual`` V, ``replicas`` per replica (rows, in seed order; stratified under a stream, `_pooled`) a and b at h
     and h / 2 at V/2, V and 2V, ``controls`` its control variates (`_controls`): what `ratio` pairs across models;
     ``doubling`` the detector's reading under `FIXED_EPS_PARTICLES`; ``strata`` under a stream per stratum (`tp.strata`)
-    its exact weight and its contributions to a and b at 2V before control variates (Richardson in the step; they sum
+    its exact weight (after `strata.collapsed`) and its contributions to a and b at 2V before control variates (Richardson in the step; they sum
     to the replicas' post-stratified a and b), None under a law."""
     kappa: float
     se: float
@@ -698,14 +698,14 @@ def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw) -> tuple[tor
                                                                              torch.Tensor | None]:
     """Per replica the row whose replica mean estimates E[row]: its held positions' ``rows`` averaged under a law, or,
     under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights (`tp.strata`);
-    under a stream also per stratum its weight and its contribution to each column (strata x (1 + columns))."""
+    under a stream also per stratum its weight after `strata.collapsed` and its contribution to each column
+    (strata x (1 + columns))."""
     if data.stream is None:
         return torch.stack([x.mean(0) for x in rows]), (), None
     labels = [strata.cells(*step[:2], *held[:2], data.vocab) for step, held in batches]
-    weight = strata.weights(data, *batches[0][0][0].shape)[0]
-    found, moved, parts = strata.pseudo(rows, labels, weight)
-    by_stratum = torch.cat([torch.as_tensor(weight.reshape(-1, 1), dtype=parts.dtype), parts], 1)
-    return found, (strata.STREAM_STRATA,) + ((strata.collapsed(moved),) if moved else ()), by_stratum
+    weight, radius = strata.weights(data, *batches[0][0][0].shape)
+    found, moved, by_stratum = strata.pseudo(rows, labels, weight)
+    return found, (strata.enclosed(radius),) + ((strata.collapsed(moved),) if moved else ()), by_stratum
 
 
 def _richardson(m: torch.Tensor) -> torch.Tensor:

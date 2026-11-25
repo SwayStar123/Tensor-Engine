@@ -121,7 +121,13 @@ def test_a_stream_whose_tokens_determine_the_next_moves_the_held_out_gain_and_an
     for data, apart in ((PERIODIC, True), (iid, False)):
         stream, law = _limit(ADAM, data, "unembed"), _limit(ADAM, _independent(data), "unembed", 2000)
         assert (abs(stream.a - law.a) > Z * math.hypot(stream.a_se, law.a_se)) is apart, (stream, law)
-        m = stream.replicas.mean(0)     # per stratum the weight and the 2V contributions, summing to a, b
-        assert stream.strata[:, 0].sum().item() == pytest.approx(1, abs=1e-12) and law.strata is None
-        assert stream.strata[:, 1:].sum(0).tolist() == pytest.approx([((4 * m[10] - m[8]) / 3).item(),
-                                                                      ((4 * m[11] - m[9]) / 3).item()])
+
+
+def test_a_streams_first_step_reports_each_strata_weight_and_contribution():
+    """`FirstStep.strata`: per stratum its weight (summing to 1) and its contributions to a and b at 2V, Richardson in
+    the step, summing to the replicas' post-stratified a and b; none under a law."""
+    stream, law = _limit(ADAM, PERIODIC, "unembed"), _limit(ADAM, _independent(PERIODIC), "unembed", 2000)
+    m = stream.replicas.mean(0)
+    assert stream.strata[:, 0].sum().item() == pytest.approx(1, abs=1e-12) and law.strata is None
+    assert stream.strata[:, 1:].sum(0).tolist() == pytest.approx([((4 * m[10] - m[8]) / 3).item(),
+                                                                  ((4 * m[11] - m[9]) / 3).item()])

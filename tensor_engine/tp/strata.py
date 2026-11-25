@@ -1,7 +1,7 @@
 """Post-stratification of a stream's first-step replicas (`tp.kappa` under `DataLaw.stream`): a held position's stratum
 is its bigram's count among the step batch's (input, target) pairs and its input id's count among the step inputs,
 binned as #466's text strata (`BIGRAMS`, `INPUTS`). The weights are the strata's law under window sampling, enumerated
-from the stream (`STREAM_STRATA`); within each stratum the mean stays a replica average."""
+from the stream (`enclosed`); within each stratum the mean stays a replica average."""
 from __future__ import annotations
 
 import functools
@@ -19,16 +19,18 @@ CHUNK = 1 << 22                     # occurrences per pass
 IDS = 4096                          # input ids per pass
 BATCH = 1 << 15                     # bigrams per expansion
 
-STREAM_STRATA = Stated(
-    "kappa stream strata",
-    "`tp.kappa` under a token stream post-stratifies the held positions on (n_bg, n_in), their bigram's count among "
-    "the step's (input, target) pairs and their input id's among the step inputs. The weights are the strata's law "
-    "under window sampling, enumerated from the stream: the held pair (x, y) at its circular bigram frequency, "
-    "independent of the R step windows, each adding its (c_x, c_xy) at a uniform start (every start enumerated), the "
-    "R-fold convolution exact. A rare bigram's expansion in the part of its window law touching (x, y) stops where "
-    f"the proved tail sum_k C(R, k) (2q)^k (q that part's mass) is below {TOLERANCE:g}: the weights are exact within "
-    "the pi-weighted sum of those tails (L1) and float rounding. The estimate is the weighted sum of the strata's "
-    "sampled conditional means")
+def enclosed(radius: float) -> Stated:
+    """What the strata's weights rest on, with their proved L1 enclosure ``radius`` (`weights`)."""
+    return Stated(
+        "kappa stream strata",
+        "`tp.kappa` under a token stream post-stratifies the held positions on (n_bg, n_in), their bigram's count among "
+        "the step's (input, target) pairs and their input id's among the step inputs. The weights are the strata's law "
+        "under window sampling, enumerated from the stream: the held pair (x, y) at its circular bigram frequency, "
+        "independent of the R step windows, each adding its (c_x, c_xy) at a uniform start (every start enumerated), "
+        "the R-fold convolution exact. A rare bigram's expansion in the part of its window law touching (x, y) stops "
+        f"where the proved tail sum_k C(R, k) (2q)^k (q that part's mass) is below {TOLERANCE:g}: the weights are exact "
+        f"within the pi-weighted sum of those tails ({radius:.2g}, L1) and float rounding. The estimate is the weighted "
+        "sum of the strata's sampled conditional means")
 
 
 def collapsed(moved: float) -> Stated:
@@ -231,7 +233,8 @@ def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor],
     """(per replica its influence row sum_s w_s (R / n_s)(T_rs - n_rs m_s) + sum_s w_s m_s, whose replica mean is the
     post-stratified estimate: m_s the pooled mean of stratum s over the R replicas' held positions ``rows`` (positions
     x columns) labelled ``strata``, n_s its pooled count, n_rs and T_rs replica r's count and row sum in it; the
-    weight collapsed from empty strata, `collapsed`; per stratum its contribution w_s m_s, strata x columns)."""
+    weight collapsed from empty strata, `collapsed`; per stratum its weight w_s after the collapse and its contribution
+    w_s m_s, strata x (1 + columns))."""
     w = torch.as_tensor(weight.reshape(-1)).clone()
     labels = torch.cat(strata)
     count = torch.bincount(labels, minlength=len(w)).to(torch.float64)
@@ -248,5 +251,6 @@ def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor],
     scale = torch.where(count > 0, w / count.clamp(min=1), torch.zeros_like(w)) * len(rows)
     parts = w[:, None] * mean
     estimate = parts.sum(0)
+    parts = torch.cat([w[:, None], parts], 1)
     return (torch.stack([(scale[s][:, None] * (x - mean[s])).sum(0) + estimate for x, s in zip(rows, strata)]), moved,
             parts)

@@ -102,7 +102,8 @@ def test_the_pseudo_rows_mean_is_the_post_stratified_estimate_and_empty_strata_c
     found, moved, parts = strata.pseudo(rows, labels, weight)
     assert moved == pytest.approx(0.3)
     assert found.mean(0).item() == pytest.approx(0.8 * (1 + 5) / 2 + 0.2 * 3)
-    assert parts.sum(0).item() == pytest.approx(found.mean(0).item()) and parts[2].item() == 0     # collapsed
+    assert parts[:, 0].tolist() == pytest.approx([0.8, 0, 0, 0, 0, 0, 0, 0.2] + [0] * 28)   # [0, 2] onto [0, 0]
+    assert parts[:, 1].sum().item() == pytest.approx(found.mean(0).item()) and parts[2, 1].item() == 0
     with pytest.raises(ValueError, match="recorded stream"):
         strata.weights(DataLaw(stream=DataLaw(stream=BURSTY, vocab=3).stream.record, vocab=3), 3, 2)
     with pytest.raises(ValueError, match="windows of 7 pairs"):
