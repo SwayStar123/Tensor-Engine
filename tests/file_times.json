@@ -1536,6 +1536,9 @@
   "fast": 168.7,
   "slow": 8.5
  },
+ "tests/test_shard_run.py": {
+  "fast": 7.9
+ },
  "tests/test_share_bound_properties.py": {
   "fast": 4.0
  },

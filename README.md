@@ -578,8 +578,10 @@ python tools/shard_run.py rerun --sha SHA --tier full --shards 12 [--at origin/m
 ```
 
 A shard expects only the failures in its own files. Each machine uploads its raw summary line, elapsed time, failures,
-collected ids and `file_times.json` / `file_memory.json` rows; `collect` checks that the shards together are
-`--collect-only -q`'s, each test once, classifies each failure against the base run, and `--write-times` merges the rows. Twelve shards spread the measured load
+collected and ran ids and `file_times.json` / `file_memory.json` rows (full tier only: the fast tier's `-m` forbids
+`--write-file-times`). `collect` fails a shard that left a collected id unrun, checks that the shards together are
+`--collect-only -q`'s (the collecting checkout needs Lean installed for the full tier), each test once, classifies
+each failure against a complete base run, and `--write-times` merges the rows. Twelve shards spread the measured load
 (`file_times.json`) at about 23 min per machine over four workers; a machine still takes at least its longest file or
 shared-build unit.
 
