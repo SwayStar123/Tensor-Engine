@@ -917,9 +917,9 @@ def measure_steps(graph, optimizer, axis: str, ratios, base: dict, base_depth: d
                   steps: tuple[int, ...] = (1,), seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN,
                   nulls: Mapping[int, NullCheck | None] | None = None) -> dict:
     """{step: (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`)} of each of
-    ``steps``: per ratio along ``axis``, every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`) at
-    that step, all steps from one run per seed and ratio (a measured update leaves the parameters and the RNG as an
-    unmeasured one does; an error at a later step may be raised before one at an earlier step's later seed).
+    ``steps``: per ratio along ``axis``, every quantity at each seed (an RMS; a parameter gradient's mean square,
+    `_POWER`) at that step, all steps from one run per seed and ratio (a measured update leaves the parameters and the
+    RNG as an unmeasured one does; an error at a later step may be raised before one at an earlier step's later seed).
 
     ``gauge``: how the derivation is rendered (`parameterize`). ``edit_rules``: maps the rendered rules to the ones run
     (e.g. one weight's init changed to test a rule against the derived one).
