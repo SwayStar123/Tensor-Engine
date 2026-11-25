@@ -333,10 +333,15 @@ checked against autograd) or whose changes the loss is invariant to (the same pa
 primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
 never reads; stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
-whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
+whose data exposure vanishes along a ray (routed experts as N grows with k fixed); coefficients read from a
+gradient that is only an upper bound (`one_sided`: no attained backward path, e.g. behind a zero-init readout); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
 from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
+
+`lint(..., limit=trace)` reports the saturated Gaussian bases of an already-run Tensor Programs limit
+(`rank_saturation`, `Trace.rank_saturated`: its rows reading them are refused) with the `virtual` that clears them; the
+limit is never run by lint.
 
 `lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
 adds the precision analyses' base-free findings: steps that stall against the weight, stored tensors drifting out of a
@@ -350,6 +355,7 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
 - **HF Llama:** nothing dead, fading, lazy or conflicting; two gauge components (the final norm's gain against
   `lm_head`; the block's with the embedding, six rescalings), each exact at c = 2 on the unrolled model and broken when
   a stream-moving one hits a single layer.
+- **timm ViT, JAX init** (zero head): every gradient upstream of the head is `one_sided` at init, cut at the head.
 - **HF ViT, timm ViT:** `k_proj.bias` (timm: the key third of `qkv.bias`) is dead in every layer (softmax over keys is
   shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
 - **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (modelled

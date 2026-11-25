@@ -10,8 +10,8 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
-from tensor_engine.assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
+from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
+from tensor_engine.assumptions import EXACT_CANCELLATION, ONE_SIDED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.findings import KINDS
@@ -921,3 +921,51 @@ def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):
     (found,) = [f for f in lint(pair("contract"), ADAM) if f.kind == "unchecked"]
     assert found.params == ("U", "W") and "order choice unchecked: U, W: " in found.reason
     assert "case split" in found.reason
+
+
+def _readout(zero: bool):
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("h", width=1), "W"), "relu", name="a")
+    g.loss(g.linear(h, g.dim("out"), "W_out", zero_init=zero))
+    return g
+
+
+@pytest.mark.parametrize("optimizer, coefficients", [(ADAM, "eps"), (SGD, "lr, weight_decay")])
+def test_a_gradient_reached_only_through_a_zero_init_weight_is_one_sided(optimizer, coefficients):
+    """W's gradient reaches the loss only through W_out, exactly zero at init: an upper bound (`unattained_grads`);
+    the coefficients read from it are the optimizer's (`gradient_coefficients`)."""
+    (found,) = [f for f in lint(_readout(True), optimizer) if f.kind == "one_sided"]
+    assert found.params == ("W",) and f"their {coefficients} are read" in found.reason
+    assert "(cut at linear 'W_out')" in found.reason
+    assert [a.name for a in found.assumes] == [ONE_SIDED]
+    assert not [f for f in lint(_readout(False), optimizer) if f.kind == "one_sided"]
+
+
+def _limit_run(virtual: int):
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tests.tp_models import dense_tanh_mlp
+    g = dense_tanh_mlp()
+    d = derive_for(g, ADAM)
+    x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    run = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, base_lr=0.02,
+                     virtual=virtual, sample=64).train(tokens, targets, 3, inputs={"x": x})
+    return g, d, run
+
+
+def test_a_saturated_limit_basis_is_reported_with_the_virtual_count_that_clears_it():
+    """At 1 particle per base unit W_h1's bases (16 particles) fill within the run; the stated `virtual` clears it,
+    which executes the fix."""
+    g, d, run = _limit_run(1)
+    found = [f for f in lint(g, derivation=d, limit=run) if f.kind == "rank_saturation"]
+    assert found and {f.params for f in found} == {("W_h1",)}
+    assert {(s.rank, s.particles, s.base) for s in run.rank_saturated.values()} == {(16, 16, 16)}
+    need = max(s.offered // s.base + 1 for s in run.rank_saturated.values())
+    assert {f"virtual >= {s.offered // s.base + 1}" for s in run.rank_saturated.values()} == {
+        f.fix.split(" (")[0].split("rerun the limit with ")[1] for f in found}
+    g, d, cleared = _limit_run(need)
+    assert not cleared.rank_saturated
+    assert not [f for f in lint(g, derivation=d, limit=cleared) if f.kind == "rank_saturation"]
+    assert not [f for f in lint(g, derivation=d) if f.kind == "rank_saturation"]

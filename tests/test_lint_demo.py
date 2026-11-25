@@ -60,6 +60,11 @@ TIMM_GAUGES = [
     ("gauge", ("model.blocks.0.attn.qkv.weight", "model.blocks.0.norm1.bias", "model.blocks.0.norm1.weight")),
     ("gauge", ("model.blocks.0.mlp.fc1.weight", "model.blocks.0.norm2.bias", "model.blocks.0.norm2.weight")),
     ("gauge", ("model.head.weight", "model.norm.bias", "model.norm.weight"))]
+# timm's JAX init zeroes the head: the gradient of every parameter upstream of it is an upper bound at init
+TIMM_ZERO_HEAD = ("one_sided", tuple(sorted(
+    {p for g in TIMM_GAUGES for p in g[1]} - {"model.head.weight"}
+    | {"model.blocks.0.attn.qkv.bias", "model.blocks.0.mlp.fc1.bias"})),
+                  "(cut at linear 'model.head.weight'): the gradient is an upper bound and their eps are read from it")
 MOE, MOE_LAYER = "model.model.", "model.model.layers.0."
 MOE_GAUGES = [
     ("gauge", ("model.lm_head.weight", MOE + "norm.weight")),
@@ -102,6 +107,7 @@ EXPECTED = {
                            *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
                                "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2]],
     "timm_vit": [TIMM_DEAD, *TIMM_GAUGES],
+    "timm_vit_zero_head": [TIMM_DEAD, TIMM_ZERO_HEAD, *TIMM_GAUGES],
     # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
     "timm_vit_fixed_heads": [TIMM_DEAD, ("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
