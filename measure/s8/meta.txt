@@ -1,0 +1,9 @@
+start_utc_epoch=1795589194
+end_utc_epoch=1795589882
+elapsed_s=688
+nproc=4
+total_ram=15 GiB
+exit_code=0
+summary=2357 passed, 2 xfailed, 12 warnings in 685.68s (0:11:25)
+max_rss_kbytes=3102380
+note=--write-file-times errors ("needs a complete run, not -m") and --expect-failure requires it; both dropped. file_rows.diff empty. Shard 8/8, PYTHONHASHSEED=0.
