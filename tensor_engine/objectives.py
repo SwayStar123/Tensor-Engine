@@ -47,7 +47,8 @@ def law(graph, t) -> str | Callable:
 def seed(graph, t) -> Mono:
     """Loss input ``t``'s backward seed per entry, one at the base, relative to the solver's convention (a sum over its
     feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,
-    times the position count under a position sum. The batch's reduction is read by `sde` alone (fixed batch here)."""
+    times the position count under a position sum. Readers at a concrete shape take it relative to the base too: a
+    reduction's base count is a base constant. The batch's is read by `sde` alone (a fixed batch here)."""
     from .counts import absolute, position_counts
     objective = graph.objectives[t]
     features = _count(objective.features, sum((dim.size for dim in t.dims), ONE), t, "feature entries")

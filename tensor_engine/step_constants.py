@@ -834,7 +834,7 @@ class StepContext:
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
-    loss_seed: float = 1.0                              # its objective's seed at the shape (`objectives.seed`)
+    loss_seed: float | None = None                      # its objective's seed at the shape (`objectives.seed`)
     law: str | None = None                              # its objective's law (`objectives.law`); None: not read
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
