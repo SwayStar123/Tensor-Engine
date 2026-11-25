@@ -12,12 +12,14 @@ step: the logits' row is not a check of the head's own rule. First step: each gr
 on the shipped executor (`validate.measure_first_step`, the released rules). A matrix's own output (`_law_uses`) is
 compared, as U = sign(G)'s move (the measured one over the isolated update's departure from sign, capped at
 OFF_SIGN_CAP), with the sign step's finite-width law on its init kernels times the derivation's step scale
-(`tests/sign_law.py`: exact under its premises, so no allowance); every other layer output with
-the derivation with that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). A check misses
-where it fails its allowance plus its seed margin, Bonferroni over the model's checks; is underpowered where that does
-not resolve its power target (a LAW row: LAW_POWER); is undefined where its measured slope is not finite and invalid
-where its prediction is not; and a listed miss must keep its category. The LAW gate is calibrated at each model's
-level and LAW row shapes on the law's own model, the margin's spread on a held-out seed block; a renderer
+(`tests/sign_law.py`: exact under its premises, so no allowance; its margin the null's own quantile at the row's
+shape, seeds and level, `_null`; its input premise read and gated the same way); every other layer output with the
+derivation with that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). A check misses where
+it fails its allowance plus its seed margin, Bonferroni over the model's checks; is underpowered where that does not
+resolve its power target (a LAW row: LAW_POWER, and never passing where its shape's null is not powered); is undefined
+where its measured slope is not finite and invalid where its prediction is not; a LAW row whose premise fails is
+undetermined; and a listed miss must keep its category. The LAW gates' nulls are checked at each model's level and
+LAW row shapes on independent pools of the law's own model, the margin's spread on a held-out seed block; a renderer
 fault fires both checks and the release gate, its predictions unchanged. Executed: conformance runs the traced module
 with `Traced.param_groups`, which the release arm's groups (`arms.make_groups`) are tied to; the first steps run
 `GraphModel` with `torch_model.param_groups`, the same rules.

@@ -1,13 +1,14 @@
 """Once per release: the rows `tests/known_misses.py` lists underpowered, re-read by the suite's checks on fresh seeds
 at PLAN's pre-specified design, one level (ERROR_RATE over those rows); one part per (model, group) into DIR, `report`
-for findings. PLAN's seeds are the power rule's on the rows as listed at 748a74f: 144 first-step seeds power all 56
-law rows; 256 conformance seeds 56 of V4.1's 59 (three need 391-519)."""
+for findings. PLAN's seeds are the power rule's on the rows as listed (the LAW rows' by the 1/√seeds scaling of their
+null's margin, `LawCheck.seeds_needed`): 208 first-step seeds cover all 81 LAW rows (at most 201 needed); 256
+conformance seeds 56 of V4.1's 59 (three need 391-519)."""
 import argparse
 import json
 import subprocess
 from pathlib import Path
 
-PLAN = {"first_seed": 1000, "rows": 115, "seeds": {"release first step": 144, "release conformance": 256}}
+PLAN = {"first_seed": 1000, "rows": 140, "seeds": {"release first step": 208, "release conformance": 256}}
 DIR = Path(__file__).resolve().parents[1] / "results" / "release_verification"     # gitignored
 CHECKS = {"release first step": "_first_steps", "release conformance": "_conformance"}
 
@@ -46,7 +47,8 @@ def run(model: str, group: str) -> dict:
     from tests import test_release_checks as checks_module
     head, keys, at = _head(), rows()[model, group], level()
     build = getattr(checks_module, CHECKS[group])
-    checks = build(model, first_seed=PLAN["first_seed"], seeds=PLAN["seeds"][group])
+    nulls = {"level": at} if build is checks_module._first_steps else {}     # LAW rows' nulls at this level
+    checks = build(model, first_seed=PLAN["first_seed"], seeds=PLAN["seeds"][group], **nulls)
     found = checks_module._missed({key: checks[key] for key in keys}, level=at)
     part = {"head": head, "plan": PLAN, "level": at, "model": model, "group": group,
             "rows": {repr(key): {"verdict": found[key][0] if key in found else "pass",
