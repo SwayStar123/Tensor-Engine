@@ -840,7 +840,8 @@ PLANTED |= {premise_checks.sphere_iterates_on_radius: (_raw_sphere(True), _raw_s
 
 BINDINGS |= {
     RAW_SPHERE_ON_RADIUS: (premise_checks.sphere_iterates_on_radius,
-                           lambda: shipped(spectrum._branch(), spectrum.BRANCH, {"stream": 1}, optimizer=RAW_ROW_SPHERE),
+                           lambda: shipped(spectrum._branch(), spectrum.BRANCH, {"stream": 1},
+                                           optimizer=RAW_ROW_SPHERE),
                            _stated_on_params),
 }
 
