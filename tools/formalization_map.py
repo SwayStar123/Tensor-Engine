@@ -675,7 +675,8 @@ ASSUMPTION_DISPOSITIONS = {
     "damped normalisation floor": "conditional modelling assumption — the filtered gradient staying above Muon's damping is a trained-weight property, the damping part of attained step magnitude (docs/research/gain_cotangent_nondegeneracy.md)",
     "dictionary frame gap": "conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights",
     "cotangent mean share": "conditional modelling assumption — the cotangent position mean can vanish or decay with width",
-    "centred-gradient remainder dominance": ("conditional modelling assumption — the centred gradient can dominate its "
+    "centred-gradient remainder dominance": "checked at init on the sampled batches of the base build (`premise_checks.centred_remainder`) — refuted there behind GELU and ReLU",
+    "centred-gradient remainder dominance beyond the sample": ("conditional modelling assumption — the centred gradient can dominate its "
                                              "rank-one mean term; `claims.LINEAR_MEAN_DECOMPOSITION` proves the split "
                                              "G = N k b mu^T + R it bounds, not the bound"),
     "key-contrast witness": "conditional modelling assumption — per-position factors need not vary the shared mean's projection",
@@ -721,7 +722,8 @@ ASSUMPTION_DISPOSITIONS = {
     "module init redrawn": "conditional statistical model, not proved — the two-seed zero-mean test is calibrated under an i.i.d. zero-mean Gaussian null; dependence between the module's entries is not kept",
     "rank_one_gradient": "checked at init on the base build (`premise_checks.rank_one_gradient`) — the gradient need not be rank one",
     "rank_one_gradient beyond the sample": "conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans",
-    "rank reading": ("conditional modelling assumption — min(R, b_in, b_out) only bounds the gradient's rank; "
+    "rank reading": "checked at init on the base build (`premise_checks.capped_rank_gradient`) — the read counts need not be attained",
+    "rank reading beyond the sample": ("conditional modelling assumption — min(R, b_in, b_out) only bounds the gradient's rank; "
                      "attaining it needs generic per-step inputs and gradients, its regime holds within the recorded "
                      "crossovers; past step one the use count carries its lag lift (`calculus.LAG_LIFT`)"),
     "input set drift": ("conditional modelling assumption — a distinct-input cap whose inputs depend on trained parameters "
