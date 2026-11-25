@@ -39,7 +39,7 @@ from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
-from .provenance import coherent_at_init, correlated_operands, init_provenance
+from .provenance import coherent_at_init, correlated_operands, init_provenance, zero_mean
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales
 from .torch_bridge import param_groups as bridge_param_groups
@@ -205,7 +205,12 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           init_growth=self.init_growth, zero_mean=self._zero_mean)
+
+    def _zero_mean(self, name: str) -> bool:
+        """Whether tensor ``name``'s entries have mean zero at init, by the derivation's parities
+        (`provenance.zero_mean`)."""
+        return zero_mean(name, init_provenance(self.graph, self.derivation_init))
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
