@@ -1526,14 +1526,16 @@ def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient
 def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mono | Undetermined:
     """The action gain ``name``'s first step adds over its rules': the update's gain (`rules.update_gains`, its
     structure and rank cap) with its rank read off the first step's counts ("auto", `step_one_rank`) less the gain at
-    the rank its rules read; zero where they agree. Undetermined where the counts are not declared, or where a sign
-    step's P_eff grows along ``axis`` (as `bounds.rank_one_lifts` refuses it)."""
+    the rank its rules read; zero where they agree or no rank setting runs. Undetermined where the counts are not
+    declared, or where a sign step's P_eff grows along ``axis`` (as `bounds.rank_one_lifts` refuses it)."""
     r = d.params[name]
     if not r.param.is_matrix:
         return Mono()
+    first = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="auto").first_step_probe()
+    if first == optimizer.first_step_probe():       # no rank setting: one update at every rank
+        return Mono()
     if step_one_rank(r.geometry) is None:
         return Undetermined("its first step's rank counts are not declared")
-    first = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="auto").first_step_probe()
     positions = mono_max([op.attrs.get("action_positions", op.attrs.get("positions")) or ONE
                           for op in param_uses(d.graph, name)])
     structures = [opt.structure_for(r.param, r.geometry) for opt in (first, optimizer)]
