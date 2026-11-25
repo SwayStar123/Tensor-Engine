@@ -1,7 +1,7 @@
 /- Proofs of the Decay claims (`tensor_engine/claims/decay.py`): the tangent-momentum equilibrium (and its exact
    rotating witness in ℂ), the coherence certificate with its attained extremes and the biased-sign witness, and the
-   radius and target-decay branches. -/
-import TensorEngine.Generated.Decay
+   radius and target-decay branches (the decay box: `Proofs/DecayBox.lean`). -/
+import TensorEngine.Proofs.DecayBox
 import TensorEngine.Proofs.SchedulesWd
 import Mathlib.Analysis.InnerProductSpace.Basic
 import Mathlib.Analysis.Calculus.Deriv.Mul
@@ -378,6 +378,7 @@ theorem decay_coherence_certificate_identity_holds : decay_coherence_certificate
   Decay.certificate_identity
 theorem decay_radius_branches_identity_holds : decay_radius_branches_identity := Decay.radius_identity
 theorem decay_adam_tangent_orbit_identity_holds : decay_adam_tangent_orbit_identity := Decay.adam_orbit
+theorem decay_box_identity_holds : decay_box_identity := Decay.box_identity
 
 namespace Decay
 

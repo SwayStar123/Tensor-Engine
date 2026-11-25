@@ -1,5 +1,7 @@
 /- Width-dependent scalars on the rank-free route at the claim level (`netsor_initial_scalars`; the proof is
    `scalar_master_I` in `Stable.lean`), and the witness class c_i · g(u) (`stableLipAt_coord_mul`). -/
+import TensorEngine.Generated.ProgramsAS
+import TensorEngine.Proofs.ProgramsAS.InvSq
 import TensorEngine.Proofs.ProgramsAS.Stable
 
 open MeasureTheory Filter Topology

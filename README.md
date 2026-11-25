@@ -187,6 +187,7 @@ for preconditioning, or LAMB / LARS for weight-relative steps, and the table cha
 
 ```python
 from tensor_engine import validate
+from tensor_engine.verification import summary
 
 model = MLP(16)
 scale = {"width": 16}
@@ -195,19 +196,28 @@ groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, b
                              base_weight_decay=0.01)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
-checks = validate.module_conformance(
-    MLP, example, traced, derivation, rules, ADAM,
-    ratios=(4, 8, 16), seeds=60, device="cpu",
-)
-failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, validate.SMALL_SIZES)]
-assert not failures, "\n".join(failures)
+verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)})
+print(summary(verified.rules))     # every coefficient not passed on this model, with what was measured and why
 ```
+
+`verify` traces, derives, renders and measures the user's module: a pilot run sizes a confirmation run on fresh seeds
+to the seeds each check needs for 80% power against an exponent off by `validate.DEPARTURE` (1/4) beyond the
+finite-size allowance, and only the confirmation is judged, at the level and on the tests the pilot froze (5% split
+over every axis's tests). Each coefficient gets a `verification.Outcome` per axis (`tensor_engine.coverage`): passed or
+bounded only on the sides a check identifies (the coefficient's exponent off by `coverage.ALTERNATIVE`, 1/2, moves the
+check's derived exponent by the allowance plus 1/4), consistent where only its execution or its law is checked (a
+masked init, eps against its optimizer's law, decay within the whole step), underpowered, failed, refused or
+unchecked, each with why. The checks: the forward size and change of its uses, its gradient, its executed init, its
+own step's change of its uses (`own`) and of the loss inputs (`step`), its decay's, its eps, and whether its gradient
+is above the float rounding the probe resolves (a loss-invariant class fails its lr, eps and decay). Gradients are
+measured at the first step, so they are compared with the derivation's init reading (`gradient_scale`), which an onset
+eps is sized at. Every check observes the init or the first step: an lr, eps or decay cell is at best `onset` (its
+trained regime is unchecked), never passed.
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
 reference path checked equal to the op, and top-k selections are held over the step.
-`validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived; `off` fails any check whose
-sampling margin exceeds it ("underpowered") and names the seeds needed (at 60 seeds the power rule held for this model when written).
+`validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived.
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
@@ -292,14 +302,17 @@ The search objective and data belong to the user; training runs never feed the d
 coefficients transfer automatically. Batch and duration transfer are less strongly validated than width transfer and
 should be checked for the target workload.
 
-Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered): on `transformers`' `LlamaForCausalLM` and `timm`'s
-`VisionTransformer`, driven only through this API, the engine's optimal base lr stays within 0.75 octaves from width 64
-to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls 0.5-0.8 octaves per width doubling; along depth (2 to 8)
-it stays within the thresholds, noise-limited. With no clipping and no 1-D decay in any arm, the transferred engine is
-within the registered tolerance of tuned SP at width 512 on Llama (worse in all three paired seeds) and trails it by 5%
-on ViT, as μP does. 400 steps, far below TP5's minimum scale. Numbers, confounds and run commands (about 4.3 h plus
-2.8 h for the matched follow-up on 4 CPU cores): `docs/findings_log.md` (2026-10-31) and the module's docstring. A
-per-role lr diagnostic (`experiments/hf_pergroup.py`) puts ViT's gap in per-role base constants (findings 2026-11-01).
+Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered): on `transformers`' `LlamaForCausalLM` and
+`timm`'s `VisionTransformer`, driven only through this API, the engine's optimal base lr stays within 0.75 octaves from
+width 64 to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls 0.5-0.8 octaves per width doubling; along depth
+(2 to 8) it stays within the thresholds, noise-limited. With no clipping and no 1-D decay in any arm, the transferred
+engine's paired test-loss excess over tuned SP at width 512 is +0.016 (1.3% of tuned SP's loss) on Llama, one-sided 95%
+bound +0.034 to +0.038 (2.8-3.1%; worse in 3/3 seeds), and +0.089 (5.5%) on ViT (3/3 seeds, bound not recorded). The
+curvature-derived margin Δ, and with it the difference in units of Δ and a non-inferiority verdict, is not computable
+from the stored data: apply your own budget to the bound. 400 steps, far below TP5's minimum scale. Numbers, confounds
+and run commands (about 4.3 h plus 2.8 h for the matched follow-up on 4 CPU cores): `docs/findings_log.md` (2026-10-31)
+and the module's docstring. A per-role lr diagnostic (`experiments/hf_pergroup.py`) puts ViT's gap in per-role base
+constants (findings 2026-11-01).
 
 Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when composed of supported primitives. Pass
 `axes={"width": (32, 64), "depth": (1, 2)}` for multiple axes; repeated residual stacks are discovered structurally.
@@ -430,6 +443,24 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 | tanh chain, layers 0 to 3 | 15, 78, 7.1e3, 1.5e4 |
 | residual MLP, largest over matrices (relu / tanh) | 624 / 157 |
 
+### Finite-width sign crossover
+
+A sign or first-step Adam step's action has two terms whose energies are equal at the fan-in h (πP_eff/2 − 1 in the
+sign limit, where the action's slope is 3/4), P_eff the effective position count it reads (`effective_positions`:
+token collisions, a declared value, init kernels, a Gaussian law; for a lookup read at init, `ceiling`'s
+cotangent-free bracket [1/T, E c_max / T]). Step one's action follows the derived lr exponent
+within a tolerance from that tolerance's onset (P300 (14), `SignAction.onsets`). P_eff and h do not determine the width
+drift of the loss-optimal lr (a referee's two-group toy on its plateau has a drifting optimum). Predictions cover lookup
+reads (the collision count, only where the read's input is an odd position-wise map of one token lookup, at the id
+count and T it was computed for) and reads given a caller-supplied input law; every other sign read (no law declared
+or derived for it, mixed inputs, a parameter with several uses) and every axis along which P_eff is not fixed has an
+undetermined step-one crossover.
+`finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` gives each read's conditional step-one
+prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined
+(an uncertified estimate of P_eff, such as one kernel draw or the Poissonized collision count, decides nothing and is
+shown as advisory);
+`finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule or predicts an optimum.
+
 ## Ablation-transfer demos (pending)
 
 Zero-shot lr transfer along width on one Llama skeleton, under three ablations in which only an engine-decided factor
@@ -457,7 +488,7 @@ stays the user's. Not landed yet.
 
 | | |
 |---|---|
-| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance; the batch power is derived, the lr's token power is an asserted exponent γ_D, `TrainingScale.noise_dominated(duration_exponent=...)`, undetermined without it), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
+| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance; the batch power is derived, the lr's token power is an asserted exponent γ_D, `TrainingScale.noise_dominated(duration_exponent=...)`, undetermined without it), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n) (step one's action, not the loss-optimal lr: "Finite-width sign crossover"). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax (over attention keys or a feature dim such as a router's experts), learned score biases, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
 | **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor (factored second moment, update clipping), Adam-mini (block second moments from the parameter's structure), Muon, NorMuon, AdaMuon, Shampoo, SOAP, AdEMAMix, MARS (approximate form), LAMB and LARS (weight-relative steps), plus blocking and grafting, update-RMS matching and QK-Clip. Momentum filters are taps plus geometric tails (`linear_filter.py`). `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`) without per-layer choices. A tied or packed parameter takes its governing use's step rescaled into every use's ball (`max_norm`). `Sphere(...)` puts any of them on a hypersphere (`step="tangent"`: steepest descent on its tangent space, with a certified gap, for a transform whose direction is a norm ball's LMO; for a tied parameter within max(1, C) / (1 - gap) of it); `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Precision** (`formats.py`, `precision/`) | Number formats as spec constants (fp32, bf16, fp16, fp8 E4M3 / E5M2, MX block scaling) against each tensor's exponents: update stagnation, stochastic rounding against batch noise, overflow / underflow, per-group fp16 loss-scale windows, fixed-scale drift per gauge (any format; fp8 the main case), accumulation error from each primitive's declared sums. Crossing sizes are evaluated only at base values the caller supplies. |
@@ -467,7 +498,8 @@ stays the user's. Not landed yet.
 
 Defaults preserve slow-memory Adam and fixed-memory post-filter normalisers. Adam may instead be declared hybrid
 (fixed beta1, slow beta2); under `TrainingScale.noise_dominated(duration_exponent=γ_D)` its lr scales as `B^1/2 D^γ_D`,
-decay as its per-step `B/D` over lr and epsilon as `B^-1/2`; γ_D = −½ is the matched horizon (D / B_simple fixed).
+decay as its per-step `B/D` over lr and epsilon as `B^-1/2` (co-scaled with √v, a stated default; Complete(d)P's
+`√(D/B)` is a recorded disagreement); γ_D = −½ is the matched horizon (D / B_simple fixed).
 
 Adding a primitive or an optimizer means writing one small rule. Nothing in the engine is specific to an
 architecture, a layer role or an optimizer. Roles such as "embedding" or "readout" are derived from the
