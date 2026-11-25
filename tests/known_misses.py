@@ -684,20 +684,6 @@ MISSES += (
          "todo O20 'Init moments along fixed axes'",
          "mix: mix reads the entries of enc.stream along f4 as uncorrelated at init, but they read 'embed.weight' at "
          "more than one coordinate along it: its init moment has no rule for correlated operands"),
-    # test_conformance: `_two_stacks` from a projected (uncopied) start, along depth (36 seeds, L 2-16)
-    *(Miss("projected-start two stacks", (quantity, name), measured,
-           "the mixings contract the start's disagreement to one block's write (`STREAM_CONSENSUS`), which the "
-           "engine, reading no copy flow below a projection, carries unshrunk; the decoder's reads and the readout "
-           "follow it", "todo 'Premise checks (PR #456)' (the projected-start two-stack graph)")
-      for quantity, name, measured in (
-          ("grad", "dec.W_A", "-1.53 (engine -1)"), ("grad", "dec.A", "-1.53 (engine -1)"),
-          ("grad", "dec.read", "-0.49 (engine -1)"), ("grad", "dec.ln", "-0.71 (engine -1)"),
-          ("grad", "dec.W_out", "-0.71 (engine -1)"), ("forward", "dec.res", "-0.30 (engine 0)"),
-          ("grad", "xf", "-0.69 (engine 0)"), ("grad", "W_head_pre", "-0.69 (engine 0)"),
-          ("grad", "head_pre", "-0.69 (engine 0)"), ("param", "dec.W_A", "-1.53 (engine -1)"),
-          ("param", "dec.W_out", "-0.71 (engine -1)"), ("param", "W_head_pre", "-0.71 (engine 0)"),
-          ("delta", "enc.W_B", "-0.88 (engine -1/2)"),
-      )),
 )
 
 

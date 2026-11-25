@@ -260,7 +260,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Premise checks (PR #456).** Open: the zoo refutations of findings 2026-11-24; `tap gradient independence` (no
   planted violation fires yet); release loss-reading checks need the training objective traced; on DeepSeek V4.1
   `spread_attention` / `spread_pooling` are unmeasured (the mHC mix reads `embed.weight` at more than one coordinate). A
-  two-stack mHC graph with a projected start misses along depth (13 rows in tests/known_misses.py; findings 2026-11-25):
+  two-stack mHC graph with a projected start misses along depth (13 rows, strict xfail owned by the #473 lead; findings 2026-11-25):
   contract a start's disagreement by the mixings, choosing which block sets `W_B`'s init and lr. Master's statements
   labelled in the merge but checkable at init or the first steps: `declared damping`, `repeated selection` (as
   `use_sum_noncancellation`), `first-step sign action law` and `Gaussian sign response` (Gaussian, independent

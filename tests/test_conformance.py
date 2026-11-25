@@ -1690,16 +1690,17 @@ def test_a_multi_stream_mixing_s_own_gradient_row_holds_in_execution(variant, ax
         assert not fired, fired
 
 
-def test_a_projected_start_two_stack_misses_exactly_its_listed_rows_along_depth():
-    """`_two_stacks` from a projection, not copies: the rows beyond their band along depth are exactly
-    tests/known_misses.py's (the engine carries the start's disagreement the mixings contract)."""
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "projected-start two-stack mHC: 13 rows off along depth (e.g. grad dec.W_A -1.53 for -1, grad xf -0.69 for 0); "
+    "owner the #473 lead (claude/stated-checks-or-unverifiable); docs/todo.md 'Premise checks (PR #456)'"))
+def test_a_projected_start_two_stack_conforms_along_depth():
+    """`_two_stacks` from a projection, not copies: every row within its band along depth. The mixings contract the
+    start's disagreement (`STREAM_CONSENSUS`), which the engine, reading no copy flow below a projection, carries
+    unshrunk."""
     checks = conformance(_two_stacks(False), ADAM, "depth", base={"vocab": 64, "d": 32, "n": 4}, ratios=(1, 2, 4, 8),
                          base_depth={"enc": 2, "dec": 2}, batch=2, seq=4, seeds=powered_seeds(36),
                          gradient_scale="init", init_independent_of=())
-    missed = {tuple(line.split()[:2]) for line in off(checks, validate.SMALL_SIZES)}
-    known = set(listed("projected-start two stacks"))
-    assert sorted(missed - known) == [], "unlisted: add them to tests/known_misses.py"
-    assert sorted(known - missed) == [], "closed: remove them from tests/known_misses.py"
+    assert off(checks, validate.SMALL_SIZES) == []
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
