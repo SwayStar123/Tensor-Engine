@@ -445,17 +445,21 @@ def deep(value, seen: dict, defined) -> int:
         return hash((cls.__name__, value))
     seen[key] = key     # a cycle reads the identity
     if isinstance(value, dict):
-        found = hash(frozenset((deep(k, seen, defined), deep(v, seen, defined)) for k, v in value.items()))
+        found = hash(pairs(value.items(), seen, defined))
     elif isinstance(value, (list, tuple)):
         found = hash((cls.__name__, tuple(deep(item, seen, defined) for item in value)))
     elif isinstance(value, (set, frozenset)):
         found = hash((cls.__name__, frozenset(deep(item, seen, defined) for item in value)))
     elif defined(value if isinstance(value, type) else cls) and hasattr(value, "__dict__"):
-        found = hash((key, deep(dict(vars(value)), seen, defined)))
+        found = hash((key, pairs(vars(value).items(), seen, defined)))    # (no temporary: `seen` keys on ids)
     else:
         found = key
     seen[key] = found
     return found
+
+
+def pairs(items, seen: dict, defined) -> frozenset:
+    return frozenset((deep(key, seen, defined), deep(value, seen, defined)) for key, value in items)
 
 
 def fingerprint() -> tuple[dict[str, object], dict[str, tuple[str, dict[str, int]]]]:
