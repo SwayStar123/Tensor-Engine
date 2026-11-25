@@ -290,16 +290,9 @@ class Silent(ShippedModel):
         return {}
 
 
-def _claims_one_dead(live, key):
-    """Liveness claiming a W_in coordinate of a live hidden unit dead (`test_gradient_checks`)."""
-    dead = torch.zeros_like(live.params[key])
-    dead.view(-1)[-1] = key.startswith("W_in")
-    return dead
-
-
 def _contradicting() -> object:
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(Liveness, "proved", _claims_one_dead)
+        patch.setattr(Liveness, "proved", gradient.claims_one_dead)
         return dense_gradient_support(gradient._shipped(gradient._dense_mlp(), gradient.MLP,
                                                         edit=gradient._zero_hidden_unit), seeds=gradient.SEEDS)
 

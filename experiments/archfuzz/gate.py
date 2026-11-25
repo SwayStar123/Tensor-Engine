@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP
+from tensor_engine.checks import Passed
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.validate import Check, Finding as Deterministic, module_conformance, n_tests, t_isf
 
@@ -126,7 +127,7 @@ def suspects(pilot: Mapping[Key, Check], band: float) -> list[Key]:
     return [k for k, c in gated(pilot).items() if excess(c) > band]
 
 
-def _powered(check: Check, band: float, level: float) -> bool:
+def _powered(check: Check, band: float, level: float) -> Passed:
     return math.isfinite(check.se) and check.seeds_needed(band, level) is None
 
 

@@ -269,7 +269,10 @@ SMALL = {
                                                            (np.zeros((2, 2)),), [(np.zeros((3, 3)),)]),
     "tensor_engine.use_kernels:Uses.spread_across_matrix": guards(
         lambda s: Uses(np.eye(2), 0.0, None, s).spread_across_matrix, (np.zeros((2, 2)),), [(np.zeros((3, 3)),)]),
-    "tensor_engine.use_kernels:_variance": guards(_variance, (1.0, 1, "v"), [(-1.0, 1, "v")]),
+    "tensor_engine.use_kernels:_variance": guards(       # tr(A B) = -6 of two structures that are not covariances
+        _variance, (2.0, Uses(np.eye(2), 0.0), Uses(np.eye(2), 0.0), 1, "v"),
+        [(-6.0, Uses(np.array([[1.0, -2.0], [-2.0, 1.0]]), 0.0), Uses(np.array([[1.0, 2.0], [2.0, 1.0]]), 0.0), 1,
+          "v")]),
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
     "tensor_engine.copies:centered": guards(_centered, (ONE,), [(None,)], DerivationError),
     "tensor_engine.step_correlation:decay_correlation_factor": guards(

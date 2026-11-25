@@ -13,9 +13,9 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import (ADAM, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, latent,
+from tensor_engine import (ADAM, SGD, Coherence, Mono, bounds, calculus, depth_law, derive_for, desiderata, latent,
                            nondegeneracy, seeded, solve)
-from tensor_engine.along import Along
+from tensor_engine.along import INDEPENDENT, Along
 from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     Sphere)
@@ -24,7 +24,7 @@ from tensor_engine.claims.lipschitz import _growth
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.frontend import trace
-from tensor_engine.graph import Graph
+from tensor_engine.graph import POSITION_INDEX, Graph
 from tensor_engine.latent import Latent
 from tensor_engine.lp import SearchCertificate
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
@@ -37,6 +37,7 @@ from tensor_engine.primitives.act import Act
 from tensor_engine.primitives.base import GatedStatistic, UnsupportedFirstStepError
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import FeatureSoftmax
+from tensor_engine.primitives.linear import Linear
 from tensor_engine.primitives.pool import Pool, pool
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
@@ -76,6 +77,14 @@ def _chain(frozen: bool = False, **attrs) -> Graph:
     if frozen:
         g.freeze("W_2")
     next(op for op in g.ops if op.param is not None and op.param.name == "W_2").attrs.update(attrs)
+    return g
+
+
+def _gained_ids() -> Graph:
+    """A gain on position ids, which declares no column gradient (`tests.test_seeded`)."""
+    g = Graph(seq=Mono.of(seq=1), uses=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    g.loss(g.linear(g.gain(g.input("ids", d, encoding=POSITION_INDEX), "G", (d,)), d, "W"))
     return g
 
 
@@ -136,8 +145,8 @@ def _scaling(coupling=Mono(), momentum=Mono(), decay=None):
 WIDE, NARROW = Mono.of(width=1), Mono.of(width=-1)
 SEEDED = {
     "tensor_engine.seeded:escape_steps": guards(seeded.escape_steps, (0.1, 0.01), [(0.0, 0.01), (0.1, 2.0)]),
-    "tensor_engine.seeded:momentum_log_growth": guards(seeded.momentum_log_growth, (0.1, 0.9), [(0.1, 1.0),
-                                                                                                (0.1, 0.9, 1.0)]),
+    "tensor_engine.seeded:momentum_log_growth": guards(seeded.momentum_log_growth, (0.1, 0.9), [
+        (0.1, 1.0), (0.1, 0.9, 1.0), (-0.1, 0.9)]),
     "tensor_engine.seeded:reordered_sum_seed": guards(seeded.reordered_sum_seed, (1e-3, 4, True), [(1e-3, 1, True)]),
     "tensor_engine.seeded:_use": _against(lambda: seeded._use(_linear_chain(), "W_1"),
                                           (lambda: seeded._use(_linear_chain(), "W_9"), ValueError),
@@ -156,15 +165,18 @@ SEEDED = {
     "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), None), [(Mono(), WIDE)],
                                               raises=DerivationError),
     "tensor_engine.seeded:reductions": guards(seeded.reductions, (_linear_chain(), "W_2"), [
-        (_chain(parameter_detached=True), "W_2")], raises=DerivationError),
+        (_chain(parameter_detached=True), "W_2"), (_chain(unread=True), "W_2"), (_chain(support_over="hidden"), "W_2"),
+        (_gained_ids(), "G")], raises=DerivationError),
     "tensor_engine.seeded:path_reductions": guards(seeded.path_reductions, (_linear_chain(), "W_1", "W_2"),
                                                    [(_curved_pair("norm"), "W_1", "W_2")], raises=DerivationError),
     "tensor_engine.seeded:symmetric_pairs": Plant(lambda: _symmetric(True), lambda: _symmetric(False),
                                                   raises=DerivationError),
     "tensor_engine.seeded:EscapeScaling.__post_init__": guards(_scaling, (), [(WIDE,), (NARROW, Mono(), Mono())],
                                                                raises=DerivationError),
-    "tensor_engine.seeded:EscapeScaling.steps": guards(_scaling().steps, (0.1, 0.01, {}), [(0.1, 0.01, {}, 1.0, 0.0,
-                                                                                            0.1)]),
+    "tensor_engine.seeded:EscapeScaling.steps": (
+        *guards(_scaling().steps, (0.1, 0.01, {}), [(0.1, 0.01, {}, 1.0, 0.0, 0.1), (0.1, 0.01, {}, 1.0, 1.0)]),
+        Plant(lambda: _scaling(momentum=NARROW).steps(0.1, 0.01, {"width": 0.5}),
+              lambda: _scaling().steps(0.1, 0.01, {}), raises=ValueError)),
     "tensor_engine.seeded:escape_scaling": _against(_escape, (lambda: _escape("gradient_coupled_l2"), DerivationError),
                                                     (lambda: _escape("one_minus_beta1", NARROW), DerivationError)),
 }
@@ -231,14 +243,21 @@ def _quadrature_call() -> tuple:
 
 
 def _quadrature(finite: bool):
-    """`_quadrature` at its recorded draws, the first draw's first gradient signal not finite unless ``finite``."""
+    """`_quadrature` at its recorded draws, the first draw's first use stepped by a user's transform whose first-step
+    gain is not finite unless ``finite``."""
     draws, replicas = _quadrature_call()
     if not finite:
         draw = draws[0]
         key = next(iter(draw.entries))
         entry = draw.entries[key]
-        law = dataclasses.replace(entry.law, delta=dataclasses.replace(entry.law.delta, rms=float("nan")))
-        draws = [dataclasses.replace(draw, entries={**draw.entries, key: dataclasses.replace(entry, law=law)}),
+        transform = entry.transform
+        with mock.patch.object(calculus, "_TRANSFORMS", []):      # outside the engine's registry
+            class Unbounded(type(transform)):
+                def first_step(self, law, betas):
+                    return dataclasses.replace(super().first_step(law, betas), gain=float("inf"))
+        unbounded = Unbounded(**{f.name: getattr(transform, f.name) for f in dataclasses.fields(transform) if f.init})
+        draws = [dataclasses.replace(draw, entries={**draw.entries,
+                                                    key: dataclasses.replace(entry, transform=unbounded)}),
                  *draws[1:]]
     with mock.patch.multiple(latent, **FEW):
         return latent._quadrature(draws, replicas)
@@ -452,8 +471,9 @@ SINKHORN = {
         _sinkhorn_step, (lambda: _sinkhorn_steps(extra=True), UnsupportedFirstStepError),
         (lambda: _sinkhorn_step(lambda z: dataclasses.replace(z, along=None)), UnsupportedFirstStepError),
         (lambda: _sinkhorn_steps(8), UnsupportedFirstStepError)),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward": Plant(
-        lambda: _sinkhorn_step(g=Stat(1.0, along=None)), _sinkhorn_steps, raises=UnsupportedFirstStepError),
+    "tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward": tuple(
+        Plant(lambda g=g: _sinkhorn_step(g=g), _sinkhorn_steps, raises=UnsupportedFirstStepError)
+        for g in (Stat(1.0, along=None), Stat(0.0, along=INDEPENDENT))),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.trace": guards(_trace_projected, (True,), [(False,)],
                                                                raises=FrontendError),
 }
@@ -737,10 +757,24 @@ def _absorbed(graph: Graph, name: str = "a"):
     return absorbed(graph, {(next(op for op in graph.ops if op.output.name == name), 0): 2.0})
 
 
+def _root_read(root: bool):
+    """`_absorbed` on the linear reader, its rule homogeneous of degree 1/2 in its input if ``root`` (c^(1/2) of a
+    rational constant is not one)."""
+    real = Linear.rescaling
+
+    def rule(self, op):
+        rescaling = real(self, op)
+        return dataclasses.replace(rescaling, degrees={**rescaling.degrees, 0: Fraction(1, 2)}) if root else rescaling
+    with mock.patch.object(Linear, "rescaling", rule):
+        return _absorbed(_read_activation("linear"))
+
+
 RESCALING = {
-    "tensor_engine.rescaling:absorbed": guards(_absorbed, (_read_activation("linear"),), [
-        (prenorm_mlp_stack(), "res"), (_read_activation("add"),), (_read_activation("norm"),)],
-                                               raises=DerivationError),
+    "tensor_engine.rescaling:absorbed": (
+        *guards(_absorbed, (_read_activation("linear"),), [
+            (prenorm_mlp_stack(), "res"), (_read_activation("add"),), (_read_activation("norm"),)],
+                raises=DerivationError),
+        *guards(_root_read, (False,), [(True,)], raises=DerivationError)),
     "tensor_engine.rescaling:absorbed.<locals>.place": guards(_absorbed, (_read_activation("linear"),), [
         (_read_activation("loss"),)], raises=DerivationError),
     "tensor_engine.newton_schulz:spectrum_status": guards(spectrum_status, ([1.0],), [

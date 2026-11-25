@@ -48,8 +48,8 @@ from tests.plants import Plant, calls, guards
 from tests.plants.frontend import Branch
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph
 from tests.test_frontend import InputReadingStackNet, _tabled
-from tests.test_frontend_reach import (TOKENS as REACH_TOKENS, _Block as _ReachBlock, _Cropped, _IndexedTable, _Rotary,
-                                       _scalar_trace)
+from tests.test_frontend_reach import (TOKENS as REACH_TOKENS, GrowingAttribute, _Block as _ReachBlock, _Cropped,
+                                       _IndexedTable, _Rotary, _scalar_trace)
 from tests.test_frontend_refusals import TOKENS as STACK_TOKENS, _Residual, _Stacked
 from tests.test_min_width import dense_mlp, model_of
 from tests.test_tp_limit import dense_tanh_mlp
@@ -499,14 +499,6 @@ def _attached(extra_axis: bool = False):
     b, producer, x, node, target = _family_attached()
     feature = next(axis for axis in x.axes if axis.role == "feat")
     return b.attach_family(producer, replace(x, axes=[*x.axes, feature]) if extra_axis else x, node, target)
-
-
-class _GrowingAttribute(_ReachBlock):
-    """A growing table held as a plain attribute, cropped to the positions."""
-
-    def __init__(self, width):
-        super().__init__(width, lambda self, y: y + self.table[: y.shape[1]])
-        self.table = torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)
 
 
 class _Shrinking(nn.Module):
@@ -1052,7 +1044,7 @@ PLANTS = {
                  lambda: _declared(lambda width: {"table": _linspace(2.0)}))),
     "tensor_engine.frontend:_Builder.select_table": _faults(
         (lambda: _block(lambda self, y: y * torch.ones(y.shape[1], 1)[: y.shape[1]]),
-         lambda: _built(_GrowingAttribute)), lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]])),
+         lambda: _built(GrowingAttribute)), lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]])),
     "tensor_engine.frontend:_Builder.feature_map_on_base_data": _faults(
         (lambda: _shrinking(torch.tensor([7, 3])),),
         lambda: _scalar_trace(lambda self, sig: (1 + sig)[:, None] * torch.ones(self.width)[None])),

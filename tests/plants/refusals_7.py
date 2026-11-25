@@ -55,7 +55,7 @@ from tests.test_kappa_radial import model as radial_model
 from tests.test_module_conformance import EXAMPLE, ShiftedActivation
 from tests.test_tp_kappa import _estimate as estimate
 from tests.test_update_norms import _concatenated_score as concatenated_score
-from tests.tp_kappa_helpers import CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE as KAPPA_BASE, PROBE as KAPPA_PROBE, \
+from tests.tp_kappa_helpers import CONSTANT_BASE, MLP_BASE as KAPPA_BASE, PROBE as KAPPA_PROBE, \
     _constant_layer_norm, _model as kappa_model, mlp as kappa_mlp
 from tests.tp_models import mlp_zero_readout
 
@@ -327,20 +327,17 @@ def _raised(rule, field: str, power=1):
     return replace(rule, **{field: getattr(rule, field) + Mono.of(width=power)})
 
 
-def _kappa_run(group: str, tail: str = "sphere", optimizer=SGD, data=None, edit=None, kind=None):
-    """`kappa._run` (one replica at V = 4, its step piloted) of ``group`` on `_sphere_mlp`(``tail``) (``kind``
-    "constant": `_constant_layer_norm` at 1e-4), its rules edited by ``edit`` ({param: (field, power)}: that exponent
-    raised, `_raised`)."""
-    graph, base, probe = ((_constant_layer_norm(1e-4), CONSTANT_BASE, CONSTANT_PROBE) if kind == "constant" else
-                          (_sphere_mlp(tail), KAPPA_BASE, KAPPA_PROBE))
-    model = kappa_model(graph, optimizer, base)
+def _kappa_run(group: str, tail: str = "sphere", optimizer=SGD, data=None, edit=None):
+    """`kappa._run` (one replica at V = 4, its step piloted) of ``group`` on `_sphere_mlp`(``tail``), its rules edited
+    by ``edit`` ({param: (field, power)}: that exponent raised, `_raised`)."""
+    model = kappa_model(_sphere_mlp(tail), optimizer, KAPPA_BASE)
     rules = {name: rule if name == group else replace(rule, lr=None) for name, rule in model.rules.items()}
     rules |= {name: _raised(rules[name], *change) for name, change in (edit or {}).items()}
-    data = data or probe["data"]
+    data = data or KAPPA_PROBE["data"]
     gen = torch.Generator().manual_seed(0)
-    batches = [kappa.probe(model.graph, model.shape.base, probe["batch"], probe["seq_len"], data, gen)
+    batches = [kappa.probe(model.graph, model.shape.base, KAPPA_PROBE["batch"], KAPPA_PROBE["seq_len"], data, gen)
                for _ in range(2)]
-    return kappa._run(model, group, rules, optimizer, probe["betas"], 4, 0, data, batches, None)
+    return kappa._run(model, group, rules, optimizer, KAPPA_PROBE["betas"], 4, 0, data, batches, None)
 
 
 def _unreached():
@@ -376,7 +373,18 @@ def _group(averaged: bool):
     optimizer = ADAM if averaged else SGD
     model = (kappa_model(_constant_layer_norm(None), optimizer, CONSTANT_BASE) if averaged else
              kappa_model(_sphere_mlp(), optimizer, KAPPA_BASE))
-    return kappa._group(model, "S" if averaged else "W_out", optimizer, **KAPPA_PROBE, replicas=2, virtual=2, seed=0)
+    return kappa._group(model, "S" if averaged else "W_out", optimizer, **KAPPA_PROBE, replicas=2, virtual=2, seed=0,
+                        certificates={})
+
+
+def _moving(c: float) -> torch.Tensor:
+    """Logits moving linearly in the step c."""
+    return torch.full((2,), c)
+
+
+def _moving_at_one(c: float) -> torch.Tensor:
+    """Logits moving at c = 1 only: still at the pilot's step."""
+    return torch.full((2,), float(c >= 1))
 
 
 def _ratio(rows: int):
@@ -404,8 +412,8 @@ def _drawn_probe(targets):
 KAPPA = {
     "tensor_engine.tp.kappa:_Line.forward": Plant(lambda: _kappa_run("W_h", "tanh", edit={"W_h": ("lr",)}),
                                                   lambda: _kappa_run("W_out"), raises=LimitRefusal, slow=True),
-    "tensor_engine.tp.kappa:_admissible": Plant(lambda: _kappa_run("Z", optimizer=ADAM, kind="constant"),
-                                                lambda: _kappa_run("W_out"), raises=LimitRefusal, slow=True),
+    "tensor_engine.tp.kappa:_admissible": guards(kappa._admissible, (_fake_line(0.0, 0.5), 0.1),
+                                                 [(_fake_line(0.0, 1.5), 0.1)], LimitRefusal),
     "tensor_engine.tp.kappa:_group": Plant(lambda: _group(True), lambda: _group(False), raises=LimitRefusal,
                                            slow=True),
     "tensor_engine.tp.kappa:_logits": guards(
@@ -414,15 +422,17 @@ KAPPA = {
         [("Z", "vanishing", ADAM, None), ("W_out", "tanh", SGD, {"W_out": ("lr",)}), ("W_out", "pooled", SGD, None)],
         LimitRefusal, slow=True),
     "tensor_engine.tp.kappa:_perp": guards(_perp, ("W",), [("norm",)], LimitRefusal),
-    "tensor_engine.tp.kappa:_pilot": Plant(lambda: _kappa_run("W_in", "zero"), lambda: _kappa_run("W_out"),
-                                           raises=LimitRefusal),
+    "tensor_engine.tp.kappa:_pilot": (Plant(lambda: _kappa_run("W_in", "zero"), lambda: _kappa_run("W_out"),
+                                            raises=LimitRefusal),
+                                      *guards(kappa._pilot, (_moving,), [(_moving_at_one,)], LimitRefusal)),
     "tensor_engine.tp.kappa:_quadratic": guards(kappa._quadratic, (torch.ones(3, 4),), [(-torch.ones(3, 4),)],
                                                 LimitRefusal),
     "tensor_engine.tp.kappa:_radial": guards(_radial, ("W_out",), [("W_h",)], LimitRefusal),
     "tensor_engine.tp.kappa:_readout": guards(lambda tail: kappa._readout(_sphere_mlp(tail)), ("sphere",),
                                               [("two",), ("act",), ("growing",), ("classes",)], LimitRefusal),
     "tensor_engine.tp.kappa:_replica": (
-        Plant(lambda: kappa._replica(_fake_line(1.0, 0.5), 0.1), lambda: _kappa_run("W_out"), raises=LimitRefusal),
+        Plant(lambda: kappa._replica(_fake_line(1.0, 0.5), 0.1, False), lambda: _kappa_run("W_out"),
+              raises=LimitRefusal),
         Plant(_unreached, lambda: _kappa_run("W_out"), raises=LimitRefusal)),
     "tensor_engine.tp.kappa:_step_bound": guards(kappa._step_bound, (1.0, 0.1), [(1.0, 0.7)], LimitRefusal),
     "tensor_engine.tp.kappa:_stepped": guards(

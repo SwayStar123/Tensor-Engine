@@ -51,7 +51,7 @@ from tensor_engine.tp.subleading import SubleadingUndefined
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.update_norms import Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
-from tests.plants import Plant, calls, guards
+from tests.plants import Plant, calls, guards, raiser
 from tests.plants.refusals_0 import CAUSAL
 from tests.plants.render import premised_json
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph, _expand_graph, _law, predict
@@ -608,6 +608,8 @@ UNIT = [({0: Fraction(1)}, Fraction(1))]
 DEPENDENT = ([({0: Fraction(-1)}, Fraction(0)), ({0: Fraction(1001)}, Fraction(1001))], (), {0: Fraction(1)},
              [0.5, 1.5 / 1001])       # `tests.test_solve_lp.test_exact_dual_of_a_dependent_support_is_basic`
 FREE_ROW = [*INFEASIBLE, ({}, Fraction(0))]     # a witness may add 0 <= 0 at any weight
+# a <= 1 and a >= 1 - 2^-60: feasible, tight in floats, so only a balanced proposal, which no exact witness repairs
+TIGHT = [({0: Fraction(1)}, Fraction(1)), ({0: Fraction(-1)}, Fraction(1, 2 ** 60) - 1)]
 # a + b <= -1 and a + (1 + TINY) b >= 1: feasible, but infeasible in floats
 FLOAT_INFEASIBLE = (({0: Fraction(1), 1: Fraction(1)}, Fraction(-1)), ({0: Fraction(-1), 1: -1 - TINY}, Fraction(-1)))
 
@@ -641,19 +643,31 @@ def _tradeoff(other_pivot=False):
     return uq._tradeoff(space, call, pivots, 1 - p if other_pivot else p, names)
 
 
+def _unbeaten(space, *_):
+    """A search reporting x* itself as beating the bound: no point lowers the pivot."""
+    return uq.Unproved(list(space.x), [float(value) for value in space.x])
+
+
+def _unbeaten_tradeoff():
+    args = _tradeoff_args()
+    with mock.patch.object(uq.Space, "search", _unbeaten):
+        return uq._tradeoff(*args)
+
+
 LP = {
     "tensor_engine.lp:exact_dual": Plant(
         lambda: lp.exact_dual([({0: Fraction(1), 1: Fraction(1)}, Fraction(1))], (), {0: Fraction(1), 1: 1 + TINY},
                               [1.0]), lambda: lp.exact_dual(*DEPENDENT), raises=ValueError),
-    "tensor_engine.lp:exact_dual.<locals>.basic_support": Plant(
-        lambda: lp.exact_dual(UNIT, (), {0: Fraction(-1)}, [1.0]), lambda: lp.exact_dual(*DEPENDENT),
-        raises=ValueError),
+    "tensor_engine.lp:exact_dual.<locals>.basic_support": tuple(
+        Plant(lambda m=multipliers: lp.exact_dual(UNIT, (), {0: Fraction(-1)}, m), lambda: lp.exact_dual(*DEPENDENT),
+              raises=lp.Inexact) for multipliers in ([1.0], [0.0])),
     "tensor_engine.lp:farkas_support": guards(lp.farkas_support, (FREE_ROW, 1, {}, [0.0] * 3),
                                               ((FREE_ROW, 1, {}, [0.0, 0.0, -1.0]),)),
     "tensor_engine.lp:infeasibility_witness": tuple(
         Plant(lambda r=rows, n=n: lp.infeasibility_witness(r, n, {}),
               lambda: lp.infeasibility_witness(INFEASIBLE, 1, {}), raises=raises)
-        for rows, n, raises in (((), 1, FeasibleRows), (UNIT, 1, FeasibleRows), (FLOAT_INFEASIBLE, 2, ValueError))),
+        for rows, n, raises in (((), 1, FeasibleRows), (UNIT, 1, FeasibleRows), (FLOAT_INFEASIBLE, 2, ValueError),
+                                (TIGHT, 1, FeasibleRows))),
     "tensor_engine.lp:vertex": guards(lp.vertex, (UNIT, {}, [1.0]), (
         ((*UNIT, ({0: Fraction(1)}, 1 + TINY)), {}, [1.0]), ((*UNIT, ({0: Fraction(-1)}, Fraction(-2))), {}, [1.0]))),
     "tensor_engine.uniqueness:Space.prove": Plant(lambda: _proved({1: Fraction(1)}), lambda: _proved({0: Fraction(1)}),
@@ -661,14 +675,15 @@ LP = {
     "tensor_engine.uniqueness:Space._prove": (
         Plant(lambda: _proved({0: Fraction(1)}, (uq, "MAX_LPS", 0)), lambda: _proved({0: Fraction(1)}),
               raises=DerivationError),
-        Plant(lambda: _proved({0: Fraction(1)}, (uq.sc, "exact_dual", lambda *args: None)),
-              lambda: _proved({0: Fraction(1)}), raises=ValueError)),
+        Plant(lambda: _proved({1: Fraction(1)}, (uq, "recession", raiser(lp.Inexact("planted")))),
+              lambda: _proved({0: Fraction(1)}), raises=CertificateValidationError)),
     "tensor_engine.uniqueness:Space._farkas": tuple(
-        Plant(lambda a=added: _farkas(*a), lambda: _farkas(({0: Fraction(-1)}, Fraction(-1))), raises=ValueError)
+        Plant(lambda a=added: _farkas(*a), lambda: _farkas(({0: Fraction(-1)}, Fraction(-1))),
+              raises=CertificateValidationError)
         for added in ((), (({0: Fraction(-1), 1: -1 - TINY}, Fraction(-1)),))),
     "tensor_engine.uniqueness:_tradeoff": (
         Plant(lambda: _tradeoff(other_pivot=True), _tradeoff, raises=ValueError),
-        Plant(mock.patch.object(uq, "_witness", lambda *args: None)(_tradeoff), _tradeoff, raises=ValueError)),
+        Plant(_unbeaten_tradeoff, _tradeoff, raises=ValueError)),
 }
 
 

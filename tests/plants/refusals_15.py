@@ -1,0 +1,95 @@
+"""Planted faults of the concrete soundness oracle: each probe refutes `tests.test_soundness`'s wrong declaration."""
+from __future__ import annotations
+
+import contextlib
+import functools
+from unittest import mock
+
+import torch
+
+from tensor_engine import parameterize, soundness
+from tensor_engine.calculus import ADAM
+from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.validate import _inputs, at_measurement, derive_for
+from tests.plants import Plant
+from tests.test_soundness import PLANTED, _corpus
+
+# fact -> its first planted wrong declaration (kind, `Primitive` attribute, value)
+FAULTS = {fact: (kind, attribute, value) for fact, kind, attribute, value in reversed(PLANTED)}
+# corpus graphs searched first: the only one executing the planted kind, or the one declaring the fact
+FIRST = {"noise_channel": ("conformance dropout",), "fixed_radius": ("eps-free norms",)}
+
+
+@functools.cache
+def _entries() -> dict:
+    """Corpus name -> (graph builder, base sizes, base depths, positions), in `_corpus`'s order."""
+    return {name: rest for name, *rest in _corpus()}
+
+
+@functools.cache
+def _built(name: str) -> list:
+    """The executed sites of corpus graph ``name`` (float64, batch 2), as `tests.test_soundness.sites`."""
+    make, base, depth, seq = _entries()[name]
+    d = derive_for(at_measurement(make(), base, depth, batch=2, seq=seq), ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, AxisRatios(), depth)).double()
+    model.tape = []
+    drawn = _inputs(d.graph, model.shape, 2, seq)
+    model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})
+    return soundness.sites(model, model.tape)
+
+
+def _first(call, stop, kind=None, first=(), patch=contextlib.nullcontext):
+    """``call`` on the corpus' sites (of ``kind``; graphs ``first`` first), each graph built before ``patch`` is
+    entered, until ``stop`` holds of its return: that return (else the last)."""
+    found = None
+    for name in dict.fromkeys((*first, *_entries())):
+        sites = [site for site in _built(name) if kind is None or site.op.kind == kind]
+        with patch():
+            for site in sites:
+                if stop(found := call(site)):
+                    return found
+    return found
+
+
+def _refutes(found) -> bool:
+    return isinstance(found, list) and bool(found)
+
+
+def _probed(found) -> bool:
+    return isinstance(found, list)
+
+
+def _any_refuted(found: dict) -> bool:
+    return any(map(_refutes, found.values()))
+
+
+def _wrong(fact: str):
+    """``fact``'s planted wrong declaration, as a patch of its kind's `Primitive` class; and the kind."""
+    kind, attribute, value = FAULTS[fact]
+    return functools.partial(mock.patch.object, type(PRIMITIVES[kind]), attribute, value), kind
+
+
+def _probe(fact: str, check) -> Plant:
+    """The fault: the first site of the planted kind ``check`` refutes; the clean case: the first site it probes
+    (unrefuted on the corpus, `tests.test_soundness`)."""
+    patch, kind = _wrong(fact)
+
+    def call(site):
+        with torch.no_grad():
+            return check(site)
+    first = FIRST.get(fact, ())
+    return Plant(lambda: _first(call, _refutes, kind, first, patch), lambda: _first(call, _probed, None, first))
+
+
+def _whole() -> Plant:
+    """`soundness.check` of one fact refutes the planted elementwise softmax; every fact a site declares holds."""
+    patch, kind = _wrong("elementwise")
+    return Plant(lambda: _first(lambda site: soundness.check(site, ("elementwise",)), _any_refuted, kind, (), patch),
+                 lambda: _first(soundness.check, bool), fired=_any_refuted,
+                 silent=lambda found: not _any_refuted(found))
+
+
+PLANTS = {f"tensor_engine.soundness:{check.__name__}": _probe(fact, check) for fact, check in soundness.CHECKS.items()}
+PLANTS["tensor_engine.soundness:check"] = _whole()

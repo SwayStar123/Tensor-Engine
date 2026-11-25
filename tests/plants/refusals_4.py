@@ -177,8 +177,9 @@ CALCULUS = {
     "tensor_engine.calculus:Identity.__post_init__": tuple(
         Plant(lambda m=m: Identity(memory_class=m), lambda: Identity(memory_class="fixed"), raises=ValueError)
         for m in ("planted", "hybrid")),
-    "tensor_engine.calculus:Kronecker.__post_init__": Plant(lambda: Kronecker(memory_class="planted"),
-                                                            lambda: Kronecker(memory_class="fixed"), raises=ValueError),
+    "tensor_engine.calculus:Kronecker.__post_init__": (
+        Plant(lambda: Kronecker(memory_class="planted"), lambda: Kronecker(memory_class="fixed"), raises=ValueError),
+        Plant(lambda: Kronecker(e_left=0.25), lambda: Kronecker(e_left="1/4"), raises=TypeError)),
     "tensor_engine.calculus:Kronecker.first_step": Plant(lambda: _first_step(Kronecker(block=(W, W))),
                                                          lambda: _first_step(Kronecker()), raises=FirstStepRefused),
     "tensor_engine.calculus:Manifold.__post_init__": Plant(lambda: Manifold(per="planted"),

@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, DUAL, MUON, Mono, derive_for, overdrive, step_damping
+from tensor_engine import ADAM, DUAL, MUON, Mono, derive_for, overdrive, primitives, step_damping
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.claims import attainment
 from tensor_engine.claims.attainment import InitStructure, Symbolic, concrete, forward_attained, sym
@@ -68,6 +68,16 @@ def _running():
     reader = Symbolic()
     reader.running = True
     return reader
+
+
+def _backward(overlisting: bool):
+    """`Symbolic.run` on the linear use's backward, its rule listing a gradient past its one input or not."""
+    run = _linear()[0]
+    rule = type(primitives.of(run[0]))
+    real = rule.backward
+    listed = (lambda self, *args: [*real(self, *args), args[2]]) if overlisting else real
+    with mock.patch.object(rule, "backward", listed):
+        return Symbolic().run(run[0], "backward", *run[2:])
 
 
 def _helper(read: bool, gain: bool):
@@ -173,8 +183,9 @@ PLANTS = {
         lambda: Symbolic().coef("claim", 0), lambda: _helper(True, False), raises=DerivationError),
     "tensor_engine.claims.attainment:Symbolic._tag": Plant(
         lambda: _helper(False, True), lambda: _helper(True, True), raises=DerivationError),
-    "tensor_engine.claims.attainment:Symbolic.run": Plant(
-        lambda: _running().run(*_linear()[0]), lambda: Symbolic().run(*_linear()[0]), raises=DerivationError),
+    "tensor_engine.claims.attainment:Symbolic.run": (
+        Plant(lambda: _running().run(*_linear()[0]), lambda: Symbolic().run(*_linear()[0]), raises=DerivationError),
+        Plant(lambda: _backward(True), lambda: _backward(False), raises=ValueError)),
     "tensor_engine.claims.attainment:concrete": guards(
         concrete, (sym("x0"), {"x0": Mono.of(width=1)}), [(sym("x0"), {})], DerivationError),
     "tensor_engine.claims.attainment:forward_attained": guards(

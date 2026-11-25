@@ -29,6 +29,7 @@ from tensor_engine.fixpoint import Unsolved
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count, Graph, Reduction
+from tensor_engine.lp import FeasibleRows, Inexact
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import ParamNorm, param_geometry
 from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, ParametricAtlas, ParametricFamily,
@@ -288,9 +289,9 @@ def _concentrates(fixed: bool = False, fields=None):
     return primitives.of(op)._concentrates(op, _stat(**fields or {}), frozenset(op.inputs[0].dims), 0.0, 1.0, 4, "rms")
 
 
-def _radial_share(radial: float):
+def _radial_share(projected: bool, whole: bool = False, radial: float | None = 0.5):
     _, op = _normed()
-    return primitives.of(op)._radial_share(op, _stat(radial=radial), False)
+    return primitives.of(op)._radial_share(op, _stat(radial=radial, projected=projected), whole)
 
 
 def _profile_floor(groups: int):
@@ -319,8 +320,8 @@ NORM = {
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
         (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError)),
-    "tensor_engine.primitives.norm:Norm._radial_share": guards(_radial_share, (1.0,), [(0.5,)],
-                                                               UnsupportedFirstStepError),
+    "tensor_engine.primitives.norm:Norm._radial_share": guards(_radial_share, (False,), [
+        (True,), (True, True, None)], UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._profile_floor": guards(_profile_floor, (1,), [(3,)],
                                                                 UnsupportedFirstStepError),
 }
@@ -555,6 +556,7 @@ def _either(*alternatives, why="either"):
 BOX = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]      # 0 <= a, b <= 1
 _EITHER = _either(({A: 1}, 0), ({B: 1}, 0))                                       # a <= 0 or b <= 0
 EMPTY = [_row({A: 1}, 0), _row({A: -1}, -1)]                                     # a <= 0 and a >= 1
+ROUNDED = [_row({A: 1}, 1), _row({A: -1}, -1 - Fraction(1, 2**60))]     # a <= 1, a >= 1 + 2^-60: feasible in floats
 
 
 def _context_lp(**fields):
@@ -713,12 +715,12 @@ LP = {
                                                                                solve.CertificateValidationError),
     "tensor_engine.solve:_lexicographic_solve": (Plant(_infeasible_again, lambda: _lp(BOX), raises=solve.Infeasible),
                                                  *guards(_lp, (BOX, (A, B)), [
-        ([], (A,)), (EMPTY,), (BOX, (A,), [("exact_dual", raiser(ValueError("planted")))]),
-        (BOX, (A,), [("exact_dual", lambda *a: {})]), (EMPTY, ()),
-        (BOX, (A,), [("rational_point", raiser(ValueError("planted")))], True),
+        ([], (A,)), ([], (A,), [("recession", raiser(Inexact("planted")))]), (EMPTY,),
+        (BOX, (A,), [("exact_dual", raiser(ValueError("planted")))]), (EMPTY, ()),
+        (BOX, (A,), [("rational_point", raiser(Inexact("planted")))], True), (ROUNDED,),
         (BOX, (A,), [("verify_certificate", lambda *a, **k: ["planted"])], True)],
-        (solve.Unbounded, solve.Infeasible, *(solve.CertificateValidationError,) * 2, solve.Infeasible,
-         *(solve.CertificateValidationError,) * 2))),
+        (solve.Unbounded, solve.CertificateValidationError, solve.Infeasible, solve.CertificateValidationError,
+         solve.Infeasible, solve.CertificateValidationError, solve.Infeasible, solve.CertificateValidationError))),
     "tensor_engine.solve:_solve_axis_unlogged.<locals>.run": guards(_axis, ((_EITHER,),), [
         ((_EITHER,), [("desiderata.MAX_CASES", 0)]), ((_either(({A: 1}, -1), ({A: -1}, -2)),),),
         ((), [("_lexicographic_max", _lexmax_off)])],
@@ -734,8 +736,10 @@ LP = {
         lambda rows: solve._named_conflict(rows, [A, B], "width", {}, (), "planted"), (EMPTY,), [(BOX,)],
         solve.CertificateValidationError),
     "tensor_engine.solve:_refute.<locals>.refute": guards(_conflict, (_CONFLICT,), [
-        (_CONFLICT, [("MAX_CASES", 0)]), (_CONFLICT, [("farkas_support", lambda *a: None)])],
-        (solve.CaseSplitLimitError, ValueError)),
+        (_CONFLICT, [("MAX_CASES", 0)]),
+        (_CONFLICT, [("farkas_support", lambda *a: None), ("infeasibility_witness", raiser(FeasibleRows("planted")))]),
+        (_POINT, [("rational_point", raiser(Inexact("planted")))])],
+        (solve.CaseSplitLimitError, ValueError, ValueError)),
 }
 
 

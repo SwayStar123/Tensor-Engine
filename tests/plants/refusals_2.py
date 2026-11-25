@@ -19,7 +19,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parts
 from tensor_engine.claims.schedules import _filter_dc_gain
-from tensor_engine.counts import CountAnalysis, position_counts, raw_scale
+from tensor_engine.counts import CountAnalysis, raw_scale
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
 from tensor_engine.formats import BF16
@@ -175,16 +175,6 @@ def _relative_step(weight):
 def _raw(count):
     g = Graph()
     return raw_scale(g, count, CountAnalysis(g))
-
-
-def _counted(layout):
-    """An input of 4 positions and a relu of it whose recorded layout is ``layout``'s."""
-    g = Graph()
-    d = g.dim("d", width=1)
-    x = g.input("x", d, encoding=DENSE)
-    x.layout = ("batch", 4, d)
-    g.act(x, "relu", name="h").layout = ("batch", layout, d)
-    return position_counts(g)
 
 
 def _rounding(step):
@@ -710,8 +700,6 @@ PLANTS = {
     "tensor_engine.counts:raw_scale": tuple(
         Plant(lambda count=count: _raw(count), lambda: _raw(("pool", 8, 2, 2, 0, 1, False)), raises=ValueError)
         for count in ([8], ("pool", 8, 2, 2, 0, 1, "floor"))),
-    "tensor_engine.counts:position_counts": Plant(
-        lambda: _counted(Mono.of(width=1)), lambda: _counted(4), raises=ValueError),
     "tensor_engine.precision.rounding:RoundingNoise.variance": Plant(
         lambda: _rounding(Undetermined("step RMS: open")), lambda: _rounding(Quantity(Mono(), 1e-3)),
         raises=DerivationError),

@@ -151,9 +151,10 @@ def _derivative_corr(fn, rms, rho=0.5, constant=False):
         return constants._derivative_corr(fn, rms, rho)
 
 
-EXPONENTS = GroupExponents(Mono.of(width=-1), Mono(), Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=-1))
-BASE = Base(update=1e-3, micro_batches=1, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-8)
 STATISTIC = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1))
+EXPONENTS = GroupExponents(Mono.of(width=-1), Mono(), Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=-1),
+                           STATISTIC)
+BASE = Base(update=1e-3, micro_batches=1, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-8)
 
 
 @functools.cache
@@ -233,8 +234,8 @@ NUMERICS = {
                                                   [(0.5, 1, FP16.unit_roundoff, "two-step")], DerivationError),
     "tensor_engine.compounding:update_bias": guards(compounding.update_bias, (0.0, 1.0, FP16), [
         (1e-3, 0.0, FP16), (0.0, 1.0, FP16, 1.0)], DerivationError),
-    "tensor_engine.precision.stagnation:_largest_ratio": guards(stagnation._largest_ratio, (_decay, 0.5),
-                                                                [(_decay, 1.5)]),
+    "tensor_engine.precision.stagnation:_largest_ratio": guards(
+        stagnation._largest_ratio, (_decay, 0.5), [(_decay, 1.5), (lambda ratio: 0.25 * _decay(ratio), 0.5)]),
     "tensor_engine.precision.stagnation:stagnation": guards(
         lambda rms: stagnation.stagnation(_mlp_adam(), ADAM, FP16, stagnation.StepLaw.CONSTANT, 0.5,
                                           {"W_h1": (rms, 1e-3)}, {"width": 64}), (0.125,), [(0.0,)]),
@@ -252,9 +253,11 @@ NUMERICS = {
     "tensor_engine.claims.clt:_netsor_cov": guards(
         lambda sigma: clt._netsor_cov(None, sigmas=[sigma], layers=[_unit], tests=[lambda u: u[..., 0]]), (1.0,),
         [(0.0,)]),
-    "tensor_engine.claims.core:Claim.__post_init__": tuple(
-        Plant(lambda f=f: replace(CLAIM, **f), lambda: replace(CLAIM, over="x"), raises=ValueError)
-        for f in CLAIM_FAULTS),
+    "tensor_engine.claims.core:Claim.__post_init__": (
+        *(Plant(lambda f=f: replace(CLAIM, **f), lambda: replace(CLAIM, over="x"), raises=ValueError)
+          for f in CLAIM_FAULTS),
+        Plant(lambda: replace(CLAIM, term_constants=(1.0,)), lambda: replace(CLAIM, term_constants=(Fraction(1),)),
+              raises=TypeError)),
     "tensor_engine.claims.core:Claim._read_regime": guards(_coef, (False,), [(True,)]),
     "tensor_engine.claims.core:Claim.evaluate": guards(
         lambda evaluator: replace(CLAIM, evaluator=evaluator).evaluate(), (lambda constants: 1,), [(None,)]),
@@ -793,25 +796,6 @@ def _slice_bounds(expected: int):
     return Bias._slice_bounds(op, 8, expected)
 
 
-@functools.cache
-def _bias_lineage() -> tuple:
-    """`Bias.lineage`'s arguments for a drawn bias over two dims (`derive_for`'s own call)."""
-    g = Graph()
-    a, b = g.dim("a", base_size=2), g.dim("b", width=1, base_size=2)
-    y = g.bias(g.linear(g.input("x", g.dim("in", base_size=2), encoding="dense"), (a, b), "W"), "y", zero_init=False)
-    g.loss(g.linear(y, g.dim("out", base_size=2), "W_out"))
-    return calls(Bias, "lineage", lambda: derive_for(g, SGD))[0][0]
-
-
-def _lineage(unlinked: bool):
-    """`Bias.lineage`, its second stored axis linked to no output axis if ``unlinked``."""
-    bias, op, *rest = _bias_lineage()
-    links = Bias.axis_links(bias, op)
-    kept = [group for group in links if ("param", "out_dims", 1) not in group] if unlinked else links
-    with mock.patch.object(Bias, "axis_links", lambda self, op: kept):
-        return bias.lineage(op, *rest)
-
-
 PRIMITIVE = {
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
@@ -845,7 +829,6 @@ PRIMITIVE = {
         {"param_slice": (Fraction(0), Fraction(1, 2))},
         {"param_slice": (Fraction(1, 2), Fraction(0)), "param_dims": (Dim("e", Mono(), 8),)}]),
     "tensor_engine.primitives.bias:Bias._slice_bounds": guards(_slice_bounds, (4,), [(3,)]),
-    "tensor_engine.primitives.bias:Bias.lineage": guards(_lineage, (False,), [(True,)], DerivationError),
 }
 
 NOT_CHECKS = {f"tensor_engine.primitives.{key}": "unplantable: it refuses unconditionally, so no clean case returns"
