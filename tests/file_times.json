@@ -495,6 +495,9 @@
  "tests/test_coupling_stats.py": {
   "fast": 8.8
  },
+ "tests/test_coverage_misses.py": {
+  "slow": 68.3
+ },
  "tests/test_cross_arch.py": {
   "fast": 2037.5
  },
@@ -521,6 +524,9 @@
  "tests/test_damping_regime.py": {
   "fast": 1.3,
   "slow": 4.0
+ },
+ "tests/test_decay_reading.py": {
+  "fast": 173.2
  },
  "tests/test_delta_mixers.py": {
   "fast": 2.2,
@@ -620,6 +626,9 @@
  "tests/test_duration_gamma_probes.py": {
   "fast": 5.3
  },
+ "tests/test_effective_positions.py": {
+  "fast": 46.2
+ },
  "tests/test_embedding_max_norm.py": {
   "fast": 2.4
  },
@@ -701,6 +710,10 @@
  "tests/test_frontend.py": {
   "fast": 229.5,
   "slow": 43.0
+ },
+ "tests/test_frontend_cases.py": {
+  "slow": 431.1,
+  "fast": 6.4
  },
  "tests/test_frontend_gather.py": {
   "fast": 22.9
@@ -1636,6 +1649,9 @@
  },
  "tests/test_step_correlation.py": {
   "fast": 78.8
+ },
+ "tests/test_step_share_measured.py": {
+  "fast": 21.7
  },
  "tests/test_storage_covariance.py": {
   "fast": 1.1
