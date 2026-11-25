@@ -407,7 +407,7 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
     ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
     member's, a silent op's, an attribute not yet read)."""
-    known = {"uses", "parameter_detached", "absorbed"} | declared
+    known = {"uses", "use_batch", "parameter_detached", "absorbed"} | declared
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
@@ -1327,9 +1327,9 @@ def undeclared(kind: str, sums: str):
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE,
                     spans: Mono | None = None) -> Accumulation:
-    """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
-    the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
-    k / N (``support_over``), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in
+    """A weight gradient's sum over its hard per-step count, the batch (`Graph.batch`) times `sequence_uses`, times
+    ``share`` (<= 1: the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a
+    routed use's own k / N (``support_over``), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in
     training). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over
     all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``, where the
     primitive's rule gives it: the hard uses the parameter multiplies at once (a gain's statistic slots), which the hard
@@ -1343,7 +1343,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, w
         share = share + op.attrs["support"] - over.size
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
-    batch = Mono.of(batch=1)
+    batch = d.graph.batch
     if spans is not None and not spans.le(batch + sequence_uses(op)):
         raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
                          f"than the {spans} batch / position slots its statistic spans; declare the uses")

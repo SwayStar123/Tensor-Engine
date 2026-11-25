@@ -36,7 +36,7 @@ from itertools import groupby
 from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated, beside
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
-from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
+from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size, use_batch
 from .unit_ball import UnitBall
 
 
@@ -58,8 +58,9 @@ PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
 def sequence_uses(op) -> Mono:
-    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
-    return per_example(op.attrs.get("uses", ONE), op.output.name)
+    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without its batch factor
+    (`graph.use_batch`)."""
+    return op.attrs.get("uses", ONE) - use_batch(op)
 
 
 def per_example(uses: Mono, where: str) -> Mono:

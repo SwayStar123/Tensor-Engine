@@ -13,14 +13,14 @@ from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, Manifo
                                     SpectralBall, Sphere, Stiefel)
 from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.filter_transforms import Corrected
-from tensor_engine.graph import Graph
+from tensor_engine.graph import ONE_HOT, POSITION_INDEX, Graph, along_scale
 from tensor_engine.linting import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
-from tensor_engine.param_geometry import op_share, per_example
+from tensor_engine.param_geometry import LOOKUP_ENCODINGS, op_share, sequence_uses
 from tensor_engine.parameterization import parameterize
 from tensor_engine.relative import Relative
-from tensor_engine.sde import B as BATCH, TrainingScale, schedule
+from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.seeded import (EscapeScaling, NotAPair, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,
                                   pair_path, path_reductions, reduction_seed, reductions, reordered_sum_seed,
                                   stochastic_rounding_seed, symmetric_pairs)
@@ -451,8 +451,9 @@ def test_gradient_linearity_is_declared_not_read_from_the_degree():
 def test_reduction_seed_is_the_longest_reduction():
     graph = _linear_chain()
     batch = Mono.of(batch=1)
-    # W_1: forward over the fixed input, backward over the growing hidden width; every weight gradient over the batch
-    assert reductions(graph, "W_1") == {"fan-in": Mono(), "fan-out": Mono.of(width=1), "examples": batch}
+    # W_1 reads the one-hot input: a column, no forward sum; backward over the growing hidden width; every weight
+    # gradient over the batch (W_1's rows: one fixed-size id's share of it)
+    assert reductions(graph, "W_1") == {"fan-out": Mono.of(width=1), "examples": batch}
     assert reductions(graph, "W_3") == {"fan-in": Mono.of(width=1), "fan-out": Mono(), "examples": batch}
     half = Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
     for left, right in (("W_1", "W_2"), ("W_2", "W_3")):
@@ -494,27 +495,53 @@ def test_reduction_seed_counts_the_selected_addends_of_a_routed_use():
     for op in (op for op in g.ops if op.param is not None):
         share = op_share(op).scale
         assert share == Mono.of(experts=-1)     # B a / N, a fixed
-        assert reductions(g, op.param.name)["examples"] == BATCH + op.attrs["uses"] + share == Mono.of(
+        assert reductions(g, op.param.name)["examples"] == g.batch + sequence_uses(op) + share == Mono.of(
             batch=1, positions=1, experts=-1)
-    assert reductions(_linear_chain(), "W_2")["examples"] == BATCH      # one use per example, no routing
+    assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # one use per example, no routing
 
 
 def test_examples_are_the_weight_gradients_hard_addends():
     """A gain then a linear over seq positions per example sum their weight gradients over B seq addends (the hard
-    `uses`), whatever P_eff; a frontend-style count holding the batch counts it once (`per_example`)."""
+    `uses`), whatever P_eff; a frontend-style count holding the batch counts it once (`sequence_uses`), also after
+    `Graph.along` merges the batch with seq (it records the batch factor before projecting: t^2, not B t^2)."""
+    rates = {"batch": Fraction(1), "seq": Fraction(1)}
     for uses in (Mono.of(seq=1), Mono.of(batch=1, seq=1)):
         g = Graph(uses=uses)
         d = g.dim("d", width=1)
-        g.loss(g.linear(g.gain(g.input("x", d), "W_1", (d,)), d, "W_2"))
-        for op in g.ops:
-            assert primitives.of(op).gradient_positions(op, g) == Mono()     # P_eff fixed: the old reading's B
-            assert reductions(g, op.param.name)["examples"] == BATCH + per_example(op.attrs["uses"], op.output.name) \
-                == Mono.of(batch=1, seq=1)
+        g.loss(g.linear(g.gain(g.input("x", d, encoding="dense"), "W_1", (d,)), d, "W_2"))
+        hard = Mono.of(batch=1, seq=1)
+        for graph, expected in ((g, hard), (g.along(rates), along_scale(hard, rates))):
+            for op in graph.ops:
+                assert primitives.of(op).gradient_positions(op, graph) == Mono()     # P_eff fixed: the old reading's B
+                assert reductions(graph, op.param.name)["examples"] == graph.batch + sequence_uses(op) == expected
     # a scalar gain broadcast over the width sums over its copies too (`Graph._parameter_uses`)
     g = Graph()
     d = g.dim("d", width=1)
-    g.loss(g.linear(g.gain(g.input("x", d), "W_1", ()), d, "W_2"))
+    g.loss(g.linear(g.gain(g.input("x", d, encoding="dense"), "W_1", ()), d, "W_2"))
     assert reductions(g, "W_1")["examples"] == Mono.of(batch=1, width=1)
+
+
+def test_a_lookups_examples_count_one_entrys_addends():
+    """A table read at position ids gives each entry one use per sequence: B addends, not B seq; a token table's row
+    the uses holding its id (`LookupLaw`, under `UNIFORM_IDS`). The forward selects a column: no fan-in sum."""
+    seq = Mono.of(seq=1)
+    for encoding, ids in ((POSITION_INDEX, Mono.of(seq=1)), (ONE_HOT, Mono.of(vocab=1))):
+        g = Graph(seq=seq, uses=seq)
+        d = g.dim("d", width=1)
+        x = g.input("ids", g.dim("ids", **dict(ids.powers)), encoding=encoding)
+        g.loss(g.linear(g.linear(x, d, "table"), d, "W"))
+        table = next(op for op in g.ops if op.param.name == "table")
+        assert reductions(g, "table") == {
+            "fan-out": Mono.of(width=1),
+            "examples": g.batch + sequence_uses(table) + LOOKUP_ENCODINGS[encoding].share(ids, sequence_uses(table))}
+        assert reductions(g, "W")["examples"] == Mono.of(batch=1, seq=1)
+    assert reductions(g, "table")["examples"] == Mono.of(batch=1, seq=1, vocab=-1)
+    # a gain on the ids declares no column gradient: refused, not counted densely
+    g = Graph(seq=seq, uses=seq)
+    d = g.dim("d", width=1)
+    g.loss(g.linear(g.gain(g.input("ids", d, encoding=POSITION_INDEX), "G", (d,)), d, "W"))
+    with pytest.raises(DerivationError, match="G: gain .* reads lookup input ids without declaring a column gradient"):
+        reductions(g, "G")
 
 
 def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_layers(monkeypatch):
