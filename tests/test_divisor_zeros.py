@@ -24,11 +24,12 @@ def test_a_normalised_residual_is_eps_set_only_where_its_stream_is_zero():
         assert ("res" in eps_dominated(g, zero)) is dominated
 
 
-def _norm(eps: float, entries: Mono | int):
+def _norm(eps: float, entries: Mono | int, constant_gain: float = 1.0):
     g = Graph()
     d = g.dim("d", base_size=entries) if isinstance(entries, int) else g.dim("d", **{"width": 1})
     x = g.linear(g.input("x", d, encoding="dense"), d, "W")
-    g.loss(g.linear(g.norm(x, "n", gain=False, kind="layer", eps=eps), g.dim("out"), "head"))
+    g.loss(g.linear(g.norm(x, "n", gain=False, kind="layer", eps=eps, constant_gain=constant_gain), g.dim("out"),
+                    "head"))
     return g
 
 
@@ -55,6 +56,18 @@ def test_an_eps_free_one_entry_layer_norm_has_no_constant_zero_entry():
         assert bool((of(op).constants(op, step) == 0).all()) is zero
 
 
+def test_a_zero_gain_certifies_zero_only_over_a_nonzero_divisor():
+    """A known row [1, 1] into an eps-free layer norm of gain 0: centred to zero, 0 * 0 / 0 executes as NaN, so no zero
+    is certified; over a floor it is 0, and a row of nonzero spread is 0 either way."""
+    row = torch.tensor([[1.0, 1.0], [1.0, -1.0]], dtype=torch.float64)
+    for eps, zero in ((0.0, [False, True]), (1e-6, [True, True])):
+        op = next(op for op in _norm(eps, 2, constant_gain=0.0).ops if op.kind == "norm")
+        step = Step(op, None, [(2, 2)], (2, 2), None, [row], None, (None,))
+        assert (of(op).constants(op, step) == 0).all(-1).tolist() == zero
+        executed = 0.0 * torch.nn.functional.layer_norm(row, (2,), eps=eps)
+        assert (executed == 0).all(-1).tolist() == zero
+
+
 def _route(router: str):
     from tensor_engine.primitives.route import moe_block
     return next(op for op in moe_block(router=router).ops if op.kind == "route")
@@ -74,6 +87,17 @@ def test_a_normalised_route_over_unsigned_scores_claims_no_zero():
                     [torch.tensor([[1.0, -1.0]], dtype=torch.float64), torch.zeros(1, 2, 3, dtype=torch.float64)],
                     None, (None, None))
         assert bool((of(op).constants(op, step) == 0).all()) is claimed
+
+
+def test_a_route_change_across_a_singular_sum_is_a_change():
+    """Zero values, selected scores [1, -1] -> [1, 1]: the output goes from NaN to 0, a change `changes` must report;
+    over scores certified positive the zero values give 0 at both ends, no change."""
+    from tensor_engine import torch_ops
+    before, after = (torch_ops.route(torch.tensor([s]), torch.zeros(1, 2, 3), 2) for s in ([1.0, -1.0], [1.0, 1.0]))
+    assert bool(before.isnan().all()) and bool((after == 0).all())
+    for router, changes in (("tanh", True), ("bounded_decay", False)):
+        op = _route(router)
+        assert of(op).changes(op, [True, False], [False, True], [False, True], False, None) is changes
 
 
 def test_a_normalised_route_of_zero_scores_has_no_structural_zero():

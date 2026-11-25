@@ -352,26 +352,33 @@ class Norm(Primitive):
                         None if exact else "its statistic does not concentrate (not one over a growing count of "
                                            "its trailing features)")
 
-    # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
-    def _undefined(self, op, zero: bool) -> bool:
-        """Whether the executed output is 0 / 0 (NaN): the divided statistic identically zero (a zero input, or a
-        one-entry centring) over an unfloored divisor; no zero is claimed there (the top), and it may change."""
-        return (zero or _centred_single(op)) and not self.floored(op)
+    # ----- structural zeros: over a provably nonzero divisor a zero input gives a zero output and a finite Jacobian -
+    def divisor_nonzero(self, op, z, values=None):
+        """A floor (eps, clamp), or per entry a statistic of known values that is positive; never a statistic of
+        unknown or zero entries (0 / 0: NaN, times any gain)."""
+        import torch
+        if values is None or self.floored(op):
+            return self.floored(op)
+        x = values[0]
+        if op.attrs.get("norm_kind", "rms") == "layer":
+            x = x - _per_statistic(op, x, lambda t, axes: t.mean(axes, keepdim=True))
+        statistic = _per_statistic(op, x.pow(2), lambda t, axes: t.mean(axes, keepdim=True))
+        return torch.nan_to_num(statistic, nan=0.0) > 0
 
     def forward_zero(self, op, z, pz):
-        if self._undefined(op, z[0]):
+        if not self.divisor_nonzero(op, z):
             return False
         return _centred_single(op) or z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
 
     def backward_zero(self, op, z, pz):
         # dx: the gains times a Jacobian nonzero at 0; the gain's gradient: the normalised input times the fixed gain
-        if self._undefined(op, z[0]):
+        if not self.divisor_nonzero(op, z):
             return [False], (False if op.param is not None else None)
         fixed_zero = _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0
         return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
-        if self._undefined(op, z0[0] or z1[0]):
+        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
             return True
         if _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0:     # constant 0
             return False
@@ -463,11 +470,11 @@ class Norm(Primitive):
 
     def constants(self, op, step):
         import torch
-        # a statistic identically zero is eps-set over a floor, 0 / 0 (NaN, times any gain) without one
+        # a statistic identically zero (eps-set) or a zero gain, over a divisor provably nonzero there
         statistic = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
             | _centred_single(op, step.shapes[0])
-        gain_zero = op.attrs.get("constant_gain", 1.0) == 0
-        zero = (statistic | gain_zero) if self.floored(op) else (~statistic & gain_zero)
+        nonzero = torch.as_tensor(self.divisor_nonzero(op, [None], step.constants))
+        zero = nonzero & (statistic | (op.attrs.get("constant_gain", 1.0) == 0))
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     # ----- execution -----------------------------------------------------------------------------------------------

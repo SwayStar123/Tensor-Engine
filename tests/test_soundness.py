@@ -154,6 +154,10 @@ PLANTED = [
      _plant(lambda op: ([True] * len(op.inputs), None if op.param is None else True))),
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
+    # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
+    # and change rule of a dividing op
+    *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
+      for fact in ("forward_zero", "backward_zero", "constants", "changes")),
 ]
 
 

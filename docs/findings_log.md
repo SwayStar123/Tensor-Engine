@@ -14,7 +14,9 @@ off equal count exponents; P_eff scaled by a count ratio (now derived, else `USE
 HDiT's `merge`). Derivation goldens otherwise unchanged. The re-review added: a pool's own bias at P_eff n^-1;
 builders storing the graph's P_eff as a use's own (T after a pool executing T / r); zeros at a normalised route's
 vanishing selected sum and in an eps-free one-entry layer norm's constants; the pool's bias a writer, not a gate; the
-oracle probing only first layers.
+oracle probing only first layers. The final check added: an omitted P_eff fixed before a projection (`Graph.along`)
+and zeros or unchanged outputs certified over an unproven divisor (an eps-free norm's zero gain on a constant row, a
+route's scores moving off a zero sum); every such rule now reads `Primitive.divisor_nonzero`.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
