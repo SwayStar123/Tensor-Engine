@@ -97,11 +97,12 @@ theorem weighted_sum_nonnegative_identity_holds : weighted_sum_nonnegative_ident
   -- E[(Σ u)²] = Σ_i E[u_i²] + the summed cross moments, which are non-negative
   have hlo : ∑ i, ∫ ω, u i ω ^ 2 ≤ ∫ ω, (∑ i, u i ω) ^ 2 := by
     have hrow : ∀ i, ∑ j, ∫ ω, u i ω * u j ω
-        = ∫ ω, u i ω ^ 2 + ∑ j ∈ Finset.univ.erase i, ∫ ω, u i ω * u j ω := fun i => by
+        = (∫ ω, u i ω ^ 2) + ∑ j ∈ Finset.univ.erase i, ∫ ω, u i ω * u j ω := fun i => by
       have hsq : ∫ ω, u i ω ^ 2 = ∫ ω, u i ω * u i ω := by simp_rw [sq]
       rw [hsq]
       exact (Finset.add_sum_erase Finset.univ (fun j => ∫ ω, u i ω * u j ω) (Finset.mem_univ i)).symm
-    rw [integral_sq_sum u hint, Finset.sum_congr rfl fun i _ => hrow i, Finset.sum_add_distrib]
+    rw [integral_sq_sum u hint, Finset.sum_congr rfl fun i _ => hrow i]
+    simp only [Finset.sum_add_distrib]
     exact le_add_of_nonneg_right hnn
   -- Cauchy-Schwarz pointwise, (Σ u)² ≤ n Σ u², then integrate
   have hi2 : ∀ i, Integrable (fun ω => u i ω ^ 2) := fun i => by simpa only [sq] using hint i i
