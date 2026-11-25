@@ -1105,6 +1105,32 @@ def test_a_target_past_the_crossover_leaves_only_the_base_possibly_before_it_and
     assert read.reason.endswith("the base may lie before it") and "50.3x" in read.reason
 
 
+class JointMlp(nn.Module):
+    def __init__(self, wa, wc):
+        super().__init__()
+        self.a, self.b = nn.Linear(8, wa * wc), nn.Linear(wa * wc, 4)
+
+    def forward(self, x):
+        return self.b(torch.relu(self.a(x)))
+
+
+@cache
+def _joint_trace():
+    return trace(JointMlp, lambda model: (torch.randn(256, 8),), widths=None,
+                 axes={"wa": (4, 8), "wc": (4, 8)}, layouts={"x": "BF"})
+
+
+def test_a_fan_in_over_two_axes_is_read_at_the_joint_target():
+    """Fan-in wa * wc, base 16, meeting 402: each axis 8x alone reaches 128 (before it), both reach 1024 (past it,
+    only the base may lie before it); both 2x reach 64 (before it); one finding per read, not per axis."""
+    (past,) = _finite_width(_joint_trace(), scale={"wa": 32, "wc": 32})
+    assert past.reason.endswith("fan-in 16 at the base and 1024 at the target (wa 8x, wc 8x the base): "
+                                "the base may lie before it")
+    (before,) = _finite_width(_joint_trace(), scale={"wa": 8, "wc": 8})
+    assert before.reason.endswith("fan-in 16 at the base and 64 at the target (wa 2x, wc 2x the base): "
+                                  "the base and the target may lie before it")
+
+
 def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
     traced = _mlp_trace(256)
     declared = finite_width.declare(derive_for(traced.graph, ADAM), ADAM, effective_positions.declared(256, "iid"),

@@ -30,7 +30,6 @@ from . import solve
 from .assumptions import (EXACT_CANCELLATION, ONE_SIDED, Assumptions, NotDerived, NotMaximal,
                           one_sided_gradient_coefficients)
 from .calculus import ADAM
-from .crossover import Crossover
 from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
@@ -424,9 +423,10 @@ def _starved(graph, rules, training) -> list[Finding]:
 
 
 def _finite_width(graph, derivation, ratios) -> list[Finding]:
-    """Sign-like reads whose hard-count coherence crossover (`SignAction`) may lie past the base or the target along a
-    scaled axis in ``ratios``: before the meeting the derived lr exponent does not hold. Only at a target."""
-    found = []
+    """Sign-like reads whose hard-count coherence crossover (`SignAction`) may lie past the base or the joint target
+    (every axis in ``ratios`` scaled at once) in fan-in: before the meeting the derived lr exponent does not hold.
+    Only at a target."""
+    reads = {}
     for c in dict.fromkeys(c for cs in derivation.crossovers.values() for c in cs):
         op = graph.tensors[c.tensor].producer
         count = None if op is None or op.param is None else fan_in(op, graph)
@@ -434,30 +434,42 @@ def _finite_width(graph, derivation, ratios) -> list[Finding]:
         not_a_sign_read = c.claim != SignAction.claim or c.holds != "above" or c.regime == "past step one"
         if not_a_sign_read or not rate or c.axis not in ratios:      # rate 0: a fixed fan-in never meets it
             continue
-        hard = next(b for b in c.base if b.input == SignAction.reads)
         # the meeting is surely after r below `low`, may be after it up to `high`; a hard count only bounds it above
         low = 0 if c.crossover is None or c.conservative and c.span is None else c.crossover
         high = math.inf if c.crossover is None else c.crossover
         if c.span:
             low, high = c.span
-        ends = {"base": 1.0, "target": ratios[c.axis]}
-        sure = [end for end, r in ends.items() if r < low]
-        maybe = [end for end, r in ends.items() if low <= r < high]
+        reads.setdefault(c.tensor, (op, count, []))[2].append((c, count.base * low ** rate, count.base * high ** rate))
+    found = []
+    for op, count, meetings in reads.values():
+        target = count.base * math.exp(count.size.at({a: math.log(r) for a, r in ratios.items()}))
+        low, high = min(m[1] for m in meetings), max(m[2] for m in meetings)
+        ends = {"base": count.base, "target": target}
+        sure = [end for end, n in ends.items() if n < low]
+        maybe = [end for end, n in ends.items() if low <= n < high]
         if sure or maybe:
-            found.append(_finite_width_finding(c, op.param.name, count, hard, rate, ratios[c.axis], sure, maybe))
+            scaled = ", ".join(f"{a} {r:g}x" for a, r in ratios.items() if a in count.size.axes)
+            found.append(_finite_width_finding(op.param.name, count, meetings, target, scaled, sure, maybe))
     return found
 
 
-def _finite_width_finding(c: Crossover, param: str, count, hard, rate, ratio: float, sure: list[str],
+def _finite_width_finding(param: str, count, meetings, target: float, scaled: str, sure: list[str],
                           maybe: list[str]) -> Finding:
     """One read's finding: ``sure`` names the ends (base, target) that lie before the meeting, ``maybe`` those that
-    may."""
-    n_t = count.base * ratio ** rate
-    bound = (f", at most: P_eff <= {hard.base:g}" if c.conservative and c.span is None else
+    may; ``meetings`` its (crossover, fan-in low, fan-in high) per scaled axis, whose span is the band."""
+    c = meetings[0][0]
+    axes = ", ".join(m[0].axis for m in meetings)
+    bound = (f", at most: P_eff <= {next(b for b in c.base if b.input == SignAction.reads).base:g}"
+             if c.conservative and c.span is None else
              f", between {c.span[0]:.3g}x and {c.span[1]:.3g}x" if c.span and c.span[0] < c.span[1] else "")
-    meeting = ("from an undetermined fan-in" if c.crossover is None else
-               f"from fan-in ~{count.base * c.crossover ** rate:.4g} ({c.crossover:.3g}x the base {c.axis}{bound}"
-               + (", the constants read at 1" if c.unit else "") + ")")
+    ends = sorted({m[2] for m in meetings})
+    if c.crossover is None:
+        meeting = "from an undetermined fan-in"
+    elif len(ends) > 1:
+        meeting = f"from fan-in between {ends[0]:.4g} and {ends[-1]:.4g} (the band of the per-axis meetings along {axes})"
+    else:
+        meeting = (f"from fan-in ~{ends[0]:.4g} ({c.crossover:.3g}x the base {c.axis}{bound}"
+                   + (", the constants read at 1" if c.unit else "") + ")")
     step_one = "; a conditional step-one prediction: it moves no exponent or coefficient" if c.span else ""
     where = "" if c.tensor == param else f" ({c.tensor})"
     verdict = []
@@ -468,9 +480,9 @@ def _finite_width_finding(c: Crossover, param: str, count, hard, rate, ratio: fl
     return Finding(
         "finite_width", (param,),
         f"{param} lr{where}: its update's coherent term overtakes its own term {meeting}; "
-        f"fan-in {count.base:g} at the base and {n_t:g} at the target ({c.axis} {ratio:g}x the base): "
+        f"fan-in {count.base:g} at the base and {target:g} at the target ({scaled} the base): "
         f"{' and '.join(verdict)}",
-        f"the derived lr exponent in {c.axis} holds from the meeting on; before it the step is a finite-size "
+        f"the derived lr exponent in {axes} holds from the meeting on; before it the step is a finite-size "
         f"departure from it{step_one}",
         "tune the base at or past the meeting (base fan-in at least the meeting's); or declare the input law "
         "(`finite_width.declare`, its P_eff and damping) and pass it as derivation= to place the meeting exactly"
