@@ -346,7 +346,11 @@ def test_limit_numeric():
         assert abs(dd - formula) <= SAMPLES * sys.float_info.epsilon * max(1.0, abs(dd)), (t, dd, formula)
         assert formula <= up / (mu + EPS) + 1e-12
         if t == 0:
-            assert abs(tau) < 0.005 and abs(targets[("f", 0)]) < 0.005   # tau*_0 = 0 (`norm_mlp_init_backward_attained`): the bound is exact at init
+            # tau*_0 = 0 (`norm_mlp_init_backward_attained`): the bound is exact at init; so is f*_0 = 0 (v independent of h2)
+            row_sd_tau = math.sqrt(up * mu)       # a row's gamma dx1 * a: independent factors of mean 0 and mean squares up, mu
+            row_sd_f = math.sqrt(gauss_avg(lambda z: np.tanh(z) ** 2, GAMMA ** 2 * mu / (mu + EPS)))    # v tanh(h2), ms(h2) = ms(x1)
+            assert abs(tau) < bands.gaussian_mean(SAMPLES, row_sd_tau, tests=2), tau
+            assert abs(targets[("f", 0)]) < bands.gaussian_mean(SAMPLES, row_sd_f, tests=2), targets[("f", 0)]
         else:
             assert abs(tau) > 0.01 and formula < up / (mu + EPS) - 1e-3  # trained: the radial correction is visible
     assert abs(targets[("f", 1)] - targets[("f", 0)]) > 0.02    # the output moves along training
@@ -431,21 +435,31 @@ def test_l2_norm_is_rms_over_sqrt_n():
 def test_init_eps0():
     """`norm_mlp_init_eps0`: RMSNorm with eps = 0 at init (`torch_ops.norm(eps=0)`): ms(x1) = gamma² (exact), ms(dA) = upsilon/mu -
     tau²/mu² with mu = ms(a), upsilon = ms(gamma dx1), tau = <gamma dx1, a>_n, dA = n dL/da, at widths 512 and 2048; the
-    limits upsilon*, mu* agree across widths (the limit exists), and tau ~ 0 (GIA at init)."""
-    res = []
-    for n in (512, 2048):
+    limits upsilon*, mu* agree across widths (the limit exists: the difference of the two widths' means over 8 seeds
+    within its band), and tau ~ 0 (GIA at init: each width's mean over the seeds within its band). The widths' O(1/n)
+    finite-width offsets are far below the bands."""
+    widths, seeds = (512, 2048), 8
+    res = {}
+    for n in widths:
         gen = torch.Generator().manual_seed(n)
-        U = torch.randn(n, generator=gen, dtype=D).requires_grad_(True)
-        W = torch.randn(n, n, generator=gen, dtype=D)
-        v = torch.randn(n, generator=gen, dtype=D)
-        f, a, x1 = _network(U, W, v, n, eps=0.0)
-        torch.nn.functional.softplus(-f).backward()
-        mu = float((a.detach() ** 2).mean())
-        assert abs(float((x1.detach() ** 2).mean()) - GAMMA ** 2) < 1e-12
-        u = GAMMA * n * x1.grad
-        up, tau = float((u ** 2).mean()), float((u * a.detach()).mean())
-        dms = float(((n * a.grad) ** 2).mean())
-        assert abs(dms - (up / mu - tau ** 2 / mu ** 2)) < 1e-10 * max(1.0, dms)
-        res.append((mu, up, tau))
-    assert abs(res[0][0] - res[1][0]) < 0.05 and abs(res[0][1] - res[1][1]) < 0.05
-    assert all(abs(r[2]) < 0.05 for r in res)
+        res[n] = []
+        for _ in range(seeds):
+            U = torch.randn(n, generator=gen, dtype=D).requires_grad_(True)
+            W = torch.randn(n, n, generator=gen, dtype=D)
+            v = torch.randn(n, generator=gen, dtype=D)
+            f, a, x1 = _network(U, W, v, n, eps=0.0)
+            torch.nn.functional.softplus(-f).backward()
+            mu = float((a.detach() ** 2).mean())
+            assert abs(float((x1.detach() ** 2).mean()) - GAMMA ** 2) < 1e-12
+            u = GAMMA * n * x1.grad
+            up, tau = float((u ** 2).mean()), float((u * a.detach()).mean())
+            dms = float(((n * a.grad) ** 2).mean())
+            assert abs(dms - (up / mu - tau ** 2 / mu ** 2)) < 1e-10 * max(1.0, dms)
+            res[n].append((mu, up, tau))
+    res = {n: np.array(draws) for n, draws in res.items()}
+    tests = 4
+    for k in (0, 1):
+        band = math.hypot(*(bands.mean(res[n][:, k], tests) for n in widths))
+        assert abs(res[widths[0]][:, k].mean() - res[widths[1]][:, k].mean()) < band, (k, res)
+    for n in widths:
+        assert abs(res[n][:, 2].mean()) < bands.mean(res[n][:, 2], tests), (n, res[n][:, 2])

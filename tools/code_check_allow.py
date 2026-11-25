@@ -403,8 +403,6 @@ DEFECTS: tuple[Site, ...] = (
          'assert abs(indep) < 0.25 * (L - 1), (alpha, indep)', 1, NEW_TOL),
     Site('bare-tolerance', 'tests/test_claims_update_actions.py', 'test_adam_direction_bound_and_tightness',
          'assert abs(lion_dir(b1, b2, rng.standard_normal(20), 7)) <= 1.0', 1, NEW_TOL),
-    Site('bare-tolerance', 'tests/test_compounding_bias.py', 'test_noisy_grad_accumulation_follows_the_mean_field',
-         'assert abs(float(p.grad.double().mean()) / predicted - 1) < 0.01', 1, NEW_TOL),
     Site('bare-tolerance', 'tests/test_compounding_bias.py', 'test_ratchet_path_matches_torch_on_noise',
          'assert abs(measured / predicted - 1) < 0.02', 1, NEW_TOL),
     Site('bare-tolerance', 'tests/test_compounding_bias.py',

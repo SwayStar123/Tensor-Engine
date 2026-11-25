@@ -345,7 +345,9 @@ def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermi
     rows = _curves("dense", "engine", _fixed(-9.0))
     rows += [{**row, plan.LOSS: math.inf} for row in _curves("dense", "sp", _fixed(-9.0))]
     found = _verdicts(predicting, rows, "falls")
-    assert found["dense", "engine"][:2] == ("none", "PASS") and abs(found["dense", "engine"][2]) < 1e-3
+    assert found["dense", "engine"][:2] == ("none", "PASS")
+    low, high = found["dense", "engine"][3]
+    assert low <= 0 <= high         # the fixed optimum's true drift is 0: inside the gate's own interval
     assert found["dense", "sp"][:2] == ("falls", "undetermined")
     assert plan.compared(rows, "dense", "engine") == plan.compared(rows, "dense", "sp") == FIRST
 

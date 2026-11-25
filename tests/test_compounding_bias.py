@@ -294,10 +294,13 @@ def test_structured_grad_accumulation_stalls_at_constant_level():
         assert abs(next(t for t in range(1, count) if path[t] == path[t - 1]) - stopped) <= 1
 
 
+MEAN_FIELD_BUDGET = 0.01  # budget: the mean-field accumulation's own error, underived (findings 2026-11-25)
+
+
 @pytest.mark.parametrize("sd", [0.3, 1.0])
 def test_noisy_grad_accumulation_follows_the_mean_field(sd):
     """Micro-batch increments N(1, sd^2) / M into bf16 .grad: the stored mean falls short of the fp64 sum as
-    `accumulation_path` predicts (MEAN_FIELD_SUM, to 1%), the dither of sd lifting it above the structured stall."""
+    `accumulation_path` predicts (MEAN_FIELD_SUM, within the entries' sampling band), the dither of sd lifting it above the structured stall."""
     store, count, n = FORMAT_OF[torch.bfloat16], 1024, 20000
     gen = torch.Generator().manual_seed(7)
     p = torch.zeros(n, dtype=torch.bfloat16, requires_grad=True)
@@ -307,8 +310,11 @@ def test_noisy_grad_accumulation_follows_the_mean_field(sd):
         (p * y).sum().backward()
         total += y.double()
     predicted = accumulation_path(1 / count, sd / count, count, store)[-1]
-    assert predicted < 0.85 and abs(float(total.mean()) - 1) < 1e-3
-    assert abs(float(p.grad.double().mean()) / predicted - 1) < 0.01
+    assert predicted < 0.85
+    # the fp64 sum of the n independent entries' increments: mean 1, sd sd / sqrt(count) per entry
+    assert abs(float(total.mean()) - 1) < bands.gaussian_mean(n, sd / math.sqrt(count), tests=2)
+    grad = p.grad.double()
+    assert abs(float(grad.mean()) / predicted - 1) < MEAN_FIELD_BUDGET + bands.mean(grad / predicted, tests=2)
     assert predicted > accumulation_path(1 / count, 0.0, count, store)[-1]
 
 

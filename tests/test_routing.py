@@ -3513,10 +3513,13 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     grid_size = 1000
     exact = _cluster_loads(config.bias, grid_size)
     # At q = 2/3 and density f = 1/4, sd(quantile) ~ sqrt(q(1-q)/(n f^2)); the shared sample gives
-    # sd(b2-b0) <= 2 sd(quantile). Propagate the band's sds through load sensitivity 1/4, then add midpoint error.
-    q, density = 2 / 3, 0.25
+    # sd(b2-b0) <= sd(b2) + sd(b0). Propagate the band's sds through cluster B's mass (the load sensitivity and the
+    # midpoint error's weight), then add the midpoint error.
+    q = 2 / 3
+    density = 0.25
+    cluster_mass = _score_clusters(torch.zeros(1), torch.zeros(1))[1][0]
     quantile_sd = math.sqrt(q * (1 - q) / (population * density**2))
-    law_band = bands.z(tests=4) * (2 * quantile_sd) / 4 + 1 / (4 * grid_size)
+    law_band = (bands.z(tests=4) * (quantile_sd + quantile_sd) + 1 / grid_size) * cluster_mass
     assert exact.tolist() == pytest.approx((3 / 8, 1 / 2, 1 / 8), abs=law_band)
     band = bands.proportion(population, exact[(exact - 0.5).abs().argmin()].item(), tests=4)
     loads = _population_loads(config, tokens(population), 1, 3)

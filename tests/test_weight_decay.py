@@ -658,7 +658,10 @@ def test_sign_teacher_entry_moments_are_the_enumerated_ones(size, burn, steps):
     assert (size, burn, steps) != (2, 1, 1) or second - mean ** 2 == F(60, 1024)
 
 
-def _sign_teacher_studentised(size: int, seed: int, entries: int = 20000, groups: int = 20) -> tuple[float, float, float]:
+SIGN_GROUPS = 20    # unbiased group variances behind one studentised variance z
+
+
+def _sign_teacher_studentised(size: int, seed: int, entries: int = 20000, groups: int = SIGN_GROUPS) -> tuple[float, float, float]:
     """The pure sign AR(1) (no optimizer) at the test's burn = 20 N, steps = 200 N over ``entries`` independent entries:
     (z for Q's mean, z for its variance, with the exact moments): the variance's z studentises the mean of ``groups``
     unbiased group variances (E = Var Q exactly) by their spread."""
@@ -683,20 +686,27 @@ def _sign_teacher_studentised(size: int, seed: int, entries: int = 20000, groups
 @pytest.mark.parametrize("seed", [101, 202])
 @pytest.mark.parametrize("size", [16, 64])
 def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size, seed):
-    """20000 independent entries at the test's operating point: the sample mean of Q is within five standard errors of
-    its exact mean, and the mean of 20 unbiased group variances within six studentised errors of the exact variance
-    (the band is checked against 40 further null seeds per size by the slow calibration test below)."""
+    """20000 independent entries at the test's operating point: the sample mean of Q is within its band of its exact
+    mean (normal z), and the mean of 20 unbiased group variances within its band of the exact variance (Student t with 19
+    degrees of freedom, the studentising spread's); the band is checked against 40 further null seeds per size by the
+    slow calibration test below."""
     mean_z, variance_z, _ = _sign_teacher_studentised(size, seed)
-    assert abs(mean_z) < 5 and abs(variance_z) < 6, (mean_z, variance_z)
+    assert abs(mean_z) < bands.z(tests=2), mean_z
+    assert abs(variance_z) < bands.t(SIGN_GROUPS - 1, tests=2), variance_z
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("size", [16, 64])
 def test_sign_teacher_studentised_variance_is_calibrated_at_the_operating_point(size):
     """Calibration of the actual statistic, 40 null seeds (1000..1039) at entries = 20000 per size: its z values have
-    mean near 0 and sd near 1 (Student t with 19 degrees of freedom has sd 1.06; the group variances are only
-    approximately Gaussian, so this checks the scale and the extremes, not a tail rate), and none reaches the six the
-    test above allows."""
-    zs = torch.tensor([_sign_teacher_studentised(size, 1000 + k)[1] for k in range(40)], dtype=torch.float64)
-    assert abs(zs.mean().item()) < 0.5 and 0.7 < zs.std().item() < 1.5, (zs.mean().item(), zs.std().item())
-    assert zs.abs().max().item() < 6, zs.abs().max().item()
+    mean 0 within its band and sd within the chi band of that of a Student t with 19 degrees of freedom (the group
+    variances are only approximately Gaussian, so this checks the scale and the extremes, not a tail rate), and none
+    reaches the band the test above allows."""
+    draws = [_sign_teacher_studentised(size, 1000 + k)[1] for k in range(40)]
+    zs = torch.tensor(draws, dtype=torch.float64)
+    assert abs(zs.mean().item()) < bands.mean(draws, tests=2), zs.mean().item()
+    df = SIGN_GROUPS - 1
+    spread = math.sqrt(df / (df - 2))
+    low, high = bands.std_ratio(len(draws), tests=2)
+    assert low * spread < zs.std().item() < high * spread, zs.std().item()
+    assert zs.abs().max().item() < bands.t(df, tests=2), zs.abs().max().item()

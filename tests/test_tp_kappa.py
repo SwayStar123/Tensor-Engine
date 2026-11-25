@@ -615,18 +615,24 @@ def test_a_crossing_entry_is_averaged_only_where_its_deciding_order_varies_along
     assert reach.tolist() == [[0.25, 0.25, 0.25], [0.0, 0.0, 0.0]]
 
 
+def _inverse_power_moment(power: int, var: float, orders: int = 4) -> float:
+    """E[(1 + d)^-power] for d ~ N(0, var), as the asymptotic series sum_j C(2j + power - 1, 2j) (2j - 1)!! var^j."""
+    return sum(math.comb(2 * j + power - 1, power - 1) * math.prod(range(1, 2 * j, 2)) * var ** j for j in range(orders))
+
+
 def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
-    """Independent a, b ~ N(1, 0.2^2) over R = 8 replicas: E[b-bar / a-bar] - 1 ~ Var a / R = 0.005; the mean of
-    `_delta`'s second-order bias of b / a over 20000 replica sets matches the mean of the realised b-bar / a-bar - 1
-    within z standard errors plus the third-order term."""
+    """Independent a, b ~ N(1, 0.2^2) over R = 8 replicas: E[b-bar / a-bar] - 1 = E[a-bar^-1] - 1 = Var a / R + ...; the
+    mean of `_delta`'s second-order bias of b / a over 20000 replica sets is Var a / R E[a-bar^-3] (a-bar^-3 weights the
+    unbiased sample variance of a), so the paired differences centre on the third-order terms the estimate omits."""
     gen = torch.Generator().manual_seed(0)
-    a, b = (1 + 0.2 * torch.randn(20000, 8, generator=gen, dtype=torch.float64) for _ in range(2))
+    sd, replicas = 0.2, 8
+    a, b = (1 + sd * torch.randn(20000, replicas, generator=gen, dtype=torch.float64) for _ in range(2))
     realised = b.mean(1) / a.mean(1) - 1
     estimated = torch.tensor([kappa._delta(lambda m: m[1] / m[0], torch.stack((x, y), 1))[2] for x, y in zip(a, b)])
-    tolerance = Z * realised.std().item() / math.sqrt(len(realised)) + 3 * (0.04 / 8) ** 2
-    assert abs(realised.mean().item() - estimated.mean().item()) <= tolerance
-    bias = 0.04 / 8                                  # Var a / R; the estimate's mean carries E[a-bar^-3] = 1 + 6 Var a / R
-    assert abs(estimated.mean().item() - bias) <= bands.mean(estimated.tolist()) + 6 * bias ** 2
+    var = sd ** 2 / replicas
+    gap = _inverse_power_moment(1, var) - 1 - var * _inverse_power_moment(3, var)
+    assert abs((realised - estimated).mean().item() - gap) <= bands.mean((realised - estimated).tolist(), tests=2)
+    assert abs(estimated.mean().item() - var * _inverse_power_moment(3, var)) <= bands.mean(estimated.tolist(), tests=2)
 
 
 def test_the_particle_bias_from_three_widths_is_exact_to_second_order_and_bounded():

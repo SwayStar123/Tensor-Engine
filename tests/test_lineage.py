@@ -376,17 +376,22 @@ def test_a_scalar_function_s_init_moment_reads_the_unit_scaled_activation_inside
     traced = _trace(lambda m, x: x + F.gelu(x))
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    torch.manual_seed(0)
-    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                       Shape(base, traced.ratios({"width": 8}), {}), unit=True, seq_len=8).double()
+
+    def drawn(seed):
+        torch.manual_seed(seed)
+        return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                          Shape(base, traced.ratios({"width": 8}), {}), unit=True, seq_len=8).double()
+
+    model = drawn(0)
     gelu = model.graph.tensors["gelu"].producer
     scale = model.op_scale[(gelu, 0)]
     r = model.predicted_rms(8)["inp.weight"][0]
     assert scale == pytest.approx(1 / math.sqrt(_gaussian(lambda z: _gelu(z) ** 2, r)), rel=1e-12)
     predicted = model.predicted_rms(8)["add"][0]
     assert predicted == pytest.approx(math.sqrt(_gaussian(lambda z: (z + scale * _gelu(z)) ** 2, r)), rel=1e-12)
-    measured = _measured_rms(model)
-    assert abs(measured["gelu"][0] - 1) < 0.1 and abs(measured["add"][0] / predicted - 1) < 0.1
+    measured = [_measured_rms(drawn(seed)) for seed in range(SEEDS)]
+    _agrees([m["gelu"][0] ** 2 - 1 for m in measured], tests=2)
+    _agrees([(m["add"][0] / predicted) ** 2 - 1 for m in measured], tests=2)
 
 
 def _relu_squared_transformer():
@@ -1231,9 +1236,11 @@ def test_a_sum_over_a_group_an_rms_norm_scales_keeps_its_clt_moment():
     sum's CLT moment sqrt(4) holds, as executed."""
     traced = _reduced(lambda m, x: F.rms_norm(_groups(x), (4,)).sum(-1), _quarter)
     assert _found(traced) == []
-    measured, model = _rms_at(traced, derive_for(traced.graph, ADAM), 256)
-    predicted = model.predicted_rms(8)["sum_1"][0]
-    assert predicted == pytest.approx(2.0, rel=1e-6) and abs(measured["sum_1"][0] / predicted - 1) < 0.02
+    derivation = derive_for(traced.graph, ADAM)
+    runs = [_rms_at(traced, derivation, 256, seed) for seed in range(SEEDS)]
+    predicted = runs[0][1].predicted_rms(8)["sum_1"][0]
+    assert predicted == pytest.approx(2.0, rel=4 * torch.finfo(torch.float64).eps)    # round-off of a sum of 4 unit terms
+    _agrees([(measured["sum_1"][0] / predicted) ** 2 - 1 for measured, _ in runs])
 
 
 def test_a_mean_of_entries_sharing_a_mean_over_the_width_is_a_law_of_large_numbers_sum():

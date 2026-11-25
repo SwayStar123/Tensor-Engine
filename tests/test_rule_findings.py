@@ -939,7 +939,7 @@ def _sde_displacement(T: int, positions_grow: bool, seed: int, base_steps: int =
 def test_sde_batch_factor_alone_keeps_the_trajectory():
     """T = 16 vs 256 tokens per step at fixed D, lr / betas from the shipped rules, log2 RMS change over 8 seeds:
     positions held (lr ~ sqrt(B)) predicts shift 0, positions grown with B (lr ~ B on W_h1, W_out: 1/4 at T = 16)
-    predicts -2 bits. The band is 3 standard errors of a shift, from the null's seed spread (two 8-seed base sets);
+    predicts -2 bits. The band is the t quantile times the standard error of a shift, from the null's seed spread (two 8-seed base sets);
     it must separate the predictions (< 1 bit), and an independent base set must fall inside it. Grown is read by the
     nearer prediction (< -1). Its shortfall from -2 (about 0.4 bit) is mostly the held run's own offset (about +0.3,
     inside the band; grown - held is about -1.9): the SDE's finite-step error, 128 steps at T = 16 against 8 at
@@ -954,10 +954,14 @@ def test_sde_batch_factor_alone_keeps_the_trajectory():
     seeds = range(1, 9)
     base, other = draws(256, False, seeds), draws(256, False, range(101, 109))
     pooled = np.concatenate([base, other])
-    band = 3 * math.sqrt(2) * 0.5 * pooled.std(ddof=1) / pooled.mean() / math.sqrt(len(seeds)) / math.log(2)
+    tests = 3      # the null, the held run and the grown run each against the band
+    band = (bands.t(len(pooled) - 1, tests) * math.sqrt(2) * 0.5 * pooled.std(ddof=1) / pooled.mean()
+            / math.sqrt(len(seeds)) / math.log(2))
     null = bits(other) - bits(base)
     held, grown = bits(draws(16, False, seeds)) - bits(base), bits(draws(16, True, seeds)) - bits(base)
-    assert band < 1 and abs(null) < band and abs(held) < band, (band, null, held)
+    assert band < 1, band
+    assert abs(null) < band, (band, null)
+    assert abs(held) < band, (band, held)
     assert grown < -band and grown < -1, (band, grown)
 
 

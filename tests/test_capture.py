@@ -191,9 +191,10 @@ def test_a_product_of_shared_factors_has_a_mean_only_for_even_powers():
     for k, share in ((2, 1 / 3), (4, 9 / 105)):
         moment, energy = (z ** k).mean(), (z ** (2 * k)).mean()
         influence = 2 * z ** k / moment - z ** (2 * k) / energy      # delta-method draws of log (moment^2 / energy)
-        assert moment ** 2 / energy == pytest.approx(share, rel=bands.mean(influence, tests=2))
+        assert moment ** 2 / energy == pytest.approx(share, rel=bands.mean(influence, tests=4))
     skewed = np.exp(z / 2) - math.exp(1 / 8)                    # centred, not symmetric
-    assert abs((skewed ** 3).mean()) > 0.1 and abs((z ** 3).mean()) < 0.01
+    assert abs((skewed ** 3).mean()) > bands.mean(skewed ** 3, tests=4)
+    assert abs((z ** 3).mean()) < bands.mean(z ** 3, tests=4)
     from tensor_engine.exponents import ONE
     g = Graph()
     d = g.dim("d", width=1)

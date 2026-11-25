@@ -573,6 +573,13 @@ def _correlation(u, v):
     return (((u - u.mean()) * (v - v.mean())).mean() / (u.std(unbiased=False) * v.std(unbiased=False))).item()
 
 
+def _correlation_band(u, v, tests):
+    """Half-width of the sample correlation from its influence function on the iid pairs (no Gaussian assumption)."""
+    u, v = (u - u.mean()) / u.std(unbiased=False), (v - v.mean()) / v.std(unbiased=False)
+    r = (u * v).mean()
+    return bands.mean((u * v - r * (u * u + v * v) / 2).tolist(), tests)
+
+
 def _gaussian_scores(n, d, seed, draws=160_000, chunk=20_000, f=0.7, same_input=True):
     """Executed `torch_ops.contract` on q = W_q x, k = W_k x' (Gaussian W_q, W_k, one fresh pair of matrices per draw,
     x ~ N(0, I_n); x' = x for the self score, else an independent input). Returns the scores and the squared norms of
@@ -608,8 +615,9 @@ def test_conditional_contract_identity_self_score_of_gaussian_projections(n, d, 
     assert abs(mean - conditional) < _band(se), (mean, conditional, se)
     assert abs(mean - unconditional) > 8 * se, (mean, unconditional, se)       # the restatement is not cosmetic
     exact = 2 * n * d ** 2 / ((n ** 2 + 2 * n) * (d ** 2 + 2 * d) - n ** 2 * d ** 2)
-    corr = _correlation(nq, nk)
-    assert abs(corr - exact) < 0.03 and corr > 0.15, (corr, exact)
+    corr, band = _correlation(nq, nk), _correlation_band(nq, nk, tests=3)
+    assert abs(corr - exact) < band, (corr, exact, band)
+    assert corr > band, (corr, band)                                          # the dependence is resolved
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])

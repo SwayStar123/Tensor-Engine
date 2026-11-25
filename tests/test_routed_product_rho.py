@@ -152,11 +152,13 @@ def test_rho_is_positive_with_a_trained_stream_and_not_distinguishable_from_zero
     calibrated on the exact null of P78 (19) (P = 1, V = 2, a frozen stream: rho_0 = 0 at every size) at the same width,
     members and seeds."""
     k, seeds = 64, 1500
-    factor = _calibration(_model(2, 2, 1, k, 0.5, 2, frozen_E=True), seeds, start=1000, tests=1)
+    tests = 2      # the calibration's mean band and the frozen stream's
+    factor = _calibration(_model(2, 2, 1, k, 0.5, 2, frozen_E=True), seeds, start=1000, tests=tests)
     trained, trained_error = _rho(_model(2, 4, 4, k, 0.5, 2), seeds, start=1)
     frozen, frozen_error = _rho(_model(2, 4, 4, k, 0.5, 2, frozen_E=True), seeds, start=2)
     assert trained > 5 * factor * trained_error, (trained, trained_error, factor)
-    assert abs(frozen) < 3 * factor * frozen_error and frozen < trained / 5, (frozen, frozen_error, trained)
+    assert abs(frozen) < bands.z(tests) * factor * frozen_error, (frozen, frozen_error, factor)
+    assert frozen < trained / 5, (frozen, trained)
 
 
 def _gauss(f):

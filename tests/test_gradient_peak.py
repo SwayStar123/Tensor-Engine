@@ -152,7 +152,7 @@ def test_an_onset_below_the_peak_is_decided_bounded_not_a_gap(monkeypatch):
 
 @pytest.mark.slow
 def test_executed_sgd_steps_never_over_step_and_the_first_is_short_by_its_onset():
-    """The transformer on the shipped path (`experiments.sgd_onset_check`), widths 1..8x, 3 seeds, 4 steps. Plain SGD:
+    """The transformer on the shipped path (`experiments.sgd_onset_check`), widths 1..8x, 8 seeds, 4 steps. Plain SGD:
     no parameter's stored change grows faster with width than its upper bracket at any step (the peak-sized lr
     over-steps nowhere); W_q / W_k's first step sits at its exact onset, n^-1/2 below the steady update, rejecting the
     steady order (the detector fires). Adam: their gradients alone rest on the training-built alignment, so their steps
@@ -165,7 +165,7 @@ def test_executed_sgd_steps_never_over_step_and_the_first_is_short_by_its_onset(
         d = derive_for(at_measurement(transformer(), BASE, {}, batch=8, seq=16), optimizer)
         derived = parameterize(d, optimizer)
         bracket = predicted(d, optimizer, derived, 4)
-        slopes = measured(d, optimizer, derived, [1, 2, 4, 8], 3, 4, lr, 8, 16)
+        slopes = measured(d, optimizer, derived, [1, 2, 4, 8], 8, 4, lr, 8, 16)
         for name, steps in bracket.items():
             for k, (_, upper) in enumerate(steps):
                 assert slopes[name][:, k].mean() < upper + 0.15, (name, k + 1, slopes[name][:, k], upper)
@@ -173,7 +173,11 @@ def test_executed_sgd_steps_never_over_step_and_the_first_is_short_by_its_onset(
             (low, up), steady = bracket[name][0], bracket[name][-1][1]
             first = slopes[name][:, 0].mean()
             if optimizer is SGD:
-                assert low == up == steady - 0.5 and abs(first - low) < 0.2 and first < steady - 0.3, (name, first)
+                # the seeds' band plus the finite-size allowance: at the onset, and the steady order's own band rejected
+                reach = bands.mean(slopes[name][:, 0], tests=len(attention)) + SMALL_SIZES
+                assert low == up == steady - 0.5, (name, low, up, steady)
+                assert abs(first - low) < reach, (name, first, reach)
+                assert steady - first > reach, (name, first, reach)
             else:
                 assert low == up == steady and all(abs(slopes[name][:, k].mean() - steady) < 0.1 for k in range(4))
 

@@ -667,7 +667,7 @@ def test_adam_first_step_algebra():
     """`attention_adam_first_step`: the executed Adam recursion at count 1 is g / (|g| + eps), the sign for eps = 0 (scale
     invariant), at most |g| / eps for eps > 0; a rank-one gradient a b_j moves sum_j u_j b_j by sign(a) sum |b_j|."""
     rng = np.random.default_rng(0)
-    b1, b2 = 0.9, 0.99
+    b1, b2, damped = 0.9, 0.99, 0.5
 
     def adam1(g, eps):
         m = (1 - b1) * g / (1 - b1)
@@ -678,7 +678,7 @@ def test_adam_first_step_algebra():
         for eps in (0.0, 1e-3, 1.0):
             assert abs(adam1(g, eps) - g / (abs(g) + eps)) < 1e-12 * max(1.0, abs(g))
         assert abs(adam1(g, 0.0) - np.sign(g)) < 1e-12 and abs(adam1(10 * g, 0.0) - adam1(g, 0.0)) < 1e-12
-        assert abs(adam1(g, 0.5)) <= abs(g) / 0.5 + 1e-12
+        assert abs(adam1(g, damped)) <= abs(g) / damped    # |g| / (|g| + eps) < |g| / eps, by far more than round-off
     b = rng.standard_normal(500)
     for a in (1e-9, -1e-4, 3.0):
         coherent = float((adam1(a * b, 0.0) * b).sum())

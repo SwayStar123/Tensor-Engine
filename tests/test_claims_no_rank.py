@@ -99,7 +99,9 @@ def test_witness_limit_row_map_is_xi0_then_xi1_plus_one():
     n_mc = LIMIT_SAMPLES
     c, L, z, m = _limit_m(WITNESS, samples=n_mc, seed=0)
     xi = np.random.default_rng(0).standard_normal((4, n_mc))
-    assert abs(m[1]) < 5 / math.sqrt(n_mc) and L[0, 0] == 1.0 and abs(L[1, 1] - 1) < 5 * math.sqrt(2 / n_mc)
+    assert abs(m[1]) < bands.gaussian_mean(n_mc, 1.0, tests=2)
+    assert L[0, 0] == 1.0
+    assert abs(L[1, 1] ** 2 - 1) < bands.second_moment_rel(n_mc, 3, tests=2)       # L_11^2 = mean xi_0^2
     assert L[2, 2] < 5 * math.sqrt(3 / n_mc) and L[3, 3] < 1e-6
     assert np.mean((z[0] - xi[0]) ** 2) < 1e-20
     assert np.mean((z[1] - xi[1] - 1) ** 2) < 1.25 * 25 * 2 / n_mc
