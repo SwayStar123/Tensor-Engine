@@ -58,14 +58,13 @@ def seed(graph, t) -> Mono:
 
 
 def _count(reduction: str | None, count: Mono | None, t, what: str) -> Mono:
-    """The count a reduction reads; a growing or underived one must be declared, and a sum or mean over an underived
-    count is refused."""
-    if count is not None and not count.powers:
+    """The count a reduction reads (None: not derived, so no coefficient reads its growth): a growing one must be
+    declared, and a sum over an underived one is refused."""
+    if count is None:
+        if reduction == "sum":
+            raise ValueError(f"{t.name}: a sum over its {what}, whose count is not derived")
         return ONE
-    if reduction is None:
-        grows = "are not derived" if count is None else f"grow as {count}"
-        raise ValueError(f"{t.name}'s {what} {grows}: declare how its objective reduces them, Graph.loss(t, "
+    if count.powers and reduction is None:
+        raise ValueError(f"{t.name}'s {what} grow as {count}: declare how its objective reduces them, Graph.loss(t, "
                          "Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")
-    if count is None and reduction == "sum":
-        raise ValueError(f"{t.name}: a sum over its {what}, whose count is not derived")
-    return ONE if count is None else count
+    return count if count.powers else ONE
