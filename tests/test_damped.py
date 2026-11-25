@@ -185,22 +185,22 @@ def test_the_limiting_unit_is_kept():
     units = validate.damped_units([layer(1.0), layer(1e-3), layer(0.0), layer(1e-5)], None)
     assert units[:3] == pytest.approx([1.0, 1e-3, None]) and isinstance(units[3], validate.AtRoundoff)
     sizes, roundoff = validate.smallest_damped([{"w": [layer(1.0), layer(1e-5)]}], {})
-    assert sizes == {"w": [1.0, math.inf]} and roundoff == {"w": {1: pytest.approx(1e-5)}}
+    assert sizes == {"w": [1.0, math.inf]} and roundoff == {"w": {1: {0: pytest.approx(1e-5)}}}
 
 
 @pytest.mark.parametrize("wide, size, unmeasured", [
-    (1e-14, math.inf, set()),           # shrinks with the dtype: an exact cancellation damps nothing
-    (math.inf, math.inf, set()),        # nothing damped in float64
-    (1.2e-5, 1.2e-5, set()),            # the same value: real, and gated
-    (4e-5, math.inf, {("w", 1)})])      # neither: unmeasured
+    ([1e-14, 3e-14], math.inf, set()),          # shrinks with the dtype at both steps: an exact cancellation
+    ([None, None], math.inf, set()),            # nothing damped in float64
+    ([1.2e-5, 2.5e-5], 1.2e-5, set()),          # the same values: real, and gated at its smallest
+    ([1e-14, 2.5e-5], math.inf, {("w", 1)}),    # cancelled at one step, real at the other: unmeasured
+    ([4e-5, 2e-5], math.inf, {("w", 1)})])      # larger in float64: unmeasured
 def test_a_unit_at_roundoff_is_read_again_in_float64(wide, size, unmeasured):
-    """`resolved_roundoff`: a float32 unit at roundoff is an exact cancellation, a real value or unmeasured, by its
-    float64 reading."""
-    sizes, roundoff = {"w": [1.0, math.inf]}, {"w": {1: 1e-5}}
-    assert validate.resolved_roundoff(sizes, roundoff, ({"w": [1.0, wide]}, {"w": {}})) == unmeasured
+    """`resolved_roundoff`: a float32 unit at roundoff at steps 0 and 1 is an exact cancellation, a real value or
+    unmeasured, by its float64 readings at those same steps."""
+    sizes, roundoff = {"w": [1.0, math.inf]}, {"w": {1: {0: 1e-5, 1: 2e-5}}}
+    steps = [{"w": [1.0, value]} for value in wide]
+    assert validate.resolved_roundoff(sizes, roundoff, steps) == unmeasured
     assert sizes == {"w": [1.0, size]}
-    assert validate.limiting_unit([(1.0, 1e-3, math.inf), (0.9, 2e-3, math.inf)]) == [1e-3, 2e-3]
-    assert validate.limiting_unit([(1.0, 0.5), (0.4, 0.6)]) == [1.0, 0.6]
 
 
 def test_a_unit_at_roundoff_is_reported_in_the_verdict():

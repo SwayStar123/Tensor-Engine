@@ -314,21 +314,20 @@ def n_tests(checks: Sequence[Check]) -> int:
 
 
 def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
-    """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
-    unresolved: the underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the
-    seeds the power rule needs, and a damped row with units at roundoff (`Check.unmeasured`); k from ``level`` (default ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's
-    floor and a lower bound's ceiling are second one-sided tests at the same level, so they count in that split."""
+    """The checks failing at a finite-size ``allowance`` (`Check.failure`), and, of the others, the unresolved: the
+    underpowered (k se above the allowance; the seeds the power rule needs) and those with units at roundoff
+    (`Check.unmeasured`). ``level``: default ERROR_RATE over `n_tests` (a floor or ceiling is a second test)."""
     level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
-    failing, underpowered = [], []
+    failing, unresolved = [], []
     for c in checks:
         if (f := c.failure(allowance, level)) is not None:
             failing.append(f)
         elif (n := c.seeds_needed(allowance, level)) is not None:
-            underpowered.append(f"{c}: underpowered, k se {c.margin(level):.2f} > allowance {allowance:.2f}: "
-                                f"needs ~{n} seeds")
+            unresolved.append(f"{c}: underpowered, k se {c.margin(level):.2f} > allowance {allowance:.2f}: "
+                              f"needs ~{n} seeds")
         elif c.unmeasured is not None:
-            underpowered.append(str(c))
-    return failing, underpowered
+            unresolved.append(str(c))
+    return failing, unresolved
 
 
 def off(checks: Sequence[Check], allowance: float) -> list[str]:
@@ -967,7 +966,7 @@ def damped_units(layers: list[tuple], blocks) -> list[float | None]:
 
 def _damped_float64(graph, d, rules, shape, init_law, seed, step, batch, T, single, optimizer, base_lr, eps, base_betas,
                     blocks):
-    """`measure`'s seed rerun in float64 through ``step``, its damped units only (`smallest_damped`): the same draws."""
+    """`measure`'s seed rerun in float64 through ``step``, each step's damped units (`damped_units`): the same draws."""
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, shape, init_law=init_law).double()
     opt = EngineOptimizer(param_groups(model, base_lr, eps, optimizer=optimizer, base_betas=base_betas),
@@ -980,8 +979,9 @@ def _damped_float64(graph, d, rules, shape, init_law, seed, step, batch, T, sing
         logits, _ = model(None, inputs=inputs)
         mean_loss(graph, logits, targets, batch).backward()
         opt.step()
-        damped.append(damped_sizes(opt, _layer_name))
-    return smallest_damped(damped, blocks)
+        damped.append({name: damped_units(layers, blocks.get(name))
+                       for name, layers in damped_sizes(opt, _layer_name).items()})
+    return damped
 
 
 def row_keyed(steps: list[dict[str, list[tuple]]]) -> set[str]:
@@ -991,38 +991,37 @@ def row_keyed(steps: list[dict[str, list[tuple]]]) -> set[str]:
 
 
 def smallest_damped(steps: list[dict[str, list[tuple]]], blocks: Mapping
-                    ) -> tuple[dict[str, list[float]], dict[str, dict[int, float]]]:
+                    ) -> tuple[dict[str, list[float]], dict[str, dict[int, dict[int, float]]]]:
     """Each parameter's units' damped statistics (`damped_units`) at their smallest over ``steps`` (each
-    `damped_sizes`), where eps damps most, inf where a unit damped nothing or is at roundoff; and its units at roundoff
-    at some step, at their smallest there."""
+    `damped_sizes`), where eps damps most, inf where a unit damped nothing or is at roundoff; and its units at roundoff,
+    by step index."""
     found: dict[str, list[float]] = {}
-    roundoff: dict[str, dict[int, float]] = {}
-    for step in steps:
+    roundoff: dict[str, dict[int, dict[int, float]]] = {}
+    for k, step in enumerate(steps):
         for name, layers in step.items():
             units = damped_units(layers, blocks.get(name))
             low = roundoff.setdefault(name, {})
             for i, size in enumerate(units):
                 if isinstance(size, AtRoundoff):
-                    low[i] = min(low.get(i, math.inf), size)
+                    low.setdefault(i, {})[k] = size
             sizes = [math.inf if size is None or isinstance(size, AtRoundoff) else size for size in units]
             found[name] = sizes if name not in found else list(map(min, found[name], sizes))
     return found, roundoff
 
 
-def resolved_roundoff(sizes: dict[str, list[float]], roundoff: dict[str, dict[int, float]], wide) -> set[tuple]:
-    """Each unit at roundoff (`smallest_damped`) read again in float64 (``wide``: `smallest_damped` of the same seed's
-    steps there): an exact cancellation shrinks with the dtype (below half its float32 value, or nothing damped), so
-    damps nothing and stays inf; one within the float32 value's size of it is real, and ``sizes`` takes it (an
-    over-damped unit is gated); else (larger in float64) it stays unmeasured. Returns the (parameter, unit) pairs unmeasured."""
-    wide_sizes, wide_roundoff = wide
+def resolved_roundoff(sizes, roundoff, wide: list[dict[str, list]]) -> set[tuple]:
+    """Each unit at roundoff (`smallest_damped`) read again at the same steps in float64 (``wide``: each step's
+    `damped_units`): an exact cancellation shrinks with the dtype (below half its float32 value, or nothing damped) at
+    every such step, so damps nothing; within a factor 2 of it at every such step, it is real, and ``sizes`` takes its
+    smallest (an over-damped unit is gated); else unmeasured. Returns the (parameter, unit) pairs unmeasured."""
     unmeasured = set()
     for name, units in roundoff.items():
-        for unit, low in units.items():
-            again = wide_roundoff[name].get(unit, wide_sizes[name][unit])
-            if again == math.inf or again < low / 2:
+        for unit, by_step in units.items():
+            again = {k: wide[k][name][unit] or 0.0 for k in by_step}
+            if all(again[k] < low / 2 for k, low in by_step.items()):
                 continue
-            if abs(again - low) < low:
-                sizes[name][unit] = again
+            if all(low / 2 <= again[k] < 2 * low for k, low in by_step.items()):
+                sizes[name][unit] = min(sizes[name][unit], *again.values())
             else:
                 unmeasured.add((name, unit))
     return unmeasured
@@ -1673,7 +1672,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         opt.step()
                         damped.append(damped_sizes(opt, traced.engine_name))
                     sizes, roundoff = smallest_damped(damped, blocks)
-                    for name, size in sizes.items():
+                    for name, size in sizes.items():     # a user module has no float64 rebuild: at roundoff, unread
                         acc.setdefault(("damped", name), []).append(tuple(size))
                         unread.setdefault(name, set()).update((ratio, unit) for unit in roundoff[name])
                     keyed |= row_keyed(damped)
