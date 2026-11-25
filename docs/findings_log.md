@@ -5,19 +5,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-24 — Float edge cases decided coefficients, crossovers and LP verdicts on master
 
-The differential tests (`tests/test_float_decisions_{coefficients,numeric,lp}.py`: mpmath at 60-300 digits or exact
-rationals, draws on and beside ties and float midpoints) found on master: `Mono.value` not the correctly rounded
-coefficient in 249 of 600 width/depth draws ((1/3) power of 64 gave 3.9999999999999996; a (3/3)^(-1/2 + 1/2)
-multiplier 0.9999999999999999, emitted as non-unit); 781 of 7200 exact half-integer sizes rounded to the wrong
-integer; `_pair` crossovers a float compares wrongly with in 344 of 400 (base 2, gap 1/2: 0.015625000000000003 over
-1/64); `min_ratio` reading a 3/10 gap within the float 0.3; eps crossings above the down-rounded value in 9 of 24 and an
-overflow at eps 1e-200; precision crossings in 156 of 400; LP verdicts wrong on 88 / 133 / 78 / 13 / 11 extreme draws
-(uniqueness bounds, splits, gauge directions, lexicographic statuses, non-certifying attainment); deterministic sums
-read as random in 156 of 500; 169 of 842 oblique flags; sde, compounding, use_kernels, min_width, seeded, gamma ratio,
-stagnation, nulltest, max_norm, lipschitz_growth and calculus verdicts at hand-built ties. Each now goes through
-`certified` (one outward-rounded evaluation, ties exact) or Fractions. Not yet: `constants.act_rms` quadrature (shipped
-unit constants, no error bound), `calculus._lifted_crossings`' grid search, `precision.rounding.crossings`' 1e-9
-piece filter, `use_kernels`' 2^-48 band on float structures.
+Differential tests (`tests/test_float_decisions_{coefficients,numeric,lp}.py`, mpmath or exact rationals) found on
+master: 249 of 600 `Mono.value` coefficients not correctly rounded (64^(1/3) gave 3.9999999999999996; a unit
+multiplier emitted as 0.9999999999999999); 781 of 7200 half-integer sizes rounded wrong; 344 of 400 `_pair`
+crossovers misordered against floats; LP verdicts wrong on extreme draws (x <= 1, x >= 1 + 2^-54 accepted at x = 1;
+a disjunction read as held within 1e-9); `momentum_log_growth(2^-60, 0, 2^-60)` = 0 (true 2^-121); a mean ratio read
+as 0 at RMS 2^-600; a non-conservative flush quantile. Each now decides by `certified` or Fractions. Still
+approximate, stated where exposed: unit-gauge factors (quadrature, rounded twice), lifted rank crossings, precision
+rounding crossings, use traces inside a 2^-48 band (`USE_TRACE_ROUNDING`).
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
