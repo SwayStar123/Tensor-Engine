@@ -14,6 +14,7 @@ from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
 from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
+from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
 from .errors import DerivationError
@@ -23,6 +24,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
+                 base_steps: float | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
@@ -38,7 +40,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: each group's
     ``weight_decay`` is the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
     sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
-    `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
+    `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders. ``base_steps``: the base run's
+    steps, required with a rule whose decay reading a declared run chose (`decay_reading.DecayRun`): base lr, weight
+    decay and steps must be that run's, and the sizes within the reading's range.
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule.
     """
@@ -61,6 +65,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
+        chosen = [o for o in rule.decided if o.name == DECAY_BOX.name]
+        if chosen and (base_steps is None or base_weight_decay is None
+                       or chosen != [run_record(DecayRun(base_lr, base_weight_decay, base_steps))]):
+            raise ValueError(f"{name}: its decay reading was chosen for a run ({chosen[0].reason}) that base_lr "
+                             f"{base_lr}, base_weight_decay {base_weight_decay} and base_steps {base_steps} are not")
         if base_eps is None and rule.eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
@@ -92,6 +101,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = base_eps * rule.eps.value(ratios)
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else base_weight_decay * rule.weight_decay.value(ratios)
+        if chosen:
+            outside = _decay_range(rule, ratios, group["lr"], base_lr, group["weight_decay"], base_steps)
+            if outside:
+                raise DerivationError(f"{name}: weight_decay is undetermined in c at these sizes: {outside} "
+                                      f"(`decay_reading.holds_at`, run {chosen[0].reason})")
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:
@@ -127,3 +141,19 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     side = {"in": "out", "out": "in"}[config["side"]]
     transform = config["transform"].transposed()
     return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": rows}
+
+
+def _decay_range(rule: Rule, ratios, lr: float, base_lr: float, weight_decay: float, steps: float) -> str | None:
+    """Why a rendered group is outside its chosen decay reading's range (None: inside), read off its actual recurrence
+    and step share at ``ratios`` (at most 1: the stored weight includes its steps)."""
+    if rule.decay_reading is None:
+        return "no decay reading was chosen"
+    if lr * weight_decay >= 1:      # the recurrence's retention reads ln(1 - lr wd)
+        return f"lr * weight_decay = {lr * weight_decay:.3g} >= 1"
+    if isinstance(rule.step_share, Undetermined):       # only the base edge, which reads no share, was decided
+        moved = sorted(axis for axis, ratio in ratios.items() if ratio != 1)
+        return f"its step share is not derived, so only the base build is decided, not {moved}" if moved else None
+    share = min(1.0, rule.step_share.value(ratios))
+    if holds_at(rule.decay_reading, share, lr, base_lr, weight_decay, steps):
+        return None
+    return f"its {rule.decay_reading} reading does not hold at step share {share:.3g}"

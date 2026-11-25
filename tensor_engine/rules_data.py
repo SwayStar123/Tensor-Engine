@@ -13,6 +13,7 @@ from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import DecayRadius
+from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
                                parameterize, unit_rules)
 from .roles import ParamRole
@@ -23,9 +24,9 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
-from .verification import Level, Verification, charged, follows, verified
+from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 25
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -123,13 +124,17 @@ def _rational(value, field: str) -> Fraction:
         raise ValueError(f"{field}: malformed rational {value!r}") from error
 
 
-def _crossover_ratio(value) -> float | None:
+def _infinite(value):
+    return "inf" if value == math.inf else value    # JSON has no infinity
+
+
+def _load_infinite(value, field: str) -> float | None:
     if value is None:
         return None
     if value == "inf":
         return math.inf
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"crossovers.crossover: malformed ratio {value!r}")
+        raise ValueError(f"{field}: malformed value {value!r} (a number or \"inf\")")
     return value
 
 
@@ -326,12 +331,12 @@ def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
 def _crossover(c: Crossover) -> dict:
     return {"tensor": c.tensor, "quantity": c.quantity, "axis": c.axis, "claim": c.claim, "kind": c.kind,
             "leading": str(c.leading), "dropped": str(c.dropped),
-            "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": b.base, "bound": b.bound}
-                     for b in c.base],
-            "crossover": "inf" if c.crossover == math.inf else c.crossover,    # JSON has no infinity
+            "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": _infinite(b.base),
+                      "bound": b.bound} for b in c.base],
+            "crossover": _infinite(c.crossover),
             "power": c.power, "constant": c.constant, "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
-            "regime": c.regime}
+            "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span]}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -344,10 +349,35 @@ def _load_crossover(c) -> Crossover:
         c["tensor"], c["quantity"], c["axis"], c["claim"], c["kind"], _rational(c["leading"], "crossovers.leading"),
         _rational(c["dropped"], "crossovers.dropped"),
         tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
-                        b["base"], b["bound"]) for b in c["base"]),
-        _crossover_ratio(c["crossover"]), c["power"], c["constant"], tuple(c["unit"]),
+                        _load_infinite(b["base"], "crossovers.base.base"), b["bound"]) for b in c["base"]),
+        _load_infinite(c["crossover"], "crossovers.crossover"), c["power"], c["constant"], tuple(c["unit"]),
         c["conservative"],
-        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"])
+        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"],
+        None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]))
+
+
+def _reading(item: Reading) -> dict:
+    wd = item.weight_decay
+    return {"reading": item.reading.value, "holds": [_crossover(c) for c in item.holds],
+            "weight_decay": {"undetermined": wd.reason} if isinstance(wd, Undetermined) else _expression(wd)}
+
+
+def _share_data(share) -> dict | None:
+    if share is None:
+        return None
+    return {"undetermined": share.reason} if isinstance(share, Undetermined) else _expression(share)
+
+
+def _load_share(data, where: str):
+    if data is None:
+        return None
+    return Undetermined(data["undetermined"]) if "undetermined" in data else _decode_expression(data, where)
+
+
+def _load_reading(data, where: str) -> Reading:
+    wd = data["weight_decay"]
+    return Reading(DecayReading(data["reading"]), Undetermined(wd["undetermined"]) if "undetermined" in wd
+                   else _decode_expression(wd, f"{where}.weight_decay"), tuple(_load_crossover(c) for c in data["holds"]))
 
 
 def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:
@@ -362,7 +392,8 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
-                training: TrainingScale | None, decay_radius: DecayRadius | str) -> tuple[dict, dict]:
+                training: TrainingScale | None, decay_radius: DecayRadius | str,
+                run: DecayRun | None) -> tuple[dict, dict]:
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     independent, init = derivation.derived_with
@@ -389,7 +420,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         if diagnostics:
             requires[label] = diagnostics
             continue
-        changed = parameterize(ablated, optimizer, gauge, training, decay_radius)
+        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run)
         dependency = ":".join(label.split(":")[:2])
         for name, rule in rules.items():
             if name not in changed:
@@ -415,7 +446,7 @@ def base_gains(graph, base_dims: Mapping[str, int]) -> dict[str, float]:
 def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer,
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
-                 decay_radius: DecayRadius | str = DecayRadius.UPDATE,
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
                  include_provenance: bool = False, base_dims: Mapping[str, int] | None = None) -> dict:
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted, but
     a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
@@ -427,7 +458,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
+    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
@@ -442,7 +473,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     requires = {}
     if include_provenance:
         provenance, requires = _provenance(
-            derivation, rules, optimizer, gauge, training, decay_radius)
+            derivation, rules, optimizer, gauge, training, decay_radius, run)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}
@@ -463,7 +494,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
             if value is not None:
-                entries[coefficient]["level"] = rule.verification[coefficient].level.value
+                found = rule.verification[coefficient]
+                entries[coefficient]["level"] = found.level.value
+                entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
+                                                       for axis, outcome, why in found.conformance]
         # Shape is display-only; plain_step permits a stock Torch optimizer (`Transform.plain_step`).
         parameters[name] = {
             "shape": rule.shape,
@@ -488,6 +522,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
+            "step_share": _share_data(rule.step_share),
+            "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
+            "decay_readings": [_reading(item) for item in rule.decay_readings],
             "verification": _links(rule.verification),
             "entries": entries,
         }
@@ -495,7 +532,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read
-    shared = {rule.verification["multiplier"] for rule in (rules or rendered).values()} or {
+    # its conformance is its parameter's own (`verification.conformed`): not the factor's
+    shared = {replace(rule.verification["multiplier"], conformance=()) for rule in (rules or rendered).values()} or {
         verified(derivation, charged(derivation, {}))}
     if len(shared) != 1:
         raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
@@ -524,6 +562,18 @@ def _links(found: Mapping[str, Verification]) -> dict:
     if len(links) != 1:
         raise ValueError(f"coefficients {sorted(found)} do not share their verification links")
     return dict(zip(LINKS, map(list, links.pop())))
+
+
+def _load_conformance(notes, where: str) -> tuple:
+    """A coefficient's executed conformance (`verification.conformed`): (axis, `Outcome`, why) per measured axis."""
+    if not isinstance(notes, list) or not all(isinstance(note, Mapping) and set(note) == {"axis", "outcome", "why"}
+                                              and isinstance(note["axis"], str) and isinstance(note["why"], str)
+                                              for note in notes):
+        raise ValueError(f"{where}.conformance: expected a list of {{axis, outcome, why}}")
+    try:
+        return tuple((note["axis"], Conformance(note["outcome"]), note["why"]) for note in notes)
+    except ValueError:
+        raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
 
 
 def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:
@@ -651,9 +701,10 @@ def load_rules(data: Mapping) -> LoadedRules:
             if (values[coefficient] is None) != ("level" not in entry):
                 raise ValueError(f"{name}.{coefficient}: a verification level goes with a value, and only with one")
             if values[coefficient] is not None:
-                verification[coefficient] = _load_verification(
+                verification[coefficient] = replace(_load_verification(
                     entry["level"], parameter.get("verification"), f"{name}.{coefficient}",
-                    undetermined=isinstance(values[coefficient], Undetermined))
+                    undetermined=isinstance(values[coefficient], Undetermined)),
+                    conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
             provenance[name][coefficient] = tuple(entry["depends_on"])
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]
@@ -711,7 +762,12 @@ def load_rules(data: Mapping) -> LoadedRules:
                             plain_step=parameter["plain_step"],
                             qualified_by=kept,
                             status=rule_status, unit=unit,
-                            verification=verification)
+                            verification=verification,
+                            step_share=_load_share(parameter["step_share"], f"{name}.step_share"),
+                            decay_reading=(None if parameter["decay_reading"] is None
+                                           else DecayReading(parameter["decay_reading"])),
+                            decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
+                                                 for i, item in enumerate(parameter["decay_readings"])))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"

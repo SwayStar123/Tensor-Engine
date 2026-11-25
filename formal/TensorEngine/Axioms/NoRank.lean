@@ -16,5 +16,9 @@ namespace TensorEngine
 #print axioms netsor_moment_factor_rewrite_identity_holds
 #print axioms netsor_mlp_sgd_step_all_degrees_identity_holds
 #print axioms netsor_moment_random_scalars_identity_holds
+#print axioms master_initial_in_probability_identity_holds
+#print axioms master_initial_ae_identity_holds
+#print axioms master_initial_vectors_ae_identity_holds
+#print axioms master_initial_complete_identity_holds
 
 end TensorEngine

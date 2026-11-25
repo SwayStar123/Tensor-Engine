@@ -31,7 +31,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.lipschitz import layout_of
 from tensor_engine.torch_ops import delta_rule
-from tensor_engine.primitives.shortconv import short_conv
+from tensor_engine.primitives.shortconv import _depthwise_conv1d, short_conv
 from tensor_engine.primitives import of
 from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, DeltaRule, conformance_graph, effective_memory
 from tensor_engine.rules import aligned_gain, coherent_average_names
@@ -756,7 +756,9 @@ def _memory_read_checks(graph):
     count, an upper bound: the triangle inequality)."""
     kwargs = {k: v for k, v in SEQUENCE_KWARGS.items() if k not in ("ratios", "base", "gradient_scale", "seeds")}
     ratios = SEQUENCE_KWARGS["ratios"]
-    d, _, data, _ = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS, **kwargs)
+    d, _, data, executed = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS,
+                                   **kwargs)
+    varying = bool({("forward", "o"), ("forward", "W_v")} & executed.varying)
     derived = {t.name: (t, dims) for t, dims in resolve_assumptions(graph, Assumptions()).init_coherent}
     t, dims = derived.get("o", (graph.tensors["o"], ()))
     derived["o"] = (t, dims + (AVERAGED,))
@@ -767,9 +769,9 @@ def _memory_read_checks(graph):
         slope = lambda name: engine_slope(derivation.forward[name], "seq", ratios)  # noqa: E731
         return slope("o") - slope("W_v")
 
-    return [slope_check("memory", "CLT reading", engine(d), ratios, read,
+    return [slope_check("memory", "CLT reading", engine(d), ratios, read, varying=varying,
                         bound=Bound(LOWER, "the CLT part of the read; coherence only adds")),
-            slope_check("memory", "aligned reading", engine(aligned), ratios, read,
+            slope_check("memory", "aligned reading", engine(aligned), ratios, read, varying=varying,
                         bound=Bound(UPPER, "the aligned sum bounds the read (triangle inequality)"))]
 
 
@@ -1791,16 +1793,23 @@ def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_val
 
 # ===== the short convolution ========================================================================================
 
-def test_short_conv_matches_a_loop_over_taps():
+@pytest.mark.parametrize("taps", [4, 12])     # 12 > T: a window longer than the sequence
+def test_short_conv_matches_a_loop_over_taps(taps):
+    """The shifted products (exact dtypes) and, under autocast, the grouped conv1d with autocast's output dtype."""
     g = torch.Generator().manual_seed(4)
     x = torch.randn(2, 9, 3, 5, generator=g, dtype=DT)
-    w = torch.randn(3, 5, 4, generator=g, dtype=DT)
+    w = torch.randn(3, 5, taps, generator=g, dtype=DT)
     want = torch.zeros_like(x)
     for t in range(x.shape[1]):
         for j in range(w.shape[-1]):
             if t - j >= 0:
                 want[:, t] += w[..., j] * x[:, t - j]
-    assert torch.allclose(short_conv(x, w), want)
+    assert torch.allclose(short_conv(x, w), want) and torch.allclose(_depthwise_conv1d(x, w), want)
+    with pytest.raises(RuntimeError):       # conv1d's dtype check, not a silent promotion
+        short_conv(x, w.float())
+    with torch.autocast("cpu", dtype=torch.bfloat16):      # CPU autocast runs conv1d in bfloat16
+        cast = short_conv(x.float(), w.float())
+    assert cast.dtype == torch.bfloat16 and torch.allclose(cast.double(), want, rtol=0.05, atol=0.05)
 
 
 def test_short_conv_gradients_are_the_transposed_window_sums():

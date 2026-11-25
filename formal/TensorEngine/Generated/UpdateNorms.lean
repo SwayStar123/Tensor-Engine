@@ -25,7 +25,8 @@ def orthogonal_full_rank_rms_identity : Prop :=
   ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
     Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → 0 < m → 0 < n →
     (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) = (1 : ℝ) * r / (m * n) ∧
-    (r = min m n → (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) = 1 / ((max m n : ℕ) : ℝ)) ∧
+    (r = min m n → (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) =
+      (1 : ℝ) / ((max m n : ℕ) : ℝ)) ∧
     (∀ γ : ℝ, (γ * Real.sqrt ((max m n : ℕ) : ℝ)) ^ 2 * ((∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n))
         = γ ^ 2 * r / ((min m n : ℕ) : ℝ))
 

@@ -39,6 +39,20 @@ def check(d, alpha, completep, vector_eps):
             assert got == expected, f"{name}/{quantity}: engine {got}, expected {expected}"
 
 
+@pytest.mark.parametrize(("alpha", "reference_name"), [
+    (Fraction(1, 2), "COMPLETE_D_P_REST_WD_ALPHA_HALF"), (Fraction(1), "COMPLETE_D_P_REST_WD_ALPHA_ONE")])
+def test_hidden_norm_weight_decay_against_complete_d_p_rest_row(alpha, reference_name):
+    """The engine's decay keeps lr*weight_decay constant, the table's 'Rest' row has no depth factor."""
+    d = derive(deep_transformer(branch_scale=Mono.of(depth=-alpha), biases=True), init_independent_of=("depth",))
+    rule = parameterize(d, ADAM)["ln_attn"]
+    claimed = getattr(ref, reference_name)[("ln_attn", "weight_decay")]
+    assert rule.weight_decay == -rule.lr
+    if (reference_name, "ln_attn", "weight_decay") in ref.KNOWN_DISAGREEMENTS:
+        assert rule.weight_decay != claimed
+    else:
+        assert rule.weight_decay == claimed
+
+
 def test_free_branch_scale_derives_complete_p():
     """No alpha given: maximality (every block keeps learning) selects alpha = 1."""
     d = derive(deep_transformer(biases=True), init_independent_of=("depth",))
