@@ -469,6 +469,42 @@ def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_re
         assert running < alone * change if alone else running > kappa.RESOLUTION * change, (offset, running, change)
 
 
+
+def test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_refused(monkeypatch):
+    """Z's update z through z + stop_gradient(relu(z + 2^60) - 2^60) (`_zero_branch`'s Z, a straight-through
+    estimator): exactly 2z, the correction rounds to 0 at every c the stencil and ECnoise read, and the detach cuts the
+    training gradient before its large operands; the running error carries the cotangent through it
+    (`Tape.through_detach`), so with ECnoise enabled the stencil refuses. Without the running error the row is the clean
+    model's to the bit (kappa off by the dropped half). Control: without the branch it passes, its running error below
+    1e-9 of the stencil's change."""
+    def straight_through(offset):
+        g = Graph()
+        x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
+        h = g.act(g.linear(x, n, "W_in"), "tanh")
+        z = g.linear(h, n, "Z", zero_init=True)
+        if offset is not None:
+            q = g.offset(g.act(g.offset(z, "up", value=offset), "relu", name="r"), "down", value=-offset)
+            z = g.add(z, g.stop_gradient(q, "q_detached"), "st")
+        g.loss(readout(g, g.add(g.linear(h, n, "W"), z, "sum"), g.dim("out"), "R"))
+        return g
+    probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
+    clean, _ = kappa._seed_row(_model(straight_through(None), ADAM, MLP_BASE), "Z", *probe, None)
+    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
+    with pytest.raises(LimitRefusal, match="estimated rounding"):
+        kappa._seed_row(_model(straight_through(2.0 ** 60), ADAM, MLP_BASE), "Z", *probe, clean.step)
+    with monkeypatch.context() as patch:
+        patch.setattr(kappa._Line, "running", lambda self, c: 0.0)
+        blind, _ = kappa._seed_row(_model(straight_through(2.0 ** 60), ADAM, MLP_BASE), "Z", *probe, clean.step)
+    assert blind.row == clean.row, (blind, clean)
+    gen = torch.Generator().manual_seed(0)
+    batches = [kappa.probe(straight_through(None), MLP_BASE, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
+    for offset in (None, 2.0 ** 60):
+        model = _model(straight_through(offset), ADAM, MLP_BASE)
+        line = kappa._stepped(model, "Z", kappa._alone(model, "Z"), ADAM, DEFAULT_BETAS, 8, 0, PROBE["data"], *batches)
+        change = kappa._rms(line.forward(clean.step) - line.forward(-clean.step))
+        running = line.running(clean.step)
+        assert running < 1e-9 * change if offset is None else running > kappa.RESOLUTION * change, (offset, running)
+
 def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():
     """All four means 1 and a_(h/2) within 0.1: the Richardson value's largest shift is 4 / 0.9 / 3 - 1 / 3 - 1 =
     0.148148 (a second-order expansion reads 0.146667); `_enclosed` covers it and every corner, and refuses a box
@@ -1272,7 +1308,7 @@ def test_the_held_out_loss_integrates_its_target_exactly():
 def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width(monkeypatch, doubling_score):
     """`kappa._run` replaced by replicas of known a_h = a + 3 h^2, b_h = b + 5 h^2 (a, b by seed and width): the seeds
     run at V/2, V and 2V are the same; E[a] and E[b] are the 2V replicas' means Richardson-extrapolated in h (exact
-    here), kappa their ratio, its error P115 (92)'s (e_b + kappa e_a) / (E[a] - e_a) of their error bounds; the limit
+    here), kappa their ratio, its error P115 (92)'s (e_b + kappa e_a) / (E[a] - e_a) of their error estimates; the limit
     readout, step-expansion, particle-bias and sampling assumptions are stated. The fixed-eps screen reads the raw
     replicas only under its premise and vetoes the estimate when it fires."""
     seen, screened = [], []

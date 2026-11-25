@@ -38,6 +38,7 @@ from __future__ import annotations
 import copy
 import functools
 import gc
+import itertools
 import math
 import sys
 from itertools import product
@@ -64,7 +65,7 @@ from ..solve import upstream_params
 from ..validate import expected_loss, mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, keyed, transform_of, with_init
-from .series import ROUNDING, Saturated
+from .series import ROUNDING, Saturated, Series
 from .tape import Layout, Node
 from .updates import take_unreached
 from .width import NO_CERTIFICATE, ratio as width_ratio
@@ -102,11 +103,11 @@ _NO_GRADIENT = ("the targets' law is uniform and the init logits are class-const
 @dataclass(frozen=True)
 class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (module docstring): ``a``, ``b`` the replica means
-    Richardson-extrapolated in the step, with standard errors ``a_se``, ``b_se`` and error bounds ``a_error``,
-    ``b_error`` at 2V (`_bounded`; their rounding part estimated, `KAPPA_ROUNDING_ESTIMATE`); ``kappa`` = b / a with
+    Richardson-extrapolated in the step, with standard errors ``a_se``, ``b_se`` and error estimates ``a_error``,
+    ``b_error`` at 2V (`_bounded`: bounds but for their rounding part, estimated, `KAPPA_ROUNDING_ESTIMATE`); ``kappa`` = b / a with
     its delta-method standard error ``se``, its uncertified particle-bias extrapolation ``bias`` (`_particle`) and
-    ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115 (92)'s bound on kappa at 2V (not on its particle bias;
-    its rounding part estimated); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho
+    ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115 (92)'s error estimate on kappa at 2V (not on its particle
+    bias; a bound but for its rounding part, estimated); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho
     (`_step_bound`); ``seeds`` the replica seeds and
     ``virtual`` V, ``replicas`` per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls``
     its control variates (`_controls`) and ``rounding`` its estimated rounding (`_Replica.rounding`): what `ratio` pairs
@@ -448,19 +449,31 @@ class _Line:
         """The held-out logits' float64 rounding at c, per entry: Linnainmaa's first-order running error (1976;
         Higham, Accuracy and Stability, ch. 3) of y = <s, logits>, s a fixed +-1 seed over the N held-out entries:
         u sum |dy / dv| |v| over every node the recorded forward's tape holds, its ops' operands included (a sum's
-        terms, so its cancellation), each value order paired with the cotangent order that meets it at order 0 (a
-        growing axis's particles one coordinate each), over sqrt(N): per entry for a node all entries share, up to
-        sqrt(N) above it for one row's. Rounding alike at +-c, which the central difference cancels, counts too. Not
-        visited: a primitive's checkpointed replay (its inner nodes), floors, and order pairs that vanish in the width
-        limit (as everywhere in `tp.kappa`). One recorded forward and its backward, read at h and reused at h / 2."""
+        terms, so its cancellation), plus each reduction's and contraction's accumulation u |dy / ds| sum |terms|
+        (`_Entry.sums`), each value order paired with the cotangent order that meets it at order 0 (a growing axis's
+        particles one coordinate each), over sqrt(N): per entry for a node all entries share, up to sqrt(N) above it for
+        one row's. A detached value passes its cotangent on (`Tape.through_detach`): its rounding reaches y forward,
+        whatever its training gradient. Rounding alike at +-c, which the central difference cancels, counts too. Not
+        visited: a primitive's checkpointed replay (its inner nodes), the sums inside a smooth map or a fixed linear map,
+        floors, and order pairs that vanish in the width limit (as everywhere in `tp.kappa`). One recorded forward and
+        its backward, read at h and reused at h / 2."""
         limit = self.limit
         self._at(c)
         tokens, targets, inputs = self.joint
-        limit.tape.recording = True
+        limit.tape.recording = limit.tape.through_detach = True
+
+        def meets(node: Node, g: Series, e, size: torch.Tensor) -> float:
+            """sum |g| size over node's entries, g's order meeting e at order 0, per particle."""
+            grows = [n for d, n in zip(node.axes, node.shape) if isinstance(d, Dim) and Layout.grows(d)]
+            paired = g.terms.get(-e - len(grows))
+            if paired is None:
+                return 0.0
+            return (size.expand(node.shape) * paired.coef.expand(node.shape).abs()).sum().item() / math.prod(grows)
         try:
             limit.forward(tokens, step=1, inputs=inputs)
             nodes = {id(n): n for e in limit.tape.entries for n in (e.out, *e.inputs) if isinstance(n, Node)}
             nodes.update({id(p): p for p in limit.params.values() if isinstance(p, Node)})
+            sums = [(e.out, e.inputs, e.sums) for e in limit.tape.entries if e.sums]   # the backward drops entries
             (t,) = limit.graph.loss_inputs
             seed = torch.zeros(limit.values[(t.name, limit._final_layer(t))].shape, dtype=limit.dtype)
             held = seed[self.held:]
@@ -469,19 +482,18 @@ class _Line:
             total = 0.0
             for node in nodes.values():
                 g = node.cotangent()
-                if g is None:
-                    continue
-                grows = [n for d, n in zip(node.axes, node.shape) if isinstance(d, Dim) and Layout.grows(d)]
-                for e, term in node.value.terms.items():
-                    paired = g.terms.get(-e - len(grows))
-                    if paired is not None:
-                        total += (term.coef.expand(node.shape).abs()
-                                  * paired.coef.expand(node.shape).abs()).sum().item() / math.prod(grows)
+                if g is not None:
+                    total += sum(meets(node, g, e, term.coef.abs()) for e, term in node.value.terms.items())
+            for out, operands, (fn, power, coef) in sums:
+                g = out.cotangent()
+                for parts in itertools.product(*(x.value.terms.items() for x in operands)) if g is not None else ():
+                    sizes = fn(*(t.coef.expand(x.shape).abs() for (_, t), x in zip(parts, operands))).abs()
+                    total += coef * meets(out, g, sum(e for e, _ in parts) + power, sizes)
         except Saturated as e:
             raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
         finally:
             limit.tape.clear()
-            limit.tape.recording = False
+            limit.tape.recording = limit.tape.through_detach = False
         return torch.finfo(limit.dtype).eps / 2 * total / math.sqrt(held.numel())
 
     def update_part(self) -> tuple[torch.Tensor, torch.Tensor]:
@@ -1117,8 +1129,8 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
                          "Chernoff bound", found)
     if error < found.kappa:
         return found
-    return Unbounded(f"kappa {found.kappa:.6g} is within its error bound {error:.3g} of 0 (E[a] {a:.4g} with error "
-                     f"bound {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's uncertified particle bias {bias:.3g}, "
+    return Unbounded(f"kappa {found.kappa:.6g} is within its error estimate {error:.3g} of 0 (E[a] {a:.4g} with error "
+                     f"estimate {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's uncertified particle bias {bias:.3g}, "
                      "step term "
                      f"{step_error:.3g})", found)
 
@@ -1197,7 +1209,7 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     except LimitRefusal as e:
         return Undetermined(f"paired: {e}")
     if not error < value:
-        return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (se "
+        return Undetermined(f"paired: the ratio {value:.4g} is within its error estimate {error:.3g} of 0 (se "
                             f"{_se(psi):.2g}, second-order bias {second:.2g}, step term {steps:.2g})")
     return Ratio(value, _se(psi), (value - error, value + error))
 

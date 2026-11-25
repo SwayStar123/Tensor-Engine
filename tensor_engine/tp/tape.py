@@ -497,6 +497,8 @@ class _Entry:
                                 # other operand's for each input)
     closes: frozenset = frozenset()     # the refusals of the data its vjp closes over (a selection's mask)
     pure: bool = False          # vjp only pulls: no null test (`nulltest.Resolution`'s budget), no other effect
+    sums: tuple | None = None   # a sum's (fn, power, coefficient): fn of its inputs' |coefficients| times the coefficient
+                                # is the sum of its terms' sizes at that power of r over the inputs' (`Tape._sizes`)
 
 
 def _scale(g: Series) -> float:
@@ -544,6 +546,7 @@ class Tape:
         self.entries: list[_Entry] = []
         self.reached: dict = {}             # the running backward pass's unsettled nodes (`_propagate`'s ``touched``)
         self.recording = True
+        self.through_detach = False         # a forward-value pass: `detach` passes the cotangent on (`kappa._Line.running`)
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
         self.refusals: list[str] = []       # what the limit could not determine, once each (`Trace.refusals`)
@@ -567,7 +570,7 @@ class Tape:
         node.grad_refused |= self.refusal(message)
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True,
-               closes: frozenset = frozenset(), pure: bool = False) -> Node:
+               closes: frozenset = frozenset(), pure: bool = False, sums: tuple | None = None) -> Node:
         """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own), and is
         refused if undetermined (`Series.undetermined`)."""
         if out.value.undetermined:
@@ -576,7 +579,7 @@ class Tape:
         out.refused = out.refused.union(self.pending, *(x.refused for x in inputs))
         self.pending.clear()
         if self.recording:
-            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes, pure))
+            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes, pure, sums))
         return out
 
     def clear(self) -> None:
@@ -850,17 +853,24 @@ class Tape:
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
             return [g.map(lambda c: back(c)[0])]
-        return self.record(node, [x], vjp, reads=False)
+        return self.record(node, [x], vjp, reads=False, sums=self._sizes(fn, over))
+
+    def _sizes(self, fn, dims, shift=0) -> tuple:
+        """`_Entry.sums` for fn summing over ``dims``: a sum of sizes is a law of large numbers along every growing one
+        (`Layout.sum_of`)."""
+        grown = [d for d in dims if isinstance(d, Dim) and self.layout.grows(d)]
+        return fn, shift + len(grown), math.prod(self.layout.base[d.name] / self.layout.vsize(d) for d in grown)
 
     def _grown(self, axes) -> Counter:
         return Counter(a.name for a in axes if isinstance(a, Dim) and self.layout.grows(a))
 
     def detach(self, x: Node, name: str = "") -> Node:
-        """The same value with no gradient flowing back through it (the executor's ``detach``)."""
+        """The same value with no gradient flowing back through it (the executor's ``detach``); with `through_detach`,
+        the identity's."""
         node = Node(x.value, x.axes, x.shape, name, x.mask)
         node.set_noise(x.noise)
         node.refused = x.refused
-        return node
+        return self.record(node, [x], lambda g: [g], reads=False, pure=True) if self.through_detach else node
 
     def _keeps_axes(self, xs, axes: tuple, name: str, summed=()) -> None:
         """Refuse an op onto ``axes`` that loses growing dims a source of an input varies along other than by ``summed``
@@ -960,14 +970,15 @@ class Tape:
                                                back[1] if squares else None, dg | do, origin)
             return out.prune()
 
+        sums = self._sizes(fn, moment, shift)
         if weighted is None:
-            return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)], reads="others")
+            return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)], reads="others", sums=sums)
 
         def vjp(out: Node):
             g = out.cotangent()
             exact = None if out.cov is None else self._weighted(fn, out, operands, weighted, pull)
             return [exact if i == weighted and exact is not None else Pull([(pull(i, g), _scale(g))]) for i in range(2)]
-        return self.record(node, [a, b], vjp, exact=True)
+        return self.record(node, [a, b], vjp, exact=True, sums=sums)
 
     def _sliced(self, fn, a: Node, b: Node, axes: tuple):
         """`series.bilinear`'s ``sliced``: zero for the slices of an operand's init the other is zero on along their
