@@ -89,6 +89,50 @@ def lp0 : Certificate where
     ⟨31, [(56, 1), (57, 1)]⟩  -- max mu[b_out] = 0
   ]
 
+namespace lp0.col
+
+abbrev «Ashared[W_h1]» : ℕ := 0
+abbrev «Ashared[W_out]» : ℕ := 1
+abbrev «Ashared[b_h1]» : ℕ := 2
+abbrev «Ashared[b_in]» : ℕ := 3
+abbrev «Ashared[b_out]» : ℕ := 4
+abbrev «Dlocal[W_h1]» : ℕ := 5
+abbrev «Dlocal[W_out]» : ℕ := 6
+abbrev «Dlocal[b_h1]» : ℕ := 7
+abbrev «Dlocal[b_out]» : ℕ := 8
+abbrev «Dlocal[h1]» : ℕ := 9
+abbrev «Dshared[W_h1]» : ℕ := 10
+abbrev «Dshared[W_in]» : ℕ := 11
+abbrev «Dshared[W_out]» : ℕ := 12
+abbrev «Dshared[b_h1]» : ℕ := 13
+abbrev «Dshared[b_in]» : ℕ := 14
+abbrev «Dshared[b_out]» : ℕ := 15
+abbrev «Dshared[h0]» : ℕ := 16
+abbrev «Dshared[h1]» : ℕ := 17
+abbrev «F[W_h1]» : ℕ := 18
+abbrev «F[W_in]» : ℕ := 19
+abbrev «F[W_out]» : ℕ := 20
+abbrev «F[b_h1]» : ℕ := 21
+abbrev «F[b_in]» : ℕ := 22
+abbrev «F[b_out]» : ℕ := 23
+abbrev «F[h0]» : ℕ := 24
+abbrev «F[h1]» : ℕ := 25
+abbrev «mu[W_h1]» : ℕ := 26
+abbrev «mu[W_in]» : ℕ := 27
+abbrev «mu[W_out]» : ℕ := 28
+abbrev «mu[b_h1]» : ℕ := 29
+abbrev «mu[b_in]» : ℕ := 30
+abbrev «mu[b_out]» : ℕ := 31
+abbrev «sigma[W_h1]» : ℕ := 32
+abbrev «sigma[W_in]» : ℕ := 33
+abbrev «sigma[W_out]» : ℕ := 34
+
+end lp0.col
+
+set_option maxRecDepth 100000 in
+/-- Each `lp0.col` constant is its name's index in `lp0.names`. -/
+theorem lp0.col_idxOf : [lp0.col.«Ashared[W_h1]», lp0.col.«Ashared[W_out]», lp0.col.«Ashared[b_h1]», lp0.col.«Ashared[b_in]», lp0.col.«Ashared[b_out]», lp0.col.«Dlocal[W_h1]», lp0.col.«Dlocal[W_out]», lp0.col.«Dlocal[b_h1]», lp0.col.«Dlocal[b_out]», lp0.col.«Dlocal[h1]», lp0.col.«Dshared[W_h1]», lp0.col.«Dshared[W_in]», lp0.col.«Dshared[W_out]», lp0.col.«Dshared[b_h1]», lp0.col.«Dshared[b_in]», lp0.col.«Dshared[b_out]», lp0.col.«Dshared[h0]», lp0.col.«Dshared[h1]», lp0.col.«F[W_h1]», lp0.col.«F[W_in]», lp0.col.«F[W_out]», lp0.col.«F[b_h1]», lp0.col.«F[b_in]», lp0.col.«F[b_out]», lp0.col.«F[h0]», lp0.col.«F[h1]», lp0.col.«mu[W_h1]», lp0.col.«mu[W_in]», lp0.col.«mu[W_out]», lp0.col.«mu[b_h1]», lp0.col.«mu[b_in]», lp0.col.«mu[b_out]», lp0.col.«sigma[W_h1]», lp0.col.«sigma[W_in]», lp0.col.«sigma[W_out]»] = ["Ashared[W_h1]", "Ashared[W_out]", "Ashared[b_h1]", "Ashared[b_in]", "Ashared[b_out]", "Dlocal[W_h1]", "Dlocal[W_out]", "Dlocal[b_h1]", "Dlocal[b_out]", "Dlocal[h1]", "Dshared[W_h1]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[b_h1]", "Dshared[b_in]", "Dshared[b_out]", "Dshared[h0]", "Dshared[h1]", "F[W_h1]", "F[W_in]", "F[W_out]", "F[b_h1]", "F[b_in]", "F[b_out]", "F[h0]", "F[h1]", "mu[W_h1]", "mu[W_in]", "mu[W_out]", "mu[b_h1]", "mu[b_in]", "mu[b_out]", "sigma[W_h1]", "sigma[W_in]", "sigma[W_out]"].map lp0.names.idxOf := by decide +kernel
+
 def pruningBase0 : List Row := [⟨[(19, (-1)), (33, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(11, (-1)), (27, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(19, 1), (22, (-1))], 0⟩, ⟨[(22, (-1)), (30, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(11, 1), (14, (-1))], 0⟩, ⟨[(14, (-1)), (30, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(3, (-1)), (11, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(22, 1), (24, (-1))], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(14, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(18, (-1)), (24, 1), (32, 1)], (-1/2)⟩, ⟨[(18, 1)], 0⟩, ⟨[(10, (-1)), (24, 1), (26, 1)], (-1/2)⟩, ⟨[(10, (-1)), (16, 1), (26, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (16, 1), (32, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (24, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(18, 1), (21, (-1))], 0⟩, ⟨[(21, (-1)), (29, 1)], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(10, 1), (13, (-1))], 0⟩, ⟨[(13, (-1)), (29, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(5, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(21, 1), (25, (-1))], 0⟩, ⟨[(25, 1)], 0⟩, ⟨[(13, 1), (17, (-1))], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(7, 1), (9, (-1))], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(20, (-1)), (25, 1), (34, 1)], (-1/2)⟩, ⟨[(20, 1)], 0⟩, ⟨[(12, (-1)), (25, 1), (28, 1)], (-1)⟩, ⟨[(12, (-1)), (17, 1), (28, 1)], (-1)⟩, ⟨[(12, 1)], 0⟩, ⟨[(6, (-1)), (9, 1), (34, 1)], (-1)⟩, ⟨[(6, (-1)), (9, 1), (28, 1)], (-1)⟩, ⟨[(6, (-1)), (17, 1), (34, 1)], (-1)⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (25, 1), (28, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(20, 1), (23, (-1))], 0⟩, ⟨[(23, (-1)), (31, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(12, 1), (15, (-1))], 0⟩, ⟨[(15, (-1)), (31, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(6, 1), (8, (-1))], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(1, 1), (4, (-1))], 0⟩, ⟨[(4, 1)], 0⟩]
 
 def pruning0 : PruningTrace where

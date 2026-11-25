@@ -62,6 +62,36 @@ def lp2 : Certificate where
     ⟨17, [(2, 1), (6, 1), (15, 1), (24, 1), (35, 1), (37, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
+namespace lp2.col
+
+abbrev «Ashared[W_h]» : ℕ := 0
+abbrev «Ashared[W_out]» : ℕ := 1
+abbrev «Dlocal[W_h]» : ℕ := 2
+abbrev «Dlocal[W_out]» : ℕ := 3
+abbrev «Dlocal[relu(W_h)]» : ℕ := 4
+abbrev «Dshared[W_h]» : ℕ := 5
+abbrev «Dshared[W_in]» : ℕ := 6
+abbrev «Dshared[W_out]» : ℕ := 7
+abbrev «Dshared[relu(W_h)]» : ℕ := 8
+abbrev «Dshared[relu(W_in)]» : ℕ := 9
+abbrev «F[W_h]» : ℕ := 10
+abbrev «F[W_in]» : ℕ := 11
+abbrev «F[W_out]» : ℕ := 12
+abbrev «F[relu(W_h)]» : ℕ := 13
+abbrev «F[relu(W_in)]» : ℕ := 14
+abbrev «mu[W_h]» : ℕ := 15
+abbrev «mu[W_in]» : ℕ := 16
+abbrev «mu[W_out]» : ℕ := 17
+abbrev «sigma[W_h]» : ℕ := 18
+abbrev «sigma[W_in]» : ℕ := 19
+abbrev «sigma[W_out]» : ℕ := 20
+
+end lp2.col
+
+set_option maxRecDepth 100000 in
+/-- Each `lp2.col` constant is its name's index in `lp2.names`. -/
+theorem lp2.col_idxOf : [lp2.col.«Ashared[W_h]», lp2.col.«Ashared[W_out]», lp2.col.«Dlocal[W_h]», lp2.col.«Dlocal[W_out]», lp2.col.«Dlocal[relu(W_h)]», lp2.col.«Dshared[W_h]», lp2.col.«Dshared[W_in]», lp2.col.«Dshared[W_out]», lp2.col.«Dshared[relu(W_h)]», lp2.col.«Dshared[relu(W_in)]», lp2.col.«F[W_h]», lp2.col.«F[W_in]», lp2.col.«F[W_out]», lp2.col.«F[relu(W_h)]», lp2.col.«F[relu(W_in)]», lp2.col.«mu[W_h]», lp2.col.«mu[W_in]», lp2.col.«mu[W_out]», lp2.col.«sigma[W_h]», lp2.col.«sigma[W_in]», lp2.col.«sigma[W_out]»] = ["Ashared[W_h]", "Ashared[W_out]", "Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"].map lp2.names.idxOf := by decide +kernel
+
 def pruningBase2 : List Row := [⟨[(11, (-1)), (19, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(6, (-1)), (16, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(11, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(6, 1), (9, (-1))], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(10, (-1)), (14, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (14, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (14, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (9, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (9, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(2, (-1)), (9, 1), (18, 1)], (-1/2)⟩, ⟨[(2, 1)], 0⟩, ⟨[(0, (-1)), (14, 1), (15, 1)], (-1/2)⟩, ⟨[(0, (-1)), (14, 1), (15, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(10, 1), (13, (-1))], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(5, 1), (8, (-1))], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(2, 1), (4, (-1))], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (20, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(7, (-1)), (13, 1), (17, 1)], (-1/2)⟩, ⟨[(7, (-1)), (13, 1), (17, 1)], (-1/2)⟩, ⟨[(7, (-1)), (8, 1), (17, 1)], (-1/2)⟩, ⟨[(7, (-1)), (8, 1), (17, 1)], (-1/2)⟩, ⟨[(7, 1)], 0⟩, ⟨[(3, (-1)), (4, 1), (20, 1)], (-1/2)⟩, ⟨[(3, (-1)), (4, 1), (17, 1)], (-1/2)⟩, ⟨[(3, (-1)), (4, 1), (17, 1)], (-1/2)⟩, ⟨[(3, (-1)), (8, 1), (20, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(1, (-1)), (13, 1), (17, 1)], (-1/2)⟩, ⟨[(1, (-1)), (13, 1), (17, 1)], (-1/2)⟩, ⟨[(1, 1)], 0⟩]
 
 def pruning2 : PruningTrace where
