@@ -571,9 +571,9 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
 An integration train runs, on its frozen merged head, the test files the newest master dependency map selects (all
 markers; below): the commands below with `--select-from-map MAP` in place of `--write-file-times` and
 `--expect-failure`. Every third train, a train whose newest map is older than its last full run, and the nightly run on
-master run the full suite; the nightly also records the map (`python tools/dep_map.py record`). A miss
-the stated assumptions let through then survives at most two trains, even when trains outpace nightlies. The full suite runs as twelve machines (I = 1, ..., 12), each after
-`python tools/lean_cache.py build` (warm cache):
+master run the full suite; the nightly also records the map (`python tools/dep_map.py record`). A miss the stated
+assumptions let through then survives at most two trains, even when trains outpace nightlies. The full suite runs as
+twelve machines (I = 1, ..., 12), each after `python tools/lean_cache.py build` (warm cache):
 
 ```bash
 PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest --shard I/12 -n 4 --dist loadfile --basetemp=<dir> \
