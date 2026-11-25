@@ -2,10 +2,10 @@
 
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss, get no gradient from it, or whose changes it cancels (`liveness`; a traced module's parameters its forward never
-reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), floored divisors whose moment meets
-eps at a finite size, past which their rules' fields are undetermined (`Rule.past_crossover`), reads that vanish along a ray
-(`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
-whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
+reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), floored divisors whose moment
+meets eps at a finite size, past which their rules' fields are undetermined (`Rule.past_crossover`), reads that vanish
+along a ray (`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream
+update, blocks whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
 parameters whose data exposure vanishes with scale (`starved`: routed experts), coefficients held below their maximum
 (`Derivation.issues`, carried as `NotMaximal`: a row slice under its parameter's one rule, a peak-sized step, a crossed
@@ -20,7 +20,6 @@ precision analyses' findings (`precision.lint`).
 from __future__ import annotations
 
 from dataclasses import fields, replace
-from fractions import Fraction
 
 from . import solve
 from .assumptions import EXACT_CANCELLATION, Assumptions, NotDerived, NotMaximal
@@ -49,7 +48,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     blocks per stream); its dead findings hold at those sizes. ``precision``: the run's number formats, checked
     against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses
     (`validate.misses`), charged to the coefficients (`verification.failed`). ``scale``: the target's axis values, as
-    `generate` takes them: findings that depend on the target are read at it (a trace's only)."""
+    `generate` takes them (a trace only; an axis left out is read at its base): findings that depend on the target are
+    read at it."""
     from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
@@ -177,18 +177,17 @@ def _conflicts(derivation) -> list[Finding]:
 
 
 def _eps_dominated(model, rules, derivation, scale, ratios) -> list[Finding]:
-    """Floored divisors whose moment meets eps at a finite size along an axis (`Rule.past_crossover`), grouped over the
-    parameters whose rules rest on them; with ``scale``, whether the target lies where setup refuses them."""
+    """Floored divisors whose moment meets eps at a finite size along an axis (`Rule.past_crossover`), one finding per
+    crossover and field set over the parameters resting on it; with ``scale``, whether the target lies where setup
+    refuses them. A divisor only a derived factor feeds (`require_factor_branch`) is not read."""
     from .parameterization import COEFFICIENTS
     groups: dict[tuple, list] = {}
     for name, rule in sorted(rules.items()):
         for p in rule.past_crossover:
-            group = groups.setdefault((p.tensor, p.axis, p.side, p.at, p.branch, p.orders), [[], set(), p])
-            group[0].append(name)
-            group[1].update(p.fields)
+            groups.setdefault((p.tensor, p.axis, p.side, p.at, p.branch, p.orders, p.fields), ([], p))[0].append(name)
     found = []
-    for (tensor, axis, side, at, branch, orders), (params, fields, p) in groups.items():
-        base = {} if isinstance(model, Graph) else model.bases
+    base = {} if isinstance(model, Graph) else model.bases
+    for (tensor, axis, side, at, branch, orders, fields), (params, p) in groups.items():
         order = dict(orders)[axis]
         where = ("an underived ratio of the base" if at is None else
                  f"~{at:.3g}x the base {axis}" + (f" ({at * base[axis]:.4g})" if axis in base else ""))
@@ -200,16 +199,18 @@ def _eps_dominated(model, rules, derivation, scale, ratios) -> list[Finding]:
                   f"{holds} it, and lie on the {branch} one {side} it")
         if ratios is not None and p.excludes(ratios):
             target = ", ".join(f"{a} = {scale[a]:g}" for a, _ in orders if a in scale)
-            reason = f"the target {target} lies {side} it (setup refuses these coefficients there, `require_branch`): " + reason
-        limit = f"the divisor's output attenuates as {axis}^{p.limit} in the limit (a diagnostic)"
+            reason = (f"the target {target} lies {side} it (setup refuses these coefficients there, "
+                      f"`require_branch`): {reason}")
+        limit = (f"the divisor's output attenuates as {axis}^{p.limit} in the limit (a diagnostic)" if p.limit else
+                 f"the divisor's output does not attenuate along {axis} in the limit (a diagnostic)")
         assumed = tuple(dict.fromkeys(s for c in derivation.crossovers.get(("forward", tensor), ())
                                       if c.claim == FLOORED_DIVISOR and c.axis == axis for s in c.under))
         found.append(Finding(
-            "eps_dominated", tuple(params),
-            reason, f"the branch holds {holds} {'an underived ratio' if at is None else f'~{at:.3g}x'}; {limit}",
-            f"move the crossover: it sits where m0 r^{order} = eps (r ~ (eps / m0)^({Fraction(1) / order})), so change eps or the "
-            f"moment's base value m0 (the init or a fixed multiplier upstream of {tensor!r}), or remove the moment's "
-            f"{axis} dependence (order 0 has no crossover: let the engine derive the multipliers upstream)", assumed))
+            "eps_dominated", tuple(params), reason,
+            f"the branch holds {holds} {'an underived ratio' if at is None else f'~{at:.3g}x'}; {limit}",
+            f"move the crossover: it sits where the moment m0 r^{order} meets eps, so change eps or the moment's base "
+            f"value m0 (the init or a fixed multiplier upstream of {tensor!r}), or remove the moment's {axis} "
+            f"dependence (order 0 has no crossover: let the engine derive the multipliers upstream)", assumed))
     return found
 
 

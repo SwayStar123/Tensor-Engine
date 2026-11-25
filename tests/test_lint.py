@@ -1,5 +1,6 @@
 """`lint`: the engine's derived diagnostics as ranked findings, each naming its parameters, reason, scaling and fix."""
 import copy
+import math
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -945,17 +946,67 @@ def _eps_dominated(*args, **kwargs):
     return [f for f in lint(*args, **kwargs) if f.kind == "eps_dominated"]
 
 
+def _scaled_mlp(factor, base_factor: float, eps: float = 1e-6) -> Graph:
+    """x -> W_in -> a fixed multiplier ``factor`` (``base_factor`` at the base) -> norm (``eps``) -> W_out."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), factor, "scaled", base_factor=base_factor)
+    g.loss(g.linear(g.norm(h, "norm", eps=eps), d_out, "W_out"))
+    return g
+
+
+def _crossover(graph, param):
+    from tensor_engine.parameterization import parameterize
+    (past,) = parameterize(derive_for(graph, ADAM), ADAM)[param].past_crossover
+    return past
+
+
 def test_a_floored_divisor_whose_moment_falls_to_eps_is_one_finding_on_the_parameters_resting_on_it():
-    """x -> W_in -> a fixed multiplier 0.1 / width-ratio -> RMS norm (eps 1e-6) -> W_out: the moment 1e-2 r^-2 meets
-    eps at 100x the base width; the three parameters' rules rest on the eps-free branch below it."""
-    from tests.test_norm_eps_dominance import _scaled_mlp
-    (found,) = _eps_dominated(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
+    """x -> W_in -> a fixed multiplier 0.1 / width-ratio -> RMS norm (eps 1e-6) -> W_out: the moment meets eps where
+    the derivation's crossover puts it; the three parameters' rules rest on the eps-free branch below it."""
+    graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
+    at = _crossover(graph, "W_out").at
+    (found,) = _eps_dominated(graph, ADAM)
     assert found.params == ("W_in", "W_out", "norm")
-    assert "its moment (order -2 along width) meets eps at ~100x the base width" in found.reason
+    assert f"its moment (order -2 along width) meets eps at ~{at:.3g}x the base width" in found.reason
     assert "rest on the eps-free branch, which holds only below it, and lie on the eps-dominated one past it" in found.reason
-    assert found.scaling.startswith("the branch holds below ~100x; the divisor's output attenuates as width^-1")
-    assert "(eps / m0)^(-1/2)" in found.fix and found.assumes == ()
+    assert found.scaling.startswith(f"the branch holds below ~{at:.3g}x; the divisor's output attenuates as width^-1")
+    assert "(eps / m0)" not in found.fix and "where the moment m0 r^-2 meets eps" in found.fix and found.assumes == ()
     assert not _eps_dominated(_scaled_mlp(ONE, 1e-1), ADAM)
+
+
+def test_two_floored_divisors_are_two_findings_each_with_its_own_crossover():
+    """Two norms (eps 1e-6 and 1e-3) after fixed multipliers: each crossover is a finding, on the parameters resting on
+    it, at the derivation's location for that divisor."""
+    from tensor_engine.parameterization import parameterize
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.norm(g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "s1", base_factor=1e-1), "n1",
+               eps=1e-6)
+    h = g.scale(g.linear(h, n, "W_mid"), Mono.of(width=-1), "s2", base_factor=1e-1)
+    g.loss(g.linear(g.norm(h, "n2", eps=1e-3), d_out, "W_out"))
+    past = {p.tensor: p for p in parameterize(derive_for(g, ADAM), ADAM)["W_out"].past_crossover}
+    found = {f.reason.split("'")[1]: f for f in _eps_dominated(g, ADAM)}
+    assert set(found) == set(past) == {"n1", "n2"} and past["n1"].at != past["n2"].at
+    for tensor, f in found.items():
+        assert f"meets eps at ~{past[tensor].at:.3g}x the base width" in f.reason
+        assert set(f.params) == {"W_in", "W_mid", "W_out", "n1", "n2"} and f.reason.count("floored divisor") == 1
+
+
+def test_a_growing_moment_has_an_onset_the_branch_holds_above_and_does_not_attenuate():
+    """The onset side is reachable: an l2 clamp (eps sqrt 8) after a width-growing moment holds its eps-free branch only
+    above the crossover, below base; the output does not attenuate along width."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    q = g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=1e-6, gain=False), n, "W_q")
+    g.loss(g.linear(g.norm(q, "q", eps=math.sqrt(8.0), kind="l2", clamp=True, gain=False), d_out, "W_out"))
+    onset = _crossover(g, "W_out")
+    assert (onset.side, onset.tensor) == ("below", "q") and onset.at < 1
+    (found,) = _eps_dominated(g, ADAM)
+    assert f"meets eps at ~{onset.at:.3g}x the base width" in found.reason
+    assert "which holds only above it, and lie on the eps-dominated one below it" in found.reason
+    assert found.scaling == (f"the branch holds above ~{onset.at:.3g}x; the divisor's output does not attenuate along "
+                             "width in the limit (a diagnostic)")
 
 
 def test_a_target_past_the_crossover_is_the_shipped_refusal():
@@ -965,18 +1016,20 @@ def test_a_target_past_the_crossover_is_the_shipped_refusal():
     from tensor_engine.parameterization import STEP_FIELDS, parameterize, require_branch
     traced = _scaled_norm()
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    (past,) = rules["a.weight"].past_crossover
+    base = traced.bases["width"]
     (located,) = _eps_dominated(traced)
-    assert "(2263)" in located.reason and not located.reason.startswith("the target")
-    for target in (64, 4000):
+    assert f"({past.at * base:.4g})" in located.reason and not located.reason.startswith("the target")
+    for target, refused in ((2 * base, False), (2 * past.at * base, True)):
         (found,) = _eps_dominated(traced, scale={"width": target})
         try:
             require_branch(rules["a.weight"], traced.ratios({"width": target}), STEP_FIELDS)
-            refused = False
+            shipped = False
         except DerivationError:
-            refused = True
-        assert found.reason.startswith(f"the target width = {target} lies past it") is refused
-        assert refused is (target == 4000)
-    assert not _eps_dominated(_scaled_norm(factor=False), scale={"width": 4000})
+            shipped = True
+        assert shipped is refused
+        assert found.reason.startswith(f"the target width = {target:g} lies past it") is refused
+    assert not _eps_dominated(_scaled_norm(factor=False), scale={"width": 2 * past.at * base})
 
 
 def test_a_target_scale_needs_a_trace():
