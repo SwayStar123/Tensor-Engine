@@ -1641,7 +1641,8 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
                 tokens, engine.shape.size(traced.graph, tensor.dims[0].name)).to(torch.float64)
         graph_inputs = {tensor.name for tensor in traced.graph.tensors.values() if tensor.producer is None}
         given = {name: value for name, value in given.items() if name in graph_inputs}
-        outputs, values = engine(None, inputs=given, record=True, retain_grad=True)
+        with _RowMajorDropout():
+            outputs, values = engine(None, inputs=given, record=True, retain_grad=True)
     except Exception as exc:
         raise FrontendError(f"graph check could not run an engine op: {exc}") from exc
     engine_outputs = []
@@ -1659,7 +1660,7 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
     # the gradient check's cancellation bound can differentiate this output twice (only past the relative bound); the
     # fused SDPA kernels have no double backward on some torch versions, and the math kernel computes the same function
     try:
-        with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
+        with sdpa_kernel(SDPBackend.MATH), _FloatDtype(), _RowMajorDropout():
             output = model(*inputs)
     except RuntimeError as exc:
         raise FrontendError(f"graph check could not run the module in float64: {exc}") from exc
@@ -1800,6 +1801,19 @@ def _exact_record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
         recorder.run(*(value.double() if isinstance(value, torch.Tensor) and value.is_floating_point() else value
                        for value in inputs))
     return recorder.values
+
+
+class _RowMajorDropout(torch.overrides.TorchFunctionMode):
+    """Draw each dropout mask over a row-major copy of its input: torch fills a mask in its input's memory order, which
+    the graph's executed strides need not share with the module's (a fused norm returns a contiguous tensor, the
+    graph's entrywise norm keeps its input's strides), so the same draw would land on other coordinates."""
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        kwargs = kwargs or {}
+        if func not in (torch.nn.functional.dropout, torch.dropout) or args[0].is_contiguous():
+            return func(*args, **kwargs)
+        output = func(args[0].contiguous(), *args[1:], **kwargs)
+        return args[0].copy_(output) if kwargs.get("inplace") else output     # F.dropout passes its options by name
 
 
 class _FloatDtype(torch.overrides.TorchFunctionMode):
