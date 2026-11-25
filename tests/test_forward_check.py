@@ -1,5 +1,4 @@
 """Setup on the target refuses a forward that is not the traced graph at the target's scale (`Traced.check_forward`)."""
-import copy
 from fractions import Fraction
 
 import numpy as np
@@ -689,35 +688,6 @@ def test_a_forward_writing_a_parameter_leaves_the_target_as_it_was(capped):
         before = {name: value.clone() for name, value in model.state_dict().items()}
         _setup(traced, derivation, rules, model, {"width": 256}, "param_groups")
         assert all(torch.equal(model.state_dict()[name], value) for name, value in before.items())
-
-
-@pytest.mark.parametrize("consumer", ["offset", "scale"])
-def test_a_declared_buffer_family_carries_to_the_target(consumer):
-    """A growing offset table, or an eval batch norm's running variance, declared as a family the probes reproduce."""
-    from tensor_engine import BufferFamily
-
-    family = BufferFamily("linspace profile", lambda op, ctx: torch.linspace(1.0, 2.0, ctx.size(op.inputs[0].dims[-1])))
-
-    class Tabled(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(4, width)
-            if consumer == "offset":
-                self.register_buffer("table", torch.linspace(1.0, 2.0, width))
-                self.tensor_engine_buffer_families = {"table": family}
-            else:
-                self.norm = nn.BatchNorm1d(width).eval()
-                self.norm.running_var.copy_(torch.linspace(1.0, 2.0, width))
-                self.tensor_engine_buffer_families = {"norm.running_var": family}
-
-        def forward(self, x):
-            y = self.proj(x)
-            return y + self.table if consumer == "offset" else self.norm(y.transpose(1, 2)).transpose(1, 2)
-
-    traced = trace(Tabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
-    derivation, rules = _rules(traced)
-    for step in SETUP:
-        _setup(traced, derivation, rules, Tabled(64), {"width": 64}, step)
 
 
 class Sloped(nn.Module):

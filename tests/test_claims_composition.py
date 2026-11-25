@@ -22,8 +22,8 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Mono, derive_for, rules
-from tensor_engine.claims import (ACT_RELU_FORWARD, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_FORWARD, MLP_INIT_BACKWARD,
-                                  MLP_INIT_FORWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD,
+from tensor_engine.claims import (ACT_BACKWARD_LOWER, ACT_RELU_FORWARD, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_FORWARD,
+                                  MLP_INIT_BACKWARD, MLP_INIT_FORWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD,
                                   RESIDUAL_STREAM_FILTRATION, RMS_NORM_OUTPUT)
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.patching import patch_claim
@@ -68,7 +68,7 @@ def test_mlp_claims_compose_the_per_op_claims():
         assert MLP_INIT_BACKWARD.coef(0, name) == 1
     # the relu constant is the elementwise claim's (E[relu(z)^2] = v/2), not a literal of its own
     assert MLP_INIT_FORWARD.value("relu_second_moment") == ACT_RELU_FORWARD.value("second_moment")
-    assert MLP_INIT_BACKWARD.value("active_fraction") == F(1, 2)
+    assert MLP_INIT_BACKWARD.value("active_fraction") == ACT_BACKWARD_LOWER.value("relu_moment")
 
 
 @pytest.mark.parametrize("depth", [1, 2, 3])

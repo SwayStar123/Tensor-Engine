@@ -2,7 +2,7 @@
 is a view logging each setting read off it (private ones too, torch's registries aside) and every FX node's arguments
 are containers logging each literal read from them; `_Builder.check_reads` holds a reading of the base build alone to
 every build. Tensor values come through each build's recorded run, which the replay compares itself.
-`tests/test_read_capture.py` keeps builder code from reaching around the views and containers.
+`tools/code_check.py` (frontend-direct-read) keeps builder code from reaching around the views and containers.
 """
 from __future__ import annotations
 

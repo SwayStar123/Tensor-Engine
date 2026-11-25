@@ -601,6 +601,72 @@ def test_partial_feature_parameters_count_each_broadcast_feature_axis():
         assert param_geometry(traced.graph)[name].uses == expected
 
 
+class _GroupedConv(nn.Module):
+    def __init__(self, width, batch, seq):
+        super().__init__()
+        self.conv = nn.Conv1d(width, width, 3, padding=1, groups=2)
+        self.batch, self.seq = batch, seq
+
+    def forward(self, x):
+        return self.conv(x)
+
+
+class _GroupNorm(nn.Module):
+    def __init__(self, width, batch, seq):
+        super().__init__()
+        self.bias = nn.Parameter(torch.zeros(width))
+        self.batch, self.seq = batch, seq
+
+    def forward(self, x):
+        return F.group_norm(x, 2, None, self.bias)
+
+
+class _Attention(nn.Module):
+    def __init__(self, width, batch, seq):
+        super().__init__()
+        self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+        self.batch, self.seq = batch, seq
+
+    def forward(self, x):
+        return self.attn(x, x, x, need_weights=False)[0]
+
+
+@pytest.mark.parametrize("model, layout, bias", [(_GroupedConv, "BFT", "conv.bias"), (_GroupNorm, "BFT", "bias"),
+                                                 (_Attention, "BTF", "attn.in_proj_bias")])
+def test_a_bias_counts_its_own_uses_after_any_op(model, layout, bias):
+    """A bias after a grouped convolution's reshape, a gainless group norm or inside attention's input projection is
+    used once per batch x position entry, as its weight would be (it read the op before it, which carries none)."""
+    def example(m):
+        width = (m.conv.in_channels if hasattr(m, "conv") else m.bias.shape[0] if hasattr(m, "bias")
+                 else m.attn.embed_dim)
+        return (torch.randn(m.batch, width, m.seq) if layout == "BFT" else torch.randn(m.batch, m.seq, width),)
+
+    traced = trace(model, example, widths=None, axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)},
+                   layouts={"x": layout})
+    ops = [op for op in traced.graph.ops if op.param is traced.graph.params[bias]]
+    assert ops and all(op.attrs["uses"] == Mono.of(batch=1, seq=1) for op in ops)
+
+
+@pytest.mark.parametrize("gain", [False, True])
+def test_a_functional_norm_bias_counts_its_own_uses_with_or_without_a_gain(gain):
+    """The bias's uses are its own entry count (batch x seq), not copied from the norm before it, which has none
+    without a gain."""
+    class Model(nn.Module):
+        def __init__(self, width, batch, seq):
+            super().__init__()
+            self.weight = nn.Parameter(torch.ones(width)) if gain else None
+            self.bias = nn.Parameter(torch.zeros(width))
+            self.batch, self.seq = batch, seq
+
+        def forward(self, x):
+            return F.layer_norm(x, (x.shape[-1],), self.weight, self.bias)
+
+    traced = trace(Model, lambda m: (torch.randn(m.batch, m.seq, m.bias.shape[0]),), widths=None,
+                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+    bias = next(op for op in traced.graph.ops if op.param is traced.graph.params["bias"])
+    assert bias.attrs["uses"] == Mono.of(batch=1, seq=1) == param_geometry(traced.graph)["bias"].uses
+
+
 # 2 x 3 uses at the base, at a base width below (4) or above (8) them: the same limit (`TRACED_RANK`)
 @pytest.mark.parametrize("widths", [(4, 8), (8, 16)])
 @pytest.mark.parametrize("batched", [False, True])
@@ -2346,7 +2412,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     assert result.sigma == Mono.of(a=-1, b=-1)
     assert result.mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1))
 
-    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")      # its rank is read off the trace's counts
+    optimizer = Chain(Kronecker("1/8", "3/8"), "asymmetric")      # its rank is read off the trace's counts
     rules = parameterize(derive(traced.graph), optimizer)
     model = Shared(8, 18)
     group = traced.param_groups(model, rules, {"a": 8, "b": 18}, 0.1, 1e-8, optimizer=optimizer,
@@ -2702,7 +2768,7 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
         recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"a": 12, "b": 24}))
 
-    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")      # its rank is read off the trace's counts
+    optimizer = Chain(Kronecker("1/8", "3/8"), "asymmetric")      # its rank is read off the trace's counts
     rules = parameterize(derive(traced.graph), optimizer)
     group = traced.param_groups(model, rules, {"a": 12, "b": 24}, 0.1, 1e-8, optimizer=optimizer,
                                 base_betas=(0.9, 0.99))[0]
@@ -6135,7 +6201,8 @@ def test_export_fallback_loads_width_dependent_buffers():
 @pytest.mark.parametrize("declared", ["matching", "mismatching"])
 def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer, declared):
     """A table buffer (an added growing buffer, or eval batch-norm running variance) carries its declared family on
-    its op when the family's sample reproduces the buffer at every traced width, and is refused when it does not."""
+    its op when the family's sample reproduces the buffer at every traced width, and is refused when it does not; a
+    target declaring it sets up (`Traced.check_forward` folds it with its families)."""
     from tensor_engine import BufferFamily
 
     high = 2.0 if declared == "matching" else 2.5
@@ -6166,6 +6233,10 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
     traced = trace(Tabled, example, (8, 16), {"x": "BTF"})
     ops = [op for op in traced.graph.ops if op.kind == consumer and "buffer" in op.attrs]
     assert ops and all(op.attrs["buffer_family"] is family for op in ops)
+    rules, model, scale = parameterize(derive_for(traced.graph, ADAM), ADAM), Tabled(64), {"width": 64}
+    traced.init_(model, rules, scale)
+    traced.apply_multipliers(model, rules, scale)
+    assert traced.param_groups(model, rules, scale, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
 
 
 def _tabled(families):
@@ -6334,7 +6405,10 @@ def test_functional_parameter_uses_preserve_detachment(kind):
     example = lambda m: (torch.randn(2, 3, m.weight.shape[1]), torch.tensor([[0, 1, 2], [3, 4, 5]]))  # noqa: E731
     traced = trace(UsesParameter, example, (4, 8), {"x": "BTF", "tokens": "BT"})
     detached = [op for op in traced.graph.ops if op.attrs.get("parameter_detached")]
-    assert len(detached) == 1
+    expected = {"linear_weight": "weight", "linear_bias": "bias", "embedding_weight": "weight",
+                "layer_norm_bias": "norm_bias"}[kind]
+    (op,) = detached
+    assert op.param.name == expected
 
 
 @pytest.mark.parametrize("kind", ["linear_weight", "linear_bias", "embedding_weight", "layer_norm_bias"])

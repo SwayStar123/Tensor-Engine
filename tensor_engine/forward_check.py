@@ -22,7 +22,6 @@ import torch.nn as nn
 from torch.fx.node import _get_qualified_name
 from torch.nn.utils import parametrize
 
-from .errors import FrontendError
 
 NUMBER = "<number>"     # the slot of a literal number in an operation's form
 REMEDY = ("the coefficients are for the traced function: build the target with the forward the traced builds ran (e.g. "

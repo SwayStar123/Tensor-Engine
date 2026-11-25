@@ -1,0 +1,910 @@
+"""Concrete soundness oracle: a fact a primitive declares about an op, probed on the op's own `run`.
+
+A `Site` is one executed op of a `GraphModel`. A check runs it on perturbed float64 inputs and returns the refutations
+it found (empty: not refuted, which is no proof), None where the op declares nothing it probes, or `Skipped` where it
+declares something the probe cannot reach. Gradient facts are probed on autograd of `run`, the executed backward.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+from fractions import Fraction
+from dataclasses import dataclass, replace
+from typing import NamedTuple
+
+import numpy as np
+import torch
+
+from .errors import DerivationError
+from .graph import Dim
+from .lipschitz import feature_axes
+from .primitives import of
+from .primitives.base import NONNEGATIVE, PARAM, entry_floor
+from .uniform_value import DTYPES, Uniform
+
+# float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
+# entry (rounding of a sum is relative to its terms, which a cancelling entry is below); calibrated in the tests
+TOL, FLOOR = 1e-9, 1e-3
+EPS_TOL = 1e-6      # unit L2 "up to an epsilon": eps / |x|^2 below it at the corpus' 1e-12 eps and O(1) entries
+DRAWS = 3           # random draws per check (positions, entries, directions)
+
+
+class Skipped(NamedTuple):
+    """A declared fact the probe cannot reach at this site, and why."""
+    why: str
+
+
+@dataclass
+class Site:
+    """One executed op: ``model`` (a `GraphModel`), the op at ``layer``, its recorded inputs ``xs`` and used parameter
+    ``w`` (float64, detached)."""
+    model: object
+    op: object
+    layer: int
+    xs: tuple
+    w: object
+
+    def run(self, xs=None, w=..., seed: int = 0):
+        """The op's output on ``xs`` and ``w`` (default: the recorded ones), its randomness drawn from ``seed``."""
+        xs = self.xs if xs is None else xs
+        w = self.w if w is ... else w
+        model, layer = self.model, self.layer
+        ctx = replace(model.ctx, buffer=lambda name: model.fixed_buffer(name, layer))
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(seed)
+            return of(self.op).run(self.op, list(xs), w, ctx)
+
+    @property
+    def free(self) -> list[int]:
+        """The inputs a check may perturb: the floating ones (ids are not)."""
+        return [i for i, x in enumerate(self.xs) if x.is_floating_point()]
+
+    def slot(self, s):
+        return self.w if s == PARAM else self.xs[s]
+
+    def with_slot(self, s, value):
+        """(xs, w) with slot ``s`` replaced."""
+        if s == PARAM:
+            return self.xs, value
+        return tuple(value if i == s else x for i, x in enumerate(self.xs)), self.w
+
+
+def sites(model, tape) -> list[Site]:
+    """A `Site` per execution recorded on a `GraphModel` ``tape``: every op at every layer it runs at."""
+    return [Site(model, op, layer, tuple(x.detach() for x in xs),
+                 None if op.param is None else model.used_parameter(op, layer).detach())
+            for op, layer, xs, _ in tape]
+
+
+# ----- comparisons ---------------------------------------------------------------------------------------------------
+def scale_of(*values) -> float:
+    finite = [v[torch.isfinite(v)].abs().max().item() for v in values if torch.isfinite(v).any()]
+    return max(finite, default=0.0) or 1.0
+
+
+def moved(a, b, tol: float = TOL):
+    """Where ``a`` and ``b`` differ beyond rounding, entry by entry (equal infinities agree; NaN differs)."""
+    size = torch.maximum(a.abs(), b.abs()).nan_to_num(0.0, 0.0, 0.0).clamp(min=FLOOR * scale_of(a, b))
+    return ~((a == b) | ((a - b).abs() <= tol * size))
+
+
+def same(a, b, tol: float = TOL) -> bool:
+    return a.shape == b.shape and not moved(a, b, tol).any()
+
+
+def noise_like(x, generator=None):
+    """A random direction of ``x``'s scale (unit where ``x`` is zero)."""
+    finite = x[torch.isfinite(x)]
+    rms = finite.pow(2).mean().sqrt().item() if finite.numel() else 0.0
+    return torch.randn(x.shape, dtype=x.dtype, generator=generator) * (rms or 1.0)
+
+
+def other_point(site: Site, generator) -> tuple:
+    """The recorded inputs moved by a random direction of their scale (ids kept)."""
+    return tuple(x + noise_like(x, generator) if x.is_floating_point() else x for x in site.xs)
+
+
+def feature_axis(t, x, k: int) -> int:
+    """The executed axis of feature dim ``k`` of tensor ``t`` whose value is ``x``."""
+    return x.dim() + feature_axes(t)[k]
+
+
+def lead(t, x) -> int | None:
+    """The number of leading non-feature axes (batch, positions), None where a feature axis precedes one."""
+    features = {x.dim() + a for a in feature_axes(t)}
+    count = x.dim() - len(features)
+    return count if features == set(range(count, x.dim())) else None
+
+
+def positions(t, x) -> int | None:
+    """The number of position axes (batch included): a recorded layout's lead, else `GraphModel`'s (batch, sequence),
+    the axes after them (keys, a depth stack's entries) not positions."""
+    count = lead(t, x)
+    return count if t.physical_layout is not None or count is None else min(count, 2)
+
+
+def prefix(site: Site, out) -> int | None:
+    """The leading (example, position) axes the op's floating inputs and output share: the shortest lead."""
+    leads = [lead(site.op.output, out)] + [lead(site.op.inputs[i], site.xs[i]) for i in site.free]
+    return None if None in leads else min(leads)
+
+
+def refute(site: Site, fact: str, detail: str) -> str:
+    return f"{fact}: {site.op.kind} {site.op.output.name!r}: {detail}"
+
+
+# ----- index structure -----------------------------------------------------------------------------------------------
+def check_elementwise(site: Site):
+    """`Primitive.elementwise`: moving one input entry moves only the output entries it broadcasts to."""
+    if not of(site.op).elementwise:
+        return None
+    out, found, g = site.run(), [], torch.Generator().manual_seed(1)
+    for i in site.free:
+        x = site.xs[i]
+        if not _broadcasts(x.shape, out.shape):
+            found.append(refute(site, "elementwise", f"input {i} {tuple(x.shape)} does not broadcast to "
+                                                     f"{tuple(out.shape)}"))
+            continue
+        for _ in range(DRAWS):
+            k = int(torch.randint(x.numel(), (1,), generator=g))
+            hit = torch.zeros(x.numel(), dtype=torch.bool)
+            hit[k] = True
+            bumped = x.flatten().clone()
+            bumped[k] += 1.0 + abs(bumped[k].item())
+            xs, w = site.with_slot(i, bumped.reshape(x.shape))
+            stray = moved(site.run(xs, w), out) & ~hit.reshape(x.shape).expand(out.shape)
+            if stray.any():
+                found.append(refute(site, "elementwise", f"input {i} entry {k} moves {int(stray.sum())} output "
+                                                         "entries elsewhere"))
+    return found
+
+
+def _broadcasts(shape, target) -> bool:
+    return len(shape) <= len(target) and all(n in (1, m) for n, m in zip(shape[::-1], target[::-1]))
+
+
+def _positions(shape: tuple) -> list[tuple]:
+    return list(itertools.product(*(range(n) for n in shape)))
+
+
+def _at(x, p: int, position: tuple):
+    """The entries of ``x`` at ``position`` of its first ``p`` axes (a broadcast axis at 0)."""
+    return tuple(min(q, n - 1) for q, n in zip(position, x.shape[:p]))
+
+
+def _moved_positions(a, b, p: int) -> set[tuple]:
+    m = moved(a, b)
+    return {tuple(ix[:p]) for ix in m.nonzero().tolist()}
+
+
+def check_position_map(site: Site):
+    """`Primitive.position_map`: ``rows`` (the output at a position reads the inputs at that position only), ``keeps``
+    / ``of`` (the output has every input's / input ``of``'s positions: each of their lead axes, none dropped),
+    ``gathers`` (each output position is a fixed map of one input's value at one position)."""
+    pm, out = of(site.op).position_map(site.op), site.run()
+    p, out_positions = prefix(site, out), positions(site.op.output, out)
+    if not (pm.rows is not None or pm.keeps or pm.gathers or pm.of is not None):
+        return None
+    if p is None or out_positions is None:
+        return Skipped("a feature axis precedes a position axis")
+    found = []
+    for i in site.free:
+        x, kept = site.xs[i], positions(site.op.inputs[i], site.xs[i])
+        claimed = pm.keeps or pm.rows is not None or pm.of == i
+        if claimed and (kept > out_positions or any(n not in (1, m) for n, m in zip(x.shape[:kept], out.shape))):
+            fact = "position_map." + ("rows" if pm.rows is not None else "keeps" if pm.keeps else "of")
+            found.append(refute(site, fact, f"input {i} positions {tuple(x.shape[:kept])}, output's "
+                                            f"{tuple(out.shape[:out_positions])}"))
+    if found:
+        return found
+    if pm.rows is not None:
+        g = torch.Generator().manual_seed(2)
+        grid = _positions(tuple(out.shape[:p]))
+        for i in site.free:
+            for _ in range(DRAWS):
+                position = grid[int(torch.randint(len(grid), (1,), generator=g))]
+                x = site.xs[i].clone()
+                where = _at(x, p, position)
+                x[where] = x[where] + noise_like(x[where], g) + 1.0
+                xs, w = site.with_slot(i, x)
+                stray = {q for q in _moved_positions(site.run(xs, w), out, p)
+                         if any(a != b and n != 1 for a, b, n in zip(q, position, site.xs[i].shape))}
+                if stray:
+                    found.append(refute(site, "position_map.rows", f"input {i} at {position} moves the output at "
+                                                                   f"{sorted(stray)[:3]}"))
+    if pm.gathers:
+        sources: dict[tuple, set] = {}
+        for i in site.free:
+            x = site.xs[i]
+            for position in _positions(tuple(x.shape[:p])):
+                bumped = x.clone()
+                bumped[position] = bumped[position] + 1.0 + bumped[position].abs()
+                xs, w = site.with_slot(i, bumped)
+                for q in _moved_positions(site.run(xs, w), out, p):
+                    sources.setdefault(q, set()).add((i, position))
+        many = {q: s for q, s in sources.items() if len(s) > 1}
+        if many:
+            q, s = next(iter(many.items()))
+            found.append(refute(site, "position_map.gathers", f"output position {q} reads {len(s)} input positions "
+                                                              f"(e.g. {sorted(s)[:3]})"))
+    return found
+
+
+def check_local_along(site: Site):
+    """`Primitive.local_along` True: an input entry at coordinate c of a dim moves only output entries at c."""
+    prim, op, out, found = of(site.op), site.op, site.run(), []
+    g, checked = torch.Generator().manual_seed(3), False
+    for i in site.free:
+        for dim in dict.fromkeys(op.output.dims):
+            ins, outs = op.inputs[i].dims, op.output.dims
+            if prim.local_along(op, dim, i) is not True:
+                continue
+            if ins.count(dim) != 1 or outs.count(dim) != 1:
+                return Skipped(f"{dim.name} names several axes")
+            checked = True
+            x = site.xs[i]
+            a_in, a_out = feature_axis(op.inputs[i], x, ins.index(dim)), feature_axis(op.output, out, outs.index(dim))
+            for _ in range(DRAWS):
+                k = int(torch.randint(x.numel(), (1,), generator=g))
+                index = np.unravel_index(k, tuple(x.shape))
+                bumped = x.clone()
+                bumped[index] += 1.0 + abs(bumped[index].item())
+                xs, w = site.with_slot(i, bumped)
+                coords = moved(site.run(xs, w), out).nonzero()[:, a_out]
+                if (coords != int(index[a_in])).any():
+                    found.append(refute(site, "local_along", f"input {i} at {dim.name}={index[a_in]} moves output "
+                                                             f"{dim.name}={sorted(set(coords.tolist()))[:4]}"))
+    return found if checked else None
+
+
+def check_copy_axes(site: Site):
+    """`Primitive.copy_axes`: the output is one slice repeated along each declared axis; and (the default's claim) along
+    no other feature axis at a moved point (inputs and parameter moved, so no input copy carries through)."""
+    op, out = site.op, site.run()
+    declared = set(of(op).copy_axes(op, repeated=True))
+    found = [refute(site, "copy_axes", f"output axis {k} ({op.output.dims[k].name}) varies")
+             for k in of(op).copy_axes(op)
+             if not same(out, out.narrow(feature_axis(op.output, out, k), 0, 1).expand_as(out))]
+    w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(19))
+    moved_out = site.run(other_point(site, torch.Generator().manual_seed(19)), w)
+    if same(moved_out, moved_out.flatten()[:1].expand_as(moved_out).reshape(moved_out.shape)):
+        return found or None                                   # a constant output: `forward_value`'s, not a copy
+    for k, d in enumerate(op.output.dims):
+        a = feature_axis(op.output, moved_out, k)
+        copy = moved_out.narrow(a, 0, 1).expand_as(moved_out)
+        if k not in declared and moved_out.shape[a] > 1 and same(moved_out, copy):
+            found.append(refute(site, "copy_axes", f"output axis {k} ({d.name}) is a copy, undeclared"))
+    return found
+
+
+def _copied(t, x, axes) -> object:
+    """``x`` made identical along ``axes`` by its mean there, which keeps every affine constraint on it (a stochastic
+    matrix's sums), so the copies stay in the op's input domain."""
+    for k in axes:
+        x = x.mean(feature_axis(t, x, k), keepdim=True).expand_as(x).clone()
+    return x
+
+
+def check_copy_flow(site: Site):
+    """`Primitive.copy_flow`: inputs identical along their copy axes give an output identical along the axes the rule
+    returns (a shared parameter: one constant)."""
+    prim, op, found, checked = of(site.op), site.op, [], False
+    g = torch.Generator().manual_seed(4)
+    axes = [(i, k) for i in site.free for k in range(len(op.inputs[i].dims))]
+    picks = (itertools.product((False, True), repeat=len(axes)) if len(axes) <= 6 else
+             [[bool(torch.rand((), generator=g) < 0.5) for _ in axes] for _ in range(2 ** 6)])
+    for shared, pick in itertools.product((False, True) if op.param is not None else (False,), list(picks)):
+        copies = [frozenset(k for (j, k), on in zip(axes, pick) if on and j == i) for i in range(len(op.inputs))]
+        claimed = prim.copy_flow(op, copies, shared)
+        if not claimed:
+            continue
+        checked = True
+        xs = tuple(_copied(t, x, c) for t, x, c in zip(op.inputs, site.xs, copies))
+        w = torch.full_like(site.w, 0.37) if shared else site.w
+        out = site.run(xs, w)
+        for k in claimed:
+            a = feature_axis(op.output, out, k)
+            if not same(out, out.narrow(a, 0, 1).expand_as(out)):
+                found.append(refute(site, "copy_flow", f"copies {[sorted(c) for c in copies]} (shared={shared}) "
+                                                       f"claim output axis {k}, which varies"))
+    return found if checked else None
+
+
+# ----- algebra -------------------------------------------------------------------------------------------------------
+def _finite_same(a, b, tol: float = TOL) -> bool:
+    """Equal non-finite patterns (NaN where NaN, the same infinities) and finite entries alike, some of them."""
+    if a.shape != b.shape:
+        return False
+    finite = torch.isfinite(a)
+    return (bool(finite.any()) and torch.equal(finite, torch.isfinite(b))
+            and torch.equal(a.isnan(), b.isnan()) and not moved(a[finite], b[finite], tol).any()
+            and torch.equal(a[~finite & ~a.isnan()], b[~finite & ~b.isnan()]))
+
+
+def _linear_in(site: Site, s, g) -> bool:
+    x = site.slot(s)
+    y = noise_like(x, g)
+    a, b = 0.7, -1.3
+    combined = site.run(*site.with_slot(s, a * x + b * y))
+    return _finite_same(combined, a * site.run() + b * site.run(*site.with_slot(s, y)))
+
+
+def _usable(site: Site, s) -> bool:
+    return s == PARAM and site.w is not None or s != PARAM and s in site.free
+
+
+def check_linear_inputs(site: Site):
+    """`Primitive.linear_inputs`: f(a x + b y) = a f(x) + b f(y) in each declared slot, the rest fixed."""
+    declared = [s for s in of(site.op).linear_inputs(site.op) if _usable(site, s)]
+    if not declared:
+        return None
+    g = torch.Generator().manual_seed(5)
+    return [refute(site, "linear_inputs", f"not linear in slot {s}") for s in declared if not _linear_in(site, s, g)]
+
+
+def check_applies_matrix(site: Site):
+    """`Primitive.applies_matrix` (derived from `param_roles`): W x, bilinear in input 0 and the parameter, one input
+    entry reaching several rows (`axis_links`: output axes on a parameter side, not its members') of one member."""
+    op = site.op
+    if site.w is None or 0 not in site.free:
+        return None
+    roles = of(op).param_roles(op)
+    if len(roles) != site.w.dim():
+        return Skipped("the used parameter's axes are not its stored roles'")
+    rows = [n for n, r in zip(site.w.shape, roles) if r == "out"]
+    if rows and math.prod(rows) < 2:
+        return Skipped("one output row per member: reach cannot tell a matrix from a per-entry map")
+    g = torch.Generator().manual_seed(21)
+    w = site.w + noise_like(site.w, g)                       # a zero-initialised matrix reaches nothing as stored
+    x, out = site.xs[0], site.run(w=w)
+    p = lead(op.output, out)
+    if p is None:
+        return Skipped("a feature axis precedes a position axis")
+    if out[(0,) * p].numel() < 2:
+        return Skipped("one output entry per position: no matrix reach to probe")
+    first, bumped = (0,) * x.dim(), x.clone()
+    bumped[first] += 1.0 + bumped[first].abs()
+    hit = moved(site.run((bumped, *site.xs[1:]), w), out)[(0,) * p]     # the output features at the bumped position
+    rows = sorted({slot[1] for link in of(op).axis_links(op) for slot in link if slot[0] == "out"
+                   and any(other[0] == "param" and other[1] != "group_dims" for other in link)})
+    reached = int(hit.sum(rows).max()) if rows else int(hit.any())     # within one member: summed over its rows
+    applies = _linear_in(site, 0, g) and _linear_in(site, PARAM, g) and reached > 1
+    if applies != of(op).applies_matrix(op):
+        return [refute(site, "applies_matrix", f"declared {of(op).applies_matrix(op)}, executed {applies}")]
+    return []
+
+
+def check_bilinear_score(site: Site):
+    """`Primitive.bilinear_score`: linear in each of its two activation inputs."""
+    if not of(site.op).bilinear_score:
+        return None
+    g = torch.Generator().manual_seed(6)
+    if len(site.op.inputs) != 2 or site.free != [0, 1]:
+        return [refute(site, "bilinear_score", f"{len(site.op.inputs)} inputs, floating {site.free}")]
+    return [refute(site, "bilinear_score", f"not linear in input {s}") for s in (0, 1) if not _linear_in(site, s, g)]
+
+
+def check_odd_slots(site: Site):
+    """`Primitive.odd_slots`: f(.., -s, ..) = -f(.., s, ..) in each declared slot."""
+    declared = [s for s in of(site.op).odd_slots(site.op) if _usable(site, s)]
+    if not declared:
+        return None
+    out = site.run()
+    return [refute(site, "odd_slots", f"not odd in slot {s}") for s in declared
+            if not _finite_same(site.run(*site.with_slot(s, -site.slot(s))), -out)]
+
+
+def check_affine(site: Site):
+    """`Primitive.affine`: f(x + d) - f(x) does not depend on x (the parameter fixed)."""
+    if not of(site.op).affine:
+        return None
+    g = torch.Generator().manual_seed(7)
+    step = tuple(noise_like(x, g) if x.is_floating_point() else 0 for x in site.xs)
+    there = other_point(site, g)
+
+    def difference(xs):
+        return site.run(tuple(x + d for x, d in zip(xs, step))) - site.run(xs)
+
+    return [] if _finite_same(difference(site.xs), difference(there)) else [
+        refute(site, "affine", "its increment depends on the point")]
+
+
+def check_rescaling(site: Site):
+    """`Primitive.rescaling`: f(c . x) = prod c_s^degree_s f(x) for positive c whose logs satisfy every tie (a slot
+    whose identity rests on a stated premise, or an id input, held fixed)."""
+    op = site.op
+    r = of(op).rescaling(op)
+    slots = [*range(len(op.inputs))] + ([PARAM] if op.param is not None else [])
+    ties = [dict(t) for t in r.ties] + [{s: 1} for s in slots if r.stated.get(s) or not _usable(site, s)]
+    matrix = np.array([[float(t.get(s, 0)) for s in slots] for t in ties]).reshape(len(ties), len(slots))
+    _, sv, vt = np.linalg.svd(matrix) if len(ties) else (None, np.zeros(0), np.eye(len(slots)))
+    null = vt[int((sv > 1e-12).sum()):]
+    if not len(null):
+        return None
+    g = np.random.default_rng(8)
+    found = []
+    for _ in range(DRAWS):
+        logs = dict(zip(slots, null.T @ g.normal(size=len(null)) * 0.7))
+        xs = tuple(x * math.exp(logs[i]) if i in site.free else x for i, x in enumerate(site.xs))
+        w = None if site.w is None else site.w * math.exp(logs[PARAM])
+        factor = math.exp(sum(float(a) * logs[s] for s, a in r.degrees.items()))
+        if not _finite_same(site.run(xs, w), factor * site.run()):
+            found.append(refute(site, "rescaling", f"log factors {({s: round(v, 3) for s, v in logs.items()})}, "
+                                                   f"degrees {dict(r.degrees)}"))
+    return found
+
+
+def check_exchangeable_inputs(site: Site):
+    """`Primitive.exchangeable_inputs`: permuting the declared operands leaves the output's entries (as a multiset: the
+    rules do not read a relabelling of its coordinates, e.g. a concatenation's order) unchanged."""
+    declared = of(site.op).exchangeable_inputs(site.op)
+    if len(declared) < 2:
+        return None
+    xs = list(site.xs)
+    for a, b in zip(declared, declared[1:] + declared[:1]):
+        xs[a] = site.xs[b]
+    try:
+        swapped = site.run(tuple(xs))
+    except (RuntimeError, ValueError) as e:
+        return [refute(site, "exchangeable_inputs", f"permuting {declared} does not execute: {e}")]
+    out = site.run()
+    return [] if _finite_same(out.flatten().sort().values, swapped.flatten().sort().values) else [
+        refute(site, "exchangeable_inputs", f"permuting {declared} changes the output")]
+
+
+def check_scalar_function(site: Site):
+    """`Primitive.scalar_function`: one scalar map at every place, so permuting every input's entries alike permutes
+    the output's."""
+    if of(site.op).scalar_function(site.op) is None:
+        return None
+    out = site.run()
+    try:
+        xs = tuple(x.expand(out.shape) if x.is_floating_point() else x for x in site.xs)
+    except RuntimeError:
+        return [refute(site, "scalar_function", "an input does not broadcast to the output")]
+    perm = torch.randperm(out.numel(), generator=torch.Generator().manual_seed(9))
+    shuffled = tuple(x.reshape(-1)[perm].reshape(out.shape) if x.is_floating_point() else x for x in xs)
+    return [] if _finite_same(site.run(shuffled), out.reshape(-1)[perm].reshape(out.shape)) else [
+        refute(site, "scalar_function", "the output is not one map of the entries at each place")]
+
+
+# ----- products: gates --------------------------------------------------------------------------------------------
+def _part(site: Site, v: int, xs=None, w=...):
+    """The output's part through input ``v``: the output less its value at ``v`` = 0."""
+    xs = site.xs if xs is None else xs
+    return site.run(xs, w) - site.run(tuple(torch.zeros_like(x) if i == v else x for i, x in enumerate(xs)), w)
+
+
+def _linear_part(site: Site, v: int, g) -> bool:
+    x = site.xs[v]
+    y = noise_like(x, g)
+
+    def at(value):
+        return _part(site, v, site.with_slot(v, value)[0])
+    return _finite_same(at(0.7 * x - 1.3 * y), 0.7 * at(x) - 1.3 * at(y))
+
+
+def _modulates(site: Site, v: int, s, g) -> bool:
+    """Whether moving slot ``s`` (an input or `PARAM`) moves input ``v``'s part, at some of `DRAWS` draws (a selection
+    moves only where a draw reorders it)."""
+    part = _part(site, v)
+    return any(not _finite_same(_part(site, v, *site.with_slot(s, site.slot(s) + noise_like(site.slot(s), g))), part)
+               for _ in range(DRAWS))
+
+
+def check_multiplicative_inputs(site: Site):
+    """`Primitive.multiplicative_inputs`: each declared value enters linearly and its part moves with its factor; and
+    (the default's claim) an input entering linearly with a part another input moves is in a declared pair, unless
+    the op is a symmetric `bilinear_score` (no operand a factor)."""
+    prim, op = of(site.op), site.op
+    if len(site.free) < 2:
+        return None
+    g = torch.Generator().manual_seed(15)
+    pairs = prim.multiplicative_inputs(op)
+    found = [refute(site, "multiplicative_inputs", f"input {v} is not linear with a part input {f} moves")
+             for v, f in pairs if not (_linear_part(site, v, g) and _modulates(site, v, f, g))]
+    if prim.bilinear_score:
+        return found
+    paired = {i for pair in pairs for i in pair}
+    for v in [v for v in site.free if v not in paired and _linear_part(site, v, g)]:
+        if moving := [f for f in site.free if f != v and _modulates(site, v, f, g)]:
+            found.append(refute(site, "multiplicative_inputs", f"input {v} is linear, {moving} move it, unpaired"))
+    return found
+
+
+def check_parameter_multiplied_inputs(site: Site):
+    """`Primitive.parameter_multiplied_inputs`: each declared input's part moves with the parameter; and (the default's
+    claim) a parameter applied entrywise (every `param_roles` axis "diag") scaling an input's part declares it."""
+    if site.w is None:
+        return None
+    prim, op = of(site.op), site.op
+    g = torch.Generator().manual_seed(16)
+    declared = prim.parameter_multiplied_inputs(op)
+    found = [refute(site, "parameter_multiplied_inputs", f"input {i}'s part does not move with the parameter")
+             for i in declared if i in site.free and not _modulates(site, i, PARAM, g)]
+    if set(prim.param_roles(op)) == {"diag"}:
+        found += [refute(site, "parameter_multiplied_inputs", f"the parameter scales input {i}'s part, undeclared")
+                  for i in site.free if i not in declared and _part(site, i).abs().max() > 0
+                  and _finite_same(_part(site, i, w=1.7 * site.w), 1.7 * _part(site, i))]
+    return found
+
+
+# ----- values, signs, zeros -------------------------------------------------------------------------------------------
+def check_noncancelling(site: Site):
+    """`Primitive.noncancelling`: entries one-signed and nonzero."""
+    if not of(site.op).noncancelling(site.op):
+        return None
+    g, found = torch.Generator().manual_seed(10), []
+    for xs in (site.xs, other_point(site, g)):
+        out = site.run(xs)
+        out = out[torch.isfinite(out)]
+        if out.numel() and not ((out > 0).all() or (out < 0).all()):
+            found.append(refute(site, "noncancelling", f"entries in [{out.min().item():.3g}, {out.max().item():.3g}]"))
+    return found
+
+
+def check_entry_floor(site: Site):
+    """`base.entry_floor` of the output (the graph's structural floor analysis) against its executed entries."""
+    floor = entry_floor(site.op.output)
+    if floor is None:
+        return None
+    out = site.run()
+    out = out[~out.isnan()]
+    if out.numel() == 0:
+        return None
+    low = out.min().item()
+    bad = low < 0 if floor == NONNEGATIVE else low <= 0
+    return [refute(site, "entry_floor", f"{floor}, but an entry is {low:.3g}")] if bad else []
+
+
+def check_fixed_radius(site: Site):
+    """`Primitive.fixed_radius`: each position's squared output norm does not depend on the input (a uniform gain)."""
+    if not of(site.op).fixed_radius(site.op):
+        return None
+    w = None if site.w is None else torch.full_like(site.w, 1.3)
+    out = site.run(w=w)
+    p = lead(site.op.output, out)
+    if p is None:
+        return Skipped("a feature axis precedes a position axis")
+    norms = [site.run(xs, w).pow(2).flatten(p).sum(-1)
+             for xs in (site.xs, other_point(site, torch.Generator().manual_seed(13)))]
+    return [] if same(*norms) else [refute(site, "fixed_radius", "per-position norms depend on the input")]
+
+
+def check_unit_l2_over(site: Site):
+    """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon."""
+    extents = of(site.op).unit_l2_over(site.op)
+    if extents is None:
+        return _undeclared_unit_norm(site)
+    out, dims = site.run(), site.op.output.dims
+    if not all(isinstance(e, Dim) for e in extents):
+        return [refute(site, "unit_l2_over", f"extents {extents} are not output dims")]
+    if any(dims.count(e) != 1 for e in extents):
+        return Skipped("a repeated dim names no one axis")
+    norm = out.pow(2).sum([feature_axis(site.op.output, out, dims.index(e)) for e in extents]).sqrt()
+    return [] if same(norm, torch.ones_like(norm), EPS_TOL) else [
+        refute(site, "unit_l2_over", f"norms in [{norm.min().item():.4g}, {norm.max().item():.4g}]")]
+
+
+def _undeclared_unit_norm(site: Site):
+    """The default's claim: no trailing run of feature axes (of more than one entry) has unit L2 norm at a moved
+    point."""
+    if not site.op.output.dims:
+        return None
+    w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(20))
+    out = site.run(other_point(site, torch.Generator().manual_seed(20)), w)
+    axes = sorted(feature_axis(site.op.output, out, k) for k in range(len(site.op.output.dims)))
+    for start in range(len(axes)):
+        run = axes[start:]
+        if math.prod(out.shape[a] for a in run) > 1 and same(out.pow(2).sum(run), torch.ones_like(out.pow(2).sum(run)),
+                                                             EPS_TOL):
+            return [refute(site, "unit_l2_over", f"unit L2 norm over axes {run}, undeclared")]
+    return []
+
+
+def check_fixed_sums(site: Site):
+    """`Primitive.fixed_sums`: the sum over each declared axis does not depend on the input."""
+    axes = of(site.op).fixed_sums(site.op)
+    if not axes:
+        return None
+    outs = [site.run(xs) for xs in (site.xs, other_point(site, torch.Generator().manual_seed(11)))]
+    return [refute(site, "fixed_sums", f"the sum over output axis {k} depends on the input") for k in sorted(axes)
+            if not same(*(out.sum(feature_axis(site.op.output, outs[0], k)) for out in outs))]
+
+
+def check_order_preserving(site: Site):
+    """`Primitive.order_preserving`: along the dim, the output's order is input 0's, kept or reversed."""
+    op, prim, found, checked = site.op, of(site.op), [], False
+    if 0 not in site.free:
+        return None
+    x, out = site.xs[0], site.run()
+    for dim in dict.fromkeys(op.output.dims):
+        if op.inputs[0].dims.count(dim) != 1 or op.output.dims.count(dim) != 1 or not prim.order_preserving(op, dim):
+            continue
+        checked = True
+        a_in, a_out = feature_axis(op.inputs[0], x, op.inputs[0].dims.index(dim)), feature_axis(
+            op.output, out, op.output.dims.index(dim))
+        order = x.argsort(a_in).movedim(a_in, a_out).expand(out.shape) if x.shape == out.shape else None
+        if order is None:
+            found.append(refute(site, "order_preserving", f"input 0 and output differ in shape along {dim.name}"))
+            continue
+        steps = out.gather(a_out, order).diff(dim=a_out)
+        steps = steps[torch.isfinite(steps)]
+        if not ((steps > 0).all() or (steps < 0).all()):
+            found.append(refute(site, "order_preserving", f"not strictly monotone along {dim.name}"))
+    return found if checked else None
+
+
+def check_value_preserving_inputs(site: Site):
+    """`Primitive.value_preserving_inputs`: every output entry is one of the input's entries."""
+    declared = [i for i in of(site.op).value_preserving_inputs(site.op) if i in site.free]
+    if not declared:
+        return None
+    out = site.run()
+    return [refute(site, "value_preserving_inputs", f"input {i}: an output entry is none of its entries")
+            for i in declared if not torch.isin(out, site.xs[i]).all()]
+
+
+def _zero_patterns(site: Site):
+    """Zero flags per input (ids never zero) and for the parameter (None without one)."""
+    free = site.free
+    params = (False, True) if site.w is not None else (None,)
+    g = torch.Generator().manual_seed(14)
+    for bits in (itertools.product((False, True), repeat=len(free)) if len(free) <= 6 else
+                 [[bool(torch.rand((), generator=g) < 0.5) for _ in free] for _ in range(2 ** 6)]):
+        z = [False] * len(site.xs)
+        for i, bit in zip(free, bits):
+            z[i] = bit
+        for pz in params:
+            yield z, pz
+
+
+def _zeroed(site: Site, z, pz):
+    xs = tuple(torch.zeros_like(x) if flag else x for x, flag in zip(site.xs, z))
+    return xs, (torch.zeros_like(site.w) if pz else site.w)
+
+
+def check_forward_zero(site: Site):
+    """`Primitive.forward_zero`: where it says the output is identically zero, it is (every other input as recorded)."""
+    prim, found, checked = of(site.op), [], False
+    scale = scale_of(site.run())
+    for z, pz in _zero_patterns(site):
+        try:
+            if not prim.forward_zero(site.op, z, pz):
+                continue
+        except DerivationError:         # refused: the top
+            continue
+        checked = True
+        out = site.run(*_zeroed(site, z, pz))
+        if not (out.abs() <= TOL * scale).all():
+            found.append(refute(site, "forward_zero", f"zeros {z} (param {pz}): |output| up to "
+                                                      f"{out.abs().max().item():.3g}"))
+    return found if checked else None
+
+
+def check_backward_zero(site: Site):
+    """`Primitive.backward_zero`: where it says an input's (or the parameter's) gradient is identically zero, the
+    executed backward (autograd of `run`) gives zero for a random output gradient."""
+    prim, found, checked = of(site.op), [], False
+    g = torch.Generator().manual_seed(12)
+    for z, pz in _zero_patterns(site):
+        try:
+            zx, zp = prim.backward_zero(site.op, z, pz)
+        except DerivationError:         # refused: the top
+            continue
+        targets = [i for i in site.free if zx[i]] + ([PARAM] if zp else [])
+        if not targets:
+            continue
+        xs, w = _zeroed(site, z, pz)
+        with torch.enable_grad():
+            xs = tuple(x.clone().requires_grad_(x.is_floating_point()) for x in xs)
+            w = None if w is None else w.clone().requires_grad_(True)
+            out = site.run(xs, w)
+            leaves = [w if s == PARAM else xs[s] for s in targets]
+            if not out.requires_grad:
+                continue
+            cotangent = torch.randn(out.shape, dtype=out.dtype, generator=g).masked_fill(~torch.isfinite(out), 0)
+            grads = torch.autograd.grad(out, leaves, cotangent, allow_unused=True)
+        checked = True
+        for s, grad in zip(targets, grads):
+            if grad is not None and (grad != 0).any():
+                found.append(refute(site, "backward_zero", f"zeros {z} (param {pz}): slot {s}'s gradient is nonzero"))
+    return found if checked else None
+
+
+def _uniform(c: float) -> Uniform:
+    return Uniform(Fraction(c), (c,) * len(DTYPES))
+
+
+def check_flat_at(site: Site):
+    """`Primitive.flat_at` (with `backward_zero`'s zero flags): at an input set to one value c, the executed backward
+    (autograd of `run`) gives it a zero gradient exactly where declared flat (the default: nowhere)."""
+    prim, op, found = of(site.op), site.op, []
+    g = torch.Generator().manual_seed(17)
+    for i in site.free:
+        for c in (0.0, 1.0, -1.0):
+            z, values = [j == i and c == 0 for j in range(len(site.xs))], [None] * len(site.xs)
+            values[i] = _uniform(c)
+            pz = None if site.w is None else bool((site.w == 0).all())
+            flat = prim.backward_zero(op, z, pz)[0][i] or prim.flat_at(op, values)[i]
+            with torch.enable_grad():
+                x = torch.full_like(site.xs[i], c).requires_grad_(True)
+                out = site.run(site.with_slot(i, x)[0])
+                if not out.requires_grad:
+                    continue
+                cotangent = torch.randn(out.shape, dtype=out.dtype, generator=g).masked_fill(~torch.isfinite(out), 0)
+                grad, = torch.autograd.grad(out, x, cotangent, allow_unused=True)
+            zero = grad is None or bool((grad == 0).all())
+            if zero != flat:
+                found.append(refute(site, "flat_at", f"input {i} at {c}: declared {'flat' if flat else 'not flat'}, "
+                                                     f"its gradient {'is' if zero else 'is not'} zero"))
+    return found
+
+
+def _constant_patterns(site: Site):
+    """(label, inputs, parameter): each zero pattern's, and each floating input masked alone (all -inf, a fully padded
+    row's logits)."""
+    for z, pz in _zero_patterns(site):
+        yield f"zeros {z} (param {pz})", *_zeroed(site, z, pz)
+    for i in site.free:
+        yield f"input {i} masked", site.with_slot(i, torch.full_like(site.xs[i], float("-inf")))[0], site.w
+
+
+def check_constants(site: Site):
+    """`Primitive.constants`: given its inputs' values as known (each `_constant_patterns`'), every entry it certifies
+    is the executed output's."""
+    from .primitives.dependence import Step
+    prim, found, checked = of(site.op), [], False
+    for label, xs, w in _constant_patterns(site):
+        out = site.run(xs, w)
+        step = Step(site.op, site.model.ctx, [tuple(x.shape) for x in xs], tuple(out.shape),
+                    None if w is None else tuple(w.shape), [x.double() for x in xs],
+                    lambda values, weight: site.run(tuple(values), weight), (None,) * len(xs))
+        try:
+            known = prim.constants(site.op, step)
+        except DerivationError:
+            continue
+        if known is None or not (certified := ~known.isnan()).any():
+            continue
+        checked = True
+        if moved(out.double()[certified], known.expand(out.shape)[certified]).any():
+            found.append(refute(site, "constants", f"{label}: a certified entry is not executed"))
+    return found if checked else None
+
+
+def check_changes(site: Site):
+    """`Primitive.changes`: where it says the output does not change as one input (or the parameter) moves from a
+    zero pattern, the executed outputs at both ends agree."""
+    prim, found, checked = of(site.op), [], False
+    g = torch.Generator().manual_seed(16)
+    for z0, pz0 in _zero_patterns(site):
+        xs, w = _zeroed(site, z0, pz0)
+        for moved_slot in site.free + ([PARAM] if w is not None else []):
+            d = [i == moved_slot for i in range(len(xs))]
+            z1 = [flag and not moved for flag, moved in zip(z0, d)]
+            try:
+                if prim.changes(site.op, d, z0, z1, moved_slot == PARAM, pz0):
+                    continue
+            except DerivationError:
+                continue
+            checked = True
+            if moved_slot == PARAM:
+                xs1, w1 = xs, w + noise_like(w, g)
+            else:
+                xs1, w1 = tuple(x + noise_like(x, g) if i == moved_slot else x for i, x in enumerate(xs)), w
+            if not _finite_same(site.run(xs, w), site.run(xs1, w1)):
+                found.append(refute(site, "changes", f"zeros {z0} (param {pz0}): moving {moved_slot} changes it"))
+    return found if checked else None
+
+
+# ----- the defaults' own claims ---------------------------------------------------------------------------------------
+def check_noise_channel(site: Site):
+    """`Primitive.noise_channel` None (deterministic): the output does not depend on the random state."""
+    if of(site.op).noise_channel(site.op) is not None:
+        return None
+    return [] if torch.allclose(site.run(seed=1), site.run(seed=2), rtol=0, atol=0, equal_nan=True) else [
+        refute(site, "noise_channel", "the output depends on the random state")]
+
+
+def check_constant_param(site: Site):
+    """`Primitive.constant_param`: a parameter not zero-initialised starts with equal entries exactly where it is
+    declared constant."""
+    op = site.op
+    if op.param is None or op.param.zero_init or site.w.numel() < 2:
+        return None
+    if site.model.first_use[op.param.name] is not op or "parameter_map" in op.attrs:
+        return Skipped("not the use the parameter is initialised at, or a mapped parameter")
+    stored = site.model.params[site.model._key(op, site.layer)].detach()
+    equal = bool((stored == stored.flatten()[0]).all())
+    if equal != of(op).constant_param:
+        return [refute(site, "constant_param", f"declared {of(op).constant_param}, init entries "
+                                               f"{'equal' if equal else 'differ'}")]
+    return []
+
+
+def _axes_sum_to_one(out) -> list[int]:
+    """The axes of size > 1 along which ``out``'s entries are nonnegative and sum to one at every other index."""
+    finite = torch.isfinite(out).all()
+    return [a for a in range(out.dim()) if finite and out.shape[a] > 1 and (out >= 0).all()
+            and same(out.sum(a), torch.ones_like(out.sum(a)))]
+
+
+def _shared_divisor_axes(site: Site, xs, w, out) -> list[int]:
+    """The axes along which ``out`` is a distribution less a hidden mass (a sink's): nonnegative, summing to at most
+    one, and divided by one shared sum, so raising an input entry (of the output's shape) of the row with the most
+    positive entries rescales its row's other positive entries alike. Logits of another shape are not probed."""
+    if not torch.isfinite(out).all() or (out < 0).any():
+        return []
+    found = []
+    for a in [a for a in range(out.dim()) if out.shape[a] > 1]:
+        if moved(out.sum(a).clamp(min=1.0), torch.ones_like(out.sum(a))).any():
+            continue
+        rows = (out > 0).movedim(a, -1)
+        flat = rows.reshape(-1, rows.shape[-1])
+        best = int(flat.sum(-1).argmax())
+        live = flat[best].nonzero().flatten()
+        if len(live) < 2:
+            continue
+        index = [int(i) for i in torch.unravel_index(torch.tensor(best), rows.shape[:-1])]
+        at = index[:a] + [int(live[0])] + index[a:]
+        row = tuple(live[1:] if k == a else at[k] for k in range(out.dim()))
+        for i in [i for i in site.free if xs[i].shape == out.shape]:
+            bumped = xs[i].clone()
+            bumped[tuple(at)] += 1.0 + bumped[tuple(at)].abs()
+            ratio = site.run(tuple(bumped if j == i else x for j, x in enumerate(xs)), w)[row] / out[row]
+            if same(ratio, ratio[:1].expand_as(ratio)) and moved(ratio[:1], torch.ones_like(ratio[:1])).all():
+                found.append(a)
+                break
+    return found
+
+
+def check_normalises(site: Site):
+    """`Primitive.normalises` (default None): an op whose output is a distribution along some axis at a moved point,
+    summing to one or less a hidden mass (a sink's, `_shared_divisor_axes`), declares the normalisation it is (a
+    declared one is not probed: its count and logits are theory's)."""
+    if of(site.op).normalises is not None or not site.free:
+        return None
+    w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(18))
+    xs = other_point(site, torch.Generator().manual_seed(18))
+    out = site.run(xs, w)
+    axes = sorted(set(_axes_sum_to_one(out)) | set(_shared_divisor_axes(site, xs, w, out)))
+    return [refute(site, "normalises", f"its output is a distribution along axes {axes}, undeclared")] if axes else []
+
+
+def check_contracts_pairs(site: Site):
+    """`Primitive.contracts_pairs`: the output has a (query, key) axis beyond its inputs' positions, a query's row
+    reading every key; the default (False): an output gaining a lead axis whose entries one input position spreads
+    over is declared."""
+    op, out = site.op, site.run()
+    leads = [lead(op.inputs[i], site.xs[i]) for i in site.free]
+    gained = lead(op.output, out) is not None and None not in leads and leads and lead(op.output, out) > max(leads)
+    declared = of(op).contracts_pairs
+    if not (declared or gained):
+        return None
+    if not gained:
+        return [refute(site, "contracts_pairs", "its output gains no pair axis")]
+    k = lead(op.output, out) - 1                              # the key axis, after the queries
+    x = site.xs[site.free[0]]
+    bumped = x.clone()
+    bumped[(0, 0)] = bumped[(0, 0)] + 1.0 + bumped[(0, 0)].abs()
+    keys = {q[k] for q in _moved_positions(site.run(*site.with_slot(site.free[0], bumped)), out, k + 1)}
+    if (len(keys) > 1) != declared:
+        return [refute(site, "contracts_pairs", f"declared {declared}, one input position reaches {len(keys)} keys")]
+    return []
+
+
+CHECKS = {f.__name__.removeprefix("check_"): f for f in (
+    check_elementwise, check_position_map, check_local_along, check_copy_axes, check_copy_flow,
+    check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
+    check_multiplicative_inputs, check_parameter_multiplied_inputs,
+    check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_fixed_radius,
+    check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
+    check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
+    check_noise_channel, check_constant_param)}
+
+
+def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:
+    """Fact -> its refutations (or `Skipped`) at ``site``, for every fact of ``facts`` (default: all) it declares."""
+    with torch.no_grad():
+        results = {name: CHECKS[name](site) for name in facts or CHECKS}
+    return {name: found for name, found in results.items() if found is not None}
