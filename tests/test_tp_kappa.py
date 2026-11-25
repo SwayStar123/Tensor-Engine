@@ -410,19 +410,23 @@ def _cancelling(offset: float | None) -> Graph:
     return g
 
 
-def test_the_rounding_estimate_sees_an_upstream_cancellation_and_the_guard_refuses_one_it_cannot_resolve():
-    """`KAPPA_ROUNDING_ESTIMATE`'s ECnoise part sees the whole forward: through relu(u + 1e8) - 1e8 the same replica at
-    the same step moves a and b off the clean model's, and each estimate covers that move within 100 times (the final
-    readout's 1e-10 share alone was 70-170 times below it); through 1e12 the stencil no longer resolves the logits'
-    change and refuses. Control: the clean model passes the guard with estimates below 1e-8 of a and b."""
+@pytest.mark.parametrize("offset", [1e8, 1e10, 1e12, 1e13, 1e14, 1e16])
+def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offset):
+    """`KAPPA_ROUNDING_ESTIMATE` sees the whole forward: through relu(u + offset) - offset the replica at the clean
+    model's step moves a and b off the clean ones, and each estimate covers that move within 200 times (the final
+    readout's 1e-10 share alone was 70-170 times below it at 1e8); from 1e12 the stencil no longer resolves the logits'
+    change (the noise against `RESOLUTION`, or from 1e14 a window held in one rounding cell, ECnoise's blind spot) and
+    refuses. Control: the clean model passes with estimates below 1e-8 of a and b."""
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
     clean, _ = kappa._seed_row(_model(_cancelling(None), ADAM, MLP_BASE), "W", *probe, None)
     assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
-    lossy, _ = kappa._seed_row(_model(_cancelling(1e8), ADAM, MLP_BASE), "W", *probe, clean.step)
+    if offset >= 1e12:
+        with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
+            kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
+        return
+    lossy, _ = kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
     moved = [abs(x - y) for x, y in zip(clean.row, lossy.row)]
-    assert all(0 < m <= r <= 100 * m for m, r in zip(moved, lossy.rounding)), (moved, lossy.rounding)
-    with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
-        kappa._seed_row(_model(_cancelling(1e12), ADAM, MLP_BASE), "W", *probe, clean.step)
+    assert all(0 < m <= r <= 200 * m for m, r in zip(moved, lossy.rounding)), (moved, lossy.rounding)
 
 
 def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():

@@ -726,14 +726,11 @@ KAPPA_LIMIT_READOUT = Stated(
 
 KAPPA_ROUNDING_ESTIMATE = Stated(
     "kappa rounding estimate",
-    "`tp.kappa`'s float64 rounding is estimated, not bounded: per entry the larger of the computed held-out logits' "
-    "noise level near the step (ECnoise, Moré and Wild 2011: their order-4 differences at c (1 + j / 100), j = 0..4; "
-    "it sees every op's rounding that varies across those points, an upstream cancellation included) and "
-    "`tp.series.ROUNDING` of the terms the final readout sums, divided by the stencil's 2c (the noise sqrt(2) times, "
-    "two independent ends); likewise for the readout input. Carried exactly through a and b and as an interval through "
-    "the estimator (`kappa._enclosed`, the leave-one-out adjustment included). A stencil whose estimate is not below "
-    "`kappa.RESOLUTION` of its signal is refused. Rounding constant across the points is unseen; a bound needs "
-    "certified arithmetic (#451).")
+    "`tp.kappa`'s float64 rounding is estimated, not bounded: per entry the larger of the final readout's "
+    "`tp.series.ROUNDING` share and the stencil logits' noise level near the step (ECnoise, `kappa._noise`: it sees "
+    "every op's rounding that varies across c (1 + j / 100), j <= 4, read pooled and at +c only), over the stencil's "
+    "2c; a window held in one rounding cell refuses. Carried through a and b and the estimator (`kappa._enclosed`); a "
+    "stencil not resolved to `kappa.RESOLUTION` refuses. A bound needs certified arithmetic (#451).")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",

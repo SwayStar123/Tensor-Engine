@@ -103,10 +103,10 @@ _NO_GRADIENT = ("the targets' law is uniform and the init logits are class-const
 class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (module docstring): ``a``, ``b`` the replica means
     Richardson-extrapolated in the step, with standard errors ``a_se``, ``b_se`` and error bounds ``a_error``,
-    ``b_error`` at 2V (`_bounded`); ``kappa`` = b / a with its delta-method standard error ``se``, its uncertified
-    particle-bias extrapolation ``bias`` (`_particle`) and ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115
-    (92)'s bound on kappa at 2V (not on its particle bias); ``stated`` what
-    the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and
+    ``b_error`` at 2V (`_bounded`; their rounding part estimated, `KAPPA_ROUNDING_ESTIMATE`); ``kappa`` = b / a with
+    its delta-method standard error ``se``, its uncertified particle-bias extrapolation ``bias`` (`_particle`) and
+    ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115 (92)'s bound on kappa at 2V (not on its particle bias;
+    its rounding part estimated); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and
     ``virtual`` V, ``replicas`` per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls``
     its control variates (`_controls`) and ``rounding`` its estimated rounding (`_Replica.rounding`): what `ratio` pairs
     across models; ``limits`` the width limits of "a", "b" and "kappa" under the means' derived certificates
@@ -690,11 +690,12 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
     beta, beta_rounding = line.update_part()
-    noise, noise_z = _noise(line, step, radial)
     row, rounding, radials, radial_rounding, reach = [], [], [], [], 0.0
     for c in (step, step / 2):
         (plus, r_plus, e_plus, (z_plus, ez_plus)), (minus, r_minus, e_minus, (z_minus, ez_minus)) = [
             (*_admissible(line, s), line.resolution(), line.held_input() if radial else (0.0, 0.0)) for s in (c, -c)]
+        if c == step:       # read at h, reused at h / 2
+            noise, noise_z = _noise(line, c, plus - minus, z_plus - z_minus if radial else None)
         f = (plus - minus) / (2 * c)       # each end's noise independent: sqrt(2) noise / 2c
         e = torch.clamp((e_plus + e_minus) / (2 * c), min=math.sqrt(2) * noise / (2 * c))
         _resolved(f, e, c, "logits")
@@ -720,24 +721,30 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
                     tuple(radial_rounding))
 
 
-def _noise(line: _Line, c: float, radial: bool) -> tuple[float, float]:
-    """The computed held-out logits' (and, where ``radial``, the readout input's) noise level near c, by ECnoise (Moré
-    and Wild 2011): from the order-k differences of the forward at c (1 + j `NOISE_STEP`), j = 0..k (k = `NOISE_ORDER`),
-    sqrt(gamma_k mean (Delta^k)^2), gamma_k = (k!)^2 / (2k)!; the smooth part's k-th difference, of order
-    (c NOISE_STEP)^k, is negligible. It sees every op's rounding where it varies across those points
-    (`KAPPA_ROUNDING_ESTIMATE`)."""
+def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tensor | None) -> tuple[float, float]:
+    """The computed held-out logits' (and, given the readout input's stencil ``input_change``, its) noise level near c,
+    by ECnoise (Moré and Wild 2011): from the order-k differences of the forward at c (1 + j `NOISE_STEP`), j = 0..k
+    (k = `NOISE_ORDER`; k + 1 forwards), sqrt(gamma_k mean (Delta^k)^2), gamma_k = (k!)^2 / (2k)!, pooled over the
+    entries (an RMS floor, not each entry's). A conservative ceiling: the smooth part's k-th difference, of order
+    (c NOISE_STEP)^k, is read as noise too. Refused where an entry's k + 1 values are equal while its stencil
+    ``change`` is not 0: one rounding cell holds the window (quantised output, ECnoise's blind spot), so the stencil's
+    ends differ by whole cells."""
     logits, inputs = [], []
     for j in range(NOISE_ORDER + 1):
         logits.append(line.forward(c * (1 + j * NOISE_STEP)))
-        if radial:
+        if input_change is not None:
             inputs.append(line.held_input()[0])
 
-    def level(values) -> float:
+    def level(values, change, what) -> float:
         d = torch.stack(values)
+        if bool(((d == d[0]).all(0) & (change != 0)).any()):
+            raise LimitRefusal(f"its stencil at c = {c:.3g} does not resolve the {what}' change: constant over "
+                               f"c (1 + j {NOISE_STEP:g}), j <= {NOISE_ORDER}, but not across the stencil (quantised)")
         for _ in range(NOISE_ORDER):
             d = d[1:] - d[:-1]
         return math.sqrt(math.factorial(NOISE_ORDER) ** 2 / math.factorial(2 * NOISE_ORDER) * d.pow(2).mean().item())
-    return level(logits), level(inputs) if radial else 0.0
+    z = 0.0 if input_change is None else level(inputs, input_change, "readout input")
+    return level(logits, change, "logits"), z
 
 
 def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:
