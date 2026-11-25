@@ -480,7 +480,7 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     step moves no row: not that stratum but a non-move, which the pilot refuses at either seed. `first_steps` from the
     unread seed: its first replica is the zero row at every width and a later one pilots the shared step."""
     base = {"vocab": 512, "d_model": 4, "classes": 8}
-    settings = (DEFAULT_BETAS, 1, 2, PROBE["data"], PROBE["run"], 8)
+    settings = (DEFAULT_BETAS, 1, 2, PROBE["data"], SIGN_PROBE["run"], 8)
 
     def shares(seed):
         gen = torch.Generator().manual_seed(seed)
@@ -491,8 +491,8 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     model = _model(_embedding(False), ADAM, base)
     zero, _, _ = kappa._seed_row(model, "embed", ADAM, *settings, disjoint, None)
     assert not zero.row.any() and zero.rounding == [0.0] * 4 and zero.step is None, zero
-    decayed, _, _ = kappa._seed_row(model, "embed", ADAM, *settings[:4], kappa.Run(weight_decay=0.5), 8, disjoint,
-                                    None)
+    decay = kappa.Run(eps=0.0, weight_decay=0.5)     # the pure sign step: b_perp's guard admits it downstream
+    decayed, _, _ = kappa._seed_row(model, "embed", ADAM, *settings[:4], decay, 8, disjoint, None)
     assert decayed.step is not None and decayed.row.mean(0)[0] != 0, decayed     # decay moves every row
     moving, _, _ = kappa._seed_row(model, "embed", ADAM, *settings, shared, None)
     assert moving.step is not None and moving.row.mean(0)[0] != 0, moving
@@ -502,8 +502,8 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     for seed in (disjoint, shared):
         with pytest.raises(LimitRefusal, match="does not move the logits at leading order"):
             kappa._seed_row(still, "embed", ADAM, *settings, seed, None)
-    found = first_steps(model, ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=2, data=PROBE["data"], run=PROBE["run"],
-                        replicas=2, virtual=8, seed=disjoint, groups={"embed"})["embed"]      # replica 0 unread: replica 1 pilots
+    found = first_steps(model, ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=2, data=PROBE["data"],
+                        run=SIGN_PROBE["run"], replicas=2, virtual=8, seed=disjoint, groups={"embed"})["embed"]      # replica 0 unread: replica 1 pilots
     first = found.estimate if isinstance(found, kappa.Unbounded) else found
     assert first.replicas[0].abs().sum() == 0 and first.replicas[1:].abs().sum() > 0, found
 
