@@ -224,6 +224,10 @@ def test_a_long_file_is_recorded_per_test_and_a_split_one_keeps_the_other_machin
     split = {"x.py": ["t[1]", "t[2]", "skipped"]}
     assert merged_times(table, {"x.py": {"fast": {"t[1]": 2.0}}}, {"x.py::t[1]"}, split) == {
         "x.py": {"fast": {"skipped": 4.0, "t[1]": 2.0}, "lean": 30.0}}
+    # a class whose tests all left the collection goes with its rows, so its seconds stop weighing the file
+    stale = {"x.py": {**table["x.py"], "slow": {"gone_too": 50.0}}}
+    assert merged_times(stale, {"x.py": {"fast": {"t[1]": 2.0}}}, {"x.py::t[1]"}, split) == {
+        "x.py": {"fast": {"skipped": 4.0, "t[1]": 2.0}, "lean": 30.0}}
 
 
 def test_a_complete_run_records_every_class_of_a_long_file_per_test():
@@ -233,7 +237,8 @@ def test_a_complete_run_records_every_class_of_a_long_file_per_test():
         "x.py": {"fast": {"f": 100.0}, "lean": {"l[1]": 30.0, "l[2]": 0.1}, "slow": {"s": 250.0}}}
 
 
-def test_the_machines_rows_merge_by_file_and_a_split_files_by_test_with_the_largest_peak():
+def test_the_machines_rows_merge_by_file_and_a_split_files_by_test_with_the_largest_peak(monkeypatch):
+    monkeypatch.setattr(tests.conftest, "suite_files", lambda: ["s.py", "u.py"])
     times = {"s.py": {"fast": {"a": 1.0, "b": 1.0, "c": 1.0}, "lean": 9.0}, "u.py": {"fast": 5.0}}
     one = ({"s.py": {"fast": {"a": 2.0, "b": 1.0, "c": 1.0}, "lean": 9.0}, "u.py": {"fast": 4.0}},
            {"s.py": 3.0, "u.py": 1.0}, ["s.py::a", "u.py::t"])
@@ -241,6 +246,23 @@ def test_the_machines_rows_merge_by_file_and_a_split_files_by_test_with_the_larg
     merged = merged_shards(times, {"s.py": 2.5, "u.py": 2.0}, [one, two])
     assert merged == ({"s.py": {"fast": {"a": 2.0, "b": 3.0, "c": 1.0}, "lean": {"l": 8.0}}, "u.py": {"fast": 4.0}},
                       {"s.py": 3.0, "u.py": 1.0})
+    deleted = ({"gone.py": {"fast": 1.0}}, {"gone.py": 1.0}, ["gone.py::t"])
+    assert merged_shards(times, {}, [deleted]) == (times, {})     # rows of a file no longer in the suite go
+    # lean above: machine one ran no lean test and kept the old number, machine two's rows supersede it
+
+
+def test_a_shard_without_its_plan_refuses_to_write_the_tables(tmp_path, monkeypatch, capsys):
+    times = tmp_path / "file_times.json"
+    times.write_text("{}")
+    monkeypatch.setattr(tests.conftest, "FILE_TIMES", times)
+    plugin = FileTimes([], sharded=True)
+    lines = []
+    config = SimpleNamespace(get_terminal_writer=lambda: SimpleNamespace(line=lambda text, **_: lines.append(text)),
+                             stash={})
+    plugin.pytest_sessionfinish(SimpleNamespace(config=config), pytest.ExitCode.OK)
+    assert lines == ["--write-file-times: this --shard run has no shard plan (`select_shard` did not run), timing and "
+                     "memory tables not written"]
+    assert times.read_text() == "{}"
 
 
 def report(nodeid, keywords=(), outcome="passed", when="call", duration=1.0):

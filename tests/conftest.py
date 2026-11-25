@@ -509,6 +509,10 @@ class FileTimes:
         if refusal:
             writer.line(f"--write-file-times: {refusal}, timing and memory tables not written", yellow=True)
             return
+        if self.sharded and SHARD_PLAN not in session.config.stash:
+            writer.line("--write-file-times: this --shard run has no shard plan (`select_shard` did not run), timing "
+                        "and memory tables not written", yellow=True)
+            return
         table = json.loads(FILE_TIMES.read_text())
         # the files this shard's assignment split, with all their tests: other machines ran some of them
         split = session.config.stash[SHARD_PLAN]["split"] if self.sharded else {}
@@ -550,7 +554,7 @@ def merged_times(table, seconds, ran, split=None):
     per class: measured if a test of it ran, else the old value if collected, else dropped. A file above
     `SPLIT_SECONDS` records every class per test (a class none of whose tests ran keeps its old value), one at or below
     it per class. ``split`` (`--shard`: file -> all tests of a file split across machines) keeps such files per test,
-    with the other machines' classes and rows, pruned to those tests."""
+    with the other machines' classes and rows, pruned to those tests (a class left without rows or tests goes)."""
     split = split or {}
     merged = {file: dict(classes) for file, classes in table.items()}
     for file, classes in seconds.items():
@@ -559,15 +563,15 @@ def merged_times(table, seconds, ran, split=None):
         for kind in sorted(classes.keys() | (old.keys() if file in split else set())):
             tests = classes.get(kind, {})
             ran_here = {name: value for name, value in tests.items() if f"{file}::{name}" in ran}
-            if ran_here:
-                numbers[kind] = measured(math.fsum(tests.values()))
-            elif kind in old:
-                numbers[kind] = round(class_seconds(old[kind]), 1)
-            else:
-                continue
             old_rows = old.get(kind) if isinstance(old.get(kind), dict) else {}
             kept = {name: value for name, value in old_rows.items()
                     if name not in ran_here and name in split.get(file, tests)}
+            if ran_here:
+                numbers[kind] = measured(math.fsum(tests.values()))
+            elif kind in old and (tests or kept or not old_rows):
+                numbers[kind] = round(class_seconds(old[kind]), 1)
+            else:
+                continue
             rows[kind] = dict(sorted({**kept, **{name: measured(value) for name, value in ran_here.items()}}.items()))
         per_test = file in split or math.fsum(numbers.values()) > SPLIT_SECONDS
         merged[file] = {kind: rows[kind] if per_test and rows[kind] else number for kind, number in numbers.items()}
@@ -576,8 +580,8 @@ def merged_times(table, seconds, ran, split=None):
 
 def merged_shards(times, peaks, shards):
     """The two tables after the machines' changed `--write-file-times` rows ``shards`` ((times rows, peak rows, node
-    ids it collected) each): a row from the machine that ran its file; a split file's test rows each from the machine
-    that collected the test, and its peak the largest."""
+    ids it collected) each), pruned to the suite's files: a row from the machine that ran its file; a split file's
+    test rows each from the machine that collected the test, and its peak the largest."""
     times, peaks = dict(times), dict(peaks)
     for file in sorted({file for rows, _, _ in shards for file in rows}):
         rows = [(row[file], {nodeid.split("::", 1)[1] for nodeid in ids if file_of(nodeid) == file})
@@ -589,8 +593,9 @@ def merged_shards(times, peaks, shards):
             if not tables:
                 merged[kind] = values[0][0]
                 continue
+            # a machine's number means none of its tests of the class ran (the old value): the rows supersede it
             tests: dict = {}
-            for value, _ in tables:
+            for value, _ in tables:     # fills only the names no collecting machine reports (the update below wins)
                 for name, seconds in value.items():
                     tests.setdefault(name, seconds)
             for value, names in tables:
@@ -599,7 +604,9 @@ def merged_shards(times, peaks, shards):
         times[file] = merged
     for file in {file for _, rows, _ in shards for file in rows}:
         peaks[file] = max(rows[file] for _, rows, _ in shards if file in rows)
-    return times, peaks
+    suite = set(suite_files())
+    return ({file: row for file, row in sorted(times.items()) if file in suite},
+            {file: peaks[file] for file in sorted(peaks) if file in suite})
 
 
 def pytest_configure(config):

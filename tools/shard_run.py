@@ -311,16 +311,13 @@ def load_base(store, sha, tier):
 
 
 def merge_tables(results):
-    """Merge the shards' changed rows into the tables (`tests.conftest.merged_shards`: a split file's rows by test, its
-    peak the largest)."""
+    """Merge the shards' changed rows into the tables (`tests.conftest.merged_shards`)."""
     from tests.conftest import merged_shards
     times, memory = merged_shards(*(json.loads((ROOT / table).read_text()) for table in TABLES),
                                   [(result["file_times"], result["file_memory"], result["collected"])
                                    for result in results])
-    keep = {file: row for file, row in times.items() if (ROOT / file).exists()}
-    (ROOT / TABLES[0]).write_text(json.dumps(dict(sorted(keep.items())), indent=1) + "\n")
-    kept = {file: peak for file, peak in memory.items() if (ROOT / file).exists()}
-    (ROOT / TABLES[1]).write_text(json.dumps(kept, indent=1, sort_keys=True) + "\n")
+    (ROOT / TABLES[0]).write_text(json.dumps(times, indent=1) + "\n")
+    (ROOT / TABLES[1]).write_text(json.dumps(memory, indent=1) + "\n")
 
 
 def require_checkout(sha):

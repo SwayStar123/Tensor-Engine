@@ -7,6 +7,7 @@ from datetime import datetime
 
 import pytest
 
+import tests.conftest
 from tools import shard_run
 from tools.shard_run import DirStore, classify, normalise, partition_problems, result_key
 
@@ -354,6 +355,7 @@ def test_table_rows_report_the_changed_rows_then_restore_the_tables(tmp_path, mo
 
 
 def test_write_times_merges_the_shards_rows_into_the_tables(tmp_path, monkeypatch):
+    monkeypatch.setattr(tests.conftest, "suite_files", lambda: ["tests/test_a.py", "tests/test_b.py"])
     (tmp_path / "tests").mkdir()
     for name in ("test_a.py", "test_b.py"):
         (tmp_path / "tests" / name).write_text("")
@@ -372,6 +374,7 @@ def test_write_times_merges_the_shards_rows_into_the_tables(tmp_path, monkeypatc
 
 
 def test_write_times_merges_a_split_files_rows_by_the_machine_that_collected_each_test(tmp_path, monkeypatch):
+    monkeypatch.setattr(tests.conftest, "suite_files", lambda: ["tests/test_s.py"])
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_s.py").write_text("")
     (tmp_path / "tests/file_times.json").write_text(json.dumps({"tests/test_s.py": {"fast": {"a": 1.0, "b": 1.0}}}))
