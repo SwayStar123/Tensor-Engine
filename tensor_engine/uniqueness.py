@@ -497,7 +497,8 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
             raise ValueError(f"no exact witness for the choice at {names[p]} ({names[v]} rising): neither the exact "
                              f"point nor its float point's pieces ({len(failures)} broken by rounding: "
                              f"{sorted(set(failures))})")
-    piece = [next(row for row in alternatives if dot(row[0], point) <= row[1]) for alternatives in cert.disjunctions]
+        piece = [next(row for row in alternatives if dot(row[0], point) <= row[1])
+                 for alternatives in cert.disjunctions]
     change = {names[t]: point[t] - x[t] for t in cert.order}
     pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)
                     for d, level in zip(call.desiderata, cert.levels))
