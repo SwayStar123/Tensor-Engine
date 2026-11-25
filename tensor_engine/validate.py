@@ -1071,7 +1071,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     edit_rules=edit_rules, step=step, seed_offset=seed_offset, init_law=init_law)
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
-    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled))
+    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), optimizer if step == 1 else None)
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -1102,12 +1102,15 @@ def _first_nonzero(values: list[float]) -> float:
 class Executed:
     """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and the
     executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
-    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
+    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`), and the
+    executed optimizer where it is step 1 at any counts (``stepped``: the step-1 orders are exponents in every count,
+    positions included, so they hold at each size's; None: a later step)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
     nulls: NullCheck = field(default_factory=NullCheck)     # the blocks left out of pooled rows as null
     # the rows whose seed value pools a count of block copies that changes across the ratios (`seed_slopes`)
     varying: frozenset[tuple[str, str]] = frozenset()
+    stepped: Optimizer | None = None
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1294,14 +1297,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             refused = f"its forward at init does not evaluate: {type(error).__name__}: {error}"
     derived, d = d, held_reading(d)
     changes, unread = d, None
-    if executed.first_step is not None:
+    if executed.stepped is not None:
         try:
-            changes = first_step_reading(derived, executed.first_step)[1]
+            changes = first_step_reading(derived, executed.stepped)[1]
         except UNSOLVED as error:
             unread = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
-    elif step == 1:
-        unread = ("a first step at use counts that differ across the sizes (positions growing along the axis): its "
-                  "step-1 updates are not derived at them, and the trained ones are not its")
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
@@ -1310,7 +1310,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     crossed = {key: found for source, kinds in ((d, ("forward",)), (changes, ("delta",)), (grads, ("param",)))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
-    one_sided = bounds(changes, grads, axis, executed.first_step, derived)
+    one_sided = bounds(changes, grads, axis, executed.first_step, derived, executed.stepped)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -1338,10 +1338,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise UnsupportedMeasurementError(f"{quantity} {name}: one seed alone is nonzero at a ratio, so the "
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
-        if unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                undetermined=unread))
-            continue
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
@@ -1359,7 +1355,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = mono_max([changes.delta[t.name] for t in graph.loss_inputs if changes.delta.get(t.name) is not None])
         elif quantity == "own":
             try:
-                m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step)
+                m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step, executed.stepped)
             except UNSOLVED as error:
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
                                     undetermined=f"its own change's derived exponent does not evaluate, or is "
@@ -1384,6 +1380,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
                 f"{'; '.join(map(str, crossings))}")))
+            continue
+        if unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+                                undetermined=unread))
             continue
         engine = engine_slope(m, axis, ratios)
         bound, floor = own_bound if quantity == "own" else one_sided.get(key), None
@@ -1450,16 +1450,17 @@ def first_step_reading(d: Derivation, optimizer) -> tuple[dict, Derivation]:
     return d.orders_memo[key]
 
 
-def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tuple:
+def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, stepped=None) -> tuple:
     """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): none where a use leading it over
     ``ratios`` is two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's
     rank-one lift and activation alignment) merged; opposite sides or an undetermined bound refuse. At a first step
-    (``first_step``) ``name`` steps by its step-1 update (`first_step_reading`); one whose first update comes later
-    refuses."""
-    if first_step is None:
+    (``stepped``, default ``first_step``: `Executed.stepped`) ``name`` steps by its step-1 update
+    (`first_step_reading`); one whose first update comes later refuses."""
+    stepped = first_step if stepped is None else stepped
+    if stepped is None:
         e = _own_reading(d, name, axis)
     else:
-        scales = first_step_reading(d, first_step)[0]
+        scales = first_step_reading(d, stepped)[0]
         if scales[name].mu is None and d.scales[name].mu is not None:
             raise DerivationError(f"{name}: no update at step 1 (`onset`), so no first-step own change")
         e = _own_reading(d, name, axis, scales)
@@ -1469,7 +1470,7 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tupl
     if m is None:
         return None, None
     top = engine_slope(m, axis, ratios)
-    found = bounds(e, e, axis, first_step, d)
+    found = bounds(e, e, axis, first_step, d, stepped)
     leading = [found.get(("delta", t)) for t, row in rows.items()
                if engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
     if None in leading:         # a two-sided use attains the lead
@@ -1960,7 +1961,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     stack_sizes=stack_sizes, first_seed=first_seed, init_law=init_law, seq_len=seq_len)
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled)), unchecked, signal
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled),
+                        optimizer if steps == 1 else None)
+    return out, executed, unchecked, signal
 
 
 def _rng_state() -> tuple:
@@ -2369,7 +2372,8 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, varying=frozenset(varying))
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, varying=frozenset(varying),
+                        stepped=first_step)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step, forward_step=step)
 

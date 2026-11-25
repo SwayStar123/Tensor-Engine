@@ -2,10 +2,11 @@
 steady order is an upper bound, its independent reading the floor (`bounds._unbuilt_alignment`), and each parameter
 moves its own output at its step-1 update (`validate.first_updates`). The random-architecture fuzzer's attention-scores
 bucket, shrunk: SGD, an un-normed residual attention with d_head growing with the width."""
-from dataclasses import replace
 import math
+from dataclasses import replace
 from functools import cache
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -18,11 +19,12 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.onset import orders
 from tensor_engine.readings import reading
-from tensor_engine.validate import (CLASS_QUANTITIES, ERROR_RATE, SMALL_SIZES, _cotangent, _returned_loss, compare,
+from tensor_engine.validate import (CLASS_QUANTITIES, ERROR_RATE, SMALL_SIZES, _cotangent, _returned_loss,
                                     engine_slope, first_step_reading, first_updates, module_conformance, n_tests,
                                     own_bounded, own_change, param_uses)
 
 SEEDS = 12
+RATIOS = (4, 8, 16)    # widths 32 .. 128: below them the score change's slope is still steeper than its n^-1/2
 SCORES = ("scaled_dot_product_attention_scores", "scaled_dot_product_attention_probs")
 
 
@@ -48,9 +50,8 @@ EXAMPLE = lambda model: (torch.randint(0, 32, (4, 8)),)  # noqa: E731
 def _measured():
     traced = trace(Attention, EXAMPLE, (8, 16), {"tokens": "BT"})
     derivation = derive_for(traced.graph, SGD)
-    # widths 32 .. 128: at 8 .. 32 the scores' change sits below its -0.5 floor (-1.11, the old sum loss -1.01)
     result = module_conformance(Attention, EXAMPLE, traced, derivation, parameterize(derivation, SGD), SGD,
-                                ratios=(4, 8, 16), seeds=SEEDS)
+                                RATIOS, seeds=SEEDS)
     return derivation, result
 
 
@@ -155,18 +156,20 @@ def _rows(d):
     return {r: {key: (1.0 / r, 1.1 / r) for key in keys} for r in (1, 2, 4)}
 
 
-@pytest.mark.parametrize("first_step, reason", ((SGD, "first step's change does not evaluate"),
-                                                (None, "use counts that differ across the sizes")))
-def test_a_first_steps_unread_change_leaves_its_change_and_class_rows_undetermined(monkeypatch, first_step, reason):
-    """A first step whose step-1 reading refuses, or whose use counts differ across the sizes (no first step at the
-    derivation's counts), compares no change or class row."""
+@pytest.mark.parametrize("first_step", (SGD, None), ids=("same counts", "counts differing"))
+def test_a_first_steps_unread_change_leaves_its_change_and_class_rows_undetermined(monkeypatch, first_step):
+    """A step 1 whose step-1 reading refuses compares no change or class row, at the derivation's use counts or not:
+    the step-1 orders are exponents in every count, so differing counts still read them."""
+    reason = "first step's change does not evaluate"
     import tensor_engine.validate as validate
 
     def refuse(*args, **kwargs):
         raise DerivationError("planted")
     monkeypatch.setattr(validate, "first_step_reading", refuse)
     d = _fresh()
-    checks = compare(d.graph, d, "width", (1, 2, 4), _rows(d), step=1, first_step=first_step, varying=frozenset())
+    checks = validate._checks(d.graph, d, None, "width", (1, 2, 4), _rows(d), d.assumptions.gradient_scale,
+                              validate.Executed(tuple(np.log([1, 2, 4])), first_step, stepped=SGD), step=1,
+                              forward_step=1)
     assert checks and all(math.isnan(c.engine) and reason in c.undetermined for c in checks), checks
 
 

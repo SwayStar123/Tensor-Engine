@@ -45,18 +45,21 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
 
 
-def bounds(d, grads, axis: str, first_step, source=None) -> dict[tuple[str, str], Bound]:
+def bounds(d, grads, axis: str, first_step, source=None, stepped=None) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` (at a
     first step its step-1 reading, `validate.first_step_reading`) and gradients of ``grads`` (``d`` at the gradient
     scale compared). ``first_step``: the executed optimizer where the update compared is the first (None: a later
-    one). ``source``: the model's derivation whose step-1 gradient orders `_unbuilt` reads (default ``d``)."""
+    one). ``source``: the model's derivation whose step-1 gradient orders `_unbuilt` reads (default ``d``);
+    ``stepped``: the executed optimizer where the update compared is step 1 at any counts (default ``first_step``:
+    `validate.Executed.stepped`)."""
     found: dict[tuple[str, str], Bound] = {}
     for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
-    if first_step is not None:
-        for key, bound in _unbuilt_alignment(d, axis, first_step, d if source is None else source).items():
+    stepped = first_step if stepped is None else stepped
+    if stepped is not None:
+        for key, bound in _unbuilt_alignment(d, axis, stepped, d if source is None else source).items():
             found[key] = _merged(key, found[key], bound, axis) if key in found else bound
     return found
 

@@ -2120,7 +2120,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   gradient below its steady step-1 order is an upper bound floored at the independent reading (`bounds`), unread
   readings undetermined; own changes read the step-1 update (archfuzz attention buckets, findings_log 2026-11-25).
 - **Step-1 change rows (2026-11-25).** A first step's change rows read the step-1 updates (`first_step_reading`, the
-  executed eps); a first step at differing use counts leaves its change and class rows undetermined.
+  executed eps); a step 1 at use counts differing across the sizes reads them too (exponents in every count).
 - **Multi-use slices (2026-11-25).** A parameter read through disjoint row slices of several uses
   (nn.MultiheadAttention's in_proj) is split into a one-use fused projection; a slice whose parameter is used elsewhere
   refuses.
