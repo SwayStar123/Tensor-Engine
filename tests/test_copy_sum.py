@@ -59,7 +59,7 @@ def _grads(trainable: bool, optimizer, **assumptions):
 
 
 SEPARATIONS = ("readout", "readout_tanh", "readout_norm")
-GROWTH_SEEDS = 32       # `bands.ratio_bootstrap`'s least: the t band misses the skewed contrasts' rate at 8
+GROWTH_SEEDS = 64       # `bands.ratio_bootstrap`'s least: the t band misses the skewed contrasts' rate at 8
 
 
 def _identical_copies(growing: bool = True, shared: str | None = None, separated: str | None = None) -> Graph:

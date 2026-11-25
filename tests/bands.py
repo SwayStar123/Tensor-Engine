@@ -69,9 +69,10 @@ def ratio(num, den, r0: float, tests: int = 1, level: float = LEVEL) -> float:
 
 def ratio_bootstrap(num, den, r0: float, tests: int = 1, level: float = LEVEL) -> tuple[float, float]:
     """(lo, hi) for mean(num) / mean(den) about r0 by the bootstrap-t of the contrast num - r0 den: its studentised
-    mean's quantiles over row resamples (fixed seed, 100 beyond each quantile). For skewed rows, where `ratio`'s t quantile is
-    liberal (a contrast of skewness 2.4 rejects at ~4x the level at n = 64); it needs n >= 32 rows."""
-    x, y = _draws(num, 32, "num"), _draws(den, 32, "den")
+    mean's quantiles over row resamples (fixed seed, 100 beyond each quantile). For skewed rows, where `ratio`'s t
+    quantile is liberal: a contrast of skewness 2.4 rejects at ~4x the level at n = 64 under t, ~1.2x here (1.7x at
+    n = 32), so it needs n >= 64 rows."""
+    x, y = _draws(num, 64, "num"), _draws(den, 64, "den")
     assert len(x) == len(y), f"paired draws differ in length: num {len(x)}, den {len(y)}"
     assert y.mean() != 0, "ratio of means with a zero denominator mean"
     c = x - r0 * y
@@ -80,7 +81,8 @@ def ratio_bootstrap(num, den, r0: float, tests: int = 1, level: float = LEVEL) -
     rows = np.random.default_rng(len(c)).integers(0, len(c), (round(100 / tail), len(c)))
     t_star = (c[rows].mean(1) - c.mean()) / (c[rows].std(1, ddof=1) / math.sqrt(len(c)))
     low, high = np.quantile(t_star, [tail, 1 - tail]) * se / y.mean()
-    return float(r0 + min(low, high)), float(r0 + max(low, high))
+    rounding = 4 * np.finfo(float).eps * (np.abs(x).mean() + abs(r0) * np.abs(y).mean()) / abs(y.mean())   # of mean(c)
+    return float(r0 + min(low, high) - rounding), float(r0 + max(low, high) + rounding)
 
 
 def ratio_rel(num, den, r0: float, tests: int = 1, level: float = LEVEL) -> float:

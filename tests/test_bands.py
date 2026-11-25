@@ -331,10 +331,10 @@ def test_a_band_scaled_by_1_5_misses_its_power(family, scale):
 
 @pytest.mark.parametrize("law", ["gaussian", "skewed"])
 def test_ratio_bootstrap_rejects_at_its_level_on_skewed_rows(law):
-    """`bands.ratio_bootstrap` at n = 32 rows (its least), level 0.97 (resolvable from 4000 replicates): a Gaussian
-    pair and a contrast of skewness -2.4 (minus a Gamma(0.69)), where the t band rejects at ~3x the level, reject
-    at the level within the exact binomial interval."""
-    n, replicates, level = 32, 4000, 0.97
+    """`bands.ratio_bootstrap` at n = 64 rows (its least), level 0.95 (resolvable from 2000 replicates): a Gaussian
+    pair and a contrast of skewness -2.4 (minus a Gamma(0.69)), where the t band over-rejects, reject at the level
+    within the exact binomial interval."""
+    n, replicates, level = 64, 2000, 0.95
     g = rng(130 + (law == "skewed"))
     den = 1 + 0.25 * g.standard_normal((replicates, n))
     noise = g.standard_normal((replicates, n)) if law == "gaussian" else 0.69 - g.gamma(0.69, 1.0, (replicates, n))
