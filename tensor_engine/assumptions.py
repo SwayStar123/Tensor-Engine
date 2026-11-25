@@ -1656,8 +1656,8 @@ RESCALED_ROUTED_UPDATE = Stated(
     "Never stated: its coefficients are refused (`NotDerived`) and the obligation recorded failed "
     "(`Derivation.decided`)", unverifiable=Unverifiable.IDEALISED)
 
-ROUTER_OWN_DESCENT = Stated(
-    "router's own descent",
+ROUTER_OWN_DESCENT_BEYOND_SAMPLE = Stated(
+    "router's own descent beyond the sample",
     "at the init reading the weights' change of a route on member-private values takes its exponents from the "
     "router's own per-position descent step, the case that attains them: each member's dw_e <g^, v_e - u> is one-"
     "signed across the selected members (dw_e = -c_e <g, v_e - u>, c_e >= 0; its k^2 leading term needs the rates "
@@ -1665,9 +1665,15 @@ ROUTER_OWN_DESCENT = Stated(
     "independence). claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values: raw values (u = 0) "
     "with per-member rates, and values centred at their mean under uniform weights (k - 1 members' worth). Other "
     "router updates read the same exponents as a bound (`summed router update`, `fixed-count router update`) or not "
-    "at all (their coefficients not derived)",
+    "at all (their coefficients not derived)", unverifiable=Unverifiable.IDEALISED)
+ROUTER_OWN_DESCENT = Stated(
+    "router's own descent",
+    "on the base build over the first executed step from init at the user's stepping, at every sampled position "
+    "keeping its selection, each selected member's dw_e <g^, v_e - u> (u the route's weighted output where its weights "
+    "are normalised, else 0) is one-signed across the selected members (`premise_checks.router_own_descent`). The "
+    "rates' comparability, the CLT over the value coordinates and later steps are the remainder's.",
     consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
-    unverifiable=Unverifiable.IDEALISED)
+    check=Check("router_own_descent"), remainder=ROUTER_OWN_DESCENT_BEYOND_SAMPLE)
 
 # decided, never stated (`Derivation.decided`): the flip term's lower sides, which no rule reads
 ROUTE_CROSSING = Stated(

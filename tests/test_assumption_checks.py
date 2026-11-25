@@ -516,8 +516,13 @@ def test_each_check_fires_on_its_planted_violation(check, monkeypatch):
     assert set(reading.refuted if refutes else reading.partial) == sites
 
 
-@pytest.mark.parametrize("check", [c for c, (_, clean, _) in PLANTED.items() if clean is not None],
-                         ids=lambda f: f.__name__)
+def pytest_generate_tests(metafunc):
+    """The clean controls, read once the module (whose later sections add to `PLANTED`) is loaded."""
+    if metafunc.function is test_each_check_holds_on_its_clean_control:
+        metafunc.parametrize("check", [c for c, (_, clean, _) in PLANTED.items() if clean is not None],
+                             ids=lambda f: f.__name__)
+
+
 def test_each_check_holds_on_its_clean_control(check, monkeypatch):
     """Every clean site read and held, or (a statistical test's) not rejected: never confirmed by a test."""
     _, clean, _ = PLANTED[check]
@@ -1023,3 +1028,24 @@ def test_the_damping_guard_reads_what_a_grafts_own_step_adds_eps_to():
         unit = torch.eye(len(quantity), dtype=term.dtype) if term.dim() else torch.ones((), dtype=term.dtype)
         expected = 1e-8 * unit
         assert torch.allclose(term, expected, rtol=1e-6, atol=0) and type(quantity) is torch.Tensor
+
+
+# ----- leftover sweep (cont.): the router's own descent over the first step -----------------------------------------
+
+from tensor_engine.assumptions import ROUTER_OWN_DESCENT, Assumptions, Propagation  # noqa: E402
+
+INIT_READING = Assumptions(gradient_scale="init", propagation=Propagation(default=None))
+
+
+def init_routed(top: int) -> ShippedModel:
+    """The MoE block at the init reading (where the route states its own descent), k = ``top`` of 4 experts: k = 2
+    normalised weights make the two products one-signed (v_e - u = +-w_other (v_1 - v_2), dw_1 = -dw_2); at k = 3 the
+    step's shared router change mixes them."""
+    return ShippedModel(derive_for(moe_block(), ADAM, INIT_READING), ADAM, {**WIDE_VOCAB, "topk": top}, {},
+                        inputs_are_data=True, batch=4)
+
+
+PLANTED |= {premise_checks.router_own_descent: (
+    lambda monkeypatch: (premise_checks.router_own_descent(init_routed(3)), {"routed"}),
+    lambda monkeypatch: (premise_checks.router_own_descent(init_routed(2)), {"routed"}), True)}
+BINDINGS |= {ROUTER_OWN_DESCENT: (premise_checks.router_own_descent, lambda: init_routed(2), _stated_by_rules)}

@@ -55,7 +55,7 @@ from .calculus import TANGENT_STEP
 from .capture import CENTERED_REMAINDER
 from .relative import RELATIVE_WEIGHT_SCALE
 from .update_norms import UPDATE_CLIPPING
-from .assumptions import BALANCED_EXPOSURE, RAW_SPHERE_ON_RADIUS, SYMMETRIC_ACT_INPUT
+from .assumptions import BALANCED_EXPOSURE, RAW_SPHERE_ON_RADIUS, ROUTER_OWN_DESCENT, SYMMETRIC_ACT_INPUT
 from .claims.attainment import InitStructure
 from .nondegeneracy import _zero
 from .onset import zero_at_init
@@ -2895,6 +2895,74 @@ def tangent_share(model: ShippedModel | UserModule, *, seeds: int = 3, first_see
     step."""
     return _stepped_reading(model, TANGENT_STEP.check, _param_premises(model.derivation, TANGENT_STEP.check),
                             lambda _, copies: _tangent_margin(copies), seeds=seeds, first_seed=first_seed)
+
+
+def _route_weights(op, scores: torch.Tensor, index: torch.Tensor) -> torch.Tensor:
+    """The route ``op``'s weights on its selected members ``index`` at ``scores`` (`torch_ops.route`, unscaled)."""
+    w = scores.gather(-1, index)
+    return w / w.sum(-1, keepdim=True) if op.attrs["normalize"] else w
+
+
+def descent_products(op, before: Use, after: Use) -> tuple[torch.Tensor, int]:
+    """(per sampled position keeping its selection over the step, each selected member's dw_e <g, v_e - u>: dw the
+    weights' change from ``before`` to ``after`` (one route execution at init and after the step, same inputs), g the
+    init's output gradient, u the weighted output where the weights are normalised, else 0; the positions read)."""
+    scores, values, grad = (x.double() for x in (before.inputs[0], before.inputs[1], before.grad))
+    index = executed_selection(op, before.inputs, before.ctx)
+    kept = (executed_selection(op, after.inputs, after.ctx).sort(-1).values == index.sort(-1).values).all(-1)
+    weights = _route_weights(op, scores, index)
+    dw = _route_weights(op, after.inputs[0].double(), index) - weights
+    lead = scores.dim() - 1
+    flat = values.reshape(*values.shape[:lead + 1], -1)
+    chosen = flat.gather(lead, index.unsqueeze(-1).expand(*index.shape, flat.shape[-1]))      # (..., k, D)
+    if op.attrs["normalize"]:
+        chosen = chosen - (weights.unsqueeze(-1) * chosen).sum(-2, keepdim=True)
+    products = dw * (chosen * grad.reshape(*grad.shape[:lead], 1, -1)).sum(-1)
+    return products[kept].reshape(-1, index.shape[-1]), int(kept.sum())
+
+
+def _mixed_signs(products: torch.Tensor) -> int:
+    """The positions (rows of ``products``) whose products take both signs beyond float64 rounding (64 eps of the
+    position's largest)."""
+    floor = 64 * torch.finfo(torch.float64).eps * products.abs().amax(-1, keepdim=True)
+    return int(((products > floor).any(-1) & (products < -floor).any(-1)).sum())
+
+
+@checks(ROUTER_OWN_DESCENT.check)
+def router_own_descent(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.ROUTER_OWN_DESCENT` read exactly over the first executed step: per route stating it, each seed's
+    products (`descent_products`, its init and stepped executions on the seed's inputs) one-signed at every position
+    read (`_mixed_signs`): margin inf, else 0. Positions whose selection the step changes are out of the premise
+    (excluded). On a
+    module's surrogate loss unmeasured, as is a route read where its inputs are no evidence of the user's data."""
+    premises = _op_premises(model.derivation, ROUTER_OWN_DESCENT.check)
+    names = {op.output.name: op for op in premises}
+    if (why := model.surrogate()) is not None:
+        return CheckReading(ROUTER_OWN_DESCENT.check, _named(premises), unmeasured=dict.fromkeys(names, why))
+    unmeasured = {name: why for name, op in names.items() if (why := model.undeclared(op)) is not None}
+    read = [op for name, op in names.items() if name not in unmeasured]
+    margins: dict[str, list[float]] = {op.output.name: [] for op in read}
+    failures, dropped = {}, {op.output.name: [0, 0] for op in read}
+    for seed in range(first_seed, first_seed + seeds) if read else ():
+        passes = [model.gradients(read, [], seed, steps=steps).uses for steps in (0, 1)]
+        for op in read:
+            name, (before, after) = op.output.name, (found[op] for found in passes)
+            if isinstance(before, str) or isinstance(after, str) or not before or before[0].grad is None:
+                unmeasured.setdefault(name, before if isinstance(before, str) else
+                                      after if isinstance(after, str) else "no loss gradient reaches it")
+                continue
+            for b, a in zip(before, after):
+                products, kept = descent_products(op, b, a)
+                dropped[name][0] += b.inputs[0][..., 0].numel() - kept
+                dropped[name][1] += b.inputs[0][..., 0].numel()
+                mixed = _mixed_signs(products)
+                margins[name].append(0.0 if mixed else math.inf)
+                if mixed:
+                    failures.setdefault(name, f"seed {seed}: {mixed} of {kept} positions mix signs")
+    excluded = {name: f"{lost} of {total} positions change their selection over the step"
+                for name, (lost, total) in dropped.items() if lost}
+    return CheckReading(ROUTER_OWN_DESCENT.check, _named(premises), margins, unmeasured, failures=failures,
+                        excluded=excluded)
 
 
 # ----- leftover B: optimizer-side and data-law premises split from labelled sites ------------------------------------

@@ -766,7 +766,10 @@ ASSUMPTION_DISPOSITIONS = {
                                 "(`premise_checks.decay_product`) — lr * lambda != 1 upstream of the ranked scores"),
     "resonant trained constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
                                    "trained resonances (a resonant zero contrast, the stream collapse)"),
-    "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
+    "router's own descent": ("checked over the first executed step at the base build "
+                             "(`premise_checks.router_own_descent`) — the step's shared router change can mix the "
+                             "products' signs across the selected members (it does at k = 3)"),
+    "router's own descent beyond the sample": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
     "unsplit router update": ("open, decided failed (`Derivation.decided`) — an independent, fractional or whole-step "
