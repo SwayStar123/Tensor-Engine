@@ -1,5 +1,5 @@
 """Which streams carry their start's change to every view (`roles.identity_streams`), and the non-lazy rows reading it
-(`solve._carry_start_change`): archfuzz seed 430's gainless pre-norm stacks."""
+(`solve._carry`): archfuzz seed 430's gainless pre-norm stacks."""
 import itertools
 
 import pytest
@@ -126,21 +126,39 @@ def test_only_a_gainless_norm_reads_its_start_change(gain):
         assert len(uses) == 1 and all(f"{name} (non-lazy, its stream" in uses[0] for name in norms)
 
 
-BODIES = {
-    "chain": lambda block, x: torch.roll(torch.relu(x), 1, -2),
+def roll(x):
+    return torch.roll(x, 1, -2)
+
+
+BEFORE = {    # between the embedding and the stream
+    "none": lambda stack, e: e,
+    "scale": lambda stack, e: e * stack.factor,
+    "roll": lambda stack, e: roll(e),
+    "difference": lambda stack, e: e - roll(e),
+    "relu_difference": lambda stack, e: torch.relu(e) - e,
+    "linear": lambda stack, e: stack.pre(torch.relu(e)),
+}
+BODIES = {    # between the stream and the block's write `proj`
+    "norm": lambda block, x: block.norm(x),
+    "chain": lambda block, x: roll(torch.relu(x)),
     "parameterised": lambda block, x: torch.relu(block.inner(torch.relu(x))),
     "masked": lambda block, x: x * block.mask,
-    "roll_difference": lambda block, x: x - torch.roll(x, 1, -2),
+    "concat": lambda block, x: block.wide(torch.cat([x, x], -1)),
+    "difference": lambda block, x: x - roll(x),
     "relu_difference": lambda block, x: torch.relu(x) - x,
+    "again": lambda block, x: (x - roll(x)) + roll(x),
 }
+HEADS = {"last": lambda x, x0: x, "skip": lambda x, x0: x - x0}    # what the head reads: the stream, or x_L - x_0
 
 
-def bodied_stack(body):
-    """A stack of ``x + proj(body(x))`` blocks: ``body`` is what lies between the stream and ``proj``."""
+def stack(before="none", body="norm", head="last"):
+    """embedding -> ``before`` -> blocks ``x + proj(body(x))`` -> the head reading ``head``."""
     class Block(nn.Module):
         def __init__(self, width):
             super().__init__()
+            self.norm = nn.LayerNorm(width, elementwise_affine=False)
             self.inner, self.proj = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+            self.wide = nn.Linear(2 * width, width, bias=False)
             self.register_buffer("mask", torch.arange(6)[:, None] % 2 == 0)
 
         def forward(self, x):
@@ -149,21 +167,22 @@ def bodied_stack(body):
     class Stack(nn.Module):
         def __init__(self, width=16, depth=1):
             super().__init__()
-            self.embed = nn.Embedding(32, width)
+            self.embed, self.pre = nn.Embedding(32, width), nn.Linear(width, width, bias=False)
             self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
             self.head = nn.Linear(width, 8, bias=False)
+            self.register_buffer("factor", torch.full((6, 1), 2.0))
 
         def forward(self, ids):
-            x = self.embed(ids)
+            x0 = x = BEFORE[before](self, self.embed(ids))
             for block in self.blocks:
                 x = block(x)
-            return self.head(x)
+            return self.head(HEADS[head](x, x0))
     return trace(Stack, lambda model: (torch.randint(0, 32, (2, 6)),), None, {"ids": "BT"},
                  axes={"width": (16, 32), "depth": (1, 2)}).graph
 
 
 def carried_kinds(body):
-    graph = bodied_stack(body)
+    graph = stack(body=body)
     reads = derive_for(graph, ADAM).carried_reads
     return sorted(op.kind for op in graph.ops if op.output.name in reads), sorted(set(reads.values()))
 
@@ -172,8 +191,9 @@ def carried_kinds(body):
     ("chain", ["act", "reshape", "spatial_transform"]),   # a relu, then a roll (its layout and its shift)
     ("parameterised", ["act"]),                           # the relu after `inner` reads no start change
     ("masked", ["scale"]),                                # a fixed mask: a scale of the start's change
+    ("concat", ["concat"]),                               # both copies, in disjoint slots
     # two copies of one start's change meet at the difference (they can cancel: ``h - h``), which reads none
-    ("roll_difference", ["reshape", "scale", "spatial_transform"]),
+    ("difference", ["reshape", "scale", "spatial_transform"]),
     ("relu_difference", ["act", "scale"]),
 ])
 def test_a_start_change_flows_through_parameter_free_ops_until_a_parameter_or_a_meeting(body, kinds):
@@ -188,52 +208,49 @@ def test_an_op_reading_an_unattained_claim_ends_the_chain(monkeypatch):
     assert carried_kinds("chain") == ([], [])
 
 
-@pytest.mark.parametrize("body", ["roll_difference", "relu_difference", "chain"])
-def test_where_copies_of_one_start_meet_the_rules_are_left_unresolved(body):
-    """At the difference the row has no lower bound (the copies can cancel): the issue names the premise and every
-    rule's coefficients carry it, never a silent number."""
-    derivation = derive_for(bodied_stack(body), ADAM)
-    issues = [issue for issue in derivation.unresolved if "start-change copies not cancelling" in str(issue)]
-    init = parameterize(derivation, ADAM)["embed.weight"].verification["init_std"]
-    if body == "chain":
-        assert derivation.met == {} and issues == []
-    else:
-        assert derivation.met == {"sub": "blocks.stream"} and len(issues) == 1 and "sub's change" in issues[0]
-        assert issues[0] in init.issues
+def test_an_op_with_no_change_carries_none():
+    """A zero op's output never changes: it carries no copy, so adding it meets nothing."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    normed = g.norm(h, "pre", gain=False)
+    written = g.add(normed, g.zero(normed, "z"), "w")
+    g.loss(g.linear(g.residual(h, g.linear(written, d, "W"), "res"), vocab, "unembed"))
+    derivation = derive_for(g, ADAM)
+    assert derivation.carried_reads == {"pre": "stream", "w": "stream"} and derivation.met == {}
 
 
-class GainlessBlock(nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.norm, self.proj = nn.LayerNorm(width, elementwise_affine=False), nn.Linear(width, width, bias=False)
+# (before, body, head) -> where copies of one source's change meet (op -> sources), and the rules marked: those the
+# non-lazy rows bound upstream of a meeting (the skip's: the block's write, which its row reads)
+MEETINGS = {
+    ("none", "difference", "last"): ({"sub": "blocks.stream, embed.weight"}, {"embed.weight"}),
+    ("none", "again", "last"): ({"sub": "blocks.stream, embed.weight", "add": "blocks.stream, embed.weight"},
+                                {"embed.weight"}),
+    ("difference", "norm", "last"): ({"sub": "embed.weight"}, {"embed.weight"}),
+    ("relu_difference", "norm", "last"): ({"sub": "embed.weight"}, {"embed.weight"}),
+    ("none", "norm", "skip"): ({"sub": "embed.weight"}, {"blocks.0.proj.weight"}),
+    ("none", "concat", "last"): ({}, set()),
+    ("none", "norm", "last"): ({}, set()),
+}
 
-    def forward(self, x):
-        return x + self.proj(self.norm(x))
+
+@pytest.mark.parametrize("case", MEETINGS)
+def test_where_copies_of_one_change_meet_the_rules_they_bind_are_left_unresolved(case):
+    """Copies can cancel where they meet (before the stream, inside a block, x_L - x_0; a tainted output meets again):
+    the row reads no lower bound, and the rules it can bind carry an issue naming the premise; the head's does not."""
+    derivation = derive_for(stack(*case), ADAM)
+    met, marked = MEETINGS[case]
+    assert derivation.met == met
+    rules = parameterize(derivation, ADAM)
+    assert {name for name, rule in rules.items() if any("change copies not cancelling" in issue
+                                                        for issue in rule.verification["init_std"].issues)} == marked
 
 
-BEFORE = {"scale": lambda stack, x: x * stack.factor, "roll": lambda stack, x: torch.roll(x, 1, -2)}
-
-
-@pytest.mark.parametrize("before", BEFORE)
-def test_a_fixed_transform_before_the_stream_passes_the_start_change_on(before):
-    """A fixed per-position scale or a roll between the embedding and the stream is exact in its input's change: the
-    start's change survives it, so the gainless stack's embedding still gets init 1 (it fell back to L^-1/2)."""
-    class Stack(nn.Module):
-        def __init__(self, width=16, depth=1):
-            super().__init__()
-            self.embed = nn.Embedding(32, width)
-            self.blocks = nn.ModuleList(GainlessBlock(width) for _ in range(depth))
-            self.head = nn.Linear(width, 8, bias=False)
-            self.register_buffer("factor", torch.full((6, 1), 2.0))
-
-        def forward(self, ids):
-            x = BEFORE[before](self, self.embed(ids))
-            for block in self.blocks:
-                x = block(x)
-            return self.head(x)
-    traced = trace(Stack, lambda model: (torch.randint(0, 32, (2, 6)),), None, {"ids": "BT"},
-                   axes={"width": (16, 32), "depth": (1, 2)})
-    derivation = derive_for(traced.graph, ADAM)
-    assert derivation.params["embed.weight"].sigma.get("depth") == 0
-    assert set(derivation.carried_reads) == {op.output.name for op in traced.graph.ops if op.kind == "norm"}
-
+@pytest.mark.parametrize("before", ["scale", "roll", "linear"])
+def test_a_transform_before_the_stream_passes_the_start_change_on(before):
+    """A fixed per-position scale or a roll between the embedding and the stream is exact in its input's change, and
+    a linear map's own update starts a change of its own: the start's change reaches the norm, init 1 (was L^-1/2)."""
+    graph = stack(before)
+    derivation = derive_for(graph, ADAM)
+    assert derivation.params["embed.weight"].sigma.get("depth") == 0 and derivation.met == {}
+    assert set(derivation.carried_reads) == {op.output.name for op in graph.ops if op.kind == "norm"}

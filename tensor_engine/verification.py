@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from .assumptions import ParamIssue
 from .claims.credit import BRIDGES
 
 CREDITED = ("rule", "executor")
@@ -62,15 +63,17 @@ def charged(d, rules: Mapping) -> tuple:
                                 *(s for rule in rules.values() for s in rule.assumes))))
 
 
-def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verification:
-    """A coefficient of derivation ``d`` resting on ``assumes`` too and reading the claims ``rendered`` too."""
+def verified(d, assumes: tuple = (), rendered: Iterable[str] = (), param: str | None = None) -> Verification:
+    """A coefficient of derivation ``d`` resting on ``assumes`` too and reading the claims ``rendered`` too; of
+    parameter ``param``'s rule, the issues naming parameters (`ParamIssue`) only where they name it."""
     from .primitives import of
     graph = d.source if d.source is not None else d.graph
     claims = d.claims_read | set(rendered)
     uncredited = (*sorted(c for c in claims if not credited(c)),
                   *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
     stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
-    issues = tuple(str(issue) for issue in d.unresolved)
+    issues = tuple(str(issue) for issue in d.unresolved
+                   if param is None or not isinstance(issue, ParamIssue) or param in issue.params)
     level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED
     return Verification(level, uncredited, stated, issues)
 
@@ -80,9 +83,13 @@ def statuses(d, rules: Mapping, rendered: Iterable[str]) -> dict[str, dict[str, 
     `parameterize` read."""
     from .parameterization import COEFFICIENTS     # cycle: parameterization imports this module
     from .sde import Undetermined
-    base = verified(d, charged(d, rules), rendered)
-    return {name: {c: replace(base, level=Level.UNDETERMINED) if isinstance(v, Undetermined) else base
-                   for c in COEFFICIENTS if (v := getattr(rule, c)) is not None} for name, rule in rules.items()}
+    assumes = charged(d, rules)
+    found = {}
+    for name, rule in rules.items():
+        base = verified(d, assumes, rendered, name)
+        found[name] = {c: replace(base, level=Level.UNDETERMINED) if isinstance(v, Undetermined) else base
+                       for c in COEFFICIENTS if (v := getattr(rule, c)) is not None}
+    return found
 
 
 def failed(rules: Mapping, misses: Iterable[str]) -> dict:
