@@ -97,9 +97,10 @@ class Crossover:
         return self.regime == "any" or (self.regime == "step one") == (step == 1)
 
     def _scaled(self, base: Fraction, exponent: Fraction) -> float | None:
-        """``crossover * base ** exponent`` rounded outward (`certified.bound`: up for an "above" crossover, down for
-        a "below" one, so the ratio stays on the conservative side of the exact one); None where a saturated (inf)
-        crossover meets a factor below 1: its magnitude is lost, so the product may be finite."""
+        """A conservative bound on ``crossover * base ** exponent``, not its rounding: the crossover is itself already
+        rounded outward, so the product, rounded outward again (`certified.bound`: up for an "above" crossover, down
+        for a "below" one), stays on the conservative side of the exact ratio by up to two roundings. None where a
+        saturated (inf) crossover meets a factor below 1: its magnitude is lost, so the product may be finite."""
         if self.crossover == math.inf:
             return None if certified.sign_of_log([(base, exponent)]) < 0 else math.inf
         if self.crossover == 0:
@@ -110,7 +111,7 @@ class Crossover:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
         (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
         within ``tolerance``; the crossover itself for alternatives (a max or min: past it the leading term is all of
-        it)."""
+        it). A scaled ratio is a conservative bound (`_scaled`), not exact."""
         gap, tolerance = self.leading - self.dropped, Fraction(tolerance)
         if self.holds == "below" or abs(gap) <= tolerance:
             return 0.0
@@ -125,7 +126,8 @@ class Crossover:
         """The ratio along the axis up to which the derived exponent holds: unbounded for an "above" one; for a "below"
         one its crossover (None: unknown), or, given a slope ``tolerance``, where the local slope departs from
         ``leading`` by it: an identity's with derived constants (a sum whose leading term falls below the dropped one,
-        `min_ratio` mirrored; with a unit constant its crossover), a coverage's exact one (`coverage_max_ratio`)."""
+        `min_ratio` mirrored; with a unit constant its crossover), a coverage's exact one (`coverage_max_ratio`). A
+        scaled ratio is a conservative bound (`_scaled`), not exact."""
         if self.holds != "below":
             return math.inf
         if self.kind == "alternatives" or self.crossover is None or tolerance is None:
@@ -506,7 +508,7 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
 
 def _end(c, high: bool) -> Fraction:
     """A term constant, or the high or low end of its `claims.core.Enclosure`."""
-    return c if isinstance(c, Fraction | int) else c.hi if high else c.lo
+    return Fraction(c) if isinstance(c, Fraction | int) else c.hi if high else c.lo
 
 
 def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):

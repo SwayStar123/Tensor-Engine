@@ -284,3 +284,25 @@ def test_an_enclosed_constant_is_read_at_its_conservative_end():
         found = _pair(claim, {"n": Mono()}, {"width": Fraction(1)}, j, k, Fraction(1, 2), (count,))
         exact = (2 / mpmath.pi) ** (1 if j == 0 else -1)      # the leading constant over the dropped one
         assert mp(found[3]) < exact and mp(found[1]) >= mpmath.mpf(7) ** (-2 * (1 if j == 0 else -1)) / exact ** 2
+
+
+def test_ties_are_exact_past_the_root_budget():
+    """Review: 2^(2/1009) 4^(-1/1009) 3^(2/1013) 9^(-1/1013) 5^(2/1019) 25^(-1/1019) = 1 exactly, inside the domain,
+    but its cleared powers exceeded ROOT_BUDGET, so it was undecided; a coprime base decides it."""
+    terms = [(Fraction(b), Fraction(2, q)) for b, q in ((2, 1009), (3, 1013), (5, 1019))] + [
+        (Fraction(b * b), Fraction(-1, q)) for b, q in ((2, 1009), (3, 1013), (5, 1019))]
+    assert certified.product_is_one(terms) and certified.sign_of_log(terms) == 0 and certified.product(terms) == 1.0
+    off = [*terms, (Fraction(7), Fraction(1, 10 ** 6))]
+    assert not certified.product_is_one(off) and certified.sign_of_log(off) == 1
+    assert certified.product_is_one([(Fraction(12), Fraction(1)), (Fraction(18), Fraction(-1)),
+                                     (Fraction(3, 2), Fraction(1))])
+
+
+def test_a_scaled_crossover_is_a_conservative_bound():
+    """Review: an above crossover 1/3 is rounded up, and scaling it by 3 rounds up again: the result bounds the exact
+    1 from above (never below), and integer term constants read as rationals."""
+    from tensor_engine.crossover import _end
+    above = Crossover("t", "delta", "width", "c", "identity", Fraction(1), Fraction(0), (),
+                      certified.bound([(Fraction(1, 3), Fraction(1))], True), 1, None, (), False)
+    assert above.min_ratio(0.25) > 1 and above._scaled(Fraction(3), Fraction(1)) > 1     # (1/0.25 - 1) = 3
+    assert _end(1, True) / _end(3, False) == Fraction(1, 3)

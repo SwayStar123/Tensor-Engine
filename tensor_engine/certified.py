@@ -9,7 +9,7 @@ exactly to be the value; past CAP digits the value is refused as undecided, neve
 The domain: a product of at most TERMS factors x^g, each x a positive rational of at most OPERAND_BITS bits (numerator
 and denominator), each g a rational whose numerator and denominator are at most 2^EXPONENT_BITS, |log2 of the
 product| at most SPAN_BITS. In it every query is decided: an exact tie (the product equal to 1, or on a float midpoint)
-by exact rational arithmetic within ROOT_BUDGET, anything else by intervals, whose last pass carries about 17000 bits;
+exactly, over a coprime base of the operands (`product_is_one`), anything else by intervals, whose last pass carries about 17000 bits;
 interval amplification (|g| times the operands' log magnitudes) takes at most about EXPONENT_BITS + 12 + log2 TERMS of
 them, so a value is resolved once its relative distance to the boundary exceeds about 2^-16900. That no value off a
 boundary comes nearer is an assumption, not a proof (published separation bounds are far weaker than the cap).
@@ -22,7 +22,7 @@ from decimal import MAX_EMAX, MIN_EMIN, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_E
 from fractions import Fraction
 
 START, CAP = 40, 6000           # digits: the first precision, doubled while at most CAP (the last tried: 5120)
-ROOT_BUDGET = 1 << 22           # the most root order times operand bits, or power bits, an exact decision computes
+ROOT_BUDGET = 1 << 22           # the most root order times operand bits, or power bits, `exact_power` computes
 TERMS, OPERAND_BITS, EXPONENT_BITS, SPAN_BITS = 16, 4096, 16, 4096       # the domain
 ZERO = Decimal(0)
 
@@ -61,17 +61,35 @@ def exact_power(x: Fraction, g: Fraction) -> Fraction | None:
     return Fraction(num, den) ** p
 
 
-def product_is_one(terms: list[tuple[Fraction, Fraction]]) -> bool | None:
-    """prod x^g == 1 for rationals x > 0 and g, by integer powers after clearing g's denominators; None where those
-    powers exceed ROOT_BUDGET bits."""
-    clear = math.lcm(*(g.denominator for _, g in terms))
-    powers = [(x, int(g * clear)) for x, g in terms]
-    if sum(abs(n) * _bits(x) for x, n in powers) > ROOT_BUDGET:
-        return None
-    left, right = Fraction(1), Fraction(1)
-    for x, n in powers:
-        left, right = (left * x ** n, right) if n > 0 else (left, right * x ** -n)
-    return left == right
+def _coprime_base(values: list[int]) -> list[int]:
+    """Pairwise coprime integers > 1 whose products give every one of ``values`` (gcd refinement, no factoring):
+    a split of x and b by g = gcd(x, b) > 1 into g, b / g, x / g shrinks their product by g, so it terminates."""
+    base, pending = [], [v for v in values if v > 1]
+    while pending:
+        x = pending.pop()
+        for i, b in enumerate(base):
+            if (g := math.gcd(x, b)) > 1:
+                base.pop(i)
+                pending += [n for n in (g, b // g, x // g) if n > 1]
+                break
+        else:
+            base.append(x)
+    return base
+
+
+def _valuation(n: int, b: int) -> int:
+    count = 0
+    while n % b == 0:
+        n, count = n // b, count + 1
+    return count
+
+
+def product_is_one(terms: list[tuple[Fraction, Fraction]]) -> bool:
+    """prod x^g == 1 for rationals x > 0 and g, exactly: over a coprime base of the x's numerators and denominators
+    (multiplicatively independent), it holds iff every base element's exponent sum_i g_i v_b(x_i) is 0."""
+    base = _coprime_base([n for x, _ in terms for n in (x.numerator, x.denominator)])
+    return all(sum(g * (_valuation(x.numerator, b) - _valuation(x.denominator, b)) for x, g in terms) == 0
+               for b in base)
 
 
 class Arithmetic:
