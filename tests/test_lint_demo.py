@@ -105,11 +105,16 @@ ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 NORMALIZED_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES]
 
 
+BIAS_UNCHECKED = ("unchecked", (), "liveness: the graph loads module buffers "
+                  f"[{MOE_LAYER + 'mlp.gate.e_score_correction_bias'!r}], whose values it does not hold")
+
+
 def sigmoid_routed(attention: tuple) -> list:
-    """DeepSeek-V3's and GLM-4-MoE's findings (sigmoid scores selected with a bias, a shared expert): the router's
-    margin, read at its logits as for a softmax router (a sigmoid's 1/2 cancels in a difference), then the gauges, one
-    group per layer with the ``attention`` projections (no q / k norms)."""
-    return [MARGIN, MOE_GAUGES[0], ("gauge", tuple(sorted((
+    """DeepSeek-V3's and GLM-4-MoE's findings (sigmoid scores selected with a bias, a shared expert): liveness
+    unchecked (the bias is a buffer of the block, whose value per layer the trace does not hold), the router's margin,
+    read at its logits as for a softmax router (a sigmoid's 1/2 cancels in a difference), then the gauges, one group
+    per layer with the ``attention`` projections (no q / k norms)."""
+    return [BIAS_UNCHECKED, MARGIN, MOE_GAUGES[0], ("gauge", tuple(sorted((
         MOE + "embed_tokens.weight", *EXPERTS, ROUTER, *(MOE_LAYER + p for p in (
             "input_layernorm.weight", "post_attention_layernorm.weight",
             *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")),
@@ -119,7 +124,7 @@ def sigmoid_routed(attention: tuple) -> list:
 GLM_FINDINGS = sigmoid_routed(tuple(f"{p}_proj" for p in "koqv"))
 # sigmoid scores are entrywise: an unselected expert's logit gets no gradient whether the weights are normalised or
 # raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
-SIGMOID_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *GLM_FINDINGS[1:]]
+SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *GLM_FINDINGS[2:]]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],

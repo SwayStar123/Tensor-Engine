@@ -3,7 +3,7 @@
 ``scores`` (dims (over,)) are the router's affinities after its activation (e.g. a sigmoid or sqrt(softplus) of a
 linear map), ``values`` (dims (over, *d)) every member's output (computed densely, e.g. by `Graph.grouped`). Per
 position the k = ``top`` members with the largest biased scores s + b are selected (b: a non-gradient balancing bias,
-which changes the selection only, executed by the torch-level `route`); their weights are
+which changes the selection only: a module buffer the graph loads, ``buffer``); their weights are
 w_e = s_e / (eps + sum_{selected} s) (``normalize``; ``eps`` a fixed constant, default 0) or s_e, times the scale c
 (``factor``: fixed, or None for the engine to derive, e.g. DeepSeek's route_scale).
 
@@ -101,8 +101,14 @@ def _centering(op: Op, size, uses: int, degrees) -> float:
 
 
 def selection_constant(op: Op) -> bool:
-    """Whether the normalised weights' simplex has dimension k - 1 = 0 at every size: k fixed at one member."""
-    return op.attrs["top"] == ONE and top_base(op) == 1
+    """Whether the normalised weights' simplex has dimension k - 1 = 0 at every size: k fixed at one member, whose
+    weight s / s is 1 (s / (s + eps) is not)."""
+    return op.attrs["top"] == ONE and top_base(op) == 1 and not op.attrs["eps"]
+
+
+def zero_weights(op: Op) -> bool:
+    """Whether zero scores give zero weights: unnormalised ones, and s / (S + eps); s / S is never zero."""
+    return not op.attrs["normalize"] or bool(op.attrs["eps"])
 
 
 def top_base(op: Op) -> Fraction:
@@ -323,15 +329,19 @@ ALIGNED_ROUTED_PRODUCT = Stated(
 
 NORMALIZER_EPS = Stated(
     "normaliser eps",
-    "a constant eps > 0 in w = s / (S + eps), S the selected scores' sum, is read as negligible (w = s / S): exact in "
-    "every exponent while S stays above eps",
+    "a constant eps > 0 in w = s / (S + eps), S the selected scores' sum: the exponents read S + eps = Theta(S), which "
+    "holds while S does not vanish (a selected mass shrinking on some ray is refused, `Route.upstream_stated`). No "
+    "rule reads the eps-free weights' exact identities: their invariance under a scale of the scores, the constant "
+    "weight of one selected member, the centred change (`selected-mean centering`); with eps far below S these hold "
+    "up to eps / S, which the exponents do not see",
     consequence=("route_normalizer",))
 
 SELECTION_BIAS = Stated(
     "selection bias",
-    "a route selecting on s + b (b a balancing bias without gradient) reads its flip term's margin where the scores' "
-    "order is formed (`rules.ranking_tensor`), at its scale: the bias's own differences are not read; a bias updated "
-    "between steps (aux-free balancing) re-selects with no counterpart in the graph",
+    "a route selecting on s + b (b a balancing bias without gradient, a buffer loaded from each target) reads its flip "
+    "term's margin where the scores' order is formed (`rules.ranking_tensor`), at its scale: the bias's own "
+    "differences are not read; a bias updated between steps (aux-free balancing) re-selects with no counterpart in "
+    "the graph",
     consequence=("route_flip",))
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
@@ -452,17 +462,32 @@ class Route(Primitive):
         input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
         that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
         replacement there is recorded failed: p34 Theorem 8 is not formalised."""
+        shrinking = self.shrinking_mass(op, d)
         reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
         r = None if reader is None else d.params.get(reader.param.name)
         if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
-            return ()
+            return shrinking
         t, x = reader.output.name, reader.inputs[0].name
         if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
-            return ()
+            return shrinking
         replaced = () if op.attrs["selection_bias"] else (Decided(
             BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
             "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
-        return (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
+        return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
+
+    @staticmethod
+    def shrinking_mass(op, d) -> tuple[NotDerived, ...]:
+        """With eps > 0, the refusal where the selected scores' sum S (claims.ROUTE_NORMALIZER) vanishes on some ray,
+        at init or trained: there w = s / (S + eps) leaves s / S for s / eps, which no rule reads."""
+        scores = op.inputs[0].name
+        if not op.attrs["eps"] or all(ONE.le(semantics.quantity(NORMALIZER, op, [scale]))
+                                      for scale in (d.forward[scores], d.trained(scores))):
+            return ()
+        from ..solve import upstream_params
+        names = tuple(sorted(upstream_params(list(op.inputs)) & d.params.keys()))
+        return (NotDerived(f"coefficients not derived: route {op.output.name}: the selected scores' sum vanishes on "
+                           f"some ray, below its normaliser's eps = {op.attrs['eps']}: the weights leave s / S for "
+                           "s / eps, which no rule reads", names),)
 
     def own_stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
@@ -476,7 +501,7 @@ class Route(Primitive):
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
-                + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
+                + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
                 + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
@@ -499,7 +524,7 @@ class Route(Primitive):
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
               free_axes: tuple[str, ...] | None = None, top_base_size: int | None = None,
-              selection_bias: bool = False, eps: float = 0.0) -> Tensor:
+              selection_bias: bool = False, eps: float = 0.0, buffer: str | None = None) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k) or a
@@ -507,11 +532,13 @@ class Route(Primitive):
         Dim need an exact ``base_size``: the exposure is k/N, constant ``top_base/over_base``. ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5).
-        ``selection_bias``: the members are selected on scores + b (b a non-gradient bias, executed by the torch-level
-        `route`; its own differences are not read: `SELECTION_BIAS`). ``eps``: a constant added to the
-        normalised weights' denominator (`NORMALIZER_EPS`)."""
+        ``selection_bias``: the members are selected on scores + b (b a non-gradient bias; its own differences are not
+        read: `SELECTION_BIAS`), b the module buffer ``buffer`` the executor loads, one value per member (None: not
+        executed). ``eps``: a constant added to the normalised weights' denominator (`NORMALIZER_EPS`)."""
         if eps and not normalize:
             raise ValueError(f"route {name}: eps is added to the normaliser of normalised weights only")
+        if buffer is not None and not selection_bias:
+            raise ValueError(f"route {name}: a bias buffer is a selection bias")
         if scores.dims != (over,):
             raise ValueError(f"route {name}: scores must have dims ({over},), not {scores.dims}")
         if len(values.dims) < 2 or values.dims[0] != over:
@@ -536,7 +563,8 @@ class Route(Primitive):
             raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
-                        selection_bias=selection_bias, eps=eps, **_exposure(name, k, over, support_base))
+                        selection_bias=selection_bias, eps=eps, **({} if buffer is None else {"buffer": buffer}),
+                        **_exposure(name, k, over, support_base))
         refresh_routed_support(graph)
         return out
 
@@ -544,7 +572,8 @@ class Route(Primitive):
         reference = (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router "
                      "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
                      "be tuned at the reference; declare a reference k >= 2",)
-        return ((reference if op.attrs["normalize"] and op.attrs["top"] != ONE and top_base(op) == 1 else ())
+        exact = op.attrs["normalize"] and not op.attrs["eps"]
+        return ((reference if exact and op.attrs["top"] != ONE and top_base(op) == 1 else ())
                 + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
 
     def local_along(self, op, dim, index):
@@ -568,9 +597,11 @@ class Route(Primitive):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
         # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output.
         # Normalised weights over one selected member are 1: the scores' gradient is identically zero (LOCAL: a finite
-        # change re-selects)
+        # change re-selects). s_e / (eps + sum s) is neither invariant nor scaled
         if op.attrs["normalize"] and selection_constant(op):
             return [ALL | {LOCAL}, passes(out, {SCALE})]
+        if op.attrs["eps"]:
+            return [frozenset(), passes(out, {SCALE})]
         return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
 
     def carried(self, op):
@@ -581,12 +612,12 @@ class Route(Primitive):
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
-    # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
+    # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
     def forward_zero(self, op, z, pz):
-        return z[1] or (not op.attrs["normalize"] and z[0])
+        return z[1] or (zero_weights(op) and z[0])
 
     def backward_zero(self, op, z, pz):
-        return [z[1], not op.attrs["normalize"] and z[0]], None
+        return [z[1], zero_weights(op) and z[0]], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (d[0] and not z1[1]) or d[1]                     # dw v1 + w0 dv
@@ -617,14 +648,17 @@ class Route(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
+        bias = ctx.buffer(op.attrs["buffer"]) if "buffer" in op.attrs else None
         return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
-                               eps=op.attrs["eps"])
+                               bias=bias, eps=op.attrs["eps"])
 
     def predict(self, op, xs, ctx):
         (s, _), (v, rho) = xs
         k = executed_k(op, ctx)
-        # spread weights: normalised ~1/k each (uniform: the stated assumption), unnormalised ~ the scores' RMS
-        weights = math.sqrt(1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
+        # spread weights: normalised ~1/k each (uniform: the stated assumption; s / (k s + eps) over an eps),
+        # unnormalised ~ the scores' RMS
+        eps = op.attrs["eps"]
+        weights = math.sqrt(k) * (s / (k * s + eps) if eps else 1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
         return executed_scale(op, ctx) * weights * v, rho
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
@@ -642,6 +676,9 @@ class Route(Primitive):
         if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
             raise LimitRefusal(f"route {op.output.name}: a width-varying Mono top count needs a "
                                "growing-member limit rule")
+        if "buffer" in op.attrs and model.context(op).buffer(op.attrs["buffer"]).any():
+            raise LimitRefusal(f"route {op.output.name}: a nonzero selection bias needs a limit rule for the biased "
+                               "ranking")
         refuse_untracked(scores, model.refuse, op.output.name)
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
         if ties:
@@ -662,8 +699,9 @@ class Route(Primitive):
 
     def trace(self, builder, node, args):
         from ..errors import FrontendError
-        from ..frontend import Value
-        from ..fx_ops import node_argument
+        import torch.fx as fx
+        from ..frontend import Value, module_buffer
+        from ..fx_ops import identity_root, node_argument, op_key
         configurations = builder.literal(node, 6, "configuration")
         if any(configuration is not None for configuration in configurations):
             names = sorted({type(configuration).__name__ for configuration in configurations
@@ -686,9 +724,17 @@ class Route(Primitive):
         epses = builder.literal(node, 9, "eps", 0.0)
         if len(set(epses)) != 1:
             raise FrontendError(f"{node.name}: the normaliser's eps differs between builds")
+        bias = node_argument(node, "bias", 5)
+        root = identity_root(bias)
+        while isinstance(root, fx.Node) and op_key(root) in ("reshape", "view"):        # one value per member
+            root = identity_root(root.args[0])
+        if bias is not None and not module_buffer(builder.models[0], root):
+            raise FrontendError(f"{node.name}: route's selection bias must be a module buffer (read through casts "
+                                "and reshapes), which the graph loads from each target")
         y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
                             scale=builder.factor(*(float(c) for c in scales)), base_scale=float(scales[0]),
-                            selection_bias=node_argument(node, "bias", 5) is not None, eps=float(epses[0]))
+                            selection_bias=bias is not None, eps=float(epses[0]),
+                            buffer=None if bias is None else root.target)
         return Value(y, values.axes[:-2] + values.axes[-1:])
 
     # ----- validation ----------------------------------------------------------------------------------------------
@@ -986,13 +1032,14 @@ def moe_deviations(graph, kwargs: dict):
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,
-              positions: Mono = ONE, fixed_top: bool = False):
+              positions: Mono = ONE, fixed_top: bool = False, eps: float = 0.0):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
     `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
     shared expert (``shared_act``; None: none), into a residual add and an unembedding. Axes: width (d_model, expert
     hidden), experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts
     at a fixed active parameter count); ``positions``: the graph's P_eff; ``fixed_top``: k fixed along granularity too
-    (the active experts' k x ff rows narrow below their fan-in: the expert inputs are contractions)."""
+    (the active experts' k x ff rows narrow below their fan-in: the expert inputs are contractions); ``eps``: the
+    normaliser's."""
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
@@ -1008,7 +1055,7 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
     gate = g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate")
     up = g.grouped(x, experts, ff, "W_up")
     y = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")
-    routed = g.route(scores, y, experts, topk, "routed", normalize=normalize)
+    routed = g.route(scores, y, experts, topk, "routed", normalize=normalize, eps=eps)
     if shared_ff is not None:
         shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), shared_act, "shared_h"), d, "W_shared_down")
         routed = g.add(routed, shared, "moe")

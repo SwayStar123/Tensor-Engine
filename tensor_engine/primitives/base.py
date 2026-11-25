@@ -580,9 +580,10 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
-    def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided, ...]:
+    def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
-        parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
+        parameters upstream of it (`param_stated`), obligations it decided there (`Derivation.decided`) and the
+        coefficients its solved scales refuse (`Derivation.issues`)."""
         return ()
 
     def post_solve_premises(self, op: Op, d: Derivation,

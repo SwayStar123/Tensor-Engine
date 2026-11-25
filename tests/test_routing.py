@@ -288,6 +288,55 @@ def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow(
                    for issue in derive_for(topk_moe(True, growing_topk=True, normalize=True, top=2), ADAM).issues)
 
 
+def test_a_normaliser_eps_keeps_the_router_trained_at_one_member_and_refuses_a_vanishing_mass():
+    """w = s / (S + eps), eps = 0.5. One selected member's weight is not 1, so the router is trained where the eps-free
+    one is not. Sigmoid scores keep S = Theta(k): the eps-free exponents. A softmax's selected mass k / N vanishes along
+    the experts: every parameter upstream is refused."""
+    one = _rebased(moe_block(eps=0.5), {"experts": 1, "topk": 1})
+    assert not untrained(one.along({"experts": F_(1)}))
+    assert not any("k = 1 at the reference" in issue for issue in derive_for(one, ADAM).issues)
+
+    def exponents(d):
+        return {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(d, ADAM).items()}
+
+    def refused(d):
+        return [issue for issue in d.issues if isinstance(issue, NotDerived) and "normaliser's eps" in issue]
+    plain, kept = (derive_for(moe_block(eps=eps), ADAM) for eps in (0.0, 0.5))
+    assert exponents(plain) == exponents(kept) and not refused(kept)
+    (vanishing,) = refused(derive_for(moe_block("softmax", eps=0.5), ADAM))
+    assert vanishing == ("coefficients not derived: route routed: the selected scores' sum vanishes on some ray, below "
+                         "its normaliser's eps = 0.5: the weights leave s / S for s / eps, which no rule reads")
+    assert vanishing.params == ("W_down", "W_gate", "W_router", "W_up", "embed", "ln")
+    assert not refused(derive_for(moe_block("softmax"), ADAM))
+
+
+@pytest.mark.parametrize("bias, refusal", [
+    (torch.zeros(4), None),
+    (torch.tensor([1.0, 0.0, 0.0, 0.0]), "route routed: a nonzero selection bias needs a limit rule for the biased "
+                                         "ranking")])
+def test_the_limit_ranks_by_the_scores_under_a_zero_bias_buffer_only(bias, refusal):
+    from tensor_engine.errors import LimitRefusal
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    members, n = g.dim("members", base_size=4), g.dim("n", width=1)
+    scores = g.act(g.linear(x, members, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.linear(x, (members, n), "V"), members, g.dim("top", base_size=2), "routed",
+                     selection_bias=True, buffer="bias")
+    g.loss(g.linear(routed, g.dim("classes"), "readout"))
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 6, "classes": 3, "n": 2, "members": 4, "top": 2},
+                       buffers={"bias": bias}, virtual=4, sample=16)
+    run = lambda: model.forward(torch.zeros(2, 3, dtype=torch.long),  # noqa: E731
+                                inputs={"x": torch.randn(2, 3, 6, dtype=torch.float64)})
+    if refusal is None:
+        assert run()[("routed", 0)].value.coef(0).shape == (2, 3, 8)
+    else:
+        with pytest.raises(LimitRefusal) as error:
+            run()
+        assert str(error.value) == refusal
+
+
 def test_broadcast_backward_sums_the_members_at_init():
     """dx = sum_g W_g^T dy_g: at init the stacked (G out x in) matrix's CLT, independent of the active count."""
     g = Graph()

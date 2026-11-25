@@ -148,6 +148,10 @@ def test_an_exact_copy_cancels_and_an_algebraic_cancellation_stays_open():
                                     [((3, 4), None), ((3, 4, 2), None)], None, torch.ones(3, 2, dtype=torch.bool))
     one = routed(1)[0][0]
     assert one.cancelled.all() and not one.zero.any() and routed(2)[0][0].nonzero.any()
+    # over eps plus the sum, one member's weight s / (s + eps) is no constant: a witnessed gradient eps / (s + eps)^2
+    (kept, _), _ = structural.gradients(lambda xs, w: torch_ops.route(xs[0], xs[1], k=1, eps=0.5),
+                                        [((3, 4), None), ((3, 4, 2), None)], None, torch.ones(3, 2, dtype=torch.bool))
+    assert kept.nonzero.any() and not kept.cancelled.any()
     # a softmax ignores a shift of its row: zero by algebra, not structure, and its rounding residue is no witness
     (_, shift), _ = structural.gradients(lambda xs, w: torch.softmax(xs[0] + xs[1], -1), [((5,), None), ((1,), None)],
                                          None, torch.ones(5, dtype=torch.bool))

@@ -349,9 +349,13 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   stream sweep does not settle. DeepSeek-V3 (MLA, a shared expert) and GLM-4-MoE route by sigmoid scores: same gauges
   and margin; with experts growing the router is `starved` under normalised and raw weights alike (a sigmoid is
   entrywise: unselected logits get no gradient, checked on the real model), and the raw routed write does not fade.
+  What traces: a selection bias that is a buffer (loaded per target; dead parameters then go unchecked, its value per
+  layer not held), a group mask only where it provably allows every member (fewer groups than there are: refused),
+  MLA's rotary as table products, not `rope` (a stated limit).
 - **SD3 MMDiT** (diffusers): the last block's text queries (`add_q_proj`) are dead, its joint attention keeping only
-  the image tokens (zero gradient on the real model); gauges for the text stream (read through norms only), q against
-  k and v against `to_out` across both streams (each exact at c = 2 on the real model).
+  the image tokens (zero gradient on the real model); gauges for the text stream (read through norms only: exact with
+  eps-free LayerNorms, else up to their eps), q against k and v against `to_out` across both streams (each exact at
+  c = 2 on the real model with the LayerNorms' eps at 0).
 
 ### Geometry
 

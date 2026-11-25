@@ -2066,3 +2066,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
 - **DeepSeek-V3, GLM-4-MoE and SD3 MMDiT trace (2026-11-24).** Biased and group-masked top-k selection, a normaliser eps on `route`, slice-written keys as `cat`, head splits and feature-reordering permutes on a recorded layout; lint liveness reads the buffers a trace keeps (SD3's dead last-block text queries); the lint demo pins all three.
+- **Routing and slice-write certificates hold at every input shape (2026-11-25).** A group mask and a slice tiling need a fixed extent (`fx_ops.fixed_extent`); the route loads its selection bias as a buffer; a normaliser eps drops the eps-free exact identities and refuses a vanishing selected mass.

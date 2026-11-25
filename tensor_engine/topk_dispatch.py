@@ -23,7 +23,7 @@ import torch.nn.functional as F
 
 from .errors import FrontendError
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE, identity_root,
-                     node_argument, op_key, size_read, storages)
+                     fixed_extent, node_argument, op_key, size_read, storages)
 from .primitives.grouped import grouped_linear
 from .primitives.route import route
 
@@ -247,8 +247,10 @@ class _Region:
         """The scores the top-k ranks and their selection bias (None: none), through a -inf mask certified empty."""
         if op_key(ranked) == "masked_fill":
             if self.number(ranked, 2, "value") != -math.inf or not self.empty(node_argument(ranked, "mask", 1)):
-                raise self.reject(ranked, "a selection restricted to the members a mask allows (e.g. a group-limited "
-                                          "top-k over fewer groups than there are) has no route rule")
+                raise self.reject(ranked, "a selection restricted to the members a mask allows has no route rule; a "
+                                          "mask is read as allowing every member only where it is a top-k of literal "
+                                          "k over an axis of that fixed extent, scattered into zeros (e.g. a "
+                                          "group-limited top-k over every group)")
             self.owned.add(ranked)
             ranked = tensor_input(ranked)
         if op_key(ranked) != "add" or ranked.kwargs or len(ranked.args) != 2:
@@ -259,19 +261,15 @@ class _Region:
                     and self.shape(scores) == self.shape(ranked) and set(self.shape(bias)[:-1]) <= {1} \
                     and self.shape(bias)[-1:] == (self.members,):
                 if self.parameter(root):
-                    raise self.reject(ranked, "a selection bias that is a module parameter: the route neither executes "
-                                              "nor trains its bias (a buffer that is zero at every build is read as "
-                                              "one)")
-                if self.record[bias.name].any():
-                    raise self.reject(ranked, "a selection bias with nonzero entries: the engine graph's route does "
-                                              "not execute its bias, so the trace cannot check the selection")
+                    raise self.reject(ranked, "a selection bias that is a module parameter: the route's bias is a "
+                                              "buffer it loads and never trains")
                 self.owned.add(ranked)
                 return scores, bias
         return ranked, None
 
     def empty(self, mask) -> bool:
-        """Whether ``mask`` is false everywhere whatever the input: the negation of a `full` one, which fixes it at this
-        build, false everywhere as recorded (a cast or the target's dtype may zero the scattered constant)."""
+        """Whether ``mask`` is false everywhere whatever the input and its shape: the negation of a `full` one, false
+        everywhere as recorded (a cast or the target's dtype may zero the scattered constant)."""
         if op_key(mask) in ("invert", "logical_not", "bitwise_not") and self.full(tensor_input(mask)) \
                 and not self.record[mask.name].any():
             self.owned.add(mask)
@@ -280,8 +278,7 @@ class _Region:
 
     def full(self, node) -> bool:
         """Whether ``node`` is nonzero everywhere whatever the input, through casts and views: fresh zeros whose one
-        write scatters a nonzero constant at the indices of a top-k selecting every entry along the scattered axis
-        (k = that axis' size, e.g. one group of one)."""
+        write scatters a nonzero constant at the indices of a top-k selecting every entry along the scattered axis."""
         key = op_key(node)
         if key in IDENTITY_METHODS | SHAPES | {"bool", "expand"}:
             ok = self.full(tensor_input(node))
@@ -296,17 +293,22 @@ class _Region:
         return ok
 
     def scatters_everywhere(self, write: fx.Node, target: fx.Node) -> bool:
-        """Whether ``write`` is ``target.scatter_(dim, topk(..., k = size along dim).indices, c)``, c a nonzero
-        constant."""
+        """Whether ``write`` is ``target.scatter_(dim, topk(..., k).indices, c)``, c a nonzero constant, k a literal
+        equal to the axis' extent at every input shape (`fixed_extent`), the indices (a permutation of the axis)
+        unwritten."""
         index, value = node_argument(write, "index", 2), node_argument(write, "value", 3)
         if op_key(write) != "scatter_" or tensor_input(write) is not target or "reduce" in write.kwargs \
                 or not isinstance(value, (int, float)) or isinstance(value, bool) or value == 0 \
                 or op_key(index) not in ("getitem", "getattr") or index.args[1] not in (1, "indices"):
             return False
-        selector, rank, dim = index.args[0], len(self.shape(target)), self.number(write, 1, "dim")
-        if op_key(selector) != "topk" or self.shape(tensor_input(selector)) != self.shape(target) \
-                or self.number(selector, 2, "dim", -1) % rank != dim % rank \
-                or self.number(selector, 1, "k") != self.shape(target)[dim]:
+        selector, rank, dim = index.args[0], len(self.shape(target)), node_argument(write, "dim", 1)
+        if op_key(selector) != "topk" or self.shape(tensor_input(selector)) != self.shape(target):
+            return False
+        over, k = node_argument(selector, "dim", 2, -1), node_argument(selector, "k", 1)
+        if any(type(number) is not int for number in (dim, over, k)) or over % rank != dim % rank \
+                or k != self.shape(target)[dim] or not fixed_extent(target, dim, self.record) \
+                or any(node.meta.get("writes", frozenset()) & storages(self.record[index.name])
+                       for node in self.gm.graph.nodes):
             return False
         self.fresh_target(write, target)
         self.owned |= {write, index}
@@ -610,6 +612,8 @@ class _Region:
             return replace(value, quantity=replace(weight, scale=weight.scale / other))
         total = self.values.get(other)
         if divides and isinstance(total, Other) and total.kind == "weight_sum" and total.of == value:
+            if weight.scale == 0:
+                raise self.reject(node, "routing weights scaled by zero before their normaliser")
             # (c s) / (c S + eps) = s / (S + eps / c)
             return replace(value, quantity=Weight(normalize=True, eps=total.eps / weight.scale))
         raise self.reject(node, f"{key} of the routing weights: they must be the top-k values, optionally over "
@@ -725,7 +729,8 @@ class _Region:
                 if self.token_shape != (self.tokens,):
                     scores = graph.call_method("reshape", (scores, self.tokens, self.members))
                 options = {"normalize": weight.normalize, "scale": weight.scale}
-                options |= {"bias": self.bias} if self.bias is not None else {}
+                if self.bias is not None:       # broadcast over the tokens as written, e.g. (1, 1, members)
+                    options["bias"] = graph.call_method("reshape", (self.bias, self.members))
                 options |= {"eps": weight.eps} if weight.eps else {}
                 routed = graph.call_function(route, (scores, values, self.k), options)
                 if layout != (self.tokens,):                       # a sum in another (*tokens, k) layout
