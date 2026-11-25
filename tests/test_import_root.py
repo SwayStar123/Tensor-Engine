@@ -1,4 +1,5 @@
 """Entry-point scripts import the checkout they live in, not the editable install of another checkout."""
+import ast
 import json
 import os
 import re
@@ -12,15 +13,26 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 ENTRY_POINT = re.compile(r"^if __name__ == .__main__.", re.MULTILINE)
 PACKAGES = ("tensor_engine", "tests", "experiments")
-REPO_IMPORT = re.compile(rf"^\s*(from|import) ({'|'.join(PACKAGES)})\b", re.MULTILINE)
 INSTALLED_ON_PURPOSE = {"tools/package_check.py"}  # checks the built wheel in a venv
+
+
+def _imports_repo(source: str) -> bool:
+    """Whether ``source`` imports one of PACKAGES at run time (an import under ``if TYPE_CHECKING`` never runs)."""
+    tree = ast.parse(source)
+    typing_only = {id(node) for block in ast.walk(tree) if isinstance(block, ast.If)
+                   and ast.unparse(block.test) == "TYPE_CHECKING" for node in ast.walk(block)}
+    roots = [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) and id(node) not in typing_only
+             for alias in node.names]
+    roots += [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and not node.level
+              and node.module and id(node) not in typing_only]
+    return any(root.split(".")[0] in PACKAGES for root in roots)
 
 
 def _entry_points():
     for root in ("tools", "experiments"):
         for path in sorted((REPO / root).rglob("*.py")):
             source = path.read_text(encoding="utf-8")
-            if ENTRY_POINT.search(source) and REPO_IMPORT.search(source):
+            if ENTRY_POINT.search(source) and _imports_repo(source):
                 yield path.relative_to(REPO).as_posix()
 
 
