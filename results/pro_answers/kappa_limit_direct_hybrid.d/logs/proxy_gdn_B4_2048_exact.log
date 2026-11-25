@@ -1,0 +1,4 @@
+gdn B=4: 125 distinct ids of 128
+  limit: 4 replicates x 4000 heads / kv groups per layer, 73.2s each; off-diagonal mean 0.01494, cross-sequence mean 0.01171; entry se rms 1.77e-04
+  n=2048 (exact embedding Gram): rms error 1.522e-02 (x sqrt(n) = 0.689); fluctuation rms x sqrt(n) 0.659; bias rms 4.41e-03 (se rms 4.39e-03), mean z^2 1.23 over 8128 entries, max |z| 5.49; 12 seeds 101s
+exit 0
