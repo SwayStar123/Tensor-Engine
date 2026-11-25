@@ -6512,23 +6512,24 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
     try:
         with free(axes.values()), rule_memo.suspended():
             swept_ctx, *_, swept_state = sweep(state, False)
-        mapped = _leaves(swept_state)
-        at_iterate = {axes[p]: current[p] - base[p] for p in solved}
         if not swept_ctx.certified_map:
             refused = "the sweep is not the engine's propagation: its map is not certified"
-        elif mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
-            refused = "the swept map changes which channels carry a change"
-        elif not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
-            refused = "the iterate is not below its sweep (the sweep falls along the iterates)"
         else:
-            system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
-            if not solve:
-                fixpoint.check_monotone(system)
-                return streams
-            bounds = fixpoint.bounds()
-            mark = None if bounds is None else len(bounds)
-            with free_budget():
-                found = fixpoint._stream_solve(system, base)
+            mapped = _leaves(swept_state)
+            at_iterate = {axes[p]: current[p] - base[p] for p in solved}
+            if mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
+                refused = "the swept map changes which channels carry a change"
+            elif not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
+                refused = "the iterate is not below its sweep (the sweep falls along the iterates)"
+            else:
+                system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
+                if not solve:
+                    fixpoint.check_monotone(system)
+                    return streams
+                bounds = fixpoint.bounds()
+                mark = None if bounds is None else len(bounds)
+                with free_budget():
+                    found = fixpoint._stream_solve(system, base)
     except CertificateValidationError:
         raise
     except (NotUniform, DerivationError) as error:

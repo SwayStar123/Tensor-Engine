@@ -1845,6 +1845,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
             gaussian_abs = C(2).sqrt() * Q(inv(sqrt(PI)))
             factor = q_sub(C(1), C(bound.derivative_lipschitz) * gaussian_abs * tau)
+            if factor is None:
+                t.reason = f"the Taylor remainder of the shift is not comparable to its first-order term ({p})"
+                return
             side.append(Entry(f"{t.target} side: 1 - S2 sqrt(2/pi) c sqrt(E u^2) > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
             mean = shift_exp.sgd_expectation_bound(
@@ -1893,6 +1896,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
             factor = q_sub(moment * C(bound.derivative_sup).inv(),
                            C(bound.derivative_lipschitz) * shift.scale(Fraction(1, 2)))
+            if factor is None:
+                t.reason = f"the Taylor remainder of the shift is not comparable to its first-order term ({p})"
+                return
             bracket = q_sub(k * u.abs * factor, C(0) if eps is None else eps)
             side.append(Entry(f"{t.target} side: E[F'(s)^2] / sup F' - S2 k eta / 2 > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
@@ -1905,6 +1911,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             moment = Q(gauss(act_lower.MOMENTS[chain[0]][1], pre.ms.e))              # E F'(s)^2
             bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
             factor = q_sub(moment * C(sup1).inv(), C(low) * C(s2nd).scale(Fraction(1, 2)))
+            if factor is None:
+                t.reason = f"the Taylor remainder of the shift is not comparable to its first-order term ({p})"
+                return
             signal = k * u.abs * factor
             bracket = q_sub(signal, C(0) if eps is None else eps)
             what_side = "k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps > 0 (Adam step 1 sign-like where the entries matter)"

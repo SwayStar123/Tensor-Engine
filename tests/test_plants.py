@@ -4,7 +4,7 @@ The checks are found in the source of every module of `SOURCES` (`ast`, at any d
 or a lambda named check / checked / verify...; a def whose return annotation names a verdict (`VERDICT`; a bool
 verdict names its polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to
 judge; in `LAYER`, where every def states its return type, every def returning ``bool``; in `RENDERERS`, every
-public function that raises; in `tensor_engine`, every def whose own body raises an engine refusal (`refusals`); and
+public function that raises; in `tensor_engine`, every def whose own body raises a refusal (`Found.refuses`); and
 every def nested in a check whose own body raises or asserts. A case passes only through the watched call: its
 verdict is what the check's outermost call returned, read from a copy taken as it returned, and its exception what
 unwound from that call; a raise or assert is credited only to the call whose own frame raised it there. A clean
@@ -44,7 +44,10 @@ RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engi
              "tensor_engine.parameterization")
 VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Recovery|Finding|Verdict|"
                      r"Verification)\b|^((str|Exception) \| None|None \| (str|Exception)|Optional\[(str|Exception)\])$")
-REFUSAL_ROOTS = ("DerivationError", "LimitRefusal", "FrontendError", "UnsupportedMeasurementError", "ValueError")
+# builtins a raise of which signals a programming error, not a refusal; every other raised value refuses
+NOT_REFUSALS = frozenset({"NotImplementedError", "TypeError", "KeyError", "AttributeError", "IndexError",
+                          "StopIteration", "AssertionError", "NameError", "ImportError", "ModuleNotFoundError",
+                          "OSError", "FileNotFoundError", "RecursionError", "LookupError"})
 NAMED = re.compile(r"(^|_)(checks?|checked|verify\w*)(_|$)")
 GUARDS = (ast.Raise, ast.Assert)
 
@@ -107,8 +110,10 @@ class Found:
                 for line in range(node.lineno, node.end_lineno + 1)}
 
     def refuses(self) -> bool:
-        """Whether its own body raises an engine refusal (`refusals`)."""
-        return any(isinstance(node, ast.Raise) and _raised_name(node.exc) in refusals() for node in self.own())
+        """Whether its own body raises a refusal: any raised value but a programming error (`NOT_REFUSALS`), so an
+        error built by a helper or held in a variable counts."""
+        return any(isinstance(node, ast.Raise) and node.exc is not None and _raised_name(node.exc) not in NOT_REFUSALS
+                   for node in self.own())
 
 
 def _module(path: Path) -> str:
@@ -145,20 +150,6 @@ def _paths() -> list[Path]:
 def _raised_name(exc) -> str | None:
     exc = exc.func if isinstance(exc, ast.Call) else exc
     return exc.id if isinstance(exc, ast.Name) else getattr(exc, "attr", None)
-
-
-@cache
-def refusals() -> frozenset[str]:
-    """`REFUSAL_ROOTS` and every class of `tensor_engine` deriving from one (by name)."""
-    bases = {}
-    for path in (ROOT / "tensor_engine").rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ClassDef):
-                bases.setdefault(node.name, set()).update(_raised_name(base) for base in node.bases)
-    found = set(REFUSAL_ROOTS)
-    while grown := {name for name, of in bases.items() if of & found} - found:
-        found |= grown
-    return frozenset(found)
 
 
 def _is_check(found: Found) -> bool:
@@ -492,6 +483,13 @@ def _failed(found: dict) -> bool:
     return found["passed"] is False
 
 
+def _descend(n: int) -> None:
+    if n == 0:
+        raise ValueError("raised by a recursive call only")
+    if n > 0:
+        _descend(n - 1)
+
+
 def _flipped() -> dict:
     found = _record(1.0)
     found["passed"] = False      # after the check returned
@@ -515,5 +513,8 @@ def test_the_harness_reads_a_verdict_as_it_returned_and_a_site_by_its_own_call()
             Plant(lambda: _twice(2.0), lambda: _twice(0.5), raises=ValueError))
     assert check_problems(twice, both) == []
     found = check_problems(twice, (Plant(_first_swallowed, lambda: _twice(0.5), raises=ValueError),))
-    assert len(found) == 1 and "have no planted fault" in found[0], found
+    first = min(twice.sites().values())     # the swallowed call's raise: its credit is not the second call's
+    assert found == [f"raises and asserts at lines [{first}] of {twice.path} have no planted fault"], found
+    descend = _here(_descend)
+    assert check_problems(descend, (Plant(lambda: _descend(2), lambda: _descend(-1), raises=ValueError),)) == []
 

@@ -65,8 +65,9 @@ U = UnsupportedMeasurementError
 NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.limit": "unplantable: the default refuses unconditionally (a primitive "
                                                      "without a limit rule), so no clean case returns",
-    "tensor_engine.primitives.base:Primitive.first_step": "unplantable: the default refuses unconditionally (no rule, "
-                                                          "stated or not), so no clean case returns",
+    "tensor_engine.primitives.base:Primitive.first_step": "unplantable: the default always raises, a stated exclusion "
+                                                          "(UnsupportedFirstStepError) or a missing rule "
+                                                          "(NotImplementedError), so no clean case returns",
     "tensor_engine.primitives.base:undeclared": "unplantable: refuses unconditionally (an undeclared accumulation), "
                                                 "so no clean case returns"}
 
