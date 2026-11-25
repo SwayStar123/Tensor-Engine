@@ -8,8 +8,10 @@ rule, or every site.
 The one exemption is a comment `# boundary: float — <three words or more>`: on a statement it exempts that statement
 from float-in-exact; on a `def` header it exempts the declaration, which mixed-boundary checks is numeric throughout.
 Limits: values are followed through names, aliases, element-wise unpacking and class attributes, not through
-containers, calls or data flow; reflection beyond `getattr` / `__import__` / `importlib` / eval / exec is unseen; a receiver with no
-resolvable binding (a parameter, a call's result) is judged by the rule's structural fallback, or not at all.
+containers, calls or data flow; reflection beyond `getattr` / `__import__` / `importlib` / eval / exec is unseen; a
+receiver with no resolvable binding (a parameter, a call's result) is judged by the rule's structural fallback, or not
+at all; `super()` takes the first base defining the name, not the C3 MRO (a diamond resolves wrong); a TYPE_CHECKING
+guard in a nested class body resolves through the enclosing class's scope, which Python skips for the module global.
 bare-tolerance reads a tolerance's own arithmetic in ``abs(..) < tol`` and tolerance keywords: a number hidden in a
 call's result, a standard error under a name not like ``se``, or a bound written without ``abs`` is unseen.
 """
@@ -41,7 +43,7 @@ EXACT = ("tensor_engine/solve.py", "tensor_engine/exponents.py", "tensor_engine/
 EXACT_APIS = ("tensor_engine.exponents", "tensor_engine.solve", "tensor_engine.lp")    # their defs are exact values
 # frontend builder code: the one place names may become structure, and the code that reads the user's module
 FRONTEND = re.compile(r"tensor_engine/(frontend\w*|fx_\w+)\.py")
-ACCESSOR = "tensor_engine/frontend_reads.py"      # the frontend's one reader of user modules and fx nodes (#443)
+ACCESSOR = "tensor_engine/read_log.py"   # the per-build read log builder code reads through (#443: Reads.view / .wrap)
 NUMERIC_ROOTS = {"torch", "numpy", "scipy"}       # execution / measurement libraries
 INEXACT_ROOTS = {"numpy", "scipy", "random", "statistics", "cmath"}    # float-valued libraries besides `math`
 DYNAMIC_TARGETS = NUMERIC_ROOTS | INEXACT_ROOTS | {"math", "builtins", "importlib"}
@@ -57,10 +59,15 @@ BUDGET = re.compile(r"#\s*budget:.*\bfindings (\d{4}-\d{2}-\d{2})\b")  # a state
 FINDINGS = "docs/findings_log.md"                # the dated entries a budget cites
 BOUNDARY = re.compile(r"#\s*boundary:\s*float(?:\s*—|\s+-)\s+(.+)")
 NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buffers"}
-MODULE_ITERS = {"named_modules", "modules", "named_children", "children"}
-MODULE_READS = {"get_submodule", "named_modules", "modules", "state_dict", "named_parameters", "named_buffers",
-                "parameters", "buffers", "children", "named_children"}
-FX_READS = {"args", "kwargs", "_args", "_kwargs"}
+READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
+# (path, method, form) -> why it may reach around the read log (agreed with #443's lead on #449)
+READ_LOG_EXCEPTIONS = {
+    ("tensor_engine/frontend.py", "_Builder.activation_module", "vars() keys"):
+        "reads its module's setting names (and a default module's); each value it uses goes through the view",
+    ("tensor_engine/frontend.py", "_Builder.__init__", "raw_modules"): "builds the views from the builds' own modules",
+    ("tensor_engine/frontend.py", "_Builder.check_reads", "raw_modules"):
+        "reads each build's own value back to compare it",
+}
 TIGHT = 1e-4                                      # tolerances at or below this are round-off bands, not statistical
 BANDS = "tests.bands."                            # the calibrated bands a statistical tolerance comes from
 BANDED = "banded"                                 # the operator of a factor of a band product (`hand_picked`)
@@ -123,7 +130,8 @@ RULES = {r.name: r for r in (
     Rule("dynamic-import", "`__import__`, `importlib`, eval / exec and getattr on a library module hide what the code "
                            "reads"),
     Rule("role-from-name", "CLAUDE.md: roles are derived from graph structure, never from names"),
-    Rule("frontend-direct-read", f"frontend builders read user modules and fx nodes only through {ACCESSOR} (#443)"),
+    Rule("frontend-direct-read", f"builder code reads module state and fx node arguments only through {ACCESSOR}, "
+                                 "so the target replay sees every value it consumes (#443)"),
     Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CLAUDE.md)"),
     Rule("handwritten-exponent", "tests compare against the derivation, never hand-written exponents (CLAUDE.md)"),
     Rule("count-only-test", "a test asserting only counts does not test what it claims (CLAUDE.md)"),
@@ -192,7 +200,7 @@ class Source:
         if kind:
             return self._scoped(node, scope, kind, fn, stmt, runtime)
         self._binds(node, parent, scope, runtime)
-        typing_test = isinstance(node, ast.If) and type_checking(node.test)
+        typing_test = isinstance(node, ast.If) and self.type_checking(node.test, scope)
         for name, value in ast.iter_fields(node):
             for child in value if isinstance(value, list) else [value]:
                 if isinstance(child, ast.AST):
@@ -303,6 +311,32 @@ class Source:
             scope = next(s for s in parents(scope.parent) if s.kind == "function")
         scope.bindings[name].append(Binding(scope, node, kind, value, target))
 
+    def type_checking(self, test, scope) -> str | None:
+        """``"if"`` for ``if TYPE_CHECKING:``, ``"not"`` for ``if not TYPE_CHECKING:``, the guard resolved."""
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return "not" if self.guard(test.operand, scope) else None
+        return "if" if self.guard(test, scope) else None
+
+    def guard(self, node, scope, depth=0) -> bool:
+        """``node`` is `typing.TYPE_CHECKING` (by import, ``typing.`` attribute, or a name bound to one), as bound
+        so far: a rebinding before the test makes it ambiguous, so not a guard."""
+        if isinstance(node, ast.Attribute):
+            return node.attr == "TYPE_CHECKING" and self.bound(node.value, scope) in (
+                {"import": "typing"}, {"import": "typing_extensions"})
+        b = self.bound(node, scope) if depth < 8 else None
+        return b in ({"import": "typing.TYPE_CHECKING"}, {"import": "typing_extensions.TYPE_CHECKING"}) or (
+            b is not None and "assign" in b and self.guard(b["assign"], scope, depth + 1))
+
+    def bound(self, node, scope) -> dict | None:
+        """The one binding a name has so far in ``scope`` or its parents: ``{"import": target}`` or
+        ``{"assign": value}``."""
+        if not isinstance(node, ast.Name):
+            return None
+        found = next((s.bindings[node.id] for s in parents(scope) if node.id in s.bindings), [])
+        if len(found) != 1 or found[0].kind not in ("import", "assign"):
+            return None
+        return {"import": found[0].target} if found[0].kind == "import" else {"assign": found[0].value}
+
     def stem(self, node: ast.ImportFrom) -> str:
         """The module an import-from reads, relative imports resolved against the package."""
         if not node.level:
@@ -394,13 +428,6 @@ def all_args(args: ast.arguments) -> list[ast.arg]:
     return [*args.posonlyargs, *args.args, *filter(None, [args.vararg]), *args.kwonlyargs, *filter(None, [args.kwarg])]
 
 
-def type_checking(test) -> str | None:
-    """``"if"`` for ``if TYPE_CHECKING:``, ``"not"`` for ``if not TYPE_CHECKING:``."""
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        return "not" if dotted(test.operand).endswith("TYPE_CHECKING") else None
-    return "if" if dotted(test).endswith("TYPE_CHECKING") else None
-
-
 def module_name(path: str) -> str:
     return path[:-3].replace("/", ".").removesuffix(".__init__")
 
@@ -437,7 +464,7 @@ def outermost(src: Source, node) -> bool:
 
 
 def frontend(path: str) -> bool:
-    return bool(FRONTEND.fullmatch(path)) and path != ACCESSOR
+    return bool(FRONTEND.fullmatch(path))
 
 
 class Project:
@@ -490,7 +517,7 @@ class Project:
                 if hit and hit[1].kind == "assign" and isinstance(hit[1].value, (ast.Name, ast.Attribute)):
                     out |= self.candidates(hit[0], hit[1].value, depth + 1)
                 else:
-                    out.add("?" if base == "?" else f"{base}.{node.attr}")
+                    out.add("?" if base == "?" else self.reexported(f"{base}.{node.attr}"))
             return out
         if isinstance(node, ast.NamedExpr):
             return self.candidates(src, node.value, depth + 1)
@@ -505,7 +532,7 @@ class Project:
             if b.kind == "import":
                 hit = self.follow(b.target)
                 aliased = hit and hit[1].kind == "assign" and isinstance(hit[1].value, (ast.Name, ast.Attribute))
-                out |= self.candidates(hit[0], hit[1].value, depth + 1) if aliased else {b.target}
+                out |= self.candidates(hit[0], hit[1].value, depth + 1) if aliased else {self.reexported(b.target)}
             elif b.kind in ("def", "class") and b.scope.kind == "module":
                 out.add(f"{src.module}.{node.id}")
             elif b.kind == "assign" and isinstance(b.value, (ast.Name, ast.Attribute)):
@@ -518,6 +545,16 @@ class Project:
         """The one fully-qualified name a chain denotes: ``th.autograd.grad`` -> ``torch.autograd.grad``."""
         found = self.candidates(src, node)
         return next(iter(found)) if len(found) == 1 and "?" not in found else None
+
+    def reexported(self, qual: str, depth=0) -> str:
+        """``qual`` with re-exports followed to the module that binds it, outside the project too:
+        ``helpers.grad`` after ``from torch.func import grad`` in helpers -> ``torch.func.grad``."""
+        parts = qual.split(".")
+        k = next((k for k in range(len(parts) - 1, 0, -1) if ".".join(parts[:k]) in self.modules), None)
+        found = self.modules[".".join(parts[:k])].root.bindings.get(parts[k], []) if k else []
+        if depth > 8 or len(found) != 1 or found[0].kind != "import":
+            return qual
+        return self.reexported(".".join([found[0].target, *parts[k + 1:]]), depth + 1)
 
     def follow(self, qual: str, depth=0) -> tuple[Source, Binding] | None:
         """The module-level (or class-member) binding a fully-qualified name reaches, through re-exports."""
@@ -646,9 +683,11 @@ class Project:
 
     def attribute_targets(self, src, node: ast.Attribute, cls, this) -> set:
         receiver = node.value
+        if isinstance(receiver, ast.Call) and call_name(receiver) == "super" and cls is not None:
+            return {self.inherited(src, cls, node.attr)}
         own = isinstance(receiver, ast.Name) and receiver.id == this or isinstance(receiver, ast.Call) and (
-            call_name(receiver) == "super" or call_name(receiver) == "type" and receiver.args
-            and isinstance(receiver.args[0], ast.Name) and receiver.args[0].id == this)
+            call_name(receiver) == "type" and receiver.args and isinstance(receiver.args[0], ast.Name)
+            and receiver.args[0].id == this)
         if own and cls is not None:
             return {self.method(src, cls, node.attr)}
         if isinstance(receiver, ast.Call) and call_name(receiver) == "of":
@@ -663,6 +702,10 @@ class Project:
         found = src.own[cls].bindings.get(name, [])
         if found and found[0].kind == "def":
             return found[0].node
+        return self.inherited(src, cls, name, depth)
+
+    def inherited(self, src, cls: ast.ClassDef, name: str, depth=0):
+        """``name`` on the first of ``cls``'s bases (resolved) that defines it: what ``super().name`` calls."""
         for base in cls.bases if depth < 8 else ():
             hit = self.definition(src, base)
             if isinstance(hit, ast.ClassDef):
@@ -739,14 +782,16 @@ def live_raises(project: Project, src: Source, nodes) -> list[ast.Raise]:
 
 
 def attrs_receiver(project: Project, src: Source, node) -> bool:
-    """``<x>.attrs`` itself, or a copy of it: ``dict(<x>.attrs)``, ``{**<x>.attrs}``, ``<x>.attrs | {...}``."""
+    """``<x>.attrs`` itself, or a copy holding it: ``dict(<x>.attrs)``, ``dict(**<x>.attrs)``, ``{**a, **<x>.attrs}``,
+    ``<x>.attrs | {...}`` / ``{...} | <x>.attrs``."""
     node = project.origin(src, node)
-    if isinstance(node, ast.Call) and project.qualified(src, node.func) == "builtins.dict" and len(node.args) == 1:
-        return attrs_receiver(project, src, node.args[0])
-    if isinstance(node, ast.Dict) and node.keys and node.keys[0] is None:
-        return attrs_receiver(project, src, node.values[0])
+    if isinstance(node, ast.Call) and project.qualified(src, node.func) == "builtins.dict":
+        return any(attrs_receiver(project, src, a) for a in [*node.args, *(k.value for k in node.keywords
+                                                                            if k.arg is None)])
+    if isinstance(node, ast.Dict):
+        return any(attrs_receiver(project, src, v) for k, v in zip(node.keys, node.values) if k is None)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        return attrs_receiver(project, src, node.left)
+        return attrs_receiver(project, src, node.left) or attrs_receiver(project, src, node.right)
     return dotted(node).endswith("attrs")
 
 
@@ -1129,46 +1174,55 @@ def roles_from_names(project: Project, src: Source):
             yield src.at("role-from-name", node, normalised(node))
 
 
-def module_valued(project: Project, src: Source, node) -> bool:
-    """A user-module value: from ``self.modules[...]`` / ``dict(m.named_modules())[...]``, a ``named_modules()``
-    loop, a parameter annotated ``nn.Module``, or a module rule's ``mod`` / ``module`` parameter."""
-    node = project.origin(src, node)
-    if isinstance(node, ast.Subscript):
-        mapping = project.origin(src, node.value)
-        return isinstance(mapping, ast.Attribute) and mapping.attr == "modules" and project.qualified(
-            src, mapping) != "sys.modules" or isinstance(mapping, ast.Call) \
-            and project.qualified(src, mapping.func) == "builtins.dict" and bool(mapping.args) \
-            and isinstance(mapping.args[0], ast.Call) and call_name(mapping.args[0]) in MODULE_ITERS
-    b = project.unique(src, node)
-    if b is None:
-        return False
-    if b.kind == "param":
-        return b.node.arg in ("mod", "module") or b.node.annotation is not None and project.qualified(
-            src, b.node.annotation) == "torch.nn.Module"
-    slot = loop_slot(project, src, node)
-    return slot is not None and slot[0] == "last" and slot[1] in MODULE_ITERS
+def read_log_reaches(project: Project, src: Source):
+    """``(violation, form)`` for each way builder code reaches around the read log: `vars()`, `.__dict__`,
+    `object.__getattribute__`, a node's `._args` / `._kwargs`, the builds' unwrapped `.raw_modules` (also through
+    getattr with that name). Builder code: `frontend._Builder` and every primitive module but the registry."""
+    in_builder = src.path == "tensor_engine/frontend.py"
+    if not (in_builder or src.path.startswith("tensor_engine/primitives/") and not src.package):
+        return
+    for node in src.nodes:
+        form = None
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            if node.attr in READ_LOG_FORMS:
+                form = node.attr
+            elif node.attr == "__getattribute__" and project.qualified(src, node.value) == "builtins.object":
+                form = "object.__getattribute__"
+        elif isinstance(node, ast.Call):
+            called = project.candidates(src, node.func)
+            if "builtins.vars" in called:
+                form = "vars() keys" if keys_only(project, src, node) else "vars()"
+            elif "builtins.getattr" in called and len(node.args) > 1 \
+                    and project.fold(src, node.args[1]) in READ_LOG_FORMS:
+                form = project.fold(src, node.args[1])
+        if form is not None:
+            v = src.at("frontend-direct-read", node, f"{form} reaches around the read log ({ACCESSOR})")
+            if not in_builder or v.scope.startswith("_Builder."):
+                yield v, form
+
+
+def keys_only(project: Project, src: Source, call: ast.Call) -> bool:
+    """The `vars()` result is used only for its names: iterated, ``.keys()``, an ``in`` test, or wrapped whole in
+    ``sorted`` / ``set`` / ``list`` / ``tuple`` / ``frozenset`` / ``len``; never indexed, ``.get``, ``.values()``,
+    ``.items()`` or bound to a name."""
+    parent = src.parent.get(call)
+    if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)):
+        return parent.iter is call
+    if isinstance(parent, ast.Attribute):
+        return parent.attr == "keys" and isinstance(src.parent.get(parent), ast.Call)
+    if isinstance(parent, ast.Compare):
+        return call in parent.comparators and all(
+            isinstance(o, (ast.In, ast.NotIn)) for c, o in zip(parent.comparators, parent.ops) if c is call)
+    return isinstance(parent, ast.Call) and parent.args == [call] and not parent.keywords and project.qualified(
+        src, parent.func) in ("builtins.sorted", "builtins.set", "builtins.list", "builtins.tuple",
+                              "builtins.frozenset", "builtins.len")
 
 
 def frontend_direct_reads(project: Project, src: Source):
-    if not frontend(src.path):
-        return
-    for node in src.nodes:
-        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
-            parent = src.parent.get(node)
-            if node.attr in ("_parameters", "_buffers", "_modules"):
-                yield src.at("frontend-direct-read", node, f"private module table {node.attr}")
-            elif node.attr in FX_READS:
-                yield src.at("frontend-direct-read", node, f"fx node argument read .{node.attr}")
-            elif module_valued(project, src, node.value) or node.attr in MODULE_READS and isinstance(
-                    parent, ast.Call) and parent.func is node:
-                yield src.at("frontend-direct-read", node, f"user-module read .{node.attr}")
-        elif isinstance(node, ast.Call):
-            called = project.candidates(src, node.func)
-            name = project.fold(src, node.args[1]) if len(node.args) > 1 else None
-            if call_name(node) == "node_argument" or any(q.endswith(".node_argument") for q in called) or (
-                    "builtins.vars" in called and node.args) or "builtins.getattr" in called and node.args and (
-                    name in FX_READS or module_valued(project, src, node.args[0])):
-                yield src.at("frontend-direct-read", node, f"{call_name(node)} on a user module or fx node")
+    for v, form in read_log_reaches(project, src):
+        method = ".".join(v.scope.split(".")[:2])          # nested defs share their method's exception
+        if (v.path, method, form) not in READ_LOG_EXCEPTIONS:
+            yield v
 
 
 # ----- rule 5: no constant-default hooks -----------------------------------------------------------------------------

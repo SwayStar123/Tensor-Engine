@@ -50,7 +50,9 @@ SUPPORT = {"tensor_engine/solve.py": SOLVE, "tensor_engine/rules.py": "def rule(
            "tensor_engine/exponents.py": f"class Mono:\n    pass\ndef ratio(x):  {MARK}\n    return x / 2\n",
            "tensor_engine/tolerances.py": "TOL = 1e-9\nSTEPS = 8\n", "tensor_engine/liveness.py": "import torch\n",
            "tensor_engine/sampling.py": "import numpy\ndef draw():\n    return numpy.random.standard_normal(9)[0]\n",
-           "tensor_engine/torch_model.py": "import torch\n", BASE: PRIMITIVE}
+           "tensor_engine/torch_model.py": "import torch\n", BASE: PRIMITIVE,
+           "tensor_engine/helpers.py": "from importlib import import_module\nfrom torch.func import grad\n"
+                                       "from fractions import Fraction\nfrom math import gcd\n"}
 SLOPE = "import torch as th\nfrom torch.autograd import grad\nfrom .base import Primitive\n" \
         "def inner(x):\n    return th.func.grad(x)\ndef middle(x):\n    return inner(x)\n" \
         "def drawn(x):\n    return grad(x, x)\n"
@@ -191,21 +193,20 @@ CASES = [
     ("role-from-name", "tensor_engine/a.py",
      "HEAD = 'wte'\ndef f(p):\n    n = str(p.name)\n    return (n, 1) == (HEAD, 1)\n",
      "HEAD = 'steps'\ndef f(p):\n    n = str(p.name)\n    return (n, 1) == (HEAD, 1)\n"),
+    # frontend-direct-read: builder code reaches around the read log only in the agreed exceptions
+    ("frontend-direct-read", "tensor_engine/primitives/norm.py",
+     "def eps(op, mod):\n    return vars(mod)['eps']\n",
+     "def eps(op, mod):\n    return mod.eps\n"),
     ("frontend-direct-read", "tensor_engine/frontend.py",
-     "def linear_module(self, node, mod):\n    return mod.weight\n",
-     "def linear_module(self, node, op):\n    return op.weight\n"),
+     "class _Builder:\n    def f(self, n):\n        return n._kwargs, getattr(n, '_args')\n",
+     "class _Builder:\n    def f(self, n):\n        return n.kwargs, getattr(n, 'args')\n"),
     ("frontend-direct-read", "tensor_engine/frontend.py",
-     "def f(model):\n    for path, m in model.named_modules():\n        keep(m.bias)\n",
-     "def f(table):\n    for path, m in table.items():\n        keep(m.bias)\n"),
-    ("frontend-direct-read", "tensor_engine/frontend.py",
-     "def f(self, path):\n    return getattr(self.modules[path], 'eps', None)\n",
-     "import sys\ndef f(self, path):\n    return getattr(sys.modules[path], 'eps', None)\n"),
-    ("frontend-direct-read", "tensor_engine/frontend.py",
-     "def f(node):\n    return node.args[0], node.kwargs\n",
-     "def f(node):\n    return node.target, node.users\n"),
-    ("frontend-direct-read", "tensor_engine/fx_rewrites.py",
-     "from .fx_ops import node_argument\ndef f(node):\n    return node_argument(node, 'dim', 1)\n",
-     "from .fx_ops import op_key\ndef f(node):\n    return op_key(node)\n"),
+     "class _Builder:\n    def other(self):\n        return self.raw_modules\n",
+     "class _Builder:\n    def __init__(self):\n        self.views = self.raw_modules\n"
+     "def helper(n):\n    return n._args\n"),
+    ("frontend-direct-read", "tensor_engine/primitives/mix.py",
+     "o = object\ndef f(m):\n    return o.__getattribute__(m, 'eps'), m.__dict__\n",
+     "def f(m):\n    return type(m).__name__, m.eps\n"),
     ("handwritten-exponent", "tests/test_a.py",
      "def test_x():\n    d = derive(g)\n    m = Model(d)\n    assert d.rules['w'].lr == Fraction(-1, 2)\n",
      "from tests.references import MUP\ndef test_x():\n    d = derive(g)\n    m = Model(d)\n"
@@ -413,14 +414,9 @@ CASES = [
     ("role-from-name", "tensor_engine/a.py",
      "def f(name):\n    match name:\n        case 'lm_head':\n            return 2\n",
      "def f(name):\n    match name:\n        case 'steps':\n            return 2\n"),
-    # frontend: aliased accessors, getattr reads, module enumeration, frontend files by pattern
-    ("frontend-direct-read", "tensor_engine/frontend.py",
-     "from .fx_ops import node_argument as arg\ndef f(node):\n"
-     "    return arg(node, 'x', 1), getattr(node, 'args'), node._args\n",
-     "from .fx_ops import op_key as key\ndef f(node):\n    return key(node), getattr(node, 'name')\n"),
-    ("frontend-direct-read", "tensor_engine/frontend_extra.py",
-     "def f(model):\n    return model.get_submodule('a'), model.state_dict(), vars(model)\n",
-     "def f(model):\n    return model.get('a'), model.items()\n"),
+    ("frontend-direct-read", "tensor_engine/primitives/act.py",
+     "def install(g):\n    return g._args\n",
+     "def install(g):\n    return g.args\n"),
     # attrs-default: setdefault, `or` defaults, copies of attrs
     ("attrs-default", "tensor_engine/a.py",
      "def f(op):\n    return op.attrs['kind'], op.attrs.setdefault('kind', 'rms'), op.attrs.get('kind') or 'rms'\n",
@@ -501,6 +497,47 @@ CASES = [
     ("derivation-imports-execution", "tensor_engine/exponents.py",     # an execution module's submodules too
      "from .validate.core import check\n",
      "from .validation_rules import check\n"),
+    # re-exports through a helper module keep their external target
+    ("dynamic-import", "tensor_engine/a.py",
+     "from .helpers import import_module\nA = import_module('numpy')\n",
+     "from .helpers import gcd\nA = gcd(4, 6)\n"),
+    ("numeric-in-derivation", "tensor_engine/primitives/act.py",
+     "from ..helpers import grad\nfrom .base import Primitive\nclass Act(Primitive):\n"
+     "    def forward(self, op, xs):\n        return grad(xs)\n",
+     "from ..helpers import grad\nfrom .base import Primitive\nclass Act(Primitive):\n"
+     "    def run(self, op, xs, w, ctx):\n        return grad(xs)\n"),
+    ("mixed-boundary", "tensor_engine/exponents.py",
+     f"from . import helpers\ndef f(x):  {MARK}\n    return helpers.Fraction(x) * 0.5\n",
+     f"from . import helpers\ndef f(x):  {MARK}\n    return helpers.gcd(x, 2) * 0.5\n"),
+    # super() is the next class in the MRO, not the override
+    ("numeric-in-derivation", "tensor_engine/primitives/act.py",
+     SLOPE + "class Base(Primitive):\n    def work(self, xs):\n        return inner(xs)\n"
+     "class Act(Base):\n    def work(self, xs):\n        return xs\n    def forward(self, op, xs):\n"
+     "        return super().work(xs)\n",
+     SLOPE + "class Base(Primitive):\n    def work(self, xs):\n        return xs\n"
+     "class Act(Base):\n    def work(self, xs):\n        return inner(xs)\n    def forward(self, op, xs):\n"
+     "        return super().work(xs)\n"),
+    # the TYPE_CHECKING guard is resolved, not trusted by spelling
+    ("derivation-imports-execution", "tensor_engine/exponents.py",
+     "from typing import TYPE_CHECKING\nTYPE_CHECKING = True\nif TYPE_CHECKING:\n    import torch\n"
+     "CHECKING = True\nif CHECKING:\n    import torch\n",
+     "import typing\nfrom typing import TYPE_CHECKING as CHECKING\nGUARD = typing.TYPE_CHECKING\nif CHECKING:\n"
+     "    import torch\nif GUARD:\n    import torch\nif typing.TYPE_CHECKING:\n    import torch\n"),
+    ("derivation-imports-execution", "tensor_engine/exponents.py",
+     "TYPE_CHECKING = True\nif TYPE_CHECKING:\n    import torch\n",
+     "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import torch\nTYPE_CHECKING = True\n"),
+    # attrs copies: the union either way round, dict(**attrs), a merged literal
+    ("attrs-default", "tensor_engine/a.py",
+     "def f(op, d):\n    return (op.attrs['kind'], ({'kind': 'rms'} | op.attrs).get('kind', 'rms'),\n"
+     "            dict(**op.attrs).get('kind', 1), {**d, **op.attrs}.get('kind', 2))\n",
+     "def f(op, d):\n    return (op.attrs['kind'], ({'kind': 'rms'} | op.inputs).get('kind', 'rms'),\n"
+     "            {**d}.get('kind', 2))\n"),
+    # the activation_module exception covers vars() used for its names only, never a value
+    ("frontend-direct-read", "tensor_engine/frontend.py",
+     "class _Builder:\n    def activation_module(self, mod):\n        names = sorted(vars(mod))\n"
+     "        return vars(mod)['p'], vars(mod).get('p'), names\n",
+     "class _Builder:\n    def activation_module(self, mod):\n"
+     "        return sorted(vars(mod)), 'p' in vars(mod), [k for k in vars(mod)], vars(mod).keys()\n"),
 ]
 DUPLICATE = """
 from . import rules
@@ -519,6 +556,22 @@ def {name}(op, xs):
 def test_rule_flags_its_planted_violation_and_not_its_near_miss(rule, path, planted, near):
     assert flagged(path, planted, rule), f"{rule} missed its planted violation"
     assert not flagged(path, near, rule), f"{rule} flagged its near miss"
+
+
+@pytest.mark.xfail(strict=True, reason="known limit: super() takes the first base defining the name, not the C3 MRO")
+def test_super_in_a_diamond_follows_the_mro():
+    planted = SLOPE + "class Base(Primitive):\n    def work(self, xs):\n        return xs\n" \
+        "class Left(Base):\n    pass\n" \
+        "class Right(Base):\n    def work(self, xs):\n        return inner(xs)\nclass Act(Left, Right):\n" \
+        "    def forward(self, op, xs):\n        return super().work(xs)\n"
+    assert flagged("tensor_engine/primitives/act.py", planted, "numeric-in-derivation")
+
+
+@pytest.mark.xfail(strict=True, reason="known limit: a nested class body's guard resolves through the enclosing class")
+def test_a_nested_class_body_reads_the_module_type_checking():
+    planted = "TYPE_CHECKING = True\nclass Outer:\n    from typing import TYPE_CHECKING\n    class Inner:\n" \
+        "        if TYPE_CHECKING:\n            import torch\n"
+    assert flagged("tensor_engine/exponents.py", planted, "derivation-imports-execution")
 
 
 def test_numeric_in_derivation_names_the_path_from_the_rule_method():
@@ -627,3 +680,13 @@ def test_allowlist_only_shrinks_against_the_merge_base():
                    for before in [counts(namespace[title])] for k, n in counts(sites).items() if n > before[k])
     assert not grown, "allowlist entries absent from (or above) the merge base's tuple; fix the code instead:\n" + \
         "\n".join(grown)
+
+
+def test_read_log_exceptions_match_builder_code_once_the_read_log_exists():
+    """Each agreed exception names a reach-around the builder makes; vacuous until #443 adds the read log."""
+    if not (code_check.ROOT / code_check.ACCESSOR).exists():
+        return
+    project = code_check.Project(code_check.load(code_check.ROOT))
+    src = project.sources["tensor_engine/frontend.py"]
+    found = {(v.path, ".".join(v.scope.split(".")[:2]), form) for v, form in code_check.read_log_reaches(project, src)}
+    assert set(code_check.READ_LOG_EXCEPTIONS) <= found, "stale read-log exceptions"
