@@ -319,8 +319,13 @@ ASSUMPTION_DISPOSITIONS = {
     "kappa step expansion": "estimator premise, stated — `tp.kappa._step_bound` widens the removed h^2 term by a "
                             "remainder bounded only if kappa's step expansion decays at the nearest recorded "
                             "singularity's rate",
-    "kappa particle bias": "estimator premise, stated — `tp.kappa` reads the particle bias at 2V as |kappa_V - "
-                           "kappa_2V|, exact only for an O(1/V) bias",
+    "kappa rounding estimate": "estimator component, stated — `tp.kappa` estimates each stencil's float64 rounding "
+                               "from the final readout's terms (not a bound) and refuses an unresolved stencil",
+    "kappa particle bias": "estimator caveat, stated — `tp.kappa` reads kappa at 2V for its width limit; the "
+                           "particle bias is uncertified (a reported extrapolation, never a bound) unless a width "
+                           "certificate bounds a mean (`tp.width`)",
+    "width certificate": "estimator premise, supplied — a mean's width limit lies in a derived certificate's "
+                         "identified set (`tp.width`), refuted only by the widths",
     "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
                         "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "
                         "not derived",
@@ -634,7 +639,7 @@ ASSUMPTION_DISPOSITIONS = {
                               "at most 4; a bounded input density near 0, and the lower orders' tails, are stated"),
     "fixed-eps particles": ("limit-calculator assumption, not a derivation rule — where the limit keeps eps (order 0) "
                             "a normaliser over a fixed statistic of a low-order input has finite but uncertified "
-                            "particle moments; its error is the replicas' t-interval and the particle bias bound, "
+                            "particle moments; its error is the replicas' t-interval, its bias uncertified, "
                             "with a variance-doubling detector"),
     "clamp branch particles": ("limit-calculator assumption, not a derivation rule — a clamp's branch on untracked "
                                "particle noise, read continuous across its threshold"),
