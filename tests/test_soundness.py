@@ -107,8 +107,8 @@ def test_every_primitive_and_every_probe_is_exercised():
 
 # declared facts the oracle cannot probe at some corpus site, by (kind, fact): reported, so none is skipped silently
 SKIPPED = {
-    ("linear", "local_along"): "out names several axes",
-    ("grouped", "local_along"): "d_model names several axes",
+    ("linear", "local_along"): "hidden names several axes",
+    ("grouped", "local_along"): "experts names several axes",
     ("route", "local_along"): "d_model names several axes",
     ("bias", "local_along"): "n names several axes",
     ("keymask", "local_along"): "heads names several axes",
