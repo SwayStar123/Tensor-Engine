@@ -328,7 +328,7 @@ def test_matching_without_first_steps_is_the_matching_with_them():
     source, target = (_model(_gated_blocks(order, 2), base) for order in (["mixer", "glu"], ["extra", "mixer", "glu"]))
     with_steps = _part_for_models(source, target, seq_len=4)
     without = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4,
-                                data=_kappa(source)["data"], kappa=False)
+                                data=_kappa(source)["data"], run=_kappa(source)["run"], kappa=False)
     def matching(part):
         return {name: ([m.name for m in g.matches], g.unmatched, g.gates, g.shares, g.share, g.factors)
                 for name, g in part.groups.items()}, part.unmatched_sources

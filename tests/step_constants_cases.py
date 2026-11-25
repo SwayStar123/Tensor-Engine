@@ -2213,7 +2213,7 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
-    context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0,
+    context = SimpleNamespace(ctx=SimpleNamespace(base_init={}, numel=lambda dims: 8, multiplier=lambda op: 1.0,
                                                   init_scale=lambda op: 1.0), state=lambda assumption: None)
     x = Stat(2.0, row=GAUSSIAN_ROWS)
 
@@ -2235,7 +2235,7 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, eps=0.0, constant_gain=3.0)
     op = output.producer
-    context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
+    context = SimpleNamespace(base_init={}, init_scale=lambda operation: None, numel=lambda dims: 8)
     assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
     sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None)
     rule = Norm().first_step(op, [Stat(2.0, row=GAUSSIAN_ROWS)], (3.0, 0.0), sc)
@@ -2250,7 +2250,7 @@ def test_constant_and_learned_norm_gains_multiply_in_prediction():
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
-    context = SimpleNamespace(init_scale=lambda operation: 2.0, multiplier=lambda operation: 1.0,
+    context = SimpleNamespace(base_init={}, init_scale=lambda operation: 2.0, multiplier=lambda operation: 1.0,
                               numel=lambda dims: 8)
     assert Norm().predict(output.producer, [(1.0, 0.0)], context)[0] == 6.0
 
@@ -2331,7 +2331,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
     op = output.producer
-    ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
+    ctx = SimpleNamespace(base_init={}, numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
