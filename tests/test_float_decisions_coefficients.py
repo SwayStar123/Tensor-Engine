@@ -25,7 +25,10 @@ def _precision():
         yield
 
 
-TINY = mpmath.mpf(10) ** -280       # an mpmath value this close (relatively) to a float is that float (exact cases)
+def equals(terms, q: Fraction) -> bool:
+    """prod x^g == q exactly, by integer powers after clearing the exponents' denominators (small in these draws)."""
+    clear = math.lcm(*(g.denominator for _, g in terms))
+    return math.prod((x ** int(g * clear) for x, g in terms), start=Fraction(1)) == q ** clear
 
 
 def mp(x) -> mpmath.mpf:
@@ -52,15 +55,16 @@ def rational(terms) -> Fraction | None:
 def rounded(terms, up: bool | None) -> float:
     """prod x^g rounded like `reference`, exactly where it is a product of rational factors."""
     exact = rational(terms)
-    return reference(value(terms), up) if exact is None else exact_reference(exact, up)
+    return reference(value(terms), up, terms) if exact is None else exact_reference(exact, up)
 
 
-def reference(v: mpmath.mpf, up: bool | None) -> float:
-    """``v`` (>= 0) rounded to nearest (half-even, None), up or down; past the largest float, down is the largest."""
+def reference(v: mpmath.mpf, up: bool | None, terms=None) -> float:
+    """``v`` (>= 0) rounded to nearest (half-even, None; an irrational has no tie), or up or down where it is prod x^g
+    over ``terms`` (exactly a float, checked in rationals: that float); past the largest float, down is the largest."""
     if up is False and v > sys.float_info.max:
         return sys.float_info.max
     f = float(v) if abs(v) < 2 ** 1024 else math.copysign(math.inf, v)
-    if up is None or abs(v - mpmath.mpf(f)) <= TINY * abs(v) or math.isinf(f):
+    if up is None or math.isinf(f) or equals(terms, Fraction(f)):
         return f
     if up and mpmath.mpf(f) < v:
         return math.nextafter(f, math.inf)
@@ -113,9 +117,10 @@ def test_products_round_as_the_reference(seed):
     mpmath, on every draw."""
     for terms, exact in draws(seed, 150):
         v = value(terms)
-        expected = [exact_reference(exact, up) if exact is not None else reference(v, up) for up in (None, True, False)]
+        expected = [exact_reference(exact, up) if exact is not None else reference(v, up, terms)
+                    for up in (None, True, False)]
         assert [certified.product(terms), *(certified.bound(terms, up) for up in (True, False))] == expected, terms
-        sign = (exact > 1) - (exact < 1) if exact is not None else 0 if abs(v - 1) <= TINY else 1 if v > 1 else -1
+        sign = 0 if equals(terms, Fraction(1)) else 1 if v > 1 else -1
         assert certified.sign_of_log(terms) == sign, terms
 
 
