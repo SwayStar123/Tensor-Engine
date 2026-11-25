@@ -20,7 +20,7 @@ def derived(build, example, layouts, axes=AXES):
 
 @cache
 def residual(skip="plain", enter=None):
-    return derived(lambda width, depth: Residual(width, depth, skip, enter and enter()), images, IMAGE)
+    return derived(lambda width, depth: Residual(width, depth, skip, enter() if enter else None), images, IMAGE)
 
 
 def token_stack(block):

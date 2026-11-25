@@ -406,10 +406,7 @@ CASES = (
                {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
-               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
-               "view: reshape changes the features of a tensor whose positions come from a conv or flatten (a "
-               "recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution "
-               "rule"),
+               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"}, None),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},

@@ -65,7 +65,7 @@ class ConvBlock(nn.Module):
 
 
 class Residual(nn.Module):
-    """``enter``: a module returning its input between the stem and the stack (timm's ``norm_pre``), or None."""
+    """``enter``: a module returning its input between the stem and the stack (timm's ``norm_pre``)."""
 
     def __init__(self, width=8, depth=1, skip="plain", enter=None):
         super().__init__()
