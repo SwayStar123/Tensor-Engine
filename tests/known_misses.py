@@ -61,8 +61,14 @@ _MHC_INPUT = ("not diagnosed; candidate: the law's Gaussian-coordinate premise, 
               "mix; its first step's slope sits 0.01-0.03 below the law's")
 _KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
              "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
-_WRONG_EXPONENT = ("no explanation or candidate cause (the init reading equals the training one here): a candidate "
-                   "wrong exponent (diagnosis section 7)")
+_SINKHORN_READING = ("an engine misreading, fixed by PR #473 (`HyperResidual.unattained_inputs` reads the mixing "
+                     "gradient one-sided where the stream descends from copies): the decoder's streams continue the "
+                     "encoder's copies, so the gradient is its source-constant part, growing like L^(1/2 - alpha); "
+                     "the rows pass there and drop when #473 lands")
+_ALPHA_PRE_SHALLOW = ("subleading at STACK_RATIOS' depths (PR #473's comment on #384): block 0 reads exact copies through "
+                      "a norm, so its gradient is 0 and the stack average carries an (L-1)/L share; the slope steepens "
+                      "-1.0, -1.4, -2.1 and reads -2.09 between depths 16 and 32, against the engine's -2")
+_WRONG_EXPONENT_TODO = "PR #473 (branch claude/stated-checks-or-unverifiable-2e8r8c) and its comment on PR #384"
 _V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compressed-attention projections, their "
                 "products, the logits: not the head's own step, a passing 'finite law' row); most likely the sign "
                 "step's crossover and init-vanishing parts, as in KDA's gate; not measured (diagnosis section 7)")
@@ -204,9 +210,11 @@ _RELEASE = (
         ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
             "slope -0.29 se 0.002 against the law's -0.29: needs ~28 seeds",
     }),
-    ("deepseek_v41", "release conformance", _WRONG_EXPONENT, _RELEASE_TODO, "miss", {
+    ("deepseek_v41", "release conformance", _SINKHORN_READING, _WRONG_EXPONENT_TODO, "miss", {
         ('depth', 'grad', 'sinkhorn_2'): 'slope -0.45 se 0.023 against +0.00',
         ('depth', 'grad', 'sinkhorn_3'): 'slope -0.43 se 0.023 against +0.00',
+    }),
+    ("deepseek_v41", "release conformance", _ALPHA_PRE_SHALLOW, _WRONG_EXPONENT_TODO, "miss", {
         ('depth', 'param', 'enc.0.attn.hc.alpha_pre'): 'slope -1.05 se 0.109 against -2.00',
     }),
     ("deepseek_v41", "release conformance", _V41_CHANGES, _RELEASE_TODO, "miss", {
