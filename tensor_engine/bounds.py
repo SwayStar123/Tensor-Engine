@@ -1,7 +1,8 @@
 """Which derived exponents are one-sided bounds along an axis, on which side, and what each rests on.
 
 A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
-claim attained. Three such places, all read from the derivation's structure:
+claim attained, or a measurement pooling a row's block copies reads more than its representative block. Four such
+places, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
     (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
     (`Derivation.unattained_grads`) are upper bounds, the gradient only along the axes on which its reading is the
@@ -12,7 +13,10 @@ claim attained. Three such places, all read from the derivation's structure:
   * a first step (no history) of a matrix with one declared outer-product use (`ParamGeometry.uses`: batch x sequence x
     broadcast copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain
     differs from its resolved gain it moves above or below its rule by that ratio; its output's change and every
-    change downstream are lower or upper bounds respectively.
+    change downstream are lower or upper bounds respectively;
+  * an early read: along an axis a depth stack grows on, a read of it at block l is its state over l, so the forward of
+    the read and of what carries its scale (up to a normaliser) is the representative block's (l = L) and the copies
+    pooled over the blocks are at least it: a lower bound (`depth_stack.EARLY_READS`).
 """
 from __future__ import annotations
 
@@ -25,7 +29,7 @@ from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, mono_max
 from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
-from .solve import unattained_below
+from .solve import _history_reads, unattained_below
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 
@@ -43,7 +47,7 @@ def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
     gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
     update compared is the first (None: a later one)."""
     found: dict[tuple[str, str], Bound] = {}
-    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
+    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis), _early_reads(d.graph, axis),
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
@@ -130,6 +134,22 @@ def _depth_sums(d, axis: str) -> dict[tuple[str, str], Bound]:
                 UPPER, "the stream's change is its blocks' grown channel summed aligned over depth (`rules."
                        "depth_coherence`), the triangle inequality's bound", GROWN_MAP_ATTAINMENT)
     return out
+
+
+def _early_reads(graph, axis: str) -> dict[tuple[str, str], Bound]:
+    """The forward rows carrying the scale of a read of a depth stack growing along ``axis``: the read's output and
+    every tensor an input carrying it rescales (`Primitive.rescaling`: a slot of degree 0 in no tie, a normaliser's,
+    stops it)."""
+    carried = {op.output.name for op, _, start in _history_reads(graph)
+               if primitives.of(start).stream_depth(start).get(axis) > 0}
+    for op in graph.ops:
+        rule = primitives.of(op).rescaling(op)
+        if any(t.name in carried and (rule.degrees.get(i, 0) or any(tie.get(i) for tie in rule.ties))
+               for i, t in enumerate(op.inputs)):
+            carried.add(op.output.name)
+    why = ("a read of a depth stack at block l is its state over l (`depth_stack.EARLY_READS`): the row is the "
+           "representative block's, the copies pooled over the blocks at least it")
+    return {("forward", name): Bound(LOWER, why) for name in carried}
 
 
 def forward_reach(graph, marks) -> dict[str, tuple]:

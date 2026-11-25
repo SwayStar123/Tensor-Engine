@@ -1823,6 +1823,19 @@ def test_state_direction_bends_are_the_same_under_each_case_optimizer():
     assert checked, "no case carries a query's finite-depth bend"
 
 
+def test_a_depth_reads_forward_is_a_lower_bound_along_the_stacks_depth_only():
+    """A zero-query read at block l is the stack's state over l (L^-1 at the representative l = L); its copies pooled
+    over the blocks are at least that (L^-1/2 measured): a lower bound along depth, stopped by the norm after it, and
+    two-sided along width, where the blocks' reads scale alike."""
+    from tensor_engine.bounds import bounds
+    from tensor_engine.primitives.depth_read import attnres_graph
+    d = derive_for(attnres_graph(), ADAM, init_independent_of=())
+    reads = {op.output.name for op in d.graph.ops if op.kind == "depth_read"}
+    forward = {axis: {name: b.side for (q, name), b in bounds(d, d, axis, None).items() if q == "forward"}
+               for axis in ("depth", "width")}
+    assert forward == {"depth": dict.fromkeys(reads, LOWER), "width": {}}
+
+
 # seeds of the fast routed run: the power rule's need on route experts / Muon
 ROUTED_FAST_SEEDS = powered_seeds(16)
 
