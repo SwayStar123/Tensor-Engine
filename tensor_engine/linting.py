@@ -57,7 +57,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
     found, whole = dead(model, optimizer, rules, sizes, seq)
-    unstepped = _unstepped(derivation, {p for f in found for p in f.params})
+    # a graph liveness could not run may have its invariant parameters among them: name none
+    unstepped = [] if any(f.kind == "unchecked" for f in found) else _unstepped(
+        derivation, {p for f in found for p in f.params})
     found += unstepped
     whole |= {p for f in unstepped for p in f.params}     # no step, no drift: nothing to say of them but that
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
