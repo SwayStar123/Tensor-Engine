@@ -463,15 +463,24 @@ def test_the_kappa_first_step_at_the_present_ids_is_the_full_vocabulary_run(monk
     g = _lookup_net()
     settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=2, data=DataLaw(targets=(0.7, 0.1, 0.1, 0.1)),
                     run=kappa.Run(weight_decay=0.5), replicas=2, virtual=8, seed=1, groups={"embed", "unembed"})
+    compacted, built = [], LimitModel.__init__
+
+    def record(self, *args, **kwargs):
+        built(self, *args, **kwargs)
+        compacted.append((self.compacted, len(self.present_ids)))
+    monkeypatch.setattr(LimitModel, "__init__", record)
     present = first_steps(_model(g, optimizer, base), optimizer, **settings)
-    unique = torch.unique
+    assert compacted and all(dims == {"vocab"} and n < base["vocab"] for dims, n in compacted), compacted
+    unique, fired = torch.unique, []
 
     def all_ids(tokens, *args, **kwargs):
         if sys._getframe(1).f_code is kappa._stepped.__code__:
+            fired.append(len(unique(tokens)))
             return torch.arange(base["vocab"])
         return unique(tokens, *args, **kwargs)
     monkeypatch.setattr(torch, "unique", all_ids)
     full = first_steps(_model(g, optimizer, base), optimizer, **settings)
+    assert fired and all(n < base["vocab"] for n in fired), fired
     assert present.keys() == full.keys() == {"embed", "unembed"}
     assert present == full
     assert isinstance(present["unembed"], kappa.Unbounded)     # a run with an estimate, not a refusal
