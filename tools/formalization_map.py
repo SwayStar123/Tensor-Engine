@@ -847,6 +847,15 @@ ASSUMPTION_DISPOSITIONS = {
                                      "is read at the largest contribution where no witness (one consumer, strict "
                                      "dominance, fresh weights at init) shows the sum attained "
                                      "(`solve._state_consumer_sums`)"),
+    "attained score scale": ("conditional modelling assumption — attention's overlap read (attend_mean_plus_noise, "
+                             "attention_score_scale_moment) attains its upper bound: the softmax remainder stays "
+                             "below a fixed fraction of the linearised output's proved lower bound"),
+    "attained memory sum": ("conditional modelling assumption — the delta rule's readout and state bounds "
+                            "(delta_rule_readout_moment, delta_rule_state_bound) are attained up to a constant"),
+    "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
+                               "(delta_rule_backward_*) are attained up to a constant"),
+    "attained gate change": ("conditional modelling assumption — a bounded decay gate's change attains its Lipschitz "
+                             "bound (act_lipschitz on bounded_decay)"),
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),
