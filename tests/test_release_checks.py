@@ -51,9 +51,10 @@ from tests.sign_law import (EXPECTED_TAIL, SERIES_SHARE, LawCheck, Null, _pair_s
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
-POOL = 1000                     # the law null's draws per size in each pool, which its resamples bootstrap
-POOLS = 4                       # independent pools per row shape checking the gate's null: their spread is the pool's
-NULL_SEED = POOLS               # the gate's own null pool, independent of the checking pools
+POOL = 1000                     # the law null's draws per size in each pool, which its resamples subsample
+POOLS = 8                       # independent pools per row shape checking the gate's null: their spread is the pool's
+NULL_SEEDS = range(POOLS, POOLS + 4)    # the gate's own null pools (pooled), independent of the checking pools
+CHECK_TAIL = 100                # the calibration test's resamples per checking pool: this many over the level
 RESAMPLE_BLOCK = 4096           # resamples per vectorised block
 GATE_CHECKS = 64                # resamples per block the calibration test also reads through the shipped gate
 CALIBRATION = 2                 # the declared size tolerance: the gate's false-alarm rate within twice its level
@@ -438,27 +439,28 @@ def _pool(tokens: int, shapes: tuple, seed: int) -> list:
 
 
 def _resamples(pool, seeds: int, count: int, seed: int):
-    """``count`` resamples of ``seeds`` draws per size from ``pool``, in blocks: (RMS, law, premise), each (block,
-    sizes, seeds)."""
+    """``count`` resamples of ``seeds`` distinct draws per size from ``pool`` (without replacement, so each resample is
+    marginally ``seeds`` fresh draws of the null), in blocks: (RMS, law, premise), each (block, sizes, seeds)."""
     rng = np.random.default_rng(seed)
     for start in range(0, count, RESAMPLE_BLOCK):
         size = min(RESAMPLE_BLOCK, count - start)
-        drawn = np.stack([p[rng.integers(0, len(p), (size, seeds))] for p in pool], axis=1)
+        drawn = np.stack([p[np.argpartition(rng.random((size, len(p))), seeds, axis=1)[:, :seeds]] for p in pool],
+                         axis=1)
         yield drawn[..., 0], drawn[..., 1], drawn[..., 2]
 
 
 @cached.cache
 def _null(tokens: int, shapes: tuple, seeds: int, level: float) -> Null:
-    """A LAW row's null at its shape, batch, seed count and gate level: EXPECTED_TAIL over the level resamples of
-    the gate's own pool (NULL_SEED). The gate's quantile of |studentized error| and of the premise statistic; the
+    """A LAW row's null at its shape, batch, seed count and gate level: EXPECTED_TAIL over the level resamples of the
+    gate's own pools (NULL_SEEDS, pooled). The gate's quantile of |studentized error| and of the premise statistic; the
     shape powered where the margin (quantile times se; se does not move with a slope, a per-size scale) is within
     LAW_POWER in at least POWERED_SHARE of resamples, so a RESOLUTION gap fails beyond it (else the seeds its
-    POWERED_SHARE margin needs, by 1/√seeds). Its tail is as good as a POOL-draw pool's bootstrap: the calibration
-    test checks it on independent pools, not on fresh draws."""
-    pool = _pool(tokens, shapes, NULL_SEED)
+    POWERED_SHARE margin needs, by 1/√seeds). Each resample is marginally exact (distinct draws); its tail is as good as
+    the pooled draws: the calibration test checks it on independent pools, not on fresh draws."""
+    pool = [np.concatenate(sizes) for sizes in zip(*(_pool(tokens, shapes, seed) for seed in NULL_SEEDS))]
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     law, premise, ses = [], [], []
-    for measured, predicted, read in _resamples(pool, seeds, math.ceil(EXPECTED_TAIL / level), NULL_SEED):
+    for measured, predicted, read in _resamples(pool, seeds, math.ceil(EXPECTED_TAIL / level), NULL_SEEDS[0]):
         slope, engine, se = statistic(x, measured ** 2, predicted)
         law.append(np.abs(slope - engine) / se)
         premise.append(np.abs(studentized(read)))
@@ -476,12 +478,12 @@ def _upper(rates) -> float:
     return float(rates.mean() + stats.t.ppf(0.95, len(rates) - 1) * rates.std(ddof=1) / math.sqrt(len(rates)))
 
 
-@pytest.mark.slow       # an hour or more: POOLS + 1 pools of POOL sign steps per size at each LAW row shape
+@pytest.mark.slow       # an hour or more: POOLS + 4 pools of POOL sign steps per size at each LAW row shape
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
     """The LAW rows' gate at the model's own level (`_level` of its first steps), batch and every LAW row shape: each
-    row's null (`_null`, its own pool) checked on POOLS independent pools of the law's own model at the checks' data
-    law (token collisions), STEP_SEEDS draws per size, EXPECTED_TAIL over the level resamples each. Over the pools
+    row's null (`_null`, its own pools) checked on POOLS independent pools of the law's own model at the checks' data
+    law (token collisions), STEP_SEEDS draws per size, CHECK_TAIL over the level resamples each. Over the pools
     (`_upper`, the pool's own uncertainty): the law gate's and the premise gate's false-alarm rates are within
     CALIBRATION times the level. Where the null powers the shape, a RESOLUTION slope planted in the measured change
     is powered and missed jointly at most at that rate, and where the fan grows the engine's limit reading (each step
@@ -506,7 +508,7 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
             counts = dict.fromkeys(rates, 0)
             total = 0
             for measured, predicted, read in _resamples(_pool(batch * seq, shapes, seed), STEP_SEEDS,
-                                                        math.ceil(EXPECTED_TAIL / level), seed):
+                                                        math.ceil(CHECK_TAIL / level), seed):
                 slope, engine, se = statistic(x, measured ** 2, predicted)
                 premise = studentized(read)
                 assert np.isfinite(slope - engine).all() and np.isfinite(se).all() and np.isfinite(premise).all()
