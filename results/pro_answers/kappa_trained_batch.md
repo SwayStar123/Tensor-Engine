@@ -172,24 +172,23 @@ strata's frequencies over 2000 sampled real batches (MC se ≤ 2e-4) differ from
 - **+0.0056 on "input absent" (0.3206 vs 0.3150)** and −0.0057 on n_in ∈ [1, 3) (burstiness clumps the counts);
 - ≤ 1e-3 on the bigram strata.
 
-Both weight sets are reported. κ moves by ≤ 0.3% between them (pooled κ_out 3.319 vs 3.328, κ_norm 3.563 vs 3.570),
+Both weight sets are reported. κ moves by ≤ 0.3% between them (pooled κ_out 3.337 vs 3.345, κ_norm 3.628 vs 3.635),
 far below the se.
 
 The model makes the four 1-D count laws identical: P(absent) = 0.31501 for each of n_in, n_tgt, n_ti and n_it. In
 reality they differ only through the shift, by < 1e-4.
 
 Primary estimator: post-stratification on (n_bg, n_in), 6 × 6 cells (27 with weight), with the model weights. A cell
-empty in a block has its weight moved to the nearest non-empty n_in cell of its n_bg row: 9.0e-4 in block B and 7e-6
-elsewhere.
+empty in a block has its weight moved to the nearest non-empty n_in cell of its n_bg row: 7e-6 of weight in every block.
 
-**Contributions** (pooled 11 batches; model weight; per-cell means and contributions in `runs/aggregate_text.log`):
+**Contributions** (pooled 20 batches; model weight; per-cell means and contributions in `runs/aggregate_text.log`):
 
 | stratum | weight | a_out | b_out | a_norm |
 |---|---|---|---|---|
-| bigram absent (n_bg = 0) | 0.8254 | 6.70 (22%) | 62.9 (62%) | 0.0054 (6%) |
-| bigram seen (n_bg ≥ 1) | 0.1746 | 24.06 (78%) | 38.9 (38%) | 0.0893 (94%) |
-| of which n_bg ≥ 16 | 0.0395 | 8.44 | 13.3 | 0.0702 |
-| held target absent from step targets (n_tgt = 0, 1-D) | 0.3150 | −0.54 | 38.5 | −3e-5 |
+| bigram absent (n_bg = 0) | 0.8254 | 6.70 (22%) | 63.6 (62%) | 0.0054 (6%) |
+| bigram seen (n_bg ≥ 1) | 0.1746 | 23.90 (78%) | 38.6 (38%) | 0.0874 (94%) |
+| of which n_bg ≥ 16 | 0.0395 | 8.33 | 13.0 | 0.0686 |
+| held target absent from step targets (n_tgt = 0, 1-D) | 0.3150 | −0.54 | 39.1 | −3e-5 |
 
 The held target must be among the step targets: n_tgt = 0 contributes ≈ 0 to a, since X is zero off C. Most of a
 comes from held positions whose own bigram occurs in the step batch.
@@ -198,25 +197,27 @@ comes from held positions whose own bigram occurs in the step batch.
 
 | block (seeds) | batches | a_out | b_out | a_norm | κ_out | κ_norm |
 |---|---|---|---|---|---|---|
-| A (300–304) | 5 | 30.93 ± 0.14 | 101.5 ± 0.7 | 0.0947 ± 0.0017 | **3.281 ± 0.016** | **3.552 ± 0.064** |
-| B (310–312) | 3 | 30.66 ± 0.32 | 101.8 ± 1.5 | 0.0969 ± 0.0033 | **3.320 ± 0.026** | **3.475 ± 0.12** |
-| C (320–322) | 3 | 30.62 ± 0.32 | 103.5 ± 1.4 | 0.0923 ± 0.0017 | **3.380 ± 0.070** | **3.646 ± 0.066** |
-| pooled | 11 | 30.76 ± 0.13 | 102.1 ± 0.6 | 0.0945 ± 0.0012 | **3.319 ± 0.024** | **3.563 ± 0.045** |
-| pooled, plain mean | 11 | | | | 3.324 ± 0.032 | 3.695 ± 0.045 |
+| A (300–304) | 5 | 30.93 ± 0.14 | 101.5 ± 0.7 | 0.0947 ± 0.0017 | **3.281 ± 0.016** (0.5%) | **3.552 ± 0.064** (1.8%) |
+| B (310–319) | 10 | 30.50 ± 0.14 | 101.8 ± 1.2 | 0.0921 ± 0.0017 | **3.336 ± 0.036** (1.1%) | **3.655 ± 0.067** (1.8%) |
+| C (320–324) | 5 | 30.37 ± 0.25 | 103.0 ± 1.7 | 0.0923 ± 0.0012 | **3.391 ± 0.069** (2.0%) | **3.645 ± 0.046** (1.3%) |
+| pooled | 20 | 30.57 ± 0.10 | 102.0 ± 0.7 | 0.0928 ± 0.0010 | **3.337 ± 0.026** | **3.628 ± 0.038** |
+| pooled, plain mean | 20 | | | | 3.359 ± 0.027 | 3.722 ± 0.037 |
+| pooled, sampled-stream weights | 20 | 30.51 ± 0.10 | 102.1 ± 0.7 | 0.0926 ± 0.0010 | 3.345 ± 0.026 | 3.635 ± 0.038 |
 
 b_norm = 0.33653 throughout (b_coh about 1.6e-5). κ_norm is finite-shape, as in §3.
-- **Block agreement:** the three blocks agree within 2σ (κ_out spread 3.28–3.38, κ_norm 3.48–3.65).
-- **Precision per block:** se is 0.5–2.1% on κ_out and 1.8–3.5% on κ_norm. Block B's κ_norm (3 batches) misses the
-  2% target.
-- **Batches needed:** one batch carries about 1.1% (κ_out) and about 4% (κ_norm) se, so a 2% block needs 1 and 4
-  batches respectively.
-- **Plain vs stratified:** the plain κ_norm sits 3.7% above the stratified one. As in §3, that is held-frequency noise
+- **Block agreement:** the three blocks agree within 2σ (κ_out 3.28–3.39, κ_norm 3.55–3.66).
+- **Precision per block:** every block meets se ≤ 2% on both κ (κ_out 0.5–2.0%, κ_norm 1.3–1.8%). Block B needed 10
+  batches: at 5 its κ_norm se was 2.9%, with a stratum empty (9e-4 of weight collapsed onto a neighbour); at 10 none
+  is empty.
+- **Batches needed:** one batch carries about 1–4.5% se on κ_out and about 4–6% on κ_norm, so a 2% block needs about
+  5–10 batches.
+- **Plain vs stratified:** the plain κ_norm sits 2.6% above the stratified one. As in §3, that is held-frequency noise
   in the bigram strata, which the exact weights remove.
 
 **Against the i.i.d. law (same estimator).** i.i.d. law (stratified, (K−1)/K b_perp): κ_out 5.26 ± 0.02, κ_norm
-10.16 ± 0.09. Real text: 3.32 ± 0.02 and 3.56 ± 0.05, ratios 0.63 and 0.35.
-- **b barely changes:** b_out 102.1 vs 99.7 (+2%, step-target structure), and b_norm is the same.
-- **a carries the whole difference:** a_out ×1.62, a_norm ×2.85.
+10.16 ± 0.09. Real text: 3.34 ± 0.03 and 3.63 ± 0.04, ratios 0.63 and 0.36.
+- **b barely changes:** b_out 102.0 vs 99.7 (+2%, step-target structure), and b_norm is the same.
+- **a carries the whole difference:** a_out ×1.61, a_norm ×2.80.
 - **The mechanism is the referee's decomposition** (`kappa_trained_batch_referee.md` §6, one Gram of seed 300 under
   target variants): text inputs with i.i.d.-like targets (step targets permuted or drawn from the law, held target
   integrated) give κ within about 5% of the i.i.d. law. Real co-occurrence of inputs alone is not the driver. Breaking
@@ -231,7 +232,7 @@ b_norm = 0.33653 throughout (b_coh about 1.6e-5). κ_norm is finite-shape, as in
 ## 8. Open / not done
 
 - B = 4 validation: killed by the OOM killer under the shared VM; not rerun within the wall-time budget.
-- Three seed blocks on real text (§7); 7 i.i.d. batches (one block). Validation: 5 replicas at B = 1, 2 at B = 2.
-- Real-text cost: 293–421 s per batch (2 threads, peak RSS 4.0 GB). Block A (5 batches) is about 30 min of compute,
-  B and C (3 each) about 19 min each. Wall time under the shared lock was far longer. Strata: enumeration over
+- Three seed blocks on real text (§7: 5 + 10 + 5 batches); 7 i.i.d. batches (one block). Validation: 5 replicas at B = 1, 2 at B = 2.
+- Real-text cost: 293–421 s per batch (2 threads, peak RSS 4.0 GB). A 5-batch block is about 30 min of compute; block B
+  (10 batches) about 62 min. Wall time under the shared lock was far longer. Strata: enumeration over
   5.9M bigrams plus 2000 sampled batches, a few minutes.
