@@ -40,7 +40,7 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import ENCODINGS
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from tensor_engine.tp.finite import finite_trace
-from tensor_engine.validate import mean_loss, _ratios_of, measure_first_step
+from tensor_engine.validate import _independent, _ratios_of, mean_loss, measure_first_step
 from tensor_engine.model_zoo.models import gpt, mlp
 
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON, "hyperp": HYPERP}
@@ -108,6 +108,7 @@ class Gpt:
             return (torch.randint(0, self.vocab, (batch, self.seq)) if law is None
                     else torch.multinomial(torch.as_tensor(law), batch * self.seq, True).view(batch, self.seq))
         data = data or DataLaw()
+        _independent(data)
         return self.inputs(draw(data.tokens)), draw(data.targets)
 
     def loss(self, model, inputs, targets, batch):
