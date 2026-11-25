@@ -32,8 +32,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     attention / delta-rule layer statistics at finite T stay three-width extrapolated (`KAPPA_PARTICLE_BIAS`, open gap 1);
     `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
     `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
-    attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
-    (K−1)/K, not (K−1−D)/K: findings 2026-11-19); the step constants' W_in gain ~5% below the limit's (same entry,
+    attention and the delta rule. Open: the step constants' W_in gain ~5% below the limit's (same entry,
     `tests/known_misses.py` "kappa first-order gain").
     Exact a / b̊ controls, the P77b Gram-floor check (‖Ĝ−G‖ ≤ λ/2) and Rao–Blackwellisation need the kernel statistics.
   - GDN / KDA: the order-0 delta output norm keeps positive ε. Its low-order rows are read under
