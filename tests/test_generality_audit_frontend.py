@@ -11,7 +11,7 @@ from torch import nn
 from tensor_engine import ADAM, Graph, derive, parameterize, trace
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _symbolic_trace, stack_stream
+from tensor_engine.frontend import canonical_graph, stack_stream
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.validate import _ModuleRecorder, _node_positions
 
@@ -84,9 +84,10 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     traced = trace(build, TOKENS, (16, 32), {"x": "BTF"})
     model = build(16)
     inputs = (torch.randn(4, 8, 16),)
-    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
+    graph = canonical_graph(model, inputs)[0]
+    positions = _node_positions(graph, traced.stack_outside)
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(graph, traced)
     recorder.run(*inputs)
     recorder.loss(roles_at, 1.0).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) > 1

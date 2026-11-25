@@ -503,8 +503,9 @@ def _normed_joint_seeds(own_values: bool, normed: bool = True):
                           positions=Mono.of(width=1), **NORMED_ATTENTION)
 
 
-def _joint_check(engine: float, seeds) -> Check:
-    return slope_check("forward", "o / W_v", engine, RATIOS, seeds, uncalibrated=ATTENTION_NULL_UNDERIVED)
+def _joint_check(engine: float, seeds, varying: bool) -> Check:
+    return slope_check("forward", "o / W_v", engine, RATIOS, seeds, varying=varying,
+                       uncalibrated=ATTENTION_NULL_UNDERIVED)
 
 
 def _normed_joint_read(own_values: bool, normed: bool = True):
@@ -843,8 +844,9 @@ def _token_attention_seeds(output: str, own_values: bool, joint: bool):
 
 
 def _token_attention_read(output: str, own_values: bool, joint: bool):
-    engine, seeds = _token_attention_seeds(output, own_values, joint)
-    return slope_check("forward", "attn / W_v", engine, RATIOS, seeds, uncalibrated=ATTENTION_NULL_UNDERIVED)
+    engine, seeds, varying = _token_attention_seeds(output, own_values, joint)
+    return slope_check("forward", "attn / W_v", engine, RATIOS, seeds, varying=varying,
+                       uncalibrated=ATTENTION_NULL_UNDERIVED)
 
 
 @pytest.mark.slow
@@ -891,8 +893,9 @@ def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gat
     """Even zero sampling noise cannot calibrate causal/window bias or a rejection rate."""
     seeds = [[ratio ** slope] * 4 for ratio in RATIOS]
     monkeypatch.setattr(f"{__name__}.ratio_check", lambda *args, **kwargs: Check("forward", "ratio", 0., slope, 0., 4))
-    monkeypatch.setattr(f"{__name__}._token_attention_seeds", lambda *args: (0., seeds))
-    checks = [_joint_check(0., seeds), _normed_attention_read(False), _token_attention_read("plain", False, True),
+    monkeypatch.setattr(f"{__name__}._token_attention_seeds", lambda *args: (0., seeds, False))
+    checks = [_joint_check(0., seeds, False), _normed_attention_read(False),
+              _token_attention_read("plain", False, True),
               _repeating_token_attention_read.__wrapped__(False)]
     for check in checks:
         assert check.uncalibrated == ATTENTION_NULL_UNDERIVED

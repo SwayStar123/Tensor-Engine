@@ -110,6 +110,8 @@ class FeatureReduce(Primitive):
         out = as_dims(out)
         if operation not in OPERATIONS:
             raise ValueError(f"{name}: unsupported feature reduction {operation}")
+        if not over or not axes:
+            raise ValueError(f"{name}: a feature reduction over no dimension (torch would reduce every axis)")
         if any(dim not in x.dims for dim in over):
             raise ValueError(f"{name}: reduced dimensions {over} are not all in {x.dims}")
         layout = x.physical_layout

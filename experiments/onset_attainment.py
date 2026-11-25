@@ -78,7 +78,7 @@ def slopes(graph, optimizer, kwargs: dict, lr: float, step: int) -> dict:
                                    seq=kwargs["seq"], batch=kwargs["batch"], positions=kwargs["positions"],
                                    base_lr=lr, base_eps=WIDTH_EPS, seeds=SEEDS, step=step)
     x = np.array(executed.x)
-    return {key: fit(x, [data[r][key] for r in RATIOS], POWER.get(key[0], 1)).slope
+    return {key: fit(x, [data[r][key] for r in RATIOS], POWER.get(key[0], 1), varying=key in executed.varying).slope
             if all(v > 0 for r in RATIOS for v in data[r][key]) else None for key in data[RATIOS[0]]}
 
 

@@ -10,7 +10,7 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
@@ -20,6 +20,7 @@ from .capture import Capture
 from .claims.core import claims_computed
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
+from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
@@ -114,6 +115,12 @@ class Rule:
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
+    # one copy's step over what it stores (`decay_reading.step_shares`); None: not stepped
+    step_share: Mono | Envelope | Undetermined | None = field(default=None, kw_only=True)
+    # where the step share is below 1 and a run is declared: the reading its weight decay takes (None: undetermined
+    # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
+    decay_reading: DecayReading | None = field(default=None, kw_only=True)
+    decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -189,7 +196,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
-                 decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict[str, Rule]:
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
 
     Args:
@@ -199,6 +206,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         training: Optional SDE-matching batch/duration factors for lr, eps, weight decay,
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
+        run: The declared base run, whose horizon c chooses the decay reading of groups whose step share is below 1.
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,
@@ -206,8 +214,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
-    step scale, so ratio = 1 and weight decay times lr is the update scale; only "init"
-    carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
+    step scale, so ratio = 1 and lr wd is one horizon for every group; "init" holds the random-walk radius. A
+    zero-init weight under "init" falls back to "update".
+    Under "update", a group whose step share is below 1 keeps the horizon reading and states its box without ``run``;
+    with it, `decay_reading.readings` chooses. Weight-relative steps and gradient-coupled L2 keep their own decay.
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
     `Rule.status` says which.
@@ -218,15 +228,22 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     verified (`Rule.verification`).
     """
     with claims_computed() as read:
-        rules = _rendered(d, optimizer, gauge, training, decay_radius)
+        rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     return rules
 
 
-def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius) -> dict[str, Rule]:
+def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
+    radius = DecayRadius(decay_radius).value
+    if run is not None and radius != DecayRadius.UPDATE.value:
+        raise ValueError(f"a declared run chooses between the horizon and fixed-point readings of the update radius; "
+                         f"decay_radius {radius!r} is a reading of its own")
+    if run is not None and training is not None:
+        raise ValueError("a declared decay run reads the base recurrence (1 - lr wd)^steps; batch / duration "
+                         "schedules hold lr wd steps, not that retention, so the transferred readings are not derived")
     d = eps_sized_for(d, optimizer)
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
@@ -240,6 +257,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     descriptors = update_descriptors(optimizer, d.params)
     premises = coefficient_premises(d)
+    shares = step_shares(d)
     unruled = [name for name in d.unstepped if name not in d.params]
     source_roles = parameter_roles(d.source) if unruled else {}
     for name in unruled:
@@ -261,19 +279,33 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         extra = schedules.get(name)
         coupled_l2 = name in coupled
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
+        wd = optimizer.weight_decay(r, lr, radius)
+        transform = optimizer.transform_for(r.param, r.geometry)
+        reading, alternatives, decay_box, chosen = None, (), (), ()
+        share = shares.get(name)
+        lazy = share is not None and share != ONE and isinstance(wd, Mono | Envelope)
+        if lazy and radius == DecayRadius.UPDATE.value and not coupled_l2 and not transform.weight_relative:
+            if run is None:
+                decay_box = (DECAY_BOX, DECAY_HORIZON)
+            else:
+                if invariant is None:
+                    from .rescaling import scale_invariant      # rescaling imports this module
+                    invariant = scale_invariant(d.graph, optimizer)
+                wd, reading, alternatives, decay_box = readings(name, wd, share, run, name in invariant)
+                chosen = (run_record(run),) if reading is not None else ()
         beta1, beta2 = ONE, ONE
         if extra:
             lr = _schedule_factor(lr, extra.lr)
             beta1, beta2 = extra.one_minus_beta1, extra.one_minus_beta2
             wd = _schedule_factor(wd, extra.weight_decay)
+            alternatives = tuple(replace(a, weight_decay=_schedule_factor(a.weight_decay, extra.weight_decay))
+                                 for a in alternatives)
             eps = _schedule_factor(eps, extra.eps)
             if coupled_l2:
                 wd = (extra.weight_decay_gradient_coupled if isinstance(extra.weight_decay_gradient_coupled, Undetermined)
                       else alpha + r.grad + extra.weight_decay_gradient_coupled)
         decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
-        transform = optimizer.transform_for(r.param, r.geometry)
         manifold = optimizer.manifold_for(r.param, r.geometry)
         plain = manifold is None and transform.plain_step
         # Certificates are conditional on execution arithmetic and bound to their update descriptors.
@@ -287,7 +319,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                      else (ONSET_EPS_SCHEDULE,))
         scheduled = () if extra is None else extra.assumes + per_token + transfer + onset_eps
         decay = ()
-        decided = () if extra is None else extra.decided
+        decided = chosen + (() if extra is None else extra.decided)
         if decayed:
             # `decay_tangent_momentum`'s step: a constant eta (not weight-relative) times a one-pole linear filter,
             # with no projection after it (a manifold or ball changes the recurrence)
@@ -297,13 +329,17 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             if tangent and invariant is None:
                 from .rescaling import scale_invariant      # rescaling imports this module
                 invariant = scale_invariant(d.graph, optimizer)
-            if tangent and name in invariant:       # decided at this use: `decay_tangent_momentum` proves it
+            # the fixed-point reading's coherent learned part has K_a = (1 + a) / (1 - a): `DECAY_FIXED_POINT` replaces both
+            coherent = reading is DecayReading.FIXED_POINT
+            if tangent and name in invariant and not coherent:     # decided at this use: `decay_tangent_momentum`
                 decided += (Decided(DECAY_EQUILIBRIUM_TANGENT.name, Decision.DERIVED,
                                     "decay_tangent_momentum: a one-pole linear step on an exactly scale-invariant "
                                     "weight"),)
-            decay = (DECAY_STEP_STATIONARITY,) + (() if tangent and name in invariant else (DECAY_EQUILIBRIUM,))
+            equilibrium = () if coherent or (tangent and name in invariant) else (DECAY_EQUILIBRIUM,)
+            decay = (DECAY_STEP_STATIONARITY,) + equilibrium
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated + decay + unit_base)), decided=decided,
+                           assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
+                           decided=decided,
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,
@@ -314,7 +350,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
-                           unit=gauge.unit, update=descriptors[name])
+                           unit=gauge.unit, update=descriptors[name], step_share=share,
+                           decay_reading=reading, decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}
 
 

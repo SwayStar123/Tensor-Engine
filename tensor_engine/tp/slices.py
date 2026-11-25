@@ -186,7 +186,7 @@ def _leaf_key(x) -> tuple:
         return "view", id(x.slices)
     if isinstance(x, torch.Tensor):
         if x.dim():
-            return "tensor", x.dtype, tuple(x.shape), x.detach().cpu().reshape(-1).view(torch.uint8).numpy().tobytes()
+            return "tensor", x.dtype, tuple(x.shape), x.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes()
         return "tensor", x.dtype, repr(x.item())
     return type(x).__name__, repr(x)
 

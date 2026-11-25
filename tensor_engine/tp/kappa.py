@@ -401,6 +401,9 @@ class _Line:
         limit.tape.recording = False        # only forwards from here: nothing is differentiated
         self.explicit = explicit
         self.grown = [(m, list(m.updates)) for m in _matrices(limit) if m.updates]
+        # what a pass is read for (`_logits`, `_input`): its other values are dropped as consumed
+        self.keep = {limit._key(readout.op.inputs[0], readout.layer, None),
+                     *((t.name, limit._final_layer(t)) for t in limit.graph.loss_inputs)}
 
     def forward(self, c: float) -> torch.Tensor:
         for key in self.explicit:
@@ -409,7 +412,7 @@ class _Line:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
         tokens, _, inputs = self.joint
         try:
-            self.limit.forward(tokens, step=1, inputs=inputs)
+            self.limit.forward(tokens, step=1, inputs=inputs, keep=self.keep)
         except Saturated as e:
             raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
         _logits(self.limit)
@@ -746,12 +749,27 @@ def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[floa
     return value, _se(psi), z * _se(psi) + particle + _step_bound(abs(step) + z * _se(psi_step), reach)
 
 
+def _alone(model, group: str) -> dict:
+    """``model``'s rules with every group but ``group`` frozen (lr None): the group steps alone."""
+    return {name: rule if name == group else replace(rule, lr=None) for name, rule in model.rules.items()}
+
+
+def _unrun(model) -> str | None:
+    """Why the limit does not run ``model`` (no derivation, unit scaling, a non-Gaussian init law, base stds), or
+    None."""
+    unrun = ["the model carries no derivation"] if model.derivation is None else []
+    unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
+        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
+        ("base std", bool(model.base_std))) if differs]
+    return f"the limit does not run this model: {'; '.join(unrun)}" if unrun else None
+
+
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Unbounded:
     if _averaged(model, h, optimizer):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
                        "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
                        "the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
-    rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
+    rules = _alone(model, h)
     seeds = tuple(range(seed, seed + replicas))
     blocks, controls, stated, reach, step = [], [], [], 0.0, None
     for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired
@@ -866,6 +884,105 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     return Ratio(value, _se(psi), (value - error, value + error))
 
 
+@dataclass(frozen=True)
+class Estimate:
+    """kappa_g(source) / kappa_h(target) at the finite virtual width 2V (`estimate`): ``value``, its Monte Carlo
+    standard error ``se`` over independent replicas, ``controls`` the control columns the pilot fitted (0: none
+    applied), ``stated`` what it rests on. No bound: not certified."""
+    value: float
+    se: float
+    controls: int
+    stated: tuple[Stated, ...]
+
+
+def _seed_row(model, group: str, optimizer, betas, batch, seq_len, data, virtual, seed, step):
+    """One replica of ``group`` stepping alone at ``seed``: (its `_Replica`, its `_controls`)."""
+    rules = _alone(model, group)
+    gen = torch.Generator().manual_seed(seed)
+    batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
+    return (_run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step),
+            _controls(model.graph, model.shape.base, data, batches))
+
+
+def _rows(sides, optimizer, settings, virtual, seeds, steps):
+    """Both sides' replicas side by side at ``seeds`` (rows: a, b at h and h / 2 per side), their controls side by
+    side, each side's step (``steps``, or its first replica's pilot) and what the runs stated."""
+    rows, controls, stated, steps = [], [], [], list(steps)
+    for seed in seeds:
+        row, control = [], []
+        for i, (model, group) in enumerate(sides):
+            replica, c = _seed_row(model, group, optimizer, *settings, virtual, seed, steps[i])
+            steps[i] = replica.step
+            row += replica.row
+            control.append(c)
+            stated += replica.stated
+        rows.append(row)
+        controls.append(torch.cat(control))
+    return torch.tensor(rows, dtype=torch.float64), torch.stack(controls), steps, stated
+
+
+def _coefficients(x: torch.Tensor, controls: torch.Tensor) -> tuple[list[int], torch.Tensor]:
+    """(the live, distinct control columns, ``x``'s regression coefficients on them) fitted on these rows (a pilot's):
+    none fitted where they give fewer than 4 rows per control (as `_adjusted`)."""
+    none = [], torch.zeros(0, x.shape[1], dtype=x.dtype)
+    if len(x) < 4:      # no fit for any control (and no std of a single row)
+        return none
+    kept = []
+    for j in range(controls.shape[1]):
+        column = controls[:, j]
+        if column.std() > 0 and not any(torch.equal(column, controls[:, k]) for k in kept):
+            kept.append(j)
+    if not kept or len(x) < 4 * len(kept):
+        return none
+    design = torch.cat((torch.ones(len(x), 1, dtype=x.dtype), controls[:, kept]), 1)
+    return kept, torch.linalg.lstsq(design, x).solution[1:]
+
+
+def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int,
+             data: DataLaw, replicas: int = REPLICAS, pilot: int = REPLICAS, virtual: int = VIRTUAL,
+             seed: int = 0) -> Estimate | Undetermined:
+    """kappa_g(source) / kappa_h(target) as a finite-2V estimate: each group stepping alone in the limit at virtual
+    width 2V only (`_run`), both on the same probe batches per seed (common random numbers, `LimitModel.stream`). An
+    independent pilot (seeds ``seed`` onwards, ``pilot`` of them) fixes each side's stencil step (its first replica's
+    `_pilot`) and the control-variate coefficients (`_coefficients`); the ``replicas`` production rows (the seeds after
+    it) are then independent, so their adjusted ratio's delta-method se is a plain sd / sqrt(R), its screen read as
+    normal (`KAPPA_SAMPLING_NORMAL`). The value is the ratio
+    of the step-Richardson-extrapolated means at 2V. Neither the width limit's particle bias nor the step term is
+    bounded or included, and no particle-expansion or step-remainder premise is used. Undetermined where the limit
+    refuses a run, a production stencil mean or the estimate is not positive, or a side's kappa is not bounded away from
+    0 by its t-quantile Monte Carlo term, or the limit does not run a model (`_unrun`)."""
+    if replicas < 2 or pilot < 1:
+        raise ValueError("the standard error needs at least two replicas and the step a pilot")
+    if virtual < 1:
+        raise ValueError(f"virtual {virtual}: the estimate runs at 2V, so V of at least 1")
+    sides, settings = ((source, g), (target, h)), (betas, batch, seq_len, data)
+    for model in (source, target):
+        probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
+        if unrun := _unrun(model):
+            return Undetermined(unrun)
+    try:
+        x, c, steps, stated = _rows(sides, optimizer, settings, 2 * virtual, range(seed, seed + pilot), (None, None))
+        kept, beta = _coefficients(x, c)
+        x, c, _, more = _rows(sides, optimizer, settings, 2 * virtual, range(seed + pilot, seed + pilot + replicas),
+                              steps)
+        y = x - c[:, kept] @ beta
+        _quadratic(y)
+        for side, at in (("source", 0), ("target", 4)):
+            kappa, psi, _ = _delta(lambda m: _richardson(m[at:at + 4]), y)
+            if _quantile(replicas) * _se(psi) >= kappa:
+                return Undetermined(f"the {side}'s kappa {kappa:.4g} at 2V is not bounded away from 0 by its Monte "
+                                    "Carlo term")
+        value, psi, _ = _delta(lambda m: _richardson(m[:4]) / _richardson(m[4:]), y)
+    except LimitRefusal as e:
+        return Undetermined(str(e))
+    except LogitsGrow as e:
+        return Undetermined(f"the limit refuses: {e}")
+    if value <= 0:
+        return Undetermined(f"the ratio estimate {value:.4g} is not positive")
+    return Estimate(value, _se(psi), len(kept),
+                    tuple(dict.fromkeys((*stated, *more, KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL))))
+
+
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
                 replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
                 groups=None) -> dict[str, FirstStep | Undetermined]:
@@ -882,12 +999,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
-    unrun = ["the model carries no derivation"] if model.derivation is None else []
-    unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
-        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
-        ("base std", bool(model.base_std))) if differs]
-    if unrun:
-        return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
+    if unrun := _unrun(model):
+        return {h: Undetermined(unrun) for h in groups}
     found = {}
     for h in groups:
         try:

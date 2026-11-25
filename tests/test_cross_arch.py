@@ -322,6 +322,23 @@ def test_layers_alike_by_structure_do_not_pair_in_graph_order(target_order):
             f"sources {pair} <-> targets {pair}")
 
 
+def test_matching_without_first_steps_is_the_matching_with_them():
+    """`kappa=False` runs no first step (each undetermined, "first steps not run"), and matching, shares, gates and the
+    unmatched reasons are those of the run with first steps: a Monte Carlo kappa is never shown equal either way."""
+    base = {"vocab": 64, "d": 32, "ff": 32}
+    source, target = (_model(_gated_blocks(order, 2), base) for order in (["mixer", "glu"], ["extra", "mixer", "glu"]))
+    with_steps = _part_for_models(source, target, seq_len=4)
+    without = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4,
+                                data=_kappa(source)["data"], kappa=False)
+    def matching(part):
+        return {name: ([m.name for m in g.matches], g.unmatched, g.gates, g.shares, g.share, g.factors)
+                for name, g in part.groups.items()}, part.unmatched_sources
+    assert matching(without) == matching(with_steps)
+    skipped = Undetermined("first steps not run")
+    assert all(g.first_step != skipped for g in with_steps.groups.values())
+    assert all(g.first_step == skipped for g in without.groups.values())
+
+
 def _mixer_and_mlp(mixer_gate: str, gated_mlp: bool) -> Graph:
     """A gated mixer mx_o((mx_a x) * ``mixer_gate``(mx_g x)), then a ReLU MLP, or (``gated_mlp``) a GELU MLP multiplied
     by a sigmoid of its own projection W_gate, on one skip-add stream."""

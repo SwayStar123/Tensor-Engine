@@ -49,7 +49,7 @@ def test_complete_d_p_transformer():
     rules = parameterize(d, ADAM)
     for (param, quantity), claimed in ref.COMPLETE_D_P_TRANSFORMER.items():
         r = rules[param]
-        got = {"adam_lr": r.lr, "adam_eps": r.eps, "init_std": r.init_std}[quantity]
+        got = {"adam_lr": r.lr, "adam_eps": r.eps, "init_std": r.init_std, "weight_decay": r.weight_decay}[quantity]
         if ("COMPLETE_D_P_TRANSFORMER", param, quantity) in ref.KNOWN_DISAGREEMENTS:
             assert got != claimed, f"{param} {quantity} now agrees; remove from KNOWN_DISAGREEMENTS"
             continue

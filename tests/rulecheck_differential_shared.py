@@ -912,9 +912,9 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
         (`solve._propagate`'s `claims_used` feeds `_unattained_inputs`)."""
         if not memoise:
             compute()
-        elif key in done:
+        elif key in done and done[key][1].replayable():
             done[key][1].replay()
-        else:
+        else:       # a first run, or one logged without the readings this caller collects
             done[key] = keep, rule_memo.recorded(compute)[1]
 
     def along(op, rates):

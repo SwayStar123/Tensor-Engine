@@ -304,7 +304,9 @@ ADAM_EPS0_DEGENERATE_NO_LIMIT = Claim(
                "update g/(|g| + ε/n) → sign g, also where g = 0). So for every ε > 0 the test tends to 0 in "
                "probability, the ε → 0⁺ limit exists at each width, and the width limit at ε = 0 does not exist; the "
                "limit in probability at ε = 0 is not the limit of the ε > 0 ones. Under all the hypotheses of `SgReg` "
-               "the T = 1 limit at ε = 0 exists (`adam_eps0_one_step_limit`); T ≥ 2 is open."),
+               "the T = 1 limit at ε = 0 exists (`adam_eps0_one_step_limit`). At later times, one hidden layer "
+               "has an all-finite-T result under a first-gradient condition (`adam_eps0_shallow_predictions`) "
+               "and a two-step logit counterexample for a tuned loss (`adam_eps0_two_step_counterexample`)."),
     terms=(),
     lean_identity="""
 ∀ (η β₁ β₂ : ℝ),

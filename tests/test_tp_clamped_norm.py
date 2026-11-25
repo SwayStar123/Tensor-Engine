@@ -1,18 +1,22 @@
 """The TP limit of a clamped L2 norm (`F.normalize`) over a fixed head dim, heads growing (`norm._clamped_l2`): x / eps
-on the rows the clamp binds, x / ||x|| on the rest, each exact; and of any normaliser over a fixed statistic
+on the rows the clamp binds, x / ||x|| on the rest, each exact; its branch decided on untracked particle noise under
+`CLAMP_BRANCH_PARTICLES` (eps > 0), refused at eps = 0; and of any normaliser over a fixed statistic
 (`norm._tail_guard`): eps-free, refused over at most 4 entries, where its gradient's mean square or that mean square's
 particle estimate reads a divergent moment of the input's law near 0; with eps kept, stated."""
 from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
+import itertools
 from types import SimpleNamespace
 
 import pytest
 import torch
+from scipy.stats import ks_2samp
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import FIXED_EPS_PARTICLES
+from tensor_engine.assumptions import CLAMP_BRANCH_PARTICLES, FIXED_EPS_PARTICLES
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.primitives.norm import _outgrows
+from tensor_engine.tp import finite
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Floor, Series, Term
@@ -41,17 +45,69 @@ def test_clamped_norm_limit_matches_finite_width():
     """Values and gradients (W_q's steps go through the clamped norm's backward) agree with finite width, which
     approaches the limit, at the data seeds the review found dk = 4 failing at and seed 3; grad W_q is compared wherever
     its lower orders have converged at ratio 8 (seeds 1, 2, 3 under `LimitModel.stream`'s draws); the residual assumptions are reported. After the step the clamp's
-    branch reads the updated W_q's sampled coefficients, whose noise is untracked: that decision alone is refused."""
+    branch reads the updated W_q's untracked noise: stated (`CLAMP_BRANCH_PARTICLES`), not refused."""
     compared = []
     for seed in (0, 1, 2, 3, 4):
         tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
         cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True)
-        assert_matches(cmp, 8, at_least=8, refusals=(UNTRACKED,))
-        assert cmp.refusals == [f"q@0: {UNTRACKED} W_q__0 (updated)"]
+        assert_matches(cmp, 8, at_least=8, stated=(CLAMP_BRANCH_PARTICLES,))
+        assert cmp.refusals == []
         assert_converges(cmp)
-        assert cmp.stated == []       # eps kept at order 0, the input's order 8 above the threshold
+        assert cmp.stated == [("q", CLAMP_BRANCH_PARTICLES)]     # eps kept at order 0, the input's order 8 above 4
         compared += [seed for key, *_ in cmp.errors(8) if key[1][0] == "grad W_q"]
     assert set(compared) == {1, 2, 3}
+
+
+def test_a_zero_eps_clamp_on_untracked_noise_refuses():
+    """At eps = 0 the clamp is x / ||x||, discontinuous at 0 (no threshold its branches agree on): a branch decided on
+    the updated W_q's untracked noise is refused (`select.UNTRACKED`), not stated."""
+    tokens, targets, inputs = data(positions=4, dense=8)
+    model = limit_model(heads_graph(eps=0.0))
+    model.train(tokens, targets, 1, inputs=inputs)
+    assert model.refusals == [f"q@0: {UNTRACKED} W_q__0 (updated)"]
+    assert ("q", CLAMP_BRANCH_PARTICLES) not in model.stated
+
+
+def test_a_clamp_on_a_gaussian_products_noise_passes_the_finite_width_step_check():
+    """The clamp's input through a matrix whose two sides grow: after Adam's step its branch reads the Z-dot regression
+    and the update's sampled moments (stated, not refused). Each row's change ||q_1 - q_0|| (q is unit-norm, so its RMS
+    rows are vacuous) passes a sanity check against the width-32 network: the largest KS distance between the
+    limit's rows (4 seeds, 128 particles) and the network's (4 seeds disjoint from them, equal seeds share init draws;
+    128 heads) is within the largest among each side's own seeds at those sizes, and a 25% larger step's smallest
+    exceeds it (the detector fires). No row crosses eps here (the step grows every row): the premise's jump terms are
+    not exercised."""
+    lr = 0.02
+    g = Graph()
+    heads, dk, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("hv", width=1)
+    a = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "tanh", name="a")
+    q = g.norm(g.linear(a, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2", clamp=True)
+    g.loss(g.linear(g.reshape(q, (hv,), "merge"), g.dim("out"), "W_out"))
+    base = {**BASE, "d": 16}
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    tokens, targets, inputs = data(positions=4, dense=8)
+
+    def moved(values):
+        return (values[1][("q", 0)] - values[0][("q", 0)]).double().pow(2).sum(-1).sqrt().flatten().numpy()
+
+    def limit_rows(seed, scale=1.0):
+        trace = LimitModel(g, d, rules, ADAM, base, base_lr=lr * scale, virtual=32, sample=256, seed=seed,
+                           base_eps=None).train(tokens, targets, 1, inputs)
+        assert trace.refusals == [] and trace.stated == [("q", CLAMP_BRANCH_PARTICLES)]
+        return moved([{k: v.coef(0) for k, v in values.items()} for values in trace.values])
+
+    def network_rows(seed):
+        return moved(finite.finite_trace(g, d, rules, ADAM, base, {"width": 32.0}, tokens, targets, 1, base_lr=lr,
+                                         base_eps=None, seed=seed, inputs=inputs)["values"])
+
+    def ks(a, b):
+        assert len(a) == len(b)
+        return ks_2samp(a, b).statistic
+    ours, theirs = [limit_rows(s) for s in range(4)], [network_rows(s) for s in range(10, 14)]
+    larger = [limit_rows(s, 1.25) for s in range(4)]
+    null = [ks(a, b) for side in (ours, theirs) for a, b in itertools.combinations(side, 2)]
+    assert max(ks(a, b) for a, b in itertools.product(ours, theirs)) <= max(null)
+    assert min(ks(a, b) for a, b in zip(larger, theirs)) > max(null)
 
 
 def test_the_clamp_and_an_added_eps_have_one_limit():

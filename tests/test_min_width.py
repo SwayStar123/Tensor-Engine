@@ -23,6 +23,7 @@ from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INI
                                         RESIDUAL_INIT_WINDOW, FirstLayerConstants)
 from tensor_engine.claims.rates_pair import MLP_TRAINING_STEP_RATE
 from tensor_engine.exponents import Envelope, Mono
+from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.netsor import program
@@ -424,8 +425,7 @@ def test_outside_the_class_is_undetermined_with_its_reason():
     model = model_of(graph, ADAM, width=32, vocab=50, heads=2, head_dim=16, d_ff=32, d_model=32)
     result = min_width.min_widths(model, 2.0, 0.25)
     assert set(result) == set(graph.params)
-    coefficients = {f.name for rule in model.rules.values() for f in dataclasses.fields(rule)
-                    if isinstance(getattr(rule, f.name), (Mono, Envelope, Undetermined))} - {"multiplier", "init_std"}
+    coefficients = set(COEFFICIENTS) - {"multiplier", "init_std"}
     assert coefficients == set(min_width.OPTIMIZER_FIELDS)
     for name, certificates in result.items():
         rule = model.rules[name]

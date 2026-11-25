@@ -338,3 +338,9 @@ def test_a_chunk_of_a_parameter_is_refused():
     with pytest.raises(FrontendError, match=r"^getitem: chunk of parameter 'q.weight' is not supported: a parameter "
                                             r"view is selected by indexing$"):
         _trace(lambda m, q, k: F.linear(q, m.q.weight.chunk(2)[0]))
+
+
+def test_a_free_entry_naming_no_module_is_refused():
+    with pytest.raises(FrontendError, match=r"free names \['missing'\]"):
+        trace(lambda w: _Block(w, lambda self, x, y: x + y), TOKENS, (32, 64), {"x": "BTF"},
+              free={"missing": ("width",)})

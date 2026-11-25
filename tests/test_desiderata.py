@@ -407,7 +407,9 @@ def _scalar_shifts(kind: str = "layer", per_feature: bool = False, side: str | N
     logits = g.linear(z, d_out, "W_out")
     if side is not None:
         w_side = g.linear(x, n if per_feature else one, "w_side", shared="w")
-        shifted = g.expand(w_side, (d_out,), "side", new=()) if side == "shift" else g.linear(w_side, d_out, "W_s")
+        # a per-feature w_side (n) is not whole repeats of d_out: it reaches the side through a map
+        broadcast = side == "shift" and not per_feature
+        shifted = g.expand(w_side, (d_out,), "side", new=()) if broadcast else g.linear(w_side, d_out, "W_s")
         logits = g.add(logits, shifted, "logits")
     g.loss(logits)
     g.freeze("W_in")
