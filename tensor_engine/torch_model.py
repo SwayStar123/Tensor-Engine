@@ -69,7 +69,7 @@ class Shape:
     def size(self, graph: Graph, dim_name: str) -> int:
         d = graph.dims[dim_name]
         d.validate_extent(self.base[dim_name])
-        return max(1, round(self.base[dim_name] * d.size.value(self.ratios)))
+        return max(1, d.size.count(self.ratios, self.base[dim_name]))
 
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
@@ -80,7 +80,7 @@ class Shape:
         ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
         start = graph.tensors[stream].producer
         depth = of(start).stream_depth(start)
-        return max(1, round(self.base_blocks(stream) * depth.value(self.ratios)))
+        return max(1, depth.count(self.ratios, self.base_blocks(stream)))
 
     def base_blocks(self, stream: str) -> int:
         if stream not in self.base_depth:
@@ -602,15 +602,16 @@ class GraphModel(torch.nn.Module):
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
-                 base_weight_decay: float | None = None, *, base_betas: tuple[float, float]) -> list[dict]:
+                 base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
+                 base_steps: float | None = None) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an
     engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`. Every coefficient is
     normalised at the model's base build, as the rest of the engine model (`Scale.value`)."""
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
-                               base_weight_decay=base_weight_decay, base_betas=base_betas,
-                               evaluate=lambda scale, ratios, what: scale.value(ratios))
+                               base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
+                               evaluate=lambda value, ratios, what, base: value.value(ratios, base))
 
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:

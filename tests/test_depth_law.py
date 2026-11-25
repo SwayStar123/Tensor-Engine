@@ -1,7 +1,9 @@
 """The finite-depth law (`depth_law`): each coefficient's factor L^e_ind (1 + (L - 1) rho)^(e_coh - e_ind), its ends
 and its local exponent read against the exponent solutions the engine derives (never hand-written numbers)."""
 import dataclasses
+import decimal
 import math
+import time
 from fractions import Fraction
 
 import pytest
@@ -179,7 +181,154 @@ def test_rho_is_an_exact_rational_in_the_unit_interval(rho):
         RunCoherence(rho, 0)
 
 
-@pytest.mark.parametrize("drift", (Fraction(-1, 4), 0.5))
-def test_the_drift_is_an_exact_nonnegative_rational(drift):
+def test_extreme_drifts_neither_overflow_nor_underflow():
+    """rho_0 = 0 stays 0 at any drift; a drift past float range is exact at the base depth, 0 below it, refused above
+    it; a tiny rho_0 raised by a steep drift is exact."""
+    assert RunCoherence(Fraction(0), Fraction(-2048)).at(8, 4) == 0
+    huge = RunCoherence(Fraction(1, 2), Fraction(-(10 ** 400)))
+    assert (huge.at(4, 4), huge.at(2, 4)) == (0.5, 0.0)
+    with pytest.raises(ValueError, match="> 1"):
+        huge.at(8, 4)
+    tiny = RunCoherence(Fraction(1, 2 ** 2000), Fraction(-1000))
+    assert tiny.at(8, 4) == pytest.approx(2.0 ** -1000, rel=1e-12, abs=0)
+
+
+HUGE = 4 * 10 ** 6
+NEAR = 10 ** 59
+
+
+@pytest.mark.parametrize("rho, drift, depth, base", [
+    (Fraction(1, 1000), Fraction(-3), 40, 4),
+    ((Fraction(4.000844421851525) / 4) ** -2, Fraction(-2), 4.000844421851525, 4),     # a float depth's ratio near 1
+    (Fraction(1, 4), Fraction(1, 2), 1, 16)])                                          # a fractional g below L0
+def test_rho_t_equal_to_one_is_decided_exactly(rho, drift, depth, base):
+    """rho_T = 1 exactly is admitted; a drift steeper by 1e-55 is refused, one shallower admitted."""
+    assert RunCoherence(rho, drift).at(depth, base) == 1
+    delta = Fraction(1, 10 ** 55) if drift > 0 else -Fraction(1, 10 ** 55)
+    with pytest.raises(ValueError, match="> 1"):
+        RunCoherence(rho, drift + delta).at(depth, base)
+    assert RunCoherence(rho, drift - delta).at(depth, base) <= 1
+
+
+def test_values_near_one_keep_their_digits():
+    """Review cases: 1e-60 inside the endpoint is admitted; a ratio 1 + 1e-59 under g = 1e53 keeps its value
+    (0.5 e^-1e-6, not the 0.5 a rounded log of each depth gives); 0.99 times a 4e6-bit endpoint is 0.99."""
+    assert RunCoherence(Fraction(1, 1000), -3 + Fraction(1, 10 ** 60)).at(40, 4) == 1.0
+    assert RunCoherence(Fraction(1, 2), Fraction(10 ** 53)).at(NEAR + 1, NEAR) == pytest.approx(
+        0.5 * math.exp(-1e-6), rel=1e-14, abs=0)
+    assert RunCoherence(Fraction(99, 100 << HUGE), Fraction(-HUGE)).at(8, 4) == pytest.approx(0.99, rel=1e-14, abs=0)
+
+
+def test_a_huge_exact_endpoint_is_admitted_and_its_neighbours_decided():
+    """rho_0 = 2^-4e6, g = -4e6, L / L0 = 2 is rho_T = 1 with a root of order 1: decided exactly, within seconds; a
+    drift 1e-55 away either side is decided."""
+    start = time.perf_counter()
+    assert RunCoherence(Fraction(1, 1 << HUGE), Fraction(-HUGE)).at(8, 4) == 1
+    assert time.perf_counter() - start < 10
+    with pytest.raises(ValueError, match="> 1"):
+        RunCoherence(Fraction(1, 1 << HUGE), -HUGE - Fraction(1, 10 ** 55)).at(8, 4)
+    assert RunCoherence(Fraction(1, 1 << HUGE), -HUGE + Fraction(1, 10 ** 55)).at(8, 4) == 1.0
+
+
+def test_an_exact_endpoint_is_decided_from_its_cheaper_side():
+    """Review 6: rho_0 = 1/3, g = -1/2001, L / L0 = 3^2001 is rho_T = 1 exactly; the root is taken from rho_0's side
+    (order 1), so it is admitted at once, not refused."""
+    start = time.perf_counter()
+    assert RunCoherence(Fraction(1, 3), Fraction(-1, 2001)).at(3 ** 2001, 1) == 1
+    assert time.perf_counter() - start < 1
+
+
+def test_an_exact_endpoint_behind_two_costly_roots_is_decided_exactly():
+    """Outside the domain (a depth of 3^2003): rho_0 = 3^-2001, g = -2001/2003, L / L0 = 3^2003 is rho_T = 1 exactly,
+    both roots past ROOT_BUDGET; the tie is decided over a coprime base (`certified.product_is_one`), no root taken."""
+    assert RunCoherence(Fraction(1, 3 ** 2001), Fraction(-2001, 2003)).at(3 ** 2003, 1) == 1
+
+
+@pytest.mark.parametrize("bits", (1100, 10 ** 5))
+def test_the_transfer_keeps_huge_depths_relative(bits):
+    """Review 5: L0 = 2^bits, L = 2 L0, rho_0 = 1/L0, g = -1: rho_T = 2 / L0 underflows a float but (L - 1) rho_T is
+    about 4; a coefficient with exponents (-1/2, -1) transfers by 2^-1/2 ((1 + 4) / (1 + 1))^-1/2 = 5^-1/2, to a few
+    roundings at any bits ((L - 1) rho_T one certified log, no cancellation growing with ln L)."""
+    derivation = derive_for(deep_transformer(), ADAM)
+    base = 2 ** bits
+    law = depth_factors(derivation, ADAM, base, 2 * base, RunCoherence(Fraction(1, base), Fraction(-1)))
+    exact = ((1 + (2 * base - 1) * Fraction(2, base)) / (1 + (base - 1) * Fraction(1, base)))
+    branch = [f for f in law.factors.values() if (f.independent, f.coherent) == (Fraction(-1, 2), -1)]
+    assert branch and all(f.ratio == pytest.approx(float(2 * exact) ** -0.5, rel=1e-15, abs=0) for f in branch)
+
+
+def test_a_large_ratio_under_a_moderate_root_order_is_fast():
+    """The review-4 hang: L / L0 = (2^3003000 + 1) / 3 under g = -1/1001: rho_0's side (root order 1) rejects equality
+    without the 1001st root of a 3e6-bit integer, and the logs decide rho_T > 1, within seconds."""
+    start = time.perf_counter()
+    with pytest.raises(ValueError, match="> 1"):
+        RunCoherence(Fraction(1, 3), Fraction(-1, 1001)).at(2 ** 3003000 + 1, 3)
+    assert time.perf_counter() - start < 10
+
+
+@pytest.mark.parametrize("depth", (0, -2.0, 0.0, float("inf"), float("nan")))
+def test_a_depth_must_be_positive_and_finite(depth):
+    with pytest.raises(ValueError, match="positive and finite"):
+        RunCoherence(Fraction(1, 2), Fraction(1, 2)).at(depth, 1)
+
+
+@pytest.mark.parametrize("power, outcome", ((4000, "> 1"), (6000, "undecided at precision")))
+def test_a_comparison_past_the_operand_domain_is_decided_or_refused(power, outcome):
+    """Outside the domain (a 13300-bit, a 19900-bit rho_0): rho_T = 1 + 10^-power relative is decided above 1 where the
+    cap's digits resolve it, refused as undecided where they do not; never rounded to 1."""
+    with pytest.raises(ValueError, match=outcome):
+        RunCoherence(Fraction(10 ** power + 1, 10 ** power << 10), Fraction(-10)).at(8, 4)
+
+
+def test_review_7_ties_and_admission_are_decided():
+    """Review 7: the transfer of (-1/2, -1) at L0 = 1, L = 4, g = 0 equal to the midpoint m = 1/2 - 2^-55 rounds
+    half-even to 0.5 (a rational rho_T's tie decided exactly); a rho_T just above the midpoint below 1 is admitted
+    without rounding it, and its transfer is 0.5."""
+    m = Fraction(1, 2) - Fraction(1, 2 ** 55)
+    tie = RunCoherence((1 / (4 * m * m) - 1) / 3, 0)
+    assert depth_law._transfer(tie, 1, 4, Fraction(-1, 2), Fraction(-1)) == 0.5
+    near = RunCoherence((1 - Fraction(1, 2 ** 54)) * (1 + Fraction(1, 2 ** 10000)) / 2, Fraction(-1))
+    near.admit(2, 1)
+    assert depth_law._transfer(near, 1, 2, Fraction(-1, 2), Fraction(-1)) == 0.5
+
+
+def test_the_callers_decimal_context_is_not_read():
+    """rho_T's arithmetic runs in private contexts: a caller's low precision and trapped signals change nothing."""
+    cases = [(Fraction(1, 2), Fraction(0), 4), (Fraction(1, 2), Fraction(0), 16), (Fraction(1, 2), Fraction(1, 2), 16),
+             (Fraction(1, 2), Fraction(-1, 2), 16), (Fraction(1, 2), Fraction(10 ** 400), 16),
+             (Fraction(1, 1000), -3 + Fraction(1, 10 ** 60), 40)]
+    expected = [RunCoherence(rho, g).at(depth, 4) for rho, g, depth in cases]
+    with decimal.localcontext() as ctx:
+        ctx.prec = 3
+        for signal in (decimal.Inexact, decimal.Rounded, decimal.Underflow, decimal.Subnormal, decimal.Clamped):
+            ctx.traps[signal] = True
+        assert [RunCoherence(rho, g).at(depth, 4) for rho, g, depth in cases] == expected == [0.5, 0.5, 0.25, 1.0,
+                                                                                              0.0, 1.0]
+        for g in (Fraction(-1), -Fraction(10 ** 400)):
+            with pytest.raises(ValueError, match="> 1"):
+                RunCoherence(Fraction(1, 2), g).at(16, 4)
+
+
+def test_the_drift_is_an_exact_rational_of_either_sign():
+    assert RunCoherence(Fraction(1, 2), Fraction(-1, 4)).drift == Fraction(-1, 4)
     with pytest.raises(ValueError):
-        RunCoherence(Fraction(1, 2), drift)
+        RunCoherence(Fraction(1, 2), 0.5)
+
+
+def test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one(case):
+    """Rising rho (g < 0) is admitted: the factor is the law's formula at rho_0 (L / L0)^-g, not the common-rho one, and
+    a steep one leaves the ends' bounds; a g that takes rho past 1 at the target is refused."""
+    derivation, optimizer, _ = case
+    rho, drift = Fraction(1, 10), Fraction(-1, 10)
+    target = float(rho) * (L / L0) ** 0.1
+    for key, factor in depth_factors(derivation, optimizer, L0, L, RunCoherence(rho, drift)).factors.items():
+        formula = ((L / L0) ** float(factor.independent) * ((1 + (L - 1) * target) / (1 + (L0 - 1) * float(rho)))
+                   ** float(factor.coherent - factor.independent))
+        assert factor.ratio == pytest.approx(formula, rel=1e-12), key
+        if factor.independent != factor.coherent:            # P401: not the formula under a common rho
+            common = factor.at(L, float(rho)) / factor.at(L0, float(rho))
+            assert factor.ratio != pytest.approx(common, rel=1e-6), key
+    steep = depth_factors(derivation, optimizer, L0, L, RunCoherence(rho, Fraction(-1))).factors.values()
+    assert any(not f.bounds[0] <= f.ratio <= f.bounds[1] for f in steep if f.independent != f.coherent)
+    with pytest.raises(ValueError, match="> 1"):
+        depth_factors(derivation, optimizer, L0, L, RunCoherence(Fraction(1, 2), Fraction(-1, 2)))

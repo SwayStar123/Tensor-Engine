@@ -6,6 +6,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 import mpmath as mp
+import numpy as np
 import pytest
 
 from tensor_engine import crossover as crossover_module
@@ -115,7 +116,8 @@ def test_the_routed_positions_crossover_reads_the_constants_its_lean_identity_fi
     value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term P k / N
     falls to 1 at 16x the base experts; P over-reads n, so an upper bound, with no unit constant stated."""
     assert "= (1 : ℝ) * 1 + (1 : ℝ) * (n * q)" in ROUTED_EFFECTIVE_POSITIONS.lean()
-    assert "= (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(2.0, 1.0)).lean()
+    two = replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(Fraction(2), Fraction(1)))
+    assert "= (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in two.lean()
     with pytest.raises(KeyError, match=r"\{t0\}"):
         replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=None).lean()
     experts = Mono.of(experts=1)
@@ -235,6 +237,53 @@ def test_reach_reads_the_direction_off_the_probes():
                                                           "probes give no direction or coefficient")
     assert reach(c, 0, None, step, 0) == Reach(c, MIXED, None, "it changes under some probes of the claim and not "
                                                                "under others")
+
+
+def test_slope_shift_is_the_dropped_terms_range_on_the_grid():
+    """One unmixed crossover lowering a row: the low end is the least-squares slope of (kappa / p) ln(1 + b u) at its
+    crossover's b, the high end 0, and a raising one mirrors it; a path mix may read it twice (`PATH_MIX`); no crossover
+    adds nothing; a claim that is not an identity, or an unknown crossover, derives no range."""
+    c = replace(next(iter(derive_for(head(), ADAM).crossovers["delta", "head"])), crossover=2.0)
+    ratios = np.array([1, 2, 4, 8, 16, 32], dtype=float)
+    x = np.log(ratios)
+    lowers = Reach(c, LOWERS, 1)
+    q, gap = lowers.law()
+    rate = float(q * gap)
+    low = np.polyfit(x, np.log1p(2.0 ** rate * ratios ** -rate) / float(q), 1)[0]
+    shift = crossover_module.slope_shift
+    assert shift([lowers], ratios, x) == pytest.approx((low, 0.0)) and low < 0
+    assert shift([Reach(c, LOWERS, 1, tied=True)], ratios, x) == pytest.approx((low, 0.0))
+    raised = shift([Reach(c, RAISES, Fraction(-1))], ratios, x)
+    assert raised == pytest.approx((0.0, -low))
+    assert shift([], ratios, x) == (0.0, 0.0)
+    assert shift([Reach(replace(c, kind="bound"), LOWERS, 1)], ratios, x) is None
+    assert shift([Reach(replace(c, crossover=None), LOWERS, 1)], ratios, x) is None
+    assert shift([lowers], ratios[::-1], x[::-1]) is None
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_slope_shift_bounds_every_coefficient_in_its_box(tied):
+    """Two crossovers on one row, lowering or raising: the slope of the law at coefficients drawn in the box (a path
+    mix's atom reading each in both amplitudes, or not) lies within the derived range."""
+    base = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    ratios = np.array([1, 2, 4, 8, 16, 32], dtype=float)
+    x = np.log(ratios)
+    rng = np.random.default_rng(0)
+    for direction, coefficient in ((LOWERS, Fraction(1)), (RAISES, Fraction(-1))):
+        reached = [Reach(replace(base, crossover=cross), direction, coefficient, tied=tied) for cross in (0.5, 3.0)]
+        low, high = crossover_module.slope_shift(reached, ratios, x)
+        assert low < high and 0.0 in (low, high)
+        q = float(base.power / coefficient)
+        rates = [float(base.power * (base.leading - base.dropped))] * 2
+        caps = [r.crossover.crossover ** rate for r, rate in zip(reached, rates)]
+        for _ in range(200):
+            b = rng.uniform(0, 1, 2) * caps
+            if tied:        # an atom: each crossover read in both amplitudes or not at all
+                s = rng.integers(0, 2, 2) * 2
+                y = sum(s_k / 2 * np.log1p(b_k * ratios ** -rate) / q for s_k, b_k, rate in zip(s, b, rates))
+            else:
+                y = np.log1p(sum(b_k * ratios ** -rate for b_k, rate in zip(b, rates))) / q
+            assert low - 1e-12 <= np.polyfit(x, y, 1)[0] <= high + 1e-12
 
 
 def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
@@ -635,4 +684,4 @@ def test_a_saturated_crossover_scaled_by_a_factor_below_one_is_unknown_not_nan()
     tolerance = 1e-4
     assert above.min_ratio(tolerance) is None and below.max_ratio(tolerance) is None
     assert replace(above, leading=Fraction(1)).min_ratio(0.1) == math.inf       # factor 9
-    assert replace(above, crossover=1.0).min_ratio(tolerance) == 0.0    # finite: the underflow is a true zero
+    assert replace(above, crossover=1.0).min_ratio(tolerance) == 5e-324     # 0.5^(20000/3), rounded up

@@ -1,5 +1,6 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 import math
+from copy import deepcopy
 from dataclasses import replace
 from functools import partial
 from types import MethodType, SimpleNamespace
@@ -11,14 +12,16 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, stack_stream, trace
+from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
-                                           VALUE_SHARED, matmul, reverse_subtract, sdpa, subtract, usable_roles)
+                                           UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
+                                           usable_roles)
+from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change,
-                                    _ModuleRecorder, _module_measure, _node_positions, _rms, expected_quantities, fired,
-                                    measured, module_conformance, off)
+from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change, _corresponds,
+                                    _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
+                                    expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -27,7 +30,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
-MODULE_SEEDS = 8
+MODULE_SEEDS = 10
 
 
 class BiaslessMLP(nn.Module):
@@ -115,31 +118,6 @@ def test_user_module_conformance_small_frontend_model(mlp_case):
     assert checks["width"]
     assert expected_quantities(traced.graph) <= measured(checks["width"])
     assert off(checks["width"], MODULE_SIZES) == []
-
-
-class AffineMLP(nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.up, self.norm, self.down = nn.Linear(16, width), nn.LayerNorm(width), nn.Linear(width, 8)
-
-    def forward(self, x):
-        return self.down(self.norm(self.up(x)))
-
-
-def test_module_lowering_internals_are_listed_unobservable():
-    """A module lowered to several ops (a biased Linear, an affine LayerNorm) is observed at its output only: the
-    intermediates fail explicitly, or are listed with ``allow_unobservable``, and everything else is measured."""
-    traced = trace(AffineMLP, EXAMPLE, (16, 32), {"x": "BF"})
-    derivation = derive(traced.graph)
-    rules = parameterize(derivation, ADAM)
-    with pytest.raises(UnsupportedMeasurementError, match="up.weight"):
-        module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
-    result = module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1, allow_unobservable=True)
-    hidden = {(u.quantity, u.name) for u in result.unobservable}
-    assert hidden == {(q, name) for q in ("forward", "grad", "delta") for name in ("up.weight", "norm.weight",
-                                                                                  "down.weight")}
-    assert {u.reason for u in result.unobservable if u.name == "up.weight"} == {"internal to the lowering of up"}
-    assert expected_quantities(traced.graph) - hidden <= measured(result["width"])
 
 
 @pytest.mark.slow
@@ -285,7 +263,11 @@ def test_the_reference_registry_declares_when_a_reference_cannot_reproduce_its_o
     roles, obstacle = usable_roles(sdpa_node, dropout_p=(0.0, 0.1))
     assert roles == frozenset() and "dropout mask" in obstacle
     assert usable_roles(SimpleNamespace(op="call_method", target="matmul")) == ({OPERAND_SHARED}, None)
-    assert usable_roles(SimpleNamespace(op="call_module", target="matmul")) == (frozenset(), None)
+    owner = nn.ModuleDict({"matmul": nn.MultiheadAttention(8, 2),
+                           "proj": nn.modules.linear.NonDynamicallyQuantizableLinear(8, 8)})
+    module = partial(SimpleNamespace, op="call_module", graph=SimpleNamespace(owning_module=owner))
+    assert usable_roles(module(target="matmul")) == (frozenset(), None)        # by class, not by name
+    assert usable_roles(module(target="proj")) == ({UNBIASED}, None)           # a subclass: its nearest base's
 
 
 def test_the_matmul_reference_equals_the_fused_op_and_broadcasts_its_second_operand():
@@ -370,6 +352,266 @@ def test_a_float_subtraction_is_measured_through_its_node_and_its_negated_subtra
     assert off(result["width"], MODULE_SIZES) == []
 
 
+class HandRMSNorm(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+        self.weight = nn.Parameter(torch.ones(width))
+
+    def forward(self, x):
+        h = self.up(x)
+        return self.down(h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + 1e-6) * self.weight)
+
+
+def test_a_hand_written_rms_norm_is_measured_on_the_canonical_graph_the_trace_recorded():
+    """The trace renames the hand-written norm to one `rms_norm` node; the module measurement executes that graph."""
+    traced, result = _conformance(HandRMSNorm, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    norm = next(name for name, node in traced.tensor_nodes.items() if node == "rms_norm")
+    assert {(q, norm) for q in ("forward", "grad", "delta")} <= measured(result["width"])
+    assert off([c for c in result["width"] if c.name == norm], MODULE_SIZES) == []
+
+
+class OffsetGain(nn.Module):
+    """Gemma's RMS norm gain ``1 + w``, w zero at init."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+        self.weight = nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        return self.down(F.rms_norm(self.up(x), (self.up.out_features,)) * (1.0 + self.weight))
+
+
+def test_a_class_zero_at_init_has_its_decay_listed_unchecked_and_the_others_measured():
+    """A weight zero at init decays nothing in the first step, whatever its init rule (here the gain's offset is 1)."""
+    traced, result = _conformance(OffsetGain, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    assert result.unchecked["width"][("decay", "weight")] == "zero at init: the first step has no weight to decay"
+    assert {c.name for c in result["width"] if c.quantity == "decay"} == {"up.weight", "down.weight"}
+
+
+class FlooredLM(nn.Module):
+    """Token embedding, a hidden width the builder floors (Llama's ``int(8 * width / 3)``), a head."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.head = nn.Embedding(32, width), nn.Linear(width, 32, bias=False)
+        self.up = nn.Linear(width, int(8 * width / 3), bias=False)
+        self.down = nn.Linear(int(8 * width / 3), width, bias=False)
+
+    def forward(self, idx):
+        return self.head(self.down(torch.relu(self.up(self.emb(idx)))))
+
+
+def test_use_counts_read_an_embeddings_ids_and_a_floored_dim_at_their_built_sizes(monkeypatch):
+    """SOAP's counted uses are checked on the executed inputs: the embedding's ids as their one-hot encoding and the
+    down projection's floored input at its built size (341 at width 128, not 4 * 85); one count off fires."""
+    from tensor_engine import SOAP
+    from tensor_engine import validate
+    example = lambda model: (torch.randint(0, 32, (2, 8)),)  # noqa: E731
+    traced = trace(FlooredLM, example, (32, 64), {"idx": "BT"})
+    derivation = derive_for(traced.graph, SOAP)
+    rules = parameterize(derivation, SOAP)
+    assert {"emb.weight", "down.weight"} <= set(validate.counted_uses(derivation, SOAP, {}))
+    module_conformance(FlooredLM, example, traced, derivation, rules, SOAP, seeds=1)
+    expected = validate._expected_uses
+    monkeypatch.setattr(validate, "_expected_uses", lambda counted, ratios: {
+        name: count + (name == "emb.weight") for name, count in expected(counted, ratios).items()})
+    with pytest.raises(ValueError, match="emb.weight: use-count"):
+        module_conformance(FlooredLM, example, traced, derivation, rules, SOAP, seeds=1)
+
+
+class TrainingDropout(nn.Module):
+    """``F.dropout(h, p, self.training)``: symbolic tracing bakes the mode in."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(F.dropout(torch.relu(self.up(x)), 0.5, self.training))
+
+
+def test_the_steps_execute_the_forward_traced_in_training_mode(monkeypatch):
+    """The probes run the eval-mode graph, the steps the training-mode one (its dropout active)."""
+    from tensor_engine import validate
+    modes = []
+    recorder = validate._ModuleRecorder
+
+    def spy(graph, *args, **kwargs):
+        dropout = next(n for n in graph.graph.nodes if n.target is F.dropout)
+        modes.append(node_argument(dropout, "training", 2))
+        return recorder(graph, *args, **kwargs)
+    monkeypatch.setattr(validate, "_ModuleRecorder", spy)
+    _conformance(TrainingDropout, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    assert True in modes and False in modes
+
+
+class UnitBiased(nn.Module):
+    """Biased linear layers over tokens: under the unit gauge each weight's multiplier is a parametrization."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width), nn.Linear(width, 8)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.up(x)))
+
+
+def test_a_unit_gauge_biased_linear_is_measured_through_its_parametrized_weight():
+    """The unit gauge stores unit entries and puts each use's multiplier on its weight as a parametrization: the fused
+    bias's reference reads the weight as the forward does (scaled, float64 in its check), and every pass conforms."""
+    from tensor_engine.geometry import PRESETS
+    unit = PRESETS["unit"]
+    example = lambda model: (torch.randn(2, 4, 16),)  # noqa: E731
+    traced = trace(UnitBiased, example, (16, 32), {"x": "BTF"})
+    derivation = derive_for(traced.graph, unit.optimizer)
+    rules = parameterize(derivation, unit.optimizer, unit.gauge)
+    assert any(rule.unit and rule.multiplier != Mono() for rule in rules.values())
+    result = module_conformance(UnitBiased, example, traced, derivation, rules, unit.optimizer, seeds=MODULE_SEEDS,
+                                seq_len=4)
+    assert traced.internal_nodes["up.weight"] == ("up", UNBIASED)
+    assert ("forward", "up.weight") in measured(result["width"])
+    assert off([c for c in result["width"] if c.quantity in ("forward", "delta")], MODULE_SIZES) == []
+
+
+class ModeSwapped(nn.Module):
+    """Two same-shaped projections summed in another order per mode: the sum is the same, the node order is not."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.p, self.r = nn.Linear(16, width), nn.Linear(width, width), nn.Linear(width, width)
+        self.out = nn.Linear(width, 8)
+
+    def forward(self, x):
+        h = self.inp(x)
+        return self.out(h + self.p(h) + self.r(h) if self.training else h + self.r(h) + self.p(h))
+
+
+def test_a_graph_whose_nodes_swap_between_modes_is_refused():
+    """Positions are ordinal: the eval graph reading r where the trace read p would put p's checks on r's tensor."""
+    with pytest.raises(UnsupportedMeasurementError, match="do not correspond to the traced build"):
+        _conformance(ModeSwapped, EXAMPLE, {"x": "BF"}, seeds=2)
+
+
+def test_the_canonical_graph_leaves_running_statistics_as_they_were():
+    model = nn.Sequential(nn.Linear(16, 8), nn.BatchNorm1d(8)).train()
+    before = [b.clone() for b in model.buffers()]
+    canonical_graph(model, (torch.randn(4, 16),))
+    assert all(torch.equal(b, saved) for b, saved in zip(model.buffers(), before))
+
+
+def test_a_class_probe_that_moves_nothing_reads_exactly_zero(monkeypatch):
+    """Every class probe reads both sides on one path (a fused SDPA through its float32 reference, which differs from
+    the kernel in the last bits): a step that moves nothing changes nothing, to the last bit."""
+    from tensor_engine import validate
+    found, probed = [], validate._class_changes
+    monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
+    monkeypatch.setattr(validate, "_class_changes", lambda *a: found.append(probed(*a)) or found[-1])
+    with pytest.raises(ValueError, match="unexpected zero RMS"):
+        _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    assert found and all(value == 0 for changes, _ in found for value in changes.values())
+
+
+class BiasedMLP(nn.Module):
+    """Biased nn.Linear, nn.LayerNorm and F.linear: each lowers to its op then a bias, in one FX node."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width)
+        self.norm = nn.LayerNorm(width)
+        self.mid = nn.Parameter(torch.randn(width, width) / width ** 0.5)
+        self.mid_bias = nn.Parameter(torch.zeros(width))
+        self.down = nn.Linear(width, 8)
+
+    def forward(self, x):
+        h = self.norm(torch.relu(self.up(x)))
+        return self.down(torch.relu(F.linear(h, self.mid, self.mid_bias)))
+
+
+BIASED_INTERNALS = {"up.weight": ("up", UNBIASED), "norm.weight": ("norm", UNBIASED), "mid": ("linear", UNBIASED),
+                    "down.weight": ("down", UNBIASED)}
+
+
+def test_the_pre_bias_tensors_of_biased_ops_are_measured_by_a_reference_path_and_conform():
+    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=12)    # at 8 two param checks are underpowered
+    assert traced.internal_nodes == BIASED_INTERNALS
+    _assert_internals_measured_and_conform(traced, result, list(BIASED_INTERNALS))
+    assert expected_quantities(traced.graph) <= measured(result["width"])
+
+
+def test_the_recorded_pre_bias_tensor_of_a_biased_linear_is_its_matrix_product():
+    traced = trace(BiasedMLP, EXAMPLE, (16, 32), {"x": "BF"})
+    model = BiasedMLP(16)
+    inputs = EXAMPLE(model)
+    graph = canonical_graph(model, inputs)[0]
+    positions = _node_positions(graph, traced.stack_outside)
+    recorder = _ModuleRecorder(graph, traced,
+                               frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
+    recorder.run(*inputs)
+    unbiased = inputs[0] @ model.up.weight.T
+    torch.testing.assert_close(recorder.values["up", UNBIASED], unbiased)
+    torch.testing.assert_close(recorder.values["up"], unbiased + model.up.bias)
+
+
+class NormalisedConvolution(nn.Module):
+    """Biased convolutions (one grouped), a GroupNorm and a BatchNorm, in training (batch statistics) or eval mode."""
+
+    def __init__(self, width, training=True):
+        super().__init__()
+        self.a = nn.Conv2d(3, width, 3, padding=1)
+        self.gn = nn.GroupNorm(4, width)
+        self.b = nn.Conv2d(width, width, 3, padding=1, groups=4)
+        self.bn = nn.BatchNorm2d(width)
+        self.head = nn.Conv2d(width, 4, 1)
+        self.bn.train(training)
+
+    def forward(self, x):
+        return self.head(torch.relu(self.bn(self.b(torch.relu(self.gn(self.a(x)))))))
+
+
+@pytest.mark.parametrize("training, bn_unbiased", [(True, "bn.weight"), (False, "bn_gain")], ids=["batch", "running"])
+def test_the_pre_bias_tensors_of_biased_convolutions_and_channel_norms_are_measured_by_a_reference_path(
+        training, bn_unbiased):
+    """A grouped convolution's grouped and merged tensors are both its convolution before the bias. Running statistics'
+    shift and scale before the gain have no reference path (allowed unobservable)."""
+    build = partial(NormalisedConvolution, training=training)
+    traced, result = _conformance(build, lambda model: (torch.randn(4, 3, 6, 6),), {"x": "BCHW"}, seeds=1,
+                                  allow_unobservable=True)
+    internal = {name: (name.split(".")[0].split("_")[0], UNBIASED)
+                for name in ("a.weight", "gn.weight", "b.weight", "b_merge_groups", bn_unbiased, "head.weight")}
+    assert traced.internal_nodes == internal
+    assert not {u.name for u in result.unobservable} & internal.keys()
+    assert {(q, name) for q in ("forward", "grad", "delta") for name in internal} <= measured(result["width"])
+
+
+def test_a_batch_norm_reference_path_updates_the_running_statistics_once():
+    """As the module's own call does; the float64 check runs on copies."""
+    traced = trace(NormalisedConvolution, lambda model: (torch.randn(4, 3, 6, 6),), (16, 32), {"x": "BCHW"})
+    model = NormalisedConvolution(16)
+    inputs = (torch.randn(4, 3, 6, 6),)
+    graph = canonical_graph(model, inputs)[0]       # its record pass updates them too, before the copy
+    expected = deepcopy(model.bn)
+    expected(model.b(torch.relu(model.gn(model.a(inputs[0])))))
+    positions = _node_positions(graph, traced.stack_outside)
+    _ModuleRecorder(graph, traced,
+                    frozenset(positions[node] for node, _ in traced.internal_nodes.values())).run(*inputs)
+    for name, buffer in expected.named_buffers():
+        torch.testing.assert_close(model.bn.get_buffer(name), buffer, msg=lambda m, name=name: f"{name}: {m}")
+
+
+def test_a_module_reference_path_that_differs_from_the_module_fails(monkeypatch):
+    key = ("call_module", nn.Linear)
+
+    def perturbed(module, input, weight, bias=None):
+        out, internals = linear(input, weight, bias)
+        return out * (1 + 1e-5), internals              # far below training noise, far above float64 rounding
+
+    monkeypatch.setitem(REFERENCES, key, replace(REFERENCES[key], run=perturbed))
+    with pytest.raises(AssertionError, match="up: the reference path's value differs from the fused op's"):
+        _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=1)
+
+
 class DroppedAttention(SharedHeadsAttention):
     """SDPA with attention dropout: its random mask has no reference path."""
 
@@ -451,9 +693,13 @@ def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(mo
 
 
 def test_every_measured_pass_runs_one_reference_check_per_attention_node(monkeypatch, sdpa_case):
+    """Per ratio and seed: probe, step and after, and the class probes on the same path (`_class_changes`: a baseline,
+    each stepped class's step and its decay)."""
     checks = _wrong_reference_on_check(monkeypatch, sdpa, 0)
     _sdpa_conformance(sdpa_case, seeds=2)
-    assert len(checks) == 3 * 3 * 2                     # passes x ratios x seeds
+    stepped = [rule for rule in sdpa_case[2].values() if rule.lr is not None]
+    probes = 1 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
+    assert len(checks) == 3 * 2 * (3 + probes)          # ratios x seeds x passes
 
 
 class WindowAttention(SharedHeadsAttention):
@@ -477,8 +723,9 @@ def _recorded_sdpa(cls):
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = cls(16)
     inputs = SDPA_EXAMPLE(model)
-    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside,
+    graph = canonical_graph(model, inputs)[0]
+    positions = _node_positions(graph, traced.stack_outside)
+    recorder = _ModuleRecorder(graph, traced,
                                frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
     recorder.run(*inputs)
     node = next(n for n in recorder.module.graph.nodes if n.target is F.scaled_dot_product_attention)
@@ -570,16 +817,22 @@ def _projection_values(cls, name):
         def keep(module, inputs, output):
             if output.requires_grad:
                 output.retain_grad()
-            captured.append(output)
+            captured.append((module, torch.is_grad_enabled(), module.training, output))
         getattr(model, name).register_forward_hook(keep)
         return model
 
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    values, *_ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
-    return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
+    passes = {}     # per measured instance (one per width; the base build's records have no gradient): its passes
+    for module, grad, training, output in captured:
+        passes.setdefault(module, []).append((grad, training, output))
+    # the measured instances' (not the gradient signal's copies, which never step): probe, step, after
+    return traced, values, [(next(x for grad, training, x in run if grad and not training),
+                             next(x for grad, training, x in run if grad and training), run[-1][2])
+                            for run in passes.values() if any(grad and training for grad, training, _ in run)]
 
 
 def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
@@ -614,7 +867,7 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert traced.layout_nodes == {shifted: "up"}
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
-    values, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    values, *_ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
@@ -708,6 +961,16 @@ class TopKAttention(nn.Module):
         return self.out(F.softmax(scores, dim=-1) @ self.v(x))
 
 
+def held_passes(draws, rules, ratios=3) -> list:
+    """``draws`` (one per held pass of a one-seed `module_conformance`) split per ratio: probe, step, after, the class
+    probes' baseline and each stepped class's own step and decay (`_class_changes`), and the gradient signal's float32
+    and float64 passes (`_gradient_signal`)."""
+    stepped = [rule for rule in rules.values() if rule.lr is not None]
+    passes = 6 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
+    assert len(draws) == ratios * passes
+    return [draws[passes * k:passes * (k + 1)] for k in range(ratios)]
+
+
 def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measured_step(monkeypatch):
     example = lambda model: (torch.randn(2, 6, 16),)  # noqa: E731
     traced = trace(TopKAttention, example, (16, 32), {"x": "BTF"})
@@ -721,12 +984,12 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
         return used
 
     monkeypatch.setattr(HeldSelection, "mask", spy)
-    module_conformance(TopKAttention, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
-    assert len(draws) == 3 * 3                                      # probe, step, after for each of three ratios
+    rules = parameterize(derivation, ADAM)
+    module_conformance(TopKAttention, example, traced, derivation, rules, ADAM, seeds=1)
     moved = False
-    for probe, step, after in (draws[i:i + 3] for i in range(0, len(draws), 3)):
-        assert (step[0] == probe[0]).all() and (after[0] == probe[0]).all()
-        moved |= bool((step[1] != probe[0]).any() or (after[1] != probe[0]).any())
+    for probe, *held in held_passes(draws, rules):
+        assert all((later[0] == probe[0]).all() for later in held)
+        moved |= any(bool((later[1] != probe[0]).any()) for later in held)
     assert moved, "no selection moved: the test would not tell holding from redrawing"
 
 
@@ -734,7 +997,7 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced)
     out = recorder.run(*inputs)
     roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
     (index,) = recorder.objectives
@@ -760,7 +1023,7 @@ def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
     traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     assert traced.loss_roles == {}
     inputs = SDPA_EXAMPLE(None)
-    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(canonical_graph(FlatScores(16), inputs)[0], traced)
     recorder.run(*inputs)
     with pytest.raises(UnsupportedMeasurementError, match="no traced axis roles"):
         recorder.rows({})
@@ -1134,7 +1397,7 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=8)
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(9))    # the norm gain's pooled rows
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -1242,3 +1505,125 @@ def test_module_conformance_measures_the_change_of_window_and_top_k_masked_score
     # a change that is zero (or NaN) has no finite slope
     assert all(math.isfinite(check.measured) for check in deltas), [str(c) for c in deltas]
     assert off(deltas, MODULE_SIZES) == []
+
+
+class _Chained(nn.Module):
+    """Two linears whose weights are read in one order; ``swap`` exchanges which one each linear takes."""
+
+    def __init__(self, swap):
+        super().__init__()
+        self.a, self.b, self.swap = nn.Parameter(torch.randn(4, 4)), nn.Parameter(torch.randn(4, 4)), swap
+
+    def forward(self, x):
+        a, b = self.a, self.b
+        return F.linear(F.linear(x, b if self.swap else a), a if self.swap else b)
+
+
+def test_swapped_weight_operands_do_not_correspond():
+    """Same ops and targets in the same order, the weight edges exchanged: one tensor's reading would sit on another."""
+    plain, swapped = (torch.fx.symbolic_trace(_Chained(swap)) for swap in (False, True))
+    base = _node_layout(plain, {})[1]
+    _corresponds(plain, {}, base, "plain")
+    with pytest.raises(UnsupportedMeasurementError, match="do not correspond"):
+        _corresponds(swapped, {}, base, "swapped")
+
+
+class _Residual(nn.Module):
+    """``x + lin(x)``; ``doubled``: ``h + h`` (the same ops, the stream edge replaced)."""
+
+    def __init__(self, doubled=False):
+        super().__init__()
+        self.lin, self.doubled = nn.Linear(4, 4), doubled
+
+    def forward(self, x):
+        h = self.lin(x)
+        return h + (h if self.doubled else x)
+
+
+class _Stack(nn.Module):
+    def __init__(self, depth, first_doubled=False):
+        super().__init__()
+        self.blocks = nn.ModuleList(_Residual(first_doubled and i == 0) for i in range(depth))
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return torch.tanh(x)
+
+
+def test_stacks_correspond_across_depths_and_a_rewired_first_block_refuses():
+    """A depth-1 base and a depth-3 build correspond (the first block reads the input where the others read the block
+    before); a first block wired differently from the rest refuses."""
+    stacks = {"blocks": frozenset()}
+    base = _node_layout(torch.fx.symbolic_trace(_Stack(1)), stacks)[1]
+    _corresponds(torch.fx.symbolic_trace(_Stack(3)), stacks, base, "depth 3")
+    with pytest.raises(UnsupportedMeasurementError, match="operand edges"):
+        _node_layout(torch.fx.symbolic_trace(_Stack(3, first_doubled=True)), stacks)
+
+
+class DroppedMLP(nn.Module):
+    """A dropout of probability ``p`` drawn in every mode."""
+
+    def __init__(self, width, p=0.0):
+        super().__init__()
+        self.up, self.down, self.p = nn.Linear(16, width), nn.Linear(width, 4, bias=False), p
+
+    def forward(self, x):
+        return self.down(F.dropout(torch.relu(self.up(x)), self.p, training=True))
+
+
+def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they_occur(monkeypatch):
+    """With every step frozen, a probe or the after-step pass differs from its baseline only through its draws:
+    replayed, every change is exactly zero. The gradient signal's two precisions cannot share draws: unmeasured, with
+    why. Each seed's eval and training graphs are checked against the base build. (Traced without dropout: the
+    trace's graph check refuses a forward that draws.)"""
+    import tensor_engine.validate as validate
+    checked, corresponds = [], validate._corresponds
+
+    class Frozen(EngineOptimizer):
+        def step(self, closure=None):
+            return None
+
+    def spy(gm, stacks, base, what):
+        checked.append(what)
+        return corresponds(gm, stacks, base, what)
+
+    monkeypatch.setattr(validate, "EngineOptimizer", Frozen)
+    monkeypatch.setattr(validate, "_corresponds", spy)
+    traced = trace(DroppedMLP, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    data, _, unchecked, signal = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
+                                                 ADAM, "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS,
+                                                 base_betas=(0.9, 0.99), seeds=2, steps=1, device="cpu",
+                                                 stack_sizes={})
+    changes = {key: v for by_key in data.values() for key, v in by_key.items()
+               if key[0] in ("delta", "step", "own", "decay")}
+    assert {q for q, _ in changes} == {"delta", "step", "own", "decay"}, changes
+    assert all(x == 0 for v in changes.values() for x in v), changes
+    stepped = {name for name, rule in rules.items() if rule.lr is not None}
+    assert signal == {} and all("random numbers" in unchecked["signal", name] for name in stepped), unchecked
+    assert len(checked) == 2 * 2 * 3 and {w.split(", ")[-1] for w in checked} == {"eval mode", "training mode"}
+
+
+class PassThrough(nn.Module):
+    """A branch through nn.Identity and an eval-mode Dropout, beside the tensor they return."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.same, self.drop = nn.Linear(16, width, bias=False), nn.Identity(), nn.Dropout(0.5)
+
+    def forward(self, x):
+        h = self.up(x)
+        return h + 2 * self.same(h) + 4 * self.drop(h)
+
+
+def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns():
+    """nn.Identity and eval-mode dropout return their input: each node's gradient is its own uses', the input's all."""
+    traced = trace(PassThrough, EXAMPLE, (16, 32), {"x": "BF"})
+    model = PassThrough(16).eval()
+    inputs = EXAMPLE(model)
+    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced)
+    recorder.run(*inputs).sum().backward()
+    grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
+    assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}

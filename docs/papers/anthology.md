@@ -97,9 +97,9 @@ None in the source (no experiments, figures of results, or base hyperparameters)
 
 ### 9a. Errors / typos / inconsistencies in the paper
 
-1. SUSPECTED (unstated assumption). `eq:funky-shampoo` $(\mG\mG^\top)^{-1/4}\mG(\mG^\top\mG)^{-1/4}=\mU\mV^\top$ is written without a rank condition [03-shampoo:14-15, 98-computational:6]; the inverse fourth roots need $\mG\mG^\top$ and $\mG^\top\mG$ invertible. For a rank-deficient (or non-square full-rank on one side) $\mG$ one of them is singular; the identity then needs pseudo-inverses (and gives the rank-$r$ polar factor). The paper states full rank only for the uniqueness claim in `prop:projection`/`prop:shampoo-steepest`.
+1. DIFFERING CONVENTION (pseudo-inverse implied). `eq:funky-shampoo` $(\mG\mG^\top)^{-1/4}\mG(\mG^\top\mG)^{-1/4}=\mU\mV^\top$ is written without a rank condition [03-shampoo:14-15, 98-computational:6]; the inverse fourth roots need $\mG\mG^\top$ and $\mG^\top\mG$ invertible. For a rank-deficient (or non-square full-rank on one side) $\mG$ one of them is singular; the identity then needs pseudo-inverses (and gives the rank-$r$ polar factor). The paper states full rank only for the uniqueness claim in `prop:projection`/`prop:shampoo-steepest`.
 2. SUSPECTED (edge case). `prop:steepest` is stated for "any $\lambda\ge0$" [01-intro:11] but the minimiser divides by $\lambda$; the other propositions use $\lambda>0$ [02-adam:22, 03-shampoo:28].
-3. SUSPECTED (formula edge case). In `prop:tractable-norms` the dual exponent $\tfrac p{p-1}$ [09-discussion:26] is undefined at $p=1$ (needs the convention $\infty$) and at $p=\infty$ (needs $1$). The proof says "$\|\cdot\|_p^\dagger=\|\cdot\|_{p/(p-1)}$" via $1/p+1/q=1$ [99-proofs:160], so the conventions are intended.
+3. DIFFERING CONVENTION (edge case). In `prop:tractable-norms` the dual exponent $\tfrac p{p-1}$ [09-discussion:26] is undefined at $p=1$ (needs the convention $\infty$) and at $p=\infty$ (needs $1$). The proof says "$\|\cdot\|_p^\dagger=\|\cdot\|_{p/(p-1)}$" via $1/p+1/q=1$ [99-proofs:160], so the conventions are intended.
 
 ### 9b. Discrepancies with our files
 

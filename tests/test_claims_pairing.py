@@ -7,6 +7,7 @@ code torch executes (`Transform.execute`, `torch_ops.linear` + autograd), CPU fl
 """
 import itertools
 import math
+from fractions import Fraction
 
 import pytest
 import torch
@@ -202,7 +203,7 @@ def test_executed_shampoo_pairing():
             PL, PR = _clamped_root(G @ G.T, e_left, eps), _clamped_root(G.T @ G, e_right, eps)
             assert torch.allclose(Kronecker.inverse_root(G @ G.T, e_left, eps), PL, rtol=1e-9, atol=1e-12)
             assert (torch.linalg.eigvalsh(PL) > 0).all() and (torch.linalg.eigvalsh(PR) > 0).all()
-            u = _step1("shampoo", G, eps=eps, e_left=e_left, e_right=e_right)
+            u = _step1("shampoo", G, eps=eps, e_left=Fraction(e_left), e_right=Fraction(e_right))
             assert torch.allclose(u, PL @ G @ PR, rtol=1e-8, atol=1e-12)
             assert _inner(G, u) > 0
 

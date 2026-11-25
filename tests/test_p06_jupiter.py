@@ -133,10 +133,7 @@ def test_shard_validation_rejects_wrong_lora_default():
 
 
 def test_shard_validation_rejects_wrong_frontier_default():
-    from experiments.frontier_transfer import DEFAULT_BATCH
-    from experiments.models.frontier import REPLICAS
     task = p06.MATRIX["frontier"][0]
-    rep = REPLICAS[p06._arg(task, "--model")]
     rows = _frontier_shard(task)
     assert p06._validate_shard("frontier", task, rows)
     rows[0]["batch"] = 999

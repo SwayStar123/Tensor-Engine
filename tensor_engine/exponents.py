@@ -15,6 +15,7 @@ from itertools import product
 from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
+from . import certified
 from .errors import DerivationError, OpenBranchConstants, ScaleTooComplex, SearchExhausted
 
 Number = Union[int, Fraction, str]
@@ -402,14 +403,24 @@ class Mono:
         axes = mine.keys() | theirs.keys()
         return bool(axes) and all(mine.get(a, ZERO) < theirs.get(a, ZERO) for a in axes)
 
-    def value(self, ratios: Mapping[str, float]) -> float:
-        """Numerical factor for concrete axis ratios, e.g. ``{"width": 4096 / 256}``."""
+    def value(self, ratios: Mapping[str, float | Fraction], scale: float | Fraction = 1) -> float:
+        """``scale`` times the factor at concrete axis ratios (``{"width": Fraction(4096, 256)}``; a float is read as
+        the rational it is), rounded once (`certified.product`)."""
         if _SWEPT.get():
             _read(None, self)
-        result = 1.0
-        for axis, p in self._powers:
-            result *= ratios[axis] ** float(p)
-        return result
+        return certified.times(scale, self.power_terms(ratios))
+
+    def count(self, ratios: Mapping[str, float | Fraction], base: int) -> int:
+        """``base`` times the factor at ``ratios`` rounded to an integer, exactly (`certified.nearest_integer`)."""
+        if _SWEPT.get():
+            _read(None, self)
+        return certified.nearest_integer(self.power_terms(ratios, base)) if base else 0
+
+    def power_terms(self, ratios: Mapping[str, float | Fraction], scale: float | Fraction = 1) -> list[certified.Term]:
+        """``scale`` (> 0) times the factor at ``ratios`` as `certified` factors x^g."""
+        if _SWEPT.get():
+            _read(None, self)
+        return [(Fraction(scale), Fraction(1))] + [(Fraction(ratios[a]), p) for a, p in self._powers]
 
     def __str__(self) -> str:
         if _SWEPT.get() and not _MESSAGE.get():
@@ -561,8 +572,11 @@ class Envelope:
         # the nonzero values on the coordinate rays: a zero one's axis can be absent from an equal envelope
         return hash(tuple(sorted((a, v) for a in self.axes if (v := self.get(a)) != 0)))
 
-    def value(self, ratios: Mapping[str, float]) -> float:
-        result = max(min(m.value(ratios) for m in g) for g in self.groups)
+    def value(self, ratios: Mapping[str, float | Fraction], scale: float | Fraction = 1) -> float:
+        """`Mono.value`'s of the max of mins: rounding is monotone, so the extremes of the rounded pieces are exact."""
+        if scale < 0:
+            return -self.value(ratios, -scale)
+        result = max(min(m.value(ratios, scale) for m in g) for g in self.groups)
         return _read(result, self) if _SWEPT.get() else result
 
     def __str__(self) -> str:
@@ -650,10 +664,11 @@ def without_axes(x: Scale, prefix: str) -> Scale:
                         for g in _groups(x)))
 
 
-def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str) -> float:
-    """The factor ``x`` moves by between two builds (``ratios``: each axis's end / start size, read exactly) whatever
-    its branches' O(1) constants: the one every monomial of its normal form moves by, compared in exact arithmetic (a
-    common factor pulls through every min and max). Refused (`OpenBranchConstants`) where two differ."""
+def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str, scale: float | Fraction = 1) -> float:
+    """``scale`` times the factor ``x`` moves by between two builds (``ratios``: each axis's end / start size, read
+    exactly) whatever its branches' O(1) constants: the one every monomial of its normal form moves by, compared in
+    exact arithmetic (a common factor pulls through every min and max), rounded once (`Mono.value`). Refused
+    (`OpenBranchConstants`) where two differ."""
     if missing := sorted(x.axes - ratios.keys()):
         raise ValueError(f"missing scaling axis {missing[0]!r}: {what} = {x} reads it")
     exact = {axis: Fraction(ratios[axis]) for axis in x.axes}
@@ -664,7 +679,7 @@ def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str) -> float:
                                   f"{max(factors):.6g}) at size ratios { {a: str(r) for a, r in ratios.items()} }, so its factor rests on their "
                                   "relative constants, which the theory leaves open; move along builds where every "
                                   "branch scales alike")
-    return first.value(ratios)
+    return first.value(ratios, scale)
 
 
 def _same_factor(a: Mono, b: Mono, ratios: Mapping[str, Fraction]) -> bool:

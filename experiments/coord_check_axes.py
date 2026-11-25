@@ -12,8 +12,8 @@ rules) and ``standard`` (the model's own init, one lr). Every module's RMS outpu
 RMS output at init are recorded; ``analyze`` fits their exponents over the ratios. The trace is built with
 ``check=False`` (``hdit_diffusion.TRACE_CHECK``), so a mistrace is not excluded.
 
-Criterion (engine arm, per module): |mean per-seed slope - predicted slope| <= ``FINITE_SIZE`` plus the slope's
-margin (`validate.Check`: the Student-t quantile times the standard error of the same per-seed slopes, at
+Criterion (engine arm, per module): |slope - predicted slope| <= ``FINITE_SIZE`` plus the slope's margin
+(`validate.Check`: the Student-t quantile times the standard error of the seeds' slopes, `validate.fit`'s reading, at
 `validate.ERROR_RATE` split over the quantity's checks), the slope being the exponent p of change ~ ratio^p. The
 prediction is the exponent of ``Derivation.delta`` of the module's output tensor on the condition's joint ray (every
 grown axis at rate 1). ``FINITE_SIZE`` is a stated, hand-set, uncalibrated allowance (nothing derives it). A module
@@ -35,6 +35,7 @@ import math
 import re
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -309,19 +310,21 @@ def slope(ratios, values):
 @dataclass
 class Fit:
     status: str                       # fit | structural_zero | zero_in_some_runs | non_finite
-    slope: float | None = None        # the mean of the per-seed slopes (the estimator its standard error belongs to)
+    slope: float | None = None        # the mean of the seeds' slopes (`validate.seed_slopes`)
     seed_slopes: tuple = ()
     steps: tuple = ()                 # slope over each consecutive pair of ratios, on the seed-mean
+    share: float = 1.0                # the seeds' effective share (`validate.effective_share`)
+    varying: bool = False             # read pooled (`validate.Check.pooled`)
 
     @property
     def last(self):
         return self.steps[-1]
 
     def check(self, name, predicted):
-        """The slope against ``predicted`` as a `validate.Check`, its standard error that of the per-seed slopes."""
+        """The slope against ``predicted`` as a `validate.Check`, its standard error that of the seeds' slopes."""
         n = len(self.seed_slopes)
         se = float(np.std(self.seed_slopes, ddof=1) / math.sqrt(n))
-        return validate.Check("delta", name, predicted, self.slope, se, n)
+        return validate.Check("delta", name, predicted, self.slope, se, n, share=self.share, pooled=self.varying)
 
 
 PASS, FAIL, UNDERPOWERED = "pass", "fail", "underpowered"
@@ -349,8 +352,9 @@ def verdicts(fits, exponents):
     return result
 
 
-def fit_module(by_ratio):
-    """``by_ratio``: {ratio: [per-seed value]} of one module."""
+def fit_module(by_ratio, *, varying: bool):
+    """``by_ratio``: {ratio: [per-seed value]} of one module; ``varying``: its pooled block count changes across the
+    ratios (`varying_copies`)."""
     ratios = sorted(by_ratio)
     values = np.array([by_ratio[r] for r in ratios], float)            # (ratio, seed)
     if not np.isfinite(values).all():
@@ -360,9 +364,10 @@ def fit_module(by_ratio):
     if (values == 0).any():
         return Fit("zero_in_some_runs")
     mean = values.mean(axis=1)
-    seed_slopes = tuple(slope(ratios, values[:, s]) for s in range(values.shape[1]))
+    seed_slopes = tuple(validate.seed_slopes(np.log(np.array(ratios, dtype=float)), values, 1, varying=varying))
     return Fit("fit", float(np.mean(seed_slopes)), seed_slopes,
-               tuple(slope(ratios[i:i + 2], mean[i:i + 2]) for i in range(len(ratios) - 1)))
+               tuple(slope(ratios[i:i + 2], mean[i:i + 2]) for i in range(len(ratios) - 1)),
+               validate.effective_share(values, 1, varying=varying), varying)
 
 
 def pooled(records, quantity):
@@ -381,6 +386,15 @@ def pooled(records, quantity):
         if sum(len(values) for values in by_ratio.values()) != len(expected):
             raise ValueError(f"module {name!r} is missing from some of the {len(expected)} runs of {quantity}")
     return table
+
+
+def varying_copies(records, quantity) -> frozenset:
+    """The modules whose count of pooled blocks (`pooled`) changes across the runs' ratios."""
+    stacks, counts = records[0]["stacks"], {}
+    for record in records:
+        for name, count in Counter(canonical(name, stacks) for name in record[quantity]).items():
+            counts.setdefault(name, set()).add(count)
+    return frozenset(name for name, found in counts.items() if len(found) > 1)
 
 
 def group(records, ratios):
@@ -492,11 +506,15 @@ def condition_lines(arm, condition, records, prediction, standard=None):
     lines.append("  diverged runs (non-finite loss): " + (", ".join(diverged) or "none"))
     standard_zero = {}
     for quantity, _ in QUANTITIES:
-        fits = {n: fit_module(by) for n, by in pooled(standard, quantity).items()} if standard else {}
+        fits = {}
+        if standard:
+            vary = varying_copies(standard, quantity)
+            fits = {n: fit_module(by, varying=n in vary) for n, by in pooled(standard, quantity).items()}
         standard_zero[quantity] = {n for n, f in fits.items() if f.status == "structural_zero"}
     judged, failing = 0, {}
     for quantity, label in QUANTITIES:
-        fits = {n: fit_module(by) for n, by in pooled(records, quantity).items()}
+        vary = varying_copies(records, quantity)
+        fits = {n: fit_module(by, varying=n in vary) for n, by in pooled(records, quantity).items()}
         exponents = prediction.exponent[quantity]
         unknown = sorted(set(fits) - set(exponents))
         if unknown:

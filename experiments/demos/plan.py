@@ -250,26 +250,26 @@ def _mirrored(curves):
 
 def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
     """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "none"
-    (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not shown
-    (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
+    (TOST within ±tolerance), "falls" / "rises" (one-sided); "mixed" or "undetermined" (`UNTESTED`): no verdict, the
+    slope and bounds descriptive. FAIL: not shown (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
     key = {"none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
-    if key is None:
-        return None, None, None
     try:
         found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance, levels)
     except verdicts.NoOptimum as failure:
-        return "FAIL", None, str(failure)
+        return (None if key is None else "FAIL"), None, str(failure)
     sign = -1 if expected == "rises" else 1
     slope = None if found["slope"] is None else sign * found["slope"]
     bounds = sorted(sign * bound for bound in found["bounds"])
-    return ("PASS" if found[key] else "FAIL"), slope, bounds
+    return (None if key is None else "PASS" if found[key] else "FAIL"), slope, bounds
 
 
+UNTESTED = ("mixed", "undetermined")    # predictions reported without a test (`drift_test`)
 CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended grid a predicted drift leaves it on
 
 
 def expected_drift(variant, arm):
-    """The cell's predicted width drift (`predictions.drift`, the Engine's against itself: "none")."""
+    """The cell's predicted width drift (`predictions.drift`; the Engine's against itself "none", "undetermined" for an
+    arm that steps a sign read, `predictions.plateau`)."""
     return registered_predictions()["variants"][variant]["drift"][arm]["width"]["direction"]
 
 
@@ -286,8 +286,9 @@ def look_levels(n):
 def width_gate(rows, variant, arm, seeds, levels):
     """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels``: `drift_test`'s; a width
     whose optimum lies beyond its extended grid (`BeyondGrid`) decides without the test, "beyond grid, consistent"
-    where the prediction drifts that way, else FAIL (undetermined at the proxy: no optimum to transfer); every seed-1
-    run of a grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds).
+    where the prediction drifts that way, else FAIL, for an `UNTESTED` prediction no verdict; the data leave the cell
+    "undetermined" where the proxy's optimum is beyond its grid (none to transfer) or every seed-1 run of a grid
+    diverged; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds).
     ``tested``: whether the verdict came from the test (more seeds can move it)."""
     expected = expected_drift(variant, arm)
     try:
@@ -297,9 +298,11 @@ def width_gate(rows, variant, arm, seeds, levels):
     except BeyondGrid as beyond:
         if beyond.width == PROXY:
             return "undetermined", None, str(beyond), False
-        return ("beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"), None, str(beyond), False
+        found = (None if expected in UNTESTED
+                 else "beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL")
+        return found, None, str(beyond), False
     if short := [(width, len(lrs)) for width, (lrs, _) in zip(WIDTHS, curves) if len(lrs) < 3]:
-        verdict = "FAIL" if expected in ("none", "falls", "rises") else None
+        verdict = None if expected in UNTESTED else "FAIL"
         return verdict, None, f"seed 1's block at d{short[0][0]} has {short[0][1]} point(s): no interpolant", False
     verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in WIDTHS], TAU, expected, levels)
     return verdict, slope, bounds, verdict is not None
@@ -471,15 +474,49 @@ def arm_d_plan(rows, pair):
     return {"runs": runs, "missing": missing, "conversion": conversion, "optima": optima[b]}
 
 
+def curvature_interval(rows, variant):
+    """(κ_lcb, κ_ucb): one-sided (1 − `verdicts.LEVEL`) bounds on ``variant``'s Engine curvature from its
+    `fixed_seeds` at the proxy, at seed 1's best ± 1 (`verdicts.curvature_bound`, a symmetric t interval); None where
+    the compared seeds' block lacks a neighbour of the best or a seed diverged there."""
+    lrs, values = curve(rows, variant, "engine", PROXY)
+    i = best(values, f"{variant} engine proxy seed 1")
+    anchor = lrs[i - 1:i + 2]
+    if not set(anchor) <= set(block(rows, variant, "engine", PROXY)):
+        return None
+    found = losses(rows, variant, "engine", PROXY)
+    seeds = fixed_seeds("engine")
+    if missing := [(lr, seed) for seed in seeds for lr in anchor if (lr, seed) not in found]:
+        raise verdicts.Pending(f"{variant}: κ lacks runs (lr, seed) {missing}", missing)
+    table = [[found[lr, seed] for lr in anchor] for seed in seeds]
+    if not all(math.isfinite(x) for row in table for x in row):
+        return None
+    estimate, low = verdicts.curvature_bound(table, verdicts.LEVEL)
+    return low, 2 * estimate - low
+
+
+def arm_d_blockers(rows, pair):
+    """(`arm_d.blockers` at the runs' τ, τ): the export's blockers at its upper limit first; then at
+    τ = (h/2)√(κ_lcb/κ_ucb) from B's `curvature_interval` (`arm_d.radius`) the estimated tolerance's; τ None where
+    blocked before it or without a positive κ_lcb."""
+    if found := arm_d.blockers(pair, len(ARM_D_SEEDS)):
+        return found, None
+    interval = curvature_interval(rows, pair["B"])
+    if interval is None or interval[0] <= 0:
+        return [f"no loss budget: {pair['B']}'s Engine curvature has no positive lower bound at the proxy"], None
+    tau = arm_d.radius(verdicts.tolerance(interval[0]), interval[1])
+    return arm_d.blockers(pair, len(ARM_D_SEEDS), tau=tau), tau
+
+
 def arm_d_phase(rows):
-    """(arm (d)'s next runs on every exported pair that can fire, notes): a pair that cannot (`arm_d.blockers`) or
-    whose scan the data leave undetermined gets a note and no runs; `verdicts.Pending` while a proxy optimum waits."""
+    """(arm (d)'s next runs on every exported pair that can fire, notes): a pair that cannot (`arm_d_blockers`) or
+    whose scan the data leave undetermined gets a note and no runs; `verdicts.Pending` while a proxy optimum or B's
+    curvature waits."""
     configs, notes, pending = {}, [], []
     for name, pair in arm_d.inputs().items():
-        if why := arm_d.blockers(pair, len(ARM_D_SEEDS)):
-            notes.append(f"arm (d) {name}: cannot fire, no runs ({'; '.join(why)})")
-            continue
         try:
+            if why := arm_d_blockers(rows, pair)[0]:
+                notes.append(f"arm (d) {name}: cannot fire, no runs ({'; '.join(why)})")
+                continue
             configs.update((c["name"], c) for c in arm_d_plan(rows, pair)["missing"])
         except verdicts.Pending as wait:
             pending.append(wait)

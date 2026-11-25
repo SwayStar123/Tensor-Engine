@@ -581,11 +581,14 @@ MHC_BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 def _mhc_checks(optimizer, step, edit_rules=None):
     """The trained reads of S_pre and S_res (the larger forward / change RMS per seed) against the derivation's."""
     d = _mhc_derivation(optimizer)
-    _, _, data, _ = measure(d.graph, optimizer, "depth", MHC_RATIOS, MHC_BASE, {"stream": 2}, batch=2, seq=4,
-                            seeds=MHC_SEEDS, step=step, init_independent_of=(), derivation=d, edit_rules=edit_rules)
+    _, _, data, executed = measure(d.graph, optimizer, "depth", MHC_RATIOS, MHC_BASE, {"stream": 2}, batch=2, seq=4,
+                                   seeds=MHC_SEEDS, step=step, init_independent_of=(), derivation=d,
+                                   edit_rules=edit_rules)
     return d, [slope_check("trained", tensor, engine_slope(d.trained(tensor), "depth", MHC_RATIOS), MHC_RATIOS,
                            [[max(f, c) for f, c in zip(data[r][("forward", tensor)], data[r][("delta", tensor)])]
-                            for r in MHC_RATIOS]) for tensor in ("S_pre", "S_res")]
+                            for r in MHC_RATIOS],
+                           varying=bool({("forward", tensor), ("delta", tensor)} & executed.varying))
+               for tensor in ("S_pre", "S_res")]
 
 
 @pytest.mark.slow

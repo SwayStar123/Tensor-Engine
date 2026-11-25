@@ -1,0 +1,148 @@
+{
+ "known": {
+  "cnn|identity_reshape": {
+   "finding": "e",
+   "refused": "unflatten_5: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'feat']); splitting its features needs a redistribution rule"
+  },
+  "gpt_tied|identity_between_modules": {
+   "finding": "a",
+   "refused": "stack 'h': repeated block connections are not sequential"
+  },
+  "gpt_tied|identity_mul1": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['h']"
+  },
+  "gpt_tied|identity_reshape": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['h']"
+  },
+  "gpt_tied|identity_transpose2": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['h']"
+  },
+  "gpt_tied|manual_norms": {
+   "finding": "c",
+   "mismatches": [
+    ["h.0.c_out.bias", "h.0.c_out.bias", "mup", "init_std", "L^-1", "L^(-1/2)"],
+    ["h.0.c_out.bias", "h.0.c_out.bias", "unit", "init_std", "L^-1", "L^(-1/2)"],
+    ["h.0.c_proj.bias", "h.0.c_proj.bias", "mup", "init_std", "L^-1", "L^(-1/2)"],
+    ["h.0.c_proj.bias", "h.0.c_proj.bias", "unit", "init_std", "L^-1", "L^(-1/2)"]
+   ]
+  },
+  "gpt_tied|split_interleaved2": {
+   "finding": "b",
+   "refused": "graph check output differs (max abs difference {number})",
+   "site": {"kind": "concat", "output": "stack", "along": "positions"}
+  },
+  "gpt|identity_between_modules": {
+   "finding": "a",
+   "refused": "stack 'h': repeated block connections are not sequential"
+  },
+  "gpt|identity_mul1": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['h']"
+  },
+  "gpt|identity_reshape": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['h']"
+  },
+  "gpt|identity_transpose2": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['h']"
+  },
+  "gpt|manual_norms": {
+   "finding": "c",
+   "mismatches": [
+    ["h.0.c_out.bias", "h.0.c_out.bias", "mup", "init_std", "L^-1", "L^(-1/2)"],
+    ["h.0.c_out.bias", "h.0.c_out.bias", "unit", "init_std", "L^-1", "L^(-1/2)"],
+    ["h.0.c_proj.bias", "h.0.c_proj.bias", "mup", "init_std", "L^-1", "L^(-1/2)"],
+    ["h.0.c_proj.bias", "h.0.c_proj.bias", "unit", "init_std", "L^-1", "L^(-1/2)"]
+   ]
+  },
+  "gpt|split_interleaved2": {
+   "finding": "b",
+   "refused": "graph check output differs (max abs difference {number})",
+   "site": {"kind": "concat", "output": "stack", "along": "positions"}
+  },
+  "llama|fused_blocked": {
+   "finding": "f",
+   "refused": "blocks_0_fused_wq_wk_wv: (96, 128, 192) is not a power law along width (e.g. a logarithm of a size)"
+  },
+  "llama|identity_between_modules": {
+   "finding": "a",
+   "refused": "stack 'blocks': repeated block connections are not sequential"
+  },
+  "llama|identity_mul1": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['blocks']"
+  },
+  "llama|identity_reshape": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['blocks']"
+  },
+  "llama|identity_transpose2": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['blocks']"
+  },
+  "llama|split_interleaved2": {
+   "finding": "b",
+   "refused": "graph check output differs (max abs difference {number})",
+   "site": {"kind": "concat", "output": "stack", "along": "positions"}
+  },
+  "release_deepseek|split_blocked3": {
+   "finding": "g",
+   "mismatches": [
+    ["dec.0.attn.hc.fn.parts.0.weight", "dec.0.attn.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.attn.hc.fn.parts.0.weight", "dec.0.attn.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.attn.hc.fn.parts.1.weight", "dec.0.attn.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.attn.hc.fn.parts.1.weight", "dec.0.attn.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.attn.hc.fn.parts.2.weight", "dec.0.attn.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.attn.hc.fn.parts.2.weight", "dec.0.attn.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.moe.hc.fn.parts.0.weight", "dec.0.moe.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.moe.hc.fn.parts.0.weight", "dec.0.moe.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.moe.hc.fn.parts.1.weight", "dec.0.moe.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.moe.hc.fn.parts.1.weight", "dec.0.moe.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.moe.hc.fn.parts.2.weight", "dec.0.moe.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["dec.0.moe.hc.fn.parts.2.weight", "dec.0.moe.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.attn.hc.fn.parts.0.weight", "enc.0.attn.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.attn.hc.fn.parts.0.weight", "enc.0.attn.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.attn.hc.fn.parts.1.weight", "enc.0.attn.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.attn.hc.fn.parts.1.weight", "enc.0.attn.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.attn.hc.fn.parts.2.weight", "enc.0.attn.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.attn.hc.fn.parts.2.weight", "enc.0.attn.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.moe.hc.fn.parts.0.weight", "enc.0.moe.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.moe.hc.fn.parts.0.weight", "enc.0.moe.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.moe.hc.fn.parts.1.weight", "enc.0.moe.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.moe.hc.fn.parts.1.weight", "enc.0.moe.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.moe.hc.fn.parts.2.weight", "enc.0.moe.hc.fn.weight", "mup", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"],
+    ["enc.0.moe.hc.fn.parts.2.weight", "enc.0.moe.hc.fn.weight", "unit", "eps", "L^-2 n^-1", "L^-1 n^(-1/2)"]
+   ]
+  },
+  "release_llama|identity_between_modules": {
+   "finding": "a",
+   "refused": "stack 'blocks': repeated block connections are not sequential"
+  },
+  "release_llama|identity_mul1": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['blocks']"
+  },
+  "release_llama|identity_reshape": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['blocks']"
+  },
+  "release_llama|identity_transpose2": {
+   "finding": "a",
+   "refused": "no residual add found in stacks ['blocks']"
+  },
+  "release_llama|split_interleaved2": {
+   "finding": "b",
+   "refused": "graph check output differs (max abs difference {number})",
+   "site": {"kind": "concat", "output": "stack", "along": "positions"}
+  }
+ },
+ "gauged": {
+  "gpt_heads|split_blocked3": {"tied": ["h.0.c_attn.bias", "h.0.c_attn.weight"], "moved": [["h.0.c_attn.parts.2.bias", "n^(1/4)"], ["h.0.c_attn.parts.2.weight", "n^(1/4)"], ["h.0.c_proj.weight", "n^(-1/4)"]]},
+  "gpt|split_blocked3": {"tied": ["h.0.c_attn.bias"], "moved": []},
+  "gpt_tied|split_blocked3": {"tied": ["h.0.c_attn.bias"], "moved": []}
+ }
+}

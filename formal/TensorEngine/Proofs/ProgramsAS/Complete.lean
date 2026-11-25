@@ -5,10 +5,11 @@
    (`NoRank.master_of_momBdd`, `opNormBoundC_eight`). Off it, `ExecStable` moves the statistic by at most
    C n^(δD) / √n = C n^(−1/4) on the Euclidean n^δ-neighbourhood, and `cvI_invSq_of_typical` concludes (24), (4)–(5):
    bad events O(n⁻²), hence a.s. under every coupling of the widths. -/
+import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Programs.NoRank.Master
 import TensorEngine.Proofs.ProgramsAS.Concentrate
-import TensorEngine.Proofs.ProgramsAS.Cor
 import TensorEngine.Proofs.ProgramsAS.ExecStable
+import TensorEngine.Proofs.ProgramsAS.InvSq
 
 open MeasureTheory Filter Topology Finset
 open scoped ENNReal
