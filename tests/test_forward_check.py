@@ -646,6 +646,27 @@ def test_a_buffer_whose_layout_changed_after_a_passing_check_is_checked_again(mo
     assert not model.mix.is_contiguous() and len(checks) == 1
 
 
+class Reflected(nn.Module):
+    """A reflect-padded convolution pair."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp = nn.Conv2d(3, width, 3, padding=1, padding_mode="reflect")
+        self.head = nn.Conv2d(width, 3, 3, padding=1)
+
+    def forward(self, x):
+        return self.head(torch.relu(self.inp(x)))
+
+
+def test_a_private_padding_setting_changed_at_the_target_is_refused():
+    """Reflect padding shifted to one side keeps every shape but moves the forward."""
+    traced = trace(Reflected, lambda _: (torch.randn(2, 3, 8, 8),), (16, 32), {"x": "BCHW"})
+    model = Reflected(64)
+    model.inp._reversed_padding_repeated_twice = [0, 2, 1, 1]
+    _refused_unchanged(traced, *_rules(traced), model, {"width": 64},
+                       r"inp\._reversed_padding_repeated_twice: the target reads 0, where the trace predicts 1 ")
+
+
 class Writing(Denoiser):
     """The denoiser, its forward writing a parameter's storage in place (out of the traced graph)."""
 
