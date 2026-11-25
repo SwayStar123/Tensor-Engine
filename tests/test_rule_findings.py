@@ -839,7 +839,7 @@ def test_use_mean_gradient_noise_is_one_use_over_sqrt_p_noise():
         for name, deviations in noise.items():
             std, one = _noise_rms(deviations), _noise_rms(single[name])
             # the two stds' relative errors are half those of their variances (means of the per-draw deviations)
-            band = 0.5 * math.hypot(bands.mean_rel(deviations, tests), bands.mean_rel(single[name], tests))
+            band = 0.5 * math.hypot(bands.mean_rel(deviations.numpy(), tests), bands.mean_rel(single[name].numpy(), tests))
             assert abs(std * math.sqrt(B * P / r) / one - 1) < band, (B, P, r, name)
             if r == 4:
                 assert abs(std * math.sqrt(B * P) / one - 1) > 0.5, (B, P, r, name)
@@ -1283,7 +1283,7 @@ def _gradient_slices(graph, optimizer, d, batch: int = 4, positions: int = 8) ->
     return np.array(out)
 
 
-def _slopes(slices: np.ndarray) -> np.ndarray:
+def _gradient_slopes(slices: np.ndarray) -> np.ndarray:
     """The width slopes of `_gradient_slices`' entries, and (last column) of the change's c over h."""
     rows = [[log_slope(CONCAT_RATIOS, slices[:, row, col]) for col in (0, 1)] for row in (0, 1)]
     return np.array(rows + [[log_slope(CONCAT_RATIOS, slices[:, 1, 1] / slices[:, 1, 0])] * 2])
@@ -1329,7 +1329,7 @@ def test_a_reader_behind_a_nonlinearity_keeps_the_statement():
     gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
     assert gap == 0.5
     assert INPUT_PROPORTIONAL_UPDATE in d.stated and _concat_gaps(d) == []
-    assert _slopes(_gradient_slices(graph, SGD, d))[2, 0] < gap - 0.3
+    assert _gradient_slopes(_gradient_slices(graph, SGD, d))[2, 0] < gap - 0.3
 
 
 def test_a_frozen_reader_does_not_make_the_concat_slices_alike():
@@ -1339,7 +1339,7 @@ def test_a_frozen_reader_does_not_make_the_concat_slices_alike():
     graph = _frozen_reader()
     d = derive_for(graph, SGD, init_independent_of=("depth",))
     assert INPUT_PROPORTIONAL_UPDATE in d.stated and _concat_gaps(d) == []
-    assert _slopes(_gradient_slices(graph, SGD, d))[2, 0] > 0.15
+    assert _gradient_slopes(_gradient_slices(graph, SGD, d))[2, 0] > 0.15
 
 
 def _one_head() -> Graph:
@@ -1364,7 +1364,7 @@ def test_direct_readers_decide_the_concat_slices(build, optimizer, init):
     read = [float(d.grad[t].get("width")) for t in ("hh", "W_c")]
     assert INPUT_PROPORTIONAL_UPDATE not in d.stated
     assert _concat_gaps(d) == ([("W_c",)] if read[1] > built[1] else []) and read[0] == built[0]
-    slopes = _slopes(_gradient_slices(graph, optimizer, d))
+    slopes = _gradient_slopes(_gradient_slices(graph, optimizer, d))
     measured = slopes[1] if init else np.maximum(slopes[0], slopes[1])
     assert np.abs(measured[:2] - built).max() < 0.1, (measured, built)
 

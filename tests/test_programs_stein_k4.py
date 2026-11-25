@@ -141,7 +141,7 @@ def test_zdot_formula_fresh_gia():
     res = _zdot_check("fresh", tests=6)
     assert [r["t"] for r in res] == [3, 4]
     for r in res:
-        assert abs(r["pred"]) < r["pred_band"], (r["t"], r["pred"], r["pred_band"])
+        assert abs(r["pred"]) <= r["pred_band"], (r["t"], r["pred"], r["pred_band"])   # band 0: exactly 0 derivative
         assert abs(r["b"]) < r["b_band"]
         diff = r["num"] - r["stein"]
         assert abs(diff.mean()) < bands.mean(diff, tests=6), (r["t"], diff.mean())
