@@ -1,0 +1,2 @@
+kda n=2048 16 seeds (whole Llama, own init): rms error 2.297e-02, fluct x sqrt(n) 1.008, bias rms 5.63e-03 (se rms 5.75e-03), mean bias -6.94e-04 (se 2.6e-04 if indep.), mean z^2 1.08, max |z| 3.65 over 496 entries
+exit 0

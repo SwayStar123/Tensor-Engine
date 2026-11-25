@@ -1,0 +1,14 @@
+2 sequence classes, 3 pair classes
+rep 0: direct 16s, pairs 34s
+rep 1: direct 15s, pairs 34s
+rep 2: direct 16s, pairs 34s
+rep 3: direct 16s, pairs 34s
+rep 4: direct 16s, pairs 34s
+rep 5: direct 17s, pairs 32s
+rep 6: direct 15s, pairs 32s
+rep 7: direct 17s, pairs 36s
+   top |z| entries: [((0, 14), -3.5, '-7.4e-04', 'se 2.1e-04'), ((79, 80), 3.34, '+1.7e-03', 'se 5.0e-04'), ((33, 47), 3.29, '+6.5e-04', 'se 2.0e-04')]
+within: 1488 entries, |diff| rms 4.54e-04, entry mean 0.0251, mean z^2 1.13 (null for t_14: 1.17), max |z| 3.50, mean diff -9.56e-06
+   top |z| entries: [((20, 74), -5.36, '-1.3e-03', 'se 2.4e-04'), ((53, 68), 4.75, '+7.3e-04', 'se 1.5e-04'), ((61, 91), -4.36, '-1.4e-03', 'se 3.3e-04')]
+cross: 3072 entries, |diff| rms 3.02e-04, entry mean 0.0132, mean z^2 1.12 (null for t_14: 1.17), max |z| 5.36, mean diff +3.03e-05
+exit 0

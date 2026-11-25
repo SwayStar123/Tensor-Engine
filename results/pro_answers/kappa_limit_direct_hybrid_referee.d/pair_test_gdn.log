@@ -1,0 +1,7 @@
+2 sequence classes, 3 pair classes
+rep 0: direct 15s, pairs 34s
+rep 1: direct 15s, pairs 32s
+rep 2: direct 14s, pairs 27s
+within: 1488 entries, |diff| rms 7.83e-04, entry mean 0.0251, mean z^2 2.03 (null for t_4: 2.00), max |z| 9.38, mean diff -1.34e-04
+cross: 3072 entries, |diff| rms 5.02e-04, entry mean 0.0132, mean z^2 2.18 (null for t_4: 2.00), max |z| 18.67, mean diff +2.35e-05
+exit 0

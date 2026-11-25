@@ -1,0 +1,37 @@
+    blocks.0.mixer.wo.weight done at 27s, maxrss 3757 MB
+    blocks.0.mlp.w2.weight done at 27s, maxrss 3757 MB
+    blocks.1.mixer.wo.weight done at 43s, maxrss 3757 MB
+    blocks.1.mlp.w2.weight done at 43s, maxrss 3757 MB
+    blocks.2.mixer.wo.weight done at 57s, maxrss 3757 MB
+    blocks.2.mlp.w2.weight done at 57s, maxrss 3757 MB
+    blocks.3.mixer.wo.weight done at 75s, maxrss 3757 MB
+    blocks.3.mlp.w2.weight done at 75s, maxrss 3757 MB
+V=4 seed 100: 83s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (32, 1024), maxrss 3757 MB
+    blocks.0.mixer.wo.weight done at 27s, maxrss 3776 MB
+    blocks.0.mlp.w2.weight done at 27s, maxrss 3776 MB
+    blocks.1.mixer.wo.weight done at 43s, maxrss 3776 MB
+    blocks.1.mlp.w2.weight done at 43s, maxrss 3776 MB
+    blocks.2.mixer.wo.weight done at 60s, maxrss 3776 MB
+    blocks.2.mlp.w2.weight done at 60s, maxrss 3776 MB
+    blocks.3.mixer.wo.weight done at 79s, maxrss 3776 MB
+    blocks.3.mlp.w2.weight done at 79s, maxrss 3776 MB
+V=4 seed 101: 87s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (32, 1024), maxrss 3776 MB
+    blocks.0.mixer.wo.weight done at 27s, maxrss 3777 MB
+    blocks.0.mlp.w2.weight done at 27s, maxrss 3777 MB
+    blocks.1.mixer.wo.weight done at 43s, maxrss 3777 MB
+    blocks.1.mlp.w2.weight done at 43s, maxrss 3777 MB
+    blocks.2.mixer.wo.weight done at 59s, maxrss 3777 MB
+    blocks.2.mlp.w2.weight done at 59s, maxrss 3777 MB
+    blocks.3.mixer.wo.weight done at 79s, maxrss 3777 MB
+    blocks.3.mlp.w2.weight done at 79s, maxrss 3777 MB
+V=4 seed 102: 88s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (32, 1024), maxrss 3777 MB
+    blocks.0.mixer.wo.weight done at 28s, maxrss 3777 MB
+    blocks.0.mlp.w2.weight done at 28s, maxrss 3777 MB
+    blocks.1.mixer.wo.weight done at 44s, maxrss 3777 MB
+    blocks.1.mlp.w2.weight done at 44s, maxrss 3777 MB
+    blocks.2.mixer.wo.weight done at 61s, maxrss 3777 MB
+    blocks.2.mlp.w2.weight done at 61s, maxrss 3777 MB
+    blocks.3.mixer.wo.weight done at 80s, maxrss 3777 MB
+    blocks.3.mlp.w2.weight done at 80s, maxrss 3777 MB
+V=4 seed 103: 89s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (32, 1024), maxrss 3777 MB
+exit 0

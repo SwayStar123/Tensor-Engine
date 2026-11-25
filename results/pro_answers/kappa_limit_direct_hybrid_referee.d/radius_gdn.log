@@ -1,0 +1,6 @@
+gdn: mixer inputs C_l, lambda_min: ['0.00e+00', '6.75e-02', '1.25e-01', '1.74e-01']
+N=1e+04: L0: alpha=inf theta=0 max E=0.0029; L1: alpha=0.66 theta=4.1e+16 max E=3.7e+15; L2: alpha=2.7e+02 >= 1 (no tube) -> final radius (max entry of N(K_8)) inf
+N=1e+06: L0: alpha=inf theta=0 max E=0.00024; L1: alpha=0.048 theta=0.5 max E=0.047; L2: alpha=10 >= 1 (no tube) -> final radius (max entry of N(K_8)) inf
+N=1e+08: L0: alpha=inf theta=0 max E=2.4e-05; L1: alpha=0.0046 theta=0.046 max E=0.0042; L2: alpha=0.89 theta=1.2e+84 max E=1.1e+83; L3: alpha=2e+02 >= 1 (no tube) -> final radius (max entry of N(K_8)) inf
+N=1e+10: L0: alpha=inf theta=0 max E=2.4e-06; L1: alpha=0.00046 theta=0.0045 max E=0.00042; L2: alpha=0.089 theta=1.1 max E=0.1; L3: alpha=15 >= 1 (no tube) -> final radius (max entry of N(K_8)) inf
+N=1e+12: L0: alpha=inf theta=0 max E=2.4e-07; L1: alpha=4.6e-05 theta=0.00045 max E=4.2e-05; L2: alpha=0.0089 theta=0.088 max E=0.0082; L3: alpha=1.2 >= 1 (no tube) -> final radius (max entry of N(K_8)) inf

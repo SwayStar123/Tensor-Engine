@@ -1,0 +1,14 @@
+    blocks.0.mixer.wo.weight done at 25s, maxrss 4582 MB
+    blocks.0.mlp.w2.weight done at 25s, maxrss 4582 MB
+    blocks.1.mixer.wo.weight done at 40s, maxrss 4582 MB
+    blocks.1.mlp.w2.weight done at 40s, maxrss 4582 MB
+    blocks.2.mixer.wo.weight done at 58s, maxrss 4582 MB
+    blocks.2.mlp.w2.weight done at 58s, maxrss 4582 MB
+    blocks.3.mixer.wo.weight done at 73s, maxrss 4582 MB
+    blocks.3.mlp.w2.weight done at 73s, maxrss 4582 MB
+Traceback (most recent call last):
+  File "/tmp/claude-0/ref_hyb/engine_gram.py", line 63, in <module>
+    extra.setdefault(name, []).append((tuple(c0.shape), float(c0.abs().max()), float(c0.pow(2).mean()), str(ser)[:300]))
+                                             ^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'shape'
+exit 1

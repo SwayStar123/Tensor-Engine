@@ -1,0 +1,3 @@
+gdn V=1 (256V=256), 1 seeds: rms err 5.043e-02
+gdn V=8 (256V=2048), 1 seeds: rms err 3.093e-02
+kda V=8 (256V=2048), 5 seeds: rms err 2.614e-02, fluct x sqrt(256V) 1.100, bias rms 9.61e-03 (se rms 1.22e-02), mean z^2 1.02, max|z| 2.64 over 28 entries; off-diag mean: engine 0.05670, recursion 0.05613, diff +5.74e-04 +- 4.2e-03

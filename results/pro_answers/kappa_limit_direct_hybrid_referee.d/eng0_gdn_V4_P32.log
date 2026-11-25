@@ -1,0 +1,10 @@
+    blocks.0.mixer.wo.weight done at 25s, maxrss 3757 MB
+    blocks.0.mlp.w2.weight done at 25s, maxrss 3757 MB
+    blocks.1.mixer.wo.weight done at 39s, maxrss 3757 MB
+    blocks.1.mlp.w2.weight done at 39s, maxrss 3757 MB
+    blocks.2.mixer.wo.weight done at 53s, maxrss 3757 MB
+    blocks.2.mlp.w2.weight done at 53s, maxrss 3757 MB
+    blocks.3.mixer.wo.weight done at 69s, maxrss 3757 MB
+    blocks.3.mlp.w2.weight done at 69s, maxrss 3757 MB
+V=4 seed 0: 78s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (32, 1024), maxrss 3757 MB
+exit 0

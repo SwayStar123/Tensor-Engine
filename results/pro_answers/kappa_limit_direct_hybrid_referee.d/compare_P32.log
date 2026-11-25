@@ -1,0 +1,4 @@
+gdn V=4 (256V=1024), 5 seeds: rms err 3.189e-02, fluct x sqrt(256V) 0.918, bias rms 1.40e-02 (se rms 1.43e-02), mean z^2 2.11, max|z| 9.38 over 496 entries; off-diag mean: engine 0.02703, recursion 0.02635, diff +6.82e-04 +- 1.1e-03
+gdn V=8 (256V=2048), 10 seeds: rms err 2.342e-02, fluct x sqrt(256V) 1.005, bias rms 7.43e-03 (se rms 7.41e-03), mean z^2 1.20, max|z| 3.69 over 496 entries; off-diag mean: engine 0.02525, recursion 0.02635, diff -1.10e-03 +- 5.6e-04
+kda V=4 (256V=1024), 4 seeds: rms err 3.171e-02, fluct x sqrt(256V) 0.883, bias rms 1.56e-02 (se rms 1.59e-02), mean z^2 3.03, max|z| 11.11 over 496 entries; off-diag mean: engine 0.02706, recursion 0.02670, diff +3.68e-04 +- 1.5e-03
+kda V=8 (256V=2048), 5 seeds: rms err 2.360e-02, fluct x sqrt(256V) 0.951, bias rms 1.07e-02 (se rms 1.05e-02), mean z^2 1.83, max|z| 8.71 over 496 entries; off-diag mean: engine 0.02439, recursion 0.02670, diff -2.31e-03 +- 7.1e-04

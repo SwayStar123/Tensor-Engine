@@ -1,0 +1,11 @@
+    blocks.0.mixer.wo.weight done at 25s, maxrss 4566 MB
+    blocks.0.mlp.w2.weight done at 25s, maxrss 4566 MB
+    blocks.1.mixer.wo.weight done at 39s, maxrss 4566 MB
+    blocks.1.mlp.w2.weight done at 39s, maxrss 4566 MB
+    blocks.2.mixer.wo.weight done at 52s, maxrss 4566 MB
+    blocks.2.mlp.w2.weight done at 52s, maxrss 4566 MB
+    blocks.3.mixer.wo.weight done at 68s, maxrss 4566 MB
+    blocks.3.mlp.w2.weight done at 68s, maxrss 4566 MB
+V=8 seed 0: 78s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (8, 2048), maxrss 4566 MB
+GUARD: killed at 5338 MB RSS
+exit 137

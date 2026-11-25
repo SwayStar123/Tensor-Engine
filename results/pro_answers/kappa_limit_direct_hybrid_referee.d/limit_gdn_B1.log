@@ -1,0 +1,3 @@
+gdn B=1: 31 distinct ids of 32
+  limit: 4 replicates x 10000 heads / kv groups per layer, 37.1s each; off-diagonal mean 0.02635, cross-sequence mean nan; entry se rms 1.42e-04
+exit 0

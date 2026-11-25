@@ -1,0 +1,52 @@
+    blocks.0.mixer.wo.weight done at 25s, maxrss 4582 MB
+    blocks.0.mlp.w2.weight done at 25s, maxrss 4582 MB
+    blocks.1.mixer.wo.weight done at 41s, maxrss 4582 MB
+    blocks.1.mlp.w2.weight done at 41s, maxrss 4582 MB
+    blocks.2.mixer.wo.weight done at 59s, maxrss 4582 MB
+    blocks.2.mlp.w2.weight done at 59s, maxrss 4582 MB
+    blocks.3.mixer.wo.weight done at 75s, maxrss 4582 MB
+    blocks.3.mlp.w2.weight done at 75s, maxrss 4582 MB
+V=8 seed 0: 84s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (8, 2048), maxrss 4582 MB
+    blocks.0.mixer.wo.weight done at 25s, maxrss 4601 MB
+    blocks.0.mlp.w2.weight done at 25s, maxrss 4601 MB
+    blocks.1.mixer.wo.weight done at 43s, maxrss 4601 MB
+    blocks.1.mlp.w2.weight done at 43s, maxrss 4601 MB
+    blocks.2.mixer.wo.weight done at 64s, maxrss 4601 MB
+    blocks.2.mlp.w2.weight done at 64s, maxrss 4601 MB
+    blocks.3.mixer.wo.weight done at 82s, maxrss 4601 MB
+    blocks.3.mlp.w2.weight done at 82s, maxrss 4601 MB
+V=8 seed 1: 91s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (8, 2048), maxrss 4601 MB
+    blocks.0.mixer.wo.weight done at 25s, maxrss 4602 MB
+    blocks.0.mlp.w2.weight done at 25s, maxrss 4602 MB
+    blocks.1.mixer.wo.weight done at 42s, maxrss 4602 MB
+    blocks.1.mlp.w2.weight done at 42s, maxrss 4602 MB
+    blocks.2.mixer.wo.weight done at 64s, maxrss 4602 MB
+    blocks.2.mlp.w2.weight done at 64s, maxrss 4602 MB
+    blocks.3.mixer.wo.weight done at 82s, maxrss 4602 MB
+    blocks.3.mlp.w2.weight done at 82s, maxrss 4602 MB
+V=8 seed 2: 91s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (8, 2048), maxrss 4602 MB
+    blocks.0.mixer.wo.weight done at 25s, maxrss 4602 MB
+    blocks.0.mlp.w2.weight done at 25s, maxrss 4602 MB
+    blocks.1.mixer.wo.weight done at 43s, maxrss 4602 MB
+    blocks.1.mlp.w2.weight done at 43s, maxrss 4602 MB
+    blocks.2.mixer.wo.weight done at 64s, maxrss 4602 MB
+    blocks.2.mlp.w2.weight done at 64s, maxrss 4602 MB
+    blocks.3.mixer.wo.weight done at 82s, maxrss 4602 MB
+    blocks.3.mlp.w2.weight done at 82s, maxrss 4602 MB
+V=8 seed 3: 91s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (8, 2048), maxrss 4602 MB
+    blocks.0.mixer.wo.weight done at 26s, maxrss 4602 MB
+    blocks.0.mlp.w2.weight done at 26s, maxrss 4602 MB
+    blocks.1.mixer.wo.weight done at 44s, maxrss 4602 MB
+    blocks.1.mlp.w2.weight done at 44s, maxrss 4602 MB
+    blocks.2.mixer.wo.weight done at 65s, maxrss 4602 MB
+    blocks.2.mlp.w2.weight done at 65s, maxrss 4602 MB
+    blocks.3.mixer.wo.weight done at 83s, maxrss 4602 MB
+    blocks.3.mlp.w2.weight done at 83s, maxrss 4602 MB
+V=8 seed 4: 92s, axes ('B', 'P', Dim(name='n256', size=n, base_size=256)), shape (8, 2048), maxrss 4602 MB
+blocks.0.mixer.f_down.weight ('coef0', None, 'terms {exp: (shape, mean sq)}', {})
+blocks.0.mixer.f_up.weight ('coef0', None, 'terms {exp: (shape, mean sq)}', {})
+blocks.1.mixer.f_down.weight ('coef0', None, 'terms {exp: (shape, mean sq)}', {})
+blocks.1.mixer.f_up.weight ('coef0', None, 'terms {exp: (shape, mean sq)}', {})
+blocks.2.mixer.f_down.weight ('coef0', None, 'terms {exp: (shape, mean sq)}', {})
+blocks.2.mixer.f_up.weight ('coef0', None, 'terms {exp: (shape, mean sq)}', {})
+exit 0

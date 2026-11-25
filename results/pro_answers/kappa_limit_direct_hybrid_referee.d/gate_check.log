@@ -1,0 +1,7 @@
+gdn block 0: c_g=0.3332 b0^2=0.250000000000000 max even b_k^2 (k>=2)=9.3e-32 tail=5.6e-17 max|series-2D quad| over rho=5.6e-17; E gate=0.500000000000000
+gdn block 1: c_g=0.3323 b0^2=0.250000000000000 max even b_k^2 (k>=2)=1.0e-31 tail=0.0e+00 max|series-2D quad| over rho=8.3e-17; E gate=0.500000000000000
+gdn block 2: c_g=0.3339 b0^2=0.250000000000000 max even b_k^2 (k>=2)=1.0e-31 tail=5.6e-17 max|series-2D quad| over rho=5.6e-17; E gate=0.500000000000000
+kda block 0: c_g=0.3327 b0^2=0.250000000000000 max even b_k^2 (k>=2)=9.3e-32 tail=-1.1e-16 max|series-2D quad| over rho=1.7e-16; E gate=0.500000000000000
+kda block 1: c_g=0.3334 b0^2=0.250000000000000 max even b_k^2 (k>=2)=8.9e-32 tail=0.0e+00 max|series-2D quad| over rho=5.6e-17; E gate=0.500000000000000
+kda block 2: c_g=0.3340 b0^2=0.250000000000000 max even b_k^2 (k>=2)=1.0e-31 tail=0.0e+00 max|series-2D quad| over rho=5.6e-17; E gate=0.500000000000000
+KDA decay exp(-5 sigmoid(-4)) = 0.9139942031722043
