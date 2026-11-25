@@ -1,0 +1,3 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+cond 512 16 {'a': '0.00175265 +- 2.1e-05', 'b_of_mean': '2.37132e-05 +- 4.1e-07'} 435 s
