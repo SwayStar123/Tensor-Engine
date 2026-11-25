@@ -1084,3 +1084,20 @@ def test_paired_asymmetry_is_odd_and_reads_a_shift():
     runs = [([z - 1], None, None)]
     flipped = [([1 - z], None, None)]
     assert premise_checks.paired_asymmetry(op, runs) == -premise_checks.paired_asymmetry(op, flipped) < -0.5
+
+
+@pytest.mark.parametrize("zero_writes", [True, False])
+def test_a_first_step_check_leaves_a_parameter_without_a_first_update_unmeasured(zero_writes):
+    """A block's up projection behind a zero-initialised writer has a zero gradient at init (`onset`: first update at
+    step 2): the first step has no Newton-Schulz input to read, so it is unmeasured, not refuted; a nonzero writer's
+    is read and holds."""
+    model = shipped(M.readout_into_stack(zero_writes=zero_writes), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
+                    {"mid": 2}, optimizer=MUON)
+    reading = premise_checks.saturated_newton_schulz_branch(model)
+    assert not reading.failures
+    if zero_writes:
+        assert "mid.up" not in reading.margins
+        assert reading.unmeasured["mid.up"] == ("its gradient is structurally zero at init (`onset`: first update at "
+                                                "step 2)")
+    else:
+        assert "mid.up" not in reading.unmeasured and min(reading.margins["mid.up"]) >= 1

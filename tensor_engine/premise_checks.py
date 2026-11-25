@@ -1828,6 +1828,14 @@ def _route_weights(op, scores: torch.Tensor, index: torch.Tensor) -> torch.Tenso
     return w / w.sum(-1, keepdim=True) if op.attrs["normalize"] else w
 
 
+def _unread_selection(op, ctx) -> str | None:
+    """Why route ``op``'s executed selection is not read off its recorded inputs (`route.executed_selection`): on a
+    module (``ctx`` None) it selects on its scores plus a bias its executions do not record. None: it is read."""
+    if ctx is None and op.attrs["selection_bias"]:
+        return "the module selects on its scores plus a bias its executions do not record"
+    return None
+
+
 def descent_products(op, before: Use, after: Use) -> tuple[torch.Tensor, int]:
     """(per sampled position keeping its selection over the step, each selected member's dw_e <g, v_e - u>: dw the
     weights' change from ``before`` to ``after`` (one route execution at init and after the step, same inputs), g the
@@ -1875,6 +1883,9 @@ def router_own_descent(model: ShippedModel | UserModule, *, seeds: int = 3, firs
             if isinstance(before, str) or isinstance(after, str) or not before or before[0].grad is None:
                 unmeasured.setdefault(name, before if isinstance(before, str) else
                                       after if isinstance(after, str) else "no loss gradient reaches it")
+                continue
+            if (why := _unread_selection(op, before[0].ctx)) is not None:
+                unmeasured.setdefault(name, why)
                 continue
             for b, a in zip(before, after):
                 products, kept = descent_products(op, b, a)
@@ -1945,12 +1956,16 @@ def _first_step_check(model: ShippedModel | UserModule, stated: Stated, measure:
                       first_seed: int) -> CheckReading:
     """``stated`` checked on one executed step from init, per parameter stating it: each seed's smallest
     ``measure(owner, inputs, label)`` over its copies' replayed inputs (`_first_inputs`), a (margin, why it fails) or
-    why it is not read."""
+    why it is not read. A parameter whose gradient the graph zeroes at init (`_zero_at_init`) takes no first step to
+    read."""
     def read_copy(copy):
         found = _first_inputs(copy, stated)
         return found if isinstance(found, str) else measure(*found, copy.label)
-    return _stepped_reading(model, stated.check, param_premises(model.derivation, stated.check),
-                            lambda _, copies: _least(copies, read_copy), seeds=seeds, first_seed=first_seed)
+    premises = param_premises(model.derivation, stated.check)
+    zero = _zero_at_init(model.derivation, premises)
+    return _stepped_reading(model, stated.check, premises,
+                            lambda name, copies: zero.get(name) or _least(copies, read_copy), seeds=seeds,
+                            first_seed=first_seed)
 
 
 def _in_branch(owner, inputs, label):
@@ -2992,7 +3007,7 @@ def balanced_exposure(model: ShippedModel | UserModule, *, seeds: int = 48, firs
     seed is the unit, its selector drawn with its init, its positions with the data; alternative: a mean
     `ALTERNATIVE`. Unequal selection probabilities given the selector (a finite vocabulary, a shared-mean input) raise
     it, as does a selection shared across a sequence's positions. Read where the scores are evidence about the user's
-    data (`model.undeclared`)."""
+    data (`model.undeclared`) and the selection is read off them (`_unread_selection`)."""
     if seeds < 2:
         raise ValueError(f"balanced_exposure compares the seeds' spread: at least 2 seeds, not {seeds}")
     d = model.derivation
@@ -3006,6 +3021,8 @@ def balanced_exposure(model: ShippedModel | UserModule, *, seeds: int = 48, firs
     read = list(dict.fromkeys(op for site, found in routes.items() if site not in unmeasured for op in found))
 
     def measure(op, runs):          # its executions' mean
+        if why := _unread_selection(op, runs[0][2]):
+            return why
         return float(np.mean([load_dispersion(executed_selection(op, xs, ctx), xs[0].shape[-1])
                               for xs, _, ctx in runs]))
     dispersion, unread = _per_seed(model, read, seeds, first_seed, measure)

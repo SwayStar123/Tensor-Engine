@@ -890,8 +890,9 @@ def members_sum(weights, values):
 
 def executed_selection(op, xs, ctx):
     """The members (indices along the scores' last axis, (..., k)) the executed route selects at its inputs ``xs``:
-    its top k scores (`Route.run`)."""
-    return xs[0].topk(executed_k(op, ctx), dim=-1).indices
+    its top k scores (`Route.run`). ``ctx`` None: a user's module, executed at its trace's base build, so k is the count
+    the trace read from the module's call there (`reference_top`)."""
+    return xs[0].topk(reference_top(op) if ctx is None else executed_k(op, ctx), dim=-1).indices
 
 
 def executed_k(op, ctx) -> int:
