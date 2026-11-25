@@ -133,7 +133,8 @@ NORMALISATION_FLOOR = Stated(
     "magnitude`, which every capture bound carries (claim `capture_frame`). With eps = e c_n, e > 0, on the scale "
     "c_n of Y's relative Frobenius scale s = lim ||Y||_F / c_n (if that limit exists), it holds exactly when s > 0 "
     "(eventually v0 = s / (s + 2 e); at s = 0 the ratio tends to 0; claim `damping_floor_limit`; zero damping has no "
-    "such converse); it says nothing of the frame, filter or overlap premises.",
+    "such converse); it says nothing of the frame, filter or overlap premises. Any positive ratio at one build and "
+    "step is consistent with it: only its trend along widths and steps can fail, which no finite run reads.",
     consequence=("capture_frame",), special_cases=("damping_floor_limit",), unverifiable=Unverifiable.LIMIT)
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",

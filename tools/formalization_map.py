@@ -219,7 +219,8 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 ASSUMPTION_DISPOSITIONS = {
     "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
-    "ademamix slow-moment bound": "conditional modelling assumption, not discharged: the paper's defaults break ademamix_slow_moment's criterion",
+    "ademamix slow-moment bound": "checked on the executed groups at the base build (`premise_checks.ademamix_slow_moment_bound`) — the paper's betas (0.9, 0.999, 0.9999) break beta3^2 < beta2",
+    "ademamix slow-moment bound beyond the sample": "conditional modelling assumption, not discharged: the paper's defaults break ademamix_slow_moment's criterion",
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
@@ -260,7 +261,8 @@ ASSUMPTION_DISPOSITIONS = {
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
     "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
-    "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
+    "relative step weight scale": "checked on the first executed step at the base build (`premise_checks.relative_step_scale`) — a step at least the weight's own RMS does not move it slowly",
+    "relative step weight scale beyond the sample": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "checked at init on the base build (`premise_checks.block_second_moment`) — a block's coordinates need not all carry gradient",
     "second-moment blocks are dense beyond the sample": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
     "sign_correlation_map": "approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality",
@@ -271,7 +273,8 @@ ASSUMPTION_DISPOSITIONS = {
     "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
     "displacement read at the parameter's data": "conditional modelling assumption — a statistical displacement (set by the data a parameter sees) is read at its exposure; a geometric one fixed by the loss is not",
     "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
-    "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
+    "update clipping changes no exponent": "checked on the first executed step at the base build (`premise_checks.clip_inactive`) — the clip may bind there (Adafactor's d = 1 does)",
+    "update clipping changes no exponent beyond the sample": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`premise_checks.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
     "use positions at other sizes": "conditional modelling assumption — the counts' ratio along the scaling axes is not derived from the lineage",
@@ -684,7 +687,8 @@ ASSUMPTION_DISPOSITIONS = {
                                      "only the per-block descent it is combined with"),
     "depth cone geometry": ("conditional modelling assumption — conditioning, comparable size, transport and momentum "
                             "preservation are not derived; the linked consequence uses the conditioning part only"),
-    "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
+    "orthogonal saturated Newton-Schulz branch": "checked on the first executed step at the base build (`premise_checks.saturated_newton_schulz_branch`) — eps or the spectrum can leave no direction in the band",
+    "orthogonal saturated Newton-Schulz branch beyond the sample": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
     "nominal shape RMS": ("conditional modelling assumption — rho is read off the full-rank entry where the shape fixes "
                           "no RMS; the transform does not execute, so nothing checks the reading"),
     "orthogonal linear Newton-Schulz branch": ("checked at init on the base build (`premise_checks.orthogonal_linear_branch`) "

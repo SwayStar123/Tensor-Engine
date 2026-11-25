@@ -48,6 +48,15 @@ from .update_norms import DENSE_RANK_ONE_FACTOR
 from .validate import (BATCH, ERROR_RATE, NO_COPY, SEQ, CheckReading, GradientPass, ShippedModel, Stepped, Use,
                        UserModule, _loss_positions, _repeats, t_ppf)
 
+
+from .calculus import ManifoldStep, scaled_l2
+from .newton_schulz import SATURATED_BRANCH, orthogonal_saturated_branch
+from .filter_transforms import ADEMAMIX_SLOW_BOUND
+from .relative import RELATIVE_WEIGHT_SCALE
+from .update_norms import UPDATE_CLIPPING
+from .validate import (ERROR_RATE, NO_COPY, CheckReading, GradientPass, ShippedModel, Stepped, Use, UserModule,
+                       _loss_positions, _repeats, t_ppf)
+
 CHECKS: dict[Check, Callable] = {}      # each premise check's function, bound by `checks`
 
 
@@ -2348,3 +2357,155 @@ def bitwise_copies(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckR
         if broken:
             failures[name] = broken[0]
     return CheckReading(EXACT_COPIES.check, dict.fromkeys(found, stated), margins, unmeasured, failures=failures)
+
+
+# ----- first-step premises of a transform's own step (label-split sweep B) -----------------------------------------
+
+def _recording(owner: Transform, log: list) -> Transform:
+    """``owner`` executing as itself, appending each call's (gradient, weight, betas, eps) to ``log``."""
+    kind = type(owner)
+
+    def execute(self, g, state, t, betas, eps, *, weight=None):
+        log.append((g, weight, betas, eps))
+        return kind.execute(self, g, state, t, betas, eps, weight=weight)
+    recording = object.__new__(type(f"Recording{kind.__name__}", (kind,), {"execute": execute}))
+    recording.__dict__.update(owner.__dict__)
+    return recording
+
+
+def _swapped(node, owner: Transform, new: Transform):
+    """The transform tree ``node`` with ``owner`` (by identity) replaced by ``new``."""
+    if node is owner:
+        return new
+    if not is_dataclass(node):
+        return node
+    changed = {f.name: found for f in fields(node) if f.init and isinstance(value := getattr(node, f.name), Transform)
+               and (found := _swapped(value, owner, new)) is not value}
+    return replace(node, **changed) if changed else node
+
+
+def _first_inputs(copy: Stepped, stated: Stated) -> tuple[Transform, list[tuple]] | str:
+    """(the transform of ``copy``'s group stating ``stated`` (`_transform_stating`), the (gradient, weight, betas, eps)
+    of each of its executions in the copy's first step from init), or why none is read: the group's step replayed on a
+    fresh state, which the first step's is, per member as `EngineOptimizer.step` runs it (decoupled decay on the
+    weight, coupled L2 on the gradient), the owner recording its own inputs."""
+    group = copy.group
+    if group is None:
+        return f"{copy.label}: in no param group: not stepped"
+    if copy.grad is None:
+        return f"{copy.label}: no loss gradient reaches it"
+    if group["step"] == ManifoldStep.TANGENT.value:
+        return f"{copy.label}: a tangent step runs the transform's filter alone, not its step"
+    owner = _transform_stating(group["transform"], stated)
+    if stated not in owner.assumes:
+        return f"{copy.label}: its group's transform {group['transform'].name} does not state it"
+    log = []
+    top = _swapped(group["transform"], owner, _recording(owner, log))
+    grad, weight, decay = copy.grad, copy.before, group["weight_decay"]
+    if decay and group["gradient_coupled_l2"]:
+        grad = grad + decay * weight
+    elif decay:
+        weight = weight * (1 - group["lr"] * decay)
+    members, rows = EngineOptimizer.members(group, copy.before)
+    for g, w in zip(grad.reshape(members, rows, -1), weight.reshape(members, rows, -1)):
+        top.execute(g, {}, 1, group["betas"], group.get("eps"), weight=w)
+    return (owner, log) if log else f"{copy.label}: its group's step does not execute {owner.name}"
+
+
+def _first_step_check(model: ShippedModel | UserModule, stated: Stated, measure: Callable, seeds: int,
+                      first_seed: int) -> CheckReading:
+    """``stated`` checked on one executed step from init, per parameter stating it: each seed's smallest
+    ``measure(owner, inputs, label)`` over its copies' replayed inputs (`_first_inputs`), a (margin, why it fails) or
+    why it is not read."""
+    def read(name, copies):
+        worst = (math.inf, "")
+        for copy in copies:
+            found = _first_inputs(copy, stated)
+            reading = found if isinstance(found, str) else measure(*found, copy.label)
+            if isinstance(reading, str):
+                return reading
+            worst = min(worst, reading, key=lambda m: m[0])
+        return worst[0], (worst[1] if not worst[0] >= 1 else None)
+    return _stepped_reading(model, stated.check, _param_premises(model.derivation, stated.check), read, seeds=seeds,
+                            first_seed=first_seed)
+
+
+def _in_branch(owner, inputs, label):
+    """Margin: the fewest singular directions of a member's Newton-Schulz input with t = s / (||M||_F + eps) >= delta
+    (at least one holds)."""
+    delta, counts = float(NEWTON_SCHULZ_BAND.value("delta")), []
+    for g, _, betas, eps in inputs:
+        m = owner.filtered(g, {}, betas).double()
+        counts.append(int((torch.linalg.svdvals(m) / (torch.linalg.matrix_norm(m) + (eps or 0.0)) >= delta).sum()))
+    return min(counts), f"{label}: a member's Newton-Schulz input has no singular direction at t >= {delta}"
+
+
+@checks(SATURATED_BRANCH)
+def saturated_newton_schulz_branch(model: ShippedModel | UserModule, *, seeds: int = 3,
+                                   first_seed: int = 0) -> CheckReading:
+    """`newton_schulz.orthogonal_saturated_branch` checked on one executed step from init (`_in_branch`). Exact."""
+    return _first_step_check(model, orthogonal_saturated_branch(), _in_branch, seeds, first_seed)
+
+
+def _clip_margin(owner, inputs, label):
+    """Margin: d over the largest RMS of a member's inner update (inf at a zero update)."""
+    rms = max(float(scaled_l2(owner._inner_step(g, {}, 1, betas, eps, w), mean=True)[1]) for g, w, betas, eps in inputs)
+    return (math.inf if rms == 0 else owner.d / rms), f"{label}: its inner update's RMS {rms:.3g} exceeds d = {owner.d}"
+
+
+@checks(UPDATE_CLIPPING.check)
+def clip_inactive(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`update_norms.UPDATE_CLIPPING` checked on one executed step from init (`_clip_margin`). Exact."""
+    return _first_step_check(model, UPDATE_CLIPPING, _clip_margin, seeds, first_seed)
+
+
+def _relative_margin(copies: list[Stepped]) -> str | tuple[float, str | None]:
+    """RMS(W_0) / RMS(W_1 - W_0), the smallest over the copies (inf where the step did not move it); a zero init has
+    no scale to keep: unread."""
+    worst = (math.inf, "")
+    for copy in copies:
+        init = copy.before.double().pow(2).mean().sqrt().item()
+        moved = (copy.after - copy.before).double().pow(2).mean().sqrt().item()
+        if init == 0:
+            return f"{copy.label}: a zero init has no scale to keep"
+        margin = math.inf if moved == 0 else init / moved
+        worst = min(worst, (margin, f"{copy.label}: the step moves it by {moved:.3g} RMS, its init's {init:.3g}"),
+                    key=lambda m: m[0])
+    return worst[0], (worst[1] if not worst[0] >= 1 else None)
+
+
+@checks(RELATIVE_WEIGHT_SCALE.check)
+def relative_step_scale(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`relative.RELATIVE_WEIGHT_SCALE` checked on one executed step from init (`_relative_margin`). Exact."""
+    return _stepped_reading(model, RELATIVE_WEIGHT_SCALE.check,
+                            _param_premises(model.derivation, RELATIVE_WEIGHT_SCALE.check),
+                            lambda _, copies: _relative_margin(copies), seeds=seeds, first_seed=first_seed)
+
+
+def _slow_moment_margin(copies: list[Stepped]) -> str | tuple[float, str | None]:
+    """beta2 / beta3^2 at each copy's executed group, beta3 the slow EMA's past its warmup (its largest), the smallest
+    over the copies; a second moment other than the per-entry one, or beta2 outside (0, 1), is not read."""
+    worst = (math.inf, "")
+    for copy in copies:
+        if copy.group is None:
+            return f"{copy.label}: in no param group: not stepped"
+        owner = _transform_stating(copy.group["transform"], ADEMAMIX_SLOW_BOUND)
+        beta1, beta2 = copy.group["betas"]
+        if owner.inner.moment != "entry":
+            return f"{copy.label}: its {owner.inner.moment} second moment: beta3^2 < beta2 does not bound the slow term"
+        if not 0 < beta2 < 1:
+            return f"{copy.label}: beta2 = {beta2} is outside (0, 1)"
+        beta3 = owner.mixture(owner.warmup, beta1)[1]
+        margin = math.inf if beta3 == 0 else beta2 / beta3 ** 2
+        worst = min(worst, (margin, f"{copy.label}: beta3^2 = {beta3 ** 2:.6g} is at least beta2 = {beta2}"),
+                    key=lambda m: m[0])
+    return worst[0], (worst[1] if not worst[0] >= 1 else None)
+
+
+@checks(ADEMAMIX_SLOW_BOUND.check)
+def ademamix_slow_moment_bound(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`filter_transforms.ADEMAMIX_SLOW_BOUND` checked on the groups one executed step from init runs
+    (`_slow_moment_margin`). Exact: the betas are configuration, so one seed reads them."""
+    return _stepped_reading(model, ADEMAMIX_SLOW_BOUND.check,
+                            _param_premises(model.derivation, ADEMAMIX_SLOW_BOUND.check),
+                            lambda _, copies: _slow_moment_margin(copies), seeds=1, first_seed=seed)
