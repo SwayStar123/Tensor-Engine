@@ -366,8 +366,7 @@ def test_own_carries_its_leading_uses_bound(monkeypatch):
     traced, derivation, rules = _mlp()
     (use,) = [op.output.name for op in param_uses(derivation.graph, "fc2.weight")]
     real = validate.bounds
-    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, first: {**real(d, grads, axis, first),
-                                                                           ("delta", use): Bound(UPPER, "planted")})
+    monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", use): Bound(UPPER, "planted")})
     m, bound = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
     assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
 
@@ -380,8 +379,7 @@ def test_own_is_two_sided_where_an_unbounded_use_ties_its_lead(monkeypatch):
     derivation = derive_for(traced.graph, ADAM)
     first, second = [op.output.name for op in param_uses(derivation.graph, "fc.weight")]
     real = validate.bounds
-    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, step: {**real(d, grads, axis, step),
-                                                                          ("delta", first): Bound(UPPER, "planted")})
+    monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", first): Bound(UPPER, "planted")})
     slopes = [engine_slope(own_change(derivation, "fc.weight", "width", [use]), "width", (1, 2, 4))
               for use in (first, second)]
     assert abs(slopes[0] - slopes[1]) < 1e-9, slopes

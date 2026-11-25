@@ -2116,3 +2116,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Module loss cotangent (2026-11-25).** `_ModuleRecorder.loss` reads logits against a per-seed class-centred
   Gaussian cotangent, not their sum, whose constant cotangent a BatchNorm before a linear readout cancelled (#464's
   zero-RMS crashes, findings_log 2026-11-25); an unpredicted exact zero is a failing `Finding`.
+- **First-step reading (2026-11-25).** At a first step, a change downstream of a contraction read aligned through a
+  gradient below its steady step-1 order is an upper bound floored at the independent reading (`bounds`), unread
+  readings undetermined; own changes read the step-1 update (archfuzz attention buckets, findings_log 2026-11-25).
+- **Step-1 change rows (2026-11-25).** A first step's change rows read the step-1 updates (`first_step_reading`, the
+  executed eps); a first step at differing use counts leaves its change and class rows undetermined.
+- **Multi-use slices (2026-11-25).** A parameter read through disjoint row slices of several uses
+  (nn.MultiheadAttention's in_proj) is split into a one-use fused projection; a slice whose parameter is used elsewhere
+  refuses.

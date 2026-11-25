@@ -699,6 +699,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [#464's ReLU fixture: conformance read zero-init biases at their grown size at init](findings_log.md#2026-11-25--464s-relu-fixture-conformance-read-zero-init-biases-at-their-grown-size-at-init)
+- [#464's fixed-hidden GLU / fixed-rank bottleneck misses are crossovers and step-one readings](findings_log.md#2026-11-25--464s-fixed-hidden-glu--fixed-rank-bottleneck-misses-are-crossovers-and-step-one-readings)
 - [The fuzzer's attention-score misses were the first step compared with trained readings](findings_log.md#2026-11-25--the-fuzzers-attention-score-misses-were-the-first-step-compared-with-trained-readings)
 - [archfuzz's "unexpected zero RMS" crashes were the module loss's constant cotangent, not structural zeros](findings_log.md#2026-11-25--archfuzzs-unexpected-zero-rms-crashes-were-the-module-losss-constant-cotangent-not-structural-zeros)
 - [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)

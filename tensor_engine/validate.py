@@ -47,7 +47,7 @@ from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import (gradient_tracked, init_forward, invariant_layers, null_blocks, onset, orders, zero_init_params,
+from .onset import (gradient_tracked, init_forward, invariant_layers, null_blocks, onset, zero_init_params,
                     zero_init_reads)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
@@ -58,7 +58,8 @@ from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
 from .sde import Undetermined
-from .solve import Derivation, derive_for, eps_sized_for, evaluate, evaluate_resolved, profiled_reads
+from .readings import reading, step_one_orders
+from .solve import Derivation, derive_for, evaluate_resolved, profiled_reads
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -1206,7 +1207,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     executes them (`HeldSelection`): the held evaluation's change rows (exponent, attainment, unsoundness, crossovers,
     streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
     the measured one re-select freely. ``scales``: the change rows evaluated at them (`reading`'s re-derived
-    propagation and grown starts), as a first step's are (`first_step_reading`)."""
+    propagation and grown starts), as a first step's are (`first_step_reading`), and carried as its scales."""
     # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
     holds = d.assumptions.held_selection or any(map(reselects, d.graph.ops))
     if scales is None and (d.assumptions.held_selection or not holds):
@@ -1214,8 +1215,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     assumptions = replace(d.assumptions, held_selection=holds)
     with scoped(zero_set(d)):
         held = (evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors) if scales is None else
-                evaluate(d.graph, scales, replace(assumptions, propagation=None, grown_starts=None),
-                         d.evaluated_factors))
+                reading(d, scales))
         free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
     dropped = set(free.stated) - set(held.stated)
 
@@ -1231,7 +1231,8 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
                    unattained_delta=held.unattained_delta, own=held.own,
                    streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
-                   + tuple(s for s in held.stated if s not in d.stated), reach={})
+                   + tuple(s for s in held.stated if s not in d.stated), reach={},
+                   scales=d.scales if scales is None else scales)
 
 
 def gradient_reading(d: Derivation, gradient_scale) -> tuple:
@@ -1278,6 +1279,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             changes = first_step_reading(derived, executed.first_step)[1]
         except UNSOLVED as error:
             unread = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
+    elif step == 1:
+        unread = ("a first step at use counts that differ across the sizes (positions growing along the axis): its "
+                  "step-1 updates are not derived at them, and the trained ones are not its")
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
@@ -1286,7 +1290,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     crossed = {key: found for source, kinds in ((d, ("forward",)), (changes, ("delta",)), (grads, ("param",)))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
-    one_sided = bounds(changes, grads, axis, executed.first_step)
+    one_sided = bounds(changes, grads, axis, executed.first_step, derived)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -1385,15 +1389,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 OWN_SUPPRESSION = 8
 
 
-def reading(d: Derivation, scales: Mapping) -> Derivation:
-    """``d``'s rows with ``scales`` in place of its own, its propagation and grown starts re-derived at them, read in its
-    zero set with top-k selections held (as `held_reading`)."""
-    assumptions = replace(d.assumptions, propagation=None, grown_starts=None,
-                          held_selection=d.assumptions.held_selection or any(map(reselects, d.graph.ops)))
-    with scoped(zero_set(d)):
-        return evaluate(d.graph, scales, assumptions, d.evaluated_factors)
-
-
 # how a reading at other scales fails (`reading`): a refusal, or the LP not solving at those scales
 UNSOLVED = (*REFUSALS, ValueError)
 
@@ -1420,9 +1415,8 @@ def first_updates(d: Derivation, optimizer) -> dict:
     its init-scale gradient, which can sit below its training-scale one; a scale-invariant step's is its steady one (a
     no-op). A parameter that never steps keeps its scales; one whose first update comes later does not step. Each
     grown part stays ``d``'s: what reads a weight's trained size reads it as trained, an upper bound at a first step
-    (its weights at init). The steps are damped by the eps the executed rules size (`eps_sized_for`, as `parameterize`
-    does): an unsized eps would read the training gradient, damping a step whose init gradient sits below it."""
-    first = orders(eps_sized_for(d, optimizer), optimizer).update[0]
+    (its weights at init). The steps are damped by the eps the executed rules size (`readings.step_one_orders`)."""
+    first = step_one_orders(d, optimizer).update[0]
     return {name: replace(s, mu=first[name]) if s.mu is not None and name in first else s
             for name, s in d.scales.items()}
 
@@ -1455,7 +1449,7 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tupl
     if m is None:
         return None, None
     top = engine_slope(m, axis, ratios)
-    found = bounds(e, e, axis, first_step)
+    found = bounds(e, e, axis, first_step, d)
     leading = [found.get(("delta", t)) for t, row in rows.items()
                if engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
     if None in leading:         # a two-sided use attains the lead

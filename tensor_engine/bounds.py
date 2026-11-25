@@ -20,18 +20,18 @@ claim attained. Four such places, all read from the derivation's structure:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from fractions import Fraction
 
 from . import claims, primitives, roles, rulelang
 from .assumptions import ACTIVATION_ALIGNMENT, GROWN_MAP_ATTAINMENT, Coherence, Stated, Structure
 from .errors import REFUSALS, DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, mono_max
-from .onset import orders
+from .readings import reading, step_one_orders
 from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
-from .provenance import change_coherence, scoped, zero_set
-from .solve import evaluate, unattained_below
+from .provenance import change_coherence
+from .solve import unattained_below
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 UNDETERMINED = "undetermined"       # its sides cannot be read: the check is undetermined, ``why`` its reason
@@ -45,18 +45,18 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
 
 
-def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
+def bounds(d, grads, axis: str, first_step, source=None) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` (at a
     first step its step-1 reading, `validate.first_step_reading`) and gradients of ``grads`` (``d`` at the gradient
     scale compared). ``first_step``: the executed optimizer where the update compared is the first (None: a later
-    one)."""
+    one). ``source``: the model's derivation whose step-1 gradient orders `_unbuilt` reads (default ``d``)."""
     found: dict[tuple[str, str], Bound] = {}
     for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
     if first_step is not None:
-        for key, bound in _unbuilt_alignment(d, axis, first_step).items():
+        for key, bound in _unbuilt_alignment(d, axis, first_step, d if source is None else source).items():
             found[key] = _merged(key, found[key], bound, axis) if key in found else bound
     return found
 
@@ -90,10 +90,11 @@ def _aligned_contractions(d) -> list[str]:
 
 
 def _unbuilt(d, axis: str, optimizer) -> dict[str, str] | str:
-    """By `_aligned_contractions` output whose gradient's step-1 order (`onset.orders`) sits below its steady one along
-    ``axis`` (the first step has not built the alignment), why; a string where the step-1 orders are not derived."""
+    """By `_aligned_contractions` output whose gradient's step-1 order (`readings.step_one_orders`) sits below its
+    steady one along ``axis`` (the first step has not built the alignment), why; a string where the step-1 orders are
+    not derived."""
     try:
-        run = orders(d, optimizer)
+        run = step_one_orders(d, optimizer)
     except REFUSALS as error:
         return f"its step-1 gradients are not derived ({type(error).__name__}: {error})"
     out = {}
@@ -105,24 +106,21 @@ def _unbuilt(d, axis: str, optimizer) -> dict[str, str] | str:
 
 
 def _independent(d):
-    """``d`` read with activations contracting independently, its propagation and grown starts re-derived (as
-    `validate.reading`); memoised on ``d``. A refusal is returned, not raised."""
+    """``d`` read with activations contracting independently (`readings.reading`), memoised on ``d``. A refusal is
+    returned, not raised."""
     key = ("activation alignment", Coherence.INDEPENDENT, d.assumptions)
     if key not in d.orders_memo:
-        assumptions = replace(d.assumptions, activation_alignment=Coherence.INDEPENDENT, propagation=None,
-                              grown_starts=None)
         try:
-            with scoped(zero_set(d)):
-                d.orders_memo[key] = evaluate(d.graph, d.scales, assumptions, d.evaluated_factors)
+            d.orders_memo[key] = reading(d, d.scales, activation_alignment=Coherence.INDEPENDENT)
         except (*REFUSALS, ValueError) as error:
             d.orders_memo[key] = error
     return d.orders_memo[key]
 
 
-def _unbuilt_alignment(d, axis: str, optimizer) -> dict[tuple[str, str], Bound]:
-    """The changes downstream of an `_unbuilt` contraction that the independent reading puts lower: upper bounds
-    floored there; `UNDETERMINED` where the step-1 orders or that reading are not derived."""
-    unbuilt = _unbuilt(d, axis, optimizer)
+def _unbuilt_alignment(d, axis: str, optimizer, source) -> dict[tuple[str, str], Bound]:
+    """The changes of ``d`` downstream of an `_unbuilt` contraction of ``source`` that the independent reading puts
+    lower: upper bounds floored there; `UNDETERMINED` where the step-1 orders or that reading are not derived."""
+    unbuilt = _unbuilt(source, axis, optimizer)
     marks = dict.fromkeys(_aligned_contractions(d), unbuilt) if isinstance(unbuilt, str) else unbuilt
     reached = forward_reach(d.graph, lambda op: (marks[op.output.name],) if op.output.name in marks else ())
     e = _independent(d) if reached else None

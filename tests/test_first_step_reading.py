@@ -3,6 +3,7 @@ steady order is an upper bound, its independent reading the floor (`bounds._unbu
 moves its own output at its step-1 update (`validate.first_updates`). The random-architecture fuzzer's attention-scores
 bucket, shrunk: SGD, an un-normed residual attention with d_head growing with the width."""
 from dataclasses import replace
+import math
 from functools import cache
 
 import pytest
@@ -12,13 +13,13 @@ from torch import nn
 
 from tensor_engine import ADAM, SGD, derive_for, parameterize, trace
 from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, Coherence
-from tensor_engine.bounds import UNDETERMINED, UPPER, bounds
+from tensor_engine.bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.onset import orders
-from tensor_engine.provenance import scoped, zero_set
-from tensor_engine.solve import evaluate_resolved
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_updates, module_conformance, n_tests,
+from tensor_engine.readings import reading
+from tensor_engine.validate import (CLASS_QUANTITIES, ERROR_RATE, SMALL_SIZES, _cotangent, _returned_loss, compare,
+                                    engine_slope, first_step_reading, first_updates, module_conformance, n_tests,
                                     own_bounded, own_change, param_uses)
 
 SEEDS = 12
@@ -56,9 +57,8 @@ def test_a_first_step_bounds_the_aligned_score_change_by_its_independent_reading
     """The scores' change reads dq . k aligned (Theta(1)); at the first step no training has aligned them, so it is
     an upper bound, floored at the independent reading's change, and the measured slope falls between."""
     derivation, result = _measured()
-    with scoped(zero_set(derivation)):
-        independent = evaluate_resolved(derivation.graph, derivation.scales, replace(
-            derivation.assumptions, activation_alignment=Coherence.INDEPENDENT), derivation.evaluated_factors)
+    independent = reading(derivation, first_step_reading(derivation, SGD)[0],
+                          activation_alignment=Coherence.INDEPENDENT)
     checks = {(c.quantity, c.name): c for c in result["width"]}
     level = ERROR_RATE / n_tests(result["width"])
     for name in SCORES:
@@ -121,3 +121,78 @@ def test_first_updates_reads_the_step_one_update_and_refuses_a_later_onset(optim
         assert first[name].mu is None, name
         with pytest.raises(DerivationError, match="no update at step 1"):
             own_bounded(d, name, "width", (1, 2, 4), optimizer)
+
+
+@cache
+def _attention():
+    return derive_for(trace(Attention, EXAMPLE, (8, 16), {"tokens": "BT"}).graph, SGD)
+
+
+def _fresh():
+    """`_attention`'s derivation with an empty memo, so a patched reading is read again."""
+    return replace(_attention(), orders_memo={})
+
+
+@pytest.mark.parametrize("patched, reason", (("step_one_orders", "step-1 gradients are not derived"),
+                                             ("reading", "independent reading is not derived")))
+def test_an_unread_first_step_alignment_leaves_the_rows_it_reaches_undetermined(monkeypatch, patched, reason):
+    import tensor_engine.bounds as module
+
+    def refuse(*args, **kwargs):
+        raise DerivationError("planted")
+    monkeypatch.setattr(module, patched, refuse)
+    d = _fresh()
+    found = bounds(d, d, "width", SGD)
+    for name in SCORES:
+        assert found["delta", name].side == UNDETERMINED and reason in found["delta", name].why, found["delta", name]
+
+
+def _rows(d):
+    """Synthetic per-seed RMS at ratios 1, 2, 4 for every change row and the class rows of W_q."""
+    keys = [("delta", name) for name, m in d.delta.items() if m is not None]
+    keys += [(quantity, "q.weight") for quantity in CLASS_QUANTITIES]
+    return {r: {key: (1.0 / r, 1.1 / r) for key in keys} for r in (1, 2, 4)}
+
+
+@pytest.mark.parametrize("first_step, reason", ((SGD, "first step's change does not evaluate"),
+                                                (None, "use counts that differ across the sizes")))
+def test_a_first_steps_unread_change_leaves_its_change_and_class_rows_undetermined(monkeypatch, first_step, reason):
+    """A first step whose step-1 reading refuses, or whose use counts differ across the sizes (no first step at the
+    derivation's counts), compares no change or class row."""
+    import tensor_engine.validate as validate
+
+    def refuse(*args, **kwargs):
+        raise DerivationError("planted")
+    monkeypatch.setattr(validate, "first_step_reading", refuse)
+    d = _fresh()
+    checks = compare(d.graph, d, "width", (1, 2, 4), _rows(d), step=1, first_step=first_step, varying=frozenset())
+    assert checks and all(math.isnan(c.engine) and reason in c.undetermined for c in checks), checks
+
+
+def test_opposite_sides_merge_to_undetermined_along_an_axis():
+    upper, lower = Bound(UPPER, "aligned"), Bound(LOWER, "lifted")
+    assert _merged(("delta", "y"), upper, lower, "width").side == UNDETERMINED
+    with pytest.raises(DerivationError, match="both sides"):
+        _merged(("delta", "y"), upper, lower)
+
+
+def test_own_refuses_a_leading_use_whose_bound_is_undetermined(monkeypatch):
+    import tensor_engine.validate as validate
+    d = _fresh()
+    (use,) = [op.output.name for op in param_uses(d.graph, "q.weight")]
+    real = validate.bounds
+    monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", use): Bound(UNDETERMINED, "x")})
+    with pytest.raises(DerivationError, match="undetermined"):
+        own_bounded(d, "q.weight", "width", (1, 2, 4), SGD)
+
+
+def test_the_module_loss_drops_minus_infinity_entries_and_propagates_nan():
+    roles = ("batch", "pos", "feat")
+    x = torch.randn(2, 3, 4, dtype=torch.float64, requires_grad=True)
+    masked = torch.where(torch.arange(4) == 1, float("-inf"), x)
+    loss = _returned_loss(masked, roles, 0)
+    loss.backward()
+    expected = (torch.where(torch.arange(4) == 1, 0, x) * _cotangent(x.shape, roles, 0)).sum()
+    assert torch.isfinite(loss) and torch.allclose(loss, expected)
+    assert (x.grad[..., 1] == 0).all() and (x.grad[..., 0] != 0).all()
+    assert torch.isnan(_returned_loss(x.detach().index_fill(2, torch.tensor([2]), math.nan), roles, 0))

@@ -8,11 +8,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 x + down(relu(up x + b)) at a fixed hidden width: `up` is readout-like along width (init n^-1), b zero, so relu is
 n^-1/2 at init (shipped path, widths 8-1024, three seed sets: -0.497 / -0.508 / -0.492), as `onset.init_forward`
 derives; `validate` compared it with `Derivation.forward` (b at its grown size, n^0). Init forward rows a zero-init
-parameter reaches now read `init_forward`. Open: the init gradient reading has the same convention (down.weight -1.49
-measured, -1 compared); onset's step-1 gradients fit here but overshoot hyper_residual's (n^-1/2 against a measured
-n^-1), so they are not yet its reference (todo). Removing the own-row skip shows attnres's zero-init depth-read query
-measured at L^-1/2 against L^-1 from both readings (todo). The delta rows' -0.4 is a finite-size crossover (per-doubling
-slopes -0.33 to -0.08 over 16-1024, eps-independent).
+parameter reaches now read `init_forward`. The delta rows' -0.4 is a finite-size crossover (per-doubling slopes -0.33
+to -0.08 over 16-1024). Open (todo): the init gradient reading's same convention, attnres's depth-read query.
 
 ## 2026-11-25 — #464's fixed-hidden GLU / fixed-rank bottleneck misses are crossovers and step-one readings
 
@@ -38,6 +35,7 @@ orders (onset's fixed point, step 2). At step 1 SGD steps at the init-scale grad
 n^-5/4), and dq . k is read aligned through the scores' gradient, still at its init order; the upstream part W_q dx is
 independent of k (2026-11-06). Validation now reads own changes at the step-1 update and, downstream of such a
 contraction, an independently lower change as an upper bound floored there. Bucket 63 (Muon) is another cause.
+
 ## 2026-11-25 — archfuzz's "unexpected zero RMS" crashes were the module loss's constant cotangent, not structural zeros
 
 PR #464's buckets 1, 13 and 40 (a train-mode BatchNorm before a linear readout, through a mean pool or a zero-init
