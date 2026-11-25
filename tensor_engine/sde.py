@@ -646,7 +646,7 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
                        for point in itertools.product(*(ranges[axis] for axis in required))]
             eps = Fraction(scale.eps_bias)
             if scale.rho3 == 0:
-                lhs, passed = 0.0, True
+                lhs, passed = 0.0, True  # boundary: float — the reported left side
             else:
                 lhs = max(certified.product(terms) for terms in corners)
                 passed = eps > 0 and all(certified.sign_of_log([*terms, (eps, Fraction(-1))]) <= 0 for terms in corners)

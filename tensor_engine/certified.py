@@ -16,6 +16,7 @@ boundary comes nearer is an assumption, not a proof (published separation bounds
 SPAN_BITS keeps the logs far inside Decimal's range. Outside the domain a query may be refused as undecided."""
 import functools
 import math
+import sys
 from collections.abc import Callable
 from decimal import MAX_EMAX, MIN_EMIN, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN, Context, Decimal
 from fractions import Fraction
@@ -147,6 +148,7 @@ def _same(below: float, above: float) -> bool:
 
 
 BEYOND = Fraction(2) ** 1024       # where inf's rounding interval starts: the overflow threshold is its midpoint
+LARGEST = Fraction(sys.float_info.max)
 
 
 def rounded(log: Callable[[Arithmetic], Interval],
@@ -163,7 +165,7 @@ def nearest(value: Callable[[Arithmetic], Interval],
     for a in _precisions():
         low, high = value(a)
         below, above = float(low), float(high)
-        if below == math.inf or above == -math.inf:
+        if math.isinf(below) and below > 0 or math.isinf(above) and above < 0:
             raise ValueError("the value exceeds the float range")
         if _same(below, above):
             return below
@@ -178,11 +180,10 @@ def nearest(value: Callable[[Arithmetic], Interval],
 
 def _toward(x, up: bool) -> float:
     """The float nearest ``x`` (a Decimal or Fraction) on its side: up or toward 0; inf past the largest float."""
-    try:
-        f = float(x)
-    except OverflowError:
+    if x > LARGEST:
         return math.inf
-    if f == math.inf or Fraction(f) == x:
+    f = float(x)
+    if Fraction(f) == x:
         return f
     if up:
         return math.nextafter(f, math.inf) if Fraction(f) < x else f

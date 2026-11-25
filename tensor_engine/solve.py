@@ -7327,7 +7327,9 @@ def _eps_crossing(eps: float | None, exponent: Fraction) -> float | None:
     down (`certified.bound`); inf for no eps, None for an unknown one."""
     if eps is None:
         return None
-    return math.inf if eps == 0 else certified.bound([(Fraction(eps), 1 / exponent)], False)
+    if eps == 0:
+        return math.inf  # boundary: float — a saturated crossover ratio
+    return certified.bound([(Fraction(eps), 1 / exponent)], False)
 
 
 def _own_row_notes(graph: Graph, fractions: dict[str, OwnFraction]) -> list[str]:
