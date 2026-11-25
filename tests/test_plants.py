@@ -1,14 +1,15 @@
 """Every check has a planted fault it fires on and a clean case it stays silent on (`tests/plants`).
 
 The checks are found in the source of every module of `SOURCES` (`ast`, at any depth, private ones included): a def
-or a lambda named ``check...``; a def whose return annotation names a verdict (`VERDICT`; a bool verdict names its
-polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to judge; in `LAYER`,
-where every def states its return type, also every def returning ``bool``; in `RENDERERS`, every public function
-that raises. A case passes only through the watched call: its verdict must be what the check's own outermost call
-returned, read as a copy taken when it returned, and its exception what unwound from that call; a raise or assert of the check's body is credited only to an
-exception its own frame raised there; a def nested in a check whose own body raises or asserts is a check too. A
-clean reading must be silent (a `CheckReading` confirmed) and a fired reading a real bool; a verdict check needs a
-fault that fires by its verdict, and its faults together must leave it from every raise and assert of its own body."""
+or a lambda named check / checked / verify...; a def whose return annotation names a verdict (`VERDICT`; a bool
+verdict names its polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to
+judge; in `LAYER`, where every def states its return type, every def returning ``bool``; in `RENDERERS`, every
+public function that raises; in `tensor_engine`, every def whose own body raises an engine refusal (`refusals`); and
+every def nested in a check whose own body raises or asserts. A case passes only through the watched call: its
+verdict is what the check's outermost call returned, read from a copy taken as it returned, and its exception what
+unwound from that call; a raise or assert is credited only to the call whose own frame raised it there. A clean
+reading must be silent (a `CheckReading` confirmed) and a fired reading a real bool; a verdict check needs a fault
+that fires by its verdict, and its faults together must leave it from every raise and assert of its own body."""
 from __future__ import annotations
 
 import ast
