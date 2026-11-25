@@ -77,8 +77,9 @@ def lr_keys(derivation, name):
 
 
 def lr_failures(checks, keys, level):
-    """The checks of ``keys`` reading lr that fail at ``level`` (a `Finding` has no sign: kept out)."""
-    return [c for c in checks if isinstance(c, Check) and (c.quantity, c.name) in keys
+    """The checks of ``keys`` reading lr that fail at ``level`` (a `Finding` has no sign, an undetermined check no
+    exponent: kept out)."""
+    return [c for c in checks if isinstance(c, Check) and (c.quantity, c.name) in keys and c.undetermined is None
             and c.failure(SMALL_SIZES, level) is not None]
 
 
@@ -113,7 +114,8 @@ def null_record(found) -> dict:
     failed = [(p, c, a) for p, by_coef in found.cells.items() for c, by_axis in by_coef.items()
               for a, x in by_axis.items() if x.status is Outcome.FAILED]
     quantities = Counter(c.quantity for checks in (found.result or {}).values() for c in checks
-                         if isinstance(c, Check) and c.failure(SMALL_SIZES, found.result.level) is not None)
+                         if isinstance(c, Check) and c.undetermined is None
+                         and c.failure(SMALL_SIZES, found.result.level) is not None)
     return {"any_failed_lr": any(c == "lr" for _, c, _ in failed), "any_failed": bool(failed),
             "failed_cells": sorted({f"{p}.{c}.{a}" for p, c, a in failed}), "quantities": dict(quantities)}
 
