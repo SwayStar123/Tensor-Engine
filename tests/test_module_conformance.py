@@ -1623,7 +1623,7 @@ def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns(
     traced = trace(PassThrough, EXAMPLE, (16, 32), {"x": "BF"})
     model = PassThrough(16).eval()
     inputs = EXAMPLE(model)
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced)
     recorder.run(*inputs).sum().backward()
     grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
     assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}
