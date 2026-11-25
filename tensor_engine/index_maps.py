@@ -7,7 +7,7 @@ a feature dim's read parts are intervals of its fraction [0, 1)."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import dataflow
 from .graph import Graph, Op, Tensor, exact_count, least_count, selected_positions
@@ -15,12 +15,15 @@ from .graph import Graph, Op, Tensor, exact_count, least_count, selected_positio
 
 @dataclass(frozen=True)
 class Reads:
-    """Positions certainly read (``must``) and possibly read (``may``; None: every one), whether some is certainly
-    read, and per feature dim the parts of it read (absent: all of it), as ((dim, ((lo, hi), ...)), ...)."""
+    """Positions certainly read (``must``) and possibly read (``may``; None: every one, a ``must`` but the ``missing``
+    ones from the start), whether some is certainly read, and per feature dim the parts of it read (absent: all of it),
+    as ((dim, ((lo, hi), ...)), ...). Excluding positions from ``must`` only weakens it: every op may carry
+    ``missing`` on."""
     must: frozenset | None
     may: frozenset | None
     some: bool
     features: tuple = ()
+    missing: frozenset = frozenset()
 
     @property
     def unread(self) -> bool:
@@ -29,7 +32,7 @@ class Reads:
 
     @property
     def exact(self) -> bool:
-        return self.must == self.may
+        return self.must == self.may and not self.missing
 
     @property
     def unknown(self) -> bool:
@@ -67,14 +70,23 @@ def join(a: Reads, b: Reads) -> Reads:
         return b if a.unread else a
     ours, theirs = dict(a.features), dict(b.features)
     features = tuple((d, _merged(ours[d] + theirs[d])) for d in ours if d in theirs)
-    return Reads(_union(a.must, b.must), _union(a.may, b.may), a.some or b.some, features)
+    if a.must is not None and b.must is not None:
+        return Reads(a.must | b.must, _union(a.may, b.may), a.some or b.some, features)
+    if a.must is None and b.must is None:
+        missing = a.missing & b.missing
+    else:                       # every position but those missing from it the other does not read
+        every, other = (a, b) if a.must is None else (b, a)
+        missing = every.missing - other.must
+    return Reads(None, _union(a.may, b.may), a.some or b.some, features, missing)
 
 
 # ----- the relations an op's `index_map` states, per input ------------------------------------------------------------
 @dataclass(frozen=True)
 class Map:
     """How an output entry's position reads input positions (``positions``: "identity", broadcast-aware; "all"; "top";
-    "none"; ("pick", k); ("slice", slice); ("part", i), a positions concat's part i) and its features the input's:
+    "none"; "prefix", each position up to its own (a causal scan); ("pick", k); ("slice", slice); ("part", i), a
+    positions concat's part i), none before ``lag`` (a constant first row, a state's factor before the state exists),
+    and its features the input's:
     ``features`` (kind, output dim, input dim, lo, hi): "place" puts the input dim at [lo, hi) of the output's (a
     feature concat), "take" reads the output dim from [lo, hi) of the input's (a feature select); ``passes``: each
     entry reads its own coordinate of a dim both share (an elementwise op), else a shared dim is read whole. A dim
@@ -82,6 +94,7 @@ class Map:
     positions: object = "identity"
     features: tuple = ()
     passes: bool = False
+    lag: int = 0
 
 
 def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Reads:
@@ -93,19 +106,39 @@ def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Rea
         return NONE
     if kind == "top":
         return TOP
-    if kind == "all" or extent is FREE or kind == "identity" and _one(extent) and not _one(out_extent):
+    if kind == "all":
+        return replace(ALL, missing=out.missing) if out.some else TOP
+    if extent is FREE or kind == "identity" and _one(extent) and not _one(out_extent):
         return ALL if out.some else TOP         # its entries read wherever the output is: all, if any is
     if kind == "identity":
         if same or extent is not None and extent == out_extent:
             return out
         corner = frozenset({0, -1})             # read whether it broadcasts (one position) or matches
-        return Reads(None if out.must is None else out.must & corner, _union(out.may, corner), out.some)
+        return Reads(None if out.must is None else out.must & corner, _union(out.may, corner), out.some,
+                     missing=out.missing)
+    if kind == "prefix":        # each read position reads itself and, from the start, the ones before it
+        before = out.may is None or any(k < 0 for k in out.may)
+        return Reads(out.must, None if before else frozenset(range(max(out.may, default=-1) + 1)), out.some)
     if kind == "pick":
         k = frozenset({m.positions[1]})
         return exactly(k) if out.some else Reads(frozenset(), k, False)
     if kind == "slice":
         return _sliced(m.positions[1], out, extent)
     return _part(m.positions[1], out, parts)
+
+
+def _lagged(read: Reads, lag: int, extent) -> Reads:
+    """``read`` without its positions before ``lag``: one counted from the end kept certain only past lag within the
+    least extent; every one, but those (some still read: an axis of no more than lag positions is a degenerate
+    sequence, the read counts' scales do not describe it)."""
+    if not lag or read.unread:
+        return read
+    if read.must is None:
+        return replace(read, missing=read.missing | frozenset(range(lag)))
+    least = 0 if extent in (None, FREE) else _least(extent)
+    must = frozenset(k for k in read.must if (k if k >= 0 else least + k) >= lag)
+    may = None if read.may is None else frozenset(k for k in read.may if k < 0 or k >= lag)
+    return NONE if may == frozenset() else Reads(must, may, bool(must))
 
 
 def _one(extent) -> bool:
@@ -149,7 +182,7 @@ def _part(i: int, out: Reads, parts) -> Reads:
     """Part ``i``'s positions of a positions concat read for the output's ``out``, each read position placed in its part
     from its side (within a part's least extent, else past its exact one); one not placed: unknown."""
     if out.must is None:
-        return ALL
+        return replace(ALL, missing=out.missing)
     if not out.exact or parts is None:
         return TOP
     found = set()
@@ -227,7 +260,7 @@ def extents(graph: Graph) -> dict[Tensor, object]:
 
 def _parts(op: Op):
     extent = op.attrs.get("source_extent")
-    ok = isinstance(extent, tuple) and extent[0] == "add" and len(extent) == len(op.inputs) + 1
+    ok = op.attrs.get("physical_axis") == 1 and isinstance(extent, tuple) and extent[0] == "add" and len(extent) == len(op.inputs) + 1
     return extent[1:] if ok else None
 
 
@@ -244,9 +277,8 @@ def _pulled(op: Op, out: Reads, spans: dict) -> list[Reads]:
         # its extent is the output's where it is the only positioned input, or it has at least two positions (not
         # the one-position side of a broadcast)
         same = len(positioned) == 1 or spans[x] not in (None, FREE) and _least(spans[x]) >= 2
-        reads = _positions(m, out, spans[x], spans[op.output], _parts(op), same)
-        found.append(reads if reads.unread else Reads(reads.must, reads.may, reads.some,
-                                                      _features(m, out, x, op.output)))
+        reads = _lagged(_positions(m, out, spans[x], spans[op.output], _parts(op), same), m.lag, spans[x])
+        found.append(reads if reads.unread else replace(reads, features=_features(m, out, x, op.output)))
     return found
 
 

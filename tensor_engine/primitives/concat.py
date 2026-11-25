@@ -128,8 +128,12 @@ class Concat(Gather, Primitive):
         # on the position axis (1), part i's positions follow the previous parts' (`index_maps` places each read one);
         # on the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
         from ..index_maps import Map
-        if op.attrs["along"] == "positions" and op.attrs.get("physical_axis") == 1:
-            return [Map(("part", i)) for i in range(len(op.inputs))]
+        if op.attrs["along"] == "positions":     # `run`'s joined axis: the recorded one, else a pairwise tensor's keys
+            # (2: the queries, axis 1, shared)
+            layout = op.inputs[0].physical_layout
+            pairwise = layout is not None and len(layout) == 3 + len(op.output.dims)
+            keys = (op.attrs["physical_axis"] if "physical_axis" in op.attrs else 2 if pairwise else 1) == 2
+            return [Map() if keys else Map(("part", i)) for i in range(len(op.inputs))]
         placed = _placed(op) if op.attrs["along"] == "features" else None
         if placed is None:
             return super().index_map(op)
