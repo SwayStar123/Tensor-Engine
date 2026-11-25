@@ -970,7 +970,8 @@ def _traced_attnres(attnres: bool = True):
 
 
 def test_frontend_traces_block_attnres_along_width_and_depth():
-    """The traced module derives the graph-built AttnRes's rules: its branch outputs (proj, down) init and lr L^-1."""
+    """The traced module derives the graph-built AttnRes's rules: its branch outputs (proj, down) init and lr L^-1.
+    Its groups cover the base model; a deeper one is refused, past its floored divisors' underived crossovers."""
     t = _traced_attnres()
     assert t.stacks == {"blocks": "depth"}
     kinds = [op.kind for op in t.graph.ops]
@@ -992,8 +993,10 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         assert r["blocks.0.layers.1.up.weight"].lr == hidden == built["W_q0"].lr
         assert r["blocks.0.layers.0.q_attn"].init_std is None
     rules = parameterize(derive_for(t.graph, ADAM), ADAM)
-    groups = t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99))
-    assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(64, 3).parameters()))
+    groups = t.param_groups(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(32, 1).parameters()))
+    with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio"):
+        t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99))
 
 
 # ----- tensors read by every block of a stream (cross-layer reuse) ----------------------------------------------------
