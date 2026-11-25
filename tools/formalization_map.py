@@ -652,7 +652,8 @@ ASSUMPTION_DISPOSITIONS = {
     "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
-    "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
+    "mixing independent of the writes": "checked at init on declared data at the base build (`premise_checks.writes_across_blocks`, two blocks or more) — blocks with shared or copied weights write alike",
+    "mixing independent of the writes beyond the sample": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
                          "`desiderata.DesiderataReport.unmet`)"),
     "nondegenerate reads": ("solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; "

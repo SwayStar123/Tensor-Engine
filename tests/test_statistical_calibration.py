@@ -15,9 +15,9 @@ from tensor_engine import ADAM, premise_checks
 from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, DataLaw
 from tensor_engine.model_zoo import models as M
 from tensor_engine.premise_checks import (ALTERNATIVE, POWER, _input_laws, _op_premises, _param_premises,
-                                          _term_sites, gaussian_inputs, spread_attention, uncorrelated_coordinates,
-                                          uncorrelated_copy_gradients, uncorrelated_writes, uniform_ids,
-                                          use_sum_noncancellation)
+                                          _sum_premises, _term_sites, gaussian_inputs, spread_attention,
+                                          uncorrelated_coordinates, uncorrelated_copy_gradients, uncorrelated_writes,
+                                          uniform_ids, use_sum_noncancellation)
 from tensor_engine.primitives import of
 from tensor_engine.solve import COPY_COMMON_PREFIX
 from tensor_engine.validate import ERROR_RATE, CheckReading, Outcome, ShippedModel
@@ -72,6 +72,8 @@ def _sites(check, model) -> set[str]:
         return set(_param_premises(d, check.check))
     if check is premise_checks.uncorrelated_terms:
         return {op.output.name for op in _term_sites(d)}
+    if check is premise_checks.writes_across_blocks:
+        return {op.output.name for op in [*_op_premises(d, check.check), *_sum_premises(d, check.check)]}
     if check is premise_checks.symmetric_act_input:
         return planted.reading_sites(d, SYMMETRIC_ACT_INPUT.name)
     if check is premise_checks.balanced_exposure:
@@ -108,6 +110,9 @@ CASES = {
                                         uncorrelated.tied_copies_model),
     "uncorrelated_terms": Case(premise_checks.uncorrelated_terms, lambda mp: terms._shipped("position_reduce"),
                                terms.tied_members_model),
+    # two blocks of independent weights; the second a copy of the first
+    "writes_across_blocks": Case(premise_checks.writes_across_blocks, lambda mp: planted.two_block_streams(),
+                                 lambda mp: planted.two_block_streams(planted.copied_blocks)),
     # relu6 on a sign-symmetric map's output; silu on it shifted by -1
     "symmetric_act_input": Case(premise_checks.symmetric_act_input, lambda mp: planted.paired_act(0.0),
                                 lambda mp: planted.paired_act(-1.0)),

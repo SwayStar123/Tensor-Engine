@@ -60,6 +60,7 @@ from .claims.attainment import InitStructure
 from .nondegeneracy import _zero
 from .onset import zero_at_init
 from .graph import Op
+from .primitives.hyper_residual import FIXED_MIXING
 from .primitives.route import Route, carried_selections, executed_selection
 from .validate import (ERROR_RATE, NO_COPY, CheckReading, GradientPass, ShippedModel, Stepped, Use, UserModule,
                        _loss_positions, _repeats, t_ppf)
@@ -2963,6 +2964,55 @@ def router_own_descent(model: ShippedModel | UserModule, *, seeds: int = 3, firs
                 for name, (lost, total) in dropped.items() if lost}
     return CheckReading(ROUTER_OWN_DESCENT.check, _named(premises), margins, unmeasured, failures=failures,
                         excluded=excluded)
+
+
+def block_write_cosine(op, executions) -> float | str:
+    """The mean over pairs of blocks (``op``'s executions, one per block) and their sampled positions with nonzero
+    writes of the cosine of the two blocks' writes c (x) b (`torch_ops.write_streams` of its inputs 2 and 3), or why
+    none is read."""
+    from .torch_ops import write_streams
+    lead = executions[0][0][2].dim() - len(op.inputs[2].dims)
+    writes = [write_streams(xs[2].double(), xs[3].double()).flatten(lead) for xs, _, _ in executions]
+    cosines = []
+    for a, b in itertools.combinations(writes, 2):
+        norms = a.norm(dim=-1) * b.norm(dim=-1)
+        if (read := norms > 0).any():
+            cosines.append(((a * b).sum(-1)[read] / norms[read]).mean().item())
+    return float(np.mean(cosines)) if cosines else "fewer than two blocks with a nonzero write executed"
+
+
+@checks(FIXED_MIXING.check)
+def writes_across_blocks(model: ShippedModel | UserModule, *, seeds: int = 10, first_seed: int = 0) -> CheckReading:
+    """`hyper_residual.FIXED_MIXING` checked at init: per op stating it (its rules or its depth sum), each seed's mean
+    cosine of its blocks' writes (`block_write_cosine`), against seeds sign-symmetric about 0 (`sign_flip_test`,
+    two-sided; exact for two blocks with sign-symmetric write weights, an approximation beyond); margin p / level.
+    Family: its ops read on one model, `ERROR_RATE` Bonferroni-split (`_level`); below `POWER` against a mean cosine
+    (`ALTERNATIVE` - 1) / (L - 1) over L blocks (their sum's second moment at equal norms times ALTERNATIVE) a
+    non-rejection is inconclusive. Read where the inputs are evidence about the user's data (`model.undeclared`)."""
+    if seeds < 1:
+        raise ValueError(f"writes_across_blocks reads the writes of at least 1 seed, not {seeds}")
+    d = model.derivation
+    premises = _named(_op_premises(d, FIXED_MIXING.check)) | _named(_sum_premises(d, FIXED_MIXING.check))
+    ops = [op for op in d.graph.ops if op.output.name in premises]
+    unmeasured = {op.output.name: why for op in ops if (why := model.undeclared(op)) is not None}
+    read = [op for op in ops if op.output.name not in unmeasured]
+    cosines: dict[str, list[float]] = {op.output.name: [] for op in read}
+    blocks: dict[str, int] = {}
+    for seed in range(first_seed, first_seed + seeds) if read else ():
+        executed = _executions(model, read, seed)
+        for op in read:
+            runs = executed[op]
+            found = runs if isinstance(runs, str) else block_write_cosine(op, runs) if runs else "not executed"
+            if isinstance(found, str):
+                unmeasured.setdefault(op.output.name, found)
+            else:
+                cosines[op.output.name].append(found)
+                blocks[op.output.name] = len(runs)
+    # a site some seed left unread is tested on the others: what they refute stands
+    margins, inconclusive = _tested({name: sign_flip_test(found, [(ALTERNATIVE - 1) / (blocks[name] - 1)] * len(found),
+                                                          2) for name, found in cosines.items() if found})
+    return CheckReading(FIXED_MIXING.check, premises, {name: (m,) for name, m in margins.items()}, unmeasured,
+                        tested=True, inconclusive=inconclusive)
 
 
 # ----- leftover B: optimizer-side and data-law premises split from labelled sites ------------------------------------

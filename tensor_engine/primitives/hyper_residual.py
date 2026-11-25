@@ -3,7 +3,8 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated, Unverifiable
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Check, Coherence, Stated,
+                           Unverifiable)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -18,12 +19,18 @@ from .base import (ALL, BUFFERS_DIFFER, IDENTICAL_PART, POSITION_WISE, Accumulat
                    OwnGains, Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes,
                    rescaled, stream_depth_sums, same_axes)
 
-FIXED_MIXING = Stated(
-    "mixing independent of the writes",
+FIXED_MIXING_BEYOND_SAMPLE = Stated(
+    "mixing independent of the writes beyond the sample",
     "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
     "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
     "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
     "scale (mHC's alpha ~ 0.01 included): this assumes it away", unverifiable=Unverifiable.IDEALISED)
+FIXED_MIXING = Stated(
+    "mixing independent of the writes",
+    "at init on the base build, the blocks' writes c b are uncorrelated across blocks: the seeds' mean cosine of two "
+    "blocks' writes is sign-symmetric about 0 (`premise_checks.block_write_cosine`). The mixing's dependence on the "
+    "stream, training and other depths are the remainder's.", check=Check("writes_across_blocks"),
+    remainder=FIXED_MIXING_BEYOND_SAMPLE)
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",

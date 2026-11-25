@@ -1049,3 +1049,26 @@ PLANTED |= {premise_checks.router_own_descent: (
     lambda monkeypatch: (premise_checks.router_own_descent(init_routed(3)), {"routed"}),
     lambda monkeypatch: (premise_checks.router_own_descent(init_routed(2)), {"routed"}), True)}
 BINDINGS |= {ROUTER_OWN_DESCENT: (premise_checks.router_own_descent, lambda: init_routed(2), _stated_by_rules)}
+
+
+# ----- leftover sweep (cont.): the multi-stream blocks' writes across blocks -----------------------------------------
+
+from tensor_engine.primitives.hyper_residual import FIXED_MIXING  # noqa: E402
+
+
+def copied_blocks(model):
+    """Every block's parameters set to the first block's: the blocks write alike."""
+    for key, p in model.params.items():
+        name, _, layer = key.rpartition("__")
+        if layer.isdigit() and int(layer) > 0 and f"{name}__0" in model.params:
+            p.copy_(model.params[f"{name}__0"])
+
+
+def two_block_streams(edit=None) -> ShippedModel:
+    return shipped(conformance_graph(eps=0.0), HYPER, {"stream": 2}, inputs_are_data=True, edit=edit)
+
+
+PLANTED |= {premise_checks.writes_across_blocks: (
+    lambda monkeypatch: (premise_checks.writes_across_blocks(two_block_streams(copied_blocks)), {"res"}),
+    lambda monkeypatch: (premise_checks.writes_across_blocks(two_block_streams()), {"res"}), True)}
+BINDINGS |= {FIXED_MIXING: (premise_checks.writes_across_blocks, two_block_streams, _stated_by_rules_or_sums)}
