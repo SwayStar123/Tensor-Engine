@@ -43,7 +43,7 @@ from tensor_engine.torch_model import AxisRatios, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, backward_pass, compared, fit,
                                     measure_first_step, module_conformance, n_tests)
-from tests import cached, known_misses
+from tests import cached, known_misses, sign_law
 from tests.known_misses import RELEASE_MODELS, listed
 from tests.sign_law import (EXPECTED_TAIL, SERIES_SHARE, LawCheck, Null, _pair_sums, fourth_moment, law_check,
                              mean_square, statistic, studentized)
@@ -54,7 +54,6 @@ SEEDS = 48                      # the hybrids' conformance checks powered (the p
 POOL = 1000                     # the law null's draws per size in each pool, which its resamples bootstrap
 POOLS = 4                       # independent pools per row shape checking the gate's null: their spread is the pool's
 NULL_SEED = POOLS               # the gate's own null pool, independent of the checking pools
-EXPECTED_ALARMS = EXPECTED_TAIL # the law null's resamples: this many over the gate's level
 RESAMPLE_BLOCK = 4096           # resamples per vectorised block
 GATE_CHECKS = 64                # resamples per block the calibration test also reads through the shipped gate
 CALIBRATION = 2                 # the declared size tolerance: the gate's false-alarm rate within twice its level
@@ -450,7 +449,7 @@ def _resamples(pool, seeds: int, count: int, seed: int):
 
 @cached.cache
 def _null(tokens: int, shapes: tuple, seeds: int, level: float) -> Null:
-    """A LAW row's null at its shape, batch, seed count and gate level: EXPECTED_ALARMS over the level resamples of
+    """A LAW row's null at its shape, batch, seed count and gate level: EXPECTED_TAIL over the level resamples of
     the gate's own pool (NULL_SEED). The gate's quantile of |studentized error| and of the premise statistic; the
     shape powered where the margin (quantile times se; se does not move with a slope, a per-size scale) is within
     LAW_POWER in at least POWERED_SHARE of resamples, so a RESOLUTION gap fails beyond it (else the seeds its
@@ -459,7 +458,7 @@ def _null(tokens: int, shapes: tuple, seeds: int, level: float) -> Null:
     pool = _pool(tokens, shapes, NULL_SEED)
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     law, premise, ses = [], [], []
-    for measured, predicted, read in _resamples(pool, seeds, math.ceil(EXPECTED_ALARMS / level), NULL_SEED):
+    for measured, predicted, read in _resamples(pool, seeds, math.ceil(EXPECTED_TAIL / level), NULL_SEED):
         slope, engine, se = statistic(x, measured ** 2, predicted)
         law.append(np.abs(slope - engine) / se)
         premise.append(np.abs(studentized(read)))
@@ -482,13 +481,14 @@ def _upper(rates) -> float:
 def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
     """The LAW rows' gate at the model's own level (`_level` of its first steps), batch and every LAW row shape: each
     row's null (`_null`, its own pool) checked on POOLS independent pools of the law's own model at the checks' data
-    law (token collisions), STEP_SEEDS draws per size, EXPECTED_ALARMS over the level resamples each. Over the pools
+    law (token collisions), STEP_SEEDS draws per size, EXPECTED_TAIL over the level resamples each. Over the pools
     (`_upper`, the pool's own uncertainty): the law gate's and the premise gate's false-alarm rates are within
     CALIBRATION times the level. Where the null powers the shape, a RESOLUTION slope planted in the measured change
     is powered and missed jointly at most at that rate, and where the fan grows the engine's limit reading (each step
     coherent from the base: the mean square grows like the fan squared) fails in every resample; where it does not,
     every release row of that shape is read underpowered or worse, never passing. GATE_CHECKS resamples per block are
-    read through the shipped gate too, which must agree. The pools are bootstraps too: the check is the null's size
+    read through the shipped gate too (`law_check`, `LawCheck.failure`, `premise_failure`): same error, margin,
+    premise and verdicts. The pools are bootstraps too: the check is the null's size
     across pools of POOL draws, not against fresh draws."""
     checks = _first_steps(model)
     level, missed = _level(checks), _missed(checks)
@@ -506,11 +506,15 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
             counts = dict.fromkeys(rates, 0)
             total = 0
             for measured, predicted, read in _resamples(_pool(batch * seq, shapes, seed), STEP_SEEDS,
-                                                        math.ceil(EXPECTED_ALARMS / level), seed):
+                                                        math.ceil(EXPECTED_TAIL / level), seed):
                 slope, engine, se = statistic(x, measured ** 2, predicted)
-                alarms, premise_alarms = np.abs(slope - engine) > q * se, np.abs(studentized(read)) > q_premise
-                for k in range(GATE_CHECKS):     # the vectorised gate is the shipped one (`law_check`, `_missed`)
+                premise = studentized(read)
+                assert np.isfinite(slope - engine).all() and np.isfinite(se).all() and np.isfinite(premise).all()
+                alarms, premise_alarms = np.abs(slope - engine) > q * se, np.abs(premise) > q_premise
+                for k in range(min(GATE_CHECKS, len(measured))):     # the vectorised gate is the shipped one
                     c = replace(law_check("null", x, measured[k], predicted[k], 0.0, read[k], shapes), null=null)
+                    assert (c.error, c.margin(level), c.premise) == pytest.approx(
+                        (slope[k] - engine[k], q * se[k], premise[k]), rel=1e-12, abs=1e-15)
                     assert (c.failure(0.0, level) is not None, c.premise_failure(level) is not None) == (
                         alarms[k], premise_alarms[k])
                 counts["alarms"] += int(alarms.sum())
@@ -593,9 +597,12 @@ def test_a_law_row_gates_at_its_null_quantile_and_an_unpowered_shape_never_passe
         _stub_null(True).quantile("law", level / 2)
 
 
-def test_the_series_pair_sum_is_the_exact_one():
+@pytest.mark.parametrize("block", [sign_law.BLOCK, 2 ** 10])
+def test_the_series_pair_sum_is_the_exact_one(block, monkeypatch):
     """`sign_law._pair_sums` (the geometric series where an output's largest pair share is below SERIES_SHARE, exact
-    blocks elsewhere) equals the direct pair sum to roundoff on shapes that take both paths, small fans included."""
+    blocks elsewhere) equals the direct pair sum to roundoff on shapes that take both paths, small fans included, in
+    one block and in many (``block``)."""
+    monkeypatch.setattr(sign_law, "BLOCK", block)
     gen = torch.Generator().manual_seed(0)
     paths = set()
     for tokens, n, m in ((24, 9, 3), (64, 7, 4), (128, 32, 8), (16, 40, 5), (128, 128, 32), (128, 512, 64)):

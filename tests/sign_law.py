@@ -116,7 +116,7 @@ class Null:
 
     def quantile(self, kind: str, level: float) -> float:
         draws = getattr(self, kind)
-        if len(draws) < EXPECTED_TAIL / level:      # (the tail is as good as the pool the resamples bootstrap)
+        if len(draws) < EXPECTED_TAIL / level:      # (the tail is bounded by its pool's own extremes)
             raise ValueError(f"{len(draws)} null draws do not reach level {level:.2e}")
         return float(np.quantile(draws, 1 - level))
 
@@ -124,7 +124,7 @@ class Null:
 @dataclass(frozen=True)
 class LawCheck(Check):
     correction: float = field(kw_only=True)     # the slope the executed step's departure from U adds (`law_check`)
-    shapes: tuple = field(kw_only=True)         # (fan-in, outputs) per size
+    shapes: tuple = field(kw_only=True)         # (fan-in, moved outputs) per size
     premise: float = field(kw_only=True)        # `studentized` premise statistic of the row's draws
     null: Null | None = field(kw_only=True, default=None, compare=False, repr=False)
 
@@ -140,7 +140,7 @@ class LawCheck(Check):
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None where the null powers the row's shape and its margin is within ``allowance``; else an approximate
         count: the larger of the shape's and the row's margin scaled by 1/√seeds (the quantile falls with seeds too)."""
-        if self.null.powered and self.margin(level) <= allowance:
+        if self.margin(level) <= allowance and self.null.powered:
             return None
         return max(self.null.needs or 0, math.ceil(self.seeds * (self.margin(level) / allowance) ** 2), self.seeds + 1)
 
