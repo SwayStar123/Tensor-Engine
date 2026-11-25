@@ -25,9 +25,15 @@ on cl-train-v44 with #421 restored.
 - **A sphere layer before a zero-init MLP** (4, along width): a step-0 crossover the engine's onset orders predict
   (`onset.orders`: n^-1, n^-3/2 at step 0, then the steady init reading); the fuzzer compares with the steady one.
   A referee reading, not a coefficient.
-Fresh runs of the 50 seeds of these buckets on this branch: the remaining depth or stream misses are single modules
-(seed 430's norm delta +0.64, Adam / Lion / Adafactor; seed 204's Lion param row), candidates not yet shrunk; most
-other outcomes are the referee's crashes on v44's `validate` (zero first-step RMS, KeyErrors outside the engine).
+- **A gainless pre-norm stack** (seed 430, fresh runs; Adam / Lion / Adafactor): its norm's change along depth +0.6 to
+  +0.8 over three seed sets, at widths 16 and 64 alike. `non_lazy` read a parameter-free op's own change as the
+  inherited PROP channel alone, dropping PROP_GROWN, where the embedding's update arrives: the norm's saturated change
+  then capped the embedding's init at L^-1/2, the stream started at L^-1/2 against a Theta(1) change, and the norms'
+  changes grew like L^1/2 below the saturation. With the whole change (as `Derivation.lazy` reads it) the embedding
+  gets init 1; no derivation golden moves.
+Fresh runs of the 50 seeds of these buckets: the other depth / stream misses are seed 204's Lion param row (single,
+unshrunk) and sphere stacks; most other outcomes are the fuzzer referee's crashes on v44's `validate` (zero first-step
+RMS, KeyErrors outside the engine).
 
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
