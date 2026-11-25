@@ -112,11 +112,10 @@ def test_every_stepped_class_gets_a_step_an_eps_and_a_decay_check(post, measured
     assert all({c.name for c in measured["depth"] if c.quantity == q} == stepped for q in CLASS_CHECKS)
 
 
-def test_class_checks_fire_on_pre_norm_blocks_nowhere_and_on_post_norm_ones_only_where_listed(post, measured):
-    """The null: on the pre-norm stack no class's own step or decay outgrows the whole step's change, and every eps
-    tracks its measured gradient. The post-norm stack's are known misses (P420 B1)."""
-    expected = set(listed("post-norm stack class checks")) if post else set()
-    assert _fired(measured, CLASS_CHECKS) == expected
+def test_class_checks_fire_nowhere_on_pre_norm_or_post_norm_blocks(post, measured):
+    """The null: no class's own step or decay outgrows the whole step's change, and every eps tracks its measured
+    gradient; on the post-norm stack too, its norms' gains at lr L^-1 (`stream_map`, P420 B1)."""
+    assert _fired(measured, CLASS_CHECKS) == set()
 
 
 @pytest.mark.parametrize("coefficient", FAULTS)
