@@ -84,7 +84,7 @@ def test_a_traced_mse_and_declared_reductions_transfer_to_the_same_update():
     declared = _derived(_Regressor, objective=MSE)
     summed = _derived(_Regressor, objective=Objective("mse", "sum", "mean", "mean"))
     (t,) = traced[0].graph.loss_inputs
-    assert traced[0].graph.objectives[t.name] == Objective("value", "mean", None, "mean")
+    assert traced[0].graph.objectives[t] == Objective("value", "mean", None, "mean")
     assert UNIT_LOSS_GRADIENT in declared[1].stated and UNIT_LOSS_GRADIENT in summed[1].stated
     for name, rule in traced[2].items():
         mean, total = declared[2][name], summed[2][name]
@@ -114,7 +114,7 @@ def test_a_traced_batch_sum_scales_the_step_by_the_batch():
         build = (lambda op: lambda width: _SquaredError(width, lambda e: getattr(e.mean(-1), op)()))(reduce)
         traced = trace(build, _SquaredError.example, (BASE, 2 * BASE), _SquaredError.layouts)
         (t,) = traced.graph.loss_inputs
-        assert traced.graph.objectives[t.name] == Objective("value", None, None, reduce)
+        assert traced.graph.objectives[t] == Objective("value", None, None, reduce)
         sums[reduce] = {opt.name: parameter_schedules(derive_for(traced.graph, opt), opt, MATCHED)["fc1.weight"]
                         for opt in (SGD, ADAM)}
     assert sums["sum"]["sgd"].lr - sums["mean"]["sgd"].lr == -Mono.of(batch=1)
@@ -131,7 +131,7 @@ def test_a_batch_sum_scales_a_dense_step_by_b_and_leaves_an_exposed_one_undeterm
     for reduce in ("mean", "sum"):
         graph = topk_moe(growing_experts=True)
         (t,) = graph.loss_inputs
-        graph.objectives[t.name] = Objective("cross_entropy", "sum", "mean", reduce)
+        graph.objectives[t] = Objective("cross_entropy", "sum", "mean", reduce)
         schedules[reduce] = parameter_schedules(derive_for(graph, SGD), SGD, MATCHED)
     exposed = {name for name, s in schedules["mean"].items() if s.exposure.scale.powers}
     assert exposed and exposed < set(schedules["mean"])

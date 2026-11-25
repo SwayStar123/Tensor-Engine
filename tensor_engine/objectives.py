@@ -37,7 +37,7 @@ MSE = Objective("mse", "mean", "mean", "mean")                        # torch's 
 
 def law(graph, t) -> str | Callable:
     """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
-    found = graph.objectives[t.name].law
+    found = graph.objectives[t].law
     if found is None:
         raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
                          "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
@@ -49,7 +49,7 @@ def seed(graph, t) -> Mono:
     feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,
     times the position count under a position sum. The batch's reduction is read by `sde` alone (fixed batch here)."""
     from .counts import absolute, position_counts
-    objective = graph.objectives[t.name]
+    objective = graph.objectives[t]
     features = _count(objective.features, sum((dim.size for dim in t.dims), ONE), t, "feature entries")
     count = absolute(position_counts(graph)[t.name])
     positions = _count(objective.positions, None if count is None or count.source is not None else count.scale, t,

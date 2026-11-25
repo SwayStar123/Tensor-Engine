@@ -309,7 +309,8 @@ def test_the_derivation_imports_no_torch():
     """The certificate is symbolic: with torch unimportable, deriving the contraction pair under Adam certifies its
     exchange (it executed trajectories through torch before)."""
     code = "\n".join(["import sys", "sys.modules['torch'] = None", "from tensor_engine import ADAM, derive_for",
-                      "from tensor_engine.graph import Graph", inspect.getsource(pair),
+                      "from tensor_engine.graph import Graph", "from tensor_engine.objectives import CROSS_ENTROPY",
+                      inspect.getsource(pair),
                       "d = derive_for(pair('contract'), ADAM)",
                       "print([c.params for c in d.exchange_certificates], 'torch' in sys.modules and sys.modules['torch'])"])
     out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True,

@@ -16,7 +16,7 @@ from torch import nn
 import torch.nn.utils.parametrize as parametrize
 
 from tensor_engine.parameterization import coefficient_premises
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine.exponents import ONE, mono_min
@@ -1373,7 +1373,7 @@ class ParameterMath(nn.Module):
 
 
 def rules_for(build, example, layouts, free=None, check=True, objective=None):
-    t = trace(build, example, (32, 64), layouts, free, check=check, objective=loss_reduction)
+    t = trace(build, example, (32, 64), layouts, free, check=check, objective=objective)
     d = derive(t.graph, optimizer=ADAM)
     return t, d, parameterize(d, ADAM)
 
@@ -8510,7 +8510,9 @@ def test_functional_pool_configuration_varies_rejects(check, computed):
 
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("dim", [(), []])
-def test_empty_mean_dimensions_reject_all_axis_reduction(check, dim):
+def test_empty_mean_dimensions_fold_an_all_axis_reduction_into_the_objective(check, dim):
+    """``mean(dim=())`` reduces every axis, the batch's included: the module returns its objective, x's mean over its
+    features, positions and batch (`Graph.loss`), checked against the module."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8518,8 +8520,9 @@ def test_empty_mean_dimensions_reject_all_axis_reduction(check, dim):
         def forward(self, x):
             return x.mean(dim=dim)
 
-    with pytest.raises(FrontendError, match="mean.*batch axis"):
-        trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
+    graph = trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check).graph
+    (t,) = graph.loss_inputs
+    assert t.producer is None and graph.objectives[t] == Objective("value", "mean", "mean", "mean")
 
 
 @pytest.mark.parametrize("check", [False, True])

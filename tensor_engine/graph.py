@@ -362,7 +362,7 @@ class Graph:
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
-        self.objectives: dict[str, Objective] = {}    # loss input -> its objective (`loss`)
+        self.objectives: dict[Tensor, Objective] = {}  # loss input -> its objective (`loss`)
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
@@ -483,14 +483,14 @@ class Graph:
         objective = Objective() if objective is None else objective
         if not isinstance(objective, Objective):
             raise ValueError(f"{logits.name}: a loss objective is an `Objective`, not {objective!r}")
-        if logits.name in self.objectives:
+        if logits in self.objectives:
             raise ValueError(f"{logits.name} is already a loss boundary: one objective per tensor")
         if not logits.dims and not pairwise_contractions(logits) and (
                 objective.features is not None or objective.law in ("cross_entropy", "mse")):
             raise ValueError(f"{logits.name} has no feature entries: its traced reductions are the objective's, "
                              "declare neither a feature reduction nor a law over classes or targets")
         self.loss_inputs.append(logits)
-        self.objectives[logits.name] = objective
+        self.objectives[logits] = objective
         read_pairs(logits)
 
     # ----- internals ----------------------------------------------------------------

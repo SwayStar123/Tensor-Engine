@@ -4587,10 +4587,10 @@ def _bypass(g: Graph, op: Op) -> None:
     for reader in g.ops:
         reader.inputs = tuple(x if t is y else t for t in reader.inputs)
     g.loss_inputs = [x if t is y else t for t in g.loss_inputs]
-    if y.name in g.objectives:
-        if x.name in g.objectives:
+    if y in g.objectives:
+        if x in g.objectives:
             raise DerivationError(f"{op.output.name}: bypassing it makes {x.name} two loss boundaries")
-        g.objectives[x.name] = g.objectives.pop(y.name)
+        g.objectives[x] = g.objectives.pop(y)
     g.return_inputs = [x if t is y else t for t in g.return_inputs]
     g.unit_tensors = [t for t in g.unit_tensors if t is not y]
     g.ops.remove(op)

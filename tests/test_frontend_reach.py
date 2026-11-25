@@ -1595,9 +1595,10 @@ def _trace_positions(replicate, extent, use_export, **options):
 @pytest.mark.parametrize("extent", ["batch", "unpack", "arithmetic", "size_call"])
 def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate, use_export):
     """The replicated axis's extent reads the batch (directly, through ``b, t = x.shape[:2]`` or arithmetic), so it is
-    the batch axis (fails as a position axis), and a mean over it is rejected as a batch reduction."""
+    the batch axis (fails as a position axis), and a mean over it alone is rejected: a batch reduction is the module's
+    objective, over every axis."""
     _trace_positions(replicate, extent, use_export)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="a reduction over the batch axis is the module's objective"):
         _trace_positions(replicate, extent, use_export, reduce=True)
 
 
@@ -1605,7 +1606,7 @@ def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate,
 @pytest.mark.parametrize("extent", ["shape_slice", "size_slice", "torch_size"])
 def test_position_ids_expanded_to_a_shape_slice_index_a_table(extent, use_export):
     _trace_positions("expand", extent, use_export)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="a reduction over the batch axis is the module's objective"):
         _trace_positions("expand", extent, use_export, reduce=True)
 
 
@@ -1641,7 +1642,7 @@ def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replica
                      lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
 
     build(False)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="a reduction over the batch axis is the module's objective"):
         build(False, reduce=True)
     with pytest.raises(FrontendError, match="a literal size-1 extent may be the batch"):
         build(True)
@@ -1927,9 +1928,9 @@ def _exponent_table(graph, optimizer):
 
 
 @pytest.mark.parametrize("model, example, layouts, spellings, reduction", [
-    (_Spelled, TOKENS, {"x": "BTF"}, ("matmul", "linear"), "sum"),
+    (_Spelled, TOKENS, {"x": "BTF"}, ("matmul", "linear"), CROSS_ENTROPY),
     (_InBatch, lambda m: (torch.randn(4, 6), torch.randn(4, 5)), {"image": "BF", "text": "BF"}, ("matmul",), None),
-    (_Broadcast, TOKENS, {"x": "BTF"}, ("expanded",), "sum"),
+    (_Broadcast, TOKENS, {"x": "BTF"}, ("expanded",), CROSS_ENTROPY),
 ], ids=["attention_and_readout", "in_batch_logits", "broadcast_contracted_label"])
 def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spellings, reduction):
     """``einsum`` is its definition, a batched matmul between permutations; a parameter readout ``x @ W.t()`` is

@@ -134,7 +134,7 @@ UNREAD_DURATION_EXPONENT = (
 def _objective_batch(graph) -> bool:
     """Whether the objectives sum over the batch (a mean is the step's); undeclared, or differing between loss
     inputs, raises."""
-    reductions = {graph.objectives[t.name].batch for t in graph.loss_inputs}
+    reductions = {graph.objectives[t].batch for t in graph.loss_inputs}
     if None in reductions or len(reductions) != 1:
         raise DerivationError(f"batch rules read the objectives' batch reduction, here {sorted(map(str, reductions))}: "
                               "declare one, Graph.loss(t, Objective(batch=...)) or trace(objective=)")
