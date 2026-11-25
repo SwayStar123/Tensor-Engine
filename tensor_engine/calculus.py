@@ -348,8 +348,6 @@ class GapOrder(Choice):
 def scaled_l2(u, dim=None, *, mean: bool = False):
     """(u / n, n) for the l2 norm (``mean``: the RMS) n of u over ``dim`` (all dims; kept), found after dividing by the
     max-abs in at least float32; n = 0 gives (0, 0). Results use u's dtype (n may exceed its range)."""
-    import torch
-
     dims = tuple(range(u.ndim)) if dim is None else dim
     working = u.to(working_dtype(Formed.FLOAT32, u.dtype))
     top = working.abs().amax(dim=dims, keepdim=True)
@@ -3053,8 +3051,6 @@ class Grafted(Transform):
         return self.norm.vectors()
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        import torch
-
         self._executed()
         norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps, weight=weight)
         direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps, weight=weight)

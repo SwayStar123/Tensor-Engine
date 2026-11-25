@@ -517,9 +517,9 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
                 for name in streams}
             out.moving = sorted({k for parity, _, data in changed.values() for k in parity | data})
             out.unsettled = {name: sorted(lin) for name, (_, lin, _) in changed.items() if lin}
-            out.writes = {name: _local_free(lineage.merged(out.lineage[t.name] for op in block.ops
-                                                           if of(op).stream_role == "update" for t in op.inputs[1:]),
-                                            local[name])
+            out.writes = {name: without_sources(lineage.merged(out.lineage[t.name] for op in block.ops
+                                                               if of(op).stream_role == "update"
+                                                               for t in op.inputs[1:]), local[name])
                           for name, block in streams.items()}
             out.reads = _reads(graph, streams, out.deterministic)
             return out
@@ -567,15 +567,11 @@ def local_sources(graph: Graph, block) -> set[str]:
     return {op.param.name for op in block.ops if op.param is not None} - graph.depth_tied - outside
 
 
-def _local_free(entries: dict, local: set[str]) -> dict:
-    return {k: v for k, v in entries.items() if k.removesuffix(OWN) not in local}
-
-
 def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict, dict]:
     """The parity, lineage and data parity the block's stream carries from its other layers: its output's, without the
     block's own parameters."""
     name = block.output.name
-    return tuple(_local_free(d[name], local) for d in (out.parity, out.lineage, out.data_parity))
+    return tuple(without_sources(d[name], local) for d in (out.parity, out.lineage, out.data_parity))
 
 
 def _position_mixed(graph: Graph, streams: dict) -> dict[str, frozenset]:
@@ -910,7 +906,7 @@ def _names(sources) -> str:
     return ", ".join(map(repr, sources))
 
 
-def without_sources(parity: dict, names: frozenset) -> dict:
+def without_sources(parity: dict, names: set | frozenset) -> dict:
     """``parity`` with the keys of ``names`` dropped (a pretrained weight's sign flip is no symmetry of its law)."""
     return {k: v for k, v in parity.items() if k.removesuffix(OWN) not in names}
 

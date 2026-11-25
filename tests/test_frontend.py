@@ -6334,7 +6334,10 @@ def test_functional_parameter_uses_preserve_detachment(kind):
     example = lambda m: (torch.randn(2, 3, m.weight.shape[1]), torch.tensor([[0, 1, 2], [3, 4, 5]]))  # noqa: E731
     traced = trace(UsesParameter, example, (4, 8), {"x": "BTF", "tokens": "BT"})
     detached = [op for op in traced.graph.ops if op.attrs.get("parameter_detached")]
-    assert len(detached) == 1
+    expected = {"linear_weight": "weight", "linear_bias": "bias", "embedding_weight": "weight",
+                "layer_norm_bias": "norm_bias"}[kind]
+    (op,) = detached
+    assert op.param.name == expected
 
 
 @pytest.mark.parametrize("kind", ["linear_weight", "linear_bias", "embedding_weight", "layer_norm_bias"])

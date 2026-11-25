@@ -243,7 +243,7 @@ class DepthRead(Primitive):
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
-            rules.param_structure(op, assumptions), op.attrs.get("positions", ONE), op.output.size))
+            rules.param_structure(op, assumptions), op.attrs["positions"], op.output.size))
         random = () if op.param.zero_init else (RANDOM_QUERY,)
         return super().own_stated(op, assumptions) + random + update
 

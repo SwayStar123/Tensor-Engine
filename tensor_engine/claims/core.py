@@ -554,5 +554,11 @@ def lean_real(q: Fraction) -> str:
     return f"({q.numerator} : ℝ)" if q.denominator == 1 else f"(({q.numerator} : ℝ) / {q.denominator})"
 
 
+def lean_q(x: Fraction) -> str:
+    x = Fraction(x)
+    s = str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
+    return f"({s})" if x < 0 or x.denominator != 1 else s
+
+
 def indent(text: str) -> str:
     return "\n".join("  " + line if line else line for line in text.strip("\n").splitlines())

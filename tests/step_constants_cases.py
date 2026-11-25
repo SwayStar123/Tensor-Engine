@@ -2772,7 +2772,6 @@ def test_a_loss_without_a_first_step_law_is_refused():
 def test_probe_group_constants_use_unprobed_theory():
     from tensor_engine.assumptions import SpectralProbe
     model = _small_model(MUON)
-    op = model.graph.ops[0]
     probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.array([16.] + [0.] * 15)})
     pure = step_constants(model, MUON, batch=8, betas=DEFAULT_BETAS)
     measured = step_constants(model, MUON, batch=8, probe=probe, betas=DEFAULT_BETAS)

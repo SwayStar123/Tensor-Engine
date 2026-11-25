@@ -213,7 +213,7 @@ class Softmax(Primitive):
 
 
 def _mask(op) -> str:
-    return op.attrs.get("mask", "causal")
+    return op.attrs["mask"]
 
 
 def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:
