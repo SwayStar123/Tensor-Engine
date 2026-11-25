@@ -201,7 +201,7 @@ def check_index_map(site: Site):
     w = None if site.w is None else site.w + noise_like(site.w, g)     # a zero-initialised matrix reaches nothing
     dims = op.output.dims
     halves = [(dims[-1], ((Fraction(0), Fraction(1, 2)),))] if dims and dims.count(dims[-1]) == 1 and \
-        out.shape[-1] >= 2 else []
+        out.shape[-1] >= 2 and lead(op.output, out) is not None else []
     for k, half in [(0, None), (-1, None), *((0, h) for h in halves)]:
         read = exactly(frozenset({k}))
         expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
@@ -230,13 +230,19 @@ def check_index_map(site: Site):
                                                        f"outside {read.may}"))
             if read.must is not None and any(not any(_within(j, extent, {m}) for j in hit) for m in read.must):
                 found.append(refute(site, "index_map", f"output position {k} misses input {i}'s {read.must}"))
-            for dim, parts in read.features:
-                axis = 2 + op.inputs[i].dims.index(dim)
+            if read.some and not hit:
+                found.append(refute(site, "index_map", f"output position {k} reaches no position of input {i}"))
+            features = lead(op.inputs[i], x)
+            for dim, parts in read.features if features is not None else ():
+                axis = features + op.inputs[i].dims.index(dim)
                 size = x.shape[axis]
-                outside = [j for j in range(size)
-                           if not any(lo * size <= j and (j + 1) <= hi * size for lo, hi in parts)]
+                inside = [j for j in range(size) if any(lo * size <= j and (j + 1) <= hi * size for lo, hi in parts)]
+                outside = sorted(set(range(size)) - set(inside))
                 if grad is not None and outside and (grad.index_select(axis, torch.tensor(outside)) != 0).any():
                     found.append(refute(site, "index_map", f"input {i} reached outside parts {parts} of {dim.name}"))
+                if read.some and inside and (grad is None or not (grad.index_select(axis, torch.tensor(inside)) != 0)
+                                             .any()):
+                    found.append(refute(site, "index_map", f"input {i} not reached in its parts {parts} of {dim.name}"))
     return found
 
 

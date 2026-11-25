@@ -204,3 +204,16 @@ def test_a_feature_part_a_slice_drops_sends_none_and_eps_reads_the_live_gradient
             points.append((width, model.q.weight.grad.square().mean().sqrt().item()))
     eps, measured = rules["q.weight"].eps, slope(points)
     assert eps is not None and abs(float(eps.get("width")) - measured) < TOLERANCE, (eps, measured)
+
+
+def test_a_repeated_dim_is_read_whole_not_by_one_axis():
+    """A select of axis 0 of an (n, n) tensor names n on both axes: its kept part is no part of n, so the input reads n
+    whole (a part keyed by the dim would narrow the other axis too)."""
+    from tensor_engine import Graph
+    from tensor_engine.index_maps import Map, Reads, _features
+    g = Graph()
+    n, quarter = g.dim("n", width=1), g.dim("quarter", width=1)
+    x = g.input("x", (n, n), encoding="dense")
+    y = g.slice(x, (quarter, n), "taken", select={0: (0, 0.25)})
+    take = Map(features=(("take", quarter, n, 0, 0.25),))
+    assert _features(take, Reads(None, None, True, ((quarter, ((0, 0.5),)),)), x, y) == ()

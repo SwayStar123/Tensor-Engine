@@ -8403,7 +8403,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             read = edge_reads.get((id(op), i))
             # an edge the loss reads at no feature part (a concat part a slice drops) sends none where no branch
-            # reaches the output's other positions (a position read at none is the sweep's unread-position case)
+            # reaches the output's other positions (a position read at none is the sweep's unread-position case); a
+            # cut branch edge reads a stream tensor, never a feature part, so its own reads do not enter this one
             if (id(op), i) in drop or read is not None and read.unread and read.may != frozenset() and not _partial(
                     positions.get(op.output)) and (id(op), i) not in branch:
                 continue

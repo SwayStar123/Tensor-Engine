@@ -75,9 +75,10 @@ def join(a: Reads, b: Reads) -> Reads:
 class Map:
     """How an output entry's position reads input positions (``positions``: "identity", broadcast-aware; "all"; "top";
     "none"; ("pick", k); ("slice", slice); ("part", i), a positions concat's part i) and its features the input's:
-    ``features`` (kind, output dim, input dim, lo, hi): "place" puts the input dim at [lo, hi) of the output's (a feature
-    concat), "take" reads the output dim from [lo, hi) of the input's (a feature select); ``passes``: each entry reads
-    its own coordinate of a dim both share (an elementwise op), else a shared dim is read whole."""
+    ``features`` (kind, output dim, input dim, lo, hi): "place" puts the input dim at [lo, hi) of the output's (a
+    feature concat), "take" reads the output dim from [lo, hi) of the input's (a feature select); ``passes``: each
+    entry reads its own coordinate of a dim both share (an elementwise op), else a shared dim is read whole. A dim
+    named on two axes of either tensor (an (n, n) mixing's) is no one axis: it is read whole."""
     positions: object = "identity"
     features: tuple = ()
     passes: bool = False
@@ -112,7 +113,8 @@ def _one(extent) -> bool:
 
 
 def _least(extent) -> int:
-    """A lower bound on ``extent``: a graph input's axis has at least one position (the executors clamp it)."""
+    """A lower bound on ``extent``: a graph input's axis has at least one position (`counts.raw_scale`: the executors
+    clamp a traced axis to one at least)."""
     if isinstance(extent, tuple) and extent[0] == "input":
         return max(1, least_count(extent))
     if isinstance(extent, tuple) and extent[0] in ("add", "mul"):
@@ -174,7 +176,7 @@ def _features(m: Map, out: Reads, x: Tensor, y: Tensor) -> tuple:
     for kind, out_dim, in_dim, lo, hi in m.features:
         related.add(in_dim)
         parts = dict(out.features).get(out_dim)
-        if parts is None:
+        if parts is None or x.dims.count(in_dim) != 1 or y.dims.count(out_dim) != 1:
             continue
         if kind == "place":     # its fraction x lands at lo + x (hi - lo) of the output's
             found.append((in_dim, _merged(((max(a, lo) - lo) / (hi - lo), (min(b, hi) - lo) / (hi - lo))
@@ -231,14 +233,17 @@ def _parts(op: Op):
 
 def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:
     """Per input of ``op``, what its `Primitive.index_map` reads of it for the output's ``out``."""
-    from .counts import memo_position_counts
+    return _pulled(op, out, extents(graph))
+
+
+def _pulled(op: Op, out: Reads, spans: dict) -> list[Reads]:
     from .primitives import of
-    spans, counts = extents(graph), memo_position_counts(graph)
     found = []
     positioned = [x for x in op.inputs if spans[x] is not FREE]
     for x, m in zip(op.inputs, of(op).index_map(op)):
-        same = (len(positioned) == 1 or spans[x] not in (None, FREE) and _least(spans[x]) >= 2
-                or counts.get(x.name) is not None and counts.get(x.name) == counts.get(op.output.name))
+        # its extent is the output's where it is the only positioned input, or it has at least two positions (not
+        # the one-position side of a broadcast)
+        same = len(positioned) == 1 or spans[x] not in (None, FREE) and _least(spans[x]) >= 2
         reads = _positions(m, out, spans[x], spans[op.output], _parts(op), same)
         found.append(reads if reads.unread else Reads(reads.must, reads.may, reads.some,
                                                       _features(m, out, x, op.output)))
@@ -248,5 +253,5 @@ def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:
 def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:
     """(per tensor, what the loss reads of it; per edge (id(op), input index), what it reads), through no ``cut``
     edge."""
-    seeds = {t: ALL for t in graph.loss_inputs}
-    return dataflow.backward(graph, "index reads", seeds, lambda op, out: pulled(graph, op, out), join, NONE, cut)
+    seeds, spans = {t: ALL for t in graph.loss_inputs}, extents(graph)
+    return dataflow.backward(graph, "index reads", seeds, lambda op, out: _pulled(op, out, spans), join, NONE, cut)

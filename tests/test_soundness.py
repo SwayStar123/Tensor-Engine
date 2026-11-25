@@ -63,6 +63,15 @@ def _feature_halves():
     return g
 
 
+def _broadcast_mean():
+    """A one-position mean an add broadcasts against its positions: the identity's broadcast hedge."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    g.loss(g.linear(g.add(g.position_reduce(h, "mean", keepdim=True), h, "sum"), g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -75,6 +84,7 @@ def _corpus():
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
     yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
+    yield "broadcast mean", _broadcast_mean, {"d": 8, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
 
 

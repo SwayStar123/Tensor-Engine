@@ -10,7 +10,8 @@ from .graph import Graph, Op, Tensor
 
 def forward(graph: Graph, name: str, source: Callable[[Tensor], object],
             transfer: Callable[[Op, list], object]) -> dict[Tensor, object]:
-    """Per tensor, its value: a graph input's ``source(t)``, an op's output ``transfer(op, its inputs' values)``."""
+    """Per tensor, its value: a graph input's ``source(t)``, an op's output ``transfer(op, its inputs' values)``
+    (``name`` keys the memo: one name, one domain's transfer)."""
     from .rule_memo import once
 
     def compute():
@@ -24,7 +25,8 @@ def forward(graph: Graph, name: str, source: Callable[[Tensor], object],
 def backward(graph: Graph, name: str, seeds: dict[Tensor, object], pull: Callable[[Op, object], list],
              combine: Callable[[object, object], object], bottom, cut=frozenset()) -> tuple[dict, dict]:
     """(per tensor, its value combined over its readers' edges and ``seeds``; per edge (id(op), input index), the value
-    ``pull(op, its output's value)`` sends it). A tensor nothing reads holds ``bottom``; a ``cut`` edge sends nothing."""
+    ``pull(op, its output's value)`` sends it). A tensor nothing reads holds ``bottom``; a ``cut`` edge sends
+    nothing. ``name`` keys the memo: one name, one domain's transfer."""
     from .rule_memo import once
 
     def compute():
