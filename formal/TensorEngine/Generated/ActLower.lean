@@ -212,4 +212,10 @@ def act_kernel_pos_identity : Prop :=
         0 < Limits.kernel σ Ops.sigmoid q0 l ∧ 0 < Limits.kernel σ Ops.silu q0 l ∧
         0 < Limits.kernel σ Ops.gelu q0 l
 
+/-- Exact GELU, the tanh-form GELU and SiLU as executed (`Ops.gelu` = x Phi(x), `Ops.geluTanh` = x/2 (1 + tanh(beta (x + kappa x^3))), `Ops.silu` = x / (1 + e^-x)) vanish at 0 only, over the reals: each is x s(x) with s > 0 (Phi > 0, tanh > -1, 1 + e^-x > 0). No exponent reading.
+    Used by: `activations.Activation.zeros` of gelu, gelu_tanh and silu, which `primitives.act.Act.vanishing_order` reads.
+    Mentioned, not read, by (generated): activations.Activation.__post_init__. -/
+def act_zeros_identity : Prop :=
+  (∀ x : ℝ, Ops.gelu x = 0 ↔ x = 0) ∧ (∀ x : ℝ, Ops.geluTanh x = 0 ↔ x = 0) ∧ (∀ x : ℝ, Ops.silu x = 0 ↔ x = 0)
+
 end TensorEngine

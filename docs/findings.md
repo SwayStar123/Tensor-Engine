@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Vanishing order as jets: an exit-fed cone sums its paths; the float grid wrongly refused gelu_tanh](findings_log.md#2026-11-25--vanishing-order-as-jets-an-exit-fed-cone-sums-its-paths-the-float-grid-wrongly-refused-gelu_tanh)
 - [Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input](findings_log.md#2026-11-25--read-sets-as-a-dataflow-domain-a-dropped-feature-part-sends-none-zero-reads-no-input)
 - [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)
 - [Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate](findings_log.md#2026-11-25--random-architecture-fuzzing-on-master-14-minimal-repros-counts-are-coverage-not-a-defect-rate)

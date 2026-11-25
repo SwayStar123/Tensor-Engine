@@ -215,4 +215,21 @@ theorem act_kernel_pos_identity_holds : act_kernel_pos_identity := by
       linarith
     · rw [silu_real, one_mul]; exact (Real.sigmoid_pos 1).ne'
 
+/-! ### act_zeros -/
+
+theorem act_zeros_identity_holds : act_zeros_identity := by
+  refine ⟨fun x => ?_, fun x => ?_, fun x => ?_⟩
+  · rw [Gelu.gelu_eq, mul_eq_zero]
+    exact or_iff_left (Gelu.normCdf_pos x).ne'
+  · rw [geluTanh_real]
+    have h := (abs_lt.mp (Real.abs_tanh_lt_one
+      (7978845608028654 / 10000000000000000 * (x + 44715 / 1000000 * (x * x * x))))).1
+    constructor
+    · intro hz
+      rcases mul_eq_zero.mp hz with h0 | h0 <;> linarith
+    · rintro rfl
+      simp
+  · rw [silu_real, mul_eq_zero]
+    exact or_iff_left (Real.sigmoid_pos x).ne'
+
 end TensorEngine

@@ -397,10 +397,23 @@ ACT_KERNEL_POS = Claim(
 """,
 )
 
+ACT_ZEROS = Claim(
+    name="act_zeros",
+    used_by=("`activations.Activation.zeros` of gelu, gelu_tanh and silu, which `primitives.act.Act.vanishing_order` "
+             "reads"),
+    statement=("Exact GELU, the tanh-form GELU and SiLU as executed (`Ops.gelu` = x Phi(x), `Ops.geluTanh` = "
+               "x/2 (1 + tanh(beta (x + kappa x^3))), `Ops.silu` = x / (1 + e^-x)) vanish at 0 only, over the reals: "
+               "each is x s(x) with s > 0 (Phi > 0, tanh > -1, 1 + e^-x > 0). No exponent reading."),
+    terms=(),
+    lean_identity="""
+(∀ x : ℝ, Ops.gelu x = 0 ↔ x = 0) ∧ (∀ x : ℝ, Ops.geluTanh x = 0 ↔ x = 0) ∧ (∀ x : ℝ, Ops.silu x = 0 ↔ x = 0)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
                              ACT_GELU_BACKWARD_LOWER, ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
                              ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
-                             ACT_KERNEL_POS)
+                             ACT_KERNEL_POS, ACT_ZEROS)
 
 # further Lean theorems whose axioms the tests check: the closed-form brackets, the moment-only lower bounds, the
 # enclosure soundness in the form a coefficient-checker atom needs, and the independence factorisation

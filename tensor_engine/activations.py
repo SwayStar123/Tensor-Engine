@@ -22,6 +22,11 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   ``strictly_monotone``: phi has no flat piece, so it keeps (or reverses) its inputs' order (`Act.order_preserving`).
 * ``nonnegative``: phi(x) >= 0 at every input (one-signed of that sign), the floor `primitives.base.entry_floor` reads.
 * ``zero_at_zero``: phi(0) == 0 for the executed function, which the structural-zero analysis reads (`onset`).
+* ``zeros``: phi's real zeros, exactly: () none, (0.0,) only 0, None not known (`Act.vanishing_order`). Derived where
+  the flags prove it (strictly monotone and zero at 0: only 0; strictly positive, or strictly monotone and nonnegative:
+  none), else stated with the claim ``zeros_claim`` proving it.
+* ``taylor``: exact Taylor coefficients at 0, degree 0 up (`jets`), as far as they are rational and stated (gelu's
+  degree-2 one is irrational: its prefix to degree 1); None: none stated.
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
   constants of a degenerate zero-RMS Gaussian rather than a symmetric finite-difference convention (torch's relu'(0)
   is 0: `onset` reads phi'(0) == 0 from it).
@@ -259,7 +264,7 @@ class Activation:
     forward_claim: str | None = None
     zero_at_zero: bool = True
     derivative_at_zero: float = 1.0
-    taylor: tuple[F, ...] | None = None     # exact Taylor coefficients at 0, degree 0 up (`jets`); None: not stated
+    taylor: tuple[F, ...] | None = None
     second_moment_claim: str | None = None
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
@@ -278,6 +283,8 @@ class Activation:
     reaches: Callable | None = None          # on_range: magnitude -> the input where |phi| reaches it (exp: log)
     subgaussian_claims: tuple[str, str, str] | None = None   # on_range: forward, change, backward on a sub-Gaussian
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
+    zeros: tuple[float, ...] | None = None
+    zeros_claim: str | None = None
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
@@ -292,6 +299,14 @@ class Activation:
                              "on a range with where it reaches a magnitude, or that it is floored")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
             raise ValueError("a positive floor makes an activation nonnegative, and a nonnegative one is one-signed")
+        derived = ((0.0,) if self.strictly_monotone and self.zero_at_zero else
+                   () if self.strictly_positive or self.strictly_monotone and self.nonnegative else None)
+        if self.zeros_claim is None and self.zeros not in (None, derived):
+            raise ValueError("zeros the flags do not derive cite their claim")
+        if self.zeros_claim is not None and (self.zeros is None or derived is not None):
+            raise ValueError("a zeros claim states zeros the flags do not derive")
+        if self.zeros_claim is None:
+            object.__setattr__(self, "zeros", derived)
         contraction = getattr(self.torch, "float32_contraction", None)
         if contraction is not None and type(self.torch) is not _CertifiedFloat32Contraction:
             raise TypeError("activation contraction certificates must be created by Float32Contraction.wrap")
@@ -429,7 +444,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, taylor=(F(0), F(1, 2)),
+                       zeros=(0.0,), zeros_claim="ACT_ZEROS",
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
@@ -440,13 +456,14 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "gelu_tanh": Activation("bounded_input", gelu_tanh, _gelu_tanh_numpy,
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
                             options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
-                            derivative_at_zero=0.5, gaussian_mean_nonzero=True, lipschitz=1.12900,
+                            derivative_at_zero=0.5, taylor=(F(0), F(1, 2)), zeros=(0.0,), zeros_claim="ACT_ZEROS",
+                            gaussian_mean_nonzero=True, lipschitz=1.12900,
                             magnitude=(0.0, 1.0, None)),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
                        forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
-                       taylor=(F(0), F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0)),
-                       readout_bracket=ReadoutBracketFacts(
+                       taylor=(F(0), F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0)), zeros=(0.0,),
+                       zeros_claim="ACT_ZEROS", readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
                            "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
                        gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None)),

@@ -15,10 +15,12 @@ from typing import NamedTuple
 import numpy as np
 import torch
 
+from .activations import ACTIVATIONS
 from .errors import DerivationError
 from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
+from .primitives.act import executed
 from .primitives.base import NONNEGATIVE, PARAM, entry_floor
 from .uniform_value import DTYPES, Uniform
 
@@ -537,6 +539,72 @@ def check_scalar_function(site: Site):
         refute(site, "scalar_function", "the output is not one map of the entries at each place")]
 
 
+# A function of u in [-JET_RADIUS, JET_RADIUS] interpolated at JET_NODES Chebyshev nodes: its Taylor coefficients to
+# jets.DEGREE within JET_TOL of the coefficients' scale (inputs analytic past |u| = 3/4); calibrated in the tests
+JET_RADIUS, JET_NODES, JET_TOL = 0.25, 20, 1e-5
+
+
+def _taylor(values) -> np.ndarray:
+    """The Taylor coefficients at 0 of a function sampled at the Chebyshev nodes (`_jet_nodes`)."""
+    fit = np.polynomial.Chebyshev.fit(_jet_nodes(), values, JET_NODES - 1, domain=[-JET_RADIUS, JET_RADIUS])
+    coefficients = fit.convert(kind=np.polynomial.Polynomial, domain=[-JET_RADIUS, JET_RADIUS],
+                               window=[-JET_RADIUS, JET_RADIUS]).coef
+    return np.pad(coefficients, (0, JET_NODES - len(coefficients)))      # convert trims trailing zeros
+
+
+def _jet_nodes() -> np.ndarray:
+    return JET_RADIUS * np.cos((2 * np.arange(JET_NODES) + 1) * np.pi / (2 * JET_NODES))
+
+
+def check_jet(site: Site):
+    """`Primitive.jet`: at inputs set to random polynomials in a scalar u vanishing at 0, the rule's value and pullback
+    coefficients, as far as it knows them, are the Taylor coefficients at 0 of the executed output and of its executed
+    pullback (autograd of `run`: a stop-gradient's zero is checked)."""
+    from .jets import DEGREE, Jet
+    prim, g = of(site.op), torch.Generator().manual_seed(19)
+    if prim.scalar_function(site.op) is None or len(site.free) != len(site.xs):
+        return None
+    found = []
+    for _ in range(DRAWS):
+        inputs = [(Fraction(0), *(Fraction(int(c), 4) for c in torch.randint(-4, 5, (DEGREE,), generator=g)))
+                  for _ in site.xs]
+        jet = prim.jet(site.op, [Jet(c, tuple(k * a for k, a in enumerate(c) if k) + (Fraction(0),)) for c in inputs])
+        if jet is None:
+            return None
+        with torch.enable_grad():
+            u = torch.tensor(_jet_nodes(), dtype=torch.float64, requires_grad=True)
+            out = site.run(tuple(sum(float(a) * u ** k for k, a in enumerate(c)) for c in inputs))
+            pullback = torch.autograd.grad(out.sum(), u)[0] if out.requires_grad else torch.zeros_like(u)
+        for name, stated, executed in (("value", jet.value, out), ("pullback", jet.pullback, pullback)):
+            measured = _taylor(executed.detach().numpy())[:DEGREE + 1]
+            scale = 1 + np.abs(measured).max()
+            wrong = [k for k, c in enumerate(stated) if c is not None and abs(float(c) - measured[k]) > JET_TOL * scale]
+            if wrong:
+                found.append(refute(site, "jet", f"its {name}'s degree-{wrong[0]} coefficient is {stated[wrong[0]]}, "
+                                    f"executed {measured[wrong[0]]:.6g}"))
+    return found
+
+
+ZERO_GRID = torch.arange(-800, 801, dtype=torch.float64) / 100     # [-8, 8], 0 on it
+
+
+def check_zeros(site: Site):
+    """`Activation.zeros`, a refutation probe on `ZERO_GRID`: a declared zero the executed function misses, or a strict
+    sign change between neighbouring nonzero values whose interval holds no declared zero, refutes. An exactly zero
+    value never refutes (float underflow: gelu_tanh is exactly 0 below about -6 in float64), so a zero that touches
+    without crossing (a zero interval, relu's) is not seen."""
+    if site.op.kind != "act" or (zeros := ACTIVATIONS[executed(site.op)].zeros) is None:
+        return None
+    values = site.run((ZERO_GRID,))
+    missed = [z for z in zeros if site.run((torch.tensor([z], dtype=torch.float64),)).item() != 0]
+    nonzero = ZERO_GRID[values != 0].tolist()
+    signs = values[values != 0].sign().tolist()
+    crossed = [(a, b) for a, b, s, t in zip(nonzero, nonzero[1:], signs, signs[1:])
+               if s != t and not any(a <= z <= b for z in zeros)]
+    return ([refute(site, "zeros", f"declared {zeros}: nonzero at {missed[0]}")] if missed else []) + (
+        [refute(site, "zeros", f"declared {zeros}: changes sign on {crossed[0]}")] if crossed else [])
+
+
 # ----- products: gates --------------------------------------------------------------------------------------------
 def _part(site: Site, v: int, xs=None, w=...):
     """The output's part through input ``v``: the output less its value at ``v`` = 0."""
@@ -966,7 +1034,8 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_elementwise, check_index_map, check_position_map, check_local_along, check_copy_axes, check_copy_flow,
     check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
-    check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_fixed_radius,
+    check_exchangeable_inputs, check_scalar_function, check_jet, check_zeros, check_noncancelling, check_entry_floor,
+    check_fixed_radius,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
     check_noise_channel, check_constant_param)}

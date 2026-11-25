@@ -519,9 +519,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   domain. Done (A1): read sets (`index_maps`: hook `index_map` replacing `read_positions`, `TOP` distinct from `ALL`,
   feature parts, broadcasts). Next, A2: extents through every op, folding `position_map` / `position_count` into
   `index_map` with a top default; it places #442's `h[:, -16:-1].mean(1)` and `h[:, :1]` reads through attention and a
-  residual broadcasting a one-position stream read `:3`. Then B: vanishing order as a `Jet` through forward and the
-  executed pullback, replacing `Act.vanishing_order`'s float grid; z = tanh(u), u = n^-1/2 v, loss (u - z).sum(-1) +
-  n^-1 z.sum(-1) summed, not max-kept. Every rejection a stated premise. Stage 3: results carry provenance. Open
+  residual broadcasting a one-position stream read `:3`. Done (B): cone orders by a reverse jet pass with per-edge
+  seeds (an exit-fed cone summed), `Activation.zeros` in place of `Act.vanishing_order`'s float grid, `Jet` precision,
+  oracle probes `jet` / `zeros`. Open after B: `norm.Orders` memoises per instance, not through the driver (no demand
+  mode yet); a three-number small-ball profile would make it a plain forward domain. Every rejection a stated premise. Stage 3: results carry provenance. Open
   defaults: `research/primitive_defaults.md`.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a

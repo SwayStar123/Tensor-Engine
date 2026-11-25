@@ -4,14 +4,18 @@ are calibrated against valid identities and small local violations, and the prob
 from __future__ import annotations
 
 import functools
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import Graph, parameterize, soundness
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.calculus import ADAM
+from tensor_engine.exponents import Mono
 from tensor_engine.index_maps import Map
+from tensor_engine.jets import Jet, times
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import POSITION_WISE, POSITIVE, PositionMap, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -72,6 +76,17 @@ def _broadcast_mean():
     return g
 
 
+def _scalar_maps():
+    """Entrywise maps the grid graphs do not run: sin (zeros at k pi), gelu_tanh (exactly 0 in float64 below about
+    -6), and a fixed scale by -1/2."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    mapped = g.add(g.act(h, "sin", "s"), g.scale(g.act(h, "gelu_tanh", "t"), Mono(), "half", base_factor=-0.5), "sum")
+    g.loss(g.linear(mapped, g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -86,6 +101,7 @@ def _corpus():
     yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
     yield "broadcast mean", _broadcast_mean, {"d": 8, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
+    yield "scalar maps", _scalar_maps, {"d": 16, "out": 8}, {}, 8
 
 
 @functools.cache
@@ -200,6 +216,10 @@ PLANTED = [
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
+    ("jet", "stop_gradient", "jet", lambda self, op, xs: xs[0]),                        # not detached
+    ("jet", "scale", "jet", lambda self, op, xs: xs[0]),                                # its base factor ignored
+    ("jet", "mul", "jet", lambda self, op, xs: Jet(times(xs[0].value, xs[1].value),
+                                                   times(xs[0].pullback, xs[1].value))),   # a product-rule term lost
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: [Map()])),           # its gradient reads none
     ("index_map", "softmax", "index_map", _plant(lambda op: [Map()] * len(op.inputs))),  # a key mixes positions
     ("index_map", "zero", "index_map", _plant(lambda op: [Map()])),                    # its output reads none
@@ -216,6 +236,24 @@ PLANTED = [
     # a fully masked row (`_constant_patterns`: logits all -inf) taken as having a nonzero sum
     *(("constants", kind, "divisor_nonzero", _plant(True)) for kind in ("softmax", "feature_softmax", "pool")),
 ]
+
+
+# (fact, activation, `Activation` field, planted value): wrong registry data
+PLANTED_DATA = [
+    ("jet", "tanh", "taylor", tuple(-c if k == 3 else c for k, c in enumerate(ACTIVATIONS["tanh"].taylor))),
+    ("jet", "relu", "taylor", ACTIVATIONS["identity"].taylor),                          # relu's kink at 0
+    ("zeros", "sin", "zeros", (0.0,)),                                                  # sin(pi) = 0
+]
+
+
+@pytest.mark.parametrize("fact, fn, field, value", PLANTED_DATA, ids=[f"{p[0]}-{p[1]}" for p in PLANTED_DATA])
+def test_planted_wrong_activation_data_is_refuted(monkeypatch, fact, fn, field, value):
+    planted = {field: value, **({"zeros_claim": "ACT_ZEROS"} if field == "zeros" else {})}
+    monkeypatch.setitem(ACTIVATIONS, fn, replace(ACTIVATIONS[fn], **planted))
+    of_fn = [site for site in _all_sites() if site.op.kind == "act" and site.op.attrs["fn"] == fn]
+    assert of_fn
+    assert any(isinstance(found := soundness.check(site, (fact,)).get(fact), list) and found for site in of_fn), (
+        f"{fact} of {fn} not refuted")
 
 
 @pytest.mark.parametrize("fact, kind, attribute, value", PLANTED,
@@ -254,7 +292,7 @@ def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
 
 
 def test_controls_cover_every_probe():
-    assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
+    assert {fact for fact, *_ in PLANTED + PLANTED_DATA} == set(soundness.CHECKS)
 
 
 def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):

@@ -45,3 +45,17 @@ def test_a_gaussian_image_of_the_statistics_size_vanishes_with_order_above_four(
     norms = torch.randn(N, DV, generator=torch.Generator().manual_seed(1), dtype=torch.float64).norm(dim=-1)
     measured, se = order(norms, 0.1, 2.0)
     assert measured - 3 * se > 4, (measured, se)
+
+
+def act_op(fn):
+    g = Graph()
+    return g.act(g.input("x", g.dim("d", width=1), encoding="dense"), fn).producer
+
+
+def test_gelu_tanh_of_a_gaussian_vanishes_with_its_inputs_order():
+    """gelu_tanh(z) ~ z / 2 at 0, its only zero (`claims.ACT_ZEROS`): over 2 standard normal entries, order 2. It is
+    exactly 0 in float64 below about -6, where the executed function's grid this rule replaced counted spurious zeros
+    and refused."""
+    z = torch.randn(N, 2, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
+    measured, se = order(F.gelu(z, approximate="tanh").norm(dim=-1), 1e-2, 4.0)
+    assert abs(measured - Orders(None).of(act_op("gelu_tanh").output, 2)) <= 3 * se + 0.1, (measured, se)

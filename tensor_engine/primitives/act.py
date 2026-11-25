@@ -16,6 +16,7 @@ from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
+from ..jets import Jet, order
 from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
@@ -165,19 +166,18 @@ class Act(Primitive):
     unit_constant = True
 
     def vanishing_order(self, op, orders, n):
-        """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,
-        f'(0) != 0: as small as its input), infinite where it has none there; else not
-        derived (a zero interval, as ReLU's, puts mass at 0; f ~ x^p divides the order). Beyond 8 sigma the input law's
-        tail, not the function, decides."""
-        import torch
-        from .. import torch_ops
-        grid = torch.arange(-800, 801, dtype=torch.float64) / 100
-        values = torch_ops.act(grid, executed(op))
-        zeros = (values == 0).sum().item() + (values[:-1] * values[1:] < 0).sum().item()
-        if zeros == 0:
+        """Entrywise, from the function's real zeros (`Activation.zeros`): infinite where it has none; where 0 is its
+        only one and phi ~ x^p there (p its jet's value order; positively homogeneous: 1), the input's order over p;
+        else not derived (a zero interval, as ReLU's, puts mass at 0)."""
+        a = ACTIVATIONS[executed(op)]
+        if a.zeros == ():
             return math.inf
-        slope = (values[801] - values[799]).item() / 0.02
-        return orders.of(op.inputs[0], n) if zeros == 1 and values[800] == 0 and abs(slope) > 1e-3 else None
+        jet = Jet.source().composed(a.taylor)
+        p = 1 if a.scale == "homogeneous" else None if jet is None else order(jet.value)
+        if a.zeros != (0.0,) or p is None:
+            return None
+        x = orders.of(op.inputs[0], n)
+        return x if x is None or p == 1 else x / p
 
     def axis_links(self, op):
         return same_axes(op, [0])

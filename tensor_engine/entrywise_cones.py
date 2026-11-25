@@ -1,21 +1,22 @@
 """A tensor's gradient through the entrywise ops reading it: the sum of its paths, which can cancel where it vanishes.
 
 u's cone: the fixed scalar functions (`Primitive.scalar_function`; no parameter or stream role) after u reading only
-u or cone tensors, or affine ones (`Primitive.affine`) reading some. Each exit e (read outside the cone) sends u
-d_e(u) g_e, d_e its executed pullback through the cone, so the cone sends u their sum, not its paths' max (the KL's
-d/du (1 + u - e^u) = 1 - e^u). Where u vanishes, d_e(u) ~ u^k at d_e's first nonzero coefficient at 0, composed
-exactly from the primitives' `jet` rules (`jets`). A cone of two paths whose order no rule derives keeps the max, an
-upper bound (`UNCANCELLED_PATHS`).
+u or cone tensors, or affine ones (`Primitive.affine`) reading some. Each seed s (an edge leaving the cone, or the
+loss reading a cone tensor) sends u d_s(u) g_s, d_s its executed pullback through the cone, so the cone sends u their
+sum, not its paths' max (the KL's d/du (1 + u - e^u) = 1 - e^u). Where u vanishes, d_s(u) ~ u^k at d_s's first nonzero
+coefficient at 0: the cone's jets forward from u, then a reverse pass (`dataflow.backward`) whose partials are the
+primitives' own `jet` rules (`jets`). A cone of two paths whose order no rule derives keeps the max, an upper bound
+(`UNCANCELLED_PATHS`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from . import rule_memo
+from . import dataflow, jets, rule_memo
 from .assumptions import Stated
 from .exponents import ONE
 from .graph import Graph, Op, Tensor
-from .jets import Jet
+from .jets import Jet, order, plus, times
 from .primitives import of
 
 UNCANCELLED_PATHS = Stated(
@@ -28,15 +29,16 @@ UNCANCELLED_PATHS = Stated(
 
 @dataclass(frozen=True)
 class Cone:
-    """``source``'s cone: its direct reads by cone ops, and each exit's order k (d_e(u) ~ u^k at u -> 0)."""
+    """``source``'s cone: its direct reads by cone ops, and each seed's order k (d_s(u) ~ u^k at u -> 0): an edge
+    (id(op), input index) leaving the cone, or a cone tensor the loss reads."""
     source: Tensor
     reads: frozenset[tuple[int, int]]     # (id(op), input index)
-    orders: dict[Tensor, int]
+    orders: dict[tuple[int, int] | Tensor, int]
 
 
 def cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:
     """The cones where two paths meet (a chain's ops read their own forward scales): those whose orders are derived,
-    every exit read outside the cone only, and the sources of the others."""
+    and the sources of the others."""
     return rule_memo.once(("entrywise cones", graph), graph, lambda: _cones(graph))
 
 
@@ -65,16 +67,12 @@ def _cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:
         if u.producer is not None and _passes(u.producer):
             continue            # a cone tensor of its own source's cone
         ops = _cone_ops(u, readers, index)
-        inside = set(ops)
-        exits = [op.output for op in ops if op.output in graph.loss_inputs
-                 or any(r not in inside for r in readers.get(op.output, ()))]
         paths = {u: 1}
         for op in ops:
             paths[op.output] = sum(paths.get(t, 0) for t in op.inputs)
         if not any(count > 1 for count in paths.values()):
             continue
-        # an exit the cone also reads sends its gradient through the cone too: not summed here (the max, stated)
-        orders = None if any(r in inside for e in exits for r in readers.get(e, ())) else _orders(u, ops, exits)
+        orders = _orders(graph, u, ops)
         if orders is None:
             undetermined.append(u)
         else:
@@ -103,14 +101,47 @@ def _cone_ops(u: Tensor, readers: dict, index: dict) -> list[Op]:
     return ops
 
 
-def _orders(u: Tensor, ops: list[Op], exits: list[Tensor]) -> dict[Tensor, int] | None:
-    """Each exit's k, or None where a primitive states no exact expansion or a pullback vanishes to `jets.DEGREE`."""
-    jets = {u: Jet.source()}
-    for op in ops:
-        # an affine op's other inputs: its partial reads none (their value series is not read past it)
-        jet = of(op).jet(op, [jets.get(t, Jet.constant(0)) for t in op.inputs])
-        if jet is None:
-            return None
-        jets[op.output] = jet
-    orders = {e: jets[e].order() for e in exits}
+def _orders(graph: Graph, u: Tensor, ops: list[Op]) -> dict | None:
+    """Each seed's k: the cone's jets forward from u, then the executed pullback in reverse, one formal seed per edge
+    leaving the cone and per loss read of a cone tensor; None where a primitive states no exact expansion or a seed's
+    pullback is not known to a nonzero coefficient within `jets.DEGREE`."""
+    inside, name = set(ops), f"entrywise cone of {u.name}"
+    tensors = {op.output for op in ops}
+
+    def source(t):
+        return Jet.source() if t is u else Jet.constant(0)
+
+    def transfer(op, xs):
+        if op.output is u:
+            return Jet.source()
+        if op not in inside:        # no series in u is read off the cone (an affine op's partials read none of it)
+            return Jet.constant(0)
+        return None if None in xs else of(op).jet(op, xs)
+    values = dataflow.forward(graph, name, source, transfer)
+    if any(values[op.output] is None for op in ops):
+        return None
+    partials = {(op, i): _partial(op, [values[t] for t in op.inputs], i)
+                for op in ops for i, t in enumerate(op.inputs) if t in tensors or t is u}
+    if None in partials.values():
+        return None
+
+    def pull(op, cotangent):
+        if op not in inside:
+            return [{(id(op), i): jets.ONE} if t in tensors else {} for i, t in enumerate(op.inputs)]
+        return [{seed: times(s, partials[(op, i)]) for seed, s in cotangent.items()} if (op, i) in partials else {}
+                for i in range(len(op.inputs))]
+    seeds = {t: {t: jets.ONE} for t in graph.loss_inputs if t in tensors}
+    cotangents, _ = dataflow.backward(graph, name, seeds, pull, _added, {})
+    orders = {seed: order(s) for seed, s in cotangents[u].items()}
     return None if None in orders.values() else orders
+
+
+def _partial(op: Op, xs: list[Jet], i: int):
+    """d op / d input i as a series in u: the op's own `jet` rule at its inputs' values, input i's pullback one and the
+    others' zero (a detached input's partial is its rule's zero)."""
+    jet = of(op).jet(op, [Jet(x.value, jets.ONE if j == i else jets.ZERO) for j, x in enumerate(xs)])
+    return None if jet is None else jet.pullback
+
+
+def _added(a: dict, b: dict) -> dict:
+    return {seed: plus(a[seed], b[seed]) if seed in a and seed in b else a.get(seed, b.get(seed)) for seed in a | b}

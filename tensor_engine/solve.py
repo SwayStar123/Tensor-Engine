@@ -8342,8 +8342,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     per copy (`_earliest`). ``unread``: (`position_reads`, the branch reads' `_depth_sums`): where the loss reads a
     tensor at some positions only, the gradient at the others is also swept (its branch reads summed over the blocks,
     the rest the outputs' such gradient through `rules.backward`), and a tensor read at none of them carries that. A
-    vanishing source of the ``cones`` (`entrywise_cones`) reads each exit's gradient times its own scale to the exit's
-    order, not its paths' max."""
+    vanishing source of the ``cones`` (`entrywise_cones`) reads what each seed (an edge leaving the cone, a loss read)
+    sends times its own scale to the seed's order, not its paths' max."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     (positions, edge_reads), branch = unread or (({}, {}), {})
     elsewhere: dict[Tensor, list[Mono]] = {t: [] for t in positions}    # the gradient at the unread positions
@@ -8352,16 +8352,27 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
     cut = frozenset().union(*(c.reads for c in cones))
-    exits: dict[Tensor, list[tuple[Tensor, int]]] = {}
+    exits: dict[tuple[int, int] | Tensor, list[tuple[Tensor, int]]] = {}
     for c in cones:
-        for e, k in c.orders.items():
-            exits.setdefault(e, []).append((c.source, k))
+        for seed, k in c.orders.items():
+            exits.setdefault(seed, []).append((c.source, k))
+
+    def through_cones(seed, sent: list, centred: dict):
+        """u^k times what ``seed`` (an edge leaving a cone, a loss read) sends, to its cone's source u: none at an exact
+        zero u with k > 0."""
+        for source, k in exits.get(seed, ()):
+            if fwd[source] is not None or k == 0:
+                order = ONE if k == 0 else fwd[source] * k
+                contributions[source].extend(g + order for g in sent)
+                for a in axes(source):
+                    parts.setdefault((source, a), []).extend(c + order for c in centred.get(a, ()))
     if seeds is None:
         seeds = {t: [ONE] for t in graph.loss_inputs}   # unit per-entry loss seed, including auxiliary losses
     for t, values in seeds.items():
         contributions[t].extend(values)
         for a in axes(t):
             parts.setdefault((t, a), []).extend(values)
+        through_cones(t, values, {a: values for a in axes(t)})
     grad: dict[Tensor, Mono | None] = {}
     centered: dict[tuple, Mono | None] = {}
     for op in reversed(graph.ops):
@@ -8382,13 +8393,6 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             centered[(op.output, a)] = mono_max(found) if found else None
         if g is None:
             continue
-        for source, k in exits.get(op.output, ()):     # phi_e'(u) g: u^k g, none at an exact zero u with k > 0
-            if fwd[source] is not None or k == 0:
-                order = ONE if k == 0 else fwd[source] * k
-                contributions[source].append(g + order)
-                for a in axes(source):
-                    if centered.get((op.output, a)) is not None:
-                        parts.setdefault((source, a), []).append(centered[(op.output, a)] + order)
         p = scales[op.param.name] if op.param else None
         factor = ctx.factor(op) if op.has_factor else None
         xs = [fwd[t] for t in op.inputs]
@@ -8428,12 +8432,15 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
                 continue
             gains, start = repeated.get((id(op), i), (None, None))
-            contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
+            sent = [gx] if gains is None else [gx + gain for gain in gains]
+            contributions[t].extend(sent)
             if start is not None:
                 reads.setdefault(start, []).append(gx)
-            for a, cx in cx_of.items():
-                if cx is not None:
-                    parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
+            centred = {a: [cx] if gains is None else [cx + gain for gain in gains] for a, cx in cx_of.items()
+                       if cx is not None}
+            for a, values in centred.items():
+                parts.setdefault((t, a), []).extend(values)
+            through_cones((id(op), i), sent, centred)
     for t in graph.tensors.values():
         if t.producer is None:
             grad[t] = mono_max(contributions[t])

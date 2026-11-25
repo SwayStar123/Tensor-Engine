@@ -28,6 +28,7 @@ namespace TensorEngine
 #print axioms act_gaussian_brackets_identity_holds
 #print axioms normal_cdf_brackets_identity_holds
 #print axioms act_kernel_pos_identity_holds
+#print axioms act_zeros_identity_holds
 #print axioms ActLower.tanh_sq_lower_moments
 #print axioms ActLower.silu_sq_lower_moments
 #print axioms ActLower.tanhVjp_sq_lower_moments

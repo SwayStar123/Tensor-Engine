@@ -4,6 +4,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-11-25 — Vanishing order as jets: an exit-fed cone sums its paths; the float grid wrongly refused gelu_tanh
+
+Stage 2 B of P0.14. A cone's orders now come from a reverse pass (`dataflow.backward`) with one formal seed per edge
+leaving the cone and per loss read, each op's partial taken from its own `jet` rule. z = tanh(u), u = n^-1/2 v, loss
+(u - z) + n^-1 z (`ExitFed`): z's exit also feeds the cone, which #442 kept at its paths' max under `UNCANCELLED_PATHS`;
+it is now summed (seeds of orders 2 and 0, both n^-1): head.weight's eps one below the uncancelled control's, two-sided
+at the measured slope. `Act.vanishing_order` reads stated zero sets (`Activation.zeros`, `claims.ACT_ZEROS` for gelu,
+gelu_tanh, silu) in place of a float grid on [-8, 8]; gelu_tanh underflows to exactly 0 below about -6 in float64, which
+the grid counted as zeros and refused: it now reads its input's order (measured, `test_vanishing_order.py`). No grid
+graph or TP test runs gelu_tanh before a normaliser; derivation goldens unchanged. `Jet` coefficients may be unknown, so
+gelu and gelu_tanh state their rational prefix (to degree 1).
+
 ## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
 
 Stage 2 A1 of P0.14: `index_maps` pulls the loss's reads back through each op's `index_map` (`dataflow.backward`),

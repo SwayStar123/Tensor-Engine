@@ -923,10 +923,11 @@ def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
 class Orders:
     """`Primitive.vanishing_order`'s view: ``of(t, n)``, a lower bound on t's order at 0 over n of its feature entries
     along its producers; a graph input: ids never vanish (one-hot), a dense one is standard normal (n); None where no
-    rule derives one. ``numel``: entry counts at ``ctx``'s shape."""
+    rule derives one, each (t, n) evaluated once. ``numel``: entry counts at ``ctx``'s shape."""
 
     def __init__(self, ctx):
         self.ctx = ctx
+        self._known: dict[tuple[Tensor, float], float | None] = {}
 
     def numel(self, dims) -> int:
         return self.ctx.numel(list(dims))
@@ -934,9 +935,10 @@ class Orders:
     def of(self, t: Tensor, n: float) -> float | None:
         from . import of
         from ..torch_ops import ENCODINGS
-        if t.producer is not None:
-            return of(t.producer).vanishing_order(t.producer, self, n)
-        return math.inf if ENCODINGS[t.encoding].from_ids else n
+        if (t, n) not in self._known:
+            self._known[(t, n)] = (math.inf if ENCODINGS[t.encoding].from_ids else n) if t.producer is None else \
+                of(t.producer).vanishing_order(t.producer, self, n)
+        return self._known[(t, n)]
 
 
 def _clamped_l2(op, model, x, axes, dims, name, coef, power):

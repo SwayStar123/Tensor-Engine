@@ -161,13 +161,14 @@ class ExitFed(nn.Module):
         return (u + self.sign * z).sum(-1) + self.width ** -1.0 * z.sum(-1)
 
 
-def test_a_cone_whose_exit_feeds_it_keeps_exactly_the_stated_path_max():
-    """The cancelling u - z keeps the max over its paths: the matched uncancelled u + z's eps, which its executed
-    gradient attains; the cancelled gradient is below it."""
+def test_a_cone_whose_exit_feeds_it_sums_each_seeds_path():
+    """z is read inside u's cone and outside it: two seeds, u's gradient (1 - sech^2 u) + n^-1 sech^2 u, orders 2 and
+    0, both n^-1 (u^2 ~ n^-1). The cancelling u - z's eps sits at its executed gradient, one below the uncancelled
+    u + z's (as for the plain cone), and no path max is stated."""
     names = ("head.weight",)
     d, cancelled = engine_and_measured(lambda width: ExitFed(width, -1.0), (8, 16), "BF", names)
     _, control = engine_and_measured(lambda width: ExitFed(width, 1.0), (8, 16), "BF", names)
-    assert any(s.name == "uncancelled entrywise paths" for s in d.stated)
+    assert not any(s.name == "uncancelled entrywise paths" for s in d.stated)
     (eps, measured), (control_eps, control_measured) = cancelled["head.weight"], control["head.weight"]
-    assert eps == control_eps and abs(control_measured - control_eps) <= TOLERANCE, control
-    assert measured < eps - TOLERANCE, cancelled
+    assert eps == control_eps - 1 and abs(measured - eps) <= TOLERANCE, cancelled
+    assert abs(control_measured - control_eps) <= TOLERANCE and control_eps != eps, control

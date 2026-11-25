@@ -5,11 +5,11 @@ from fractions import Fraction
 
 import pytest
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, derive_for, entrywise_cones, trace
 from tensor_engine.activations import ACTIVATIONS, resolve
-from tensor_engine.jets import DEGREE
 from tests.test_eps_cancelling_paths import traced
 
 C = 2.0 ** 53       # u + C rounds u away in float64: an exact order must not read the executed floats
@@ -57,6 +57,15 @@ def test_a_cone_no_rule_expands_keeps_the_max_and_is_stated():
     assert "head.bias" in statement.statement
 
 
+@pytest.mark.parametrize("f, orders", [(lambda u: F.gelu(u) - u, [0]), (lambda u: 2 * F.gelu(u) - u, None)])
+def test_a_rational_prefix_derives_orders_within_its_degree_only(f, orders):
+    """gelu' = 1/2 + sqrt(2/pi) u + ...: its stated prefix fixes gelu(u) - u's pullback -1/2 (order 0), not
+    2 gelu(u) - u's, whose first nonzero coefficient is irrational (not derived: the max is kept)."""
+    _, (found, undetermined) = cones_of(f)
+    assert [list(c.orders.values()) for c in found.values()] == ([] if orders is None else [orders])
+    assert len(undetermined) == (orders is None)
+
+
 class Scaled(nn.Module):
     """u = n^-1/2 v, then u - tanh(u): the growing scale bounds v's cone, so u's own cone is read (order 2)."""
 
@@ -81,7 +90,7 @@ def test_a_growing_scale_bounds_the_cone_and_the_order_downstream_is_read():
 def test_stated_taylor_coefficients_match_the_executed_function(fn):
     """Each stated coefficient is the executed function's k-th derivative at 0 over k! (float64 autograd)."""
     coefficients = ACTIVATIONS[fn].taylor
-    assert len(coefficients) >= DEGREE + 2 and all(isinstance(c, Fraction) for c in coefficients)
+    assert all(isinstance(c, Fraction) for c in coefficients)
     x = torch.zeros((), dtype=torch.float64, requires_grad=True)
     y = resolve(ACTIVATIONS[fn].torch)(x)
     for k, c in enumerate(coefficients):
