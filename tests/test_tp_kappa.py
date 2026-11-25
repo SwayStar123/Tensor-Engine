@@ -32,8 +32,8 @@ from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 from tests.known_misses import listed
 
-from .tp_kappa_helpers import (BATCH, CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SEQ, Z,
-                               _constant_layer_norm, _model, limit, mlp, readout, refused)
+from .tp_kappa_helpers import (BATCH, CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SEQ, SIGN_PROBE,
+                               Z, _constant_layer_norm, _model, limit, mlp, readout, refused)
 from .tp_models import attention_growing_heads_and_dim, mlp_zero_readout
 
 
@@ -158,7 +158,7 @@ def test_the_ratio_estimate_runs_the_limit_and_pairs_a_model_with_itself_to_one(
     """The real path (`_run` at 2V): a group against itself on the same seeds is the ratio 1 with se 0 (every row
     paired exactly); against another group it is a positive ratio with a positive se and the readout's statement."""
     model = _model(mlp(), ADAM, MLP_BASE)
-    settings = {**PROBE, "replicas": 8, "pilot": 8, "virtual": 8}
+    settings = {**SIGN_PROBE, "replicas": 8, "pilot": 8, "virtual": 8}
     same = kappa.estimate(model, model, "W_h", "W_h", ADAM, **settings)
     assert same.value == pytest.approx(1.0, abs=1e-12) and same.se == pytest.approx(0.0, abs=1e-12)
     other = kappa.estimate(model, model, "W_in", "W_h", ADAM, **settings)
@@ -268,7 +268,7 @@ def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypa
     def replica():
         gen = torch.Generator().manual_seed(0)
         batches = [kappa.probe(m.graph, m.shape.base, 2, SEQ, data, gen) for _ in range(2)]
-        r = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, 8, 0, data, batches, None, kappa.Run())
+        r = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, 8, 0, data, batches, None, kappa.Run(eps=0.0))
         return [*r.row, *r.radial, r.step, r.reach]
     forward, kept = LimitModel.forward, []
 
@@ -858,14 +858,14 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     y = g.act(g.offset(g.linear(h, n, "Z", zero_init=True), "z3", value=3.0), "hardswish", name="y")
     g.loss(readout(g, g.add(g.linear(y, n, "W"), g.linear(h, n, "W_h"), "sum"), out, "W_out"))
-    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"Z"})
+    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **SIGN_PROBE, replicas=2, groups={"Z"})
     assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
     assert "the smooth region of y@0 (reach inf)" in found["Z"].reason, found["Z"]
     relu = Graph()
     d_in, n, d_out = relu.dim("in"), relu.dim("hidden", width=1), relu.dim("out")
     h = relu.act(relu.linear(relu.input("x", d_in), n, "W_in"), "relu", name="h0")
     relu.loss(readout(relu, relu.act(relu.linear(h, n, "W_h"), "relu", name="h1"), d_out, "W_out"))
-    found = first_steps(_model(relu, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"W_in", "W_h"})
+    found = first_steps(_model(relu, ADAM, MLP_BASE), ADAM, **SIGN_PROBE, replicas=2, groups={"W_in", "W_h"})
     assert all(_not_crossing(f) for f in found.values()), found
 
 
@@ -881,7 +881,8 @@ def test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scor
     routed = g.route(scores, g.linear(x, (experts, n), "V"), experts, top, "routed")
     routed = g.scale(routed, Mono.of(), base_factor=0.01)
     g.loss(readout(g, g.add(h, routed, "sum"), out, "W_out"))
-    found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM, **CONSTANT_PROBE, replicas=2,
+    found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM,
+                        **{**CONSTANT_PROBE, "run": SIGN_PROBE["run"]}, replicas=2,
                         groups={"A", "V"})
     assert refused(found["A"]).startswith(f"routed: {UNTRACKED} A__0 (updated)"), found["A"]
     assert _not_crossing(found["V"]), found["V"]
@@ -928,7 +929,7 @@ def test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it():
     d = g.add(g.rope(h, "r", over=n), g.scale(h, Mono.of(), base_factor=-1.0), "d")
     g.loss(readout(g, g.add(g.linear(g.norm(d, "n", gain=False, kind="l2"), n, "W"), g.linear(h, n, "W_h"), "sum"),
                    out, "W_out"))
-    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2)
+    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **SIGN_PROBE, replicas=2)
     assert all(_not_crossing(f) for f in found.values()), found
 
 
