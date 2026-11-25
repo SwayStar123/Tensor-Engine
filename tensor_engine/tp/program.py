@@ -90,17 +90,9 @@ class RankSaturation(NamedTuple):
     basis: str          # "conditioning" or "regression"
     step: int           # the first step by whose forward or backward pass it is full
     rank: int           # the retained rank, equal to ``particles``
-    particles: int      # the side's coordinate count: its base size times virtual^grow
-    base: int           # the side's base size (`Layout.space`)
-    grow: int           # the side's number of growing dims (at least 1: a matrix is Gaussian only if both sides grow)
-    offered: int        # columns offered to the basis over the run, an upper bound on the rank it needs
-
-    def clearing_virtual(self) -> int:
-        """The smallest integer `virtual` whose particles exceed ``offered``, so that the rank cannot fill the side."""
-        virtual = max(1, int((self.offered / self.base) ** (1 / self.grow)))
-        while self.base * virtual ** self.grow <= self.offered:
-            virtual += 1
-        return virtual
+    particles: int      # the side's coordinate count
+    bound: int          # the most the run's offered columns can span, repeats and the last product counted
+    clearing: int       # the smallest `virtual` (at the run's rounding, `Layout.space`) whose particles exceed ``bound``
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -240,6 +232,7 @@ class GrownMatrix:
         self.c_out, self.base_out, self.grow_out = layout.space(out_dims)
         self.c_in, self.base_in, self.grow_in = layout.space(in_dims)
         self.scale = scale
+        self.sides = {False: (layout, in_dims), True: (layout, out_dims)}     # per side (transpose): its particles' layout
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         self.sampled = False                      # whether the last `act` read a sampled moment
         self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (`act`)
@@ -303,14 +296,26 @@ class GrownMatrix:
         return out.prune()
 
     def saturations(self, t: int) -> list[RankSaturation]:
-        """The full bases of both sides, as of step ``t``."""
+        """The full bases of both sides, as of step ``t``. A conditioning basis holds at most the columns offered to it; a
+        regression basis at most its side's controls (conditioning directions) plus the other side's conditioning ones."""
         if self.gauss is None:
             return []
-        return [RankSaturation(self.param, self.key, "W^T y" if transpose else "W x",
-                               "conditioning" if name == "basis" else name, t, b.size,
-                               b.cols.data.shape[0], base, grow, b.offered)
-                for transpose, base, grow in ((False, self.base_in, self.grow_in), (True, self.base_out, self.grow_out))
-                for name, b in self.gauss.side_bases(transpose).items() if b.size >= b.cols.data.shape[0]]
+        found = []
+        for transpose in (False, True):
+            offered = {side: self.gauss.side_bases(side, ("basis",))["basis"].offered
+                       for side in (transpose, not transpose)}
+            layout, dims = self.sides[transpose]
+            for name, b in self.gauss.side_bases(transpose).items():
+                if b.size < b.cols.data.shape[0]:
+                    continue
+                bound = offered[transpose] + (offered[not transpose] if name == "regression" else 0)
+                virtual = layout.virtual
+                while layout.space(dims, virtual)[0] <= bound:
+                    virtual += 1
+                found.append(RankSaturation(self.param, self.key, "W^T y" if transpose else "W x",
+                                            "conditioning" if name == "basis" else name, t, b.size,
+                                            b.cols.data.shape[0], bound, virtual))
+        return found
 
     def discard(self) -> None:
         """Forget this step's gradient factors (a frozen weight is never updated)."""
@@ -1392,6 +1397,7 @@ class LimitModel:
                                   for k, p in self.params.items() if p.refused or k in self.update_refused})
             for v in values.values():
                 v.clear()
+        record(t)       # the products since the last record (the step's update) count in the offered columns
         self.tape.clear()
         trace.resolution = self.resolution
         unreached = take_unreached()

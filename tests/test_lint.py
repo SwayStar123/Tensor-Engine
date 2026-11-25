@@ -1156,29 +1156,32 @@ def _limit_run(virtual: int):
 
 def test_a_saturated_limit_basis_is_reported_with_the_virtual_count_that_clears_it():
     """At 1 particle per base unit W_h1's bases (16 particles) fill within the run; the record's clearing `virtual`
-    (`RankSaturation.clearing_virtual`) clears them, which executes the fix."""
+    (its particles, as the executor rounds them, exceed the columns the run could span) clears them, which executes the
+    fix; the finding names the rows the run refused."""
+    from tensor_engine.tp.program import SATURATED
     g, d, run = _limit_run(1)
     found = [f for f in lint(g, derivation=d, limit=run) if f.kind == "rank_saturation"]
     assert found and {f.params for f in found} == {("W_h1",)}
-    assert {(s.rank, s.particles, s.base, s.grow) for s in run.rank_saturated.values()} == {(16, 16, 16, 1)}
-    need = max(s.clearing_virtual() for s in run.rank_saturated.values())
+    assert {(s.rank, s.particles) for s in run.rank_saturated.values()} == {(16, 16)}
+    need = max(s.clearing for s in run.rank_saturated.values())
     for s in run.rank_saturated.values():
         (f,) = [f for f in found if f"{s.basis} basis of {s.matrix} ({s.side})" in f.reason]
-        assert f"virtual >= {s.clearing_virtual()}" in f.fix
+        assert f"virtual >= {s.clearing}" in f.fix and s.bound < 16 * s.clearing
+        rows = [k for k, r in run.refused.items() if f"{s.matrix}: {SATURATED}" in r]
+        assert rows and f"{len(rows)} rows" in f.scaling
     g, d, cleared = _limit_run(need)
     assert not cleared.rank_saturated
     assert not [f for f in lint(g, derivation=d, limit=cleared) if f.kind == "rank_saturation"]
     assert not [f for f in lint(g, derivation=d) if f.kind == "rank_saturation"]
 
 
-def test_the_clearing_virtual_count_is_the_smallest_whose_particles_exceed_the_columns_offered():
-    """A side with two growing dims has base x virtual^2 particles."""
-    from tensor_engine.tp.program import RankSaturation
-    for grow, base, offered in [(1, 16, 36), (2, 4, 36), (2, 4, 16), (3, 2, 54), (2, 4, 1)]:
-        record = RankSaturation("W", "W__0", "W x", "regression", 1, 0, 0, base, grow, offered)
-        virtual = record.clearing_virtual()
-        assert base * virtual ** grow > offered
-        assert virtual == 1 or base * (virtual - 1) ** grow <= offered
+def test_a_run_that_stopped_early_is_given_no_clearing_virtual_count():
+    """A run that left the bounded-map regime offered the basis fewer columns than a full rerun would."""
+    from dataclasses import replace
+    g, d, run = _limit_run(1)
+    stopped = replace(run, saturated=2, saturation="stopped")
+    fixes = {f.fix for f in lint(g, derivation=d, limit=stopped) if f.kind == "rank_saturation"}
+    assert fixes == {"increase virtual"}
 
 
 def test_a_limit_run_of_another_graph_is_refused():

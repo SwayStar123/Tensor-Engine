@@ -590,14 +590,23 @@ def _one_sided(derivation, optimizer) -> list[Finding]:
 def _rank_saturated(limit) -> list[Finding]:
     """The bases of a limit run (`tp.program.Trace`) that span all their side's particles, so its rows reading them are
     refused (`tp.program.SATURATED`); a property of the run's particle count, not of the model."""
+    from .tp.program import SATURATED
+    if limit is None:
+        return []
+
+    def refused(s):
+        rows = [k for k, r in limit.refused.items() if f"{s.matrix}: {SATURATED}" in r]
+        return f"{len(rows)} rows, from {min(rows, key=lambda k: k[1])}" if rows else "no row"
+
     return [Finding(
         "rank_saturation", (s.param,),
         f"the limit run's {s.basis} basis of {s.matrix} ({s.side}) holds rank {s.rank}, all {s.particles} particles of "
         f"that side, by step {s.step}: the side's Z-dot regressions fit any input in-sample (`program.SATURATED`)",
-        f"the limit's rows reading its products from step {s.step} on are refused, not checked",
-        f"rerun the limit with virtual >= {s.clearing_virtual()}: more than the {s.offered} columns the run offered "
-        "the basis, which bound the rank it needs")
-        for s in (limit.rank_saturated.values() if limit is not None else ())]
+        f"the run refused {refused(s)} for it, not checked",
+        "increase virtual" if limit.saturated is not None else
+        f"rerun the limit with virtual >= {s.clearing}: its particles then exceed the {s.bound} columns the run could "
+        "span")
+        for s in limit.rank_saturated.values()]
 
 
 def _not_maximal(derivation) -> list[Finding]:

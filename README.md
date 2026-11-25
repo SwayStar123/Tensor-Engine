@@ -346,7 +346,7 @@ invariant to (the same pass carries, per tensor entry, the primitives' invarianc
 fused one).
 
 `lint(..., limit=trace)` reports the saturated Gaussian bases of an already-run Tensor Programs limit
-(`rank_saturation`, `Trace.rank_saturated`: its rows reading them are refused) with the `virtual` that clears them; the
+(`rank_saturation`, `Trace.rank_saturated`: its rows reading them are refused) with the `virtual` that clears them (none given for a run that stopped early) and the rows it refused; the
 limit is never run by lint.
 
 `lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
