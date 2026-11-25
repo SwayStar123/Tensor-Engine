@@ -65,25 +65,38 @@ def exact_power(x: Fraction, g: Fraction) -> Fraction | None:
 
 def _coprime_base(values: list[int]) -> list[int]:
     """Pairwise coprime integers > 1 whose products give every one of ``values`` (gcd refinement, no factoring):
-    a split of x and b by g = gcd(x, b) > 1 into g, b / g, x / g shrinks their product by g, so it terminates."""
+    x and b with g = gcd(x, b) > 1 become g and their parts free of g's powers (`_strip`), which shrinks their product
+    by at least g, so it terminates; stripping whole powers keeps a prime power's refinement logarithmic."""
     base, pending = [], [v for v in values if v > 1]
     while pending:
         x = pending.pop()
         for i, b in enumerate(base):
             if (g := math.gcd(x, b)) > 1:
                 base.pop(i)
-                pending += [n for n in (g, b // g, x // g) if n > 1]
+                pending += [n for n in (g, _strip(b, g)[0], _strip(x, g)[0]) if n > 1]
                 break
         else:
             base.append(x)
     return base
 
 
-def _valuation(n: int, b: int) -> int:
+def _strip(n: int, b: int) -> tuple[int, int]:
+    """(n / b^v, v) for v = n's valuation at b > 1: a power of two by shifting (its trailing zero bits), else dividing by
+    b^(2^k) at a time (big-integer division is quadratic, so a long run of small divisions is not)."""
+    if b & (b - 1) == 0:
+        count = ((n & -n).bit_length() - 1) // (b.bit_length() - 1)
+        return n >> (count * (b.bit_length() - 1)), count
     count = 0
     while n % b == 0:
-        n, count = n // b, count + 1
-    return count
+        power, k = b, 1
+        while n % (power * power) == 0:
+            power, k = power * power, 2 * k
+        n, count = n // power, count + k
+    return n, count
+
+
+def _valuation(n: int, b: int) -> int:
+    return _strip(n, b)[1]
 
 
 def product_is_one(terms: list[tuple[Fraction, Fraction]]) -> bool:
