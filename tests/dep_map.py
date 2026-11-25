@@ -73,6 +73,7 @@ class Segment:
 
     def __init__(self, name, record, role, writer=None, pending=frozenset()):
         self.name, self.record, self.kind, self.writer, self.pending = name, record, role, writer, pending
+        self.nested = set()     # an outermost import's: the modules imported inside it
 
 
 class Recorder:
@@ -231,7 +232,7 @@ class Recorder:
 
     def probing(self, original):
         def stat(path, *args, **kwargs):
-            if self.active and (file := self.path(path)) is not None:
+            if self.active and self.context().kind != "session" and (file := self.path(path)) is not None:
                 self.add("probed", file)
             return original(path, *args, **kwargs)
         return stat
@@ -305,7 +306,7 @@ class Recorder:
             write = any(c in mode for c in "wax+") if mode else bool(flags & WRITE_FLAGS)
             self.add("written" if write else "opened", file)
         elif event in ("os.listdir", "os.scandir"):
-            if (file := self.path("." if args[0] is None else args[0])) is not None:
+            if self.context().kind != "session" and (file := self.path("." if args[0] is None else args[0])) is not None:
                 self.add("listed", file)
         elif event == "subprocess.Popen":
             executable, command = args[0], args[1]
@@ -326,7 +327,10 @@ class Recorder:
     # -- contexts and state --------------------------------------------------------------------------------------------
 
     def push(self, segment):
-        if segment.kind != "file" and any(s.kind == "file" for s in self.stack):
+        outer = [s for s in self.stack if s.kind == "window"]
+        if segment.kind == "window" and outer:
+            pass                                        # its state changes settle with the outermost import's
+        elif segment.kind != "file" and any(s.kind == "file" for s in self.stack):
             segment.pending = self.state.changed()     # the enclosing file's writes so far: not this segment's
         elif segment.kind == "file" and self.stack[-1].kind == "session":
             self.state.accept()                         # the session's writes: every file uses the session
@@ -334,14 +338,17 @@ class Recorder:
         self.reroute()
         sys.monitoring.restart_events()
 
-    def pop(self):
+    def pop(self) -> Segment:
         segment = self.stack.pop()
+        outer = next((s for s in self.stack if s.kind == "window"), None)
         if segment.kind == "file":
             self.clear_caches()
             for holders in self.state.restore():
                 self.taint_holders(holders, segment.name)
+        elif outer is not None and segment.kind == "window":
+            outer.nested.add(segment.writer)
         else:
-            writers = {s.writer for s in [*self.stack, segment] if s.writer}
+            writers = {s.writer for s in [*self.stack, segment] if s.writer} | segment.nested
             file = next((s.name for s in reversed(self.stack) if s.kind == "file"), None)
             for key, holders in self.state.changed().items():
                 for writer in writers | ({file} if key in segment.pending else set()):
