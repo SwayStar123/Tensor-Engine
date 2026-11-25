@@ -16,15 +16,15 @@ import functools
 import math
 from dataclasses import dataclass
 
-from .assumptions import Stated, Unverifiable
+from .assumptions import Check, Stated, Unverifiable
 from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner, scaled_l2
 from .exponents import ONE
 from .grades import Formed, Grade, Norm, State
 from .working_precision import working_dtype
 from .errors import FirstStepRefused, UnsupportedMeasurementError
 
-RELATIVE_WEIGHT_SCALE = Stated(
-    "relative step weight scale",
+RELATIVE_WEIGHT_SCALE_BEYOND_SAMPLE = Stated(
+    "relative step weight scale beyond the sample",
     "A weight-relative step's weight keeps its init's scale while it trains (update <= init on every axis) and moves "
     "slowly against the optimizer's memory, so RMS(W) is a deterministic lr factor in the width, batch and duration "
     "rules; the inner's filter, correlation map and action ratio carry over as RMS(Q(G_t)) concentrates (large "
@@ -32,6 +32,11 @@ RELATIVE_WEIGHT_SCALE = Stated(
     "to ||W|| grows ||W||^2 as decay shrinks it, both in proportion to ||W||^2, so no radius is restoring: decay takes "
     "the init reading of `weight_decay_equilibrium` (lr wd = lr^2) whatever the radius asked.",
     unverifiable=Unverifiable.TRAINING)
+RELATIVE_WEIGHT_SCALE = Stated(
+    "relative step weight scale",
+    "on the first executed step from init at the base build, the step moves the weight by at most its init scale, "
+    "RMS(W_1 - W_0) <= RMS(W_0): it moves slowly there.", check=Check("relative_step_scale"),
+    remainder=RELATIVE_WEIGHT_SCALE_BEYOND_SAMPLE)
 
 
 @dataclass(frozen=True)

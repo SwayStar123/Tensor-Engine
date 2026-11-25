@@ -221,12 +221,15 @@ class UnitRMS(Wrapper):
         return self.gamma
 
 
+UPDATE_CLIPPING_BEYOND_SAMPLE = Stated(
+    "update clipping changes no exponent beyond the sample",
+    "U / max(1, RMS(U) / d) is read as U at every step and size: the clip inactive at the base stays so. A "
+    "gradient-free inner (Adam, sign, Muon) is bounded, so this is that constant; one growing with the gradient (SGD) "
+    "is refused where RMS(U) grows along an axis (`Chain.lr`, `sde.schedule`).", unverifiable=Unverifiable.TRAINING)
 UPDATE_CLIPPING = Stated(
     "update clipping changes no exponent",
-    "U / max(1, RMS(U) / d) is read as U: the clip is inactive at the base (RMS(U) <= d, a constant the engine is not "
-    "given) and stays so. A gradient-free inner (Adam, sign, Muon) is bounded, so this is that constant; one growing "
-    "with the gradient (SGD) is refused where RMS(U) grows along an axis (`Chain.lr`, `sde.schedule`).",
-    unverifiable=Unverifiable.TRAINING)
+    "U / max(1, RMS(U) / d) is read as U: on the first executed step from init at the base build, the clip is "
+    "inactive, RMS(U) <= d.", check=Check("clip_inactive"), remainder=UPDATE_CLIPPING_BEYOND_SAMPLE)
 
 
 @dataclass(frozen=True)

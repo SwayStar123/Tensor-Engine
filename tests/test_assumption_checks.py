@@ -38,6 +38,12 @@ from tensor_engine.solve import upstream_params
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.update_norms import DENSE_RANK_ONE_FACTOR
 from tensor_engine.validate import Outcome, ShippedModel, Stepped, Stepping
+from tensor_engine import MUON
+from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.filter_transforms import ADEMAMIX, ADEMAMIX_SLOW_BOUND, AdEMAMix
+from tensor_engine.newton_schulz import orthogonal_saturated_branch
+from tensor_engine.relative import LAMB, RELATIVE_WEIGHT_SCALE
+from tensor_engine.update_norms import ADAFACTOR, UPDATE_CLIPPING, Clipped
 from tensor_engine.premise_checks import (block_second_moment, bounded_radial_share, buffers_coincide,
                                           capped_rank_gradient, damping_above_roundoff, dense_gradient_support,
                                           dense_rank_one_factor, fixed_norm_group_entries, full_rank_gradient,
@@ -226,6 +232,29 @@ def _zero_products(dtype):
     return lambda monkeypatch: premises.zero_product_step(dtype)
 
 
+def _muon(eps):
+    stepping = Stepping() if eps is None else Stepping(base_eps=eps)
+    return lambda monkeypatch: (premise_checks.saturated_newton_schulz_branch(
+        shipped(dense_mlp(), MLP, optimizer=MUON, stepping=stepping)), {"W_in", "W_out"})
+
+
+def _clipped(d):
+    optimizer = Chain(Clipped(Elementwise(power=2, moment="factored"), d), "adafactor")
+    return lambda monkeypatch: (premise_checks.clip_inactive(shipped(dense_mlp(), MLP, optimizer=optimizer)),
+                                {"W_in", "W_out"})
+
+
+def _lamb(lr):
+    return lambda monkeypatch: (premise_checks.relative_step_scale(
+        shipped(dense_mlp(), MLP, optimizer=LAMB, stepping=Stepping(base_lr=lr))), {"W_in", "W_out"})
+
+
+def _ademamix(memory):
+    optimizer = Chain(AdEMAMix(memory=memory), "ademamix")
+    return lambda monkeypatch: (premise_checks.ademamix_slow_moment_bound(
+        shipped(dense_mlp(), MLP, optimizer=optimizer, stepping=Stepping(base_betas=(0.9, 0.999)))), {"W_in", "W_out"})
+
+
 # check function -> (its planted violation, its clean control: monkeypatch -> (its reading, the sites)), whether it
 # can refute
 PLANTED = {
@@ -265,6 +294,11 @@ PLANTED = {
     # the query third planted as dead: its gradient is witnessed nonzero
     loss_invariant_slice: (_invariant_slice(((Fraction(0), Fraction(1, 3)),)), _invariant_slice(None),
                            True),
+    # sweep B: first-step premises of a transform's own step
+    premise_checks.saturated_newton_schulz_branch: (_muon(1e6), _muon(None), True),     # eps dwarfing ||M||_F
+    premise_checks.clip_inactive: (_clipped(1.0), _clipped(2.0), True),     # Adafactor's d = 1 binds at step one
+    premise_checks.relative_step_scale: (_lamb(2.0), _lamb(1e-3), True),
+    premise_checks.ademamix_slow_moment_bound: (_ademamix(1000.0), _ademamix(10.0), True),     # the paper's beta3
 }
 
 
@@ -442,6 +476,15 @@ BINDINGS = {
     ZERO_PRODUCTS: (premise_checks.exact_zero_products, _readout_zero_products, _stated_on_params),
     LOSS_INVARIANT_SLICE: (loss_invariant_slice, lambda: shipped(fused_attention_graph(), FUSED_SIZES),
                            _stated_on_params),
+    # sweep B
+    orthogonal_saturated_branch(): (premise_checks.saturated_newton_schulz_branch,
+                                    lambda: shipped(dense_mlp(), MLP, optimizer=MUON), _stated_on_params),
+    UPDATE_CLIPPING: (premise_checks.clip_inactive, lambda: shipped(dense_mlp(), MLP, optimizer=ADAFACTOR),
+                      _stated_on_params),
+    RELATIVE_WEIGHT_SCALE: (premise_checks.relative_step_scale, lambda: shipped(dense_mlp(), MLP, optimizer=LAMB),
+                            _stated_on_params),
+    ADEMAMIX_SLOW_BOUND: (premise_checks.ademamix_slow_moment_bound,
+                          lambda: shipped(dense_mlp(), MLP, optimizer=ADEMAMIX), _stated_on_params),
 }
 
 
@@ -459,11 +502,12 @@ def _checked_statements() -> set[str]:
     constants = {value.name for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
                  for value in vars(importlib.import_module(info.name)).values()
                  if isinstance(value, Stated) and value.check is not None}
-    return constants | {"per-layer buffers coincide", "regular map of a constant parameter"}
+    return constants | {"per-layer buffers coincide", "regular map of a constant parameter",
+                        orthogonal_saturated_branch().name}
 
 
 def test_every_checked_statement_has_a_binding():
-    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 33
+    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 37
 
 
 @pytest.mark.parametrize("premise", BINDINGS, ids=_name)

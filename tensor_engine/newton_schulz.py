@@ -153,11 +153,15 @@ POLAR_MONOTONICITY = Monotonicity(True, Stated(
     violation=_rank_cut_violation)
 
 
+SATURATED_BRANCH = Check("saturated_newton_schulz_branch")
+
+
 def orthogonal_saturated_branch() -> Stated:
-    """The quintic's saturated-branch assumption, its numbers read from claim `newton_schulz_band`."""
+    """The quintic's saturated-branch assumption, its numbers read from claim `newton_schulz_band`: its first step at
+    the base build checked (`premise_checks.saturated_newton_schulz_branch`), every size and step its remainder."""
     delta, lo, hi, growth = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "growth"))
-    return Stated(
-        "orthogonal saturated Newton-Schulz branch",
+    remainder = Stated(
+        "orthogonal saturated Newton-Schulz branch beyond the sample",
         f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) reads ||O||_F^2 ~ r over its r counted "
         f"singular directions, assuming a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
         f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
@@ -173,7 +177,12 @@ def orthogonal_saturated_branch() -> Stated:
         "log r / (2 log a)); past r ~ a^(2K) the derived rule is "
         "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
         consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",),
-        gradient_rank=True, unverifiable=Unverifiable.LIMIT)
+        unverifiable=Unverifiable.LIMIT)
+    return Stated(
+        "orthogonal saturated Newton-Schulz branch",
+        f"on the first executed step from init at the base build, some singular direction of the input M Newton-Schulz "
+        f"normalises has t = s / (||M||_F + eps) >= delta = {delta}: the fraction in the branch is positive there.",
+        gradient_rank=True, check=SATURATED_BRANCH, remainder=remainder)
 
 
 ROW_BLOCK_SATURATION_BEYOND_SAMPLE = Stated(

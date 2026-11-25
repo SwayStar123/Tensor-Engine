@@ -199,7 +199,9 @@ DECLARED_RESPONSE = Stated(
 )
 COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
-    "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width) times the trained scale along batch and duration, so lambda * theta scales as the first-moment scale.",
+    "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width) times the "
+    "trained scale along batch and duration, so lambda * theta scales as the first-moment scale. The balance is "
+    "training's equilibrium, which the first steps from init have not reached: no finite run from init reads it.",
     unverifiable=Unverifiable.TRAINING
 )
 SLOW_MEMORY_RESPONSE = Stated(

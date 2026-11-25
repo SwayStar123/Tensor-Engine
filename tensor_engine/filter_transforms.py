@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .assumptions import Stated, Unverifiable
+from .assumptions import Check, Stated, Unverifiable
 from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
                        Wrapper, _inner)
 from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
@@ -27,8 +27,8 @@ ADEMAMIX_CLOCK = Stated(
     "(1 - beta1) / memory with memory O(1) (slow: both ~ B/D; hybrid, fixed: O(1)), alpha is O(1), and the alpha / "
     "beta3 warmup spans a fixed fraction of the steps; the numerator's moment scales are then Adam's in every class.",
     unverifiable=Unverifiable.LIMIT)
-ADEMAMIX_SLOW_BOUND = Stated(
-    "ademamix slow-moment bound",
+ADEMAMIX_SLOW_BOUND_BEYOND_SAMPLE = Stated(
+    "ademamix slow-moment bound beyond the sample",
     "Entries are O(1) (degree 0) provided alpha |m2| / (sqrt(v_hat) + eps) stays O(1) for the gradients training "
     "produces (carried for alpha > 0; alpha = 0 is Adam's step). For the per-entry second moment "
     "(`Elementwise.moment` entry) at fixed betas with 0 < beta2 < 1, the unmultiplied slow term "
@@ -40,9 +40,15 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "(whose denominator at an entry reads other entries' history: beta3^2 < beta2 does not bound the slow term) are "
     "stated, not decided. On a slow clock the bound's constant grows as the gaps shrink, Adam's too "
     "(`ADEMAMIX_CLOCK`).",
-    special_cases=("ademamix_slow_moment",),
     unverifiable=Unverifiable.TRAINING
 )
+ADEMAMIX_SLOW_BOUND = Stated(
+    "ademamix slow-moment bound",
+    "on the groups executed at the base build, a per-entry second moment (`Elementwise.moment` entry) at fixed "
+    "betas with 0 < beta2 < 1 and beta3^2 < beta2, beta3 its largest (past the warmup): the slow term "
+    "|m2| / (sqrt(v_hat) + eps) is then bounded over time and every gradient history (`ademamix_slow_moment`).",
+    special_cases=("ademamix_slow_moment",), check=Check("ademamix_slow_moment_bound"),
+    remainder=ADEMAMIX_SLOW_BOUND_BEYOND_SAMPLE)
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
     "Executed: MARS-approx's c_t = g_t + gain (g_t - g_{t-1}), c_1 = g_1 (x_1 = x_0, mars main.tex:460); from step 2 "
