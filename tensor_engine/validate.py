@@ -606,7 +606,7 @@ def _change(after, before):
 
 def _positions(seq: int, positions: Mono, ratios) -> int:
     """The number of positions executed: ``seq`` scaled by how the positions grow."""
-    return int(round(seq * positions.value(ratios)))
+    return positions.count(ratios, seq)
 
 
 def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
@@ -823,7 +823,7 @@ def counted_uses(d: Derivation, optimizer, lifted) -> dict[str, ParamGeometry]:
 
 def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
     """Each counted parameter's declared outer-product terms per step at these axis ratios."""
-    return {name: round(g.base_uses * g.uses.value({axis: ratios.get(axis, 1.0) for axis in g.uses.axes}))
+    return {name: g.uses.count({axis: ratios.get(axis, 1) for axis in g.uses.axes}, g.base_uses)
             for name, g in counted.items()}
 
 
@@ -1313,7 +1313,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
-            if floor >= engine:
+            if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
@@ -1375,7 +1375,10 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tupl
 
 
 def engine_slope(m, axis, ratios) -> float:
-    """The engine's slope over the measured range (an envelope's slope can vary along the axis)."""
+    """The engine's slope over the measured range: a power law's exponent, an envelope's fitted (it can vary along the
+    axis)."""
+    if is_mono(m):
+        return float(m.get(axis))
     return float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                             [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
 
@@ -1754,7 +1757,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             ratios_now, built = traced.ratios(scale), traced.built_sizes(model, scale)
 
                             def size(dim):      # a dim no parameter holds has no built size: its scaled one
-                                return built.get(dim.name, round(dim.base_size * dim.size.value(ratios_now)))
+                                return built.get(dim.name, dim.size.count(ratios_now, dim.base_size))
 
                             def input_values(t):
                                 if (node := traced.integer_inputs.get(t.name)) is not None:    # as its encoding runs

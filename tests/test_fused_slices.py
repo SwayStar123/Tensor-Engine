@@ -839,7 +839,7 @@ def test_row_block_declarations():
     assert Balanced().row_blocks is RowBlocks.THRESHOLD
     assert Balanced(tau=0).row_blocks is RowBlocks.EQUAL
     assert Balanced(side="out").row_blocks is None
-    assert Kronecker(0.5, 0.5).row_blocks is Kronecker(block=(ONE, ONE)).row_blocks is None
+    assert Kronecker("1/2", "1/2").row_blocks is Kronecker(block=(ONE, ONE)).row_blocks is None
     assert {m: Elementwise(moment=m).row_blocks for m in ("entry", "rows", "factored", "columns")} == {
         "entry": RowBlocks.OWN, "rows": RowBlocks.OWN, "factored": RowBlocks.OWN, "columns": RowBlocks.POOLED}
     assert Corrected(Orthogonal()).row_blocks is RowBlocks.SPANNED_BAND

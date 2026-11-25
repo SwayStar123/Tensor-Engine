@@ -487,7 +487,7 @@ def test_exact_square_polar_operator_bound_needs_no_rank_premise(transform):
 
 @pytest.mark.parametrize("transform", (Orthogonal(), CAPPED_POLAR, UnitRMS(EXACT_POLAR, by="actual"),
                                        UnitRMS(EXACT_POLAR, by="shape"), Relative(EXACT_POLAR),
-                                       PostSecondMoment(EXACT_POLAR), Kronecker(e_left=0.25, e_right=0.25),
+                                       PostSecondMoment(EXACT_POLAR), Kronecker(e_left="1/4", e_right="1/4"),
                                        Grafted(Elementwise(), EXACT_POLAR)))
 def test_operator_certificates_refuse_undeclared_transform_compositions(transform):
     """Neither entry formulas, an inner certificate nor spectral structure is an operator declaration."""
@@ -566,7 +566,7 @@ def test_a_fresh_kronecker_step_cannot_discharge_its_counted_rank(power):
     """Rank-capped Kronecker (r_c = sqrt(N)) with exponents e: its entries carry r^(2e). At a rank-one gradient s u v^T,
     executed at the engine's lr, ||dW||_R / (mu N^gain) reaches r_c^(1/2 - 2e): unbounded for e = 1/8 (the cap's
     premise stays), 1 for e = 1/4. Both retain the counted-rank premise for later executed steps."""
-    transform = Kronecker(e_left=float(power), e_right=float(power), rank=CAP)
+    transform = Kronecker(e_left=power, e_right=power, rank=CAP)
     optimizer = Chain(transform, "kronecker")
     d = derive_for(_branch(), optimizer)
     assert d.grown_operators["W_a"] == (CAPPED_RANK_GRADIENT, *_spectrum(optimizer, d))
@@ -595,7 +595,7 @@ def test_a_carried_rank_rests_on_the_transforms_own_spectrum_premises():
     step reuses step one's roots (`Kronecker.every`): P = (s^2 + eps)^-1/2 on G_1's directions, eps^-1/2 off them, so
     U_2 = (b1 (1 - b1) G_1 / (s_1^2 + eps) + (1 - b1) G_2 / eps) / (1 - b1^2), s_1 = ||G_1||_op. Its G_2 part is
     rank one at entries lr |G_2| / eps (the engine's mu): ||dW||_R = n RMS(dW) is sqrt(n) times the tested gain."""
-    optimizer = Chain(Kronecker(e_left=0.5, e_right=0.5), "kronecker")
+    optimizer = Chain(Kronecker(e_left="1/2", e_right="1/2"), "kronecker")
     d = derive_for(_branch(), optimizer)
     assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, EIGENBASIS_DIAGONAL_GRADIENT)
     assert d.grown_operators["W_a"] == _spectrum(optimizer, d)
@@ -634,7 +634,7 @@ def test_cached_quarter_power_roots_keep_the_capped_rank_premise():
     Both have flat nonzero spectra and Frobenius norm g n. With eps = s^2, reused quarter roots give
     Q2 = sqrt(r/2) e_1 e_1^T: attained entry RMS sqrt(r/2)/n, but operator excess sqrt(r/2).
     The graph declares growing uses, without base counts establishing an attained rank."""
-    transform = Kronecker(e_left=0.25, e_right=0.25, rank=CAP, every=10)
+    transform = Kronecker(e_left="1/4", e_right="1/4", rank=CAP, every=10)
     optimizer = Chain(transform)
     d = derive_for(_branch(uses=CAP), optimizer)
     rule, result = parameterize(d, optimizer)["W_a"], d.params["W_a"]

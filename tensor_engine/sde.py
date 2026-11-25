@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import itertools
-import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -17,6 +16,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+from . import certified
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .grades import MARK
@@ -101,8 +101,6 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
     return result
 
-
-LOG_RATIO_BOUNDARY_TOL = 1e-12
 
 NO_JOINT_DRIFT_DIFFUSION_SCALING = (
     "fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens"
@@ -441,14 +439,16 @@ class TrainingScale:
         if missing:
             return None, f"{label}: A and noise have different exponents but no range is stated for {', '.join(missing)}"
         axes = sorted(ranges)
-        log_ratios = [math.log(self.mean_noise_ratio) + sum(
-            float(power) * math.log(dict(zip(axes, point))[axis]) for axis, power in ratio.powers
-        ) for point in itertools.product(*(ranges[a] for a in axes))]
-        if any(abs(value) <= LOG_RATIO_BOUNDARY_TOL for value in log_ratios):
+        signs = []
+        for point in itertools.product(*(ranges[a] for a in axes)):
+            at = dict(zip(axes, point))
+            signs.append(certified.sign_of_log([(Fraction(self.mean_noise_ratio), Fraction(1)),
+                                                *((Fraction(at[axis]), power) for axis, power in ratio.powers)]))
+        if 0 in signs:
             return None, f"{label}: A and noise meet at a boundary of the stated axis ranges"
-        if min(log_ratios) < -LOG_RATIO_BOUNDARY_TOL and max(log_ratios) > LOG_RATIO_BOUNDARY_TOL:
+        if min(signs) < 0 < max(signs):
             return None, f"{label}: A and noise cross inside the stated axis ranges"
-        return (self.mean_gradient if min(log_ratios) > LOG_RATIO_BOUNDARY_TOL else noise), None
+        return (self.mean_gradient if min(signs) > 0 else noise), None
 
     def moments(self, *, batch: Mono = B, tokens: Mono = D,
                 require_first: bool = True) -> tuple[Mono | None, Mono | None, Stated, str | None]:
@@ -467,8 +467,8 @@ class TrainingScale:
         else:
             ends = "checked at the corners of the ranges, which suffice under the stated power laws"
         assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "
-                            f"units) stays on one side of 1 over the corners of {ranges} (log tolerance "
-                            f"{LOG_RATIO_BOUNDARY_TOL:g}; near A = sigma neither regime holds, and a regime change's "
+                            f"units) stays on one side of 1 over the corners of {ranges} (exact; "
+                            f"near A = sigma neither regime holds, and a regime change's "
                             f"log D forgetting time is stated only under regime_change), A scaling as "
                             f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
                             "step's noise sigma / sqrt(P_noise) is read as sigma B^-1/2, so P_noise / B is fixed along the "
@@ -528,10 +528,19 @@ class ScheduleExponents:
         return frozenset({"batch", "tokens"} | self.exposure.scale.axes)
 
 
-def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:  # boundary: float — executed filter statistic
-    """S3/S2^(3/2), S_p = sum_k |h_k|^p, for the filter returned by a transform."""
+def _filter_power_sums(transform: Transform | TransformRuleData, betas) -> tuple[Fraction, Fraction] | None:
+    """(S3, S2), S_p = sum_k |h_k|^p exactly for the filter returned by a transform; None where not closed form."""
     filt = transform.momentum_filter(betas)
-    return filt.power_sum(3) / filt.power_sum(2) ** 1.5
+    sums = filt.exact_power_sum(3), filt.exact_power_sum(2)
+    return None if None in sums else sums
+
+
+def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:
+    """S3/S2^(3/2), S_p = sum_k |h_k|^p, for the filter returned by a transform."""
+    if (sums := _filter_power_sums(transform, betas)) is not None:
+        return certified.product([(sums[0], Fraction(1)), (sums[1], Fraction(-3, 2))])
+    filt = transform.momentum_filter(betas)
+    return filt.power_sum(3) / filt.power_sum(2) ** 1.5  # boundary: float — executed filter statistic
 
 
 def _claim_names(claims) -> str:
@@ -663,15 +672,23 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale,
         missing = [axis for axis in required if axis not in ranges]
         if missing:
             status = f"unchecked because ranges are not stated for {', '.join(missing)}"
+        elif (sums := _filter_power_sums(data, betas)) is None:
+            status = "unchecked because the executed filter's power sums are not closed form"
         else:
-            lhs = max(
-                2 * scale.rho3 * momentum_filter_tau(data, betas)
-                * (float(exposure.constant) * token_scale.value(dict(zip(required, point)))) ** 0.5
-                / (float(exposure.constant) * batch_scale.value(dict(zip(required, point))))
-                for point in itertools.product(*(ranges[axis] for axis in required))
-            )
-            certificate = CertificateStatus.PASSED if lhs <= scale.eps_bias else CertificateStatus.FAILED
-            status = (f"{'passes' if certificate is CertificateStatus.PASSED else 'fails'} over the stated ranges "
+            half = Fraction(1, 2)
+            corners = [[(Fraction(2 * scale.rho3), Fraction(1)), (sums[0], Fraction(1)), (sums[1], -3 * half),
+                        (exposure.constant, -half)]
+                       + [(Fraction(x), token_scale.get(axis) * half - batch_scale.get(axis))
+                          for axis, x in zip(required, point)]
+                       for point in itertools.product(*(ranges[axis] for axis in required))]
+            eps = Fraction(scale.eps_bias)
+            if scale.rho3 == 0:
+                lhs, passed = 0.0, True  # boundary: float — the reported left side
+            else:
+                lhs = max(certified.product(terms) for terms in corners)
+                passed = eps > 0 and all(certified.sign_of_log([*terms, (eps, Fraction(-1))]) <= 0 for terms in corners)
+            certificate = CertificateStatus.PASSED if passed else CertificateStatus.FAILED
+            status = (f"{'passes' if passed else 'fails'} over the stated ranges "
                       f"({lhs:.6g} <= {scale.eps_bias:g})")
     return (Stated("fixed-memory offset condition",
                    base + " sufficient scalar condition 2*rho3*tau_w*sqrt(D)/B <= eps_bias " + status + "."),

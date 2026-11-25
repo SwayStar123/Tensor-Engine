@@ -1479,6 +1479,12 @@ USE_POSITIONS = Stated(
     "counts, a pairwise use, a broadcast position-free tensor), so its gradient is read as the mean over its uses "
     "(`rules.param_activation`), off by their ratio where they differ.")
 
+USE_TRACE_ROUNDING = Stated(
+    "use trace rounding",
+    "A use trace tr(A B) (a gradient's variance over its uses, `use_kernels._variance`) within 2^-48 of its absolute "
+    "trace tr(|A||B|) but not exactly 0 is read as a structural zero: the use structures are computed in floats, so "
+    "a true variance that small is not told from their rounding and is read as 0 too.")
+
 
 BALANCED_EXPOSURE = Stated(
     "balanced exposure",

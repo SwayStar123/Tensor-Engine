@@ -263,6 +263,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   0, a tensor null no derivation gives. A varying-copy row's mean-square reading runs above its level: 1.05-1.4x at
   0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that
   spread on the depth rows. `seeds_needed` holds Kish's share fixed in n, though it falls with n under a seed scale.
+- **Float decisions not yet certified (findings 2026-11-24 'Float edge cases decided coefficients, crossovers and LP
+  verdicts on master').** Enclose `constants.act_rms` / `act_moment` (unit constants by quadrature); certify
+  `calculus._lifted_crossings` and `precision.rounding.crossings`; build use structures exactly so
+  `USE_TRACE_ROUNDING` goes; round unit-gauge factors once; an exact simplex for the LP's undecided cases.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

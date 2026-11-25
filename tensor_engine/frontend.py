@@ -70,6 +70,7 @@ class ProbedEffectivePositions:
     use_gradient_energies: tuple[tuple[float, ...], ...]
     cross_use_gradient_energy: tuple[float, ...]
 
+from . import certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
@@ -723,7 +724,7 @@ class Traced:
         unavailable = sorted(required - set(self.bases))
         if unavailable:
             raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
-        return {axis: value / self.bases[axis] for axis, value in scale.items()}
+        return {axis: Fraction(value) / Fraction(self.bases[axis]) for axis, value in scale.items()}
 
     @staticmethod
     def _axes(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> set[str]:
@@ -735,11 +736,12 @@ class Traced:
         """Entries of ``dims``, each of the size the model was built with (`_built_sizes`)."""
         return math.prod(sizes[dim.name] for dim in dims)
 
-    def _extent_size(self, extent, ratios: Mapping[str, float]) -> float:
-        """The exact ``base * ratio`` of a dim (clean of float noise), a fixed integer extent as is."""
-        if isinstance(extent, Dim):
-            return round(self.base_sizes[extent.name] * extent.size.value(ratios), 9)
-        return extent
+    def _extent_options(self, extent, ratios: Mapping[str, Fraction]) -> set[int]:
+        """The floor and ceil of a dim's ``base * ratio`` (exactly, `certified.floor_ceil`; at least 1), a fixed integer
+        extent as is."""
+        if not isinstance(extent, Dim):
+            return {max(1, extent)}
+        return {max(1, n) for n in certified.floor_ceil(extent.size.power_terms(ratios, self.base_sizes[extent.name]))}
 
     def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
         """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
@@ -747,11 +749,9 @@ class Traced:
         (``int(8 * width / 3)``: the unrounded base within `Traced.base_bounds`). The stored dims are matched to the
         extents in blocks of equal entries in the base build (`_storage_blocks`: a convolution's kernel dims are one
         extent, a grouped convolution's merged channels several), each block compared dim by dim."""
-        exact = [self._extent_size(extent, ratios) for extent in extents]
-        rounded = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
-        widened = [self._rounded_base_sizes(extent, size) or options
-                   for extent, size, options in zip(extents, exact, rounded)]
-        sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
+        rounded = [self._extent_options(extent, ratios) for extent in extents]
+        widened = [self._rounded_base_sizes(extent, ratios) or options for extent, options in zip(extents, rounded)]
+        sizes = {dim.name: max(1, dim.size.count(ratios, self.base_sizes[dim.name]))
                  for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
         base_stored = self.stored_shapes[param.name]
         base = [self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents]
@@ -776,10 +776,13 @@ class Traced:
                              "the dims' sizes cannot be told apart")
         return sizes | dict(found.pop()) if found else None
 
-    def _rounded_base_sizes(self, extent, size: float) -> set[int] | None:
+    def _rounded_base_sizes(self, extent, ratios: Mapping[str, Fraction]) -> set[int] | None:
         """The sizes a scaled dim may have been built at where its builder rounded the base too (`base_bounds`); None
         for a fixed or unscaled extent."""
-        if not isinstance(extent, Dim) or self.base_sizes[extent.name] == size:
+        if not isinstance(extent, Dim):
+            return None
+        size = extent.size.value(ratios, self.base_sizes[extent.name])
+        if self.base_sizes[extent.name] == size:
             return None
         lo, hi = (bound * size / self.base_sizes[extent.name] for bound in self.base_bounds[extent.name])
         return set(range(max(1, math.floor(lo)), math.ceil(hi) + 1))
@@ -967,7 +970,7 @@ class Traced:
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            scaled = (1.0 if unit else value) * rule.init_std.value(ratios)
+            scaled = rule.init_std.value(ratios, 1.0 if unit else value)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -1008,7 +1011,7 @@ class Traced:
             engine_name = self.engine_name(name)
             if engine_name not in self.graph.params:
                 continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
-            value = rules[engine_name].multiplier.value(ratios) * unit.get(name, 1.0)
+            value = rules[engine_name].multiplier.value(ratios, unit.get(name, 1.0))
             if value != 1:
                 self.check_multiplier(name, value)
                 multipliers[name] = value
@@ -1019,7 +1022,9 @@ class Traced:
         """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
         (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
         moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
-        name would need two factors (uses or layers of one stored tensor that differ)."""
+        name would need two factors (uses or layers of one stored tensor that differ). Approximate: the op constants
+        come from activation quadrature (`constants.act_rms`, no certified bound) and each factor is a product of
+        separately rounded floats, not one rounding."""
         from .rescaling import absorbed
         if derivation is None or seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "

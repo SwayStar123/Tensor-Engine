@@ -36,7 +36,7 @@ import functools
 import math
 from fractions import Fraction
 
-from .. import provenance, rulelang, rules
+from .. import certified, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence,
                            Stated)
 from ..capture import join_scaled, leading_indices
@@ -351,7 +351,7 @@ class DepthRead(Primitive):
 
     def base_gain(self, op, ctx):
         """1/sqrt(base features): a random query's logits w . u then start O(1)."""
-        return 1 / math.sqrt(math.prod(ctx.base_size(dim) for dim in op.output.dims))
+        return certified.product([(Fraction(math.prod(ctx.base_size(dim) for dim in op.output.dims)), Fraction(-1, 2))])
 
     def limit(self, op, model, xs, layer, name):
         """The executed mixture as series operations: the sources (the stack's entries and the partial sum) side by side,

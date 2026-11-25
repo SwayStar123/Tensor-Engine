@@ -10,7 +10,8 @@ from pathlib import Path
 from .. import frozen_reads, solve
 from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono
-from ..lp import TOL, combination, rational, solve_exact
+from ..errors import CertificateValidationError
+from ..lp import TOL, Inexact, combination, infeasibility_witness, rational, rational_point, solve_exact
 from ..lp import exact_dual as lp_exact_dual
 from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, verify as verify_certificate
 from .core import lean_q
@@ -175,13 +176,27 @@ def _desiderata_rows(call: LexSolve, index: dict[Var, int], levels: list[Fractio
 
 def _carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions: list[list[Row]]) -> list[Row]:
     """One alternative of each disjunction such that the rows with the fixed variables fixed and these alternatives
-    are feasible (depth-first): where x*'s bound variables can sit."""
+    are feasible (depth-first): where x*'s bound variables can sit. Each feasibility is decided exactly (an exact point
+    or an exact Farkas witness); CertificateValidationError where neither is found."""
     poly = Polyhedron(rows, n)
     chosen: list[Row] = []
     stuck = False       # a dead end seen: from then on, look ahead
 
     def feasible(alts: list[Row]) -> bool:
-        return poly.maximize({}, fixed, chosen + alts).optimal
+        piece = rows + chosen + alts
+        result = poly.maximize({}, fixed, chosen + alts)
+        if result.optimal:
+            try:
+                rational_point(piece, fixed, result.x)
+                return True
+            except Inexact:
+                pass        # HiGHS's rows are the exact ones rounded: the exact ones may be infeasible
+        try:
+            infeasibility_witness(piece, n, fixed)
+        except ValueError as error:
+            raise CertificateValidationError(f"a desideratum's alternatives: HiGHS's {result.status} is not made exact "
+                                             f"({error})") from error
+        return False
 
     def fits_ahead(k: int) -> bool:
         """Forward checking: every later disjunction has an alternative that fits the choice so far (it prunes only

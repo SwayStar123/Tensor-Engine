@@ -246,6 +246,17 @@ measured value, each class's repro is a regression test, and no other coefficien
   (L^0, measured L^-1 below its top Gram eigenvalue): its read row 0 sets the top, the unread rows the rest, a
   spectrum the stated `spectrum_sized_eps` (an even spread) does not cover; Muon's and SOAP's same cell agreed at L^0.
 No derivation golden shard, generator or execution golden moves: the grid has none of these structures.
+## 2026-11-24 — Float edge cases decided coefficients, crossovers and LP verdicts on master
+
+Differential tests (`tests/test_float_decisions_{coefficients,numeric,lp}.py`, mpmath or exact rationals) found on
+master: 249 of 600 `Mono.value` coefficients not correctly rounded (64^(1/3) gave 3.9999999999999996; a unit multiplier
+emitted as 0.9999999999999999); 781 of 7200 half-integer sizes rounded wrong; 344 of 400 `_pair` crossovers misordered
+against floats; LP verdicts wrong on extreme draws (x <= 1, x >= 1 + 2^-54 accepted at x = 1; a disjunction read as held
+within 1e-9); `momentum_log_growth(2^-60, 0, 2^-60)` = 0 (true 2^-121); a mean ratio read as 0 at RMS 2^-600; a
+non-conservative flush quantile; an exactly-1 escape growth read as escaping (1.6e19 steps); a covariance lost under
+cancelling means; a banded-zero use trace reread as cross coherence 2^52. Each now decides by `certified` or Fractions.
+Still approximate, stated where exposed: unit-gauge factors (quadrature, rounded twice), lifted rank crossings,
+precision rounding crossings, use traces inside a 2^-48 band (`USE_TRACE_ROUNDING`).
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 

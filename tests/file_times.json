@@ -715,6 +715,15 @@
  "tests/test_fixpoint.py": {
   "fast": 57.4
  },
+ "tests/test_float_decisions_coefficients.py": {
+  "fast": 1.0
+ },
+ "tests/test_float_decisions_lp.py": {
+  "fast": 5.4
+ },
+ "tests/test_float_decisions_numeric.py": {
+  "fast": 1.9
+ },
  "tests/test_formalization_map.py": {
   "fast": 57.0,
   "lean": 34.6,
