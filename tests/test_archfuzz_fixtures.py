@@ -16,3 +16,12 @@ def test_a_linear_written_as_a_kernel_1_conv1d_traces_and_gets_the_linears_rules
     fixture = _fixture(name)
     found = shrink.outcomes(synth.from_json(fixture.spec), "adam", fixture.rewrite)
     assert [o["kind"] for o in found] == ["ok", "pass"], found
+
+
+def test_a_concat_projected_back_written_as_a_sum_of_projections_gets_equal_rules():
+    """Along depth the sum writing enforces the non-lazy desideratum; the pool reading the stream counts its grown
+    change (the stem's and blocks' updates), as `Derivation.lazy` does, so the stem keeps init 1 and lr 1 as in the
+    concat writing."""
+    fixture = _fixture("concat-then-linear as a sum, solver certificate")
+    found = shrink.outcomes(synth.from_json(fixture.spec), "adam", fixture.rewrite)
+    assert [o["kind"] for o in found] == ["ok", "pass"], found
