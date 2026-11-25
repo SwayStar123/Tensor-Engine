@@ -90,10 +90,13 @@ def main():
     if args.shard:
         index, count = map(int, args.shard.split("/"))
         times = json.loads(Path("tests/file_times.json").read_text())
+
+        def seconds(file):      # a class is a number or, for a long file, its tests' rows
+            return sum(sum(v.values()) if isinstance(v, dict) else v for v in times.get(file, {"": 10.0}).values())
         load, mine = [0.0] * count, []
-        for file in sorted(args.files, key=lambda f: -sum(times.get(f, {"": 10.0}).values())):
+        for file in sorted(args.files, key=lambda f: -seconds(f)):
             k = load.index(min(load))
-            load[k] += sum(times.get(file, {"": 10.0}).values())
+            load[k] += seconds(file)
             if k == index - 1:
                 mine.append(file)
         args.files = mine

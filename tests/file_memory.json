@@ -480,6 +480,7 @@
  "tests/test_sequence.py": 6.4,
  "tests/test_sgd_adapter_onset.py": 2.1,
  "tests/test_shard.py": 1.5,
+ "tests/test_shard_run.py": 1.1,
  "tests/test_share_bound_properties.py": 1.0,
  "tests/test_sharing.py": 1.5,
  "tests/test_sign_response.py": 2.3,
