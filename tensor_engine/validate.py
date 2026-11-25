@@ -822,9 +822,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         acc: dict[tuple[str, str], list[float]] = {}
         run = partial(_seeded_run, graph, d, rules, shape, init_law, optimizer, base_lr, base_eps / seq, base_betas)
         for seed in range(seed_offset, seed_offset + seeds):
-            model, opt = run(seed, torch.float32)
+            model, opt = run(seed, torch.get_default_dtype())
             damped = _train(model, opt, graph, shape, batch, T, step - 1)
-            inputs, targets = _batch(graph, shape, batch, T, torch.float32)
+            inputs, targets = _batch(graph, shape, batch, T, torch.get_default_dtype())
             # the passes before and after the step reuse one top-k selection; the preceding updates do not
             with HeldSelection() as held:
                 opt.zero_grad()
