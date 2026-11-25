@@ -228,13 +228,15 @@ def cells(step_tokens: torch.Tensor, step_targets: torch.Tensor, held_tokens: to
     return torch.as_tensor(_bin(BIGRAMS, n_bg.numpy()) * len(INPUTS) + _bin(INPUTS, n_in.numpy()))
 
 
-def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor],
-           weight: np.ndarray) -> tuple[torch.Tensor, float, torch.Tensor]:
+def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndarray,
+           rounding: list[torch.Tensor] | None = None) -> tuple[torch.Tensor, float, torch.Tensor, torch.Tensor | None]:
     """(per replica its influence row sum_s w_s (R / n_s)(T_rs - n_rs m_s) + sum_s w_s m_s, whose replica mean is the
     post-stratified estimate: m_s the pooled mean of stratum s over the R replicas' held positions ``rows`` (positions
     x columns) labelled ``strata``, n_s its pooled count, n_rs and T_rs replica r's count and row sum in it; the
     weight collapsed from empty strata, `collapsed`; per stratum its weight w_s after the collapse and its contribution
-    w_s m_s, strata x (1 + columns))."""
+    w_s m_s, strata x (1 + columns); per replica the bound that map puts on its row's shift under per-position shifts
+    bounded by ``rounding`` (same shapes as ``rows``): sum_x |c_x| delta_x over every position x the row reads, or
+    None without ``rounding``)."""
     w = torch.as_tensor(weight.reshape(-1)).clone()
     labels = torch.cat(strata)
     count = torch.bincount(labels, minlength=len(w)).to(torch.float64)
@@ -246,11 +248,18 @@ def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor],
         w[target] += w[j]
         moved += w[j].item()
         w[j] = 0.0
-    total = torch.zeros(len(w), rows[0].shape[1], dtype=rows[0].dtype).index_add_(0, labels, torch.cat(rows))
-    mean = total / count.clamp(min=1)[:, None]
+    def pooled(values):     # per stratum the mean of ``values`` over its pooled positions
+        total = torch.zeros(len(w), values[0].shape[1], dtype=values[0].dtype).index_add_(0, labels, torch.cat(values))
+        return total / count.clamp(min=1)[:, None]
+    mean = pooled(rows)
     scale = torch.where(count > 0, w / count.clamp(min=1), torch.zeros_like(w)) * len(rows)
     parts = w[:, None] * mean
     estimate = parts.sum(0)
-    parts = torch.cat([w[:, None], parts], 1)
-    return (torch.stack([(scale[s][:, None] * (x - mean[s])).sum(0) + estimate for x, s in zip(rows, strata)]), moved,
-            parts)
+    found = torch.stack([(scale[s][:, None] * (x - mean[s])).sum(0) + estimate for x, s in zip(rows, strata)])
+    bound = None
+    if rounding is not None:    # row r reads its own x with scale_s and every x of s through m_s, (w_s - n_rs scale_s)
+        spread = pooled(rounding)
+        bound = torch.stack([(scale[s][:, None] * d).sum(0) + ((w - torch.bincount(s, minlength=len(w)) * scale).abs()
+                                                               [:, None] * spread).sum(0)
+                             for d, s in zip(rounding, strata)])
+    return found, moved, torch.cat([w[:, None], parts], 1), bound

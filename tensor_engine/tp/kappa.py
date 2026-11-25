@@ -843,7 +843,7 @@ class _Replica:
     rounding ``radial_rounding``; ``perp`` b_perp per unit of ``radial`` (`_perp`, set by `_run`, which adds it to
     ``row``'s b)."""
     row: torch.Tensor
-    rounding: torch.Tensor | list
+    rounding: torch.Tensor
     stated: tuple[Stated, ...]
     step: float | None
     reach: float
@@ -940,7 +940,8 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches, run)
     if line.unread:     # exact zeros, no step read: a later replica pilots
         zero = torch.zeros((), dtype=line.limit.dtype)
-        return _Replica(torch.zeros(batches[1][0].numel(), 4, dtype=line.limit.dtype), [0.0] * 4,
+        rows = torch.zeros(batches[1][0].numel(), 4, dtype=line.limit.dtype)
+        return _Replica(rows, torch.zeros_like(rows),
                         tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0, (zero, zero), (zero, zero))
     forward, readout = line.forward, line.readout
     step = _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step
@@ -952,26 +953,24 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     gc.collect()
     replica.row = torch.stack([x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row.T)],
                               1)
-    rounding = torch.stack([x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
-                            for i, x in enumerate(replica.rounding.T)], 1)
-    # a law's run is its rows' mean (`_pooled`); a stream's stratified one is a convex combination of all replicas'
-    # rows, whose rounding the largest row's estimates
-    replica.rounding = (rounding.mean(0) if data.stream is None else rounding.amax(0)).tolist()
+    replica.rounding = torch.stack([x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
+                                    for i, x in enumerate(replica.rounding.T)], 1)    # per row: `_pooled` maps it
     return replica
 
 
-def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw) -> tuple[torch.Tensor, tuple[Stated, ...],
-                                                                             torch.Tensor | None]:
-    """Per replica the row whose replica mean estimates E[row]: its held positions' ``rows`` averaged under a law, or,
-    under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights (`tp.strata`);
-    under a stream also per stratum its weight after `strata.collapsed` and its contribution to each column
-    (strata x (1 + columns))."""
+def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw, rounding: list[torch.Tensor] | None = None):
+    """(per replica the row whose replica mean estimates E[row]: its held positions' ``rows`` averaged under a law,
+    or, under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights
+    (`tp.strata`); what that stated; under a stream per stratum its weight after `strata.collapsed` and its
+    contribution to each column (strata x (1 + columns)), else None; per replica the rounding its row carries from
+    its rows' ``rounding`` through the same linear map, absolute (None without it))."""
     if data.stream is None:
-        return torch.stack([x.mean(0) for x in rows]), (), None
+        mean = None if rounding is None else torch.stack([d.mean(0) for d in rounding])
+        return torch.stack([x.mean(0) for x in rows]), (), None, mean
     labels = [strata.cells(*step[:2], *held[:2], data.vocab) for step, held in batches]
     weight, radius = strata.weights(data, *batches[0][0][0].shape)
-    found, moved, by_stratum = strata.pseudo(rows, labels, weight)
-    return found, (strata.enclosed(radius),) + ((strata.collapsed(moved),) if moved else ()), by_stratum
+    found, moved, by_stratum, bound = strata.pseudo(rows, labels, weight, rounding)
+    return found, (strata.enclosed(radius),) + ((strata.collapsed(moved),) if moved else ()), by_stratum, bound
 
 
 def _richardson(m: torch.Tensor) -> torch.Tensor:
@@ -1247,12 +1246,12 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas,
             if v == virtual:
                 drawn.append(batches)
         blocks.append([replica.row for replica in runs])
-        roundings.append(torch.tensor([replica.rounding for replica in runs], dtype=torch.float64))
+        roundings.append([replica.rounding for replica in runs])
         reach = max(reach, *(r.reach for r in runs))
         stated += [s for replica in runs for s in replica.stated]
-    x, pooled, by_stratum = _pooled([torch.cat(rows, 1) for rows in zip(*blocks)], drawn, data)
+    x, pooled, by_stratum, rounding = _pooled([torch.cat(rows, 1) for rows in zip(*blocks)], drawn, data,
+                                              [torch.cat(d, 1) for d in zip(*roundings)])
     c = torch.stack([_controls(model.graph, model.shape.base, data, batches) for batches in drawn])
-    rounding = torch.cat(roundings, 1)
     stated += pooled
     y = _adjusted(x, c)
     _quadratic(y)
@@ -1395,21 +1394,19 @@ def _rows(sides, optimizer, settings, virtual, seeds, steps):
     rounding estimates and controls side by side, each side's step (``steps``, or its first replica's pilot) and what
     the runs stated."""
     found = [[] for _ in sides]
-    roundings, controls, stated, steps = [], [], [], list(steps)
+    controls, stated, steps = [], [], list(steps)
     for seed in seeds:
-        rounding, control = [], []
+        control = []
         for i, (model, group) in enumerate(sides):
             replica, c, batches = _seed_row(model, group, optimizer, *settings, virtual, seed, steps[i])
             steps[i] = replica.step
-            found[i].append((replica.row, batches))
-            rounding += replica.rounding
+            found[i].append((replica.row, batches, replica.rounding))
             control.append(c)
             stated += replica.stated
-        roundings.append(rounding)
         controls.append(torch.cat(control))
-    pooled = [_pooled(*map(list, zip(*side)), settings[3]) for side in found]
-    stated += [s for _, more, _ in pooled for s in more]
-    return (torch.cat([x for x, _, _ in pooled], 1), torch.tensor(roundings, dtype=torch.float64),
+    pooled = [_pooled(rows, batches, settings[3], rounding) for rows, batches, rounding in (zip(*side) for side in found)]
+    stated += [s for _, more, _, _ in pooled for s in more]
+    return (torch.cat([x for x, _, _, _ in pooled], 1), torch.cat([r for _, _, _, r in pooled], 1),
             torch.stack(controls), steps, stated)
 
 
@@ -1587,7 +1584,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             plus, minus = loss(c), loss(-c)
             row += [(minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2]
         rows.append(torch.stack(row, 1))
-    x, _, _ = _pooled(rows, drawn, data)
+    x, _, _, _ = _pooled(rows, drawn, data)
     y = _adjusted(x, torch.stack([_controls(model.graph, model.shape.base, data, batches) for batches in drawn]))
     try:
         _quadratic(y)

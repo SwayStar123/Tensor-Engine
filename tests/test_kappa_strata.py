@@ -99,7 +99,7 @@ def test_the_pseudo_rows_mean_is_the_post_stratified_estimate_and_empty_strata_c
     weight[0, 0], weight[0, 2], weight[1, 1] = 0.5, 0.3, 0.2       # [0, 2] never sampled: onto [0, 0], its row's
     rows = [torch.tensor([[1.0], [3.0]], dtype=torch.float64), torch.tensor([[5.0]], dtype=torch.float64)]
     labels = [torch.tensor([0, len(strata.INPUTS) + 1]), torch.tensor([0])]
-    found, moved, parts = strata.pseudo(rows, labels, weight)
+    found, moved, parts, _ = strata.pseudo(rows, labels, weight)
     assert moved == pytest.approx(0.3)
     assert found.mean(0).item() == pytest.approx(0.8 * (1 + 5) / 2 + 0.2 * 3)
     assert parts[:, 0].tolist() == pytest.approx([0.8, 0, 0, 0, 0, 0, 0, 0.2] + [0] * 28)   # [0, 2] onto [0, 0]
@@ -120,7 +120,7 @@ def test_the_pseudo_rows_are_the_delta_method_influence_of_the_post_stratified_m
     labels = [live[torch.randint(0, 4, (int(torch.randint(3, 9, (1,), generator=gen)),), generator=gen)]
               for _ in range(40)]
     rows = [torch.randn(len(s), 2, generator=gen, dtype=torch.float64) + s[:, None] for s in labels]
-    found, moved, parts = strata.pseudo(rows, labels, weight)
+    found, moved, parts, _ = strata.pseudo(rows, labels, weight)
     w = torch.as_tensor(weight.reshape(-1))[live]
     counts = torch.stack([(s[:, None] == live).sum(0) for s in labels]).to(torch.float64)
     totals = torch.stack([(s[:, None] == live).to(torch.float64).T @ x for x, s in zip(rows, labels)])
@@ -131,3 +131,20 @@ def test_the_pseudo_rows_are_the_delta_method_influence_of_the_post_stratified_m
         assert (torch.var(found[:, column]) / len(rows)).item() == pytest.approx(delta.item(), rel=1e-10)
     assert moved == 0.0
     assert torch.allclose(found.mean(0), (w[:, None] * t_s / n_s[:, None]).sum(0), rtol=0, atol=1e-12)
+
+
+def test_the_pseudo_rows_rounding_bounds_their_shift_and_can_exceed_every_rows_own():
+    """Per-position shifts bounded by ``rounding`` move each replica's pseudo row by at most its bound (random sign
+    patterns), and a stratum of large weight and few positions scales a row's shift beyond any position's own bound,
+    so the largest row's rounding would understate it."""
+    weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
+    weight[0, 0], weight[1, 1] = 0.1, 0.9          # stratum 7 holds 0.9 of the weight and one of eight positions
+    gen = torch.Generator().manual_seed(0)
+    rows = [torch.randn(4, 2, generator=gen, dtype=torch.float64) for _ in range(2)]
+    labels = [torch.tensor([0, 0, 0, len(strata.INPUTS) + 1]), torch.tensor([0, 0, 0, 0])]
+    delta = [torch.full((4, 2), 1e-3, dtype=torch.float64) for _ in rows]
+    found, _, _, bound = strata.pseudo(rows, labels, weight, delta)
+    for _ in range(200):
+        shifted = [x + d * torch.randint(0, 2, x.shape, generator=gen) * 2 - d for x, d in zip(rows, delta)]
+        assert ((strata.pseudo(shifted, labels, weight)[0] - found).abs() <= bound * (1 + 1e-12)).all()
+    assert bound[0].min().item() > 1e-3        # replica 0's pseudo row reads its one stratum-7 position at 0.9 R

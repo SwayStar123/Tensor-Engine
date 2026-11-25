@@ -391,7 +391,7 @@ def _synthetic_rows(calls, shift=0.0, live=True, rounding=0.0):
         row = [m + 0.05 * rng.normal() + shift for m in (1.0, scale * common, 1.0, scale * common)]
         calls.append((group, seed, step))
         picked = 0.01 * (1 + seed % 7) if step is None else step
-        return (SimpleNamespace(row=torch.tensor([row], dtype=torch.float64), rounding=[rounding] * 4, step=picked,
+        return (SimpleNamespace(row=torch.tensor([row], dtype=torch.float64), rounding=torch.full((1, 4), rounding, dtype=torch.float64), step=picked,
                                 stated=()), torch.tensor(c * live), None)
     return seed_row
 
@@ -439,7 +439,7 @@ def test_zero_stratum_replicas_leave_the_step_to_the_first_moving_pilot_replica(
     def seed_row(*args):
         calls.append(args[10])
         if args[9] < zeros:
-            return (SimpleNamespace(row=torch.zeros(1, 4, dtype=torch.float64), rounding=[0.0] * 4, step=args[10],
+            return (SimpleNamespace(row=torch.zeros(1, 4, dtype=torch.float64), rounding=torch.zeros(1, 4, dtype=torch.float64), step=args[10],
                                     stated=()), torch.zeros(3), None)
         return rows(*args)
     monkeypatch.setattr(kappa, "_seed_row", seed_row)
@@ -490,7 +490,7 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     shared = disjoint + 1
     model = _model(_embedding(False), ADAM, base)
     zero, _, _ = kappa._seed_row(model, "embed", ADAM, *settings, disjoint, None)
-    assert not zero.row.any() and zero.rounding == [0.0] * 4 and zero.step is None, zero
+    assert not zero.row.any() and not zero.rounding.any() and zero.step is None, zero
     decay = kappa.Run(eps=0.0, weight_decay=0.5)     # the pure sign step: b_perp's guard admits it downstream
     decayed, _, _ = kappa._seed_row(model, "embed", ADAM, *settings[:4], decay, 8, disjoint, None)
     assert decayed.step is not None and decayed.row.mean(0)[0] != 0, decayed     # decay moves every row
@@ -577,7 +577,7 @@ def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offse
     refuses. Control: the clean model passes with estimates below 1e-8 of a and b."""
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data", "run")), 8, 0)
     clean, _, _ = kappa._seed_row(_model(_cancelling(None), ADAM, MLP_BASE), "W", *probe, None)
-    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row.mean(0).tolist())), clean
+    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding.mean(0).tolist(), clean.row.mean(0).tolist())), clean
     if offset >= 1e12:      # the noise against `RESOLUTION`, or from 1e14 the frozen window
         with pytest.raises(LimitRefusal, match="constant over" if offset >= 1e14 else "estimated rounding"):
             kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
@@ -590,7 +590,7 @@ def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offse
                           PROBE["run"])
     entries = line.joint[0][line.held:].numel() * len(line.readout.classes.scales)
     moved = (clean.row.mean(0) - lossy.row.mean(0)).abs().tolist()
-    assert all(0 < m <= r <= 100 * math.sqrt(entries) * m for m, r in zip(moved, lossy.rounding)), (moved, lossy)
+    assert all(0 < m <= r <= 100 * math.sqrt(entries) * m for m, r in zip(moved, lossy.rounding.mean(0).tolist())), (moved, lossy)
 
 
 def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_refused(monkeypatch):
@@ -609,7 +609,7 @@ def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_re
         return g
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data", "run")), 8, 0)
     clean, _, _ = kappa._seed_row(_model(skip(None), ADAM, MLP_BASE), "W", *probe, None)
-    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row.mean(0).tolist())), clean
+    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding.mean(0).tolist(), clean.row.mean(0).tolist())), clean
     with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
         kappa._seed_row(_model(skip(2.0 ** 48), ADAM, MLP_BASE), "W", *probe, clean.step)
     with monkeypatch.context() as patch:
@@ -646,7 +646,7 @@ def test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_r
         return g
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data", "run")), 8, 0)
     clean, _, _ = kappa._seed_row(_model(straight_through(None), ADAM, MLP_BASE), "Z", *probe, None)
-    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row.mean(0).tolist())), clean
+    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding.mean(0).tolist(), clean.row.mean(0).tolist())), clean
     with pytest.raises(LimitRefusal, match="estimated rounding"):
         kappa._seed_row(_model(straight_through(2.0 ** 60), ADAM, MLP_BASE), "Z", *probe, clean.step)
     cut = Tape.detach
