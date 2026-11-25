@@ -11,7 +11,7 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 import torch
@@ -19,7 +19,7 @@ from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import lint, trace
+from tensor_engine import TrainingScale, lint, trace
 from tensor_engine.frontend import FrontendError
 
 WIDTHS = (8, 16)
@@ -67,6 +67,7 @@ class Case:
     example: Callable[[nn.Module], tuple]
     layouts: dict[str, str]
     options: dict                   # `trace` keyword arguments
+    lint: dict = field(default_factory=dict)    # `lint` keyword arguments
 
 
 def causal_lm(config_name: str, load: dict | None = None, kv_groups: int = 2,
@@ -109,6 +110,13 @@ def timm_vit(heads: Callable[[int], int]) -> Callable[..., nn.Module]:
     return build
 
 
+def timm_convnext(width: int, depth: int = 1) -> nn.Module:
+    """A 4-stage ConvNeXt (4x4 patch stem) of widths ``width`` .. 8 ``width``: a non-LLM CNN."""
+    from timm.models.convnext import ConvNeXt
+    return Image(ConvNeXt(in_chans=3, num_classes=3, depths=(1, 1, 1, 1), dims=tuple(width * 2 ** i for i in range(4)),
+                          drop_path_rate=0.0))
+
+
 def sd3_mmdit(pos_embed_max_size: int | None) -> Callable[..., nn.Module]:
     def build(width: int, depth: int = 1) -> nn.Module:
         import diffusers
@@ -117,6 +125,10 @@ def sd3_mmdit(pos_embed_max_size: int | None) -> Callable[..., nn.Module]:
             num_attention_heads=2, joint_attention_dim=8, caption_projection_dim=width, pooled_projection_dim=8,
             out_channels=4, pos_embed_max_size=pos_embed_max_size))
     return build
+
+
+def large_image_batch(_model) -> tuple:
+    return (torch.randn(2, 3, 128, 128),)       # the last stage's 4x4 map: no 7x7 depthwise tap is dead by padding
 
 
 def token_batch(_model) -> tuple:
@@ -142,19 +154,30 @@ BATCHED = {"experts_implementation": "batched_mm"}                     # experts
 # the routed experts grow along their own axis, k = 2 fixed: the exposure k / N vanishes
 EXPERTS = {"widths": None, "axes": {"width": WIDTHS, "experts": (4, 8)}, "stacks": {"model.model.layers": "depth"}}
 
+# gamma_D is the user's to assert: None leaves the duration factors undetermined and invents nothing
+TRAINED = dict(training=TrainingScale.noise_dominated("experts", duration_exponent=None))
+
 CASES = {
     "hf_llama": Case(causal_lm("LlamaConfig"), token_batch, LM, DECODER),
+    # at a target width: sign-like reads whose fan-in lies before the crossover ~ pi P / 2 of the example batch
+    "hf_llama_target": Case(causal_lm("LlamaConfig"), token_batch, LM, DECODER, lint=dict(scale={"width": 1024})),
+    "timm_convnext_target": Case(timm_convnext, large_image_batch, PIXELS, {"widths": (4, 8)},
+                                 lint=dict(scale={"width": 64})),
     "hf_mixtral": Case(causal_lm("MixtralConfig", BATCHED, num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0),
                        token_batch, LM, DECODER),
     "hf_qwen3_moe": Case(causal_lm("Qwen3MoeConfig", BATCHED, num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),
                          token_batch, LM, DECODER),
     "hf_olmoe": Case(causal_lm("OlmoeConfig", BATCHED, num_experts=4, num_experts_per_tok=2), token_batch, LM, DECODER),
     # unnormalised top-k weights over a softmax of all N (Qwen3-MoE's and OLMoE's default): a dense router gradient
-    "hf_qwen3_moe_experts": Case(moe_experts("Qwen3MoeConfig", moe_intermediate_size=8), token_batch, LM, EXPERTS),
+    "hf_qwen3_moe_experts": Case(moe_experts("Qwen3MoeConfig", moe_intermediate_size=8), token_batch, LM, EXPERTS,
+                                 lint=TRAINED),
     "hf_qwen3_moe_normalized_experts": Case(moe_experts("Qwen3MoeConfig", moe_intermediate_size=8,
-                                                        norm_topk_prob=True), token_batch, LM, EXPERTS),
-    "hf_olmoe_experts": Case(moe_experts("OlmoeConfig"), token_batch, LM, EXPERTS),
-    "hf_olmoe_normalized_experts": Case(moe_experts("OlmoeConfig", norm_topk_prob=True), token_batch, LM, EXPERTS),
+                                                        norm_topk_prob=True), token_batch, LM, EXPERTS,
+                                 lint=TRAINED),
+    "hf_olmoe_experts": Case(moe_experts("OlmoeConfig"), token_batch, LM, EXPERTS,
+                                 lint=TRAINED),
+    "hf_olmoe_normalized_experts": Case(moe_experts("OlmoeConfig", norm_topk_prob=True), token_batch, LM,
+                                        EXPERTS, lint=TRAINED),
     "hf_deepseek_v3": Case(causal_lm("DeepseekV3Config", BATCHED, kv_groups=1, n_routed_experts=4,
                                      num_experts_per_tok=2, n_group=1, topk_group=1, moe_intermediate_size=8,
                                      first_k_dense_replace=0, n_shared_experts=1, kv_lora_rank=8, q_lora_rank=None,
@@ -186,7 +209,7 @@ def run(name: str) -> None:
     except FrontendError as error:
         print(f"rejected: {error}")
         return
-    found = lint(model)
+    found = lint(model, **CASES[name].lint)
     print(f"{len(model.graph.params)} parameters, {len(found)} findings, {time.time() - start:.0f}s")
     for finding in found:
         print(finding)

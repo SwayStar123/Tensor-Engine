@@ -7,8 +7,8 @@ from .assumptions import Stated
 from .primitives import of
 
 KINDS = ("unchecked", "dead", "conflict", "conformance", "vanishing", "fading", "lazy", "seeded", "starved",
-         "not_maximal", "selection", "gauge", "undetermined", "stagnation", "range",
-         "accumulation", "rounding", "precision unchecked")      # by severity
+         "finite_width", "not_maximal", "selection", "gauge", "undetermined", "exposure", "stagnation",
+         "range", "accumulation", "rounding", "precision unchecked")      # by severity
 # "unchecked" may hide dead parameters, so first; "precision unchecked" notes analyses not run, not model defects: last
 
 

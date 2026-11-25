@@ -1284,12 +1284,12 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
-    and starved groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
+    and exposure groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, rules = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
-    assert {finding.kind for finding in findings} <= {"gauge", "starved", "not_maximal"}, "\n".join(map(str, findings))
+    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal"}, "\n".join(map(str, findings))
     assert {finding.reason for finding in findings if finding.kind == "not_maximal"} == {
         str(issue) for issue in derivation.issues if isinstance(issue, NotMaximal)}
     _, groups, _ = arms.build(cfg)

@@ -18,14 +18,17 @@ precision analyses' findings (`precision.lint`).
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import fields, replace
 
 from . import solve
 from .assumptions import EXACT_CANCELLATION, Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
+from .crossover import Crossover
 from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
+from .finite_width import SignAction
 from .graph import Graph
 from .precision.lint import Precision, precision_findings
 from .primitives import of
@@ -37,7 +40,7 @@ from .verification import Level, failed
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
          seq: int | None = None, derivation=None, precision: Precision | None = None,
-         conformance=()) -> list[Finding]:
+         conformance=(), scale: Mapping[str, float] | None = None) -> list[Finding]:
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
@@ -45,10 +48,14 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     else 4; ``sizes`` per-dim overrides, which a hand-built graph with reshapes needs; ``seq`` positions; two
     blocks per stream); its dead findings hold at those sizes. ``precision``: the run's number formats, checked
     against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses
-    (`validate.misses`), charged to the coefficients (`verification.failed`)."""
+    (`validate.misses`), charged to the coefficients (`verification.failed`). ``scale``: the target's axis values, as
+    `generate` takes them (a trace only): findings that depend on the target are read at it."""
     from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
+    if scale and isinstance(model, Graph):
+        raise ValueError("lint: scale= needs a trace's axis bases")
+    ratios = {} if not scale else model.ratios(scale, required=set(scale))
     if derivation is None:
         derivation = derive_for(graph, optimizer, assumptions)
     elif derivation.source is not graph:
@@ -59,7 +66,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
-              *_not_derived(derivation), *_conformance(rules)]
+              *_not_derived(derivation), *_conformance(rules), *_finite_width(graph, derivation, ratios)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
     live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
             for f in found]
@@ -328,9 +335,9 @@ def _gauge_fix(gauge, rules) -> str:
 
 
 def _starved(graph, rules, training) -> list[Finding]:
-    """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray (the rules read it only with
-    ``training``). A constant exposure below 1 is silent: the rules carry it as an O(1) constant, so it does not starve
-    with scale."""
+    """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray: ``starved`` without ``training``
+    (the rules then miss the exposure's factor on lr, eps and weight decay), the informational ``exposure`` with it (the
+    schedule reads it). A constant exposure below 1 is silent: the rules carry it as an O(1) constant."""
     from .primitives.route import support_stated
     by_exposure: dict = {}
     for name, rule in rules.items():
@@ -341,18 +348,68 @@ def _starved(graph, rules, training) -> list[Finding]:
         ray = witness(ONE, exposure.scale)
         if ray is None:
             continue
-        stated = dict.fromkeys(a.name for op in graph.ops if op.param is not None and op.param.name in names
-                               for a in support_stated(op))
-        found.append(Finding(
-            "starved", tuple(sorted(names)),
-            f"their gradients are supported on a fraction E = {exposure.constant} of the positions (per member of "
-            "the group) at the base sizes" + (f"; this rests on the stated {', '.join(stated)}" if stated else ""),
-            f"the data exposure E scales like {exposure.scale}, vanishing on the ray {ray_label(ray)}: the effective "
-            "batch and tokens are B*E and D*E as read by `sde.schedule`" + ("" if training else " (only with "
-            "`training=`)") + ", so their data per step vanishes relative to the dense parameters",
-            "keep the exposure fixed as the model scales (grow the number selected with the group), or grow batch and "
-            "tokens with it" + ("" if training else "; pass `training=` so the rules include it")))
+        stated = tuple({a.name: a for op in graph.ops if op.param is not None and op.param.name in names
+                        for a in support_stated(op)}.values())
+        falls = f"their data exposure E = {exposure.constant} at the base sizes falls as {exposure.scale}"
+        axes = ", ".join(repr(axis) for axis in sorted(exposure.scale.axes))
+        if training is None:
+            found.append(Finding(
+                "starved", tuple(sorted(names)),
+                f"{falls}, and these rules do not follow it: without `training=` they hold at fixed batch and tokens, "
+                "E entering only the derived gradient sizes",
+                f"each member's batch B*E and tokens D*E vanish on the ray {ray_label(ray)}; lr, eps and weight decay "
+                "keep their fixed-B, D values",
+                f"pass `training=` (e.g. `TrainingScale.noise_dominated({axes}, duration_exponent=...)`, the exposure's "
+                "axes) so `sde.schedule` reads B*E and D*E; or keep E fixed (grow the number selected with the group)",
+                stated))
+        else:
+            found.append(Finding(
+                "exposure", tuple(sorted(names)), f"{falls}: fine-grained sparsity, by design, often beneficial",
+                f"the batch and duration clocks already follow it (`sde.schedule` reads B*E and D*E: lr, eps, weight "
+                f"decay and betas), vanishing on the ray {ray_label(ray)}",
+                "none needed; more total tokens (D*E per member) may be needed if per-member sample efficiency matters",
+                stated))
     return found
+
+
+def _finite_width(graph, derivation, ratios) -> list[Finding]:
+    """Sign-like reads whose hard-count coherence crossover (`SignAction`) lies past the base or the target along a
+    scaled axis in ``ratios``: before the meeting the derived lr exponent does not hold. Only at a target."""
+    found = []
+    for c in dict.fromkeys(c for cs in derivation.crossovers.values() for c in cs):
+        op = graph.tensors[c.tensor].producer
+        fan_in = None if op is None or op.param is None else next(
+            (n for n in of(op).base_counts(op, graph) if n.input == "fan_in" and n.base is not None), None)
+        rate = None if fan_in is None else fan_in.size.at({c.axis: 1})
+        if (c.claim != SignAction.claim or c.holds != "above" or c.regime == "past step one" or not rate
+                or c.axis not in ratios):
+            continue
+        before = {"base": 1.0, "target": ratios[c.axis]}
+        before = [which for which, r in before.items() if c.crossover is None or r < c.crossover]
+        if before:
+            found.append(_finite_width_finding(c, op.param.name, fan_in, rate, ratios[c.axis], before))
+    return found
+
+
+def _finite_width_finding(c: Crossover, param: str, fan_in, rate, ratio: float, before: list[str]) -> Finding:
+    """One read's finding: ``before`` names the ends (base, target) of the transfer that lie before its meeting."""
+    n_t = fan_in.base * ratio ** rate
+    meeting = ("from an undetermined fan-in" if c.crossover is None else
+               f"from fan-in ~{fan_in.base * c.crossover ** rate:.4g} ({c.crossover:.3g}x the base {c.axis}"
+               + (f", at most: P_eff <= {c.base[0].base:g}" if c.conservative and c.span is None else
+                  f", between {c.span[0]:.3g}x and {c.span[1]:.3g}x" if c.span and c.span[0] < c.span[1] else "")
+               + (", the constants read at 1" if c.unit else "") + ")")
+    step_one = "; a conditional step-one prediction: it moves no exponent or coefficient" if c.span else ""
+    return Finding(
+        "finite_width", (param,),
+        f"{param} lr{'' if c.tensor == param else f' ({c.tensor})'}: its update's coherent term overtakes its own term {meeting}; fan-in "
+        f"{fan_in.base:g} at the base and {n_t:g} at the target ({c.axis} {ratio:g}x the base): "
+        f"the {' and the '.join(before)} {'lie' if len(before) > 1 else 'lies'} before it",
+        f"the derived lr exponent in {c.axis} holds from the meeting on; before it the step is a finite-size "
+        f"departure from it{step_one}",
+        "tune the base at or past the meeting (base fan-in at least the meeting's); or declare the input law "
+        "(`finite_width.declare`, its P_eff and damping) and pass it as derivation= to place the meeting exactly"
+        + (" (the hard count only bounds it)" if c.conservative and c.span is None else ""), c.under)
 
 
 def _seeded(derivation, optimizer, rules) -> list[Finding]:

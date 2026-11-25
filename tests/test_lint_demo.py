@@ -85,16 +85,45 @@ MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its traine
 HELD_ROUTER = ("not_maximal", (ROUTER,), "held at n^-1, the product of its per-axis rules")
 # unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
 # write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
+# with `training=` (gamma_D unasserted) the duration factors of lr and weight decay are undetermined, the experts' reason
+# carrying their exposure; the exposure is informational, below the rest
+DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", MOE + "norm.weight", *(
+    MOE_LAYER + p for p in ("input_layernorm.weight", "post_attention_layernorm.weight", *(
+        f"self_attn.{q}" for q in ("k_norm.weight", "k_proj.weight", "o_proj.weight", "q_norm.weight", "q_proj.weight",
+                                   "v_proj.weight")))))))
+
+
+def undetermined(dense, members):
+    return [("undetermined", params, f"{field}: duration exponent not asserted") for params in (dense, members)
+            for field in ("lr", "weight_decay")]
+
+
+EXPOSURE = "falls as experts^-1: fine-grained sparsity"
 RAW_EXPERTS = [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
-               ("starved", EXPERTS), HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES]
+               HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
+               *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS), ("exposure", EXPERTS, EXPOSURE)]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
 # (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
 # apart: no rescaling, no placement
 ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
-NORMALIZED_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES]
+NORMALIZED_EXPERTS = [MARGIN, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES, *undetermined(DENSE, (*EXPERTS, ROUTER)),
+                      ("exposure", (*EXPERTS, ROUTER), EXPOSURE)]
+# the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
+LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
+    "mlp.down_proj", "mlp.gate_proj", "mlp.up_proj", "self_attn.k_proj", "self_attn.o_proj", "self_attn.q_proj",
+    "self_attn.v_proj"))]
+CNX, CNX_STAGE = "model.stages.", "blocks.0."
+CONVNEXT_WIDE = [f"{CNX}{i}.{p}.weight" for i, p in ((0, CNX_STAGE + "mlp.fc1"), (0, CNX_STAGE + "mlp.fc2"),
+                                                    (1, CNX_STAGE + "mlp.fc1"), (1, CNX_STAGE + "mlp.fc2"),
+                                                    (1, "downsample.1"), (2, CNX_STAGE + "mlp.fc1"),
+                                                    (2, CNX_STAGE + "mlp.fc2"), (2, "downsample.1"),
+                                                    (3, CNX_STAGE + "mlp.fc1"))]
+CONVNEXT_REST = ("gauge",)       # the other findings' kind: ConvNeXt's gauge components (not pinned one by one)
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
+    "hf_llama_target": [*(("finite_width", (p,)) for p in LLAMA_WIDE), *LLAMA_GAUGES],
+    "timm_convnext_target": [*(("finite_width", (p,)) for p in CONVNEXT_WIDE), *CONVNEXT_REST],
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],
     # the fixed 1/sqrt(head dim) of a growing head carried by q_proj and k_proj, n^(-1/4) each as by the fused qkv
     # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
@@ -143,8 +172,14 @@ def test_lint_demo(name):
         model, derivation = _llama_case()
         found = lint(model, derivation=derivation)
     else:
-        found = lint(traced(name))
+        found = lint(traced(name), **CASES[name].lint)
+    if expected[-1] == CONVNEXT_REST:
+        expected, rest = expected[:-1], {f.kind for f in found if f.kind != "finite_width"}
+        assert rest == set(CONVNEXT_REST)
+        found = [f for f in found if f.kind == "finite_width"]
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
+    if name == "hf_llama_target":
+        assert any("3.14x the base width" in f.reason for f in found)
     for f, e in zip(found, expected):       # a dead finding's whole reason; another's pinned part of reason and scaling
         assert (f.reason == e[2]) if f.kind == "dead" else (len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}"), (f, e)
 
@@ -206,10 +241,10 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
                                   "hf_olmoe_normalized_experts"])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
-    position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
+    position, relative to the selected ones', exactly where `test_lint_demo` finds the router not in the exposure finding
     (unnormalised weights); under normalised weights only the float32 rounding of the model's softmax is left."""
     require_pinned("transformers")
-    starved = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
+    starved = any(finding[0] == "exposure" and ROUTER in finding[1] for finding in EXPECTED[name])
     torch.manual_seed(0)
     model = CASES[name].build(WIDTHS[-1], 8).double()
     captured = []

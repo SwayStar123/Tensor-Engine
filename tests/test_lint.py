@@ -10,7 +10,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
+from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
@@ -23,7 +23,8 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import _present, aligned_gain
-from tensor_engine import solve
+from tensor_engine import effective_positions, finite_width, solve
+from tensor_engine.parameterization import parameterize
 from tensor_engine.errors import CaseSplitLimitError, DerivationError
 from tensor_engine.solve import evaluate
 from tests.cached import cache, copied
@@ -740,28 +741,39 @@ def test_experts_growing_with_fixed_topk_are_starved():
     derives from the dims, so nothing is fitted to this graph."""
     (starved,) = [f for f in lint(routed_experts_graph(False), sizes=EXPERT_SIZES) if f.kind == "starved"]
     assert starved.params == ("expert_down", "expert_up", "router")
-    assert starved.reason == ("their gradients are supported on a fraction E = 3/8 of the positions (per member of "
-                              "the group) at the base sizes; this rests on the stated balanced exposure, routed "
-                              "member selected every step, spread routing weights")
-    assert starved.scaling == ("the data exposure E scales like experts^-1, vanishing on the ray experts=1: the "
-                               "effective batch and tokens are B*E and D*E as read by `sde.schedule` (only with "
-                               "`training=`), so their data per step vanishes relative to the dense parameters")
-    assert starved.fix == ("keep the exposure fixed as the model scales (grow the number selected with the group), or "
-                           "grow batch and tokens with it; pass `training=` so the rules include it")
+    assert starved.reason == ("their data exposure E = 3/8 at the base sizes falls as experts^-1, and these rules do "
+                              "not follow it: without `training=` they hold at fixed batch and tokens, E entering "
+                              "only the derived gradient sizes")
+    assert starved.scaling == ("each member's batch B*E and tokens D*E vanish on the ray experts=1; lr, eps and "
+                               "weight decay keep their fixed-B, D values")
+    assert "TrainingScale.noise_dominated('experts', duration_exponent=...)" in starved.fix
+    assert [a.name for a in starved.assumes] == ["balanced exposure", "routed member selected every step",
+                                                 "spread routing weights"]
     (dense,) = [f for f in lint(routed_experts_graph(False, dense_scores=True), sizes=EXPERT_SIZES)
                 if f.kind == "starved"]
     assert dense.params == ("expert_down", "expert_up")
 
 
-def test_starved_with_training_drops_the_hint_to_pass_it():
-    """With ``training`` the rules already read the exposure: the finding no longer asks for it."""
-    (starved,) = [f for f in lint(routed_experts_graph(False), sizes=EXPERT_SIZES, training=TrainingScale())
-                  if f.kind == "starved"]
-    assert starved.scaling == ("the data exposure E scales like experts^-1, vanishing on the ray experts=1: the "
-                               "effective batch and tokens are B*E and D*E as read by `sde.schedule`, so their data "
-                               "per step vanishes relative to the dense parameters")
-    assert starved.fix == ("keep the exposure fixed as the model scales (grow the number selected with the group), or "
-                           "grow batch and tokens with it")
+def test_exposure_with_training_is_informational_and_the_rules_follow_it():
+    """With ``training`` the schedule reads the exposure: not starved, an informational finding ranked below every
+    other kind it can sit beside. The expert / shared-expert lr ratio, with training against without, is exactly the
+    rule's exposure scale."""
+    training = TrainingScale.noise_dominated("experts", duration_exponent=Fraction(1, 2))
+    graph = routed_experts_graph(False)
+    found = lint(graph, sizes=EXPERT_SIZES, training=training)
+    assert "starved" not in {f.kind for f in found}
+    (exposure,) = [f for f in found if f.kind == "exposure"]
+    assert exposure.params == ("expert_down", "expert_up", "router")
+    assert "falls as experts^-1: fine-grained sparsity" in exposure.reason
+    assert "more total tokens" in exposure.fix
+    assert found[-1].kind == "exposure"        # below every structural finding
+    derivation = derive_for(graph, ADAM)
+    plain, scheduled = parameterize(derivation, ADAM), parameterize(derivation, ADAM, training=training)
+
+    def lr_ratio(rules):
+        return rules["expert_up"].lr - rules["shared_up"].lr     # exponents add
+
+    assert lr_ratio(scheduled) - lr_ratio(plain) == plain["expert_up"].exposure.scale
 
 
 def test_a_frozen_routed_parameter_is_not_starved():
@@ -861,8 +873,10 @@ def unselected_leak(graph, base, derivation):
 @pytest.mark.parametrize("graph", [routed_experts_graph(True), deep_transformer()], ids=["k/N fixed", "dense"])
 def test_constant_or_dense_exposure_is_not_starved(graph):
     """k growing with N keeps the exposure a constant 3/8 (an O(1) factor the rules carry, not a starvation), and a
-    dense graph has full exposure."""
-    assert [f for f in lint(graph, sizes={"d_model": 16, **EXPERT_SIZES}) if f.kind == "starved"] == []
+    dense graph has full exposure: neither `starved` nor `exposure`, with or without training."""
+    for training in (None, TrainingScale()):
+        found = lint(graph, sizes={"d_model": 16, **EXPERT_SIZES}, training=training)
+        assert [f for f in found if f.kind in ("starved", "exposure")] == []
 
 
 class PositionTable(nn.Module):
@@ -921,3 +935,57 @@ def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):
     (found,) = [f for f in lint(pair("contract"), ADAM) if f.kind == "unchecked"]
     assert found.params == ("U", "W") and "order choice unchecked: U, W: " in found.reason
     assert "case split" in found.reason
+
+
+class ReluMlp(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.a, self.b = nn.Linear(8, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.b(torch.relu(self.a(x)))
+
+
+@cache
+def _mlp_trace(batch):
+    return trace(ReluMlp, lambda model: (torch.randn(batch, 8),), widths=(8, 16), layouts={"x": "BF"})
+
+
+def _finite_width(*args, **kwargs):
+    return [f for f in lint(*args, **kwargs) if f.kind == "finite_width"]
+
+
+def test_a_sign_read_before_its_coherence_crossover_is_reported_at_the_target():
+    """Batch 256: the hard crossover of `b.weight`'s sign update sits at fan-in pi P / 2 = 402, 50.3x the base fan-in 8.
+    `a.weight`'s fan-in is fixed along width, so it has none; `scale=` places the target (the base is before it either
+    way); SGD has no sign read."""
+    (read,) = _finite_width(_mlp_trace(256), scale={"width": 64})
+    assert read.params == ("b.weight",)
+    assert "from fan-in ~402.1 (50.3x the base width, at most: P_eff <= 256)" in read.reason
+    assert "fan-in 8 at the base and 64 at the target (width 8x the base): the base and the target lie before it" \
+        in read.reason
+    assert "the hard count only bounds it" in read.fix
+    assert _finite_width(_mlp_trace(256)) == []
+    assert _finite_width(_mlp_trace(256), SGD, scale={"width": 64}) == []
+
+
+def test_a_target_past_the_crossover_leaves_only_the_base_before_it_and_a_small_batch_is_silent():
+    assert _finite_width(_mlp_trace(4), scale={"width": 64}) == []
+    (read,) = _finite_width(_mlp_trace(256), scale={"width": 8 * 50.3 * 2})
+    assert read.reason.endswith("the base lies before it") and "50.3x" in read.reason
+
+
+def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
+    traced = _mlp_trace(256)
+    declared = finite_width.declare(derive_for(traced.graph, ADAM), ADAM, effective_positions.declared(256, "iid"),
+                                    damping=0.0)
+    found = _finite_width(traced, derivation=declared, scale={"width": 64})
+    assert [f.params for f in found] == [("b.weight",)]
+    assert "a conditional step-one prediction" in found[0].scaling
+    assert "first-step sign action law" in {a.name for a in found[0].assumes}
+    assert "the hard count only bounds it" not in found[0].fix
+
+
+def test_scale_on_a_graph_is_refused():
+    with pytest.raises(ValueError, match="scale= needs a trace's axis bases"):
+        lint(mlp(), scale={"width": 64})
