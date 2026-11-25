@@ -16,6 +16,7 @@ import argparse
 import json
 import multiprocessing
 import re
+import sys
 import time
 import traceback
 from collections.abc import Callable
@@ -23,6 +24,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import derive_for, parameterize, trace
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError

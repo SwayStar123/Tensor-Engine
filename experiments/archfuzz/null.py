@@ -21,12 +21,15 @@ import argparse
 import json
 import multiprocessing
 import random
+import sys
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
 import torch
 from scipy.stats import beta
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from experiments.fuzz.gate import clopper_pearson
 

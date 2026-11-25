@@ -20,12 +20,15 @@ other is not); refusal (both, alike); timeout.
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import EngineOptimizer, derive_for, parameterize
 from tensor_engine.parameterization import COEFFICIENTS
