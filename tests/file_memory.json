@@ -430,6 +430,7 @@
  "tests/test_release_train.py": 5.7,
  "tests/test_release_tree.py": 1.5,
  "tests/test_require_lean.py": 1.1,
+ "tests/test_result_cache.py": 1.9,
  "tests/test_reverse_audit.py": 1.2,
  "tests/test_route_flips.py": 1.7,
  "tests/test_routed_product_rho.py": 1.7,

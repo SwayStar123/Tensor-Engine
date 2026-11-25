@@ -390,12 +390,6 @@ def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the
     (`tests.rulecheck_differential_shared`)."""
 
 
-@shared_build("tests.cross_arch_gpt:build_gpt_setup", ("cross-arch-gpt",), on_demand=True)
-def cross_arch_gpt_setup():
-    from tests.cross_arch_gpt import gpt_setup
-    return gpt_setup
-
-
 @shared_build("tests.primcheck_replay:build_replays", ("primcheck-replays",), on_demand=True)
 def primcheck_replays():  # test-select: tests.primcheck_replay (the builder it declares)
     def read(args, sources):
@@ -609,7 +603,8 @@ def pytest_runtest_protocol(item, nextitem):
         if last:
             item.stash[RSS_RESET] = config.stash[RSS_RESET]
             del config.stash[RSS_RESET]
-    with prebuild.running(item), result_cache.testing(item):
+    result_cache.snapshot()
+    with prebuild.running(item):
         result = yield
     if last:
         module_boundary(config)

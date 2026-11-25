@@ -30,7 +30,6 @@ from tensor_engine.solve import Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
                                     _structural_position, compare, gate, held_reading, n_tests)
-from tests.result_cache import cached
 
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
@@ -607,7 +606,6 @@ def family_slopes(fit):
 
 
 @cache
-@cached
 def _family_slopes(key):
     """`family_slopes` on its fields as JSON."""
     mapping, mix, ratios, _ = json.loads(key)

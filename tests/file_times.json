@@ -1414,6 +1414,9 @@
  "tests/test_require_lean.py": {
   "fast": 3.2
  },
+ "tests/test_result_cache.py": {
+  "fast": 15.2
+ },
  "tests/test_reverse_audit.py": {
   "fast": 0.1
  },

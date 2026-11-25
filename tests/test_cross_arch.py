@@ -20,7 +20,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 from tests.cached import cache
-from tests.cross_arch_gpt import GPT_BASE, _gpt
+from tests.cross_arch_gpt import GPT_BASE, _gpt, gpt_setup
 from tests.cross_arch_matching import _kappa, _model, _model_from_setup, _part, _part_for_models
 
 
@@ -139,10 +139,10 @@ def test_factor_chains_are_maps_composed_through_transparent_ops():
 
 # ----- role matching ------------------------------------------------------------------------------------------------
 
-def test_identical_models_match_name_blind(cross_arch_gpt_setup):
+def test_identical_models_match_name_blind():
     """Rename every target parameter and tensor (ops are named by their outputs); every group still finds its own (one
     layer: two differ in their first steps, `test_layers_alike_by_structure_do_not_pair_in_graph_order`)."""
-    source_setup = cross_arch_gpt_setup(False)
+    source_setup = gpt_setup(False)
     source, target = source_setup[0], _gpt(1)
     renaming = {name: f"p{index}" for index, name in enumerate(target.params)}
     target.params = {renaming[name]: param for name, param in target.params.items()}
@@ -368,10 +368,10 @@ def test_a_low_rank_map_takes_its_side_from_its_own_stream_contact():
             ["W_a"], ("W_fd", "W_fu"), Fraction(1, 2), "exact key")
 
 
-def test_a_chain_without_candidates_leaves_its_factors_unmatched(cross_arch_gpt_setup):
+def test_a_chain_without_candidates_leaves_its_factors_unmatched():
     base = {"in": 8, "out": 64, "hidden": 32, **GPT_BASE}
     source = _model(_readout(), base)
-    target = _model_from_setup(cross_arch_gpt_setup(True), base)
+    target = _model_from_setup(gpt_setup(True), base)
     part = _part_for_models(source, target)
     assert {part.groups[name].unmatched for name in ("W_qa0", "W_qb0")} == {"no candidate"}
     assert all(group.share is None for group in part.groups.values() if not group.matches)
