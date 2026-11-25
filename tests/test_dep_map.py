@@ -48,7 +48,8 @@ FILES = {
     "pkg/consts.py": "X = 1\n\n\ndef unused():\n    return 1\n",
     "pkg/src.py": "def f():\n    return 1\n",
     "pkg/weak.py": "import weakref\n\nfrom pkg.helper import helper\n\n\nclass K:\n    pass\n\n\nKEY = K()\n"
-                   "_C = weakref.WeakKeyDictionary()\n\n\ndef get():\n    if KEY not in _C:\n        _C[KEY] = helper()\n"
+                   "_C = weakref.WeakKeyDictionary()\n\n\ndef get():\n    if KEY not in _C:\n"
+                   "        _C[KEY] = helper()\n"
                    "    return _C[KEY]\n",
     "pkg/gate.py": "def skip_y():\n    return True\n",
     "data/table.txt": "1\n",
@@ -64,7 +65,8 @@ FILES = {
     "tests/test_source_b.py": GETSOURCE,
     "tests/test_fix_a.py": "def test_a(shared):\n    assert shared == 1\n",
     "tests/test_fix_b.py": "def test_b(request):\n    assert request.getfixturevalue('shared') == 1\n",
-    "tests/test_store.py": "from pkg.fill import fill\n\n\ndef test_store(store):\n    store.setdefault('x', fill())\n",
+    "tests/test_store.py": "from pkg.fill import fill\n\n\ndef test_store(store):\n"
+                           "    store.setdefault('x', fill())\n",
     "tests/test_skipped.py": "def test_y():\n    assert False\n",
     "tests/test_const.py": "from pkg.consts import X\n\n\ndef test_x():\n    assert X == 1\n",
     "tests/test_spawn.py": "import subprocess\nimport sys\n\n\ndef test_spawn():\n"
@@ -72,7 +74,8 @@ FILES = {
     "tests/test_failing.py": "def test_failing():\n    assert False\n",
     "pkg/cfg.py": "FLAG = False\n",
     "pkg/h.py": "def helper():\n    return True\n",
-    "pkg/chk.py": "from pkg import cfg\nfrom pkg.h import helper\n\n\ndef check():\n    return (not cfg.FLAG) or helper()\n",
+    "pkg/chk.py": "from pkg import cfg\nfrom pkg.h import helper\n\n\ndef check():\n"
+                  "    return (not cfg.FLAG) or helper()\n",
     "tests/test_flag_b.py": "from pkg.chk import check\n\n\ndef test_b():\n    assert check()\n",
     "tests/test_flag_z.py": "from pkg import cfg\ncfg.FLAG = True\n\n\ndef test_z():\n    pass\n",
     "tests/test_plain.py": "def test_plain():\n    assert True\n",
@@ -162,11 +165,13 @@ def test_the_selectors_and_conftest_select_everything(changed):
 
 def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tmp_path):
     """Torch's thread count and a repository module's global; a lazy re-export and an unchanged import are not."""
-    files = {"tests/__init__.py": "", "tools/__init__.py": "", "pkg/__init__.py": "", "pkg/cfg.py": "FLAG = False\n",
+    files = {"tests/__init__.py": "", "tools/__init__.py": "", "pkg/cfg.py": "FLAG = False\n",
+             "pkg/__init__.py": "def __getattr__(name):\n    raise AttributeError(name)\n",
              "tests/conftest.py": "import torch\n",
              "tests/test_threads.py": "import torch\ntorch.set_num_threads(torch.get_num_threads() + 1)\n",
              "tests/test_flag.py": "from pkg import cfg\ncfg.FLAG = True\n",
              "tests/test_alias.py": "import pkg\nfrom pkg.cfg import FLAG\npkg.FLAG = FLAG\n",
+             "tests/test_global.py": "from pkg import cfg\ncfg.NEW = []\n",
              "tests/test_plain.py": "from pkg import cfg\n"}
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -175,7 +180,8 @@ def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tm
         shutil.copy(ROOT / rel, tmp_path / rel)
     subprocess.run([sys.executable, "tools/dep_map.py", "collection", "out.json"], cwd=tmp_path, check=True)
     assert json.loads((tmp_path / "out.json").read_text())["flagged"] == {
-        "tests/test_flag.py": ["globals of pkg/cfg.py"], "tests/test_threads.py": ["torch threads"]}
+        "tests/test_flag.py": ["globals of pkg/cfg.py"], "tests/test_global.py": ["globals of pkg/cfg.py"],
+        "tests/test_threads.py": ["torch threads"]}
 
 
 def test_another_environment_selects_everything_and_an_incomplete_map_is_refused(repository):

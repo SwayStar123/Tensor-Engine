@@ -11,10 +11,17 @@ modules it imported (names, for one added later), the repository files it opened
 `tests.disk_cache` build on its entry's key sources (the cache's contract), any other on everything. The map also holds
 each file's exit status. `tools/test_select.py --map` (`map_select`) reads it; a MAP named *.gz is compressed.
 
-Assumed: test files are order-independent (a file's outcome in a full run equals its outcome alone in a fresh process
-with the same collected imports); outside the repository, only the environment `environment` digests (interpreter,
-distributions, `lake`, PYTHONHASHSEED, TE_*) and files read by C code (not `open`) matter; an outcome does not depend on
-line numbers of code it does not read as text; the checkout is reached by its own path.
+A collection pass first imports every test module in one process (after conftest, as a full run's workers do) and
+flags those whose import changes shared state (`fingerprint`); every file's process imports the flagged ones first, so
+it starts from the state a full run's does, and their import code is in every file's record.
+
+Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
+the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); an import's side
+effects outside `fingerprint` (deeper than a module's globals, inside third-party objects, a module registering into
+`tests.cached`) do not reach other files; a test module that starts having side effects after the map is recorded is
+caught by the next recording; outside the repository, only what `environment` digests (interpreter, distributions,
+`lake`, PYTHONHASHSEED, TE_*) and files read by C code (not `open`) matter; an outcome does not depend on line numbers
+of code it does not read as text; the checkout is reached by its own path.
 """
 import argparse
 import ast
@@ -449,7 +456,8 @@ def fingerprint() -> tuple[dict[str, object], dict[str, dict]]:
 
 def side_effects(before, after) -> list[str]:
     """What an import changed in ``before``'s state (modules it loaded are new, not changed). A global it added to a
-    module is no change when another module holds the same object (a lazy re-export)."""
+    module with a PEP 562 `__getattr__` is no change when another module holds the same object (a lazy re-export:
+    the access it caches returned that object before)."""
     (state, modules), (state_after, modules_after) = before, after
     holders = collections.defaultdict(set)
     for file, globals_ in modules_after.items():
@@ -458,9 +466,10 @@ def side_effects(before, after) -> list[str]:
     changed = [key for key, value in state.items() if state_after.get(key) != value]
     for file, globals_ in modules.items():
         now = modules_after[file]
+        lazy = "__getattr__" in globals_
         added = [now[name][0] for name in now.keys() - globals_.keys()]
-        if any(now.get(name) != value for name, value in globals_.items()) or any(holders[key] == {file}
-                                                                                    for key in added):
+        if any(now.get(name) != value for name, value in globals_.items()) or any(
+                not lazy or holders[key] == {file} for key in added):
             changed.append(f"globals of {file}")
     return changed
 
