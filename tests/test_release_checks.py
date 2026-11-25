@@ -597,7 +597,7 @@ def test_a_law_row_gates_at_its_null_quantile_and_an_unpowered_shape_never_passe
         _stub_null(True).quantile("law", level / 2)
 
 
-@pytest.mark.parametrize("block", [sign_law.BLOCK, 2 ** 10])
+@pytest.mark.parametrize("block", [sign_law.BLOCK, 2 ** 6])
 def test_the_series_pair_sum_is_the_exact_one(block, monkeypatch):
     """`sign_law._pair_sums` (the geometric series where an output's largest pair share is below SERIES_SHARE, exact
     blocks elsewhere) equals the direct pair sum to roundoff on shapes that take both paths, small fans included, in
