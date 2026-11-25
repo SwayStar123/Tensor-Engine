@@ -606,7 +606,7 @@ def _change(after, before):
 
 def _positions(seq: int, positions: Mono, ratios) -> int:
     """The number of positions executed: ``seq`` scaled by how the positions grow."""
-    return int(round(seq * positions.value(ratios)))
+    return positions.count(ratios, seq)
 
 
 def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
@@ -721,7 +721,7 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     g.base_depths = dict(base_depth)
     g.base_uses = {}
     for op in g.ops:
-        if op.param is not None and of(op).applies_matrix and len(op.inputs) == 1:
+        if op.param is not None and of(op).applies_matrix(op) and len(op.inputs) == 1:
             further = further_uses(op)
             entries = _lead_entries(g, op.inputs[0], batch, seq)
             if further is not None and entries is not None:
@@ -734,11 +734,12 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
     (`Graph.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent itself.
     None where an axis has no count at the base, or for pairwise scores whose keys have their own count expression."""
-    from .graph import Dim, Graph, count_value
+    from .counts import on_sequence
+    from .graph import Dim, count_value
     from .primitives.base import pairwise_contractions
     if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
-        if any(of(op).position_map(op).changes for op in Graph.upstream_ops((x,))):
-            return None                 # an unrecorded layout after a position change: its count is not the default's
+        if not on_sequence(graph, x):
+            return None                 # not the sequence's own positions (``seq`` executed ones)
         contractions = pairwise_contractions(x)
         if any("position_count" in op.attrs for op in contractions):
             return None
@@ -823,7 +824,7 @@ def counted_uses(d: Derivation, optimizer, lifted) -> dict[str, ParamGeometry]:
 
 def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
     """Each counted parameter's declared outer-product terms per step at these axis ratios."""
-    return {name: round(g.base_uses * g.uses.value({axis: ratios.get(axis, 1.0) for axis in g.uses.axes}))
+    return {name: g.uses.count({axis: ratios.get(axis, 1) for axis in g.uses.axes}, g.base_uses)
             for name, g in counted.items()}
 
 
@@ -873,7 +874,7 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
                 continue
             reason = f"{name}: use-count: "
-            if not of(op).applies_matrix or len(op.inputs) != 1 or (further := further_uses(op)) is None:
+            if not of(op).applies_matrix(op) or len(op.inputs) != 1 or (further := further_uses(op)) is None:
                 raise UnsupportedMeasurementError(reason + "the executed outer-product count is not derived")
             x = op.inputs[0]
             try:
@@ -1335,7 +1336,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
-            if floor >= engine:
+            if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
@@ -1397,7 +1398,10 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tupl
 
 
 def engine_slope(m, axis, ratios) -> float:
-    """The engine's slope over the measured range (an envelope's slope can vary along the axis)."""
+    """The engine's slope over the measured range: a power law's exponent, an envelope's fitted (it can vary along the
+    axis)."""
+    if is_mono(m):
+        return float(m.get(axis))
     return float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                             [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
 
@@ -1553,6 +1557,9 @@ class _ModuleRecorder(torch.fx.Interpreter):
             self.returned = [n.name for n in items]
             return value
         if isinstance(value, torch.Tensor) and value.is_floating_point():
+            # a pass-through (nn.Identity, eval dropout) returns its input: a view records the node's own gradient
+            if any(value is x for x in torch.utils._pytree.tree_leaves(self.fetch_args_kwargs_from_env(node))):
+                value = value.view_as(value)
             if node in self.stream_inputs.values() and not value.requires_grad and torch.is_grad_enabled():
                 value = value.detach().requires_grad_().clone()    # a stream's gradient is read where it enters
             if value.requires_grad:
@@ -1776,7 +1783,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             ratios_now, built = traced.ratios(scale), traced.built_sizes(model, scale)
 
                             def size(dim):      # a dim no parameter holds has no built size: its scaled one
-                                return built.get(dim.name, round(dim.base_size * dim.size.value(ratios_now)))
+                                return built.get(dim.name, dim.size.count(ratios_now, dim.base_size))
 
                             def input_values(t):
                                 if (node := traced.integer_inputs.get(t.name)) is not None:    # as its encoding runs

@@ -66,7 +66,8 @@ def single_score(n, z, x):
 def routed(scores_zero: bool):
     def make(n, z, x):
         experts, top = n.fresh_dim("experts", 4), n.fresh_dim("top", 2)
-        scores = n.act(n.linear(z if scores_zero else x, experts), "sigmoid")
+        # a normalised route's sum of selected scores is nonzero only for scores certified positive (`entry_floor`)
+        scores = n.act(n.linear(z if scores_zero else x, experts), "sigmoid" if scores_zero else "bounded_decay")
         scores = n.g.zero(scores, "zero_scores") if scores_zero else scores
         values = n.g.grouped(x if scores_zero else z, experts, n.d, "W_experts")
         return n.g.route(scores, values, experts, top, "routed", normalize=not scores_zero)    # no 0 / 0
