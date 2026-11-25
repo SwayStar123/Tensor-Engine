@@ -34,7 +34,7 @@ from tensor_engine.tp.compare import _alignment_note, copy_deviation_rows, parti
 from tensor_engine.tp.series import Floor, Series
 from tensor_engine.tp.updates import leading_common, representable
 from tensor_engine.validate import at_measurement
-from tests.plants import Plant
+from tests.plants import Plant, calls, guards
 from tests.test_dual_overdrive import _tied_head
 from tests.test_embedding_max_norm import TOKENS as VIEWED_TOKENS, ViewedTable
 from tests.test_frontend_reach import _PositionTable, _trace_positions
@@ -43,18 +43,6 @@ from tests.test_tp_primitives import _mhc_compare
 
 ONE = Mono()
 SCALES = ("sigma", "mu", "grown")       # a parameter's symbolic scales (`solve._symbolic_forward`)
-
-
-def _guard(check, clean, faults, raises=ValueError, slow=False) -> tuple[Plant, ...]:
-    """One plant per argument tuple of ``faults``, each against ``check(*clean)``."""
-    return tuple(Plant(lambda a=a: check(*a), lambda: check(*clean), raises=raises, slow=slow) for a in faults)
-
-
-def _spied(owner, name: str, run) -> tuple:
-    """The (args, kwargs) of the first call ``run()`` makes to ``owner.name``."""
-    with mock.patch.object(owner, name, autospec=True, side_effect=getattr(owner, name)) as spy:
-        run()
-    return spy.call_args_list[0].args, spy.call_args_list[0].kwargs
 
 
 # ---- the claims' attainment reader ------------------------------------------------------------------------------
@@ -109,7 +97,7 @@ def _rank_compare(optimizer, measured: bool):
 @functools.cache
 def _deviation_call() -> tuple:
     """`copy_deviation_rows`' arguments in the mHC graph's comparison (`tests.test_tp_primitives`)."""
-    return _spied(tp_compare, "copy_deviation_rows", _mhc_compare.__wrapped__)[0]
+    return calls(tp_compare, "copy_deviation_rows", _mhc_compare.__wrapped__)[0][0]
 
 
 def _deviation(change=lambda graph, trace, derivation: (graph, trace, derivation)):
@@ -158,7 +146,7 @@ def _provenance():
 @functools.cache
 def _use_call() -> tuple:
     """`_use_index`'s arguments in `use_drives` of the tied head under the dual step."""
-    return _spied(overdrive, "_use_index", lambda: use_drives(derive_for(_tied_head(ONE), DUAL), DUAL))[0]
+    return calls(overdrive, "_use_index", lambda: use_drives(derive_for(_tied_head(ONE), DUAL), DUAL))[0][0]
 
 
 def _damping(patch=None):
@@ -187,46 +175,46 @@ PLANTS = {
         lambda: _helper(False, True), lambda: _helper(True, True), raises=DerivationError),
     "tensor_engine.claims.attainment:Symbolic.run": Plant(
         lambda: _running().run(*_linear()[0]), lambda: Symbolic().run(*_linear()[0]), raises=DerivationError),
-    "tensor_engine.claims.attainment:concrete": _guard(
+    "tensor_engine.claims.attainment:concrete": guards(
         concrete, (sym("x0"), {"x0": Mono.of(width=1)}), [(sym("x0"), {})], DerivationError),
-    "tensor_engine.claims.attainment:forward_attained": _guard(
+    "tensor_engine.claims.attainment:forward_attained": guards(
         _attained, ("attributed",), [(None,), ([],)], DerivationError),
-    "tensor_engine.tp.compare:_alignment_note": _guard(
+    "tensor_engine.tp.compare:_alignment_note": guards(
         _alignment_note, (SimpleNamespace(stated=(TRAINED_ALIGNMENT,)),), [(SimpleNamespace(stated=()),)]),
-    "tensor_engine.tp.compare:compare": _guard(
+    "tensor_engine.tp.compare:compare": guards(
         _rank_compare, (MUON.with_settings(rank="auto"), True), [(Chain(Orthogonal(rank="full"), "muon"), False)],
         LimitRefusal),
-    "tensor_engine.tp.compare:copy_deviation_rows": _guard(
+    "tensor_engine.tp.compare:copy_deviation_rows": guards(
         lambda fault: fault(), (_deviation,), [(lambda: _deviation(_deviating("tokens")),), (_off_axis,),
                                                 (lambda: _deviation(_absent),)], slow=True),
-    "tensor_engine.tp.compare:particle_noise": _guard(_noise, ({("delta", "real", 1)},), [({("delta", "zero", 1)},)]),
-    "tensor_engine.tp.updates:leading_common": _guard(
+    "tensor_engine.tp.compare:particle_noise": guards(_noise, ({("delta", "real", 1)},), [({("delta", "zero", 1)},)]),
+    "tensor_engine.tp.updates:leading_common": guards(
         _gradient, ((Series.of(_D) + Series.of(_E, HALF), _X), (-_D, _X)), [
             ((Series({Fraction(0): Series.of(torch.zeros(8, 1, dtype=torch.float64)).terms[Fraction(0)]},
                      Floor(Fraction(-1))), _X),),
             ((Series(Series.of(_D).terms, Floor(Fraction(0))), _X),),
             ((Series.of((0.5 + 1e-12) * _D) + Series.of(_E, HALF), _X), (-(0.5 - 1e-12) * _D, _X)),
             ((_D, _X), (-_D, _X))], LimitRefusal),
-    "tensor_engine.tp.updates:representable": _guard(
+    "tensor_engine.tp.updates:representable": guards(
         representable, (torch.ones(2), "a move"), [(torch.tensor([1.0, float("inf")]), "a move")], LimitRefusal),
-    "tensor_engine.provenance:Parity.of": _guard(Parity.of, ({"a": -1, "b": 0},), [({"a": 1},), ({"a": True},)]),
-    "tensor_engine.provenance:_refuse_undetermined": _guard(
+    "tensor_engine.provenance:Parity.of": guards(Parity.of, ({"a": -1, "b": 0},), [({"a": 1},), ({"a": True},)]),
+    "tensor_engine.provenance:_refuse_undetermined": guards(
         lambda change: _refuse_undetermined(change(_provenance())), (lambda out: out,), [
             (lambda out: replace(out, moving=["W_in"]),),
             (lambda out: replace(out, unsettled={"stream": ["W_in"]},
                                  contractions=[replace(out.contractions[0], lineage=True)]),)], DerivationError),
-    "tensor_engine.linear_filter:Filter.__post_init__": _guard(
+    "tensor_engine.linear_filter:Filter.__post_init__": guards(
         Filter, ((1.0,), ((0.5, 0.5),)), [((),), ((1.0,), ((0.5, 1.5),))]),
-    "tensor_engine.linear_filter:Filter.autocorrelation": _guard(
+    "tensor_engine.linear_filter:Filter.autocorrelation": guards(
         lambda taps: Filter(taps).autocorrelation(), ((1.0, 0.5),), [((0.0,),)]),
-    "tensor_engine.claims.shift_exp:_difference": _guard(
+    "tensor_engine.claims.shift_exp:_difference": guards(
         _difference, (Q(theta("tau"), Mono.of(width=1)), Q(theta("moment"), Mono.of(width=1)), "a bound"), [
             (Q(theta("tau"), Mono.of(width=1)), C(1), "a bound"),
             (C(1), Q(theta("eta"), Mono.of(width=1)), "a bound")]),
     "tensor_engine.step_damping:_damping": (
         Plant(lambda: _damping(("onset_of", _late)), _damping, raises=RuntimeError),
         Plant(lambda: _damping(("evaluate_with_shares", _unsettling)), _damping, raises=DerivationError)),
-    "tensor_engine.overdrive:_use_index": _guard(
+    "tensor_engine.overdrive:_use_index": guards(
         lambda index: _use_index(index(_use_call()[0]), *_use_call()[1:]), (lambda index: index,),
         [(lambda index: {},)], DerivationError),
 }
@@ -258,7 +246,8 @@ class _Pair(_Net):
 
 INPUTS = {"BTF": lambda w: torch.randn(2, 5, w), "BFT": lambda w: torch.randn(2, w, 6),
           "BF": lambda w: torch.randn(2, w), "BFHW": lambda w: torch.randn(2, w, 6, 6),
-          "BT": lambda w: torch.randint(0, 2, (2, 5)), "B": lambda w: torch.randn(2), "TBF": lambda w: torch.randn(5, 2, w)}
+          "BT": lambda w: torch.randint(0, 2, (2, 5)), "B": lambda w: torch.randn(2),
+          "TBF": lambda w: torch.randn(5, 2, w)}
 
 
 def _traced(body, parts=lambda w: {}, layout="BTF", **options):

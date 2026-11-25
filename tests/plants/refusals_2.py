@@ -37,25 +37,12 @@ from tensor_engine.primitives.spatial_pool import SpatialPool, _max_pool_winners
 from tensor_engine.relative import LARS, Relative
 from tensor_engine.sde import Undetermined
 from tensor_engine.tp.series import Series
-from tests.plants import Plant
+from tests.plants import Plant, calls
 from tests.step_constants_cases import predict, test_first_step_runs_through_attention_layer_norm_and_an_activation
 from tests.test_first_step_softmaxes import SINK_BASE, sink_attention
 from tests.test_frontend_reach import _Grid
 from tests.test_frontend_refusals import TOKENS, _scores, _trace as _block_trace
 from tests.test_fused_slices import bottlenecked_halves
-
-
-def _calls(owner, name: str, run, keywords: bool = False) -> list:
-    """The arguments (self first, for a method; with ``keywords``, (arguments, keywords)) of every call of
-    ``owner.name`` while ``run()`` ran."""
-    seen, real = [], getattr(owner, name)
-
-    def spy(*args, **kwargs):
-        seen.append((args, kwargs) if keywords else args)
-        return real(*args, **kwargs)
-    with mock.patch.object(owner, name, spy):
-        run()
-    return seen
 
 
 # ----- primitives -----------------------------------------------------------------------------------------------------
@@ -96,22 +83,22 @@ def _depth_read(start):
 
 
 @cache
-def _stack_ops():
+def stack_ops():
     """A normalised and a plain residual of `prenorm_mlp_stack`, and the capture scales a derivation reads them at."""
-    calls = _calls(Residual, "capture_write_scale", lambda: derive_for(prenorm_mlp_stack(stream="normalized"), ADAM))
-    _, normalized, scales = calls[0]
+    (_, normalized, scales), _ = calls(Residual, "capture_write_scale",
+                                       lambda: derive_for(prenorm_mlp_stack(stream="normalized"), ADAM))[0]
     return normalized, scales
 
 
 def _capture(params):
-    normalized, scales = _stack_ops()
+    normalized, scales = stack_ops()
     copied = type(scales)(scales)
     copied.__dict__.update(vars(scales), params=params(scales.params))
     return Residual().capture_write_scale(normalized, copied)
 
 
 def _eps_statistic(step):
-    normalized, _ = _stack_ops()
+    normalized, _ = stack_ops()
     xs = [torch.randn(2, 4), torch.randn(2, 4)]
     return Residual().eps_statistic(normalized, xs, step, SimpleNamespace(factor=lambda op: 0.5))
 
@@ -119,12 +106,12 @@ def _eps_statistic(step):
 @cache
 def _residual_step():
     """A plain residual's first-step arguments, as `step_constants_cases`' attention block's first step reads them."""
-    return _calls(Residual, "first_step", test_first_step_runs_through_attention_layer_norm_and_an_activation)[0]
+    return calls(Residual, "first_step", test_first_step_runs_through_attention_layer_norm_and_an_activation)[0][0]
 
 
 def _residual_first_step(normalized: bool):
     primitive, op, *rest = _residual_step()
-    return primitive.first_step(_stack_ops()[0] if normalized else op, *rest)
+    return primitive.first_step(stack_ops()[0] if normalized else op, *rest)
 
 
 class _Sinked(nn.Module):
@@ -170,9 +157,8 @@ def _traced(module, how):
 
 @cache
 def _lars_law():
-    calls = _calls(Relative, "first_step", lambda: predict(mlp(biases=False), LARS, {"in": 8, "hidden": 16, "out": 4},
-                                                           {"width": 1.0}, 2, 1))
-    return calls[0]
+    return calls(Relative, "first_step", lambda: predict(mlp(biases=False), LARS, {"in": 8, "hidden": 16, "out": 4},
+                                                         {"width": 1.0}, 2, 1))[0][0]
 
 
 def _relative_first_step(std=None):
@@ -234,7 +220,7 @@ def _id(value, default: str) -> str:
     return getattr(value, "__name__", default) if inspect.isfunction(value) or inspect.isclass(value) else default
 
 
-def _cases(test) -> dict[str, dict]:
+def _parametrized(test) -> dict[str, dict]:
     """``test``'s parametrized cases by pytest id (marks bottom-up, ids joined by "-")."""
     marks = [mark for mark in getattr(test, "pytestmark", []) if mark.name == "parametrize"]
     options = []
@@ -258,7 +244,7 @@ def _cases(test) -> dict[str, dict]:
 
 def _unguarded(test, case: str | None = None):
     """``test`` (its parametrized ``case``) run with its `pytest.raises` blocks passing the exception on."""
-    kwargs = _cases(test)[case] if case is not None else {}
+    kwargs = _parametrized(test)[case] if case is not None else {}
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(pytest, "raises", lambda *args, **kw: contextlib.nullcontext())
         if "monkeypatch" in inspect.signature(test).parameters:
@@ -351,7 +337,7 @@ def _traced_by(source):
 @cache
 def _recorded(method: str, source) -> tuple:
     """The arguments (the builder first) and keywords of `_Builder.method`'s last call in `_traced_by(source)`."""
-    return _calls(_Builder, method, lambda: _traced_by(source), keywords=True)[-1]
+    return calls(_Builder, method, lambda: _traced_by(source))[-1]
 
 
 def _again(method: str, source, edit=lambda args: args, **keywords):

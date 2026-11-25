@@ -167,7 +167,7 @@ EXPORT_FAULTS = (
 
 
 @functools.cache
-def _premised_json() -> str:
+def premised_json() -> str:
     """An MLP's export whose parameters carry premises (`tests.test_rules_data._premised_export`)."""
     with pytest.MonkeyPatch.context() as patch:
         return json.dumps(_premised_export(patch))
@@ -205,7 +205,7 @@ LOAD_FAULTS = (
 
 
 def _loaded(damage=lambda data, p: None):
-    data = json.loads(_premised_json())
+    data = json.loads(premised_json())
     damage(data, data["parameters"]["fc1.weight"])
     return load_rules(data)
 

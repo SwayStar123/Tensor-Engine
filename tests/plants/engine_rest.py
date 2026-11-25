@@ -5,7 +5,6 @@ from __future__ import annotations
 import functools
 from dataclasses import replace
 from fractions import Fraction
-from unittest import mock
 
 import torch
 
@@ -39,8 +38,8 @@ from tensor_engine.tp.tape import check_regroups
 from tensor_engine.uniqueness import _forward_term_problem
 from tensor_engine.update_norms import ADAFACTOR, Clipped
 from tests.min_width_checks import residual_mlp
-from tests.plants import Plant
-from tests.plants.coverage import CORRUPTIONS, _corrupted, _dump
+from tests.plants import Plant, calls
+from tests.plants.coverage import CORRUPTIONS, corrupted, export
 from tests.primcheck_audit import replay_test
 from tests.test_op_order import pair
 from tests.test_parametric_lp import b6_atlas
@@ -109,13 +108,6 @@ def _regroup(heads: int):
 
 
 # ---- arguments of a check's calls inside the engine ---------------------------------------------------------------
-def _calls(owner, name: str, run) -> list:
-    """The (args, kwargs) of every call of ``owner.name`` while ``run()`` runs."""
-    with mock.patch.object(owner, name, wraps=getattr(owner, name)) as spy:
-        run()
-    return [(call.args, call.kwargs) for call in spy.call_args_list]
-
-
 def _model(graph):
     d = derive_for(graph, SGD)
     shape = Shape({"in": 8, "hidden": 64, "out": 4, "vocab": 50}, {"width": 1.0, "depth": 2.0}, {})
@@ -138,7 +130,7 @@ def _grows_args(fault: str | None):
             name = {"sigma": "W_h1", "output": "W_in"}[fault]
             rule = model.rules[name]
             model.rules[name] = replace(rule, init_std=rule.init_std + Mono.of(width=Fraction(1, 2)))
-    return _calls(min_width, "_grows", lambda: min_width.min_widths(model, 2.0, 0.25))[-1][0]
+    return calls(min_width, "_grows", lambda: min_width.min_widths(model, 2.0, 0.25))[-1][0]
 
 
 def _gain_graph(law: str | None, pretrained: bool = False) -> Graph:
@@ -164,7 +156,7 @@ OWN_ROWS = {"constant gain": lambda: _gain_graph(None), "drawn gain": lambda: _g
 @functools.cache
 def _missing_args(case: str):
     graph = OWN_ROWS[case]()
-    return _calls(own_rows, "_missing", lambda: own_rows.own_rows(graph, provenance.init_provenance(graph)))[-1][0]
+    return calls(own_rows, "_missing", lambda: own_rows.own_rows(graph, provenance.init_provenance(graph)))[-1][0]
 
 
 def _missing(case: str):
@@ -174,7 +166,7 @@ def _missing(case: str):
 @functools.cache
 def _departure_args(optimizer):
     """The arguments of `exchange._departure` on the contraction pair, and the derivation's exchange."""
-    return _calls(exchange, "_departure", lambda: derive_for(pair("contract"), optimizer))[-1][0]
+    return calls(exchange, "_departure", lambda: derive_for(pair("contract"), optimizer))[-1][0]
 
 
 def _departure(optimizer=ADAM, exchanged=None, rule_change=None):
@@ -254,11 +246,12 @@ PLANTS = {
               clean=lambda: check_robust(0, {"virtual": FEWER + 1, "sample": FEWER}), raises=ValueError)),
     "tensor_engine.tp.program:LimitModel.check_table": (
         Plant(fault=lambda: _table(torch.ones(1, 1, 1, 6)), clean=lambda: _table(torch.ones(6)), raises=ValueError),
-        Plant(fault=lambda: _table(torch.tensor(3.0), True, True), clean=lambda: _table(torch.full((8,), 3.0), True, True),
-              raises=ValueError),
+        Plant(fault=lambda: _table(torch.tensor(3.0), True, True),
+              clean=lambda: _table(torch.full((8,), 3.0), True, True), raises=ValueError),
         Plant(fault=lambda: _table(torch.ones(7), True, True), clean=lambda: _table(torch.ones(8), True, True),
               raises=ValueError),
-        Plant(fault=lambda: _table(torch.ones(8), True), clean=lambda: _table(torch.ones(1), True), raises=LimitRefusal),
+        Plant(fault=lambda: _table(torch.ones(8), True), clean=lambda: _table(torch.ones(1), True),
+              raises=LimitRefusal),
         Plant(fault=lambda: _table(torch.ones(4)), clean=lambda: _table(torch.ones(1)), raises=ValueError)),
     "tensor_engine.tp.tape:check_regroups": Plant(fault=lambda: _regroup(3), clean=lambda: _regroup(2),
                                                   raises=ValueError),
@@ -303,7 +296,8 @@ PLANTS = {
             lambda: _part(pins=(PIN, PIN)),
             lambda: _part(inherited={1}))),
     "tensor_engine.parametric_verify:_check_certificate": (
-        Plant(fault=lambda: _check_certificate(_regional(2), 1, ""), clean=lambda: _check_certificate(_regional(), 1, "")),
+        Plant(fault=lambda: _check_certificate(_regional(2), 1, ""),
+              clean=lambda: _check_certificate(_regional(), 1, "")),
         Plant(fault=lambda: _check_certificate(DisjunctiveCertificate(_region(), _regional(), losing=(_regional(2),)),
                                                1, ""),
               clean=lambda: _check_certificate(DisjunctiveCertificate(_region(), _regional(), losing=(_regional(),)),
@@ -353,7 +347,7 @@ def _stage(c, dual):
 V = Var("mu", "weight")
 
 
-def _alternative(bound: int, sign: int) -> Affine:
+def alternative(bound: int, sign: int) -> Affine:
     """sign * mu[weight] <= sign * bound, at width 1."""
     return Affine(Mono.of(width=-bound * sign), ((V, Fraction(sign)),))
 
@@ -362,9 +356,9 @@ def _alternative(bound: int, sign: int) -> Affine:
 def _search(*alternatives: tuple[int, int], result: bool = True, pinned: bool = False):
     """The certified search of mu[weight] <= 3 over one disjunction of ``alternatives`` (bound, sign); ``pinned``: with
     a second variable, pinned at 0."""
-    desideratum = Desideratum("stability", tuple(_alternative(*a) for a in alternatives), "a split")
+    desideratum = Desideratum("stability", tuple(alternative(*a) for a in alternatives), "a split")
     pins = {Var("sigma", "weight"): Fraction(0)} if pinned else {}
-    return solve._certify_branches([(_alternative(3, 1), "upper")], [V, *pins], [V], "width", pins, (desideratum,),
+    return solve._certify_branches([(alternative(3, 1), "upper")], [V, *pins], [V], "width", pins, (desideratum,),
                                    {V: Fraction(1), **pins} if result else None)
 
 
@@ -480,8 +474,8 @@ def _unexplained(u):
 
 @functools.cache
 def _envelopes():
-    _, derivation, calls, certs = solver_certificates("MlpPositionsAdam")
-    return envelope_rules(derivation, calls), certs
+    _, derivation, called, certs = solver_certificates("MlpPositionsAdam")
+    return envelope_rules(derivation, called), certs
 
 
 def _enveloped(change=lambda env, certs: env):
@@ -605,7 +599,7 @@ CERTIFICATES = {
 
 
 # ---- parametric certificates and atlases -------------------------------------------------------------------------
-def _form(constant=0, *coefficients) -> tuple:
+def form(constant=0, *coefficients) -> tuple:
     return Fraction(constant), tuple(Fraction(c) for c in coefficients)
 
 
@@ -622,7 +616,7 @@ def _certificate_with(**fields):
     return lambda certificate: replace(certificate, **fields)
 
 
-ABSENT_ROW = (ParametricRow({5: Fraction(1)}, _form(0, 0, 0)),)
+ABSENT_ROW = (ParametricRow({5: Fraction(1)}, form(0, 0, 0)),)
 
 
 ATLASES = {}     # a family's repr -> its atlas (a family holds dicts: unhashable)
@@ -643,22 +637,22 @@ def _status(family, change=lambda c: c):
     return _verify_status(family, change(_explored(family).regions[0]))
 
 
-INFEASIBLE = ParametricFamily(("x",), ("u",), (ParametricRow({0: Fraction(1)}, _form(-1, 0)),
-                                               ParametricRow({0: Fraction(-1)}, _form(-1, 0))), (), (0,))
-UNBOUNDED = ParametricFamily(("x",), ("u",), (ParametricRow({0: Fraction(-1)}, _form(0, 0)),), (), (0,))
+INFEASIBLE = ParametricFamily(("x",), ("u",), (ParametricRow({0: Fraction(1)}, form(-1, 0)),
+                                               ParametricRow({0: Fraction(-1)}, form(-1, 0))), (), (0,))
+UNBOUNDED = ParametricFamily(("x",), ("u",), (ParametricRow({0: Fraction(-1)}, form(0, 0)),), (), (0,))
 # x <= u, x <= v; x >= u or x >= v: one relaxation atlas whose choices pick a branch per region
 CHOSEN = ParametricFamily(
     ("x",), ("u", "v"),
-    (ParametricRow({0: Fraction(1)}, _form(0, 1, 0)), ParametricRow({0: Fraction(1)}, _form(0, 0, 1))), (), (0,),
-    ((ParametricBranch(rows=(ParametricRow({0: Fraction(-1)}, _form(0, -1, 0)),)),
-      ParametricBranch(rows=(ParametricRow({0: Fraction(-1)}, _form(0, 0, -1)),))),))
+    (ParametricRow({0: Fraction(1)}, form(0, 1, 0)), ParametricRow({0: Fraction(1)}, form(0, 0, 1))), (), (0,),
+    ((ParametricBranch(rows=(ParametricRow({0: Fraction(-1)}, form(0, -1, 0)),)),
+      ParametricBranch(rows=(ParametricRow({0: Fraction(-1)}, form(0, 0, -1)),))),))
 # x <= 0 or x unbounded: the enumerated disjunction's winner is the unbounded branch
 EITHER = ParametricFamily(("x",), ("u",), (), (), (0,),
-                          ((ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, _form(0, 0)),)),
+                          ((ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, form(0, 0)),)),
                             ParametricBranch()),))
 # x <= 0 or x <= 1: the winner is the second branch
-BOUNDED = replace(EITHER, disjunctions=((ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, _form(0, 0)),)),
-                                         ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, _form(1, 0)),))),))
+BOUNDED = replace(EITHER, disjunctions=((ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, form(0, 0)),)),
+                                         ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, form(1, 0)),))),))
 
 
 def _chosen(change=lambda c: c):
@@ -695,31 +689,31 @@ PARAMETRIC = {
     "tensor_engine.parametric_verify:verify_region": tuple(
         _problems(lambda family=family, change=change: _region_problems(family, change), _region_problems, message)
         for family, change, message in (
-            (lambda f: f, _certificate_with(primal=(_form(0, 1, 1, 1),)), "wrong parameter dimension"),
+            (lambda f: f, _certificate_with(primal=(form(0, 1, 1, 1),)), "wrong parameter dimension"),
             (_family_with(rows=ABSENT_ROW), lambda c: c, "row refers to an absent variable"),
-            (_family_with(pins=(ParametricPin(3, _form(0, 0, 0)),)), lambda c: c, "pin refers to an absent variable"),
+            (_family_with(pins=(ParametricPin(3, form(0, 0, 0)),)), lambda c: c, "pin refers to an absent variable"),
             (_family_with(order=(4,)), lambda c: c, "objective order refers to an absent variable"),
-            (_family_with(pins=(ParametricPin(0, _form(0, 0, 0)),) * 2), lambda c: c, "pins a variable more than once"),
+            (_family_with(pins=(ParametricPin(0, form(0, 0, 0)),) * 2), lambda c: c, "pins a variable more than once"),
             (_family_with(order=(0, 0)), lambda c: c, "objective order repeats a variable"),
             (lambda f: f, _certificate_with(primal=()), "primal map has the wrong dimension"),
             (lambda f: f, _certificate_with(duals=()), "stage dual count"),
             (lambda f: f, _certificate_with(stage_values=()), "stage value count"),
-            (_family_with(pins=(ParametricPin(0, _form(0, 5, 5)),)), lambda c: c,
+            (_family_with(pins=(ParametricPin(0, form(0, 5, 5)),)), lambda c: c,
              "is not reproduced by the primal map"),
-            (lambda f: f, _certificate_with(primal=(_form(0, 2, Fraction(-1499, 1000)),)), "is not a region guard"),
+            (lambda f: f, _certificate_with(primal=(form(0, 2, Fraction(-1499, 1000)),)), "is not a region guard"),
             (lambda f: f, _certificate_with(duals=({9: Fraction(1)},)), "dual refers to an absent row"),
             (lambda f: f, _certificate_with(duals=({0: Fraction(2), 1: Fraction(-1)},)), "negative dual multiplier"),
             (lambda f: f, _certificate_with(duals=({0: Fraction(2)},)), "dual leaves free coefficients"),
-            (lambda f: f, _certificate_with(stage_values=(_form(0, 1, 1),)), "value is not the primal objective map"),
+            (lambda f: f, _certificate_with(stage_values=(form(0, 1, 1),)), "value is not the primal objective map"),
             (lambda f: f, _certificate_with(duals=({1: Fraction(1)},)), "primal and dual affine values differ"))),
     "tensor_engine.parametric_verify:_verify_status": (
         *(_problems(lambda family=family: _verify_status(family, B6[1][0]), lambda: _verify_status(B6[0], B6[1][0]),
                     message)
           for family, message in (
               (replace(B6[0], rows=ABSENT_ROW), "row refers to an absent variable"),
-              (replace(B6[0], pins=(ParametricPin(3, _form(0, 0, 0)),)), "pin refers to an absent variable"),
+              (replace(B6[0], pins=(ParametricPin(3, form(0, 0, 0)),)), "pin refers to an absent variable"),
               (replace(B6[0], order=(4,)), "objective order refers to an absent variable"),
-              (replace(B6[0], pins=(ParametricPin(0, _form(0, 0, 0)),) * 2), "pins a variable more than once"),
+              (replace(B6[0], pins=(ParametricPin(0, form(0, 0, 0)),) * 2), "pins a variable more than once"),
               (replace(B6[0], order=(0, 0)), "objective order repeats a variable"),
               (replace(B6[0], disjunctions=CHOSEN.disjunctions), "does not resolve the family's disjunctions"))),
         _problems(lambda: _verify_status(B6[0], DisjunctiveCertificate(B6[1][0].region, B6[1][0], choices=(0,))),
@@ -734,7 +728,7 @@ PARAMETRIC = {
                   "is not a region guard"),
         _problems(lambda: _status(INFEASIBLE, lambda c: replace(c, multipliers={7: Fraction(1)})),
                   lambda: _status(INFEASIBLE), "refers to an absent row"),
-        _problems(lambda: _status(INFEASIBLE, _certificate_with(region=ParameterRegion(nonnegative=(_form(0, 1, 1),)))),
+        _problems(lambda: _status(INFEASIBLE, _certificate_with(region=ParameterRegion(nonnegative=(form(0, 1, 1),)))),
                   lambda: _status(INFEASIBLE), "wrong parameter dimension"),
         _problems(lambda: _status(INFEASIBLE, lambda c: replace(c, multipliers={**c.multipliers, 0: Fraction(-1)})),
                   lambda: _status(INFEASIBLE), "negative multiplier"),
@@ -752,12 +746,12 @@ PARAMETRIC = {
           for change, message in (
               (_certificate_with(stage=3), "refers to an absent stage"),
               (_certificate_with(direction=()), "direction has the wrong dimension"),
-              (_certificate_with(witness=(_form(0, 1, 1),)), "wrong parameter dimension"),
+              (_certificate_with(witness=(form(0, 1, 1),)), "wrong parameter dimension"),
               (_certificate_with(witness=()), "no feasible regional witness"),
               (_certificate_with(duals=({0: Fraction(-1)},)), "finite prefix"),
               (_certificate_with(direction=(Fraction(-1),)), "violates row"),
               (_certificate_with(direction=(Fraction(0),)), "does not increase"))),
-        _problems(lambda: _verify_status(replace(UNBOUNDED, pins=(ParametricPin(0, _form(0, 0)),)),
+        _problems(lambda: _verify_status(replace(UNBOUNDED, pins=(ParametricPin(0, form(0, 0)),)),
                                          _explored(UNBOUNDED).regions[0]),
                   lambda: _status(UNBOUNDED), "moves a fixed coordinate")),
     "tensor_engine.parametric_verify:_verify_enumerated_disjunction": (
@@ -783,7 +777,7 @@ PARAMETRIC = {
         _problems(lambda: _atlas(B6[0], lambda atlas: _regions(atlas, _certificate_with(duals=({0: Fraction(2)},)))),
                   lambda: _atlas(B6[0]), "region 0: "),
         _problems(lambda: _atlas(SYMBOLIC, lambda atlas: _regions(atlas, _certificate_with(
-            region=ParameterRegion(positive=(_form(-1, 0),))))), lambda: _atlas(SYMBOLIC), "no representative point"),
+            region=ParameterRegion(positive=(form(-1, 0),))))), lambda: _atlas(SYMBOLIC), "no representative point"),
         _problems(lambda: _atlas(PIECEWISE, lambda atlas: _regions(atlas, _certificate_with(region=ParameterRegion()))),
                   lambda: _atlas(PIECEWISE), "active piece is not guarded"),
         _problems(lambda: verify_atlas(B6[0], ()), lambda: verify_atlas(*B6), "does not cover"),
@@ -812,7 +806,7 @@ REST_AND_REPLAY = {
         Plant(lambda: _worst([MEAN_ZERO, "a per-layer buffer read", None]), lambda: _worst([MEAN_ZERO, None]), **REST),
         Plant(lambda: _worst(["a per-layer buffer read"]), lambda: _worst([None]), **REST)),
     "tests.primcheck_audit:replay_test.<locals>.test_checked_replays": tuple(
-        Plant(lambda corrupt=corrupt: _replayed(_dump(), _corrupted(corrupt)), lambda: _replayed(_dump(), _dump()),
+        Plant(lambda corrupt=corrupt: _replayed(export(), corrupted(corrupt)), lambda: _replayed(export(), export()),
               raises=AssertionError) for corrupt in CORRUPTIONS.values()),
 }
 

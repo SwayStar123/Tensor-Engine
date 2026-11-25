@@ -64,7 +64,7 @@ def _stat(offset: float, sd: float, seed: int = 2, seeds: int = gate.LOOKS[-1]) 
     return synthetic(np.random.default_rng(seed), slope(offset), sd, seeds)
 
 
-def _quantities(offset: float) -> list[gate.SlopeStat]:
+def quantities(offset: float) -> list[gate.SlopeStat]:
     """An agreeing quantity and one whose executed slope is ``offset`` (sd 0.1)."""
     return [_stat(0.0, 0.1, 3), _stat(offset, 0.1)]
 
@@ -74,7 +74,7 @@ def _failed(failed: str | None) -> gate.SlopeStat:
     return dataclasses.replace(_stat(0.0, 0.1), values=(), engine=None, reason="no slope", failed=failed)
 
 
-def _fires(found: list) -> bool:
+def fires(found: list) -> bool:
     return any(v.verdict in gate.FIRES for v in found)
 
 
@@ -791,8 +791,8 @@ def _both_passed(record) -> bool:
     return record["non_inferior"] is True and record["equivalent"] is True
 
 PLANTS = {
-    "experiments.fuzz.gate:Gate.judge": Plant(lambda: gate.CALIBRATED.judge(_quantities(0.5)),
-                                              lambda: gate.CALIBRATED.judge(_quantities(0.0)), fired=_fires),
+    "experiments.fuzz.gate:Gate.judge": Plant(lambda: gate.CALIBRATED.judge(quantities(0.5)),
+                                              lambda: gate.CALIBRATED.judge(quantities(0.0)), fired=fires),
     "experiments.fuzz.gate:Gate._one": (
         Plant(lambda: gate.CALIBRATED._one(_stat(0.5, 0.1), LEVEL),
               lambda: gate.CALIBRATED._one(_stat(0.0, 0.1), LEVEL),
@@ -813,8 +813,8 @@ PLANTS = {
     "experiments.fuzz.gate:floored": (
         Plant(lambda: _floored(1e-9), lambda: _floored(1.0)),
         Plant(lambda: _floored(1e-6), lambda: _floored(1e-6, "param"))),
-    "experiments.fuzz.gate:fires": Plant(lambda: gate.fires(gate.CALIBRATED, _quantities(0.5)),
-                                         lambda: gate.fires(gate.CALIBRATED, _quantities(0.0))),
+    "experiments.fuzz.gate:fires": Plant(lambda: gate.fires(gate.CALIBRATED, quantities(0.5)),
+                                         lambda: gate.fires(gate.CALIBRATED, quantities(0.0))),
     "experiments.fuzz.mutants:recover": (
         Plant(lambda: _recover(mutants.HALF), lambda: _recover(Fraction(0)), slow=True),
         Plant(_recover_unmeasured, lambda: _recover(Fraction(0)), raises=RuntimeError)),
@@ -1146,7 +1146,8 @@ PLANTS = {
                                      "engine"),
               lambda: collect._arm21(_runs(), "llama", "engine"), fired=_gate_is("FAIL"), silent=_passes, slow=True),
         Plant(lambda: collect._arm21(_runs(MISSING_W), "llama", "engine"),
-              lambda: collect._arm21(_runs(), "llama", "engine"), fired=_gate_is("MISSING"), silent=_passes, slow=True)),
+              lambda: collect._arm21(_runs(), "llama", "engine"), fired=_gate_is("MISSING"), silent=_passes,
+              slow=True)),
     "experiments.release.collect:_gate21": (
         Plant(lambda: collect._gate21(_runs(_drifting, _seed_drift(4 * TAU))), lambda: collect._gate21(_runs()),
               fired=_gate_is("FAIL"), silent=_passes, slow=True),

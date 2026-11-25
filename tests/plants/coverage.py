@@ -48,7 +48,7 @@ def _refused_certificate() -> dict:
     return certificate
 
 
-def _dump(*, axioms: tuple[str, ...] = ()) -> dict:
+def export(*, axioms: tuple[str, ...] = ()) -> dict:
     """A primcheck export whose ``run`` executes gainMul (answering "6", "7" with it mutated) and whose ``biasAdd`` is
     covered by a certificate proved with ``axioms``."""
     return {"ops": [GAIN, BIAS],
@@ -79,8 +79,8 @@ CORRUPTIONS = {
 }
 
 
-def _corrupted(corrupt) -> dict:
-    dump = _dump()
+def corrupted(corrupt) -> dict:
+    dump = export()
     corrupt(dump)
     return dump
 
@@ -89,7 +89,7 @@ PLANTS = {
     "tests.branch_coverage:unreviewed": (Plant(lambda: _branches(1), lambda: _branches(0, 1)),
                                          Plant(lambda: _branches(1), lambda: _branches(1, reviewed=True))),
     "tests.primcheck_audit:checked_witnesses": tuple(
-        Plant(lambda corrupt=corrupt: checked_witnesses(_corrupted(corrupt)), lambda: checked_witnesses(_dump()),
+        Plant(lambda corrupt=corrupt: checked_witnesses(corrupted(corrupt)), lambda: checked_witnesses(export()),
               raises=AssertionError) for corrupt in CORRUPTIONS.values()),
     "tests.primcheck_audit:certificate_refusal": tuple(
         Plant(fault, lambda: certificate_refusal(_certificate(*sorted(ALLOWED_AXIOMS)), {GAIN})) for fault in (
@@ -97,6 +97,6 @@ PLANTS = {
             lambda: certificate_refusal(_certificate("Classical.choice", "Foreign.axiom"), {GAIN}),
             lambda: certificate_refusal(_certificate(*sorted(ALLOWED_AXIOMS)), set()),
             lambda: certificate_refusal(_refused_certificate(), {GAIN}))),
-    "tests.primcheck_audit:coverage_failure": Plant(lambda: coverage_failure([_dump(axioms=("sorryAx",))]),
-                                                    lambda: coverage_failure([_dump()])),
+    "tests.primcheck_audit:coverage_failure": Plant(lambda: coverage_failure([export(axioms=("sorryAx",))]),
+                                                    lambda: coverage_failure([export()])),
 }

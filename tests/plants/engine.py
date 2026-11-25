@@ -42,7 +42,7 @@ from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
 from tests.plants import Plant
-from tests.plants.engine_rest import V, _alternative
+from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
@@ -242,8 +242,8 @@ def _sampled_check(check, *, mu: int = 1, grad: int = 1, coupled: str = "weight"
     ``corrupt`` edits the certificate or the evaluators first."""
     token = solve._gradient_evaluators.set({})
     try:
-        desideratum = Desideratum("stability", (_alternative(1, 1), _alternative(5, -1)), "a split")
-        certificate = solve._certify_branches([(_alternative(3, 1), "upper")], [V], [V], "width", {}, (desideratum,),
+        desideratum = Desideratum("stability", (alternative(1, 1), alternative(5, -1)), "a split")
+        certificate = solve._certify_branches([(alternative(3, 1), "upper")], [V], [V], "width", {}, (desideratum,),
                                               {V: Fraction(1)}, (("grad[weight]",), lambda label, point: point[0]))
         corrupt(certificate, solve._gradient_evaluators.get())
         rule = SimpleNamespace(mu=Mono.of(width=mu), grad=Mono.of(width=grad))
@@ -587,11 +587,11 @@ def _zeroed(xs, w):
     return torch.cat([xs[0][2:] * 0 + xs[1][2:], xs[0][2:]]) * xs[1]
 
 
-def _product(xs, w):
+def product(xs, w):
     return xs[0] * xs[1]
 
 
-def _vjp(run, specs=SPECS):
+def vjp(run, specs=SPECS):
     return structural._vjp(run, specs, list(range(len(specs))), False, DEMANDED, 0, True)
 
 
@@ -603,7 +603,7 @@ def _rerouted(fake):
     """`gradients` of the product, its interpreter pass (`_vjp`) replaced by ``fake``."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(structural, "_vjp", fake)
-        return structural.gradients(_product, SPECS, None, DEMANDED)
+        return structural.gradients(product, SPECS, None, DEMANDED)
 
 
 def _two_verdicts(run, specs, numbers, has_param, demanded, seed, cut):
@@ -621,19 +621,19 @@ def _hooked(run, specs, numbers, has_param, demanded, seed, cut):
 STRUCTURAL = {
     "tensor_engine.structural:gradients": (
         Plant(lambda: structural.gradients(_zeroed, SPECS, None, DEMANDED),
-              lambda: structural.gradients(_product, SPECS, None, DEMANDED),
+              lambda: structural.gradients(product, SPECS, None, DEMANDED),
               fired=lambda v: _proved_zero(v[0]), silent=lambda v: not _proved_zero(v[0])),
-        Plant(lambda: _rerouted(_hooked), lambda: structural.gradients(_product, SPECS, None, DEMANDED),
+        Plant(lambda: _rerouted(_hooked), lambda: structural.gradients(product, SPECS, None, DEMANDED),
               raises=structural.Refused),
-        Plant(lambda: _rerouted(_two_verdicts), lambda: structural.gradients(_product, SPECS, None, DEMANDED),
+        Plant(lambda: _rerouted(_two_verdicts), lambda: structural.gradients(product, SPECS, None, DEMANDED),
               raises=AssertionError)),
     "tensor_engine.structural:_vjp": (
-        Plant(lambda: _vjp(_zeroed), lambda: _vjp(_product), fired=_proved_zero,
+        Plant(lambda: vjp(_zeroed), lambda: vjp(product), fired=_proved_zero,
               silent=lambda v: not _proved_zero(v)),
-        Plant(lambda: _vjp(lambda xs, w: (xs[0] * xs[1]).to(torch.complex128)), lambda: _vjp(_product),
+        Plant(lambda: vjp(lambda xs, w: (xs[0] * xs[1]).to(torch.complex128)), lambda: vjp(product),
               raises=structural.Refused),
-        Plant(lambda: _vjp(lambda xs, w: checkpoint(torch.mul, xs[0], xs[1], use_reentrant=True)),
-              lambda: _vjp(_product), raises=structural.Refused)),
+        Plant(lambda: vjp(lambda xs, w: checkpoint(torch.mul, xs[0], xs[1], use_reentrant=True)),
+              lambda: vjp(product), raises=structural.Refused)),
 }
 
 

@@ -52,8 +52,7 @@ from tensor_engine.update_norms import ADAMUON, Balanced
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import at_measurement
 from tests.first_step_mhc_cases import _predict
-from tests.plants import Plant
-from tests.plants.refusals_1 import _guard
+from tests.plants import Plant, calls, guards
 from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_graph, predict
 from tests.test_bounds_rank import POLAR_MOMENT, _one_use
 from tests.test_claims_solver import _one_variable_lp
@@ -65,17 +64,9 @@ from tests.tp_models import dense_tanh_mlp
 from tools.solver_certificates import certificates, uniqueness
 
 
-def _cases(clean, *faults) -> tuple[Plant, ...]:
+def _against(clean, *faults) -> tuple[Plant, ...]:
     """One plant per (fault, exception) pair, each against ``clean``."""
     return tuple(Plant(fault, clean, raises=raises) for fault, raises in faults)
-
-
-def _calls(owner, name: str, run) -> list[tuple]:
-    """The arguments of every call ``run()`` makes to ``owner.name``, whether or not it refuses."""
-    with mock.patch.object(owner, name, autospec=True, side_effect=getattr(owner, name)) as spy, \
-            contextlib.suppress(DerivationError):
-        run()
-    return [call.args for call in spy.call_args_list]
 
 
 # ---- the seeded escape ------------------------------------------------------------------------------------------
@@ -144,38 +135,38 @@ def _scaling(coupling=Mono(), momentum=Mono(), decay=None):
 
 WIDE, NARROW = Mono.of(width=1), Mono.of(width=-1)
 SEEDED = {
-    "tensor_engine.seeded:escape_steps": _guard(seeded.escape_steps, (0.1, 0.01), [(0.0, 0.01), (0.1, 2.0)]),
-    "tensor_engine.seeded:momentum_log_growth": _guard(seeded.momentum_log_growth, (0.1, 0.9), [(0.1, 1.0),
+    "tensor_engine.seeded:escape_steps": guards(seeded.escape_steps, (0.1, 0.01), [(0.0, 0.01), (0.1, 2.0)]),
+    "tensor_engine.seeded:momentum_log_growth": guards(seeded.momentum_log_growth, (0.1, 0.9), [(0.1, 1.0),
                                                                                                 (0.1, 0.9, 1.0)]),
-    "tensor_engine.seeded:reordered_sum_seed": _guard(seeded.reordered_sum_seed, (1e-3, 4, True), [(1e-3, 1, True)]),
-    "tensor_engine.seeded:_use": _cases(lambda: seeded._use(_linear_chain(), "W_1"),
-                                        (lambda: seeded._use(_linear_chain(), "W_9"), ValueError),
+    "tensor_engine.seeded:reordered_sum_seed": guards(seeded.reordered_sum_seed, (1e-3, 4, True), [(1e-3, 1, True)]),
+    "tensor_engine.seeded:_use": _against(lambda: seeded._use(_linear_chain(), "W_1"),
+                                          (lambda: seeded._use(_linear_chain(), "W_9"), ValueError),
                                         (lambda: seeded._use(_twice_used_pair(), "W_1"), DerivationError)),
-    "tensor_engine.seeded:pair_path": _guard(seeded.pair_path, (_linear_chain(), "W_1", "W_2"), [
+    "tensor_engine.seeded:pair_path": guards(seeded.pair_path, (_linear_chain(), "W_1", "W_2"), [
         (_normed(), "W_1", "ln"), (_linear_chain(), "W_3", "W_1"), (_chain(embedding={}), "W_1", "W_2"),
         (_linear_chain(), "W_1", "W_3"), (_dead_end(), "W_1", "W_2")]),
-    "tensor_engine.seeded:_mono": _guard(seeded._mono, (Mono(), "x"), [(WIDE.max(Mono.of(batch=1)), "x")],
+    "tensor_engine.seeded:_mono": guards(seeded._mono, (Mono(), "x"), [(WIDE.max(Mono.of(batch=1)), "x")],
                                          raises=DerivationError),
-    "tensor_engine.seeded:blocks": _cases(
+    "tensor_engine.seeded:blocks": _against(
         _blocks, (lambda: _blocks(ADAM), DerivationError), (lambda: _blocks(SGD, True), DerivationError),
         (lambda: _blocks(RAW_SPHERE), DerivationError),
         *((lambda name=name: _blocks_with(name, DerivationError("probe")), DerivationError)
           for name in ("path_change", "state")),
         (lambda: _blocks_with("state", ({}, {}, {})), DerivationError)),
-    "tensor_engine.seeded:_dominated": _guard(seeded._dominated, (Mono(), None), [(Mono(), WIDE)],
+    "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), None), [(Mono(), WIDE)],
                                               raises=DerivationError),
-    "tensor_engine.seeded:reductions": _guard(seeded.reductions, (_linear_chain(), "W_2"), [
+    "tensor_engine.seeded:reductions": guards(seeded.reductions, (_linear_chain(), "W_2"), [
         (_chain(parameter_detached=True), "W_2")], raises=DerivationError),
-    "tensor_engine.seeded:path_reductions": _guard(seeded.path_reductions, (_linear_chain(), "W_1", "W_2"),
+    "tensor_engine.seeded:path_reductions": guards(seeded.path_reductions, (_linear_chain(), "W_1", "W_2"),
                                                    [(_curved_pair("norm"), "W_1", "W_2")], raises=DerivationError),
     "tensor_engine.seeded:symmetric_pairs": Plant(lambda: _symmetric(True), lambda: _symmetric(False),
                                                   raises=DerivationError),
-    "tensor_engine.seeded:EscapeScaling.__post_init__": _guard(_scaling, (), [(WIDE,), (NARROW, Mono(), Mono())],
+    "tensor_engine.seeded:EscapeScaling.__post_init__": guards(_scaling, (), [(WIDE,), (NARROW, Mono(), Mono())],
                                                                raises=DerivationError),
-    "tensor_engine.seeded:EscapeScaling.steps": _guard(_scaling().steps, (0.1, 0.01, {}), [(0.1, 0.01, {}, 1.0, 0.0,
+    "tensor_engine.seeded:EscapeScaling.steps": guards(_scaling().steps, (0.1, 0.01, {}), [(0.1, 0.01, {}, 1.0, 0.0,
                                                                                             0.1)]),
-    "tensor_engine.seeded:escape_scaling": _cases(_escape, (lambda: _escape("gradient_coupled_l2"), DerivationError),
-                                                  (lambda: _escape("one_minus_beta1", NARROW), DerivationError)),
+    "tensor_engine.seeded:escape_scaling": _against(_escape, (lambda: _escape("gradient_coupled_l2"), DerivationError),
+                                                    (lambda: _escape("one_minus_beta1", NARROW), DerivationError)),
 }
 
 
@@ -192,7 +183,10 @@ def _few(case: str = "written_whole", optimizer: str = "sgd", tolerance: float =
 @functools.cache
 def _latent_calls(name: str, owner=latent, case: str = "two_sources_shared") -> list[tuple]:
     """Arguments of ``owner.name``'s calls in the first step of mHC ``case`` (two sources: refused at their values)."""
-    return _calls(owner, name, lambda: _few(case))
+    def run():
+        with contextlib.suppress(DerivationError):
+            _few(case)
+    return [args for args, _ in calls(owner, name, run)]
 
 
 def _condition(stat=lambda s, size: s, xs=lambda xs: xs):
@@ -261,7 +255,7 @@ LATENT = {
     "tensor_engine.latent:Latent.admit": Plant(lambda: _few("written_tanh"),
                                                lambda: Latent.admit(*_latent_calls("admit", Latent)[0]),
                                                raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:Latent.condition": _cases(
+    "tensor_engine.latent:Latent.condition": _against(
         _condition, (lambda: _condition(lambda s, size: dataclasses.replace(s, along=None)), UnsupportedFirstStepError),
         (lambda: _condition(xs=lambda xs: [dataclasses.replace(x, rho_across=2.0) for x in xs]),
          UnsupportedFirstStepError),
@@ -274,22 +268,22 @@ LATENT = {
     "tensor_engine.latent:_fluctuating": Plant(lambda: _few("two_sources_shared"),
                                                lambda: latent._fluctuating(*_latent_calls("_fluctuating")[0]),
                                                raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:_vanishing": _guard(latent._vanishing, (SINKHORN_LIKE, UNIT, UNIT, UNIT), [
+    "tensor_engine.latent:_vanishing": guards(latent._vanishing, (SINKHORN_LIKE, UNIT, UNIT, UNIT), [
         (SINKHORN_LIKE, UNIT, UNIT, np.full((2, 2), np.nan)), (SINKHORN_LIKE, UNIT, UNIT, np.diag([1.0, 0.0]))],
         raises=UnsupportedFirstStepError),
     "tensor_engine.latent:sources": Plant(lambda: _sources(True), lambda: _sources(False), raises=DerivationError),
-    "tensor_engine.latent:_probe": _guard(_probe, (), [("again",), ("sourceless",)], raises=DerivationError),
-    "tensor_engine.latent:conditioned": _guard(_few, (), [("written_whole", "muon"), ("written_whole", "sgd", 0.0)],
+    "tensor_engine.latent:_probe": guards(_probe, (), [("again",), ("sourceless",)], raises=DerivationError),
+    "tensor_engine.latent:conditioned": guards(_few, (), [("written_whole", "muon"), ("written_whole", "sgd", 0.0)],
                                                raises=DerivationError),
-    "tensor_engine.latent:_entries": _guard(latent._entries, ([SimpleNamespace(entries={("W", 0): None})] * 2,), [
+    "tensor_engine.latent:_entries": guards(latent._entries, ([SimpleNamespace(entries={("W", 0): None})] * 2,), [
         ([SimpleNamespace(entries={("W", 0): None}), SimpleNamespace(entries={})],)], raises=DerivationError),
     "tensor_engine.latent:_quadrature": Plant(lambda: _quadrature(False), lambda: _quadrature(True),
                                               raises=DerivationError),
-    "tensor_engine.latent:mixed_law": _guard(latent.mixed_law, ([_law()] * latent.GROUP,), [([_law()],)],
+    "tensor_engine.latent:mixed_law": guards(latent.mixed_law, ([_law()] * latent.GROUP,), [([_law()],)],
                                              raises=DerivationError),
-    "tensor_engine.latent:_blend": _guard(latent._blend, ([1.0, 2.0], np.array([0.5, 0.5])), [
+    "tensor_engine.latent:_blend": guards(latent._blend, ([1.0, 2.0], np.array([0.5, 0.5])), [
         ([None, 2.0], np.array([0.5, 0.5]))], raises=DerivationError),
-    "tensor_engine.latent:_rows": _guard(latent._rows, (_law(),), [
+    "tensor_engine.latent:_rows": guards(latent._rows, (_law(),), [
         (_law(Stat(1.0, along=Along(None, np.eye(4)))),), (_law(Stat(1.0, along=Along(0.0, np.eye(3)))),),
         (_law(Stat(1.0, along=Along(0.0, -np.eye(4)))),)], raises=DerivationError),
 }
@@ -302,7 +296,7 @@ def _pooled(graph=None, optimizer=ADAM, seq: int = SEQ, data=None):
 
 @functools.cache
 def _pool_call() -> tuple:
-    return _calls(Pool, "first_step", _pooled)[0]
+    return calls(Pool, "first_step", _pooled)[0][0]
 
 
 def _pool_step(values=lambda v: v, logits=lambda z: z, g=None):
@@ -352,10 +346,10 @@ def _pool_builder(overlap: bool, out: bool):
 
 
 POOL = {
-    "tensor_engine.primitives.pool:Pool.pool": _guard(_pool_builder, (True, True), [(True, False), (False, True)]),
-    "tensor_engine.primitives.pool:Pool.trace": _guard(_trace_pooled, (), [("axes",), ("buffer",), ("shape",)],
+    "tensor_engine.primitives.pool:Pool.pool": guards(_pool_builder, (True, True), [(True, False), (False, True)]),
+    "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",)],
                                                        raises=FrontendError),
-    "tensor_engine.primitives.pool:Pool.first_step": _cases(
+    "tensor_engine.primitives.pool:Pool.first_step": _against(
         _pool_step, (lambda: _pooled(pool_graph(bias=True, random_bias=True)), UnsupportedFirstStepError),
         (lambda: _pooled(seq=2), UnsupportedFirstStepError),
         (lambda: _pool_step(logits=lambda z: dataclasses.replace(z, uses=Uses(np.diag(np.arange(1.0, SEQ + 1)),
@@ -365,11 +359,11 @@ POOL = {
     "tensor_engine.primitives.pool:Pool.first_step.<locals>.carried": Plant(
         lambda: _pool_step(g=lambda v: dataclasses.replace(v, loss_kernel=None)), _pooled,
         raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.pool:Pool.first_step.<locals>.backward": _cases(
+    "tensor_engine.primitives.pool:Pool.first_step.<locals>.backward": _against(
         lambda: _pooled(pool_graph(shared=True), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
-    "tensor_engine.primitives.pool:_slot_kurtoses": _guard(
+    "tensor_engine.primitives.pool:_slot_kurtoses": guards(
         pool_module._slot_kurtoses, (softmax.row_law([[True, True]], 1.0, 2), np.ones(2), 3.0),
         [(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), 3.0)]),
 }
@@ -392,7 +386,7 @@ def _sinkhorn_steps(n: int = 2, extra: bool = False):
 
 @functools.cache
 def _sinkhorn_call() -> tuple:
-    return _calls(Sinkhorn, "first_step", _sinkhorn_steps)[0]
+    return calls(Sinkhorn, "first_step", _sinkhorn_steps)[0][0]
 
 
 def _sinkhorn_step(logits=lambda z: z, g=None):
@@ -449,18 +443,18 @@ def _trace_projected(square: bool):
 
 
 SINKHORN = {
-    "tensor_engine.primitives.sinkhorn:_copy_defect": _guard(_copy_defect, (True,), [(False,)], raises=DerivationError),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn.sinkhorn": _guard(_sinkhorn_builder, (), [
+    "tensor_engine.primitives.sinkhorn:_copy_defect": guards(_copy_defect, (True,), [(False,)], raises=DerivationError),
+    "tensor_engine.primitives.sinkhorn:Sinkhorn.sinkhorn": guards(_sinkhorn_builder, (), [
         ("m",), ("n", "m", 20, 1e-6, "m"), ("n", "n", 0), ("n", "n", 20, -1.0)]),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn.numeric_scales": _guard(_mixing_scales, (False,), [(True,)],
+    "tensor_engine.primitives.sinkhorn:Sinkhorn.numeric_scales": guards(_mixing_scales, (False,), [(True,)],
                                                                         raises=DerivationError),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn.first_step": _cases(
+    "tensor_engine.primitives.sinkhorn:Sinkhorn.first_step": _against(
         _sinkhorn_step, (lambda: _sinkhorn_steps(extra=True), UnsupportedFirstStepError),
         (lambda: _sinkhorn_step(lambda z: dataclasses.replace(z, along=None)), UnsupportedFirstStepError),
         (lambda: _sinkhorn_steps(8), UnsupportedFirstStepError)),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward": Plant(
         lambda: _sinkhorn_step(g=Stat(1.0, along=None)), _sinkhorn_steps, raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn.trace": _guard(_trace_projected, (True,), [(False,)],
+    "tensor_engine.primitives.sinkhorn:Sinkhorn.trace": guards(_trace_projected, (True,), [(False,)],
                                                                raises=FrontendError),
 }
 
@@ -528,7 +522,7 @@ def _lift_plants(*cases: str) -> tuple[Plant, ...]:
 UP, DOWN = bounds.Bound(bounds.UPPER, "up"), bounds.Bound(bounds.LOWER, "down")
 FLOORS = [bounds.Bound(bounds.UPPER, "floored", floor=floor) for floor in (WIDE, Mono())]
 BOUNDS = {
-    "tensor_engine.bounds:_merged": _guard(bounds._merged, ("k", UP, UP), [("k", UP, DOWN), ("k", *FLOORS)],
+    "tensor_engine.bounds:_merged": guards(bounds._merged, ("k", UP, UP), [("k", UP, DOWN), ("k", *FLOORS)],
                                            raises=DerivationError),
     "tensor_engine.bounds:rank_one_lifts": _lift_plants("damped, uses unknown", "uses unknown", "unproved layout"),
     "tensor_engine.bounds:_lift": _lift_plants("tangent", "damped", "coupled"),
@@ -575,16 +569,16 @@ def _stream_depth(depth: Mono):
 
 
 DEPTH_LAW = {
-    "tensor_engine.depth_law:RunCoherence.__post_init__": _guard(depth_law.RunCoherence, (Fraction(1, 2), 0), [
+    "tensor_engine.depth_law:RunCoherence.__post_init__": guards(depth_law.RunCoherence, (Fraction(1, 2), 0), [
         (0.5, 0), (Fraction(3, 2), 0), (Fraction(1, 2), Fraction(-1, 4))]),
-    "tensor_engine.depth_law:RunCoherence.at": _guard(depth_law.RunCoherence(1, 1).at, (8, 4), [(1, 4)]),
-    "tensor_engine.depth_law:_depth_units": _guard(_stream_depth, (Mono.of(depth=1),), [(Mono.of(depth=2),)],
+    "tensor_engine.depth_law:RunCoherence.at": guards(depth_law.RunCoherence(1, 1).at, (8, 4), [(1, 4)]),
+    "tensor_engine.depth_law:_depth_units": guards(_stream_depth, (Mono.of(depth=1),), [(Mono.of(depth=2),)],
                                                    raises=DerivationError),
-    "tensor_engine.depth_law:depth_factors": _cases(
+    "tensor_engine.depth_law:depth_factors": _against(
         _depth_factors, (lambda: _depth_factors(coherence=Coherence.INDEPENDENT), ValueError),
         (lambda: _depth_factors(0, 32), ValueError), (lambda: _depth_factors(solution=_dropped), DerivationError),
         (lambda: _depth_factors(solution=_kinked), DerivationError)),
-    "tensor_engine.model_zoo.models:prenorm_mlp_stack": _guard(prenorm_mlp_stack, (), [
+    "tensor_engine.model_zoo.models:prenorm_mlp_stack": guards(prenorm_mlp_stack, (), [
         (None, False, False, "postnorm"), (None, True, False, "normalized")]),
 }
 
@@ -630,11 +624,11 @@ def _group_limit(masked: int):
 
 
 FEATURE_SOFTMAX = {
-    "tensor_engine.primitives.feature_softmax:FeatureSoftmax.feature_softmax": _cases(
+    "tensor_engine.primitives.feature_softmax:FeatureSoftmax.feature_softmax": _against(
         _feature_softmax, (lambda: _feature_softmax("a"), ValueError), (lambda: _feature_softmax(layout="ba"),
                                                                         DerivationError),
         (lambda: _feature_softmax(joint=True), DerivationError)),
-    "tensor_engine.primitives.feature_softmax:FeatureSoftmax.group_softmax": _guard(_group_graph, (), [(False,),
+    "tensor_engine.primitives.feature_softmax:FeatureSoftmax.group_softmax": guards(_group_graph, (), [(False,),
                                                                                                        (True, 2)]),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.predict": Plant(
         lambda: FeatureSoftmax().predict(_group_graph().loss_inputs[0].producer, None, None),
@@ -679,7 +673,7 @@ def _scores_step(rows=lambda rows: rows, uses=None):
 
 SCORES_OP = SimpleNamespace(kind="contract", attrs={})
 CONTRACT = {
-    "tensor_engine.primitives.contract:Contract.first_step.<locals>.backward": _cases(
+    "tensor_engine.primitives.contract:Contract.first_step.<locals>.backward": _against(
         _scores_step, (lambda: _scores_step(lambda rows: dataclasses.replace(rows, law=dataclasses.replace(
             rows.law, visible=rows.visible[:1]))), ValueError),
         (lambda: _scores_step(lambda rows: dataclasses.replace(rows, classes=SimpleNamespace())),
@@ -687,7 +681,7 @@ CONTRACT = {
     "tensor_engine.primitives.contract:Contract.first_step.<locals>.through_rows": Plant(
         lambda: _scores_step(uses=Uses(np.zeros((SIGNAL_CASES["T4"][2],) * 2), 0.0)), _scores_step,
         raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.contract:_require_independent_rows": _guard(
+    "tensor_engine.primitives.contract:_require_independent_rows": guards(
         contract._require_independent_rows, (SCORES_OP, None, 4, 4),
         [(SCORES_OP, SimpleNamespace(one_law=False), 4, 4), (SCORES_OP, None, 4, 5)], raises=UnsupportedFirstStepError),
 }
@@ -714,7 +708,7 @@ def _enforce(rows=(AT_MOST_ZERO,), choices=(EITHER,), certify: bool = False, cas
 
 
 SPLIT = {
-    "tensor_engine.desiderata:enforce.<locals>.split": _cases(
+    "tensor_engine.desiderata:enforce.<locals>.split": _against(
         lambda: _enforce(certify=True), (lambda: _enforce(cases=0), solve.CaseSplitLimitError),
         (lambda: _enforce(certify=True, completion=[Fraction(999)]), solve.CertificateValidationError),
         (lambda: _enforce((AT_MOST_ZERO, _row({A: -1}, -1))), solve.Infeasible),
@@ -745,12 +739,12 @@ def _absorbed(graph: Graph, name: str = "a"):
 
 
 RESCALING = {
-    "tensor_engine.rescaling:absorbed": _guard(_absorbed, (_read_activation("linear"),), [
+    "tensor_engine.rescaling:absorbed": guards(_absorbed, (_read_activation("linear"),), [
         (prenorm_mlp_stack(), "res"), (_read_activation("add"),), (_read_activation("norm"),)],
                                                raises=DerivationError),
-    "tensor_engine.rescaling:absorbed.<locals>.place": _guard(_absorbed, (_read_activation("linear"),), [
+    "tensor_engine.rescaling:absorbed.<locals>.place": guards(_absorbed, (_read_activation("linear"),), [
         (_read_activation("loss"),)], raises=DerivationError),
-    "tensor_engine.newton_schulz:spectrum_status": _guard(spectrum_status, ([1.0],), [
+    "tensor_engine.newton_schulz:spectrum_status": guards(spectrum_status, ([1.0],), [
         ([],), ([0.5],), ([1.0], [-1.0]), ([0.0], [1.0])]),
 }
 
@@ -772,7 +766,7 @@ def _exp(fn: str = "exp", stacked: bool = False, rewired: bool = False):
 @functools.cache
 def _symbolic_call() -> tuple:
     """A rule call `nondegeneracy.witnesses` re-runs symbolically on the MLP, and its symbolic reader."""
-    return _calls(nondegeneracy, "_symbolic", lambda: nondegeneracy.witnesses(lambda: derive_for(mlp(), ADAM)))[0][:2]
+    return calls(nondegeneracy, "_symbolic", lambda: nondegeneracy.witnesses(lambda: derive_for(mlp(), ADAM)))[0][0][:2]
 
 
 def _symbolic(ambiguous: bool):
@@ -782,14 +776,14 @@ def _symbolic(ambiguous: bool):
 
 
 SMALL = {
-    "tensor_engine.nondegeneracy:_symbolic": _guard(_symbolic, (False,), [(True,)], raises=DerivationError),
-    "tensor_engine.primitives.act:Act.act": _cases(_exp, (lambda: _exp("nonesuch"), ValueError),
-                                                   (lambda: _exp(stacked=True), DerivationError)),
+    "tensor_engine.nondegeneracy:_symbolic": guards(_symbolic, (False,), [(True,)], raises=DerivationError),
+    "tensor_engine.primitives.act:Act.act": _against(_exp, (lambda: _exp("nonesuch"), ValueError),
+                                                     (lambda: _exp(stacked=True), DerivationError)),
     "tensor_engine.primitives.act:Act.own_stated": Plant(lambda: _exp(rewired=True),
                                                          lambda: Act().own_stated(_exp().producer),
                                                          raises=DerivationError),
-    "tensor_engine.claims.lipschitz:_growth": _guard(_growth, ("exp", (-1,)), [("exp", (0,))]),
-    "tensor_engine.tp.nulltest:particle_t": _guard(particle_t, ([1.0, 2.0], [1.0, 2.0], 2.0), [([1.0], [1.0, 2.0],
+    "tensor_engine.claims.lipschitz:_growth": guards(_growth, ("exp", (-1,)), [("exp", (0,))]),
+    "tensor_engine.tp.nulltest:particle_t": guards(particle_t, ([1.0, 2.0], [1.0, 2.0], 2.0), [([1.0], [1.0, 2.0],
                                                                                                2.0)]),
 }
 
@@ -914,19 +908,19 @@ def _unbound(us):
 
 FIRST_CALL = lambda: certificates("MlpSgd")[2][0]      # noqa: E731
 SOLVER_CERTIFICATES = {
-    "tensor_engine.claims.solver_certificates:capture": _cases(
+    "tensor_engine.claims.solver_certificates:capture": _against(
         _captured, (lambda: _captured(lambda d: dataclasses.replace(d, pruning=None)), ValueError),
         (lambda: _captured(_absent), ValueError)),
-    "tensor_engine.claims.solver_certificates:pruning_witnesses": _cases(
+    "tensor_engine.claims.solver_certificates:pruning_witnesses": _against(
         lambda: SC.pruning_witnesses(FIRST_CALL()),
         (lambda: SC.pruning_witnesses(dataclasses.replace(FIRST_CALL(), pruning=None)), ValueError),
         (lambda: SC.pruning_witnesses(_pruned("MlpSgd", "always", _unimplied)), ValueError)),
-    "tensor_engine.claims.solver_certificates:_carriers": _guard(SC._carriers, (ONE_X, 1, {}, [ONE_X[:1]]), [
+    "tensor_engine.claims.solver_certificates:_carriers": guards(SC._carriers, (ONE_X, 1, {}, [ONE_X[:1]]), [
         (ONE_X, 1, {}, [[({0: Fraction(-1)}, Fraction(-1))]])]),
-    "tensor_engine.claims.solver_certificates:_complete_point": _guard(_complete_point, (ONE_X,), [
+    "tensor_engine.claims.solver_certificates:_complete_point": guards(_complete_point, (ONE_X,), [
         ([({0: Fraction(1)}, Fraction(0)), ({0: Fraction(-1)}, Fraction(-1))],),
         ([ONE_X[0], ({0: Fraction(-1001)}, Fraction(-1) - Fraction(1, 10 ** 9))],), (ONE_X, {0: Fraction(5)})]),
-    "tensor_engine.claims.solver_certificates:certify": _guard(
+    "tensor_engine.claims.solver_certificates:certify": guards(
         lambda rows: SC.certify(dataclasses.replace(_one_variable_lp(1001, 1)[0], **rows), "lp0"), ({},),
         [({"rows": []},)]),
     "tensor_engine.claims.solver_certificates:_lean_pruning": (
@@ -938,15 +932,15 @@ SOLVER_CERTIFICATES = {
         lambda: _lean_pruning("DeepTransformerAdam", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
         lambda: _lean_pruning("DeepTransformerAdam", "alternative"), raises=ValueError),
-    "tensor_engine.claims.solver_certificates:fixed_point": _guard(_fixed_point, (), [
+    "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
-    "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": _guard(_fixed_point, (), [
+    "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [
         (lambda v, read: Affine(Mono.of(**{read: 1}).max(WIDE), ((v, Fraction(1)),)),)]),
-    "tensor_engine.claims.solver_certificates:_lean_fixed_point": _guard(_lean_fixed_point, (False,), [(True,)]),
-    "tensor_engine.claims.solver_certificates:_lean_search": _guard(_lean_search, (False,), [(True,)]),
-    "tensor_engine.claims.solver_certificates:_uniqueness_controls.<locals>.rejected": _guard(_controls, (False,),
+    "tensor_engine.claims.solver_certificates:_lean_fixed_point": guards(_lean_fixed_point, (False,), [(True,)]),
+    "tensor_engine.claims.solver_certificates:_lean_search": guards(_lean_search, (False,), [(True,)]),
+    "tensor_engine.claims.solver_certificates:_uniqueness_controls.<locals>.rejected": guards(_controls, (False,),
                                                                                              [(True,)]),
-    "tensor_engine.claims.solver_certificates:render_lean_modules": _cases(
+    "tensor_engine.claims.solver_certificates:render_lean_modules": _against(
         _render, (lambda: _render("MlpPositionsAdam", lambda certs: [SC.perturbed(c, SC.NEGATIVE_DELTA)
                                                                      for c in certs]), ValueError),
         (lambda: _render(unique=lambda us: us[:-1]), ValueError), (lambda: _render(unique=_unbound), ValueError)),
@@ -956,16 +950,16 @@ SOLVER_CERTIFICATES = {
 # ---- the routing modules ----------------------------------------------------------------------------------------
 SCORES, IDS = torch.zeros(3, 2), torch.tensor([0, 1, 0])
 ROUTING = {
-    "tensor_engine.torch_routing:HashRouting.__init__": _guard(HashRouting, ([[0, 1], [1, 0]],), [
+    "tensor_engine.torch_routing:HashRouting.__init__": guards(HashRouting, ([[0, 1], [1, 0]],), [
         ([[0.0, 1.0]],), ([0, 1],), ([[-1], [0]],), ([[0, 0], [1, 1]],), ([[0], [0], [1]],)]),
-    "tensor_engine.torch_routing:HashRouting.selection": _guard(HashRouting([[0], [1]]).selection, (SCORES, 1, IDS), [
+    "tensor_engine.torch_routing:HashRouting.selection": guards(HashRouting([[0], [1]]).selection, (SCORES, 1, IDS), [
         (SCORES, 1, None), (torch.zeros(3, 3), 1, IDS), (SCORES, 2, IDS), (SCORES, 1, [0, 1, 0]),
         (SCORES, 1, IDS.float()), (SCORES, 1, IDS[:2]), (SCORES, 1, torch.tensor([0, 1, 2]))]),
-    "tensor_engine.torch_routing:AuxFreeBias.__init__": _guard(AuxFreeBias, (2, 0.1), [(2, None), (0, 0.1)]),
-    "tensor_engine.torch_routing:AuxFreeBias.selection": _guard(
+    "tensor_engine.torch_routing:AuxFreeBias.__init__": guards(AuxFreeBias, (2, 0.1), [(2, None), (0, 0.1)]),
+    "tensor_engine.torch_routing:AuxFreeBias.selection": guards(
         AuxFreeBias(3, 0.1).selection, (torch.zeros(3, 3), 1, None), [(SCORES, 1, None)]),
-    "tensor_engine.torch_routing:QuantileBalancing.__init__": _guard(QuantileBalancing, (2,), [(1,)]),
-    "tensor_engine.torch_routing:QuantileBalancing.selection": _guard(
+    "tensor_engine.torch_routing:QuantileBalancing.__init__": guards(QuantileBalancing, (2,), [(1,)]),
+    "tensor_engine.torch_routing:QuantileBalancing.selection": guards(
         QuantileBalancing(2).selection, (SCORES, 1, None), [(SCORES, 2, None), (torch.zeros(3, 3), 1, None)]),
 }
 

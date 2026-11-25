@@ -51,9 +51,9 @@ from tensor_engine.tp.subleading import SubleadingUndefined
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.update_norms import Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
-from tests.plants import Plant
-from tests.plants.refusals_0 import CAUSAL, _calls, _guards
-from tests.plants.render import _premised_json
+from tests.plants import Plant, calls, guards
+from tests.plants.refusals_0 import CAUSAL
+from tests.plants.render import premised_json
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph, _expand_graph, _law, predict
 from tests.test_capture import RANK_ONE, _block as _capture_block
 from tests.test_dual_max_norm import ATOMS, THIRDS, _packed
@@ -80,11 +80,6 @@ def _ones(*shape):
 
 
 # ---- probes --------------------------------------------------------------------------------------------------------
-def _measured(check, clean, faults: dict) -> tuple[Plant, ...]:
-    """``faults``: arguments of ``check`` -> the refusal they raise."""
-    return tuple(Plant(lambda a=a: check(*a), lambda: check(*clean), raises=raises) for a, raises in faults.items())
-
-
 @functools.cache
 def _stepped(optimizer=torch.optim.Adam):
     """A one-parameter model after one step of ``optimizer`` (None: never stepped, an Adam)."""
@@ -140,58 +135,56 @@ def _noise(gradients=2, groups=None, small_batch=1):
 
 
 PROBES = {
-    "tensor_engine.probes:_finite": _measured(probes._finite, (_ones(2), "x"),
-                                              {(torch.tensor([NAN]), "x"): UnsupportedMeasurementError}),
+    "tensor_engine.probes:_finite": guards(probes._finite, (_ones(2), "x"),
+                                           {(torch.tensor([NAN]), "x"): UnsupportedMeasurementError}),
     "tensor_engine.probes:_adam_metric": (
         Plant(lambda: probes._adam_metric(*_stepped()[:1], {}, None), _adam, raises=ValueError),
         Plant(lambda: probes._adam_metric(_stepped()[0], {}, _Stacked(_stepped()[0])), _adam,
               raises=UnsupportedMeasurementError),
         Plant(lambda: _adam(optimizer=None), _adam, raises=ValueError),
         Plant(lambda: _adam({"betas": (0.9, 0.999)}), _adam, raises=ValueError)),
-    "tensor_engine.probes:_metric_diagonal": tuple(
-        Plant(lambda a=a: _metric(*a), lambda: _metric({"metric": "identity"}), raises=raises) for a, raises in (
-            (({"metric": "muon"},), UnsupportedMeasurementError), (({"metric": "fisher"},), ValueError),
-            (({"transform": Orthogonal()},), UnsupportedMeasurementError),
-            (({}, torch.optim.RMSprop), UnsupportedMeasurementError))),
-    "tensor_engine.probes:_inverse_coherence": _measured(probes._inverse_coherence, (torch.tensor(0.5),),
-                                                         {(torch.tensor(-1.0),): ValueError}),
-    "tensor_engine.probes:_linear_coherence_terms": _guards(probes._linear_coherence_terms, _use(), (
+    "tensor_engine.probes:_metric_diagonal": guards(_metric, ({"metric": "identity"},), (
+        ({"metric": "muon"},), ({"metric": "fisher"},), ({"transform": Orthogonal()},), ({}, torch.optim.RMSprop)),
+        (UnsupportedMeasurementError, ValueError, UnsupportedMeasurementError, UnsupportedMeasurementError)),
+    "tensor_engine.probes:_inverse_coherence": guards(probes._inverse_coherence, (torch.tensor(0.5),),
+                                                      {(torch.tensor(-1.0),): ValueError}),
+    "tensor_engine.probes:_linear_coherence_terms": guards(probes._linear_coherence_terms, _use(), (
         _use(rows=3)[:1] + _use()[1:], _use(rows=0), (*_use(), _ones(3, 3)))),
-    "tensor_engine.probes:_participation_ratio": _measured(probes._participation_ratio, (_ones(3),),
-                                                           {(torch.zeros(3),): UnsupportedMeasurementError}),
-    "tensor_engine.probes:_decay": _measured(probes._decay, (torch.tensor([3.0, 2.0, 1.0]),),
-                                             {(torch.tensor([1.0, 0.0]),): UnsupportedMeasurementError}),
-    "tensor_engine.probes:muon_effective_rank": _guards(probes.muon_effective_rank, (torch.eye(2),), ((_ones(3),),)),
+    "tensor_engine.probes:_participation_ratio": guards(probes._participation_ratio, (_ones(3),),
+                                                        {(torch.zeros(3),): UnsupportedMeasurementError}),
+    "tensor_engine.probes:_decay": guards(probes._decay, (torch.tensor([3.0, 2.0, 1.0]),),
+                                          {(torch.tensor([1.0, 0.0]),): UnsupportedMeasurementError}),
+    "tensor_engine.probes:muon_effective_rank": guards(probes.muon_effective_rank, (torch.eye(2),), ((_ones(3),),)),
     "tensor_engine.probes:attention_effective_keys": (
         Plant(lambda: probes.attention_effective_keys(_ones(2, 2, 3), head_dim=-1),
               lambda: probes.attention_effective_keys(_ones(2, 2, 3) / 3), raises=ValueError),
         Plant(lambda: probes.attention_effective_keys(torch.zeros(2, 2, 3)),
               lambda: probes.attention_effective_keys(_ones(2, 2, 3) / 3), raises=UnsupportedMeasurementError)),
-    "tensor_engine.probes:effective_positions": _guards(probes.effective_positions, ([_ones(3), _ones(3)],), (([],),)),
-    "tensor_engine.probes:position_correlation_beta": _measured(
+    "tensor_engine.probes:effective_positions": guards(probes.effective_positions, ([_ones(3), _ones(3)],), (([],),)),
+    "tensor_engine.probes:position_correlation_beta": guards(
         probes.position_correlation_beta, ([_ones(2), torch.tensor([1.0, -1.0])],),
         {((_ones(2),),): ValueError, ((torch.zeros(2), torch.zeros(2)),): UnsupportedMeasurementError}),
-    "tensor_engine.probes:tested_use_noncancellation": _measured(
+    "tensor_engine.probes:tested_use_noncancellation": guards(
         probes.tested_use_noncancellation, (_ones(2, 3), _ones(3), 2.0),
         {(_ones(3), _ones(3), 2.0): ValueError, (_ones(2, 3), _ones(3), NAN): UnsupportedMeasurementError,
          (_ones(2, 3), _ones(3), 0.5): ValueError, (torch.zeros(2, 3), _ones(3), 2.0): UnsupportedMeasurementError}),
-    "tensor_engine.probes:linear_lookup_use": _guards(
+    "tensor_engine.probes:linear_lookup_use": guards(
         probes.linear_lookup_use, (torch.tensor([0, 1]), _ones(2, 3), 2),
         ((_ones(2), _ones(2, 3), 2), (torch.tensor([0, 1, 1]), _ones(2, 3), 2))),
-    "tensor_engine.probes:linear_effective_positions": _measured(
+    "tensor_engine.probes:linear_effective_positions": guards(
         probes.linear_effective_positions, ([[_use()]],),
         {((),): ValueError, (((),),): ValueError, (((_use(rows=3)[:1] + _use()[1:],),),): ValueError,
          (((_use(), _use(fan_in=5)),),): ValueError, (((_use(),), (_use(), _use())),): ValueError,
          (((_use(fill=torch.zeros),),),): UnsupportedMeasurementError}),
     "tensor_engine.probes:optimizer_response_fraction": (
-        *_measured(_response, (RESPONSE,), {
+        *guards(_response, (RESPONSE,), {
             ((),): ValueError, (RESPONSE, Identity(), ((), ())): ValueError,
             (((_ones(2, 3), _ones(3, 4), _ones(4, 3)),),): ValueError,
             (((_ones(0, 3), _ones(0, 4), _ones(4, 3)),),): ValueError,
             (((*_use(), _ones(4, 5)),),): ValueError, (RESPONSE, Identity(), ((_ones(5, 5),),)): ValueError,
             (((*_use(), _ones(2, 3)),),): ValueError, (((*_use(), torch.zeros(4, 3)),),): UnsupportedMeasurementError}),
         Plant(lambda: _response(RESPONSE, _Silent()), lambda: _response(RESPONSE), raises=AssertionError)),
-    "tensor_engine.probes:gradient_noise_scale": _measured(_noise, (), {
+    "tensor_engine.probes:gradient_noise_scale": guards(_noise, (), {
         (1,): ValueError, (2, None, 0): ValueError, (2, ("overall",)): ValueError}),
 }
 
@@ -260,23 +253,23 @@ def _verifications(change=None):
 
 MONO = {"kind": "mono", "exponents": {"width": "1/2"}}
 RULES_DATA = {
-    "tensor_engine.rules_data:_rational": _guards(rules_data._rational, ("1/2", "f"), (("one half", "f"),)),
-    "tensor_engine.rules_data:_crossover_ratio": _guards(rules_data._crossover_ratio, (2.0,), ((True,),)),
-    "tensor_engine.rules_data:_decode_mono": _guards(rules_data._decode_mono, (MONO, "f"), (({"kind": "mono"}, "f"),)),
-    "tensor_engine.rules_data:_decode_monomial_expression": _guards(
+    "tensor_engine.rules_data:_rational": guards(rules_data._rational, ("1/2", "f"), (("one half", "f"),)),
+    "tensor_engine.rules_data:_crossover_ratio": guards(rules_data._crossover_ratio, (2.0,), ((True,),)),
+    "tensor_engine.rules_data:_decode_mono": guards(rules_data._decode_mono, (MONO, "f"), (({"kind": "mono"}, "f"),)),
+    "tensor_engine.rules_data:_decode_monomial_expression": guards(
         rules_data._decode_monomial_expression, (MONO, "f"), (({"kind": "max", "terms": [MONO]}, "f"),)),
-    "tensor_engine.rules_data:_decode_expression": _guards(rules_data._decode_expression, (MONO, "f"), (
+    "tensor_engine.rules_data:_decode_expression": guards(rules_data._decode_expression, (MONO, "f"), (
         ({"kind": "min", "terms": []}, "f"), ({"kind": "sum", "terms": [MONO]}, "f"))),
-    "tensor_engine.rules_data:_validate_base_sizes": _guards(
+    "tensor_engine.rules_data:_validate_base_sizes": guards(
         rules_data._validate_base_sizes, ({"width": 8}, {"width"}), (({}, {"width"}), ({"width": -8}, {"width"}))),
-    "tensor_engine.rules_data:_load_decided": _guards(
+    "tensor_engine.rules_data:_load_decided": guards(
         rules_data._load_decided, ({"name": "n", "outcome": "derived", "reason": "r"}, "d"),
         (({"name": "n", "outcome": "derived"}, "d"),)),
-    "tensor_engine.rules_data:_load_stated": _guards(rules_data._load_stated, (_declared_law(), "s"), (
+    "tensor_engine.rules_data:_load_stated": guards(rules_data._load_stated, (_declared_law(), "s"), (
         ({**_item(), "check": None}, "s"), (_item(irreducible={"owner": "Nobody"}), "s"),
         (_declared_law(None), "s"))),
-    "tensor_engine.rules_data:_load_premises": _guards(
-        rules_data._load_premises, (json.loads(_premised_json())["parameters"]["fc1.weight"], "p"),
+    "tensor_engine.rules_data:_load_premises": guards(
+        rules_data._load_premises, (json.loads(premised_json())["parameters"]["fc1.weight"], "p"),
         (({"premises": None}, "p"), ({"premises": [_item()]}, "p"))),
     **{f"tensor_engine.rules_data:{key}": tuple(Plant(lambda d=d: _capture(d), _capture, raises=ValueError)
                                                for d in faults) for key, faults in CAPTURE_FAULTS.items()},
@@ -463,8 +456,8 @@ def _regime_rules(forward):
 
 
 RULELANG = {
-    "tensor_engine.rulelang.semantics:_one": _guards(semantics._one, ([ONE], "x"), (([], "x"),)),
-    "tensor_engine.rulelang.semantics:_scaled": _guards(        # the claim's size coefficient is -1
+    "tensor_engine.rulelang.semantics:_one": guards(semantics._one, ([ONE], "x"), (([], "x"),)),
+    "tensor_engine.rulelang.semantics:_scaled": guards(        # the claim's size coefficient is -1
         semantics._scaled, ([ONE], claims.BLOCK_SOFTMAX_WEIGHTS, "size", 0),
         (([ONE, ONE], claims.BLOCK_SOFTMAX_WEIGHTS, "size", 0),)),
     "tensor_engine.rulelang.semantics:_claim_combinations": _evaluated(
@@ -523,7 +516,7 @@ def _concat_step(along: str):
     with a zero key and value slot appended along the positions."""
     graph, base = (_features(), FEATURE_SIZES) if along == "features" else (_attention_graph(zero_slot=True),
                                                                           ATTENTION_BASE)
-    (args, _), *_ = _calls(Concat, "first_step", lambda: predict(graph, ADAM, base, {}, 2, 3))    # the first concat's
+    (args, _), *_ = calls(Concat, "first_step", lambda: predict(graph, ADAM, base, {}, 2, 3))    # the first concat's
     return args
 
 
@@ -639,7 +632,7 @@ def _farkas(*added):
 def _tradeoff_args():
     """`_tradeoff`'s arguments in the analysis of a bounded choice (`tests.test_uniqueness`)."""
     choice = _uniqueness_lp([A, B], [({A: 1, B: 1}, 1), ({A: 1}, 1), ({B: 1}, 1), ({A: -1}, 1), ({B: -1}, 1)])
-    (args, _), = _calls(uq, "_tradeoff", lambda: uq.analyse(choice))
+    (args, _), = calls(uq, "_tradeoff", lambda: uq.analyse(choice))
     return args
 
 
@@ -655,13 +648,13 @@ LP = {
     "tensor_engine.lp:exact_dual.<locals>.basic_support": Plant(
         lambda: lp.exact_dual(UNIT, (), {0: Fraction(-1)}, [1.0]), lambda: lp.exact_dual(*DEPENDENT),
         raises=ValueError),
-    "tensor_engine.lp:farkas_support": _guards(lp.farkas_support, (FREE_ROW, 1, {}, [0.0] * 3),
-                                               ((FREE_ROW, 1, {}, [0.0, 0.0, -1.0]),)),
+    "tensor_engine.lp:farkas_support": guards(lp.farkas_support, (FREE_ROW, 1, {}, [0.0] * 3),
+                                              ((FREE_ROW, 1, {}, [0.0, 0.0, -1.0]),)),
     "tensor_engine.lp:infeasibility_witness": tuple(
         Plant(lambda r=rows, n=n: lp.infeasibility_witness(r, n, {}),
               lambda: lp.infeasibility_witness(INFEASIBLE, 1, {}), raises=raises)
         for rows, n, raises in (((), 1, FeasibleRows), (UNIT, 1, FeasibleRows), (FLOAT_INFEASIBLE, 2, ValueError))),
-    "tensor_engine.lp:vertex": _guards(lp.vertex, (UNIT, {}, [1.0]), (
+    "tensor_engine.lp:vertex": guards(lp.vertex, (UNIT, {}, [1.0]), (
         ((*UNIT, ({0: Fraction(1)}, 1 + TINY)), {}, [1.0]), ((*UNIT, ({0: Fraction(-1)}, Fraction(-2))), {}, [1.0]))),
     "tensor_engine.uniqueness:Space.prove": Plant(lambda: _proved({1: Fraction(1)}), lambda: _proved({0: Fraction(1)}),
                                                   raises=ValueError),
@@ -732,7 +725,7 @@ EXPAND_BASE = {"vocab": 64, "d": 64, "n": 4, "c": 64}
 def _expand_backward():
     """`_expand_graph`'s expand rule (its own call's arguments) and the gradient its backward was given."""
     graph = _expand_graph()
-    (args, _), = _calls(Expand, "first_step", lambda: predict(graph, ADAM, EXPAND_BASE, {}, 2, 3))
+    (args, _), = calls(Expand, "first_step", lambda: predict(graph, ADAM, EXPAND_BASE, {}, 2, 3))
     rule, given = Expand.first_step(*args), []
     with mock.patch.object(Expand, "first_step", lambda *_: replace(
             rule, backward=lambda g: (given.append(g), rule.backward(g))[1])):
@@ -763,9 +756,9 @@ def _crossed(link=True):
 SWEPT = [Mono.of(**{f"a{i}": 1}) for i in range(7)]
 X, Y, Z = (Mono.of(**{axis: 1}) for axis in "xyz")
 REST = {
-    "tensor_engine.tp.subleading:_leading": _guards(subleading._leading, (_clt(),), (
+    "tensor_engine.tp.subleading:_leading": guards(subleading._leading, (_clt(),), (
         (Series(floor=Floor(Fraction(0))),), (Series(),)), raises=SubleadingUndefined),
-    "tensor_engine.tp.subleading:_clt_correction": _guards(subleading._clt_correction, (_clt(),), (
+    "tensor_engine.tp.subleading:_clt_correction": guards(subleading._clt_correction, (_clt(),), (
         (_clt(floor="-1/2"),), (Series({Fraction(0): Term(torch.ones(2), {})}),), (_clt(Origin.ALGEBRAIC),)),
         raises=SubleadingUndefined),
     "tensor_engine.tp.subleading:rms_truncation": Plant(lambda: _truncated(ratios=(0.0,)), _truncated,
@@ -773,7 +766,7 @@ REST = {
     "tensor_engine.max_norm:plan": Plant(lambda: _planned(governs=False), _planned, raises=DerivationError),
     "tensor_engine.max_norm:within_uses": Plant(lambda: _within(thirds=True), _within,
                                                 raises=UnsupportedMeasurementError),
-    "tensor_engine.max_norm:rescaled": _guards(max_norm.rescaled, (NORM_PAIR, torch.ones(2, 3)),
+    "tensor_engine.max_norm:rescaled": guards(max_norm.rescaled, (NORM_PAIR, torch.ones(2, 3)),
                                                (((), torch.ones(2, 3)),)),
     "tensor_engine.max_norm:certified": Plant(
         lambda: mock.patch.object(max_norm, "ITERATIONS", max_norm.CHECK)(_certified)(1e-15), _certified,
@@ -783,22 +776,22 @@ REST = {
     "tensor_engine.primitives.expand:Expand.first_step.<locals>.backward": Plant(
         lambda: _expand_back(along=None), _expand_back, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.expand:expand_copies": Plant(lambda: _copies(4), lambda: _copies(6), raises=ValueError),
-    "tensor_engine.primitives.expand:placed_sources": _guards(expand.placed_sources, (1, 2, (0,)), ((1, 3, (0,)),)),
+    "tensor_engine.primitives.expand:placed_sources": guards(expand.placed_sources, (1, 2, (0,)), ((1, 3, (0,)),)),
     "tensor_engine.exponents:Envelope.kind": Plant(
         lambda: mono_max([mono_min([X, Y]), mono_min([X, Z]), mono_min([Y, Z])]).kind, lambda: mono_max([X, Y]).kind,
         raises=ValueError),
-    "tensor_engine.exponents:leading": _guards(leading, ([ONE, X], "size"), (([X, Y], "size"),),
-                                               raises=DerivationError),
+    "tensor_engine.exponents:leading": guards(leading, ([ONE, X], "size"), (([X, Y], "size"),),
+                                              raises=DerivationError),
     "tensor_engine.exponents:normal": Plant(
         lambda: mono_max([mono_min([p, q]) for i, p in enumerate(SWEPT) for q in SWEPT[i + 1:]]),
         lambda: mono_max([mono_min(SWEPT[:2]), SWEPT[2]]), raises=ScaleTooComplex),
     "tensor_engine.tp.spaces:split": Plant(lambda: spaces.split(_graph(**{f"d{spaces.SPACE}2": 1}), {}),
                                            lambda: spaces.split(_graph(d=1), {"d": 4}), raises=LimitRefusal),
     "tensor_engine.tp.spaces:index_spaces": Plant(_crossed, lambda: _crossed(link=False), raises=LimitRefusal),
-    "tensor_engine.tp.spaces:_substitute": _guards(spaces._substitute, (_dims("a")[0], {"a": _dims("b")[0]}),
-                                                   ((_dims("a")[0], {"a": None}),), raises=LimitRefusal),
-    "tensor_engine.unit_ball:UnitBall.__post_init__": _guards(UnitBall, ("entries",), (("cells",),)),
-    "tensor_engine.unit_ball:UnitBall.of": _guards(UnitBall.of, ("sign", False), (("nuclear", False),)),
+    "tensor_engine.tp.spaces:_substitute": guards(spaces._substitute, (_dims("a")[0], {"a": _dims("b")[0]}),
+                                                  ((_dims("a")[0], {"a": None}),), raises=LimitRefusal),
+    "tensor_engine.unit_ball:UnitBall.__post_init__": guards(UnitBall, ("entries",), (("cells",),)),
+    "tensor_engine.unit_ball:UnitBall.of": guards(UnitBall.of, ("sign", False), (("nuclear", False),)),
 }
 
 def _role_destinations(cycle: bool) -> dict:

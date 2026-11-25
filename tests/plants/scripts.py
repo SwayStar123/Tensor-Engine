@@ -32,7 +32,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parameterization import MultiplierFree
 from tensor_engine.sde import Undetermined
 from tests.plants import Plant
-from tests.plants.experiments import _fires, _quantities
+from tests.plants.experiments import fires, quantities
 from tests.test_fuzz_optim import synthetic
 from tests.experiment_helpers import TOY, toy_bases
 from tests.test_damping_regime import RS, _runs
@@ -184,7 +184,7 @@ def _trend(small: float, **small_kwargs) -> str | None:
 
 
 def _run_verdicts(offset: float) -> list:
-    return run.verdicts({"stats": [run.encode_stat(s) for s in _quantities(offset)]}, gate.CALIBRATED)
+    return run.verdicts({"stats": [run.encode_stat(s) for s in quantities(offset)]}, gate.CALIBRATED)
 
 
 def _kappa(offset: float | None):
@@ -518,7 +518,7 @@ PLANTS = {
               silent=lambda t: t is None),
         Plant(lambda: _trend(0.2), lambda: _trend(0.2, degenerate=1.0), fired=lambda t: t == "persistent",
               silent=lambda t: t is None)),
-    "experiments.fuzz.run:verdicts": Plant(lambda: _run_verdicts(0.5), lambda: _run_verdicts(0.0), fired=_fires),
+    "experiments.fuzz.run:verdicts": Plant(lambda: _run_verdicts(0.5), lambda: _run_verdicts(0.0), fired=fires),
     "experiments.demos.kappa_check:check": (
         Plant(lambda: _kappa(10.0), lambda: _kappa(0.0), fired=_outside, silent=_inside),
         Plant(lambda: _kappa(10.0), lambda: _kappa(None), fired=_outside, silent=_inside)),

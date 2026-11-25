@@ -183,7 +183,7 @@ def _drift(rms: list[float]):
     return _Builder.rms_exponent_drift(SimpleNamespace(build_axes=["width"]), rms)
 
 
-class _Branch(MLP):
+class Branch(MLP):
     """An MLP whose forward branches on its input's values."""
     def forward(self, x):
         return super().forward(x) if x.sum() > 0 else x
@@ -367,6 +367,6 @@ PLANTS = {
     "tensor_engine.frontend:_compare_check_constrained_parameters": Plant(
         lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError),
     "tensor_engine.frontend:_data_dependent_branch": Plant(
-        fault=lambda: _data_dependent_branch(_export_error(_Branch)),
+        fault=lambda: _data_dependent_branch(_export_error(Branch)),
         clean=lambda: _data_dependent_branch(_export_error(_TwoInputs))),
 }

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import inspect
 import math
 import operator
 from dataclasses import replace
@@ -45,8 +44,8 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.use_kernels import Uses
 from tensor_engine.working_precision import working_dtype
-from tests.plants import Plant
-from tests.plants.frontend import _Branch
+from tests.plants import Plant, calls, guards
+from tests.plants.frontend import Branch
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph
 from tests.test_frontend import InputReadingStackNet, _tabled
 from tests.test_frontend_reach import (TOKENS as REACH_TOKENS, _Block as _ReachBlock, _Cropped, _IndexedTable, _Rotary,
@@ -63,24 +62,6 @@ NOT_CHECKS = {
 }
 
 
-def _guards(check, clean, faults, raises=ValueError, **plant) -> tuple[Plant, ...]:
-    """One plant per fault (the arguments of ``check``), each against ``check(*clean)``."""
-    return tuple(Plant(lambda a=a: check(*a), lambda: check(*clean), raises=raises, **plant) for a in faults)
-
-
-def _calls(owner, name: str, run) -> list:
-    """The (args, kwargs) of every call of ``owner.name`` while ``run()`` runs (a method's with its instance)."""
-    calls, real = [], getattr(owner, name)
-
-    def spy(*args, **kwargs):
-        calls.append((args, kwargs))
-        return real(*args, **kwargs)
-    with mock.patch.object(owner, name, staticmethod(spy) if isinstance(inspect.getattr_static(owner, name),
-                                                                       staticmethod) else spy):
-        run()
-    return calls
-
-
 def _op(graph: Graph, name: str):
     return graph.tensors[name].producer
 
@@ -94,26 +75,26 @@ def _attend(prefix: bool):
 
 
 @functools.cache
-def _attention_model():
+def attention_model():
     g = _attention_graph()
     d = derive_for(g, ADAM, init_independent_of=("depth",))
     return GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {}, {}))
 
 
-def _attention_step(**input_stats):
-    return step_constants(_attention_model(), ADAM, batch=4, seq_len=4, input_stats=input_stats or None,
+def attention_step(**input_stats):
+    return step_constants(attention_model(), ADAM, batch=4, seq_len=4, input_stats=input_stats or None,
                           betas=DEFAULT_BETAS)
 
 
 @functools.cache
 def _attend_backward():
     """The attend's first-step rule (its own call's arguments) and the output gradient its backward was given."""
-    (args, kwargs), = _calls(Attend, "first_step", _attention_step)
+    (args, kwargs), = calls(Attend, "first_step", attention_step)
     rule = Attend.first_step(*args, **kwargs)
     given = []
     with mock.patch.object(Attend, "first_step", lambda *_: replace(
             rule, backward=lambda g: (given.append(g), rule.backward(g))[1])):
-        _attention_step()
+        attention_step()
     return rule, given[0]
 
 
@@ -165,7 +146,7 @@ def _capture_args(linear: bool):
     def derived():
         with contextlib.suppress(DerivationError):      # the frame law's refusal, after its arguments are recorded
             derive_for(graph, optimizer, init_independent_of=("depth",))
-    (args, _), = _calls(capture, "require_input_laws", derived)
+    (args, _), = calls(capture, "require_input_laws", derived)
     return args
 
 
@@ -482,7 +463,7 @@ def _padded_extent(dim: bool):
 @functools.cache
 def _rope_frequencies():
     """`_Builder.frequency_options`' builder and arguments in a trace of transformers' RoPE."""
-    (args, _), = _calls(frontend._Builder, "frequency_options", lambda: _built(_Rotary))
+    (args, _), = calls(frontend._Builder, "frequency_options", lambda: _built(_Rotary))
     return args
 
 
@@ -510,7 +491,7 @@ def _linspace(high: float):
 def _family_attached():
     """`_Builder.attach_family`' builder and arguments on the declared table."""
     family = _linspace(2.0)
-    (args, _), = _calls(frontend._Builder, "attach_family", lambda: _declared(lambda width: {"table": family}))
+    (args, _), = calls(frontend._Builder, "attach_family", lambda: _declared(lambda width: {"table": family}))
     return args
 
 
@@ -840,7 +821,7 @@ def _probe(case=None, loss=lambda out: out.sum(), diagnostic=None):
 
 def _probed_args(change):
     """`_probe_effective_positions` called on its own arguments in a probed trace, ``change(builder)`` applied."""
-    (args, _), = _calls(frontend, "_probe_effective_positions", _probe)
+    (args, _), = calls(frontend, "_probe_effective_positions", _probe)
     change(args[0])
     return frontend._probe_effective_positions(*args)
 
@@ -922,24 +903,24 @@ PLANTS = {
     "tensor_engine.primitives.attend:Attend.attend": Plant(lambda: _attend(False), lambda: _attend(True),
                                                            raises=ValueError),
     "tensor_engine.primitives.attend:Attend.first_step": Plant(
-        lambda: _attention_step(x=ZERO_FIRST), _attention_step, raises=UnsupportedFirstStepError),
+        lambda: attention_step(x=ZERO_FIRST), attention_step, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.attend:Attend.first_step.<locals>.backward": tuple(
         Plant(lambda change=change: _backward(change), _backward, raises=UnsupportedFirstStepError)
         for change in (lambda g: {"loss_kernel": None},
                        lambda g: {"uses": Uses(0 * g.uses.within, g.uses.across_matrix)})),
-    "tensor_engine.primitives.attend:attend_output_correlation": _guards(
+    "tensor_engine.primitives.attend:attend_output_correlation": guards(
         attend_output_correlation, (CAUSAL, np.eye(2)), [(CAUSAL, np.array([[1.0, 3.0], [3.0, 1.0]]))]),
-    "tensor_engine.primitives.attend:mean_cosine": _guards(
+    "tensor_engine.primitives.attend:mean_cosine": guards(
         mean_cosine, (np.eye(2), np.ones(2), 1.0), [(np.zeros((2, 2)), np.zeros(2), 1.0)], raises=DerivationError),
-    "tensor_engine.claims.act_lower:bracket_ok": _guards(act_lower.bracket_ok, ("silu_sq", 1, 1, 0, 1),
-                                                         [("swish_sq", 1, 1, 0, 1)]),
+    "tensor_engine.claims.act_lower:bracket_ok": guards(act_lower.bracket_ok, ("silu_sq", 1, 1, 0, 1),
+                                                        [("swish_sq", 1, 1, 0, 1)]),
     "tensor_engine.claims.act_lower:gaussian_bracket": (
-        *_guards(act_lower.gaussian_bracket, ("relu_d", 1), [("tanh_sq", 2, 1), ("relu_d", 0), ("swish_sq", 1)]),
+        *guards(act_lower.gaussian_bracket, ("relu_d", 1), [("tanh_sq", 2, 1), ("relu_d", 0), ("swish_sq", 1)]),
         Plant(_rounded_inward, lambda: act_lower.gaussian_bracket("silu_sq", 1), raises=AssertionError)),
-    "tensor_engine.min_width:_stated": _guards(
+    "tensor_engine.min_width:_stated": guards(
         lambda inputs: _stated(_dense_model(), inputs), ({"x": [1.0]},),
         [({"ghost": [1.0]},), ({"x": [-1.0]},), ({"x": []},)]),
-    "tensor_engine.min_width:min_widths": _guards(
+    "tensor_engine.min_width:min_widths": guards(
         lambda factor, delta: min_widths(_dense_model(), factor, delta), (2.0, 0.25), [(1.0, 0.25), (2.0, 1.0)]),
     "tensor_engine.primitives.unfold:Unfold.output_layout": Plant(
         lambda: Unfold().output_layout(_unfolded(**TENSOR_UNFOLD)), lambda: Unfold().output_layout(_unfold()),
@@ -947,24 +928,24 @@ PLANTS = {
     "tensor_engine.primitives.unfold:Unfold.run": Plant(
         lambda: Unfold().run(_unfolded(kind="strided"), [torch.randn(1, 3, 2, 2)], None, None),
         lambda: Unfold().run(_unfold(), [torch.randn(1, 3, 2, 2)], None, None), raises=ValueError),
-    "tensor_engine.input_set:further_uses": _guards(
+    "tensor_engine.input_set:further_uses": guards(
         further_uses, (_op(mlp(), "W_h1"),),
         [(_op(mlp(), "h1"),), (replace(_op(mlp(), "W_h1"), inputs=_op(mlp(), "W_h1").inputs * 2),)]),
-    "tensor_engine.input_set:use_bound": _guards(
+    "tensor_engine.input_set:use_bound": guards(
         use_bound, (_op(mlp(), "W_h1"), {"h0": None}), [(_op(mlp(), "W_h1"), {})]),
-    "tensor_engine.capture:factor_scale": _guards(
+    "tensor_engine.capture:factor_scale": guards(
         factor_scale, (SimpleNamespace(factors={"res": Mono()}), _op(prenorm_mlp_stack(), "res")),
         [({}, _op(prenorm_mlp_stack(), "res"))]),
     "tensor_engine.capture:require_input_laws": Plant(
         lambda: require_input_laws(*_capture_args(True)), lambda: require_input_laws(*_capture_args(False)),
         raises=DerivationError),
-    "tensor_engine.rulelang.vocabulary:_active_members": _guards(
+    "tensor_engine.rulelang.vocabulary:_active_members": guards(
         lambda name: _active_members(_op_env(_op(_moe(), name))), ("expert_up",), [("gate",)], raises=DerivationError),
-    "tensor_engine.rulelang.vocabulary:current_item": _guards(
+    "tensor_engine.rulelang.vocabulary:current_item": guards(
         lambda item: current_item(replace(_op_env(_op(mlp(), "h1")), item=item)), (0,), [(None,)]),
-    "tensor_engine.norm_ball:NormBall.__post_init__": _guards(
+    "tensor_engine.norm_ball:NormBall.__post_init__": guards(
         NormBall, (1.0,), [(0.0,), (float("inf"),), (1.0, 0.5)]),
-    "tensor_engine.working_precision:working_dtype": _guards(
+    "tensor_engine.working_precision:working_dtype": guards(
         working_dtype, (Formed.FLOAT32, torch.bfloat16), [("float32", torch.bfloat16)]),
     "tensor_engine.frontend:_Builder.visit_materialized": _faults(
         (*(lambda body=body, make=make: _block(body, make or (lambda self, width: None))
@@ -1074,66 +1055,66 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.feature_map_on_base_data": _faults(
         (lambda: _shrinking(torch.tensor([7, 3])),),
         lambda: _scalar_trace(lambda self, sig: (1 + sig)[:, None] * torch.ones(self.width)[None])),
-    "tensor_engine.frontend:position_axis": _guards(
+    "tensor_engine.frontend:position_axis": guards(
         lambda *roles: position_axis(SimpleNamespace(name="q"), SimpleNamespace(axes=[Axis(role) for role in roles])),
         ("batch", "pos", "feat"), [("batch", "feat")], raises=FrontendError),
-    "tensor_engine.frontend:finite_key_count": _guards(
+    "tensor_engine.frontend:finite_key_count": guards(
         finite_key_count, (Axis("pos"), Axis("pos")), [(Axis("pos", runtime_position=("input", "x", 1)), Axis("pos"))],
         raises=FrontendError),
-    "tensor_engine.frontend:_validate_gqa_heads": _guards(
+    "tensor_engine.frontend:_validate_gqa_heads": guards(
         _validate_gqa_heads, ("sdpa", 8, 2, 2), [("sdpa", 8, 2, 4), ("sdpa", 6, 4, 4)], raises=FrontendError),
-    "tensor_engine.frontend:_Recorder.run_node": _guards(_recorded, (4,), [(5,)], raises=FrontendError),
-    "tensor_engine.frontend:_third_value": _guards(_third_value, ("width", 8, 16), [("width", -2, 2)],
-                                                   raises=FrontendError),
-    "tensor_engine.frontend:_activation": _guards(
+    "tensor_engine.frontend:_Recorder.run_node": guards(_recorded, (4,), [(5,)], raises=FrontendError),
+    "tensor_engine.frontend:_third_value": guards(_third_value, ("width", 8, 16), [("width", -2, 2)],
+                                                  raises=FrontendError),
+    "tensor_engine.frontend:_activation": guards(
         lambda f, options: _activation(SimpleNamespace(name="act"), ACTIVATION_FUNCTIONS[f], options),
         (F.leaky_relu, (("negative_slope", 0.1),)),
         [(F.softplus, (("beta", 2.0),)), (F.leaky_relu, (("negative_slope", 2.0),))], raises=FrontendError),
-    "tensor_engine.frontend:_apply_parameter_operation": _guards(
+    "tensor_engine.frontend:_apply_parameter_operation": guards(
         _reapplied, ("exp", torch.ones(3)),
         [("gain", torch.ones(3)), ("exp", torch.ones(3, dtype=torch.float8_e4m3fn))],
         raises=FrontendError),
-    "tensor_engine.frontend:_permutation_order": _guards(_permuted, ("permute", (1, 0)), PERMUTATIONS,
-                                                         raises=FrontendError),
-    "tensor_engine.frontend:_permutation_order.<locals>.argument": _guards(
+    "tensor_engine.frontend:_permutation_order": guards(_permuted, ("permute", (1, 0)), PERMUTATIONS,
+                                                        raises=FrontendError),
+    "tensor_engine.frontend:_permutation_order.<locals>.argument": guards(
         _permuted, ("transpose", (0, 1)), [("transpose", (0,))], raises=FrontendError),
-    "tensor_engine.frontend:_permutation_order.<locals>.axis": _guards(
+    "tensor_engine.frontend:_permutation_order.<locals>.axis": guards(
         _permuted, ("transpose", (0, 1)), [("transpose", ("a", 1)), ("transpose", (5, 0))], raises=FrontendError),
     "tensor_engine.frontend:repeated_blocks": tuple(
         Plant(lambda builds=builds: repeated_blocks(*builds()),
               lambda: repeated_blocks(nn.Sequential(_linear()), nn.Sequential(_linear(), _linear())),
               raises=FrontendError) for builds in REPEATED),
-    "tensor_engine.frontend:_block_graph": _guards(_block_graph, (_linear(),), [(_Branch(16),)],
-                                                   raises=FrontendError),
+    "tensor_engine.frontend:_block_graph": guards(_block_graph, (_linear(),), [(Branch(16),)],
+                                                  raises=FrontendError),
     "tensor_engine.frontend:_fx_trace": _faults(
-        (lambda: _without_duck_shapes(lambda: _fx_trace(_Branch(16), (torch.randn(2, 32),))),
-         lambda: _fx_trace(_Branch(16), (torch.randn(2, 32),)), lambda: _fx_trace(_Branch(16)),
+        (lambda: _without_duck_shapes(lambda: _fx_trace(Branch(16), (torch.randn(2, 32),))),
+         lambda: _fx_trace(Branch(16), (torch.randn(2, 32),)), lambda: _fx_trace(Branch(16)),
          lambda: _fx_trace(_Starred(), (torch.randn(2, 4), torch.randn(2, 4)), use_export=True)),
         lambda: _fx_trace(_linear())),
     "tensor_engine.frontend:_fx_trace.<locals>.ModuleTracer.call_module": _faults(
-        (lambda: _module_tracer().trace(_Holding(_Branch(16))),
+        (lambda: _module_tracer().trace(_Holding(Branch(16))),
          lambda: _module_tracer().trace(_Holding(nn.GRU(4, 4, batch_first=True)))),
         lambda: _module_tracer().trace(_Holding(_linear())), raises=fx.proxy.TraceError),
-    "tensor_engine.frontend:Traced.ratios": _guards(lambda scale: _mlp()[0].ratios(scale), (SCALE,),
+    "tensor_engine.frontend:Traced.ratios": guards(lambda scale: _mlp()[0].ratios(scale), (SCALE,),
                                                      [({"width": -1},), ({"ghost": 1.0},), ({},)]),
-    "tensor_engine.frontend:Traced._built_sizes": _guards(
+    "tensor_engine.frontend:Traced._built_sizes": guards(
         _built_sizes, (), [((7, 16),), ((4, 4, 16), (4, 4, 32))], raises=FrontendError),
-    "tensor_engine.frontend:Traced.engine_model": _guards(_engine_model, (False,), [(True,)]),
-    "tensor_engine.frontend:Traced.init_": _guards(_init, (), [("bias", True)]),
-    "tensor_engine.frontend:Traced.init_plan": _guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
+    "tensor_engine.frontend:Traced.engine_model": guards(_engine_model, (False,), [(True,)]),
+    "tensor_engine.frontend:Traced.init_": guards(_init, (), [("bias", True)]),
+    "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
     "tensor_engine.frontend:Traced.apply_multipliers": (
-        *_guards(_applied, (), [(None, True), ({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError)),
-    "tensor_engine.frontend:Traced.set_multipliers": _guards(_set_multipliers, (False,), [(True,)]),
+        *guards(_applied, (), [(None, True), ({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError)),
+    "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
         *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),
                   lambda: _unit_factors("stacked", _Branching(16, 2), apart=True),
                   lambda: _unit_factors("twice", apart=True)), _unit_factors)),
     "tensor_engine.frontend:_probe_effective_positions": _faults(PROBED, _probe),
-    "tensor_engine.frontend:_stack_layer": _guards(
+    "tensor_engine.frontend:_stack_layer": guards(
         lambda members: frontend._stack_layer(_stacked_trace(), "blocks.0.fc.weight", members), (None,),
         [({"blocks": ()},)], raises=FrontendError),
-    "tensor_engine.frontend:_concrete_stack_members": _guards(
+    "tensor_engine.frontend:_concrete_stack_members": guards(
         lambda model: frontend._concrete_stack_members(_stacked_trace(), frontend._symbolic_trace(model)),
         (_Stacked(8),), [(_linear(),)], raises=FrontendError),
     "tensor_engine.frontend:_compare_one_projection_gradients": _faults(
