@@ -22,7 +22,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
 from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
                    equal, identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
-                   stream_depth_sums, suffix_axes, undeclared, weight_gradient)
+                   stream_depth_sums, suffix_axes, undeclared, weight_gradient, use_positions)
 
 
 def _floored_end(branch):
@@ -189,7 +189,7 @@ class Residual(Primitive):
         if d.grad.get(op.output.name) is not None:
             sums += (Accumulation("depth gradient", memory, gain, stated), backward_sum("radial gradient", size, d))
         if op.param.trainable:
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
     def netsor(self, op, ctx):
@@ -309,6 +309,11 @@ class Residual(Primitive):
 
     def capture_write_inputs(self, op, laws, scales):
         return (0, 1) if _normalized(op) else (1,)
+
+    def eps_dominated(self, op, z):
+        # it divides by sqrt(ms((1 - c) x + c b) + eps): a zero stream may leave it eps-set (its step c may be zero; the
+        # conservative side, which drops invariances), a zero branch over a nonzero stream does not
+        return _normalized(op) and z[0]
 
     def eps_moment(self, op, ins):
         from ..torch_ops import NORMALIZED_EPS

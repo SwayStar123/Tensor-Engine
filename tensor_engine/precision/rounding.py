@@ -212,7 +212,8 @@ class RoundingNoise:
 
     def crossings(self, axis: str, base_size: float, threshold: float = 1.0) -> tuple[float, ...] | None:
         """Sizes along ``axis`` (other axes at base) where the constant-lr ratio bound equals ``threshold``; None
-        without base values, with an input undetermined along ``axis`` or piecewise (no single power law)."""
+        without base values, with an input undetermined along ``axis`` or piecewise (no single power law). The
+        regime pieces are filtered in floats (a 1e-9 log tolerance): approximate sizes, not certified."""
         known = self._known()
         if (isinstance(known, Undetermined) or None in (part.base for part in known)
                 or any(part.open and axis in part.open.axes or not is_mono(part.exponent) for part in known)):

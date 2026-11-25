@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import itertools
-import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -18,8 +17,10 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+from . import certified
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
+from .grades import MARK
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
@@ -102,8 +103,6 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     return result
 
 
-LOG_RATIO_BOUNDARY_TOL = 1e-12
-
 NO_JOINT_DRIFT_DIFFUSION_SCALING = (
     "fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens"
 )
@@ -141,6 +140,43 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
         f"The matched horizon (D / B_simple fixed) is gamma_D = {matched}.",
         unverifiable=Unverifiable.LIMIT
     )
+
+
+CO_SCALED_EPS = "co-scaled eps"
+DOMINANT_EPS = "dominant eps"
+
+
+def eps_premise(data: TransformRuleData, dominant: bool) -> Stated:
+    """The premise of an emitted eps, read off the step's records: co-scaled, eps's gradient degree is its damped
+    quantities'; dominant, the power at which eps enters the step once it replaces them (as ``schedule`` reads it)."""
+    if dominant:
+        (power,) = data.output.without(data.damping, MARK).powers_of(MARK)
+        enters = Mono.of(eps=power)
+        return Stated(
+            DOMINANT_EPS,
+            "eps dominates every damped quantity it is added to over the whole transfer range and run (binding "
+            "wherever that quantity is largest over the range; not checked), so it replaces them and enters the step "
+            f"as {enters}: an lr rule, where one is derived, fixes only lr * {enters} (a constant eps is a gauge).",
+            unverifiable=Unverifiable.LIMIT)
+    degrees = sorted({grade.gradient for quantity in data.damping for grade in quantity.grades})
+    if len(degrees) == 1:
+        exact = "exactly" if data.transform.covariant else "to leading order (the step is not exactly covariant)"
+        identity = (f"eps scales as the quantities it is added to (gradient degree {degrees[0]}): rescaling the "
+                    f"gradient stream g -> c g with eps -> {Mono.of(c=degrees[0])} eps scales the step by "
+                    f"{Mono.of(c=data.output.grade.gradient)}, {exact}")
+    else:
+        identity = (f"eps is added to quantities of gradient degrees {', '.join(map(str, degrees))}: no rescaling of "
+                    "eps keeps the step's form, and it tracks the smallest of their scales")
+    return Stated(
+        CO_SCALED_EPS,
+        f"{identity}. A batch or duration change is not an exact gradient rescaling (a mean gradient A gives an RMS "
+        "sqrt(A^2 + sigma^2 / B)): eps at this scale, with this schedule's lr and steps, rests on the response "
+        "premises stated with it. The damped quantities are filter averages of the gradient statistics over the "
+        "path the run visits, not the current state's values. Assumed, not derived: on a noise-dominated scale and "
+        "a fixed problem those path averages carry no D power beyond their filter clocks' (the run stays "
+        "noise-dominated and its noise scale does not move with D; false where the noise falls with the loss). "
+        "Under that assumption this eps keeps its size relative to them along duration; it is not proved a "
+        "final-loss optimum.", unverifiable=Unverifiable.LIMIT)
 
 
 _MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "
@@ -208,9 +244,9 @@ SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
     "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
     "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
-    "Adam (e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments "
-    "(P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, refereed); assumed for other "
-    "readouts.",
+    "Adam with eps co-scaled (fixed e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 "
+    "and uniform fourth moments (P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, "
+    "refereed); assumed for other readouts (a dominant eps's linear one included).",
     unverifiable=Unverifiable.LIMIT
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
@@ -425,14 +461,16 @@ class TrainingScale:
         if missing:
             return None, f"{label}: A and noise have different exponents but no range is stated for {', '.join(missing)}"
         axes = sorted(ranges)
-        log_ratios = [math.log(self.mean_noise_ratio) + sum(
-            float(power) * math.log(dict(zip(axes, point))[axis]) for axis, power in ratio.powers
-        ) for point in itertools.product(*(ranges[a] for a in axes))]
-        if any(abs(value) <= LOG_RATIO_BOUNDARY_TOL for value in log_ratios):
+        signs = []
+        for point in itertools.product(*(ranges[a] for a in axes)):
+            at = dict(zip(axes, point))
+            signs.append(certified.sign_of_log([(Fraction(self.mean_noise_ratio), Fraction(1)),
+                                                *((Fraction(at[axis]), power) for axis, power in ratio.powers)]))
+        if 0 in signs:
             return None, f"{label}: A and noise meet at a boundary of the stated axis ranges"
-        if min(log_ratios) < -LOG_RATIO_BOUNDARY_TOL and max(log_ratios) > LOG_RATIO_BOUNDARY_TOL:
+        if min(signs) < 0 < max(signs):
             return None, f"{label}: A and noise cross inside the stated axis ranges"
-        return (self.mean_gradient if min(log_ratios) > LOG_RATIO_BOUNDARY_TOL else noise), None
+        return (self.mean_gradient if min(signs) > 0 else noise), None
 
     def moments(self, *, batch: Mono = B, tokens: Mono = D,
                 require_first: bool = True) -> tuple[Mono | None, Mono | None, Stated, str | None]:
@@ -451,8 +489,8 @@ class TrainingScale:
         else:
             ends = "checked at the corners of the ranges, which suffice under the stated power laws"
         assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "
-                            f"units) stays on one side of 1 over the corners of {ranges} (log tolerance "
-                            f"{LOG_RATIO_BOUNDARY_TOL:g}; near A = sigma neither regime holds, and a regime change's "
+                            f"units) stays on one side of 1 over the corners of {ranges} (exact; "
+                            f"near A = sigma neither regime holds, and a regime change's "
                             f"log D forgetting time is stated only under regime_change), A scaling as "
                             f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
                             "step's noise sigma / sqrt(P_noise) is read as sigma B^-1/2, so P_noise / B is fixed along the "
@@ -514,10 +552,19 @@ class ScheduleExponents:
         return frozenset({"batch", "tokens"} | self.exposure.scale.axes)
 
 
+def _filter_power_sums(transform: Transform | TransformRuleData, betas) -> tuple[Fraction, Fraction] | None:
+    """(S3, S2), S_p = sum_k |h_k|^p exactly for the filter returned by a transform; None where not closed form."""
+    filt = transform.momentum_filter(betas)
+    sums = filt.exact_power_sum(3), filt.exact_power_sum(2)
+    return None if None in sums else sums
+
+
 def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:
     """S3/S2^(3/2), S_p = sum_k |h_k|^p, for the filter returned by a transform."""
+    if (sums := _filter_power_sums(transform, betas)) is not None:
+        return certified.product([(sums[0], Fraction(1)), (sums[1], Fraction(-3, 2))])
     filt = transform.momentum_filter(betas)
-    return filt.power_sum(3) / filt.power_sum(2) ** 1.5
+    return filt.power_sum(3) / filt.power_sum(2) ** 1.5  # boundary: float — executed filter statistic
 
 
 def _claim_names(claims) -> str:
@@ -620,8 +667,8 @@ def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope,
                   f"({checked}): {scope.window_why}. {scope.gaps}{joint}", unverifiable=Unverifiable.IDEALISED)
 
 
-def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
-                             exposure: Exposure) -> tuple[Stated, CertificateStatus]:
+def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale,
+                             betas, exposure: Exposure) -> tuple[Stated, CertificateStatus]:
     if scale.innovations is not None and data.centring_claims:
         return (Stated("independent sign-symmetric innovations",
                        "The gradient innovations are independent across steps and across the entries the step's second "
@@ -652,15 +699,23 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
         missing = [axis for axis in required if axis not in ranges]
         if missing:
             status = f"unchecked because ranges are not stated for {', '.join(missing)}"
+        elif (sums := _filter_power_sums(data, betas)) is None:
+            status = "unchecked because the executed filter's power sums are not closed form"
         else:
-            lhs = max(
-                2 * scale.rho3 * momentum_filter_tau(data, betas)
-                * (float(exposure.constant) * token_scale.value(dict(zip(required, point)))) ** 0.5
-                / (float(exposure.constant) * batch_scale.value(dict(zip(required, point))))
-                for point in itertools.product(*(ranges[axis] for axis in required))
-            )
-            certificate = CertificateStatus.PASSED if lhs <= scale.eps_bias else CertificateStatus.FAILED
-            status = (f"{'passes' if certificate is CertificateStatus.PASSED else 'fails'} over the stated ranges "
+            half = Fraction(1, 2)
+            corners = [[(Fraction(2 * scale.rho3), Fraction(1)), (sums[0], Fraction(1)), (sums[1], -3 * half),
+                        (exposure.constant, -half)]
+                       + [(Fraction(x), token_scale.get(axis) * half - batch_scale.get(axis))
+                          for axis, x in zip(required, point)]
+                       for point in itertools.product(*(ranges[axis] for axis in required))]
+            eps = Fraction(scale.eps_bias)
+            if scale.rho3 == 0:
+                lhs, passed = 0.0, True  # boundary: float — the reported left side
+            else:
+                lhs = max(certified.product(terms) for terms in corners)
+                passed = eps > 0 and all(certified.sign_of_log([*terms, (eps, Fraction(-1))]) <= 0 for terms in corners)
+            certificate = CertificateStatus.PASSED if passed else CertificateStatus.FAILED
+            status = (f"{'passes' if passed else 'fails'} over the stated ranges "
                       f"({lhs:.6g} <= {scale.eps_bias:g})")
     return (Stated("fixed-memory offset condition",
                    base + " sufficient scalar condition 2*rho3*tau_w*sqrt(D)/B <= eps_bias " + status + ".",
@@ -1294,20 +1349,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if data.transform.weight_relative and not scale.displacement.le(Mono()) and not moment_error:
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
                         f"displacement {scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
-    lr = (SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m, displacement=scale.displacement)[0]
-          if not moment_error else Mono())
-    # a joint drift-diffusion match sets the batch power; its tokens power is the asserted duration exponent
     joint_match = not (moment_error or declared_response or drift_only)
-    shift = Mono()
-    unasserted = None       # why the factors reading gamma_D are undetermined; eps, decoupled decay and betas do not
-    if joint_match:
-        effective = lr + gain - scale.displacement
-        if scale.duration_exponent is None:
-            unasserted = Undetermined(_unasserted_duration(effective, tokens))
-            lr = unasserted
-        else:
-            shift = tokens * (scale.duration_exponent - effective.get("tokens"))
-            lr = lr + shift
+    unasserted = None
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
@@ -1315,6 +1358,16 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         decoupled = unknown
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
+        lr_inputs = dict(horizon=horizon, response=m, displacement=scale.displacement)
+        shift = Mono()
+        lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
+        if joint_match:
+            effective = lr + gain - scale.displacement
+            if scale.duration_exponent is None:
+                lr = unasserted = Undetermined(_unasserted_duration(effective, tokens))
+            else:
+                shift = tokens * (scale.duration_exponent - effective.get("tokens"))
+                lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
         trained = _trained_scale(scale.displacement, zero_init)
         decoupled = trained if isinstance(trained, Undetermined) else SDE_DECAY_DISPLACEMENT.exponent(
             horizon=horizon, displacement=scale.displacement, trained=trained)[0]
@@ -1356,6 +1409,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             coupled_l2 = unknown if coupled_l2 is not None else None
         else:
             assumptions.append(cap)
+    if damping is not None and not isinstance(eps, Undetermined):
+        assumptions.append(eps_premise(data, dominant=eps_response is EpsilonResponse.FIXED_DOMINANT))
     if shared and not isinstance(eps, Undetermined):
         assumptions.append(SHARED_DAMPING)
     if joint_match and scale.duration_exponent is not None and is_mono(lr):

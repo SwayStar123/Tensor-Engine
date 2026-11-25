@@ -10,6 +10,7 @@ namespace TensorEngine
 #print axioms decay_coherence_certificate_identity_holds
 #print axioms decay_radius_branches_identity_holds
 #print axioms decay_adam_tangent_orbit_identity_holds
+#print axioms decay_box_identity_holds
 #print axioms decay_tangent_momentum_witness
 
 end TensorEngine

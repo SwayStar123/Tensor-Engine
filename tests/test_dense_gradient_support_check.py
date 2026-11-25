@@ -3,7 +3,6 @@
 `liveness.LOSS_READS_ALL`). Each confirms the default models, refutes exactly the planted sites (a liveness-proved
 dead block slice; a loss reading only the last position) and leaves a module's surrogate loss unmeasured."""
 import torch
-from torch import nn
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine import validate
@@ -15,7 +14,7 @@ from tensor_engine.model_zoo.models import transformer
 from tensor_engine.premise_checks import block_second_moment, loss_reads_all
 from tensor_engine.validate import UserModule
 from tests.derivation_grid import BASE
-from tests.premise_fixtures import FUSED_SIZES, MLP, dense_mlp, shipped
+from tests.premise_fixtures import FUSED_SIZES, MLP, FeatureReadout, dense_mlp, shipped
 from tests.test_liveness import fused_attention_graph
 
 
@@ -58,19 +57,11 @@ def test_a_loss_reading_only_the_last_position_refutes_its_input(monkeypatch):
 
 
 def test_a_surrogate_loss_is_unmeasured_and_a_module_block_is_read():
-    class Readout(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
-
-        def forward(self, x):
-            return self.down(torch.tanh(self.up(x)))
-
     def example(_model):
         return (torch.randn(8, 16),)
-    traced = trace(Readout, example, (16, 32), {"x": "BF"})
+    traced = trace(FeatureReadout, example, (16, 32), {"x": "BF"})
     d = derive_for(traced.graph, ADAM_MINI)
-    module = UserModule(Readout, example, traced, d, parameterize(d, ADAM_MINI))
+    module = UserModule(FeatureReadout, example, traced, d, parameterize(d, ADAM_MINI))
     loss = loss_reads_all(module)
     assert not loss.margins and loss.unmeasured and all("surrogate" in why for why in loss.unmeasured.values())
     assert block_second_moment(module).confirmed

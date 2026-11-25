@@ -11,13 +11,15 @@ shape the runs train at.
 Per architecture, at its proxy config: the engine's `Rule`s (MultiplierFree gauge), and the effective init and update
 entry exponents of the Engine, SP and μP arms along width (`Derivation.params`, `arms.ordinary_scales`). An arm's
 update mismatch δ_p (its exponent minus the engine's, per trained parameter) predicts the drift of its base-lr optimum
-(`drift`; the Engine's against itself: "none"). Per pair (dense → a hybrid): the engine's rule diff A → B by
-structural role, and the rules of the roles one side lacks.
+(`drift`; the Engine's against itself: "none"); an arm with sign-stepped reads gets "undetermined" in place of "none"
+(no width drift of the optimum is derived for one, on or off its crossover's plateau, `plateau` reported). Per pair (dense → a hybrid): the engine's rule
+diff A → B by structural role, and the rules of the roles one side lacks.
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import replace
+from fractions import Fraction
 import hashlib
 import json
 from pathlib import Path
@@ -28,7 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from experiments.demos import plan
 from experiments.release import arms
 from experiments.release.config import RunConfig
-from tensor_engine import ADAM
+from tensor_engine import ADAM, primitives
+from tensor_engine.effective_positions import declared
+from tensor_engine.finite_width import SignAction
 from tensor_engine.roles import role_writes
 from tensor_engine.rules_data import COEFFICIENTS
 
@@ -77,14 +81,52 @@ def drift(engine, arm, axis, factors=()):
             "factors": {name: str(exponent) for name, exponent in sorted(dict(factors).items()) if exponent}}
 
 
-def _variant(cfg):
+def plateau(derivation, optimizer, axis, uses_scale, traced, tolerance=plan.TAU):
+    """{"off": the stepped sign reads whose fan-in at the base build is below the slope onset at ``tolerance``
+    (`SignAction.onsets`) of their hard-uses crossover, "of": how many sign reads there are, "fans" / "onsets": their
+    ranges}. A sign read: a stepped parameter's use whose ``optimizer`` step has a first-step sign law
+    (`Transform.action_law`) and whose fan-in grows along ``axis``, enumerated from the graph (a trace too small to
+    record the crossover still lists it). Its hard-uses crossover is the sign limit's at P_eff = T, its uses per step at
+    the run's shape: the trace's times ``uses_scale``, its tokens per step over the trace's ``traced`` (refused where
+    the uses are not per traced token). T is the gate's threshold, not a bound on every input law (correlated uses can
+    exceed it, P300 (9)), and certifies no trained optimum."""
+    graph, reads, ray = derivation.graph, {}, {axis: Fraction(1)}
+    for op in graph.ops:
+        result = derivation.params.get(op.param.name) if op.param is not None else None
+        if result is None or result.mu is None:
+            continue
+        counts = {b.input: b for b in primitives.of(op).base_counts(op, graph)}
+        fan, uses = counts.get("fan_in"), counts.get("positions")
+        transform = optimizer.transform_for(result.param, result.geometry)
+        if fan is None or fan.size.at(ray) <= 0 or transform.action_law(
+                result.geometry, declared(1, "a probe of whether the step has a sign law"), damping=0.0) is None:
+            continue
+        if fan.base is None or uses is None or uses.base is None:
+            raise ValueError(f"{op.output.name}: its fan-in or uses per step at the base build are unknown")
+        if uses.base % traced:
+            raise ValueError(f"{op.output.name}: {uses.base} uses per step are not per token of the trace's "
+                             f"{traced}: their count at the run's shape is not derived")
+        law = SignAction(declared(uses.base * uses_scale, "the read's hard uses per step at the run's shape"))
+        reads[op.output.name] = (fan.base, law.onsets(tolerance).slope)
+    return {"off": sorted(name for name, (fan, onset) in reads.items() if fan < onset), "of": len(reads),
+            "fans": _span([fan for fan, _ in reads.values()]), "onsets": _span([onset for _, onset in reads.values()])}
+
+
+def _span(values):
+    return [min(values), max(values)] if values else None
+
+
+def _variant(cfg, run):
     """(the dump of ``cfg``'s variant, its stepped and frozen groups' {name: (structural role, rule)} or None where the
-    engine refuses it)."""
+    engine refuses it); ``run``: the variant's run config, whose tokens per step set the hard-uses crossovers."""
     try:
         traced, derivation, rules = arms.engine(cfg)
     except arms.EngineRefusal as refusal:
         return {"refused": str(refusal)}, None
     axes = list(cfg.trace_axes)
+    traced_tokens = cfg.reference.get("trace_seqs", arms.TRACE_BATCH) * cfg.seq
+    plateaus = {axis: plateau(derivation, ADAM, axis, run.batch_seqs * run.seq / traced_tokens, traced_tokens)
+                for axis in axes}
     engine = _entries(derivation.params, axes)
     baselines = {arm: _entries(arms.ordinary_scales(replace(cfg, arm=arm), traced, ADAM), axes) for arm in BASELINES}
     dump = {
@@ -93,12 +135,27 @@ def _variant(cfg):
         "rules": {name: {c: None if getattr(rule, c) is None else str(getattr(rule, c)) for c in COEFFICIENTS}
                   for name, rule in sorted(rules.items())},
         "factors": {name: str(factor) for name, factor in sorted(derivation.factors.items())},
-        "drift": {arm: {axis: drift(engine, scales, axis, {name: factor.get(axis)
-                                                            for name, factor in derivation.factors.items()})
-                        for axis in axes} for arm, scales in {"engine": engine, **baselines}.items()},
+        "drift": {arm: {axis: _undetermined(drift(engine, scales, axis, _factors(derivation, axis)), plateaus[axis])
+                        for axis in axes}
+                  for arm, scales in {"engine": engine, **baselines}.items()},
+        "plateau": plateaus,
     }
     roles = role_writes(traced.graph)[0]
     return dump, {name: (roles[name].role_key, dump["rules"][name]) for name in rules}
+
+
+def _factors(derivation, axis):
+    return {name: factor.get(axis) for name, factor in derivation.factors.items()}
+
+
+def _undetermined(found, plateaus):
+    """``found`` (`drift`) with a "none" direction made "undetermined", and no slope interval, where the arm steps a
+    sign read (`plateau`'s "of"), on or off its plateau: P_eff and the meeting fan do not fix the optimum's drift (an
+    engine-rendered toy on its plateau drifts -0.27 / -0.17 per doubling, round 2's referee), so nothing reads as zero
+    or within τ. The plateau stays a reported necessary condition."""
+    if found["direction"] != "none" or not plateaus["of"]:
+        return found
+    return {**found, "direction": "undetermined", "interval": None}
 
 
 def _by_role(groups):
@@ -136,13 +193,15 @@ def generate(seq=TRACE_SEQ):
     """The predictions, every variant traced at ``seq`` positions (None: the training sequence)."""
     dumps, groups = {}, {}
     for variant in plan.VARIANTS:
-        dumps[variant], groups[variant] = _variant(proxy_config(variant, seq=seq))
+        dumps[variant], groups[variant] = _variant(proxy_config(variant, seq=seq), proxy_config(variant))
         arms._cached_engine.cache_clear()    # a proxy trace holds gigabytes: one at a time
     pairs = {name: _pair(a, b, groups) for name, (a, b) in plan.PAIRS.items()}
     return {"tau": plan.TAU, "variants": dumps, "pairs": pairs}
 
 
 def _interval(found):
+    if found["interval"] is None:
+        return "not derived"
     low, high = found["interval"]
     return f"[{low}, {high}]"
 
@@ -178,8 +237,8 @@ def render(data):
         lines += ["- Cross-architecture (B at A's proxy base lr): no engine prediction (the engine leaves the O(1) base "
                   "constants open); measured and reported (\"Statistics\").", ""]
     lines += ["### Width transfer, per variant", "",
-              "| variant | stated | arm | axis | predicted optimum drift | slope interval | mismatched updates | "
-              "engine factors (unread) |", "|---|---|---|---|---|---|---|---|"]
+              "| variant | stated | arm | axis | predicted optimum drift | exponent-mismatch slope interval | "
+              "mismatched updates | engine factors (unread) |", "|---|---|---|---|---|---|---|---|"]
     for variant, dump in data["variants"].items():
         if "refused" in dump:
             lines.append(f"| {variant} | refused: {dump['refused']} | | | | | | |")
@@ -190,7 +249,18 @@ def render(data):
                 lines.append(f"| {variant} | {stated} | {ARM_NAMES[arm]} | {axis} | {found['direction']} | "
                              f"{_interval(found)} | {', '.join(f'`{p}` {d}' for p, d in found['update'].items())} | "
                              f"{', '.join(f'`{t}` {e}' for t, e in found['factors'].items())} |")
+    lines += ["", "Hard-uses crossovers at the run's shape (`plateau`; a necessary condition for any width-drift "
+              "prediction, not a sufficient one: a sign-stepped arm's \"none\" is undetermined):", ""]
+    for variant, dump in data["variants"].items():
+        for axis, found in dump.get("plateau", {}).items():
+            lines.append(f"- {variant}, {axis}: {len(found['off'])} of {found['of']} stepped sign reads off their "
+                         f"plateau (fans {_range(found['fans'])}, slope onsets {_range(found['onsets'])})")
     return "\n".join([*lines, "", END])
+
+
+def _range(span):
+    """A `plateau` range for the generated block."""
+    return "none" if span is None else f"{span[0]:.4g}-{span[1]:.4g}"
 
 
 def spliced(text, block, begin=BEGIN, end=END):

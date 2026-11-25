@@ -9,7 +9,7 @@ from unittest import mock
 import pytest
 import torch
 
-from tensor_engine import derive_for
+from tensor_engine import Graph, Mono, derive_for
 from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, EIGENBASIS_DIAGONAL_GRADIENT, Chain, Kronecker, Rotated
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -96,7 +96,7 @@ def test_shampoo_step_one_at_half_power_is_unit_operator_for_any_spectrum():
     the spectrum, ||.||_op = 1 / s_min far above 1."""
     for kind in ("gaussian", "product"):
         g = _gradient(256, kind, 1e-8, 0)
-        for (e_left, e_right), bounded in (((0.25, 0.25), True), ((0.5, 0.5), False)):
+        for (e_left, e_right), bounded in ((("1/4", "1/4"), True), (("1/2", "1/2"), False)):
             p = torch.nn.Parameter(torch.zeros(g.shape, dtype=g.dtype))
             optimizer = EngineOptimizer([{"params": [p], "transform": Kronecker(e_left, e_right), "lr": 1.0,
                                           "betas": DEFAULT_BETAS, "eps": DEFAULT_EPS, "step": "raw"}])
@@ -156,3 +156,18 @@ def test_the_engine_reports_the_flat_readings_premises_and_roundoff_crossover():
     assert EIGENBASIS_DIAGONAL_GRADIENT in shampoo.param_stated["W_h1"]
     assert DAMPING_ABOVE_ROUNDOFF not in shampoo.stated
     assert not any(c.claim == DAMPING_ABOVE_ROUNDOFF.name for found in shampoo.crossovers.values() for c in found)
+
+
+def test_a_lookups_roundoff_crossover_reads_its_gradients_rank():
+    """A lookup use reads one column (fan-in 0), but the gradient SOAP eigendecomposes has the rank of the rows a step
+    reads: here min(vocab, uses) = width rows over a width fan-out, so the lookup's change row carries
+    `DAMPING_ABOVE_ROUNDOFF`'s width crossover like the dense layer's (master read the use's fan-in: rank exponent 0)."""
+    g = Graph(uses=Mono.of(width=1))
+    n = g.dim("hidden", width=1)
+    x = g.linear(g.input("tokens", g.dim("vocab", width=1)), n, "embed")
+    g.loss(g.linear(g.act(g.linear(x, n, "W_h"), "relu", name="h"), g.dim("out"), "W_out"))
+    d = derive_for(g, Chain(Rotated()))
+    for use in ("embed", "W_h"):
+        (crossing,) = [c for c in d.crossovers.get(("delta", use), ())
+                       if c.claim == DAMPING_ABOVE_ROUNDOFF.name and c.tensor == use]     # its own, not upstream's
+        assert (crossing.axis, crossing.holds, crossing.crossover) == ("width", "below", None), use

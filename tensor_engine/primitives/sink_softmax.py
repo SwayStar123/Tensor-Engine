@@ -38,7 +38,7 @@ from ..rulelang import semantics
 from . import softmax
 from .base import (MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, PositionMap,
                    Primitive, Sums, UnsupportedFirstStepError, gradient_formed, per_entry_support, same_axes,
-                   visible_counts, visible_keys, weight_gradient)
+                   visible_counts, visible_keys, weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
@@ -125,7 +125,7 @@ class SinkSoftmax(Primitive):
         backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
         sums = softmax_sums(semantics.quantity(softmax.VISIBLE, op), d, backward)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
     def visible_keys(self, op):

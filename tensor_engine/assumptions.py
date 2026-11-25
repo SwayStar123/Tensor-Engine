@@ -711,7 +711,10 @@ KAPPA_AT_INIT = Stated(
     "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
     "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
-    "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
+    "vocabulary (`tp.kappa`), by Monte Carlo at the finite virtual width 2V with an error estimate "
+    "(`FirstStep.error`: its Monte Carlo and step terms with the estimated rounding, `KAPPA_ROUNDING_ESTIMATE`); "
+    "the particle bias to the width limit is uncertified (`KAPPA_PARTICLE_BIAS`) "
+    "unless a width certificate bounds a mean (`FirstStep.limits`). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
     "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
     "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width, plus the readout's finite-vocabulary "
@@ -738,17 +741,24 @@ def buffer_law(law: str) -> Stated:
     return Stated("joint buffer law", f"assumed joint buffer law: {law}", unverifiable=Unverifiable.IDEALISED)
 
 
+def width_certificate(claim: str, source: str) -> Stated:
+    """The premise of a mean's width certificate (`tp.width`): ``claim`` about its width function, from ``source``."""
+    return Stated("width certificate", f"`tp.width`: a mean's width limit lies in the identified set of its "
+                  f"certificate, {claim} ({source}); the widths only refute it. The set is exact for exact means and "
+                  "widened to the sampling box of the contrasts it reads (`KAPPA_SAMPLING_NORMAL`). Supplied, not "
+                  "inferred from the widths.", unverifiable=Unverifiable.LIMIT)
+
+
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
-    "the limit's plus c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): "
-    "solved and bounded from V/2, V, 2V. The bias is the hidden law's population statistics' (normalisers, attention, "
-    "conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the "
-    "classes K. No certificate exists at this scale (P112: local analyticity cannot certify the remainder, a global "
-    "bound only from V of order 10^7). A sign-like step on particle averages, whose bias is not such a series, is "
-    "refused. The series assumes a deterministic limit: a fixed-size map shared across particles (KDA's f_down, shared "
-    "across heads) after its own step has a random rank-d Gram the heads do not average, so kappa there is the "
-    "init-averaged E[b] / E[a] over replicas, whose spread does not shrink with V. Not derived.",
+    "Uncertified: `tp.kappa` reads E[a], E[b] and kappa (and a paired ratio of two models' kappas) at the finite "
+    "virtual width 2V for their width limits; the particle bias between them is not bounded. Its three-width "
+    "extrapolation over V/2, V, 2V (`kappa._particle`) is reported as a number, never as a bound: three widths do not "
+    "identify the limit (P411; a cubic in 1/V with node values 1, 1, 1 has limit 0.8). A mean whose width limit a "
+    "derivation bounds carries that certificate instead (`tp.width`). The bias is the hidden law's population "
+    "statistics' (normalisers, attention, conditioning). The limit read is deterministic only where no fixed-size map is "
+    "shared across particles: after its own step KDA's f_down has a random rank-d Gram the heads do not average, so "
+    "kappa there is the init-averaged E[b] / E[a] over replicas, whose spread does not shrink with V.",
     unverifiable=Unverifiable.LIMIT)
 
 KAPPA_LIMIT_READOUT = Stated(
@@ -767,12 +777,25 @@ KAPPA_LIMIT_READOUT = Stated(
     "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.",
     unverifiable=Unverifiable.LIMIT)
 
+KAPPA_ROUNDING_ESTIMATE = Stated(
+    "kappa rounding estimate",
+    "`tp.kappa`'s float64 rounding is estimated, not bounded: per entry the larger of the final readout's "
+    "`tp.series.ROUNDING` share and sqrt(2) / 2c times the larger of the stencil logits' ECnoise level near the step "
+    "(`kappa._noise`, fixed order, pooled, +c only) and their first-order running error (`kappa._Line.running`: "
+    "Linnainmaa's u sum |dy / dv| |v| over the recorded tape's nodes and operands, plus u |dy / ds| sum |terms| per "
+    "reduction and contraction, at the orders that meet in the width limit, through detached values as the identity, "
+    "not a checkpointed replay's nor the sums inside a smooth or fixed linear map, read per entry up to sqrt(N) high; "
+    "the logits only, the readout input by ECnoise). The sqrt(2) reads the two ends' rounding as of equal "
+    "variance and uncorrelated. A window held in one rounding cell, or a stencil not resolved to `kappa.RESOLUTION`, "
+    "refuses. A bound needs certified arithmetic (#451).", unverifiable=Unverifiable.IDEALISED)
+
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
     "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
     "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
-    "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3).",
-    unverifiable=Unverifiable.IDEALISED)
+    "replicas are skewed (P115 §10.2), a stratum of exact zeros (held-out rows reading no moved row, `kappa._unread`: "
+    "98% of an embedding's replicas at one sequence) makes them far from normal, and the certified empirical-Bernstein "
+    "range is vacuous at R = 32 (§10.3).", unverifiable=Unverifiable.IDEALISED)
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
@@ -817,6 +840,22 @@ UNCORRELATED_COPY_GRADIENTS_BEYOND_SAMPLE = Stated(
     "uncorrelated copy gradients beyond the sample",
     "The copies' gradients stay pairwise uncorrelated at init on the inputs, targets and rows the init check does not "
     "sample.", unverifiable=Unverifiable.UNSAMPLED)
+REPEATED_SELECTION = Stated(
+    "repeated selection",
+    "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
+    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
+    "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
+    "as not cancelling.",
+    consequence=("reshape_backward_scatter",), unverifiable=Unverifiable.IDEALISED
+)
+
+UNDERIVED_DEPTH_SUM = Stated(
+    "underived depth sum",
+    "a history stream's update keeps no depth sum of its writes (a renormalised stream, `Primitive.depth_share`), so a "
+    "read of it whose scale the loss ignores has its own parameter's gradient read at the stream's state, where it "
+    "sees only the writes: not derived.", unverifiable=Unverifiable.IDEALISED
+)
+
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
@@ -1596,6 +1635,12 @@ USE_POSITIONS_ELSEWHERE = Stated(
     "use positions at other sizes",
     "a parameter's uses and the loss inputs they reach keep equal position counts per example along the scaling axes, "
     "where the graph does not derive their ratio", unverifiable=Unverifiable.LIMIT)
+USE_EFFECTIVE_POSITIONS = Stated(
+    "use effective positions",
+    "A parameter use whose positions are neither the sequence's, a fixed count, nor declared independent "
+    "(`counts.positions_at`) sums its weight gradient over the graph's P_eff (`Graph.positions`), capped by its count "
+    "(correlated positions in contiguous groups): not derived, so its batch and duration coherence rests on it.",
+    unverifiable=Unverifiable.LIMIT)
 
 USE_POSITIONS = Stated(
     "use positions",
@@ -1604,6 +1649,12 @@ USE_POSITIONS = Stated(
     "counts, a pairwise use, a broadcast position-free tensor), so its gradient is read as the mean over its uses "
     "(`rules.param_activation`), off by their ratio where they differ. Checked at the base build: the executed counts "
     "are equal (`premise_checks.use_positions`).", check=Check("use_positions"), remainder=USE_POSITIONS_ELSEWHERE)
+
+USE_TRACE_ROUNDING = Stated(
+    "use trace rounding",
+    "A use trace tr(A B) (a gradient's variance over its uses, `use_kernels._variance`) within 2^-48 of its absolute "
+    "trace tr(|A||B|) but not exactly 0 is read as a structural zero: the use structures are computed in floats, so "
+    "a true variance that small is not told from their rounding and is read as 0 too.", unverifiable=Unverifiable.IDEALISED)
 
 
 BALANCED_EXPOSURE_BEYOND_SAMPLE = Stated(
@@ -1904,8 +1955,10 @@ CONTRACTED_CONCAT_AXIS = Stated(
 # stated by `parameterize` for training scales on a graph with a positions axis
 PER_TOKEN_POSITIONS = Stated(
     "per-token positions",
-    "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
-    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)", unverifiable=Unverifiable.IDEALISED)
+    "the graph's `positions` (the sign-step P_eff's declared growth) is not grown with the tokens per step B: grown "
+    "with B the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds); P_eff's own B-dependence need not be a power "
+    "(a target mean shared across uses makes it fall with B toward that mean's limit, `effective_positions.collisions`)",
+    unverifiable=Unverifiable.IDEALISED)
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(
@@ -1979,11 +2032,20 @@ FIXED_EPS_PARTICLES = Stated(
     "a normaliser over a fixed statistic whose rows are particles, at width order 0, keeps its executed eps in the "
     "limit: eps bounds its derivatives (||DF|| <= eps^-1/2), so the pulled-back gradient's moments "
     "are finite; where its input's vanishing order is at most 4 (8 under a step linear in the gradient) or underived "
-    "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). "
-    "Its "
-    "particle error is read as the replicas' t-interval plus the `kappa particle bias` bound, uncertified at the run's "
-    "N, screened (not certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling "
-    "of V. Not derived.", unverifiable=Unverifiable.LIMIT)
+    "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). Its "
+    "particle error is read as the replicas' t-interval, its bias uncertified (`kappa particle bias`), screened (not "
+    "certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling of V. Not "
+    "derived.", unverifiable=Unverifiable.LIMIT)
+# `norm._clamped_l2` where the clamp's branch reads an input whose particle noise the tape does not track
+CLAMP_BRANCH_PARTICLES = Stated(
+    "clamp branch particles",
+    "an L2 clamp x / max(||x||, eps), eps > 0, decides each row's branch on an input carrying untracked particle "
+    "error d (`select.UNTRACKED`): its branches agree on the threshold (x / eps), so its leading value moves by O(d) "
+    "as a smooth map's; its Jacobian jumps by -u u^T / eps (u = x / ||x||) on the rows d carries across. Assumed, not "
+    "derived: the signed, cotangent-weighted effect of those jumps on what is read is O(1/V), as a smooth map's "
+    "particle bias. A smooth density of ||x0|| and a centred d of RMS O(V^-1/2) do not imply it: d = +-V^-1/2 "
+    "radially below eps and 0 above is centred, yet every crossing is outward and the mean jump is of order "
+    "V^-1/2 / eps.", unverifiable=Unverifiable.LIMIT)
 
 # `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
 DELTA_RULE_ROWS = Stated(

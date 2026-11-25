@@ -13,7 +13,7 @@ from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE
 from .primitives import differs_at_init, of
-from .primitives.base import MOVES_COORDINATES, Passes, sign_symmetric_draw
+from .primitives.base import MOVES_COORDINATES, PARAM, Passes, sign_symmetric_draw
 from .rulelang import Flag, walk
 
 
@@ -45,7 +45,7 @@ def product_labels(graph: Graph) -> frozenset[str]:
     found = set()
     for op in graph.ops:
         primitive = of(op)
-        multiplied = {i for pair in primitive.multiplicative_inputs(op) for i in pair}
+        multiplied = {i for pair in primitive.multiplicative_inputs(op) for i in pair} - {PARAM}
         if op.param is not None and op.param.trainable:
             multiplied |= set(primitive.parameter_multiplied_inputs(op))
         found |= {label for i in multiplied if (label := primitive.role_path(op, i)) is not None}
@@ -708,8 +708,10 @@ class _RoleStructure:
         for op in self.graph.ops:
             if id(op.output) not in self.reaching:
                 continue
+            own = {op.param.name} if op.param is not None and op.param.trainable else set()
             pairs = [(self.upstream_params(op.inputs[value], nearest=False),
-                      self.upstream_params(op.inputs[factor], nearest=True, trainable_only=True))
+                      own if factor == PARAM else self.upstream_params(op.inputs[factor], nearest=True,
+                                                                       trainable_only=True))
                      for value, factor in of(op).multiplicative_inputs(op)]
             if op.param is not None and op.param.trainable:       # the op's own parameter multiplies these inputs
                 pairs += [(self.upstream_params(op.inputs[value], nearest=False), {op.param.name})
@@ -781,7 +783,7 @@ def role_writes(graph: Graph) -> tuple[dict[str, ParamRole], dict[str, dict[str,
     return result, reached_writes
 
 
-def _pure_factors(op: Op) -> set[int]:
+def _pure_factors(op: Op) -> set[int | str]:
     """The operands that only multiply another (`Primitive.multiplicative_inputs`): a gate, a routing or mixing
     weight."""
     pairs = of(op).multiplicative_inputs(op)
@@ -819,17 +821,23 @@ class _Writers:
         return self.whole.get(id(tensor), frozenset())
 
     def _of(self, op: Op, read) -> frozenset[str]:
-        """A trainable parameter op writes its output, with what it adds its parameter to or multiplies by it (the
-        parameter multiplying those groups); any other op passes its operands', a pure factor's aside, each
-        multiplicative pair excluding its value's groups against its factor's."""
+        """A trainable parameter op writes its output, with what it adds its parameter to, multiplies by it (the
+        parameter multiplying those groups) or gates (a multiplicative pair's value); any other op, or one whose
+        parameter is a pure factor (`PARAM` in a pair: a pool's logit bias), passes its operands', a pure factor's
+        aside; each multiplicative pair excludes its value's groups against its factor's."""
         primitive = of(op)
-        if op.param is not None and op.param.trainable:
+        pairs = primitive.multiplicative_inputs(op)
+        trained = op.param is not None and op.param.trainable
+        for value, factor in pairs:
+            factors = ({op.param.name} if trained else frozenset()) if factor == PARAM else self.everything(
+                op.inputs[factor])
+            self._exclude(self.everything(op.inputs[value]), factors)
+        if trained and PARAM not in _pure_factors(op):
             multiplied = [op.inputs[i] for i in primitive.parameter_multiplied_inputs(op)]
             self._exclude({op.param.name}, frozenset().union(*map(self.everything, multiplied)))
-            added = frozenset().union(*map(read, op.inputs)) if primitive.rescaling(op).param_summand else ()
-            return frozenset({op.param.name, *frozenset().union(*map(read, multiplied)), *added})
-        for value, factor in primitive.multiplicative_inputs(op):
-            self._exclude(self.everything(op.inputs[value]), self.everything(op.inputs[factor]))
+            added = op.inputs if primitive.rescaling(op).param_summand else ()
+            values = [op.inputs[v] for v, _ in pairs]          # a gated value passes beside the parameter (a pool's)
+            return frozenset({op.param.name}).union(*map(read, [*multiplied, *added, *values]))
         factors = _pure_factors(op)
         return frozenset().union(*(read(t) for i, t in enumerate(op.inputs) if i not in factors))
 

@@ -18,15 +18,14 @@ from dataclasses import dataclass, field, fields, replace
 from typing import Callable, Sequence
 
 import numpy as np
-from scipy.special import gammaln
 
 from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated, Unverifiable
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
-from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule,
-                             _unit_diagonal)
-from .use_kernels import Block, Coherence, Uses
+from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, UNPROJECTED, Column, GradientLaw, Stat, StepContext,
+                             StepRule, _unit_diagonal, gamma_ratio)
+from .use_kernels import Block, Coherence, Template, Uses
 
 LATENT_QUADRATURE = Stated(
     "latent first-step quadrature",
@@ -242,11 +241,11 @@ def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndar
     ms = float(v.mean())
     common = dict(profile=None, score_rows=None, key_uses=None)
     if ms <= 0.0:
-        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, radial=1.0, **common)
+        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, **UNPROJECTED, **common)
     return replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
                    kurt=g.kurt * float((v * v).mean()) / ms ** 2 / float((u * u).mean()),
                    along=Along(0.0, cov / ms) if len(v) > 1 else INDEPENDENT,
-                   radial=1.0 if g.radial == 1.0 else None, **common)
+                   radial=None if g.projected else g.radial, **common)
 
 
 def valued(value: np.ndarray, like: Stat, sc: StepContext, dims) -> Stat:
@@ -504,14 +503,14 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
     weights = _weights(laws)
     coherence = None if first.coherence is None else Coherence(**{
         f.name: _blend([getattr(law.coherence, f.name) for law in laws], weights) for f in fields(Coherence)
-        if f.name not in ("effective_uses", "batch")}, effective_uses=effective / first.copies,
-        batch=first.coherence.batch)
+        if f.name not in ("effective_uses", "batch", "rounded")}, effective_uses=effective / first.copies,
+        batch=first.coherence.batch, rounded=any(law.coherence.rounded for law in laws))
     return replace(first, columns=columns, delta=delta, x=x, mean=population, mean_sd=math.sqrt(max(spread, 0.0)),
                    corr=_blend([law.corr for law in laws], weights), coherence=coherence, root=root)
 
 
 def _blend(values: Sequence, weights: np.ndarray):
-    """The draws' ``values`` (numbers, arrays, `Uses`, `Block`) averaged with ``weights``, field by field."""
+    """The draws' ``values`` (numbers, arrays, `Uses`, `Block`, `Template`) averaged with ``weights``, field by field."""
     if all(v is None for v in values):
         return None
     if any(v is None for v in values):
@@ -519,6 +518,8 @@ def _blend(values: Sequence, weights: np.ndarray):
     head = values[0]
     if isinstance(head, Uses):
         return Uses(*(_blend([getattr(v, f.name) for v in values], weights) for f in fields(Uses)))
+    if isinstance(head, Template):      # its decided trace is linear in the weights: blended alike
+        return Template(*(_blend([getattr(v, f.name) for v in values], weights) for f in fields(Template)))
     if isinstance(head, Block):
         return Block(_blend([v.e for v in values], weights), _blend([v.f for v in values], weights), head.batch)
     out = sum(w * np.asarray(v, dtype=float) for w, v in zip(weights, values))
@@ -549,13 +550,9 @@ def _group_root(energy: np.ndarray, fourth: np.ndarray, excess: np.ndarray, k: f
     live = m > 1e-100           # energies in units of their mean: a row below this has no energy to read
     # nu capped where a row's energy sits in one draw (nu -> inf): its shape then ~0, as is its root
     nu = np.clip(np.where(live, fourth.mean(0) / np.where(live, m, 1.0) ** 2 - 1.0, 0.0), 0.0, 1e12)
-    # gamma_root_var(s nu, nu) / sqrt(s nu) = Gamma(s + 1/2) / (Gamma(s) sqrt(s)), s = V / (m nu); 1 - 1/(8 s) to
-    # O(s^-2) where s is too large for the log-gamma difference; 1 for nu = 0
+    # gamma_root_var(s nu, nu) / sqrt(s nu) = `gamma_ratio`(s), s = V / (m nu); 1 for nu = 0
     shape = variance / np.where(live, m, 1.0) / np.maximum(nu, 1e-300)
-    small = np.minimum(shape, 1e6)
-    ratio = np.where(shape > 1e6, 1.0 - 1.0 / (8.0 * np.maximum(shape, 1e6)),
-                     np.exp(gammaln(small + 0.5) - gammaln(np.maximum(small, 1e-300)) - 0.5 * np.log(np.maximum(
-                         small, 1e-300))))
+    ratio = gamma_ratio(shape)
     return float(np.mean(np.where(variance > 0, np.sqrt(variance) * ratio, 0.0)))
 
 

@@ -12,8 +12,6 @@ from experiments.fuzz import gate, mutants, run
 from experiments.fuzz.graphs import Recipe, RecipeError, build, check, random_recipe, refusal_family
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.tp.compare import OPEN_KINDS
-from tests.known_misses import listed
-from tests.slope_null import expected_miss
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -239,13 +237,13 @@ PROBE_MISS_RECIPE = Recipe.from_json((Path(__file__).parent / "fuzz_recipe_probe
 
 
 def test_the_probe_recipe_is_clean():
-    """Every check of the recipe passes but its known misses (tests/known_misses.py), which xfail while all fire."""
-    fired = {(v.quantity, v.name) for v in gate.CALIBRATED.judge(run.stats(PROBE_MISS_RECIPE, ADAM, "width"))
-             if v.verdict in gate.FIRES}
-    known = set(listed("fuzz probe recipe"))
-    assert fired <= known, f"unlisted: {fired - known}"
-    assert not fired or fired == known, f"closed: remove {known - fired} from tests/known_misses.py"
-    expected_miss(sorted(fired), "the probe recipe's known misses (tests/known_misses.py)")
+    """No check of the recipe fires: `W_probe_out`'s change (-0.33 vs 0 under Adam / width, findings 2026-11-07) lies
+    within the range its lowering crossovers derive on the grid (`SlopeStat.shift`, findings 2026-11-24)."""
+    stats = run.stats(PROBE_MISS_RECIPE, ADAM, "width")
+    fired = {(v.quantity, v.name) for v in gate.CALIBRATED.judge(stats) if v.verdict in gate.FIRES}
+    assert not fired, fired
+    probe = next(s for s in stats if s.key == ("delta", "W_probe_out17", 1))
+    assert probe.shift[0] < probe.measured - probe.engine < 0 == probe.shift[1]
 
 
 @pytest.mark.slow

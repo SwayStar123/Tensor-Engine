@@ -8,7 +8,8 @@ the next order kept in the series. This is the limit of the executed selection f
 that matters, each exactly. What it cannot determine is refused (`Trace.refusals`), never approximated:
 * a selector whose noise is not tracked (an order whose coefficient samples a law-of-large-numbers sum that parity
   cannot prove zero carries Monte Carlo noise that can change the ranking, with no certified error law):
-  `refuse_untracked`;
+  `refuse_untracked`. It guards a jump: the L2 clamp (eps > 0), whose branches agree on its threshold, states
+  `CLAMP_BRANCH_PARTICLES` instead (`norm._clamped_l2`);
 * a pair tied through every kept order (orders more than `series.WINDOW` below a coordinate's own leading one are not kept; the
   executor's ``topk`` breaks ties by an unspecified order): `topk_mask` counts the rows where the k-th and (k+1)-th
   entries tie, and the callers refuse (`TIED`); such ties are structural, so no measure-zero argument under the init

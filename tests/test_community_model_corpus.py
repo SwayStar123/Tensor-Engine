@@ -18,6 +18,7 @@ from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import runtime_mask_reason, trace
+from tensor_engine.param_geometry import slice_bounds
 from tensor_engine.parts import LOSS_INVARIANT_SLICE, sliced
 from tensor_engine.primitives import of
 from tensor_engine.rescaling import placements
@@ -502,9 +503,11 @@ def test_fused_key_bias_slice_is_derived_dead_on_the_module(name, bias):
     derivation, rules = _adam_rules(case.name)
     module = validate.UserModule(case.build, case.example, traced, derivation, rules, inputs_are_data=True)
     live = module.live()
-    third = live.params[f"{bias}__0"].numel() // 3
-    assert live.proved(f"{bias}__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
-    assert derivation.dead_rows == {bias: ((Fraction(1, 3), Fraction(2, 3)),)}
+    size = live.params[f"{bias}__0"].numel()
+    proved = live.proved(f"{bias}__0").nonzero().flatten().tolist()
+    assert proved == list(range(size // 3, 2 * size // 3))
+    assert list(derivation.dead_rows) == [bias]
+    assert [i for part in derivation.dead_rows[bias] for i in range(*slice_bounds(part, size))] == proved
     assert LOSS_INVARIANT_SLICE in derivation.param_stated[bias]
     found = premise_checks.dense_gradient_support(module, seeds=3)
     assert bias in found.margins and bias not in found.refuted and bias not in found.partial

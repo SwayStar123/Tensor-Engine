@@ -136,9 +136,9 @@ def base_text(constants, ratios, steps, lr):
 def measured(records):
     """{layer: (slope per doubling, fitted slope)} of the engine arm's seed-mean change, as `coord_check_axes` fits."""
     engine = [r for r in records if r["arm"] == "engine"]
-    table = c.pooled(engine, "delta")
+    table, varying = c.pooled(engine, "delta"), c.varying_copies(engine, "delta")
     return {layer: (list(fit.steps), fit.slope) for layer, fit in
-            ((layer, c.fit_module(table[module])) for layer, module in MODULES.items())}
+            ((layer, c.fit_module(table[module], varying=module in varying)) for layer, module in MODULES.items())}
 
 
 def run_base(images, engine, steps, lr, seeds):

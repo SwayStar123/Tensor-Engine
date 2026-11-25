@@ -17,8 +17,9 @@ output gradients. The taps' gradient sums g_t x_{t-j} over positions; per positi
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
-from .. import provenance, rulelang
+from .. import certified, provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, UNCORRELATED_TERMS, Stated, Unverifiable
 from ..capture import averaged
 from ..crossover import BaseCount
@@ -29,7 +30,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
 from ..rulelang import semantics
 from . import linear
 from .base import (PARAM, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, rescaled, weight_gradient, weight_std, same_axes)
+                   product_sum, rescaled, weight_gradient, weight_std, same_axes, use_positions)
 
 TAP_GRADIENT_INDEPENDENCE = Stated(
     "tap gradient independence",
@@ -92,6 +93,13 @@ class ShortConv(Primitive):
     def position_map(self, op):
         return PositionMap(keeps=True)        # a causal window per position
 
+    def vanishing_rows(self, op, ctx=None):
+        """Its input's: zero-padded, row t mixes rows t - k + 1 .. t per channel, so row 0 is the last tap times the
+        input's row 0 and no position starts a recurrence of its own."""
+        from . import of
+        producer = op.inputs[0].producer
+        return 0 if producer is None else of(producer).vanishing_rows(producer, ctx)
+
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
@@ -114,7 +122,7 @@ class ShortConv(Primitive):
         if gradient_formed(op, d, 0):
             sums += (backward_sum("window gradient", taps, d),)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
     def local_along(self, op, dim, index):
@@ -236,7 +244,7 @@ class ShortConv(Primitive):
 
     def base_gain(self, op, ctx):
         """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""
-        return 1 / math.sqrt(ctx.base_size(op.attrs["kernel"]))
+        return certified.product([(Fraction(ctx.base_size(op.attrs["kernel"])), Fraction(-1, 2))])
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
@@ -285,11 +293,24 @@ def conformance_graph() -> Graph:
 def short_conv(x, weight):
     """y_t[c] = sum_{j<K} weight[c, j] x_{t-j}[c] with zero padding before the first position: x (B, T, *C), weight
     (*C, K) (tap j multiplies the input j positions back). Returns (B, T, *C)."""
+    import torch
+    import torch.nn.functional as F
+    if torch.is_autocast_enabled(x.device.type) or x.dtype != weight.dtype:
+        return _depthwise_conv1d(x, weight)     # autocast's conv1d dtype rule, and its dtype check
+    # K shifted products in tap order: a depthwise conv1d runs one tiny convolution per channel (slow on CPU float64)
+    T, taps = x.shape[1], weight.unbind(-1)
+    y = x * taps[0]
+    for j in range(1, min(len(taps), T)):
+        y = y + F.pad(x[:, :T - j] * taps[j], (0, 0) * (x.dim() - 2) + (j, 0))
+    return y
+
+
+def _depthwise_conv1d(x, weight):
+    """`short_conv` as a grouped conv1d (a cross-correlation over the left-padded input: its tap i reads
+    x_{t - (K - 1 - i)})."""
     import torch.nn.functional as F
     B, T = x.shape[:2]
     channels, K = tuple(weight.shape[:-1]), weight.shape[-1]
     C = math.prod(channels)
-    xf = x.reshape(B, T, C).transpose(1, 2)                                     # (B, C, T)
-    # conv1d is a cross-correlation over the left-padded input: its tap i reads x_{t - (K - 1 - i)}
-    y = F.conv1d(F.pad(xf, (K - 1, 0)), weight.reshape(C, 1, K).flip(-1), groups=C)
+    y = F.conv1d(F.pad(x.reshape(B, T, C).transpose(1, 2), (K - 1, 0)), weight.reshape(C, 1, K).flip(-1), groups=C)
     return y.transpose(1, 2).reshape(B, T, *channels)

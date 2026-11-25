@@ -5,6 +5,7 @@ rank, `calculus.read_rank`: the derived exponent holds above it); which rows a c
 (`Reach`, `probe`); and the finite-size factors (`Rise`) a rule reads at their asymptote."""
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -12,6 +13,9 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import cache
 
+import numpy as np
+
+from . import certified
 from .assumptions import Stated, Unverifiable
 from .errors import DerivationError
 from .exponents import Mono
@@ -35,12 +39,13 @@ REGIMES = ("any", "step one", "past step one")
 @dataclass(frozen=True)
 class BaseCount:
     """A count a primitive's rules pass to a claim as its argument ``input`` (`Primitive.base_counts`): ``what`` it is
-    in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown). ``bound``: the claim
-    reads a quantity at most this count (a P_eff bounded by the hard use count)."""
+    in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown; a float: a declared
+    count, `finite_width.declare`, inf for none). ``bound``: the claim reads a quantity at most this count (a P_eff
+    bounded by the hard use count)."""
     input: str
     what: str
     size: Mono
-    base: int | None
+    base: float | None
     bound: bool = False
 
     def reads(self, name: str, value) -> bool:
@@ -61,7 +66,9 @@ class Crossover:
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
-    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`)."""
+    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
+    interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
+    before which are crossed (`crossed_by`)."""
     tensor: str
     quantity: str
     axis: str
@@ -72,12 +79,13 @@ class Crossover:
     base: tuple[BaseCount, ...]
     crossover: float | None
     power: int
-    constant: float | None
+    constant: Fraction | None
     unit: tuple[str, ...]
     conservative: bool
     under: tuple[Stated, ...] = ()
     holds: str = "above"
     regime: str = "any"
+    span: tuple[float, float] | None = None
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -86,28 +94,48 @@ class Crossover:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
         if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
             raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
+        if self.span is not None:
+            low, high = self.span
+            if (self.kind != "identity" or self.holds != "above" or self.regime != "step one" or self.unit
+                    or any(c.bound for c in self.base) or not 0 <= low <= high
+                    or self.crossover != (None if high == math.inf and low == 0 else high)
+                    or (self.constant is None) != (self.crossover is None) or self.conservative == self.exact):
+                raise ValueError(f"{self.tensor} {self.quantity}: a law's crossover is a step-one above identity with "
+                                 "no unit argument or bounded count, its crossover its span's upper end (None: "
+                                 "undetermined), with a constant where determined, conservative unless exact")
+
+    @property
+    def exact(self) -> bool:
+        """Whether a finite law places it at one value (`span` a point)."""
+        return self.span is not None and self.span[0] == self.span[1]
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
-        one" crossover step 1's only, a "past step one" one later ones (its L the stationary one, which bounds steps 2
-        to k where the partial L_t lies between L(1) and it; a change through k includes step 1, whose crossing the
-        past-step-one one is the more conservative of)."""
+        one" crossover step 1's only (a law's included: later steps may dominate or cancel step one's update, so for a
+        change through them it is advisory), a "past step one" one later ones (its L the stationary one, which bounds
+        steps 2 to k where the partial L_t lies between L(1) and it; a change through k includes step 1, whose crossing
+        the past-step-one one is the more conservative of)."""
         if step < 1:
             raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
         return self.regime == "any" or (self.regime == "step one") == (step == 1)
 
-    def _scaled(self, base: float, exponent: float) -> float | None:
-        """``crossover * base ** exponent``; None where a saturated (inf) crossover meets a factor below 1 (an
-        underflowed one included): its magnitude is lost, so the product may be finite."""
-        factor = base ** exponent
-        return None if self.crossover == math.inf and factor < 1 else self.crossover * factor
+    def _scaled(self, base: Fraction, exponent: Fraction) -> float | None:
+        """A conservative bound on ``crossover * base ** exponent``, not its rounding: the crossover is itself already
+        rounded outward, so the product, rounded outward again (`certified.bound`: up for an "above" crossover, down
+        for a "below" one), stays on the conservative side of the exact ratio by up to two roundings. None where a
+        saturated (inf) crossover meets a factor below 1: its magnitude is lost, so the product may be finite."""
+        if self.crossover == math.inf:
+            return None if certified.sign_of_log([(base, exponent)]) < 0 else math.inf
+        if self.crossover == 0:
+            return 0.0
+        return certified.bound([(Fraction(self.crossover), Fraction(1)), (base, exponent)], self.holds == "above")
 
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
         (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
         within ``tolerance``; the crossover itself for alternatives (a max or min: past it the leading term is all of
-        it)."""
-        gap = float(self.leading - self.dropped)
+        it). A scaled ratio is a conservative bound (`_scaled`), not exact."""
+        gap, tolerance = self.leading - self.dropped, Fraction(tolerance)
         if self.holds == "below" or abs(gap) <= tolerance:
             return 0.0
         if self.kind == "alternatives" or self.crossover is None:
@@ -121,7 +149,8 @@ class Crossover:
         """The ratio along the axis up to which the derived exponent holds: unbounded for an "above" one; for a "below"
         one its crossover (None: unknown), or, given a slope ``tolerance``, where the local slope departs from
         ``leading`` by it: an identity's with derived constants (a sum whose leading term falls below the dropped one,
-        `min_ratio` mirrored; with a unit constant its crossover), a coverage's exact one (`coverage_max_ratio`)."""
+        `min_ratio` mirrored; with a unit constant its crossover), a coverage's exact one (`coverage_max_ratio`). A
+        scaled ratio is a conservative bound (`_scaled`), not exact."""
         if self.holds != "below":
             return math.inf
         if self.kind == "alternatives" or self.crossover is None or tolerance is None:
@@ -130,7 +159,7 @@ class Crossover:
             return coverage_max_ratio(self, tolerance)
         if self.constant is None or self.unit:      # a sum's slope needs its constants: unit ones give no slope
             return self.crossover
-        gap = float(self.leading - self.dropped)
+        gap, tolerance = self.leading - self.dropped, Fraction(tolerance)
         if gap > -tolerance:        # the leading term never falls far enough below the dropped one
             return math.inf
         return self._scaled(-gap / tolerance - 1, 1 / (self.power * gap))
@@ -138,18 +167,25 @@ class Crossover:
     def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
         may): past a "below" one (`max_ratio` at ``tolerance``), or before an "above" one of alternatives (a max or
-        min: below it the other term is all of it, `min_ratio`). An "above" identity's dropped term only fades: a
-        finite-size bias."""
+        min: below it the other term is all of it, `min_ratio`) or a law's (`span`: below `min_ratio` at ``tolerance``
+        its slope may depart by more; no tolerance: below the crossover). Any other "above" identity's dropped term only
+        fades: a finite-size bias under an upper bound."""
         if self.holds == "below":
             return (high := self.max_ratio(tolerance)) is None or widest > high
+        if self.span is not None:
+            low = self.crossover if tolerance is None else self.min_ratio(tolerance)
+            return low is None or lowest < low
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        return self.under + ((UNIT_CROSSOVER_CONSTANT,) if self.constant is None or self.unit else ())
+        unit = self.span is None and (self.constant is None or self.unit)
+        return self.under + ((UNIT_CROSSOVER_CONSTANT,) if unit else ())
 
     def __str__(self) -> str:
-        counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
+        def base(c):
+            return "unknown" if c.base is None else c.base if isinstance(c.base, int) else format(c.base, ".6g")
+        counts = ", ".join(f"{c.what} = {base(c)}"
                            + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
         if self.crossover is None:
             at = "unknown"
@@ -159,17 +195,24 @@ class Crossover:
             at = f"{self.crossover:.4g}x the base {self.axis}"
         else:
             at = f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"    # a unit reading: its magnitude
-        constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
+        constant = "unit, not derived" if self.constant is None else f"{float(self.constant):.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
-        kind = (f"; its terms are {self.kind}" if self.kind != "identity"
-                else "".join(f"; identity under {a.name}" for a in self.under))
+        if self.span is not None:
+            under = ", ".join(a.name for a in self.under)
+            low, high = self.span
+            kind = (f"; exact under {under}" if self.exact else f"; undetermined under {under}"
+                    if self.crossover is None else f"; between {low:.4g}x and {high:.4g}x under {under}")
+        elif self.kind != "identity":
+            kind = f"; its terms are {self.kind}"
+        else:
+            kind = "".join(f"; identity under {a.name}" for a in self.under)
         steps = "" if self.regime == "any" else f", {self.regime}"
         if self.holds == "below":
             return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "
                     f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{unit}{steps})")
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
-                f"{'' if self.conservative else '; not an upper bound'}{steps})")
+                f"{'' if self.conservative or self.exact else '; not an upper bound'}{steps})")
 
 
 LOWERS, RAISES, MIXED = "lowers", "raises", "mixed"
@@ -242,6 +285,48 @@ class Reach:
             raise ValueError(f"a tied or cyclic reach's row is a path mix, not one power law (PATH_MIX): {self}")
         c = self.crossover
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
+
+
+MAX_TERMS = 12      # `slope_shift`'s box over a joined law has 2^terms vertices
+
+
+def slope_shift(reached: Iterable[Reach], ratios, x) -> tuple[float, float] | None:
+    """The range a row's crossovers add to its least-squares slope over abscissa ``x`` (at ``ratios`` along their axis),
+    each dropped term's coefficient b_k between 0 and its value at its crossover, ratio_k^(p gap_k). Unmixed: the joined
+    law RMS^q = a r^(q e) (1 + Sum_k b_k r^(-q g_k)) (`Reach.law`), exact for one crossover; with several, each
+    interval's change is extremised over the box's vertices (it is linear-fractional in b). A path mix (`PATH_MIX`):
+    RMS^2 is a nonnegative sum of atoms prod_k (1 + b_k u_k)^(s_k kappa_k / p), s_k in {0, 1, 2}, so each interval's
+    change of log RMS lies between its atoms' extremes, each k adding at most (kappa_k / p) of its own. The slope is a
+    nonnegative combination of the intervals' changes (``x`` ascending). None where no range is derived: a claim that
+    is not an identity, a coefficient or crossover not derived, a term past the float range, unmixed laws of different
+    powers, over `MAX_TERMS`, or ``x`` not ascending."""
+    reached = list(reached)
+    if not reached:
+        return 0.0, 0.0
+    if any(r.crossover.kind != "identity" or r.coefficient is None or r.crossover.crossover is None
+           or not math.isfinite(r.crossover.crossover) for r in reached) or len(reached) > MAX_TERMS:
+        return None
+    x, r = (np.asarray(v, dtype=float) for v in (x, ratios))
+    if np.any(np.diff(x) <= 0):
+        return None
+    weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    k = np.cumsum(weights[::-1])[::-1][1:]          # slope = Sum_j k_j (y_j+1 - y_j), k_j = Sum_{i > j} w_i >= 0
+    rates = np.array([float(c.crossover.power * (c.crossover.leading - c.crossover.dropped)) for c in reached])
+    caps = np.array([c.crossover.crossover for c in reached]) ** rates
+    u = np.power.outer(r, -rates)                   # ratios x crossovers
+    if not (np.isfinite(caps).all() and np.isfinite(u).all()):
+        return None
+    if any(c.mixed for c in reached):
+        kappas = np.array([float(c.coefficient / c.crossover.power) for c in reached])
+        steps = kappas * np.diff(np.log1p(caps * u), axis=0)          # each in both amplitudes (s = 2) at its cap
+        return float(k @ np.minimum(steps, 0).sum(axis=1)), float(k @ np.maximum(steps, 0).sum(axis=1))
+    laws = {c.law()[0] for c in reached}
+    if len(laws) > 1:
+        return None
+    (q,) = laws
+    vertices = np.array(list(itertools.product(*((0.0, c) for c in caps))))
+    steps = np.diff(np.log1p(u @ vertices.T) / float(q), axis=0)     # intervals x vertices
+    return float(k @ steps.min(axis=1)), float(k @ steps.max(axis=1))
 
 
 def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],
@@ -500,6 +585,11 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
     return list(dict.fromkeys(out))
 
 
+def _end(c, high: bool) -> Fraction:
+    """A term constant, or the high or low end of its `claims.core.Enclosure`."""
+    return Fraction(c) if isinstance(c, Fraction | int) else c.hi if high else c.lo
+
+
 def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):
     """(base, crossover, power, constant, unit, conservative) of leading term j over dropped term k, or None where no
     count fixed along ``ray`` sets it."""
@@ -512,12 +602,14 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
     fixed = tuple(c for name, c in read.items() if inputs[name].at(ray) == 0 and c.base != 1)
     if not fixed:
         return None
-    constant = None if claim.term_constants is None else claim.term_constants[j] / claim.term_constants[k]
+    # the smallest ratio of the terms' constants (an enclosure's low end leading, high end dropped): the latest crossover
+    constant = None if claim.term_constants is None else _end(claim.term_constants[j], False) / _end(
+        claim.term_constants[k], True)
     unit = tuple(name for name in diff if name not in claim.counts)
     crossover = None
-    if all(c.base is not None for c in read.values()):
-        log_gap = sum(float(diff[name]) * math.log(c.base) for name, c in read.items())
-        crossover = _ratio(-(log_gap + math.log(constant or 1.0) / claim.power) / float(gap))
+    if all(c.base is not None for c in read.values()):      # prod base^-diff/gap constant^-1/(power gap), rounded up
+        terms = [(Fraction(c.base), -Fraction(diff[name]) / gap) for name, c in read.items()]
+        crossover = certified.bound([*terms, (constant or Fraction(1), -1 / (claim.power * gap))], True)
     conservative = (claim.terms_kind == "identity" and constant is not None and not unit
                     and all(diff[name] < 0 for name, c in read.items() if c.bound))
     return fixed, crossover, claim.power, constant, unit, conservative

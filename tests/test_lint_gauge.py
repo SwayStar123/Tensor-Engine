@@ -15,7 +15,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, lint, linting
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, lint, linting, parameterize, trace
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
 from tensor_engine.exponents import ONE
 from tensor_engine.calculus import Sphere
@@ -24,7 +24,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import PARAM, Primitive, slots
-from tensor_engine.rescaling import STREAM, gauges as directions, kernel
+from tensor_engine.rescaling import STREAM, Rescalings, gauges as directions, kernel
 from tests.test_liveness import GRAPHS, generic_model
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -352,3 +352,34 @@ def test_rules_hold_on_the_executed_ops(seed):
 def _run(op, xs, w, ctx):
     torch.manual_seed(0)            # the same mask for a random op (dropout) in both runs
     return of(op).run(op, xs, w, ctx)
+
+
+class _Attention(torch.nn.Module):
+    """Queries, keys and values from their own biased projections, two heads: softmax ignores the key bias."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed, self.head = torch.nn.Linear(8, width, bias=False), torch.nn.Linear(width, 2, bias=False)
+        self.q, self.k, self.v = (torch.nn.Linear(width, width) for _ in range(3))
+
+    def forward(self, x):
+        h = self.embed(x)
+        b, t, w = h.shape
+        q, k, v = (p(h).view(b, t, 2, w // 2).transpose(1, 2) for p in (self.q, self.k, self.v))
+        return self.head(torch.nn.functional.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, w))
+
+
+def test_an_ignored_bias_does_not_pin_what_it_is_tied_to():
+    """The key bias is untrained (the loss ignores it), yet q -> c q, k -> k / c stays an exact rescaling: the bias's
+    pin does not reach the key weight it is added to. `gauges` reports it, and the solver, seeing q and k exchange,
+    gives them one rule."""
+    traced = trace(_Attention, lambda m: (torch.randn(2, 5, 8),), (4, 8), {"x": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    graph = derivation.graph
+    assert not graph.params["k.bias"].trainable
+    up, down = Mono.of(width=1), Mono.of(width=-1)
+    assert Rescalings.of(graph).exact({"q.weight": up, "q.bias": up, "k.weight": down})
+    assert {"q.weight": 1, "q.bias": 1, "k.weight": -1} in [v for g in directions(graph, ADAM) for v in g.basis]
+    rules = parameterize(derivation, ADAM)
+    assert [(rules[p].init_std, rules[p].lr) for p in ("q.weight", "k.weight")] == [
+        (rules["q.weight"].init_std, rules["q.weight"].lr)] * 2

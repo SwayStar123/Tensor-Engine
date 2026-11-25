@@ -123,6 +123,9 @@ class Add(Primitive):
     def scalar_function(self, op):
         return ()
 
+    def jet(self, op, xs):
+        return xs[0] + xs[1]
+
     def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]
 

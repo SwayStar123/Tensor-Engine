@@ -501,7 +501,7 @@ class LimitModel:
         out_dims = group + p.out_dims if stacked else p.out_dims
         grows_out = any(self.layout.grows(d) for d in out_dims)
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
-        if of(op).applies_matrix and grows_out and grows_in and (not group_grows or stacked):
+        if of(op).applies_matrix(op) and grows_out and grows_in and (not group_grows or stacked):
             scale = None
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r^growing)
                 _, base_in, growing = self.layout.space(p.in_dims)
@@ -584,10 +584,13 @@ class LimitModel:
         return (t.name, 0)
 
     @_kept
-    def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None) -> dict:
+    def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None, keep: set | None = None) -> dict:
         """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
-        (batch, positions, *dims)), as `GraphModel.forward`."""
+        (batch, positions, *dims)), as `GraphModel.forward`. ``keep``: the keys read after the pass; every other value
+        is dropped after its last use (a pass nothing differentiates: the tape holds no node)."""
+        if keep is not None and self.tape.recording:
+            raise ValueError("a recorded pass keeps its values for the backward: pass keep only when not recording")
         self.tape.clear()
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
@@ -624,21 +627,44 @@ class LimitModel:
         self._same_batch = None
         if step == 0:
             self.init_batch = self._batch
-        done = set()
         self._fluct_step = step
+        schedule = self._schedule()
+        free = {} if keep is None else self._last_uses(schedule, keep)
+        for i, (op, layer, block) in enumerate(schedule):
+            self._run(op, values, layer, block)
+            if keep is not None:    # resolved in producer order (its inputs' already are): no closure holds its operands
+                values[(op.output.name, layer)].noise()
+            for key in free.get(i, ()):
+                del values[key]
+        return values
+
+    def _schedule(self) -> list[tuple]:
+        """The pass's (op, layer, block) in run order: each block's ops once per layer."""
+        out, done = [], set()
         for op in self.graph.ops:
             if op in done:
                 continue
             if op in self.in_block:
                 stream = self.in_block[op]
                 block = self.blocks[stream].ops
-                for layer in range(self.blocks_of(stream)):
-                    for bop in block:
-                        self._run(bop, values, layer, stream)
+                out += [(bop, layer, stream) for layer in range(self.blocks_of(stream)) for bop in block]
                 done.update(block)
             else:
-                self._run(op, values, 0, None)
-        return values
+                out.append((op, 0, None))
+        return out
+
+    def _last_uses(self, schedule: list, keep: set) -> dict[int, list]:
+        """Schedule index -> the keys outside ``keep`` produced or read there last."""
+        last = {}
+        for i, (op, layer, block) in enumerate(schedule):
+            last[(op.output.name, layer)] = i
+            for t in op.inputs:
+                last[self._key(t, layer, block)] = i
+        free: dict[int, list] = {}
+        for key, i in last.items():
+            if key not in keep:
+                free.setdefault(i, []).append(key)
+        return free
 
     def _on_init_batch(self) -> bool:
         """Whether this pass reads the init pass's batch: only there is an output its init value plus a change."""
@@ -657,7 +683,10 @@ class LimitModel:
     # ----- what a primitive's `limit` uses ---------------------------------------------------------------
     def refuse_gradient_of(self, t: Tensor, consumer: Op, layer: int, message: str) -> None:
         """Refuse the gradient pulled back through ``t`` as ``consumer`` reads it at ``layer`` in this pass
-        (`Tape.refuse_gradient`)."""
+        (`Tape.refuse_gradient`); an unrecorded pass pulls no gradient, and may have released ``t``: the message only."""
+        if not self.tape.recording:
+            self.tape.refusal(message)
+            return
         self.tape.refuse_gradient(self.values[self._key(t, layer, self.in_block.get(consumer))], message)
 
     def buffer(self, name: str, op: Op | None = None):
@@ -885,16 +914,20 @@ class LimitModel:
             self.drawn.add(key)
 
     def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:
-        """An op linear in a tensor whose LLN limit is zero at init carries its fluctuation
-        (`Primitive.limit_fluctuation`)."""
+        """A zero-limit output of inputs with recorded init fluctuations: the one input 0's carries
+        (`Primitive.limit_fluctuation`); the output (and so every reader) refused where there is no rule or another
+        input fluctuates."""
         if not out.value.is_zero:
             return
-        src = f"{op.inputs[0].name}@{self._key(op.inputs[0], layer, self.in_block.get(op))[1]}"
-        if src not in self.fluctuations:
-            return
-        carried = of(op).limit_fluctuation(op, self, layer, *self.fluctuations[src])
+        sources = [f"{t.name}@{self._key(t, layer, self.in_block.get(op))[1]}" for t in op.inputs]
+        fluctuating = [i for i, src in enumerate(sources) if src in self.fluctuations]
+        carried = (of(op).limit_fluctuation(op, self, layer, *self.fluctuations[sources[0]])
+                   if fluctuating == [0] else None)
         if carried is not None:
             self.fluctuations[out.name] = carried
+        elif fluctuating:
+            out.refused = out.refused | self.tape.refusal(
+                f"{out.name}: {op.kind} has no rule for the init fluctuation of inputs {fluctuating}")
 
     def refuse(self, message: str) -> None:
         """Record something the limit could not determine (`Tape.refuse`): `compare` decides no row reading it."""
@@ -1147,7 +1180,14 @@ class LimitModel:
             node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:
             raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
-        self.tape.backward(seeds, release)
+        # what no update or kept gradient reads: frozen parameters, then the pure maps of those alone
+        kept = set() if release else {id(v) for v in self.values.values()}
+        unread = {id(p) for key, p in self.params.items() if isinstance(p, Node) and id(p) not in kept
+                  and self.hyper[key.rsplit("__", 1)[0]].transform is None}
+        for entry in self.tape.entries:         # recorded in forward order: inputs before their consumers
+            if entry.pure and id(entry.out) not in kept and all(x is None or id(x) in unread for x in entry.inputs):
+                unread.add(id(entry.out))
+        self.tape.backward(seeds, release, frozenset(unread))
 
     @staticmethod
     def _loss_rows(node: Node) -> tuple[int, int]:

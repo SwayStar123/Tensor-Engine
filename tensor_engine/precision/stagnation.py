@@ -100,6 +100,8 @@ def _largest_ratio(fraction: Callable[[float], float], level: float) -> float:
     if not 0 < level < 1:
         raise ValueError(f"stalled fraction level must lie in (0, 1), got {level}")
     lo, hi = 1e-30, 1.0
+    if fraction(lo) < level:
+        raise ValueError(f"stalled fraction level {level} is not reached: the fraction is {fraction(lo)} at ratio {lo}")
     while fraction(hi) >= level:
         hi *= 2
     for _ in range(100):
