@@ -213,5 +213,9 @@ TOTAL = {
     'sde_transform_response': 'f39bf11425f0d2c9',
     'sgd_step_two_layer': '5fc3234bf2bf5196',
     'sign_rank_one_action': '42402c98d28f977b',
+    'tp4_certified_mup': '81d643d1448835d8',
+    'tp4_stored_weight_shift': 'd6015f9bc2ee1989',
+    'tp4b_endpoint_readout_radius': '590ee7af519a5c2b',
+    'tp4b_history_shift': '748e182dd23df6fb',
     'weighted_sum_vjp': 'd8659ec79ae01637',
 }
