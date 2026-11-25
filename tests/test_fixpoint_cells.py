@@ -161,22 +161,22 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(monkeypatch):
         early = _outcome(lambda: fixpoint._by_cells("x", scale, frozenset({"x", "y"}), []))
         monkeypatch.setattr(fixpoint, "_least_candidate", real)
         cells, candidates, split = read[0]
-        found = len(cells.signs)
+        read_early = len(cells.signs)
         while cells.more():
             pass
         values = [_per_cell(cells, sign, candidates, split) for sign in cells.signs]
         if all(any(a < 1 or (a == 1 and c == Mono()) for a, c in g) for g in split):
             assert None not in values
-        if found < len(cells.signs):
-            stops.add("+oo" if None in values[:found] else "jump")
+        if read_early < len(cells.signs):
+            stops.add("+oo" if None in values[:read_early] else "jump")
         parameter = "y" in cells.axes
         if parameter and (None in values or cells.jump(values)):     # master reads the equation at y = 0
             least = []
             at_zero = _outcome(lambda: least.append(mono_max(mono_min(m - Mono.from_dict({"y": m.get("y")}) for m in g)
                                                              for g in _groups(scale))))
-            if None in values:
-                found = _outcome(lambda: fixpoint._by_cells("x", least[0], frozenset({"x"}), ["0 for y"]))
-                at_zero = found[0], at_zero[1] + found[1]
+            if None in values and least:
+                solved = _outcome(lambda: fixpoint._by_cells("x", least[0], frozenset({"x"}), ["0 for y"]))
+                at_zero = solved[0], at_zero[1] + solved[1]
             assert early[1] == at_zero[1]
             assert (early[0] == at_zero[0]) if at_zero[0][0] not in ("solved", "Jumps") else (
                 early[0][0] == "_Parametric")
