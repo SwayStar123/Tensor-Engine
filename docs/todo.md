@@ -437,6 +437,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
+  claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
+  - Type every claim's upper_only rows, not only UPPER claims' (~390 rows on EXACT claims): held, it moves ~2.9k golden
+    lines because `ACTIVATION_ALIGNMENT` calls "aligned" an upper bound (muP's 1/d logits lose attainment) and cuts
+    every linear's own-update row; needs each "assumed alignment" / training-statement row mapped to the Stated it
+    rests on (`conditional`), as the attention backward mean terms now are.
+  - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu; relu / silu / gelu / tanh need a
+    change-law statement. Split `act_backward_lower` per function (drops `_PAIRED_FUNCTIONS`).
+  - Fan-in witness 2 (PR #442's entrywise cones) once #442 lands; conformance mutants score_bias / delta_rule
+    delta-up are invisible once their downstream changes are one-sided (they fail).
+
 - **Vehicles lost with the broadcast-stack over-read (2026-11-19).** Read on the stacked rows, MoE expert inputs are
   no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
   shared experts, sliced inputs) gives two solver paths a case: `solve.under_read`'s BOUNDED pin (with its negative

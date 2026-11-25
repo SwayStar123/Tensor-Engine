@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-25 — The solver read upper-bound claims as attained
+
+The engine-claims audit found UPPER claims (activations' Lipschitz and backward bounds, `propagation_split`,
+`selected_rms`, `depthmix_spread_weights`, `hyper_stream_deviation`, column transport, softplus) whose ATTAINS rows are
+upper_only read as attained by reachability, desiderata and the attained change: only `Claim.unattained` was cut.
+- Executed control (`tests/test_upper_attainment_control.py`): relu6 behind a pretrained bias of -8 kills W's gradient
+  (exactly 0 at widths 64–1024); master read W's coefficients two-sided, now one-sided.
+- A tensor's gradient summed over several consumers was read as their max with nothing stated (PR #442's VAE): now
+  `consumer-sum noncancellation`, discharged by one consumer, strict dominance or fresh weights at init.
+- relu / silu / gelu backward lower bounds pair z with -z and are proved for a Gaussian only: they rest on `symmetric
+  activation input`, never discharged.
+- Attention backward mean terms (Cauchy–Schwarz) are attained exactly under the stated independence readings: typed
+  conditional, so W_q / W_k stay two-sided and muP transformers report no conflict.
+- No release exponent moved; one-sided coefficient lists and stated lists changed (PR body).
+
 ## 2026-11-24 — A multi-stream mixing's own gradient is a bound on every stream, not only from exact copies
 
 DeepSeek-V4.1's decoder rows `grad sinkhorn_2`, `grad sinkhorn_3` (depth, init reading) were asserted L^0 two-sided.

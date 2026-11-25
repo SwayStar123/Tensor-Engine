@@ -677,6 +677,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The solver read upper-bound claims as attained](findings_log.md#2026-11-25--the-solver-read-upper-bound-claims-as-attained)
 - [A multi-stream mixing's own gradient is a bound on every stream, not only from exact copies](findings_log.md#2026-11-24--a-multi-stream-mixings-own-gradient-is-a-bound-on-every-stream-not-only-from-exact-copies)
 - [Pooled parameter rows averaged blocks the derivation calls null](findings_log.md#2026-11-24--pooled-parameter-rows-averaged-blocks-the-derivation-calls-null)
 - [The conformance slope moved with the entries a seed averages over](findings_log.md#2026-11-24--the-conformance-slope-moved-with-the-entries-a-seed-averages-over)
