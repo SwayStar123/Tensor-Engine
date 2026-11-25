@@ -474,9 +474,10 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
     """The LAW rows' gate (|error| > the null's critical x se, `_law_null`, drawn from the design pools) at the model's
     own level (`_level` of its first steps), batch and every LAW row shape, held out on POOLS other pools of the law's
     own model at the checks' data law (token collisions): STEP_SEEDS draws per size resampled, EXPECTED_ALARMS over the
-    level resamples per pool, not recentred (each pool's own offset counts against the gate): this certifies the
-    critical's transfer to independent pools' resamples, whose tails POOL draws per size bound. Over the pools
-    (`_upper`, the pool's own uncertainty): the false-alarm rate is within
+    level resamples per pool, recentred on the pool's own error as the critical's are (a pool's mean offset, about
+    se x sqrt(STEP_SEEDS / POOL), is its sampling noise, which a fresh run lacks): this certifies the critical's
+    transfer to independent pools, whose tails POOL draws per size bound. Over the pools (`_upper`, the pool's own
+    uncertainty): the false-alarm rate is within
     CALIBRATION times the level at every shape. A shape the null finds powered (POWERED) resolves LAW_POWER in at
     least that share held out and misses a planted RESOLUTION slope jointly at most at CALIBRATION times the level; one
     it finds underpowered is reported UNDERPOWERED and every row of it reads underpowered or miss (`_missed`), never a
@@ -495,6 +496,7 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
         rates = {"alarms": [], "missed": [], "unpowered": [], "limit passed": []}
         for seed in range(POOLS):
             pool = _pool(batch * seq, shapes, seed)
+            centre, _ = law_statistic(x, np.stack([p[:, 0] ** 2 for p in pool]), np.stack([p[:, 1] for p in pool]))
             rng = np.random.default_rng(seed)
             counts = dict.fromkeys(rates, 0)
             for start in range(0, resamples, BATCH):
@@ -502,7 +504,7 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
                                   for p in pool], 1)
                 M, law = drawn[..., 0] ** 2, drawn[..., 1]
                 error, se = law_statistic(x, M, law)
-                margin = null.critical * se
+                error, margin = error - centre, null.critical * se
                 powered = margin <= LAW_POWER
                 counts["alarms"] += int((np.abs(error) > margin).sum())
                 counts["unpowered"] += int((~powered).sum())

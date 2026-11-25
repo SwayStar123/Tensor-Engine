@@ -132,6 +132,10 @@ _RELEASE = (
         ("width", "delta", "out.weight"): "slope -0.43 se 0.006 against +0.00",
     }),
     ("llama dense", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight'):
+            "slope -0.25 se 0.001 against the law's -0.25: its shape underpowered at 16 seeds (power 0.137)",
+        ('width', 'finite law', 'blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight'):
+            "slope -0.25 se 0.001 against the law's -0.25: its shape underpowered at 16 seeds (power 0.137)",
         ('width', 'finite law', 'blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight'):
             "slope -0.26 se 0.002 against the law's -0.26: needs ~26 seeds",
         ('width', 'finite law', 'blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight'):
