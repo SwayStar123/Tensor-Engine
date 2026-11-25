@@ -84,8 +84,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
-                          PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_POSITIONS,
+                          PEAK_STEP_ONSET, RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR,
+                          SGD_PEAK, TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_POSITIONS,
                           USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, beside, entry_name, held, joint_rule,
@@ -1237,10 +1237,7 @@ def _witnessed(unattained: Unattained, op: Op, direction: str, keys, a: Assumpti
             return {i: [] if gx is None else [gx]
                     for i, gx in enumerate(rules.backward(op, xs, sym("g"), p, factor, a))}
         return {0: [rules.param_activation(op, xs, a, factor if factor is not None else ONE)]}
-    try:
-        typed = typed_run(unattained, op, direction, run)
-    except (DerivationError, ValueError):     # a rule refusing the symbolic configuration witnesses nothing
-        return frozenset(), frozenset()
+    typed = typed_run(unattained, op, direction, run)
     if typed is None:
         return frozenset(), frozenset()
     some = frozenset(k for k in keys if typed.lo.get(k))
@@ -1464,7 +1461,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     init_zero: dict[Tensor, bool] = {}
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     attained_terms_of: dict[Tensor, dict] = {}   # per channel, the part of those resting on attained claims and updates
-    forward_metadata: dict[Tensor, tuple[Op, list[Affine], bool]] = {}
+    forward_metadata: dict[Tensor, tuple[Op, list[Affine], bool, list]] = {}
     own_of: dict[Tensor, Own | None] = {}       # a use's own component (`_own_scales`), read by `_forward`
     means_of: dict[Tensor, dict | None] = {}    # an update's writes' identical parts (`_write_means`), likewise
     # tensors with change terms resting on an unattained claim or update -> per channel their attained-change variable
@@ -1472,7 +1469,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     partial: dict[Tensor, dict] = {}
     weak_params, unattained = unattained_gradients(graph, a, zero)
     readings = _unattained(graph, zero, structure)
-    weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
+    weak_updates = frozenset(Var("mu", name) for name in weak_params)   # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
         mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
@@ -1525,13 +1522,18 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
             claims_attained = not any(claim.unattained for claim in used)
             affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
-            forward_metadata[out] = (op, affine_terms, claims_attained)
             upper = bool(readings.inputs(op, used, "forward")) or _reads_upper(affine_terms, op, forward_typed)
+            # each term's claim classification below also takes its inputs' and updates' types: an upper-only term is
+            # no attained divisor
+            forward_metadata[out] = (op, affine_terms, claims_attained,
+                                     [typed([t], _reads_upper([t], op, forward_typed), weak_updates)[0]
+                                      for t in affine_terms])
             init_zero[out] = primitives.of(op).forward_zero(
                 op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
             forward_terms_of[out] = forward_terms
             if out in imposed_ancestors:
-                forward_alternatives[out] = typed(_forward_paths(op, forward_terms, forward_alternatives), upper)
+                forward_alternatives[out] = typed(_forward_paths(op, forward_terms, forward_alternatives), upper,
+                                                  weak_updates)
             for index in op.attrs.get("imposed_scale_inputs", ()):
                 if init_zero[op.inputs[index]]:        # exactly zero at init (a zero-init writer): no scale to impose
                     continue
@@ -1546,7 +1548,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
                 witness = lower(terms, why, required=True)
                 imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in witness.terms), why,
-                                                            witness=witness)))
+                                                            witness=witness, form=lambda term: (-term,))))
             exact_inputs = [exact[t] for t in rules.operands(op)]
             # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
             # (a use split by its own fraction is a max of terms: no exact form)
@@ -1555,7 +1557,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                              and means_of.get(out) is None
                                              else []))   # equal terms: one
             exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
-            forward_typed[out] = typed([exact[out]] if exact[out] is not None else forward_terms, upper)
+            forward_typed[out] = typed([exact[out]] if exact[out] is not None else forward_terms, upper, weak_updates)
             if exact[out] is not None and (divisor := lower(forward_typed[out], f"divisor {out.name}")):
                 ctx.divisors[out.name] = divisor        # an upper-only one is held or read at the previous solve's
             if out in graph.unit_tensors:
@@ -1568,7 +1570,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                     # (the inputs at the previous solve's scales, as a single-term rule reads them; exact forms above)
                     why = f"{out.name} is exactly unit scale at init"
                     fallback = lower(typed(_forward(op, [known.get(t.name, x) for t, x in zip(rules.operands(op), xs)],
-                                                    live.get(name), ctx, own, means_of.get(out)), upper), why, True)
+                                                    live.get(name), ctx, own, means_of.get(out)), upper, weak_updates),
+                                     why, True)
                     if len(fallback.terms) == 1:
                         ctx.frozen = True               # built from the previous solve's scales
                         ctx.le(-fallback.terms[0], ONE, why)
@@ -1614,13 +1617,11 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
                     desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                                  why, witness=witness))
+                                                  why, witness=witness, form=lambda term, g=gain: (Affine(-g) - term,)))
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
-            # a scale grown by an update whose gradient is only an upper bound is too
-            forward_scale = typed(forward_typed[t], any(v in weak_updates for term in forward_typed[t]
-                                                        if isinstance(term, Affine) for v, _ in term.coeffs))
+            forward_scale = forward_typed[t]
             # an absorbed change is not read; one the op may absorb part of is not known attained (`absorption`)
             absorbed = op.attrs.get("absorbed", {})
             change_scale = [] if absorbed.get(t.name) else [term for terms in attained_terms_of.get(t, {}).values()
@@ -1633,7 +1634,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             witness = lower(forward_scale + change_scale, why)
             if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                              why, witness=witness))
+                                              why, witness=witness, form=lambda term, g=gain: (Affine(-g) - term,)))
         for read in primitives.of(op).regime_reads(op):
             if read.ratio_of is not None:
                 t = read.ratio_of
@@ -1656,11 +1657,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
         if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             why = f"{out.name}'s own change is not below its init scale"
-            own = lower(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP], why)
+            own = lower(typed(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP], False,
+                              weak_updates), why)
             init = [exact[out]] if exact[out] is not None else forward_terms
             for f in init if own else ():
                 desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o for o in own.terms), why,
-                                              witness=own))
+                                              witness=own, form=lambda o, f=f: (Affine(ONE) + f - o,)))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -1728,12 +1730,13 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     positivity, structure = attains_table(), readings.structure()
     forward_attainment = {}
     for out, roles in role_terms_of.items():
-        op, terms, claims_attained = forward_metadata[out]
+        op, terms, claims_attained, typed_terms = forward_metadata[out]
         readings = _symbolic_readings(op, live.get(op.param.name if op.param else None), a, ctx, own_of.get(out),
                                       means_of.get(out))
         term_attained = [any(forward_attained(op, role, values, found, positivity, structure)
                              for values, found in _readings_of(role, readings)) for role in roles]
-        forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
+        forward_attainment[out] = [(term, value and claims_attained and not marked(t))
+                                   for term, value, t in zip(terms, term_attained, typed_terms)]
     pruning = _pruned(desiderata)
     binding = _binding_reads(ctx)
     termless = [v for v in binding if v not in ctx.terms]
@@ -3659,43 +3662,63 @@ def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
 
 
 def _state_consumer_sums(d: Derivation) -> None:
-    """State `consumer_sum_noncancellation` on the parameters upstream of each non-stream tensor whose gradient sums
-    several consumers' contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained:
-    one contribution strictly above the others on every axis either grows on (`_strictly_below`,
-    `noncancel_strict_dominance`), or at init every contribution but one through its own fresh sign-symmetric weight
-    (`InitStructure.flip_sources`: `fresh_weight_conditioning_sum`, under the random backward independence those paths
-    already state)."""
+    """State `consumer_sum_noncancellation` on the parameters upstream of each tensor whose gradient sums several
+    contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained: one contribution's
+    witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient) strictly above the others on
+    every axis either grows on (`_strictly_below`, `noncancel_strict_dominance`), or at init every contribution but one
+    through its own fresh sign-symmetric weight (`InitStructure.flip_sources`: `fresh_weight_conditioning_sum`), which
+    rests on `RANDOM_BACKWARD_INDEPENDENCE`, charged there."""
     graph, a = d.graph, d.assumptions
     init = a.gradient_scale == GradientScale.INIT
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
-    found: dict[Tensor, list[tuple[Op, Mono]]] = {}
+    zero = {name for name, p in graph.params.items() if p.zero_init}
+    unattained, cut = _unattained(graph, zero), unattained_paths(graph, a, zero).edges
+    found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
     for op in graph.ops:
         g = d.grad.get(op.output.name)
         if g is None:
             continue
         p = d.scales.get(op.param.name) if op.param is not None else None
         factor = (op.factor if op.factor is not None else d.evaluated_factors[op.output.name]) if op.has_factor else None
-        for t, gx in zip(op.inputs, rules.backward(op, [scale(t) for t in op.inputs], g, p, factor, a)):
-            if gx is not None and not (t.producer is not None and _in_stream(t.producer)):
-                found.setdefault(t, []).append((op, gx))
+        xs = [scale(t) for t in op.inputs]
+
+        def run(op=op, xs=xs, g=g, p=p, factor=factor):
+            return {i: [] if gx is None else [gx] for i, gx in enumerate(rules.backward(op, xs, g, p, factor, a))}
+        typed = typed_run(unattained, op, "backward", run)
+        attained = typed is not None and op.output.name not in d.unattained_grads[1]
+        for i, (t, gx) in enumerate(zip(op.inputs, rules.backward(op, xs, g, p, factor, a))):
+            if gx is None:
+                continue
+            lo = typed.lo.get(i) if attained and (id(op), i) not in cut else None
+            found.setdefault(t, []).append((op, gx, mono_max(lo) if lo else None))
     structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None}) if init else None
 
-    def witnessed(parts) -> bool:
-        if any(all(_strictly_below(v, top) for j, (_, v) in enumerate(parts) if j != i)
-               for i, (_, top) in enumerate(parts)):
-            return True
+    def witness(parts) -> str | None:
+        """How the sum of ``parts`` is shown attained: "dominance", "fresh", or None."""
+        if any(lo is not None and all(_strictly_below(v, lo) for j, (_, v, _) in enumerate(parts) if j != i)
+               for i, (_, _, lo) in enumerate(parts)):
+            return "dominance"
         if not init:
-            return False
-        fresh = [op.param.name for op, _ in parts if op.param is not None and op.param.name in structure.flip_sources(op)]
-        return len(fresh) >= len(parts) - 1 and len(set(fresh)) == len(fresh)
-    sums = {t.name: names for t, parts in found.items() if len(parts) > 1 and not witnessed(parts)
-            if (names := sorted(n for n in upstream_params([t]) if n in d.params))}
-    if not sums:
-        return
-    stated = consumer_sum_noncancellation([f"{name} ({len(found[graph.tensors[name]])} consumers)" for name in sums])
-    d.stated += (stated,)
-    for name in sorted({n for names in sums.values() for n in names}):
-        d.param_stated[name] = d.param_stated.get(name, ()) + (stated,)
+            return None
+        fresh = [op.param.name for op, _, _ in parts
+                 if op.param is not None and op.param.name in structure.flip_sources(op)]
+        return "fresh" if len(fresh) >= len(parts) - 1 and len(set(fresh)) == len(fresh) else None
+
+    def charge(stated: Stated, tensors) -> None:
+        d.stated += (stated,) if stated not in d.stated else ()
+        for name in sorted({n for t in tensors for n in upstream[t]}):
+            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (stated,)))
+    upstream = {t.name: [n for n in upstream_params([t]) if n in d.params] for t, uses in found.items()
+                if len(uses) > 1}
+    how = {t: witness(found[graph.tensors[t]]) for t, names in upstream.items() if names}
+    if fresh := [t for t, w in how.items() if w == "fresh"]:
+        charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
+    if open_sums := [t for t, w in how.items() if w is None]:
+        def counted(name):
+            parts = found[graph.tensors[name]]
+            consumers = len({id(op) for op, _, _ in parts})
+            return f"{name} ({consumers} consumers" + ("" if consumers == len(parts) else f", {len(parts)} uses") + ")"
+        charge(consumer_sum_noncancellation([counted(name) for name in open_sums]), open_sums)
 
 
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
@@ -5205,7 +5228,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.reads, derivation.exempt = reads, exempt
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
-        derivation.stated += (attained_divisors(unattained_divided),)
+        from .findings import nearest_params
+        statement = attained_divisors([t for t in graph.tensors if t in unattained_divided])     # in graph order
+        derivation.stated += (statement,)
+        for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))

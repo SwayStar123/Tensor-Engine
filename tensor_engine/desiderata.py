@@ -1,7 +1,8 @@
 """Desiderata, their case-split enforcement, and derivation reporting."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from .bound_types import Lowered
@@ -84,10 +85,21 @@ class Desideratum:
     why: str
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
+    form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
 
     def __post_init__(self):
-        if self.family in WITNESSED and self.witness is None:
+        if self.family not in WITNESSED:
+            return
+        if self.witness is None or self.form is None:
             raise DerivationError(f"{self.why}: a {self.family} row reads only witnessed terms (`bound_types.lower`)")
+        derived = {a for term in self.witness.terms for a in self.form(term)}
+        if not self.alternatives or not set(self.alternatives) <= derived:
+            raise DerivationError(f"{self.why}: its alternatives are not built from its witnessed terms")
+
+    def mapped(self, fn: Callable, **changes) -> Desideratum:
+        """This row with every alternative (and its form, so they stay derived from the witness) mapped by ``fn``."""
+        form = None if self.form is None else (lambda term: tuple(map(fn, self.form(term))))
+        return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form, **changes)
 
 
 class DesiderataReport:

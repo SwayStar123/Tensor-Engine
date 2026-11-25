@@ -1,12 +1,13 @@
 """Bound types: a rule's result split into the part its claim readings witness (a lower bound, `lo`) and the part that
 rests on an upper-only reading (`attainment.Unattained.terms`), by re-running the rule with each such claim term tagged
-by a fresh axis (`claims.core.shifted`); and a derived quantity's type per axis (`quantity_types`), what `bounds` reads."""
+by a fresh axis (`claims.core.shifted`); and a derived quantity's type per axis (`quantity_types`), read by `bounds`."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, MutableMapping
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from .assumptions import UNREACHED_GRADIENT
 from .claims.attainment import Unattained
 from .claims.core import shifted
 from .errors import DerivationError
@@ -29,9 +30,13 @@ def upper_only(term):
     return term + Mono.of(**{UPPER_MARK: 1})
 
 
-def typed(terms: Iterable, upper: bool) -> list:
-    """``terms`` typed upper-only where ``upper``, else as they are."""
-    return [upper_only(t) for t in terms] if upper else list(terms)
+def typed(terms: Iterable, upper: bool, weak: frozenset = frozenset()) -> list:
+    """``terms`` typed upper-only where ``upper`` or one of them reads a variable in ``weak`` (an update whose gradient
+    is only an upper bound: the scale it grows may cancel the rest), else as they are."""
+    terms = list(terms)
+    if any(isinstance(t, Affine) and any(c and v in weak for v, c in t.coeffs) for t in terms):
+        upper = True
+    return [upper_only(t) for t in terms] if upper else terms
 
 
 def unmarked(term):
@@ -90,11 +95,9 @@ def tagging(unattained: Unattained, op: Op, direction: str, power: int, issued: 
 
 
 def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[[], dict]) -> Typed | None:
-    """``run()`` (a rule call of ``direction`` at op, by key a list of terms) typed by its claim readings. A tag survives
-    sums, scalings and the maxes and minimums a rule takes while they keep its member; None where the tags moved the
-    rule's result (a branch read a tagged term, a term count read two tagged terms apart) or a tag was lost where the result may rest on it (a minimum against a
-    cap, a tagged divisor under a maximum: the lowered term, tagged by the axis's inverse, reaches the result), so no
-    part is witnessed. A term lost at both signs reaches no result (e.g. a gain on no change)."""
+    """``run()`` (a rule call of ``direction`` at op: key -> terms) typed by its claim readings, re-run with each
+    upper-only claim term tagged raised (its upper-only part) and lowered (its witnessed part). None where the tags
+    moved the result (a branch or term count read them) or a tag was lost where the result may rest on it."""
     plain = run()
 
     def tagged(power: int) -> tuple[dict, list, set] | None:
@@ -124,7 +127,17 @@ def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[[], 
     return Typed(plain, parts(lowered[0], _witnessed), parts(terms, _upper), True)
 
 
-_BUILT = "bound_types.lower"      # `lower`'s token: a `Lowered` is built nowhere else
+class _Built:
+    """`lower`'s private token: its one instance, kept by copies and pickles; a `Lowered` is built nowhere else."""
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def __reduce__(self):
+        return "_BUILT"
+
+
+_BUILT = _Built()
 
 
 @dataclass(frozen=True)
@@ -133,21 +146,36 @@ class Lowered:
     (`desiderata.WITNESSED`) holds one, so it cannot read an upper-typed term unwitnessed."""
     terms: tuple
     use: str
-    token: str = field(default="", repr=False, compare=False)
+    token: object = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         if self.token is not _BUILT:
             raise DerivationError(f"{self.use}: a lower bound is built only by `bound_types.lower`")
 
 
-class Divisors(dict):
+class Divisors(MutableMapping):
     """Tensor name -> its exact affine forward scale as one witnessed term (`lower`): what a negative read takes
-    (`solve._LPContext.read_values`); any other value raises."""
+    (`solve._LPContext.read_values`); storing any other value, by any mutation, raises."""
+
+    def __init__(self):
+        self._held: dict[str, Lowered] = {}
 
     def __setitem__(self, name: str, value: Lowered):
         if not isinstance(value, Lowered) or len(value.terms) != 1:
             raise DerivationError(f"divisor {name}: an exact scale is one witnessed term (`bound_types.lower`)")
-        super().__setitem__(name, value)
+        self._held[name] = value
+
+    def __getitem__(self, name: str) -> Lowered:
+        return self._held[name]
+
+    def __delitem__(self, name: str):
+        del self._held[name]
+
+    def __iter__(self):
+        return iter(self._held)
+
+    def __len__(self):
+        return len(self._held)
 
 
 def lower(terms: Iterable, use: str, required: bool = False) -> Lowered | None:
@@ -163,12 +191,10 @@ def lower(terms: Iterable, use: str, required: bool = False) -> Lowered | None:
 
 @dataclass(frozen=True)
 class QuantityType:
-    """A derived exponent's bound type (`quantity_types`): along an axis EXACT (two-sided) where its witnessed part
-    ``lo`` reaches its value ``hi``, UPPER where it falls short or none is witnessed. ``count``: UPPER only along the
-    axes it grows on (a depth sum's block count); ``discounted``: EXACT along the axes each of these grows or shrinks on
-    (the gradient scale's discount of a counted `Claim.unattained` reading, `rules.gradient_common`: its independence
-    reading, below the claim's bound); ``rest``: the upper-only part, a floor's condition; ``given``: the assumption
-    whose failure the open side allows."""
+    """A derived exponent's bound type (`quantity_types`): per axis EXACT where the witnessed part ``lo`` reaches the
+    value ``hi``, else UPPER; UPPER only along the axes ``count`` grows on (a depth sum's blocks), EXACT along those
+    each ``discounted`` count moves on (`rules.gradient_common`'s independence reading). ``rest``: the upper-only
+    part (a floor's condition); ``given``: the assumption whose failure the open side allows."""
     hi: Mono | None
     lo: Mono | None
     why: str
@@ -190,12 +216,6 @@ class QuantityType:
         if self.rest is None:
             return self.lo
         return self.lo if self.lo is not None and self.rest.get(axis) < self.lo.get(axis) else None
-
-
-_UNREACHED = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an "
-              "unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a bound "
-              "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained "
-              "part's envelope is incomparable with it (read unattained)")
 
 
 def quantity_types(d, quantities: Iterable[str]) -> dict[tuple[str, str], tuple[QuantityType, ...]]:
@@ -231,9 +251,9 @@ def _depth_sums(d):
         grown = channels.get(Channel.PROP_GROWN)
         if grown is not None:
             yield ("delta", op.output.name), QuantityType(
-                grown, channels.get(Channel.PROP), "the stream's change is its blocks' grown channel summed aligned over "
-                "depth (`rules.depth_coherence`), the triangle inequality's bound", GROWN_MAP_ATTAINMENT, rest=grown,
-                count=primitives.of(start.producer).stream_depth(start.producer))
+                grown, channels.get(Channel.PROP), "the stream's change is its blocks' grown channel summed aligned "
+                "over depth (`rules.depth_coherence`), the triangle inequality's bound", GROWN_MAP_ATTAINMENT,
+                rest=grown, count=primitives.of(start.producer).stream_depth(start.producer))
 
 
 def _gradients(d, quantities):
@@ -245,11 +265,12 @@ def _gradients(d, quantities):
         uncounted = unattained_paths(d.graph, d.assumptions, zero).uncounted
         for name in sorted(tensors):
             counts = _independence_counts(d, name, uncounted)
-            yield ("grad", name), QuantityType(d.grad.get(name), None, _UNREACHED, discounted=tuple(
+            yield ("grad", name), QuantityType(d.grad.get(name), None, UNREACHED_GRADIENT, discounted=tuple(
                 gradient_common(count, d.assumptions) for count in counts))
     if "param" in quantities:
         for name in sorted(weak):
-            yield ("param", name), QuantityType(r.grad if (r := d.params.get(name)) else None, None, _UNREACHED)
+            r = d.params.get(name)
+            yield ("param", name), QuantityType(None if r is None else r.grad, None, UNREACHED_GRADIENT)
 
 
 def _independence_counts(d, name: str, uncounted: frozenset[tuple[int, int]]) -> tuple[Mono, ...]:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from . import rule_memo, solve
 from .claims.core import captured_regimes, claim_reads, claims_used
@@ -156,7 +156,7 @@ def _at_one(formal: solve.Build, axes, touched: dict, cases) -> tuple[Counter, C
     """``formal``'s rows and the splits ``cases`` at reads 1 (`_one`)."""
     one = _one(formal, axes, touched)
     rows = [(one(expr), why) for expr, why in formal.rows]
-    return _system(rows, [replace(d, alternatives=tuple(map(one, d.alternatives))) for d in cases])
+    return _system(rows, [d.mapped(one) for d in cases])
 
 
 def _system(rows, cases) -> tuple[Counter, Counter]:

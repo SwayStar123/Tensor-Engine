@@ -2,6 +2,9 @@
 (`Claim.bounds`), and no term an upper-only ATTAINS row types is read witnessed."""
 from __future__ import annotations
 
+import dataclasses
+from functools import cache
+
 import pytest
 
 from tensor_engine import rules
@@ -9,7 +12,7 @@ from tensor_engine.bound_types import UPPER_MARK, tagging
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unattained, attains_table, gated,
                                              settled)
-from tensor_engine.claims.core import shifted
+from tensor_engine.claims.core import Bounds, shifted
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
 from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops,
@@ -23,9 +26,21 @@ def test_every_claim_a_rule_reads_declares_its_bounds(returned):
     assert not sorted(name for name in read if CLAIMS[name].bounds is None)
 
 
+def _exposure(factor) -> str:
+    """Why a term an upper_only row settles (``factor``: its keys) can be read untagged: its claim's kind."""
+    claims = {CLAIMS[key.source] for key in factor if key.source != "passthrough"}
+    if not claims:
+        return "passthrough row"
+    if any(claim.unattained for claim in claims):
+        return "Claim.unattained reading (cut by unattained_inputs, untyped)"
+    if any(claim.bounds is Bounds.UPPER for claim in claims):
+        return "UPPER claim read by a helper's coef / value (a Fraction carries no tag)"
+    return "upper_only row of an EXACT or LOWER claim"
+
+
 def _upper_terms(op, graph, a, table):
-    """(call, role) of every term a rule call returns at op on symbolic inputs that rests on a factor every alternative
-    of which is upper_only at op (`attainment.gated`), and whether the typed run tagged it."""
+    """(call, role, exposure) of every term a rule call returns at op on symbolic inputs that rests on a factor every
+    alternative of which is upper_only at op (`attainment.gated`), and whether the typed run tagged it."""
     structure = InitStructure(graph, *zero_at_init(graph, set()))
     unattained = Unattained(graph, lambda: structure)
     found = []
@@ -43,46 +58,68 @@ def _upper_terms(op, graph, a, table):
                            for factor in f.factors]
                 read = {key: gated(key, table[key], lambda: structure.met(op))
                         for factor in factors for key in factor if key in table}
-                if any(settled(factor, read) for factor in factors):
-                    found.append(((direction, channel, sign, present), f.role, carries_axis(f.term, UPPER_MARK)))
+                settling = [factor for factor in factors if settled(factor, read)]
+                if settling:
+                    found.append(((direction, channel, sign, present), f.role, _exposure(settling[0]),
+                                  carries_axis(f.term, UPPER_MARK)))
     return found
 
 
-@pytest.mark.xfail(strict=True, reason="tags reach only `Claim.exponent` reads of UPPER claims (`Unattained.terms`). "
-                   "Untagged: an EXACT claim's upper_only rows (typing them moves transformer, moe and hourglass "
-                   "exponents, held for the rows' Stated mapping), among them those a helper reads by `coef` / `value` "
-                   "(aligned_ / independent_update_action, linear_init_forward, equicorrelated_sum: a Fraction carries "
-                   "no tag; no UPPER claim is read so); passthrough rows; mix's weight gradient, read under "
-                   "COEFFICIENT_GRADIENT_INDEPENDENCE")
-def test_no_upper_only_term_is_read_witnessed():
-    """Every term an upper_only row types (at its op, gated on the op's structure) carries an upper-only tag, over every
-    op signature of the positivity graphs at their default assumptions: the typed run never reads it as a lower
-    bound."""
+@cache
+def _untagged() -> dict[str, frozenset]:
+    """Exposure -> the (op kind, direction, role) of the upper_only-settled terms the typed run leaves untagged, over
+    every op signature of the positivity graphs at their default assumptions."""
     table, defaults = attains_table(), {}
     ops = distinct_ops(((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops), defaults)
-    untagged = sorted({(op.kind, call[0], role) for op, graph in ops
-                       for call, role, tagged in _upper_terms(op, graph, _default_assumptions(graph, defaults), table)
-                       if not tagged})
-    assert not untagged
+    found: dict[str, set] = {}
+    for op, graph in ops:
+        for call, role, exposure, tagged in _upper_terms(op, graph, _default_assumptions(graph, defaults), table):
+            if not tagged:
+                found.setdefault(exposure, set()).add((op.kind, call[0], role))
+    return {exposure: frozenset(rows) for exposure, rows in found.items()}
+
+
+# what the typed run does not tag yet (tags reach only `Claim.exponent` reads of UPPER claims): passthrough rows, the
+# `Claim.unattained` readings (mix's weight gradient), and an EXACT claim's upper_only rows, helpers' coef / value reads
+# among them (typing them moves transformer, moe and hourglass exponents, held for the rows' Stated mapping)
+EXPOSED = frozenset({"passthrough row", "Claim.unattained reading (cut by unattained_inputs, untyped)",
+                     "upper_only row of an EXACT or LOWER claim"})
+
+
+def test_every_untagged_upper_only_term_is_a_listed_exposure():
+    """Each upper_only-settled term the typed run leaves untagged is one of the `EXPOSED` kinds, each still present."""
+    assert set(_untagged()) == EXPOSED
+
+
+@pytest.mark.xfail(strict=True, reason="the `EXPOSED` kinds are untagged")
+def test_no_upper_only_term_is_read_witnessed():
+    """Every term an upper_only row types (at its op, gated on the op's structure) carries an upper-only tag: the typed
+    run never reads it as a lower bound."""
+    assert not _untagged()
 
 
 def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncancellation():
     """The transformer's first attention norm feeds W_q, W_k and W_v. At training scale nothing witnesses its gradient's
     sum, so `consumer-sum noncancellation` is stated on the parameters upstream of it and on no parameter only
-    downstream of it; at init each consumer passes its own fresh weight (`fresh_weight_conditioning_sum`): witnessed."""
+    downstream of it; at init each consumer passes its own fresh weight (`fresh_weight_conditioning_sum`): witnessed,
+    under `random backward independence`, charged on the parameters upstream of it."""
     from tensor_engine import ADAM, Assumptions, derive_for
+    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
     from tensor_engine.model_zoo.models import transformer
     from tensor_engine.solve import upstream_params
 
-    def charged(a):
+    def charged(a, name="consumer-sum noncancellation"):
         d = derive_for(transformer(), ADAM, a)
-        stated = next((s for s in d.stated if s.name == "consumer-sum noncancellation"), None)
+        stated = next((s for s in d.stated if s.name == name), None)
         return d, stated, {name for name, items in d.param_stated.items() if stated in items}
     d, stated, params = charged(Assumptions())
+    upstream = upstream_params([d.graph.tensors["ln_attn0"]]) & set(d.params)
     assert "ln_attn0 (3 consumers)" in stated.statement
-    assert upstream_params([d.graph.tensors["ln_attn0"]]) & set(d.params) <= params and "unembed" not in params
+    assert upstream <= params and "unembed" not in params
     _, stated, _ = charged(Assumptions(gradient_scale="init"))
     assert "ln_attn0" not in stated.statement and "embed (2 consumers)" in stated.statement
+    _, independence, params = charged(Assumptions(gradient_scale="init"), RANDOM_BACKWARD_INDEPENDENCE.name)
+    assert independence is RANDOM_BACKWARD_INDEPENDENCE and upstream <= params
 
 
 def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
@@ -95,13 +132,22 @@ def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
     upper = ONE + Mono.of(**{f"{UPPER_MARK}0": 1})
     with pytest.raises(DerivationError, match="witnessed terms"):
         Desideratum("nondegenerate", (Affine(ONE),), "x read")
-    with pytest.raises(DerivationError, match="built only by"):
-        Lowered((ONE,), "x read")
+    for forged in (None, "bound_types.lower", object()):
+        with pytest.raises(DerivationError, match="built only by"):
+            Lowered((ONE,), "x read", forged)
     with pytest.raises(DerivationError, match="no witnessed lower bound"):
         lower([upper], "x read", required=True)
     assert lower([upper], "x read") is None and lower([upper, ONE], "x read").terms == (ONE,)
-    witness = lower([ONE], "x read")
-    assert Desideratum("non_lazy", (Affine(ONE),), "x read", witness=witness).witness is witness
+    n = Affine(Mono.of(width=1))
+    witness = lower([n], "x read")
+    row = Desideratum("non_lazy", (-n,), "x read", witness=witness, form=lambda term: (-term,))
+    assert row.witness is witness and row.mapped(lambda a: a + n).alternatives == (-n + n,)
+    with pytest.raises(DerivationError, match="not built from its witnessed terms"):
+        Desideratum("non_lazy", (n,), "x read", witness=witness, form=lambda term: (-term,))
+    with pytest.raises(DerivationError, match="not built from its witnessed terms"):
+        dataclasses.replace(row, alternatives=(n,))
+    with pytest.raises(DerivationError, match="witnessed terms"):
+        Desideratum("non_lazy", (-n,), "x read", witness=witness)
     with pytest.raises(DerivationError, match="witnessed terms"):
         Desideratum("imposed_scale", (Affine(ONE),), "x imposed")
 
@@ -117,6 +163,9 @@ def test_a_divisor_is_one_witnessed_term():
         divisors["x"] = Affine(ONE)
     with pytest.raises(DerivationError, match="one witnessed term"):
         divisors["x"] = lower([ONE, Mono.of(width=1)], "divisor x")
+    for mutation in (lambda: divisors.update(x=Affine(ONE)), lambda: divisors.setdefault("x", Affine(ONE))):
+        with pytest.raises(DerivationError, match="one witnessed term"):
+            mutation()
     assert lower(typed([ONE], True), "divisor x") is None
     divisors["x"] = lower(typed([ONE], False), "divisor x")
     assert divisors["x"].terms == (ONE,)
@@ -137,3 +186,64 @@ def test_a_quantity_is_two_sided_only_where_its_type_is_exact():
     assert not depth_sum.upper("width") and depth_sum.upper("depth") and depth_sum.floor("depth") is None
     counted = QuantityType(n, None, "gradient", discounted=(Mono.of(width=Fraction(-1, 2)),))
     assert not counted.upper("width") and counted.upper("depth")
+
+
+def _zero_init_logits(cut: bool):
+    """A zero-init lookup's logits (its grown size an exact `linear_lookup` reading) read by a Sinkhorn, whose step
+    derivative (an upper_only backward row) leaves the lookup's gradient an upper bound, or by a tanh: attained."""
+    from tensor_engine import Graph
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    tokens = g.input("tokens", vocab)
+    logits = g.linear(tokens, (n, n), "W_logits", zero_init=True)
+    x = g.norm(g.linear(tokens, d, "embed"), "ln0", gain=False)
+    weights = g.sinkhorn(logits, n, n, "B") if cut else g.act(logits, "tanh", "B")
+    g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, d), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["attained", "weak"])
+def test_a_grown_size_is_witnessed_only_where_its_gradient_is(cut, monkeypatch):
+    """A zero-init writer's forward scale is its update's size: where that update's gradient is only an upper bound
+    (`Derivation.unattained_grads`) its divisor, its read and its non-lazy row are built from no witnessed term."""
+    from tensor_engine import ADAM, derive_for, solve
+    from tensor_engine.bound_types import lower
+    built = {}
+
+    def recorded(terms, use, required=False):
+        out = lower(terms, use, required)
+        built.setdefault(use, out is not None)
+        return out
+    monkeypatch.setattr(solve, "lower", recorded)
+    d = derive_for(_zero_init_logits(cut), ADAM)
+    assert ("W_logits" in d.unattained_grads[0]) == cut
+    uses = ("divisor W_logits", "W_logits is Theta(1) in training (read by B)",
+            "W_logits's own change is not below its init scale")
+    assert {use: built[use] for use in uses} == dict.fromkeys(uses, not cut)
+
+
+def _summed(branch: str | None):
+    """W's output read by a scaled-up ``branch`` activation beside a tanh (the larger gradient contribution), or
+    twice by one product (``branch`` None)."""
+    from tensor_engine import Graph, Mono
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    t = g.linear(g.input("x", d_in, encoding="dense"), n, "W")
+    if branch is None:
+        h = g.mul(t, t, "sq")
+    else:
+        h = g.add(g.scale(g.act(t, branch, "a"), Mono.of(width="1/2"), "big"), g.act(t, "tanh", "b"), "sum")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("branch, stated", [("relu", None), ("gelu_tanh", "W (2 consumers)"),
+                                            (None, "W (1 consumers, 2 uses)")])
+def test_a_consumer_sum_is_witnessed_only_by_a_witnessed_dominant_part(branch, stated):
+    """A contribution strictly above the others witnesses the sum only through its witnessed part: relu's backward is
+    attained (`act_backward_lower`), gelu_tanh's an upper_only row, so its larger contribution witnesses nothing. A
+    tensor read twice by one op sums two uses of one consumer: nothing witnesses it."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_summed(branch), ADAM)
+    found = next((s for s in d.stated if s.name == "consumer-sum noncancellation"), None)
+    assert (found is None) if stated is None else found.statement.startswith(f"{stated}:")

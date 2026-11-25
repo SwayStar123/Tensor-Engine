@@ -937,12 +937,15 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
 
     unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
     assert unit_gains.forward["scores"] == Mono.of()
-    assert unit_gains.unmet()["conflict"]["depth=1"] == (     # now q_norm's non-laziness, through the unit gains
+    # now the scores' non-laziness, through the unit gains (q_norm's own row reads its update, whose gradient is only an
+    # upper bound: no witnessed term, no row)
+    assert "q_norm" in unit_gains.unattained_grads[0]
+    assert unit_gains.unmet()["conflict"]["depth=1"] == (
         f"{CONFLICT} ({every_case}rows: term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is "
-        "O(1) per step; term of F[W_v]; term of Dshared[q_norm]; term of F[k_norm]; term of Dshared[scores]; "
+        "O(1) per step; term of F[W_v]; term of F[q_norm]; term of F[k_norm]; term of Dshared[scores]; "
         "term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; "
         "term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: saturated change of "
-        "res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn'); q_norm's own "
+        "res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn'); scores's own "
         "change is not below its init scale, under the pinned values of alpha[scores], sigma[k_norm], sigma[q_norm])")
     # the matrices, the attention product and the activation read upper_only terms: lazy, but `exempt`
     assert unit_gains.unmet()["non_lazy"] == {t: c for t, c in unit_gains.lazy().items() if t not in unit_gains.exempt}
@@ -1158,8 +1161,9 @@ def _relisted(statement, names, pattern):
 
 
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensors its broadcast-mean and attained-change statements name, the parameters its held-init
-    and one-sided statements name (the other statements name neither) and its gating parameters renamed."""
+    """``rule`` with the tensors its broadcast-mean, attained-change, consumer-sum and divisor statements name, the
+    parameters its held-init and one-sided statements name (the other statements name neither) and its gating
+    parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
@@ -1167,7 +1171,15 @@ def _rule_renamed(rule, tensors, params):
         else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
         if s.name == "one-sided gradient coefficients"
         else dataclasses.replace(s, statement=_relisted(s.statement, tensors, r"^[^:]*"))
-        if s.name == "attained change not cancelled" else s for s in rule.assumes))
+        if s.name == "attained change not cancelled"
+        else dataclasses.replace(s, statement=re.sub(_GRAPH_ORDER_LISTS[s.name], lambda m: _renamed(m[0], tensors),
+                                                     s.statement, count=1))
+        if s.name in _GRAPH_ORDER_LISTS else s for s in rule.assumes))
+
+
+# the statements listing tensors in graph order (renaming keeps it): the list's pattern
+_GRAPH_ORDER_LISTS = {"consumer-sum noncancellation": r"^[^:]*",
+                      "attained divisors": r"(?<=forward scales of ).*?(?=, which rest on)"}
 
 
 _NAME_LIST = re.compile(r"(the exchange of |under the pinned values of )([\w\[\]]+(?:, [\w\[\]]+)*)")
@@ -1809,7 +1821,7 @@ def _merge_case(rng):
         family = _family(terms, [_random_affine(rng, variables) for _ in range(rng.randint(1, 3))])
         if rng.random() < 0.3:      # one alternative off the shift: a desideratum of its own
             off = family[-1].alternatives
-            family[-1] = replace(family[-1], alternatives=(off[0] + Mono.of(width=1),) + off[1:])
+            family[-1] = witnessed("non_lazy", (off[0] + Mono.of(width=1),) + off[1:], family[-1].why)
             expected += [family[:-1], family[-1:]] if len(family) > 1 else [family]
         else:
             expected.append(family)

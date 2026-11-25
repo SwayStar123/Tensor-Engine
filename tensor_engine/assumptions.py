@@ -385,9 +385,10 @@ class BroadcastMean:
 
 
 def attained_divisors(names) -> Stated:
-    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`)."""
+    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`); ``names``
+    in graph order."""
     return Stated("attained divisors",
-                  f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
+                  f"Rules divide by the forward scales of {', '.join(names)}, which rest on a claim whose bound "
                   "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
                   "than derived.")
 
@@ -404,14 +405,21 @@ def attained_change_uncancelled(uses) -> Stated:
 
 def consumer_sum_noncancellation(sums) -> Stated:
     """Gradients summed over several consumers with no witness of attainment (`solve._state_consumer_sums`); ``sums``:
-    a description of each."""
+    a description of each, in graph order."""
     return Stated("consumer-sum noncancellation",
-                  f"{'; '.join(sorted(sums))}: each tensor's gradient sums its consumers' contributions and is read at "
+                  f"{'; '.join(sums)}: each tensor's gradient sums its consumers' contributions and is read at "
                   "the largest of them; no witness shows the sum attained (one consumer, one contribution strictly above "
                   "the others on every axis, `noncancel_strict_dominance`, or at init every contribution but one through "
                   "its own fresh sign-symmetric weight, `fresh_weight_conditioning_sum`), so the reading assumes the "
                   "contributions do not cancel it; where they do, the gradient and the coefficients read from it "
                   "upstream are upper bounds.")
+
+
+# why a gradient is only an upper bound (`Derivation.unattained_grads`)
+UNREACHED_GRADIENT = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests "
+                      "on an unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
+                      "bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the "
+                      "attained part's envelope is incomparable with it (read unattained)")
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
@@ -420,10 +428,7 @@ def one_sided_gradient_coefficients(readers) -> Stated:
     structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
     return Stated("one-sided gradient coefficients",
-                  "No attained backward path reaches the order of these parameters' gradients (each path of that order "
-                  "rests on an unattained claim reading, `attainment.Unattained`, a sum over copies read coherent as "
-                  "a bound, or a weight exactly zero at init; an attained path of lower order does not attain it, and "
-                  "envelopes incomparable with it read unattained: `Derivation.unattained_grads`), so their gradients "
+                  f"For these parameters' gradients {UNREACHED_GRADIENT}, so they "
                   f"are upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient "
                   "is below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
                   "(coupled L2) are off by the shortfall and epsilon is larger than the gradient it tracks. The solve "
