@@ -10,7 +10,6 @@ from fractions import Fraction
 
 import pytest
 import torch
-from torch import nn
 
 from tensor_engine import MUON, SHAMPOO, derive_for, parameterize
 from tensor_engine.assumptions import Rung
@@ -27,7 +26,7 @@ from tensor_engine.premise_checks import (CHECKS, _rounding_ratios, _second_at_f
                                           rank_one_gradient, row_block_saturation)
 from tensor_engine.validate import NO_COPY, ShippedModel, UserModule
 from tests.derivation_grid import BASE
-from tests.premise_fixtures import Edited, dense_mlp, shipped
+from tests.premise_fixtures import Edited, FeatureReadout, dense_mlp, shipped
 from tests.test_grown_map import _branch
 from tests.test_liveness import FUSED, fused_attention_graph
 
@@ -180,19 +179,11 @@ def test_mhcs_residual_slice_is_out_of_the_band_at_init():
 
 def test_a_surrogate_loss_leaves_every_spectrum_unmeasured():
     """A module returning features backpropagates their mean, not its loss: its gradient's spectrum is not read."""
-    class MLP(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
-
-        def forward(self, x):
-            return self.down(torch.tanh(self.up(x)))
-
     def example(_model):
         return (torch.randn(64, 16),)
-    traced = trace(MLP, example, (16, 32), {"x": "BF"})
+    traced = trace(FeatureReadout, example, (16, 32), {"x": "BF"})
     d = derive_for(traced.graph, SHAMPOO)
-    found = full_rank_gradient(UserModule(MLP, example, traced, d, parameterize(d, SHAMPOO)))
+    found = full_rank_gradient(UserModule(FeatureReadout, example, traced, d, parameterize(d, SHAMPOO)))
     assert not found.margins and found.unmeasured and all("surrogate" in why for why in found.unmeasured.values())
 
 

@@ -93,6 +93,13 @@ class ShortConv(Primitive):
     def position_map(self, op):
         return PositionMap(keeps=True)        # a causal window per position
 
+    def vanishing_rows(self, op, ctx=None):
+        """Its input's: zero-padded, row t mixes rows t - k + 1 .. t per channel, so row 0 is the last tap times the
+        input's row 0 and no position starts a recurrence of its own."""
+        from . import of
+        producer = op.inputs[0].producer
+        return 0 if producer is None else of(producer).vanishing_rows(producer, ctx)
+
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)

@@ -40,8 +40,7 @@ RUN_DEPTH_COHERENCE = Stated(
     "asymptotic exponent is max(1/2, 1 - g/2) (1/2 at rho_0 = 0), and a g < 0 (rho rising with depth) holds only "
     "while rho_T <= 1. It replaces "
     "`trained depth coherence` (the L >> L* limit) in the law's report. A property of the run and of the base "
-    "constants (retuning them re-asserts rho_0), not of the graph: supplied, never derived.",
-    unverifiable=Unverifiable.TRAINING)
+    "constants (retuning them re-asserts rho_0), not of the graph: supplied, never derived.", unverifiable=Unverifiable.TRAINING)
 
 DEPTH_FREE_MAKEUP = Stated(
     "depth-free stream makeup",

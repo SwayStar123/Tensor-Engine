@@ -24,6 +24,7 @@ from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, 
                                     expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
+from tests.premise_fixtures import FeatureReadout
 
 
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
@@ -421,12 +422,8 @@ def test_use_counts_read_an_embeddings_ids_and_a_floored_dim_at_their_built_size
         module_conformance(FlooredLM, example, traced, derivation, rules, SOAP, seeds=1)
 
 
-class TrainingDropout(nn.Module):
+class TrainingDropout(FeatureReadout):
     """``F.dropout(h, p, self.training)``: symbolic tracing bakes the mode in."""
-
-    def __init__(self, width):
-        super().__init__()
-        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
 
     def forward(self, x):
         return self.down(F.dropout(torch.relu(self.up(x)), 0.5, self.training))

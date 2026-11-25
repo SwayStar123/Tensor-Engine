@@ -9,7 +9,7 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           EPS_ATTENUATED_ROWS, FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED,
+                           FIXED_EPS_PARTICLES, EPS_ATTENUATED_ROWS, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED,
                            NORM_EPS_DOMINANCE, NORMALISER_TAIL, SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Check,
                            Coherence, Stated, Unverifiable)
 from ..capture import Law
@@ -150,7 +150,11 @@ def attenuated_rows(op, ctx=None) -> int | float:
     producer = op.inputs[0].producer
     if producer is None or not all(isinstance(e, Dim) for e in op.attrs["over"].extents) or not _eps(op) > 0:
         return 0
-    return of(producer).vanishing_rows(producer, ctx)
+    rows = of(producer).vanishing_rows(producer, ctx)
+    if rows is None:
+        raise DerivationError(f"{op.name}: its producer {producer.name} ({producer.kind}) reads other positions and "
+                              "derives no count of leading rows vanishing at init (`Primitive.vanishing_rows`)")
+    return rows
 
 
 class Norm(Primitive):
@@ -230,11 +234,8 @@ class Norm(Primitive):
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
                 + ((EPS_ATTENUATED_ROWS,) if attenuated_rows(op) else ()))
 
-    def group_entries(self, op, graph):
-        return (op.attrs["over"], _needed_entries(op)) if undeclared_fixed_extent(op, graph) else None
-
     def upstream_stated(self, op, d, optimizer):
-        return (FIXED_NORM_GROUP_ENTRIES,) if self.group_entries(op, d.graph) else ()
+        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
 
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs['norm_kind']}_norm_backward":
@@ -1099,11 +1100,12 @@ def backward_entries(op, graph) -> bool:
         # The statistic grows on some axis and shrinks on none.
         return all(over.size.get(axis) >= 0 for axis in over.size.axes)
     entries = _fixed_entries(op, graph)
-    return undeclared_fixed_extent(op, graph) if entries is None else entries >= _needed_entries(op)
+    return undeclared_fixed_extent(op, graph) if entries is None else entries >= needed_entries(op)
 
 
-def _needed_entries(op) -> int:
-    """The entries a statistic needs for a tangential gradient: three when centred, two otherwise."""
+def needed_entries(op) -> int:
+    """The entries a statistic needs for a tangential gradient: three when centred, two otherwise
+    (`FIXED_NORM_GROUP_ENTRIES` reads at least as many in a group of undeclared extent)."""
     return 3 if op.attrs["norm_kind"] == "layer" else 2
 
 

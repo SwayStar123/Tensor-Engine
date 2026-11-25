@@ -46,7 +46,7 @@ SIGN_LAW = Stated(
     "Gaussian sign response",
     "P_eff is the count of P300 (8) for a sign or eps -> 0 first-step Adam update: conditionally Gaussian input "
     "coordinates, independent across coordinates, cotangents independent of the inputs, the tested use uniform over "
-    "the batch's uses; A^2 = n<s>(1 + (2/pi)(n - 1)/P_eff)", unverifiable=Unverifiable.UNSAMPLED)
+    "the batch's uses; A^2 = n<s>(1 + (2/pi)(n - 1)/P_eff)", unverifiable=Unverifiable.IDEALISED)
 
 
 @dataclass(frozen=True)
@@ -212,8 +212,7 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     text = (f"1/P_eff read from declared init kernels: T = {s.shape[0]} uses, {int(keep.sum())} of {keep.size} "
             "cotangent rows moving, mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over them")
     if coordinates is None:
-        return EffectivePositions(plug, (Stated("init kernels", text,
-        unverifiable=Unverifiable.IDEALISED), SIGN_LAW), moving=moving)
+        return EffectivePositions(plug, (Stated("init kernels", text, unverifiable=Unverifiable.UNSAMPLED), SIGN_LAW), moving=moving)
     if not isinstance(coordinates, int) or coordinates < 2:
         raise ValueError(f"coordinates = {coordinates!r}: the sample Gram's coordinate count is an int >= 2")
     n = coordinates
@@ -224,8 +223,7 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     text += (f"; S the sample Gram of n = {n} Gaussian coordinates, its 1/n self term removed: "
              "E[d'S^2d / d'Sd] = (1 - 1/n) d'Sigma^2 d / d'Sigma d + tr Sigma / n; one draw, its error not estimated, "
              "the ratio's bias from the sample trace in the denominator not removed")
-    return EffectivePositions(corrected, (Stated("init kernels", text,
-    unverifiable=Unverifiable.IDEALISED), SIGN_LAW), None, certified=False, moving=moving)
+    return EffectivePositions(corrected, (Stated("init kernels", text, unverifiable=Unverifiable.UNSAMPLED), SIGN_LAW), None, certified=False, moving=moving)
 
 
 def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
@@ -357,7 +355,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     law += f" (collision probability {collision:.6g}), T = {batch} x {seq_len} = {total} uses"
     read = Stated("token-collision read",
                   "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
-                  f"Gaussian input by `Primitive.law`); stated: {cotangents}", unverifiable=Unverifiable.UNSAMPLED)
+                  f"Gaussian input by `Primitive.law`); stated: {cotangents}", unverifiable=Unverifiable.IDEALISED)
     bracketed = beta == 0
     if bracketed:
         upper = (1 + (total - 1) * collision) / total
@@ -417,7 +415,7 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
     read = Stated("token-collision read",
                   "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
                   "Gaussian input by `Primitive.law`), at init; any cotangent law independent of the table",
-                  unverifiable=Unverifiable.UNSAMPLED)
+                  unverifiable=Unverifiable.IDEALISED)
     method = Stated("collision P_eff ceiling",
                     "certified bracket (up to the binomial tails' rounding) [1/T, E c_max / T] = "
                     f"[{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "
@@ -425,9 +423,9 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
                     "union bound on the binomial tails); the value is its midpoint, deciding no side",
                     unverifiable=Unverifiable.IDEALISED)
     bracket = (1 / total, min(most / total, 1.0))
-    law_stated = Stated("token law", f"{law}, T = {batch} x {seq_len} = {total} uses",
-                        unverifiable=Unverifiable.UNSAMPLED)
-    return EffectivePositions(sum(bracket) / 2, (read, law_stated, INDEPENDENT_TOKENS, SIGN_LAW, method),
+    return EffectivePositions(sum(bracket) / 2, (read, Stated("token law", f"{law}, T = {batch} x {seq_len} = "
+                                                               f"{total} uses", unverifiable=Unverifiable.UNSAMPLED),
+                                                        INDEPENDENT_TOKENS, SIGN_LAW, method),
                               (bracket[1] - bracket[0]) / 2, bracket, certified=False, scope=IdScope(p.size, total),
                               bounded=True)
 
@@ -498,7 +496,7 @@ def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, success
                   f"of its id: a declared table on {head.size} ids, the other ids' (mass {tail:.6g}) the targets' "
                   "marginal minus the table's share, pooled into one law (its per-id collision r.r is at most the "
                   "true ids' mean, so the tail's white variance is overstated; not quantified)",
-                  unverifiable=Unverifiable.UNSAMPLED)
+                  unverifiable=Unverifiable.IDEALISED)
     method = Stated("collision P_eff method",
                     "closure (approximation): given the id counts c, the ids' summed cotangents taken Gaussian with "
                     "covariance C(K - 1/V)C + C(1 - beta) (exact covariance; the law given c is a Gaussian mixture "
@@ -509,7 +507,7 @@ def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, success
                     "estimate, advisory: it decides no side", unverifiable=Unverifiable.IDEALISED)
     return EffectivePositions(float(values.mean() / total),
                               (read, Stated("token law", f"{law}, T = {batch} x {seq_len} = {total} uses",
-                              unverifiable=Unverifiable.UNSAMPLED),
+                                             unverifiable=Unverifiable.UNSAMPLED),
                                INDEPENDENT_TOKENS, SIGN_LAW, method),
                               float(error), certified=False, scope=IdScope(p.size, total), bounded=True)
 

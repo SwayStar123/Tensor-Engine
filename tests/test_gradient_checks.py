@@ -3,7 +3,6 @@
 default models, refutes exactly the sites a structural zero or a magnitude-only consumer breaks (on the shipped model
 and on a user's module), and stays inside its null: chance zeros are never refuted, an exactly radial gradient sits
 below its rounding floor and a random one far above it."""
-from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -15,6 +14,7 @@ from tensor_engine import ADAM, derive, derive_for, parameterize
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
                                        BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE, DENSE_GRADIENT_SUPPORT, Rung)
 from tensor_engine.frontend import trace
+from tensor_engine.param_geometry import slice_bounds
 from tensor_engine.model_zoo.models import deep_transformer, mlp, readout_into_stack, transformer
 from tensor_engine.primitives import of
 from tensor_engine.premise_checks import (_chance_tail, _deciding, bounded_radial_share, dense_gradient_support,
@@ -68,8 +68,10 @@ def test_rows_the_derivation_derives_dead_are_not_required():
     premise covers the other rows and confirms; with the rows left underived, the same proof refutes it."""
     model = shipped(fused_attention_graph(), FUSED_SIZES)
     third = FUSED_SIZES["fused"] // 3
-    assert model.derivation.dead_rows == {"b_qkv": ((Fraction(1, 3), Fraction(2, 3)),)}
-    assert model.live().proved("b_qkv__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
+    proved = model.live().proved("b_qkv__0").nonzero().flatten().tolist()
+    assert proved == list(range(third, 2 * third)) and list(model.derivation.dead_rows) == ["b_qkv"]
+    assert [i for part in model.derivation.dead_rows["b_qkv"]
+            for i in range(*slice_bounds(part, FUSED_SIZES["fused"]))] == proved
     found = dense_gradient_support(model, seeds=SEEDS)
     assert found.confirmed and found.margins["b_qkv"] == (1.0,) and not found.failures
     model.derivation.dead_rows = {}

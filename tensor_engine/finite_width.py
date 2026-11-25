@@ -36,7 +36,7 @@ FIRST_STEP_SIGN_LAW = Stated(
     "Advisory past step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs. P_eff and "
     "the meeting fan do not determine the width drift of the loss-optimal lr: they fix step one's action, not the "
     "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).",
-    unverifiable=Unverifiable.LIMIT)
+    unverifiable=Unverifiable.IDEALISED)
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 
@@ -128,7 +128,7 @@ class SignAction:
     @property
     def stated(self) -> tuple[Stated, ...]:
         return self.positions.stated + (FIRST_STEP_SIGN_LAW, Stated("declared damping", f"u = {self.damping:g}",
-        unverifiable=Unverifiable.UNSAMPLED))
+                                                                              unverifiable=Unverifiable.UNSAMPLED))
 
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""
@@ -376,7 +376,8 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
         f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor]))))
     record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
-                    "step-one crossover is undetermined: " + "; ".join(whys), unverifiable=Unverifiable.IDEALISED)
+                    "step-one crossover is undetermined: " + "; ".join(whys),
+                    unverifiable=Unverifiable.IDEALISED)
 
     def read(c):
         if c in hard and c.tensor in laws:

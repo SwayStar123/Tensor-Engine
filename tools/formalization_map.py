@@ -279,13 +279,13 @@ ASSUMPTION_DISPOSITIONS = {
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`premise_checks.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
     "use positions at other sizes": "conditional modelling assumption — the counts' ratio along the scaling axes is not derived from the lineage",
-    "use effective positions": "conditional modelling assumption — a use's effective positions are the graph's declared P_eff where its position count is not derived (a pool's, a traced conv's)",
     "use positions": "conditional modelling assumption — a parameter's uses and the loss may sit at different position counts the lineage does not derive",
+    "tangent step: undamped, unit norm, the transform's step size": "checked on the first executed step at the base build (`premise_checks.tangent_share`) — a nearly radial gradient leaves no tangent part above the floors",
+    "tangent step: undamped, unit norm, the transform's step size beyond the sample": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
+    "use effective positions": "conditional modelling assumption — a use's effective positions are the graph's declared P_eff where its position count is not derived (a pool's, a traced conv's)",
     "use trace rounding": ("conditional modelling approximation — a use trace within 2^-48 of its absolute trace "
                            "is read as a structural zero: the float-computed use structures' rounding is not told "
                            "from a variance that small"),
-    "tangent step: undamped, unit norm, the transform's step size": "checked on the first executed step at the base build (`premise_checks.tangent_share`) — a nearly radial gradient leaves no tangent part above the floors",
-    "tangent step: undamped, unit norm, the transform's step size beyond the sample": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
                          "exponent 0; its entry law is not derived",
@@ -358,6 +358,10 @@ ASSUMPTION_DISPOSITIONS = {
     "decay equilibrium on a scale-invariant weight": "decided, never stated (`Rule.decided`) — derived where the graph "
     "decides it: an exact one-parameter gauge "
     "and a one-pole linear step at fixed beta (`claims.DECAY_TANGENT_MOMENTUM`)",
+    "decay step stationarity": "checked on the rendered param groups at the base constants "
+    "(`premise_checks.decay_product`) — 0 < lr wd < 1",
+    "decay step stationarity in training": "conditional modelling assumption, not proved — a decayed weight's update "
+    "size stays at its derived scale through training",
     "decay box": "proved bound, stated reading — the box itself is `claims.DECAY_BOX`; stated is what it caps (a "
     "step share below 1 under the horizon reading) and that past the remnant the radius carries lr's exponent only for "
     "a stationary gradient above eps",
@@ -365,10 +369,6 @@ ASSUMPTION_DISPOSITIONS = {
     "mean step over the decay's memory, so the fixed-point reading holds its box",
     "decay horizon": "default reading, not proved — a group whose step share is below 1 keeps one horizon c = lr wd at "
     "every size when no run is declared; it holds no radius (the decay box)",
-    "decay step stationarity": "checked on the rendered param groups at the base constants "
-    "(`premise_checks.decay_product`) — 0 < lr wd < 1",
-    "decay step stationarity in training": "conditional modelling assumption, not proved — a decayed weight's update "
-    "size stays at its derived scale through training",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
     "the matrix Daleckii-Krein step of the first-step diagnostics",
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
@@ -870,10 +870,10 @@ ASSUMPTION_DISPOSITIONS = {
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap gradient independence": "conditional modelling assumption — the gradient-independence approximation for a convolution's backward window",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
+    "uncorrelated depth sources beyond the sample": "conditional modelling assumption — rows and inputs the init check does not sample may correlate a depth stack's entries",
     "depth read direction": "conditional modelling assumption — exact at init for uncorrelated entries and a gradient isotropic in the read's complement; an upper reading in training (attained only with a non-cancelling part orthogonal to the read), over-stated at the early blocks",
     "near-orthogonal depth keys": "conditional modelling assumption — the keys' two terms (claims.PROPAGATION_SPLIT) are exact for independent isotropic keys; the mean term is a bound where one source dominates, and the crossover's constant is read at 1",
     "underived depth sum": "not derived — a read of a renormalised history stream is read at its state",
-    "uncorrelated depth sources beyond the sample": "conditional modelling assumption — rows and inputs the init check does not sample may correlate a depth stack's entries",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
     "trained memory alignment": ("conditional modelling assumption — the Cauchy-Schwarz bound on a growing trained "
                                  "memory sum always holds; its attainment (the sum read aligned) is certified only "

@@ -795,8 +795,7 @@ KAPPA_SAMPLING_NORMAL = Stated(
     "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
     "replicas are skewed (P115 §10.2), a stratum of exact zeros (held-out rows reading no moved row, `kappa._unread`: "
     "98% of an embedding's replicas at one sequence) makes them far from normal, and the certified empirical-Bernstein "
-    "range is vacuous at R = 32 (§10.3).",
-    unverifiable=Unverifiable.IDEALISED)
+    "range is vacuous at R = 32 (§10.3).", unverifiable=Unverifiable.IDEALISED)
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
@@ -847,16 +846,14 @@ REPEATED_SELECTION = Stated(
     "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
     "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
     "as not cancelling.",
-    consequence=("reshape_backward_scatter",),
-    unverifiable=Unverifiable.IDEALISED,
+    consequence=("reshape_backward_scatter",), unverifiable=Unverifiable.IDEALISED
 )
 
 UNDERIVED_DEPTH_SUM = Stated(
     "underived depth sum",
     "a history stream's update keeps no depth sum of its writes (a renormalised stream, `Primitive.depth_share`), so a "
     "read of it whose scale the loss ignores has its own parameter's gradient read at the stream's state, where it "
-    "sees only the writes: not derived.",
-    unverifiable=Unverifiable.IDEALISED,
+    "sees only the writes: not derived.", unverifiable=Unverifiable.IDEALISED
 )
 
 UNCORRELATED_COPY_GRADIENTS = Stated(
@@ -1638,13 +1635,12 @@ USE_POSITIONS_ELSEWHERE = Stated(
     "use positions at other sizes",
     "a parameter's uses and the loss inputs they reach keep equal position counts per example along the scaling axes, "
     "where the graph does not derive their ratio", unverifiable=Unverifiable.LIMIT)
-
 USE_EFFECTIVE_POSITIONS = Stated(
     "use effective positions",
     "A parameter use whose positions are neither the sequence's, a fixed count, nor declared independent "
     "(`counts.positions_at`) sums its weight gradient over the graph's P_eff (`Graph.positions`), capped by its count "
     "(correlated positions in contiguous groups): not derived, so its batch and duration coherence rests on it.",
-    unverifiable=Unverifiable.UNSAMPLED)
+    unverifiable=Unverifiable.LIMIT)
 
 USE_POSITIONS = Stated(
     "use positions",
@@ -1658,8 +1654,7 @@ USE_TRACE_ROUNDING = Stated(
     "use trace rounding",
     "A use trace tr(A B) (a gradient's variance over its uses, `use_kernels._variance`) within 2^-48 of its absolute "
     "trace tr(|A||B|) but not exactly 0 is read as a structural zero: the use structures are computed in floats, so "
-    "a true variance that small is not told from their rounding and is read as 0 too.",
-    unverifiable=Unverifiable.IDEALISED)
+    "a true variance that small is not told from their rounding and is read as 0 too.", unverifiable=Unverifiable.IDEALISED)
 
 
 BALANCED_EXPOSURE_BEYOND_SAMPLE = Stated(
@@ -1963,7 +1958,7 @@ PER_TOKEN_POSITIONS = Stated(
     "the graph's `positions` (the sign-step P_eff's declared growth) is not grown with the tokens per step B: grown "
     "with B the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds); P_eff's own B-dependence need not be a power "
     "(a target mean shared across uses makes it fall with B toward that mean's limit, `effective_positions.collisions`)",
-    unverifiable=Unverifiable.LIMIT)
+    unverifiable=Unverifiable.IDEALISED)
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(
@@ -2040,8 +2035,7 @@ FIXED_EPS_PARTICLES = Stated(
     "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). Its "
     "particle error is read as the replicas' t-interval, its bias uncertified (`kappa particle bias`), screened (not "
     "certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling of V. Not "
-    "derived.",
-    unverifiable=Unverifiable.LIMIT)
+    "derived.", unverifiable=Unverifiable.LIMIT)
 # `norm._clamped_l2` where the clamp's branch reads an input whose particle noise the tape does not track
 CLAMP_BRANCH_PARTICLES = Stated(
     "clamp branch particles",

@@ -27,8 +27,7 @@ DECAY_BOX = Stated(
     "(1 - q) / q <= wd ||W_0|| / U, q = (1 - lr wd)^steps, with U a uniform step bound (an equilibrium step RMS is "
     "not one). Past the remnant the weight's mean is the stationary displacement lr E u / (lr wd), carrying lr's "
     "X^-rho only for a stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
-    consequence=("decay_box",),
-    unverifiable=Unverifiable.TRAINING,
+    consequence=("decay_box",), unverifiable=Unverifiable.TRAINING
 )
 
 DECAY_HORIZON = Stated(
@@ -36,7 +35,7 @@ DECAY_HORIZON = Stated(
     "The horizon reading (lr wd ~ X^0) holds one horizon c = lr wd steps: the init's retention and the learned part's "
     "memory are the same functions of the step at every size. It is the default objective of a group whose step "
     "share is below 1 when no run is declared (`DecayRun`); it holds no radius there (`decay box`).",
-    unverifiable=Unverifiable.LIMIT,
+    unverifiable=Unverifiable.IDEALISED
 )
 
 DECAY_FIXED_POINT = Stated(
@@ -49,8 +48,7 @@ DECAY_FIXED_POINT = Stated(
     "step_share^(1/2) under it; an exactly scale-invariant weight has no fixed point and never takes this reading. "
     "The step share it scales by is the derivation's one-step reading: measured on the shipped path it holds for "
     "residual blocks along depth, not for routed MoE members along granularity (a listed known miss).",
-    consequence=("decay_box",),
-    unverifiable=Unverifiable.LIMIT,
+    consequence=("decay_box",), unverifiable=Unverifiable.TRAINING,
 )
 
 

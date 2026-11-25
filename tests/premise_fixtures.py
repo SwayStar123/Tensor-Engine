@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 import torch
+from torch import nn
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine.graph import Graph
@@ -13,6 +14,16 @@ from tests.test_liveness import FUSED
 
 MLP = {"in": 16, "hidden": 32, "out": 8}
 FUSED_SIZES = {"in": 8, "d": 4, "out": 4, **FUSED}
+
+
+class FeatureReadout(nn.Module):
+    """16 -> width -> 8 through tanh, returning its features: no loss, so a check reads a surrogate's backward."""
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(torch.tanh(self.up(x)))
 
 
 @dataclass(frozen=True)

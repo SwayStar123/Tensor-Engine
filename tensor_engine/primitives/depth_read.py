@@ -108,7 +108,7 @@ ORTHOGONAL_KEYS = Stated(
     "part (-(g . B) u_0, `STATE_DIRECTION`): n ~ 2 N. An eps sized at this reading (`solve.eps_readings`) is "
     "sized at a bound where the mean term is one. Depth-tied writes W share one key u_w: the gradient is "
     "(g . W)(u_w - u_0) over n, which the reading bounds (its keys' gain is at least one)",
-    unverifiable=Unverifiable.LIMIT)
+    unverifiable=Unverifiable.IDEALISED)
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)

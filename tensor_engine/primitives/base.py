@@ -67,7 +67,8 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
+                           TRAINED_GAIN_READING, UNCORRELATED_TERMS, Assumptions, Coherence, Decided, GradientScale,
+                           Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -78,7 +79,7 @@ from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    from ..graph import CountExpr, Dim, Graph, Op, Reduction, Tensor
+    from ..graph import CountExpr, Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -618,12 +619,6 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
-    def group_entries(self, op: Op, graph) -> tuple[Reduction, int] | None:
-        """(the reduction whose fixed group of undeclared extent this op's backward reads as holding at least the int
-        entries, `assumptions.FIXED_NORM_GROUP_ENTRIES`; `premise_checks.fixed_norm_group_entries` counts them as
-        executed), None: it reads no such group."""
-        return None
-
     def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided, ...]:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
         parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
@@ -764,7 +759,10 @@ class Primitive:
         """Where the sum its init reading takes as pairwise orthogonal terms executes them
         (`premise_checks.uncorrelated_terms`): (slot, axes), one term per entry of the executed ``axes`` (from the end)
         of ``slot``: an input index or `PARAM` the output is linear in (a term: the output from that entry alone), or
-        `OUTPUT` (the terms side by side). Default: None, no such sum."""
+        `OUTPUT` (the terms side by side). Default: None for an op stating no premise that check reads; one stating it
+        locates its terms, else refused."""
+        if any(s.check == UNCORRELATED_TERMS for s in self.stated(op)):
+            raise NotImplementedError(f"{self.kind} {op.output.name}: states orthogonal terms but locates none")
         return None
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
@@ -840,13 +838,15 @@ class Primitive:
         order, entry counts); None: not derived (the normaliser's backward is refused)."""
         return None
 
-    def vanishing_rows(self, op: Op, ctx=None) -> int | float:
+    def vanishing_rows(self, op: Op, ctx=None) -> int | float | None:
         """How many leading positions of the output (its layout's position axis) have rows whose norm has a density at
         zero at init (vanishing order 1, `vanishing_order`) at ``ctx``'s sizes, or at every build without one: a
         normaliser reading them is eps-attenuated on a fixed share of them at every size (`EPS_ATTENUATED_ROWS`);
-        math.inf: every position. Default none. A rule of its own, not `vanishing_order`: that bounds an order over
-        feature entries at every position, this counts the positions where the op's own recurrence starts degenerate."""
-        return 0
+        math.inf: every position. A rule of its own, not `vanishing_order`: that bounds an order over feature entries at
+        every position, this counts the positions where the op's own recurrence starts degenerate. Default: none for a
+        position-wise op (`PositionMap.rows`: no recurrence across positions); None (not derived) for one reading
+        other positions."""
+        return 0 if self.position_map(op).rows is not None else None
 
     def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
         """Input slots along which a change moves the output by O(|output|) on every position where the output's

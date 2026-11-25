@@ -8,8 +8,8 @@ from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
                    Sums, Tail, bounded, constant_start, derived_scale_tail, init_start, init_value, mapped_parameter,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   sign_symmetric_draw, weight_gradient, use_positions)
+                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
+                   weight_gradient, use_positions)
 
 
 def aligned(op, w):

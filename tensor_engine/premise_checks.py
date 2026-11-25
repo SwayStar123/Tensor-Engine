@@ -48,7 +48,7 @@ from .primitives.base import (OUTPUT, PARAM, Sums, UndeclaredSums, derived_facto
 from .primitives.delta_rule import gate_laws
 from .primitives.hyper_residual import FIXED_MIXING
 from .primitives.mix import NONNEGATIVE_TERMS, TERM_MOMENTS
-from .primitives.norm import NORM_STATISTIC_AT_MEAN, attenuated_rows
+from .primitives.norm import NORM_STATISTIC_AT_MEAN, attenuated_rows, needed_entries
 from .primitives.pool import Pool, blocks as pool_blocks
 from .primitives.residual import UNCORRELATED_WRITES
 from .primitives.route import Route, carried_selections, executed_selection
@@ -271,22 +271,21 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 @checks(FIXED_NORM_GROUP_ENTRIES.check)
 def fixed_norm_group_entries(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
     """`assumptions.FIXED_NORM_GROUP_ENTRIES` read exactly: per op stating it on the trainable parameters upstream of
-    it (`Primitive.upstream_stated`, at its `Primitive.group_entries`), per execution, the entries one statistic sums
-    over in its executed input over the fewest its backward reads as present (holds at 1). The group's extent is
-    fixed, so the base build's count is every build's."""
+    it (`Primitive.upstream_stated`), per execution, the entries its statistic sums over (`over`) in its executed input
+    over the fewest its backward reads as present (`norm.needed_entries`; holds at 1). The group's extent is fixed, so
+    the base build's count is every build's."""
     d = model.derivation
     check = FIXED_NORM_GROUP_ENTRIES.check
-    groups = {op: found for op in d.graph.ops if (found := of(op).group_entries(op, d.graph)) is not None
-              and upstream_params(list(op.inputs)) & d.params.keys()}
-    premises = {op: found for op in groups if (found := _of(of(op).upstream_stated(op, d, model.optimizer), check))}
+    premises = {op: found for op in d.graph.ops if upstream_params(list(op.inputs)) & d.params.keys()
+                and (found := _of(of(op).upstream_stated(op, d, model.optimizer), check))}
     executed = _executions(model, list(premises), seed) if premises else {}
     margins, unmeasured = {}, {}
     for op in premises:
-        reduction, needed = groups[op]
         if isinstance(runs := executed[op], str):
             unmeasured[op.output.name] = runs
         else:
-            margins[op.output.name] = tuple(reduction.entries(tuple(xs[0].shape)) / needed for xs, _, _ in runs)
+            margins[op.output.name] = tuple(op.attrs["over"].entries(tuple(xs[0].shape)) / needed_entries(op)
+                                            for xs, _, _ in runs)
     return CheckReading(check, _named(premises), margins, unmeasured)
 
 
@@ -924,7 +923,7 @@ def _radial_margin(op, uses) -> float | str:
         read = fraction[~fraction.isnan()]
         if len(read):
             smallest = min(smallest, read.min().item() / radial_floor(entries, use.grad.dtype, sums))
-    return "no statistic with a nonzero output gradient executed" if smallest == math.inf else smallest
+    return "no statistic with a nonzero output gradient executed" if math.isinf(smallest) else smallest
 
 
 @checks(BOUNDED_RADIAL_SHARE.check)
@@ -1387,7 +1386,9 @@ def _slice_rows(graph, name: str, rows: int) -> dict[str, range] | str:
         reader = graph.tensors[part.reader].producer
         if len(param.out_dims) != 1 or tuple(reader.inputs[0].dims) != param.out_dims:
             return f"slice {part.reader}: it selects no range of {name}'s one out dim"
-        lo, hi = (bound * rows for bound in reader.attrs.get("select", {}).get(0, (0, 1)))
+        if "select" not in reader.attrs or 0 not in reader.attrs["select"]:
+            return f"slice {part.reader}: it selects no range of {name}'s rows"
+        lo, hi = (bound * rows for bound in reader.attrs["select"][0])
         if lo.denominator != 1 or hi.denominator != 1:
             return f"slice {part.reader}: its range is not whole rows of {rows}"
         found[part.reader] = range(int(lo), int(hi))
@@ -2352,8 +2353,8 @@ def _score_rows(op, i: int, xs, w, ctx) -> tuple[torch.Tensor, torch.Tensor, flo
             return f"{op.output.name}: its block size as executed is not recorded"
         _, z = pool_blocks(xs[0], scores, ctx.size(op.attrs["block"]), None if w is None else w.detach().double(),
                            op.attrs["overlap"])
-        return z, z != -math.inf, 0.0 if w is None else weight_std(op, ctx) ** 2
-    hidden = (scores == -math.inf) & (not plain_rows(op.inputs[i]))
+        return z, ~torch.isneginf(z), 0.0 if w is None else weight_std(op, ctx) ** 2
+    hidden = torch.isneginf(scores) & (not plain_rows(op.inputs[i]))
     return scores, of(op).run(op, [*xs[:i], torch.where(hidden, -math.inf, 0.0), *xs[i + 1:]], w, ctx) > 0, 0.0
 
 

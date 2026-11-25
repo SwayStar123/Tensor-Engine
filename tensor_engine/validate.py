@@ -1346,6 +1346,12 @@ def _own_reading(d: Derivation, name: str, axis: str, scales: Mapping | None = N
         for other, s in scales.items()})
 
 
+def param_uses(graph, name: str) -> list:
+    """The ops reading parameter ``name`` its gradient flows through (not a detached read)."""
+    return [op for op in graph.ops if op.param is not None and op.param.name == name
+            and not op.attrs.get("parameter_detached")]
+
+
 def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None = None):
     """The derived change of parameter ``name``'s use outputs ``uses`` from its own step alone (its update times its
     input, `_own_reading`). None where it has none; `UNSOLVED` where it fails."""
@@ -2430,12 +2436,6 @@ class CheckReading:
 NO_COPY = "the model holds no copy of it (zero at init, its op dropped)"     # an empty stored copy list's reason
 
 
-def param_uses(graph, name: str) -> list:
-    """The ops reading parameter ``name`` its gradient flows through (not a detached read)."""
-    return [op for op in graph.ops if op.param is not None and op.param.name == name
-            and not op.attrs.get("parameter_detached")]
-
-
 class Use(NamedTuple):
     """One execution of an op in a `GradientPass`, in the executor's layout: its ``inputs`` (detached), the loss's
     gradient at its output (None: none reaches it); ``run``: inputs -> output with its parameter attached to its stored
@@ -2884,9 +2884,8 @@ class UserModule:
         return model, recorder, multipliers
 
     def _run(self, model, inputs, keep: bool, grad: bool):
-        """A `_ModuleRecorder` of ``model``'s canonical graph (its modes held as traced: `Traced.hold_modes`) run on
-        ``inputs``, keeping every node's value where ``keep``, with autograd where ``grad``."""
-        self.traced.hold_modes(model.eval())
+        """A `_ModuleRecorder` of ``model`` run on ``inputs``, keeping every node's value where ``keep``, with autograd
+        where ``grad``."""
         graph = canonical_graph(model, inputs, use_export=self.traced.use_export)[0]
         recorder = _ModuleRecorder(graph, self.traced, keep_values=keep)
         with torch.set_grad_enabled(grad):
