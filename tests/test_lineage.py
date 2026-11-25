@@ -36,7 +36,7 @@ VOCAB = 4096
 SEEDS = 16      # draws of the weights behind an executed statistic: its band is read from their spread
 POSITIONS = 8       # tokens per sequence of an executed forward
 EMBED_DIM = 16      # width of the embedding the growth builds read
-GROWTH_SEEDS = 64   # draws for a growth whose per-draw spread (up to 0.33 relative) needs them to fit a 15% band
+GROWTH_SEEDS = 256  # draws for a growth (64 left a 3.3 sigma null miss: findings 2026-11-25)
 # the executed growths a lineage reading misses, by graph (tests/known_misses.py)
 GROWTH_MISSES = listed("lineage growth")
 

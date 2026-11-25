@@ -581,10 +581,10 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
 def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
     """With a growing slot z = W_c v_rep is r^-1/2 at init (coefficient ~0.96) and its step-1 change r^0 (~0.14), so the
     limit's relu mask is that of the change alone; the init part still dominates until r ~ 50 and relu has no Taylor
-    correction to carry it. The limit's step-1 gradient at W_c's output matches the finite network's gradient taken
-    with the change's mask (1{z1 - z0 > 0} dL/dz) within its seed bands; a unit off at step 0 for every token gets no
-    W_c update, its change is r^-1 (through V alone) and the limit's lead there is the init part, mask off (64 seeds each, the bootstrap-t: the t band
-    rejects at 2.3x its level at eight) at r = 16 and 64; the
+    correction to carry it. A unit off at step 0 for every token gets no W_c update: its change is r^-1 (through V
+    alone), so there the limit's lead is the init part, mask off. The limit's step-1 gradient at W_c's output matches
+    the finite network's gradient taken with that mask (1{z1 - z0 > 0, unit updated} dL/dz) within its seed bands (64
+    seeds each, the bootstrap-t: the t band rejects at 2.3x its level at eight) at r = 16 and 64; the
     finite gradient itself (mask 1{z1 > 0}) is 0.75-0.85 of it there (W_c^T of it, the shared value's gradient,
     follows): a known pre-asymptotic gap, not a rule."""
     graph = M.copy_sum(True, True)
