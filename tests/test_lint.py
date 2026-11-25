@@ -495,11 +495,11 @@ def test_detached_parameter_is_dead():
     assert dead.fix == "remove the detach at linear 'b.weight'@0, or freeze the parameter"
 
 
-CANCELLED = ("zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, which the "
-             "update turns into a step ~lr residue / eps (`exact cancellation`: the update is not linear in the gradient), "
-             "a full-size one only where eps is below the residue (~u times the terms)")
-UNFUSE = "remove it (a slice of a fused parameter: unfuse it and drop that slice)"
-INVARIANT_SLICE = ("cancels in the loss ({}): {} is invariant to its changes", CANCELLED, UNFUSE)
+RESIDUE = ("a step ~lr residue / eps (`exact cancellation`: the update is not linear in the gradient), a full-size one "
+           "only where eps is below the residue (~u times the terms)")
+CANCELLED = "harmless: no effect on the loss in exact arithmetic; its rounding residue ~u times its terms becomes " + RESIDUE
+UNFUSE = "none needed; remove it to save its memory and step (a slice of a fused parameter: unfuse it and drop that slice)"
+INVARIANT_SLICE = ("the loss is invariant to every change of it ({}): {} is invariant to its changes", CANCELLED, UNFUSE)
 SDPA = "softmax 'scaled_dot_product_attention_probs'@0"
 
 
@@ -516,33 +516,96 @@ def rounding_bounds(model, inputs: tuple) -> tuple[float, float]:
 
 
 @pytest.mark.parametrize("bias, key_readout", [(True, False), (False, False), (True, True)])
-def test_fused_key_bias_slice_is_dead(bias, key_readout):
-    """The key third of a fused query / key / value bias is dead (a shift along the keys of the scores), reported with
-    its slice; silent without the bias or when the loss also reads the keys (`test_liveness`: autograd agrees)."""
+def test_fused_key_bias_slice_is_redundant(bias, key_readout):
+    """The key third of a fused query / key / value bias is redundant (a shift along the keys of the scores), reported
+    with its slice, below the gauge; silent without the bias or when the loss also reads the keys (`test_liveness`: autograd agrees)."""
     found = lint(fused_attention_graph(bias, key_readout), sizes=FUSED)
     reason, *rest = INVARIANT_SLICE
-    dead = ([("dead", ("b_qkv",), reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)]
-            if bias and not key_readout else [])
-    assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[:len(dead)]] == dead
-    assert [f.assumes for f in found[:len(dead)]] == [(EXACT_CANCELLATION,)] * len(dead)   # an exact softmax shift
-    assert [(f.kind, f.params) for f in found[len(dead):]] == [("gauge", ("W_in", "W_qkv"))]
+    redundant = ([("redundant", ("b_qkv",), reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)]
+                 if bias and not key_readout else [])
+    assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[1:]] == redundant
+    assert [f.assumes for f in found[1:]] == [(EXACT_CANCELLATION,)] * len(redundant)   # an exact softmax shift
+    assert [(f.kind, f.params) for f in found[:1]] == [("gauge", ("W_in", "W_qkv"))]
 
 
 def test_dead_by_structure_and_by_invariance():
-    """A fused bias of four parts of which attention reads three: the unread fourth never reaches the loss, the key
-    part cancels in it; one finding joins both, with both scalings and both fixes."""
+    """A fused bias of four parts of which attention reads three: the unread fourth never reaches the loss (dead), the
+    key part is only cancelled in it (redundant): two findings, each with its own scaling and fix."""
     found = lint(fused_attention_graph(parts=4), sizes={**FUSED, "fused": 16})
-    (bias,) = [f for f in found if f.params == ("b_qkv",)]
+    (dead,) = [f for f in found if f.kind == "dead" and f.params == ("b_qkv",)]
+    (redundant,) = [f for f in found if f.kind == "redundant"]
     drops = [f"reshape '{x}_flat'@0 reads only fused [{a}-{a + 3}] of 16 of input 0" for x, a in zip("kqv", (4, 0, 8))]
     masked = "softmax 'probs'@0 reads only axis 1 [1-32] of 33 of input 0"
-    assert bias.reason == ("never reaches the loss or cancels in the loss (fused [4-7, 12-15]): " + "; ".join(
-        [*drops, "softmax 'probs'@0 is invariant to its changes", masked]))
-    assert bias.scaling == "an exact zero gradient by structure at the executed sizes; " + CANCELLED
+    assert dead.reason == "never reaches the loss (fused [12-15]): " + "; ".join([*drops, masked])
+    assert dead.scaling == "an exact zero gradient by structure at the executed sizes"
     fix = "make {} read the entries it drops, or remove the part that only feeds them"
-    assert bias.fix == "; ".join([*(fix.format(d.split(" reads")[0]) for d in drops), UNFUSE,
-                                  fix.format("softmax 'probs'@0")])
-    assert [(f.params, f.assumes) for f in found if f.kind == "dead"] == [(("W_qkv",), ()),
-                                                                          (("b_qkv",), (EXACT_CANCELLATION,))]
+    assert dead.fix == "; ".join([*(fix.format(d.split(" reads")[0]) for d in drops), fix.format("softmax 'probs'@0")])
+    reason, *rest = INVARIANT_SLICE
+    assert (redundant.params, redundant.reason, redundant.scaling, redundant.fix) == (
+        ("b_qkv",), reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)
+    assert [(f.params, f.assumes) for f in found if f.kind in ("dead", "redundant")] == [
+        (("W_qkv",), ()), (("b_qkv",), ()), (("b_qkv",), (EXACT_CANCELLATION,))]
+
+
+class Padded(nn.Module):
+    def __init__(self, width, padding_idx):
+        super().__init__()
+        self.embed = nn.Embedding(8, width, padding_idx=padding_idx)
+        self.head = nn.Linear(width, 3, bias=False)
+
+    def forward(self, tokens):
+        return self.head(torch.tanh(self.embed(tokens)))
+
+
+def padded(padding_idx):
+    return trace(lambda width: Padded(width, padding_idx), lambda model: (torch.randint(0, 8, (2, 5)),), widths=(4, 8),
+                 layouts={"tokens": "BT"})
+
+
+def test_a_padding_row_is_read_but_gets_no_gradient():
+    """`nn.Embedding(padding_idx=2)`: the forward reads row 2 (a pad token's output moves with it) and the backward
+    stops it, which the finding says, not "never reaches the loss"; checked against the real op in float64."""
+    (dead,) = [f for f in lint(padded(2)) if f.kind == "dead"]
+    assert dead.params == ("embed.weight",) and dead.reason.startswith("gets no gradient from the loss (")
+    assert "n4 [2]" in dead.reason and dead.reason.endswith("passes them no gradient")
+    model, tokens = Padded(4, 2).double(), torch.tensor([[2, 1, 2, 0, 3]])
+    model(tokens).sum().backward()
+    assert not model.embed.weight.grad[2].any() and model.embed.weight.grad[1].any()
+    with torch.no_grad():
+        before = model(tokens)
+        model.embed.weight[2] += 1.0
+        moved = (model(tokens) - before).abs().sum(-1)[0] > 0
+    assert moved.tolist() == (tokens[0] == 2).tolist()
+
+
+def test_no_padding_row_is_not_dead():
+    assert [f for f in lint(padded(None)) if f.kind == "dead"] == []
+
+
+def top1_graph():
+    """A sigmoid router before normalised top-1 weights: the weights are constant, so the router is never stepped."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, top = g.dim("experts", base_size=4), g.dim("top", base_size=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
+    routed = g.route(scores, values, experts, top, "routed", normalize=True)
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"))
+    return g
+
+
+def test_a_normalised_top1_router_is_dead_not_redundant():
+    """The loss is invariant to the router only locally (a finite move re-selects), so the derivation does not step it:
+    lint names it dead, from `Derivation.unstepped`, leaves it out of the gauges (no drift to measure), and does not
+    call it redundant (liveness's finite invariances never include a local one)."""
+    graph = top1_graph()
+    found = lint(graph, sizes={"experts": 4, "top": 1})
+    (dead,) = [f for f in found if f.kind == "dead"]
+    assert dead.params == ("router",) and dead.reason.startswith("the derivation does not step it: loss-invariant")
+    assert [f for f in found if f.kind == "redundant"] == []
+    assert all("router" not in f.params for f in found if f.kind == "gauge")
 
 
 class FusedAttention(nn.Module):
@@ -565,17 +628,17 @@ class FusedAttention(nn.Module):
 
 
 @pytest.mark.parametrize("bias", [True, False])
-def test_traced_fused_key_bias_slice_is_dead(bias):
-    """The traced fused attention: lint reports the key third of ``qkv.bias`` dead at the base width 4 (none without
+def test_traced_fused_key_bias_slice_is_redundant(bias):
+    """The traced fused attention: lint reports the key third of ``qkv.bias`` redundant at the base width 4 (none without
     the bias); on the module itself in float64, perturbing that third leaves the output unchanged up to rounding, and
     perturbing the query or the value third does not (`rounding_bounds`)."""
     traced = trace(lambda width: FusedAttention(width, bias), lambda model: (torch.randn(2, 5, 8),), widths=(4, 8),
                    layouts={"x": "BTF"})
     found = lint(traced)
     reason, *rest = INVARIANT_SLICE
-    dead = [("dead", ("qkv.bias",), reason.format("n12 [4-7]", SDPA), *rest)] if bias else []
-    assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[:len(dead)]] == dead
-    assert [(f.kind, f.params, f.reason) for f in found[len(dead):]] == [
+    redundant = [("redundant", ("qkv.bias",), reason.format("n12 [4-7]", SDPA), *rest)] if bias else []
+    assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[len(found) - len(redundant):]] == redundant
+    assert [(f.kind, f.params, f.reason) for f in found[:len(found) - len(redundant)]] == [
         ("vanishing", ("qkv.weight",), "attend 'scaled_dot_product_attention' reads its head-specific score part "
                                        "'scaled_dot_product_attention_scores' below its trained scale"),   # 2 heads
         ("gauge", ("embed.weight", "qkv.weight"), "the loss is invariant to rescaling embed.weight by c, qkv.weight by "
@@ -695,16 +758,18 @@ def biased_attention(detached: str):
 
 
 @pytest.mark.parametrize("detached, dead, collapse", [
-    ("", [("b_k",)], [("W_k", "W_q")]),
-    ("q", [("W_q",), ("b_k",)], [("W_k",)]),
-    ("qk", [("W_k",), ("W_q",), ("b_k",)], []),
+    ("", [], [("W_k", "W_q")]),
+    ("q", [("W_q",)], [("W_k",)]),
+    ("qk", [("W_k",), ("W_q",)], []),
 ])
 def test_findings_name_the_live_maps_that_scale_a_read(detached, dead, collapse):
     """The head-collapse read of q . k names the maps that scale the scores, walking past the biases added after them
-    (`Rescaling.param_summand`), and no parameter dead whole: not the key bias (softmax over keys ignores q . b_k), nor
-    a detached W_q; with both maps detached nothing live scales the read, and the finding is dropped, not left empty."""
+    (`Rescaling.param_summand`), and no parameter dead whole: the key bias is redundant (softmax over keys ignores
+    q . b_k), a detached W_q is dead; with both maps detached nothing live scales the read, and the finding is dropped,
+    not left empty."""
     found = lint(biased_attention(detached), sizes={"vocab": 4, "d_model": 4, "heads": 2, "head_dim": 2})
     assert [f.params for f in found if f.kind == "dead"] == dead
+    assert [f.params for f in found if f.kind == "redundant"] == [("b_k",)]
     reads = [f for f in found if f.kind == "vanishing"]
     assert all("head-specific score part 'scores'" in f.reason for f in reads)
     assert [f.params for f in reads] == collapse
