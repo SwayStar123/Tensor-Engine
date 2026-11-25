@@ -8,9 +8,9 @@ independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) 
 The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish,
 so the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature
 term vanishes), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0
-behind an eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c, refused
-otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the
-held-out targets are integrated over a law's targets, or are a stream's actual next tokens (`DataLaw.stream`: the
+behind an eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c under a
+pure sign step, refused otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K,
+r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets are integrated over a law's targets, or are a stream's actual next tokens (`DataLaw.stream`: the
 targets the inputs shifted, so dependent on them; its replicas post-stratified, `_pooled`). A run carries no K-sized
 array: its readout writes a reduced class space (`_classes`) on which every hidden backward is exact. Under a step
 linear in the gradient (SGD) and a law the step's targets are integrated too (two reduced rows); otherwise they are
@@ -266,46 +266,65 @@ def _reclassed(graph, readout: Op, classes: int) -> tuple:
     return g, new.name
 
 
-def _radial(model, group: str, op: Op) -> bool:
-    """Whether ``group``'s b_perp (`_perp`) reads d^2/dc^2 ||z||^2 of the readout's input z along the line: False where
-    it is 0 (z does not depend on ``group``, or z's producer has a fixed radius, `Primitive.fixed_radius`, and a
-    uniform parameter that is not ``group``), True where z is affine in c (``group``'s parameter enters only z's
-    producer, linearly, its inputs fixed: d^2 ||z||^2 = 2 ||zdot||^2, exact from three points); refused otherwise."""
+def _radial(model, group: str, op: Op) -> str:
+    """How ``group``'s step moves the readout's input z, for its b_perp (`_perp`): "unmoved" (z does not depend on
+    ``group``), "sphere" (z's producer has a fixed radius, `Primitive.fixed_radius`, and a uniform parameter that is
+    not ``group``: d^2 ||z||^2 = 0), "affine" (``group``'s parameter enters only z's producer, linearly, its inputs
+    fixed: d^2 ||z||^2 = 2 ||zdot||^2, exact from three points); refused otherwise."""
     graph, z = model.graph, op.inputs[0]
     if group not in upstream_params([z]):
-        return False
+        return "unmoved"
     p = z.producer
     if of(p).fixed_radius(p):
         gains = [] if p.param is None else [v for k, v in model.params.items() if k.rsplit("__", 1)[0] == p.param.name]
         if (p.param is None or p.param.name != group) and all(bool((v == v.reshape(-1)[0]).all()) for v in gains):
-            return False
+            return "sphere"
     if p.param is not None and p.param.name == group and p.attrs.get("parameter_map") is None:
         stream = model.in_block.get(p)
         once = sum(o.param is p.param for o in graph.ops) == 1 and (
             stream is None or model.shape.blocks(graph, stream) == 1)
         linear = PARAM in of(p).linear_inputs(p) or bool(of(p).parameter_multiplied_inputs(p))
         if once and linear and group not in upstream_params(list(p.inputs)):
-            return True
+            return "affine"
     raise LimitRefusal(f"its readout's input {z.name} is neither on a fixed sphere along its step nor affine in it: "
                        "d^2/dc^2 ||z||^2, so the finite-vocabulary term b_perp (`KAPPA_LIMIT_READOUT`), is not derived")
 
 
-def _perp(model, group: str, op: Op, classes: _Classes, optimizer) -> float:
+def _damping(limit: LimitModel, group: str) -> str | None:
+    """Why eps enters ``group``'s stepped limit step (`LimitRule.damping` per key); None where it does not."""
+    rule = limit.hyper[group].transform.limit_rule()
+    found = {rule.damping(state) for key, state in limit.state.items() if _name(key) == group} - {None}
+    return "; ".join(sorted(found)) or None
+
+
+def _perp(model, group: str, op: Op, classes: _Classes, optimizer, damping: str | None) -> float:
     """b_perp per unit of d^2/dc^2 (||z||^2 / n) (`_Replica.radial`) at the model's own shape (`KAPPA_LIMIT_READOUT`):
-    the readout's self-terms, which the halves' product (`_Line._halves`) drops, (K - 1) v n / (2K), v the readout's
-    entry variance, n its growing fan-in; 0 where `_radial` reads nothing. Exact where z's coordinate j moves by one
-    entry of a sign step (`Optimizer.column_response` 0), whose square does not read W: E[zdot_j^2 W_j^T H0 W_j] =
-    v (K - 1) / K E zdot_j^2; refused for any other step and for a producer of fan-in above 1."""
-    if not _radial(model, group, op):
+    the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], which the halves' product (`_Line._halves`) drops. Every path
+    of `_radial` goes through one guard. z unmoved: no self-term under any step, 0. Otherwise both the fixed-sphere
+    zero (its stated cancellation) and the gain's closed form (K - 1) v n / (2K) (v the readout's entry variance, n its
+    growing fan-in) replace W_j^T H0 W_j by its mean v (K - 1) / K, exact only where zdot_j^2 does not read W: one
+    entry of a pure sign step per coordinate (`Optimizer.column_response` 0, no ``damping``: `_damping`). Any other
+    step refuses (a retained eps's (|g_j| / (|g_j| + eps))^2 reads W_j), and so does an affine producer of fan-in
+    above 1."""
+    path = _radial(model, group, op)
+    if path == "unmoved":
         return 0.0
     producer = op.inputs[0].producer
-    p = producer.param
+    p = model.graph.params[group]
+    response = optimizer.column_response(p, param_geometry(model.graph)[p.name])
+    if response != 0:
+        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one "
+                           f"entry of a sign step per coordinate only (here column response {response})")
+    if damping is not None:
+        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for a pure "
+                           f"sign step only: {damping}, so zdot_j^2 reads W_j through |g_j|")
+    if path == "sphere":
+        return 0.0
     fan = math.prod(math.inf if Layout.grows(d) else model.shape.size(model.graph, d.name)
                     for d in (p.out_dims if producer.attrs.get("transpose") else p.in_dims))
-    response = optimizer.column_response(p, param_geometry(model.graph)[p.name])
-    if response != 0 or fan != 1:
+    if fan != 1:
         raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one "
-                           f"entry of a sign step per coordinate only (here column response {response}, fan-in {fan})")
+                           f"entry of a sign step per coordinate only (here fan-in {fan})")
     k = classes.classes
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))
@@ -624,12 +643,14 @@ def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
 class _Replica:
     """One run: per held-out row a and b at h and h / 2 (``row``, rows x 4; the run's are their means, or stratified,
     `_pooled`), the step h, the stencil's largest rho and what the limit stated; ``radial`` per row the second
-    differences of ||z||^2 / n at h and h / 2 (`_Line.squared`, `_perp`)."""
+    differences of ||z||^2 / n at h and h / 2 (`_Line.squared`), ``perp`` b_perp per unit of them (`_perp`, set by
+    `_run`, which adds it to ``row``'s b)."""
     row: torch.Tensor
     stated: tuple[Stated, ...]
     step: float
     reach: float
     radial: tuple
+    perp: float = 0.0
 
 
 def _replica(line: _Line, step: float) -> _Replica:
@@ -660,10 +681,12 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches, run)
     forward, readout = line.forward, line.readout
     replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
+    damping = _damping(line.limit, group)
     del line
     gc.collect()
-    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes, optimizer)
-    replica.row = torch.stack([x + perp * replica.radial[i // 2] if i % 2 else x
+    replica.perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes,
+                         optimizer, damping)
+    replica.row = torch.stack([x + replica.perp * replica.radial[i // 2] if i % 2 else x
                                for i, x in enumerate(replica.row.T)], 1)
     return replica
 

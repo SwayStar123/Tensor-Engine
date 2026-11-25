@@ -326,7 +326,7 @@ ASSUMPTION_DISPOSITIONS = {
                         "not derived",
     "kappa limit readout": "transfer reading, approximation, stated — `tp.kappa` reads the readout in its width limit "
                            "(the logits' own curvature vanishing is given); the finite-K term b_perp is 0 behind a "
-                           "fixed-gain producer, read for an input affine in the step, refused otherwise",
+                           "fixed-gain producer, read for an input affine in a pure sign step, refused otherwise",
     "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
                              "quantile of their expectations, as if the replicas were normal (they are skewed)",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
@@ -1051,6 +1051,7 @@ RESEARCH_AREA_REASONS = {
     "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
     "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
+    "BPLikePlus": "TP2's BP-like NETSOR⊤⁺ master theorem (#398, G2⁺), not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "ProgramsMeasurable": ("P76 Thms A/B, the master theorem for Borel polynomially bounded / controlled "
                            "nonlinearities; no rule reads it (all five claims research), not a shipped rule"),
@@ -1064,6 +1065,10 @@ RESEARCH_AREA_REASONS = {
     "Pairing": "update-pairing research, not a shipped rule",
     "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",
+    "TP4bDich": "TP4b abcd stability, dichotomy, NT, clipping and weight-decay limits (#417, #428), not a shipped rule",
+    "TP4bMu": "TP4b μ-limits for entrywise optimizers and their corrections (#414), not a shipped rule",
+    "TPCor": "TP / TP2b GP, NTK and training-limit corollaries (#415), not a shipped rule",
+    "TPRMT": "TP3's matrix laws (semicircle, Marchenko–Pastur, freeness, Jacobian spectra; #411), not a shipped rule",
     "Outer": "TP4b NE⊗OR⊤ master theorem (P73), research toward the Adam / outer-product limits, not a shipped rule",
     "NoRank": "NETSOR⊤+ master-theorem research without rank stability, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
