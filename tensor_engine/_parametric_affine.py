@@ -174,19 +174,26 @@ def _memoised_feasibility() -> Iterator[None]:
 
 
 def _strict_feasible(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
-    """Decide affine feasibility, reusing exact-content queries within `_memoised_feasibility`."""
+    """Decide affine feasibility (`_strict_point`)."""
+    return _strict_point(inequalities) is not None
+
+
+def _strict_point(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> tuple[Fraction, ...] | None:
+    """An exact point satisfying ``inequalities`` (the strict ones strictly), or None where none does, reusing
+    exact-content queries within `_memoised_feasibility`."""
     key = tuple(inequalities)
     cache = _feasibility_cache.get()
     if cache is not None and key in cache:
         return cache[key]
-    result = _strict_feasible_uncached(key)
+    result = _strict_point_uncached(key)
     if cache is not None:
         cache[key] = result
     return result
 
 
-def _strict_feasible_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
-    """Decide affine feasibility with an exactly certified maximum strict margin."""
+def _strict_point_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]
+                           ) -> tuple[Fraction, ...] | None:
+    """`_strict_point` with an exactly certified maximum strict margin."""
     _charge_work()
     dimensions = len(inequalities[0][0]) if inequalities else 0
     margin = dimensions
@@ -202,7 +209,7 @@ def _strict_feasible_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...],
     result = polyhedron.maximize({margin: 1.0}, {})
     if result.status == "infeasible":
         infeasibility_witness(rows, dimensions + 1, {})
-        return False
+        return None
     if not result.optimal or result.x is None or result.dual is None:
         raise ValueError("strict-feasibility LP did not have a finite optimum")
     point = rational_point(rows, {}, result.x)
@@ -211,10 +218,10 @@ def _strict_feasible_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...],
     if point[margin] <= 0 < bound:      # a margin below the rounding's resolution: the exact vertex has it
         point = vertex(rows, {}, result.x)
     if point[margin] > 0:
-        return True
+        return tuple(point[:dimensions])
     if bound > 0:
         raise ValueError("strict-feasibility primal and dual certificates disagree")
-    return False
+    return None
 
 
 def _region_failures(region: ParameterRegion) -> list[tuple[tuple[tuple[Fraction, ...], Fraction, bool], ...]]:
