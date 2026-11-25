@@ -1,5 +1,6 @@
 """Kappa's first-step estimates, refusal paths, and statistical controls."""
 import math
+import sys
 from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
@@ -9,10 +10,11 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                                       KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
+from tensor_engine.frontend import ParameterMap
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives import of
@@ -366,12 +368,16 @@ def _lookup_net() -> Graph:
     return g
 
 
+def _same_series(a: Series, b: Series) -> bool:
+    return a.terms.keys() == b.terms.keys() and all(torch.equal(a.terms[e].coef, b.terms[e].coef) for e in a.terms)
+
+
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 def test_a_lookup_dim_runs_at_its_present_ids_alone_exactly(optimizer):
-    """`program.lookup_dims` admits the token dim read only by the embedding's lookup (entrywise steps): a run holding it
-    at the batch's 3 ids is the run holding all 32 (each id's column its own stream), the logits equal to the bit at
-    init and after two steps, the table 3 columns wide. A vocabulary the readout writes too (tied classes) is not
-    admitted, and a token outside the present ids is refused."""
+    """`program.lookup_dims` admits the token dim read only by the embedding's lookup (entrywise steps): a run holding
+    it at the batch's 3 ids is the run holding all 32 (each id's column its own stream): every tensor's value and
+    gradient equal to the bit at init and after two steps, the reported update RMS the full table's (absent ids step
+    by zero), the same refusals, the table 3 columns wide. A token outside the present ids is refused."""
     g, base = _lookup_net(), {"vocab": 32, "classes": 8, "d_model": 8}
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer)
@@ -379,15 +385,95 @@ def test_a_lookup_dim_runs_at_its_present_ids_alone_exactly(optimizer):
     assert lookup_dims(split(g, base)[0], optimizer) == {"vocab"}
     models = [LimitModel(g, d, rules, optimizer, base, virtual=16, present_ids=ids)
               for ids in (torch.arange(32), torch.unique(tokens))]
-    traces = [m.train(tokens, targets, 2) for m in models]
+    full, compacted = [m.train(tokens, targets, 2) for m in models]
     assert models[1].params["embed__0"].shape[1] == 3
-    for full, compacted in zip(*(t.values for t in traces)):
-        a, b = full[("unembed", 0)].terms, compacted[("unembed", 0)].terms
-        assert a.keys() == b.keys() and all(torch.equal(a[e].coef, b[e].coef) for e in a)
-    tied = attention_growing_heads_and_dim()
-    assert lookup_dims(split(tied, {"vocab": 8, "d_model": 4, "heads": 2, "head_dim": 2})[0], optimizer) == set()
+    for a, b in zip(full.values + full.grads, compacted.values + compacted.grads):
+        assert a.keys() == b.keys() and all(_same_series(a[k], b[k]) for k in a if k[0] != "tokens")
+    assert len(full.updates) == len(compacted.updates)
+    for a, b in zip(full.updates, compacted.updates):
+        assert a.keys() == b.keys()
+        for k in a:
+            assert (a[k] is None) == (b[k] is None)
+            if a[k] is not None:
+                assert a[k][0] == b[k][0] and a[k][1] == pytest.approx(b[k][1], rel=1e-12)
+    assert full.refused == compacted.refused
     with pytest.raises(ValueError, match="outside present_ids"):
         LimitModel(g, d, rules, optimizer, base, virtual=16, present_ids=torch.tensor([3, 7])).forward(tokens)
+
+
+def _lookup_variant(grows: bool = False, reader: bool = False) -> Graph:
+    g = Graph()
+    vocab = g.dim("vocab", width=1) if grows else g.dim("vocab")
+    tokens = g.input("tokens", vocab)
+    d = g.dim("d_model", width=1)
+    h = g.act(g.linear(tokens, d, "embed"), "tanh", name="h")
+    if reader:
+        g.scale(tokens, None, name="again")
+    g.loss(g.linear(g.linear(h, d, "W"), g.dim("classes"), "unembed"))
+    return g
+
+
+def _admitted(g: Graph, optimizer=ADAM) -> set:
+    return set(lookup_dims(split(g, {"vocab": 32, "classes": 8, "d_model": 8})[0], optimizer))
+
+
+def test_lookup_dims_admits_only_a_fixed_id_dim_read_once_by_entrywise_lookups():
+    """The lookup net is admitted; a Muon table (not entrywise), a growing id dim, a second reader of the ids, a frozen
+    pretrained table and the tied vocabulary of an attention net are not."""
+    assert _admitted(_lookup_net()) == {"vocab"}
+    assert _admitted(_lookup_net(), MUON) == set()
+    assert _admitted(_lookup_variant(grows=True)) == set()
+    assert _admitted(_lookup_variant(reader=True)) == set()
+    pretrained = _lookup_net()
+    pretrained.params["embed"].pretrained = True
+    assert _admitted(pretrained) == set()
+    tied = attention_growing_heads_and_dim()
+    assert lookup_dims(split(tied, {"vocab": 8, "d_model": 4, "heads": 2, "head_dim": 2})[0], ADAM) == set()
+
+
+@pytest.mark.parametrize("axes, changing, admitted", [((1, 0), False, True), ((0, 1), False, True),
+                                                       ((None, 0), False, False), ((0, 0), False, False),
+                                                       ((1, 0), True, False), ((0,), False, False)])
+def test_lookup_dims_admits_only_a_pure_permutation_of_the_stored_table(axes, changing, admitted):
+    """A parameter map admits the dim only keeping values, reading each stored axis once and storing the parameter's
+    own dims (a view merging or dropping axes, a slice or a value-changing map does not)."""
+    g = _lookup_net()
+    embed = g.params["embed"]
+    (op,) = [o for o in g.ops if o.param is embed]
+    op.attrs["parameter_map"] = ParameterMap(0.0, 1.0, lambda value: value, (), changing, embed.shape, axes)
+    assert (_admitted(g) == {"vocab"}) is admitted
+
+
+@pytest.mark.parametrize("ids", [torch.tensor([[1, 2]]), torch.tensor([]), torch.tensor([2, 1]), torch.tensor([1, 1]),
+                                 torch.tensor([-1, 2]), torch.tensor([1, 32])],
+                         ids=["2d", "empty", "unsorted", "repeated", "negative", "beyond base"])
+def test_present_ids_must_be_sorted_distinct_ids_of_the_dim(ids):
+    g, base = _lookup_net(), {"vocab": 32, "classes": 8, "d_model": 8}
+    d = derive_for(g, SGD)
+    with pytest.raises(ValueError, match="present_ids"):
+        LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=16, present_ids=ids)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+def test_the_kappa_first_step_at_the_present_ids_is_the_full_vocabulary_run(monkeypatch, optimizer):
+    """`kappa._stepped` runs at the two batches' ids (`torch.unique(tokens)`): with that call alone patched to all K ids
+    the same replicas (same per-id streams) give the same first-step rows, the decoupled weight decay 0.5 included."""
+    base = {"vocab": 6, "classes": 4, "d_model": 4}
+    g = _lookup_net()
+    settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=2, data=DataLaw(targets=(0.7, 0.1, 0.1, 0.1)),
+                    run=kappa.Run(weight_decay=0.5), replicas=2, virtual=8, seed=1, groups={"embed", "unembed"})
+    present = first_steps(_model(g, optimizer, base), optimizer, **settings)
+    unique = torch.unique
+
+    def all_ids(tokens, *args, **kwargs):
+        if sys._getframe(1).f_code is kappa._stepped.__code__:
+            return torch.arange(base["vocab"])
+        return unique(tokens, *args, **kwargs)
+    monkeypatch.setattr(torch, "unique", all_ids)
+    full = first_steps(_model(g, optimizer, base), optimizer, **settings)
+    assert present.keys() == full.keys() == {"embed", "unembed"}
+    assert present == full
+    assert isinstance(present["unembed"], kappa.Unbounded)     # a run with an estimate, not a refusal
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():

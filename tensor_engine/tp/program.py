@@ -57,7 +57,7 @@ from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
 from ..exponents import is_envelope
-from ..graph import Dim, Graph, Op, Tensor
+from ..graph import Dim, Graph, Op, Param, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
 from ..physical_layout import expanded
@@ -114,12 +114,10 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
 
 
 def lookup_dims(graph: Graph, optimizer) -> frozenset[str]:
-    """The id dims a run holds at the ids its batches present exactly in law (`LimitModel`'s ``present_ids``): the
-    dim of a one-dim id-encoded input that no other tensor carries, read only by plain linear lookups of parameters
-    that no other op uses, each contracting it (stored as it is read, or under a map that only permutes axes), drawn
-    i.i.d. along it (the executor's Gaussian draw of an untraced or
-    "normal" base, or a constant) and stepped entrywise (`Transform.entrywise`, not weight-relative). An id no batch
-    holds then reads a column that never enters the loss, and its zero gradient steps it by zero."""
+    """The fixed id dims a run holds at its batches' ids exactly in law (`LimitModel`'s ``present_ids``): a one-dim
+    id input's dim that no other tensor carries, read only by plain linear lookups of parameters no other op uses
+    (stored as read, or permuted), drawn i.i.d. along it and stepped entrywise: an absent id's column never enters the
+    loss, so it steps by zero."""
     geometry = param_geometry(graph)
     found = set()
     for t in graph.tensors.values():
@@ -128,21 +126,36 @@ def lookup_dims(graph: Graph, optimizer) -> frozenset[str]:
         (d,) = t.dims
         params = [p for p in graph.params.values() if d in p.shape]
         users = [op for op in graph.ops if op.param in params or any(d in x.dims for x in (*op.inputs, op.output))]
-        if any(x is not t and d in x.dims for x in graph.tensors.values()) or not params:
+        if Layout.grows(d) or not params or any(x is not t and d in x.dims for x in graph.tensors.values()):
             continue
-        if all(op.param is not None and executes_plain_linear(op) and op.inputs == (t,) and d in op.param.in_dims
-               and d not in op.param.out_dims and _permutes(op.attrs.get("parameter_map")) for op in users) and all(
-                not p.group_dims and p.init_law in (None, "normal", "const")
-                and (transform := optimizer.transform_for(p, geometry[p.name])).entrywise
-                and not transform.weight_relative for p in params):
+        if all(_lookup(op, t, d) for op in users) and all(_steps_entrywise(p, optimizer, geometry) for p in params):
             found.add(d.name)
     return frozenset(found)
 
 
-def _permutes(parameter_map) -> bool:
-    """Whether a `frontend.ParameterMap` (None: none) keeps values and only permutes the stored axes."""
-    return parameter_map is None or not parameter_map.value_changing and sorted(parameter_map.axes) == list(
-        range(len(parameter_map.storage_shape)))
+def _lookup(op: Op, t: Tensor, d: Dim) -> bool:
+    """Whether ``op`` is a plain linear lookup of ``t`` contracting ``d`` of its parameter."""
+    return (op.param is not None and executes_plain_linear(op) and op.inputs == (t,) and d in op.param.in_dims
+            and d not in op.param.out_dims and _permutes(op.attrs.get("parameter_map"), op.param))
+
+
+def _steps_entrywise(p: Param, optimizer, geometry: dict) -> bool:
+    """Whether ``p`` is a plain parameter drawn i.i.d. (the executor's Gaussian draw of an untraced or "normal" base,
+    or a constant) and stepped entrywise, not weight-relative."""
+    transform = optimizer.transform_for(p, geometry[p.name])
+    return (not p.group_dims and not p.pretrained and p.init_law in (None, "normal", "const") and transform.entrywise
+            and not transform.weight_relative)
+
+
+def _permutes(parameter_map, param: Param) -> bool:
+    """Whether a `frontend.ParameterMap` (None: none) is a pure axis permutation of ``param``'s own storage: values
+    kept, every storage axis read once, no merged axis."""
+    if parameter_map is None:
+        return True
+    axes = parameter_map.axes
+    storage = sorted(d.name for d in parameter_map.storage_shape if isinstance(d, Dim))
+    return (not parameter_map.value_changing and None not in axes and sorted(axes) == list(range(len(axes)))
+            and len(storage) == len(axes) and storage == sorted(d.name for d in param.shape))
 
 
 def _takes(transform: Transform | None, setting: str) -> bool:
@@ -416,8 +429,9 @@ class LimitModel:
     fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates.
     ``base_init``: per parameter its base init, as `GraphModel`'s (a trace's: `frontend.Traced.base_values`).
     ``present_ids``: the sorted ids every batch the run reads draws from; the id dims `lookup_dims` admits are held at
-    them alone, each id's column drawn from its own stream (`_draw_ids`: two runs at one seed draw an id alike), and
-    `forward` maps its tokens to them."""
+    them alone (ignored where none is), each id's column drawn from its own stream (`_draw_ids`: two runs at one seed
+    draw an id alike; equal in law, not in value, to the whole-matrix draw at None), and `forward` maps its tokens to
+    them."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
@@ -434,8 +448,11 @@ class LimitModel:
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.present_ids = present_ids
         self.compacted = frozenset() if present_ids is None else lookup_dims(graph, optimizer)
-        if present_ids is not None and not bool((present_ids[1:] > present_ids[:-1]).all()):
-            raise ValueError("present_ids must be sorted and distinct")
+        for d in self.compacted:
+            if (present_ids.ndim != 1 or not len(present_ids) or not bool((present_ids[1:] > present_ids[:-1]).all())
+                    or not 0 <= int(present_ids[0]) or not int(present_ids[-1]) < base[d]):
+                raise ValueError(f"present_ids must be a non-empty sorted distinct 1-D tensor of ids in [0, {base[d]}) "
+                                 f"for {d}")
         self.layout = Layout(graph, base, virtual, {d: len(present_ids) for d in self.compacted})
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
         self.update_resolution = self.resolution if test_updates else None
@@ -1353,7 +1370,11 @@ class LimitModel:
             node.set_noise(lambda: Unknown(f"{key} (updated)"))
         if delta.is_zero:
             return None
-        return delta.lead, delta.terms[delta.lead].coef.pow(2).mean().sqrt().item()
+        square = delta.terms[delta.lead].coef.pow(2).mean()
+        for d in node.axes:     # a compacted dim's absent ids step by exactly zero: the full table's mean square
+            if isinstance(d, Dim) and d.name in self.compacted:
+                square = square * len(self.present_ids) / self.layout.base[d.name]
+        return delta.lead, square.sqrt().item()
 
     @_kept
     def noise(self, tokens: torch.Tensor, inputs: dict | None = None, step: int = 0) -> dict:
