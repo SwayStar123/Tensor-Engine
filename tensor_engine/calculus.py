@@ -2750,6 +2750,12 @@ class Rotated(Transform):
         return self.left and self.right and self.block is None
 
     @property
+    def row_blocks(self):
+        # U f(S) V^T = G h(G^T G) only while G is diagonal in its statistics' eigenbases: where its premises state
+        # that (two-sided, unblocked; a spread's off-diagonal mass breaks it), else not derived
+        return RowBlocks.SPANNED if self.spectral and EIGENBASIS_DIAGONAL_GRADIENT in self.assumes else None
+
+    @property
     def one_use_direction(self):
         # two-sided: one rotated coordinate, made +-1 and rotated back, G / ||G||_F (`DAMPING_ABOVE_ROUNDOFF`); one side
         # or blocks: neither

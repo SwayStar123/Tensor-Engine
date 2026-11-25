@@ -639,6 +639,12 @@
  "tests/test_embedding_max_norm.py": {
   "fast": 2.7
  },
+ "tests/test_entrywise_cones.py": {
+  "fast": 9.0
+ },
+ "tests/test_eps_cancelling_paths.py": {
+  "fast": 6.0
+ },
  "tests/test_eps_damped_onset.py": {
   "fast": 21.1
  },
@@ -1812,6 +1818,9 @@
  },
  "tests/test_unit_traced.py": {
   "fast": 9.3
+ },
+ "tests/test_unread_positions.py": {
+  "fast": 8.0
  },
  "tests/test_update_norms.py": {
   "fast": 32.2,

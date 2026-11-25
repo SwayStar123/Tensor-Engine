@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Blind wave 7's eps classes: cancelling paths, SOAP's fused share, pre-stack depth](findings_log.md#2026-11-24--blind-wave-7s-eps-classes-cancelling-paths-soaps-fused-share-pre-stack-depth)
 - [A static checker for the recurring review classes: calibrated precision and the real bugs it found](findings_log.md#2026-11-24--a-static-checker-for-the-recurring-review-classes-calibrated-precision-and-the-real-bugs-it-found)
 - [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)
 - [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)
