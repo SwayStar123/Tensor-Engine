@@ -443,7 +443,7 @@ def _slow_part(transform, grads, betas, eps):
 def test_ademamix_slow_bound_is_not_claimed_at_beta2_zero():
     """beta2 = 0 (outside `ademamix_slow_moment`'s 0 < beta2): beta3^2 < beta2 is false. At beta3 = 0 the slow part is
     g / (|g| + eps), below alpha at every gradient size; at beta3 = 1/2 (betas (1/2, 0), eps = 1) a spike A then 0
-    leaves A / 4 over a divisor 1, unbounded in A. The assumption names the domain."""
+    leaves A / 4 over a divisor 1, unbounded in A. The checked statement names its domain, the remainder this case."""
     from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND
     transform, betas = AdEMAMix(alpha=1.0, memory=1.0), (0.0, 0.0)
     assert 1 - (1 - betas[0]) / transform.memory == 0.0 and not 0.0 ** 2 < betas[1]
@@ -456,8 +456,8 @@ def test_ademamix_slow_bound_is_not_claimed_at_beta2_zero():
         spike = [torch.tensor([[scale]], dtype=torch.float64), torch.zeros(1, 1, dtype=torch.float64)]
         assert torch.allclose(_slow_part(transform, spike, betas, 1.0),
                               torch.tensor([[scale / 4]], dtype=torch.float64))
-    text = " ".join(ADEMAMIX_SLOW_BOUND.statement.split())
-    assert "0 < beta2 < 1" in text and "only at beta3 = 0" in text
+    checked, beyond = (" ".join(s.statement.split()) for s in (ADEMAMIX_SLOW_BOUND, ADEMAMIX_SLOW_BOUND.remainder))
+    assert "0 < beta2 < 1" in checked and "only at beta3 = 0" in beyond
 
 
 def test_ademamix_slow_bound_does_not_cover_the_factored_estimator():
@@ -474,7 +474,8 @@ def test_ademamix_slow_bound_does_not_cover_the_factored_estimator():
                  torch.diag(torch.tensor([0.0, scale ** 2], dtype=torch.float64))]
         slow = _slow_part(transform, grads, betas, 1.0)[0, 0].item()
         assert abs(slow / scale - limit) < 1e-3 * limit
-    assert "factored" in " ".join(ADEMAMIX_SLOW_BOUND.statement.split())
+    checked, beyond = (" ".join(s.statement.split()) for s in (ADEMAMIX_SLOW_BOUND, ADEMAMIX_SLOW_BOUND.remainder))
+    assert "per-entry second moment" in checked and "factored" not in checked and "factored" in beyond
 
 
 def test_ademamix_at_alpha_zero_runs_no_beta3_warmup():

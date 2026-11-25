@@ -244,16 +244,17 @@ def test_llama_kv_projections_read_the_fixed_token_count_past_their_fan_out():
 
 @pytest.mark.parametrize("name", PRESETS)
 def test_a_fan_fixed_below_the_token_count_stays_the_rank(name):
-    """Negative control: a head with a fixed fan-out of 8 below 512 fixed uses per step reads its fan-out ("full") at
-    every width, with no crossover: the fixed fan is the smaller term in the limit too, and its rules are an explicit
-    "full"'s."""
+    """Negative control: a head with a fixed fan-out of 8 below 512 fixed uses per step reads its fan-out ("full",
+    7: the cross-entropy's shift centres the out side, `ParamGeometry.centred`) at every width, with no crossover: the
+    fixed fan is the smaller term in the limit too, and its rules are an explicit "full"'s."""
     graph = Graph(uses=ONE)
     d_model, classes = graph.dim("d", width=1, base_size=32), graph.dim("classes", base_size=8)
     graph.loss(graph.linear(graph.act(graph.input("x", d_model, encoding="dense"), "tanh", name="h"), classes, "head",
                             base_uses=512))
     geometry = param_geometry(graph)["head"]
+    assert geometry.centred[0] == "out" and geometry.base_fan_out == 8
     reading = read_rank(geometry, PRESETS[name].transform)
-    expected = ("full", 8, (("width", reading.terms[2]),), ())
+    expected = ("full", 7, (("width", reading.terms[2]),), ())
     assert (reading.rank, reading.base, reading.limits, reading.crossings) == expected
     assert reading.terms[2].input == "fan_out"
     undeclared = copy.deepcopy(graph)

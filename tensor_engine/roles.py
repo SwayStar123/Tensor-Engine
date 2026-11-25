@@ -744,16 +744,14 @@ def role_writes(graph: Graph) -> tuple[dict[str, ParamRole], dict[str, dict[str,
     the upstream search does not cross, so it gates nothing.
     """
     structure = _RoleStructure(graph)
-    geometry = param_geometry(graph)
     sides = stream_sides(graph)
     gates = structure.gates()
     uses: dict[str, list[Op]] = {name: [] for name in graph.params}
     for op in graph.ops:
         if op.param is not None:
             uses[op.param.name].append(op)
-    result, reached_writes = {}, {}
-    for name, param in graph.params.items():
-        g = geometry[name]
+    placed, reached_writes = {}, {}
+    for name in graph.params:      # paths first: a role cycle is refused before a forward sweep reads the ops
         encodings = sorted({t.encoding for op in uses[name] for t in op.inputs
                             if t.producer is None and t.encoding in LOOKUP_ENCODINGS})
         if encodings:
@@ -770,8 +768,12 @@ def role_writes(graph: Graph) -> tuple[dict[str, ParamRole], dict[str, dict[str,
                     found.setdefault(path, set()).update(writes)
             where = tuple(sorted(found))
             reached_writes[name] = {path: frozenset(writes) for path, writes in found.items()}
-        position = "input" if encodings else "output" if where and all(p.startswith("output:") for p in where) \
-            else "hidden"
+        placed[name] = ("input" if encodings else "output" if where and all(p.startswith("output:") for p in where)
+                        else "hidden", where)
+    geometry = param_geometry(graph)
+    result = {}
+    for name, param in graph.params.items():
+        (position, where), g = placed[name], geometry[name]
         fields = (position, sides.get(name, "none"), structure.powers(g.read_fan_in), structure.powers(g.fan_out),
                   str(g.vector).lower(), structure.powers(param.group))
         key = tuple(f"{field}:{value}" for field, value in zip(GEOMETRY_FIELDS, fields)) + where
