@@ -990,6 +990,8 @@ class Traced:
                 new.meta["nn_module_stack"] = {key: (rename(path), kind)
                                                for key, (path, kind) in node.meta["nn_module_stack"].items()}
             env[realized[position]] = new
+        used, counts = self.forward.probes.traced_names        # the rewrites name the nodes they add as in the base
+        graph._graph_namespace._used_names, graph._graph_namespace._base_count = set(used), dict(counts)
         folded = fx.GraphModule(_deep_copy(root, memo), graph)
         folded.tensor_engine_buffer_families = {rename(key): family for key, family in
                                                 vars(isolated).get("tensor_engine_buffer_families", {}).items()}
@@ -1386,6 +1388,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     forward = entries(gms[0], lambda n: node_block(n, outside))     # before any rewrite
     traced_targets = tuple(node.target for node in gms[0].graph.nodes)
+    namespace = gms[0].graph._graph_namespace
+    traced_names = (frozenset(namespace._used_names), dict(namespace._base_count))
     records = [_canonical(gm, m, inputs) for gm, m, inputs in zip(gms, models, examples)]
     exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
@@ -1401,7 +1405,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         carried |= stream_positions(deeper.graph.nodes, lambda n: node_block(n, outside))
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
                     outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_targets,
-                    traced_carried, carried)
+                    traced_names, traced_carried, carried)
     builder = probes.built(models, gms, records, exact_records)
     builder.result.build_axes = tuple(base)
     builder.result.use_export = use_export
@@ -2153,6 +2157,7 @@ class Probes:
     redraw: dict
     pretrained: object
     traced_targets: tuple        # the base build's node targets before the rewrites (`entries`' order)
+    traced_names: tuple          # its graph's used names and their counts then, which name the nodes the rewrites add
     traced_carried: dict         # where a deeper build's blocks carry the stream, before the rewrites (`stream_positions`)
     carried: dict                # the same after the rewrites
 
