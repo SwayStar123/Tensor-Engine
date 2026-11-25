@@ -6930,6 +6930,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op, assumptions))
     ctx.issues.extend(_across_issues(graph, fwd, assumptions))
     ctx.issues.extend(_buffer_issues(graph, assumptions))
+    ctx.issues.extend(_tied_gradient_issues(graph, assumptions))
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -7061,7 +7062,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
                 activation = rules.param_activation(op, xs, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)
             ctx.param_reads[op.output.name] = reads
             share = shares[op.output.name]
-            uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.param.name, ONE)
+            uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.output.name, ONE)
                                                                   + (ONE if share is None else share))
     return uses
 
@@ -7143,22 +7144,32 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
 
 
 def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
-    """Parameter name -> the gain of the sum over layers of its gradient, for a weight shared by every layer of a depth-tied
-    block (`Assumptions.depth_tied`): the L layers' contributions g_l x_l^T read the same weights and near-identical inputs,
-    so they are the same matrix and add coherently (L). A weight shared across depth in a block that is not wholly tied sums
-    contributions that differ through the block's independent weights: a CLT sum (sqrt L)."""
+    """Use name -> the gain of the sum over layers of its gradient contributions, for a parameter shared by every layer
+    of its block: coherent (L) in a block whose writes are read as one vector (`Assumptions.depth_tied`), else as
+    `roles.tied_gradient_sums` derives it from the gradient path (one not derived read as a CLT sum,
+    `_tied_gradient_issues`)."""
     from . import roles
-    tied = set(a.depth_tied or ())
-    gains = {}
-    for name, block in roles.blocks(graph).items():
+    sums, tied, gains = roles.tied_gradient_sums(graph), set(a.depth_tied or ()), {}
+    for block in roles.blocks(graph).values():
         residuals = {op.output.name for op in block.updates}
-        start = block.stream.producer
-        depth = primitives.of(start).stream_depth(start)
-        how = Coherence.ALIGNED if residuals and residuals <= tied else Coherence.INDEPENDENT
+        depth = primitives.of(block.stream.producer).stream_depth(block.stream.producer)
         for op in block.ops:
-            if op.param is not None and op.param.name in graph.depth_tied:
-                gains[op.param.name] = mono_max(rules.sum_gains(depth, how))
+            if op.output.name in sums:
+                how = Coherence.ALIGNED if residuals <= tied else sums[op.output.name][0] or Coherence.INDEPENDENT
+                gains[op.output.name] = mono_max(rules.sum_gains(depth, how))
     return gains
+
+
+def _tied_gradient_issues(graph: Graph, a: Assumptions) -> list[str]:
+    """The depth sums of shared parameters' gradients `roles.tied_gradient_sums` does not derive, outside a block whose
+    writes are read as one vector."""
+    from . import roles
+    tied, sums = set(a.depth_tied or ()), roles.tied_gradient_sums(graph)
+    return [f"undetermined: the depth sum of {op.param.name}'s gradient contributions at {op.output.name} ({why}), "
+            "neither identical in every block nor mean zero given the others: read as a CLT sum (sqrt L), "
+            "coherent (L) if a part identical in every block survives"
+            for block in roles.blocks(graph).values() if not {u.output.name for u in block.updates} <= tied
+            for op in block.ops if (why := sums.get(op.output.name, (None, None))[1]) is not None]
 
 
 def _buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
@@ -7244,6 +7255,16 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "part neither identical in every block nor shown mean zero given the earlier blocks (a "
                              "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "
                              "across blocks would add coherently"))
+    tied, sums = set(a.depth_tied or ()), roles.tied_gradient_sums(graph)
+    coherent = [op.output.name for block in roles.blocks(graph).values()
+                if not {u.output.name for u in block.updates} <= tied for op in block.ops
+                if sums.get(op.output.name, (None,))[0] == Coherence.ALIGNED]
+    if coherent:
+        stated.append(Stated("depth-tied gradients coherent", f"{', '.join(coherent)}: every layer's use of the shared "
+                             "parameter reads inputs and a Jacobian to its write that carry a part identical in every "
+                             "layer, and the stream's cotangent at every write shares the part the identity path carries "
+                             "from the loss, so its L gradient contributions add coherently (L; an upper bound where "
+                             "only a part is identical)"))
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
         stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "
