@@ -108,7 +108,7 @@ def _sc(P, M):
 def row_val(P, u, m, t, s, memo=None):
     """`Programs.PreNorm.val`: slot s of step t from the G-var rows u(i) and the moments m(b)."""
     L, c, eu, eW, ev, g, lay = P["L"], P["c"], P["eu"], P["eW"], P["ev"], P["gamma"], P["lay"]
-    act, dact, dl = P["act"], P["dact"], P["dl"]
+    dl = P["dl"]
     memo = {} if memo is None else memo
     key = (t, s)
     if key in memo:

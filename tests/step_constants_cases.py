@@ -1403,6 +1403,70 @@ def test_zero_backward_stats_keep_the_source_position_extent():
         assert zero.uses is gradient.uses
 
 
+@pytest.mark.parametrize(("rms", "direction"), [((0.92, 2.29, 1.89), -1), ((1.3, 0.5, 1.2), 1)],
+                         ids=["below", "above"])
+def test_merged_gradients_keep_their_radial_share_in_range(rms, direction):
+    """Energy weights need not sum to 1.0 in floats (here just below or above): unprojected paths (`Stat.projected`)
+    lose no share, so they merge unprojected at exactly 1.0; orthogonal paths merge at exactly 0, never below (a
+    square root reads it); one unprojected and one half-kept path of equal energy merge at exactly 3/4, projected;
+    a projected path keeps the merge projected even where its lost share rounds away."""
+    from tensor_engine.step_constants import Stat, _total
+
+    parts = [Stat(r) for r in rms]
+    total = sum(p.rms ** 2 for p in parts)
+    weights = sum(p.rms ** 2 / total for p in parts)
+    assert (weights > 1.0) - (weights < 1.0) == direction
+    merged = _total(parts)
+    assert merged.radial == 1.0 and not merged.projected
+    orthogonal = _total([dataclasses.replace(p, radial=0.0, projected=True) for p in parts])
+    assert orthogonal.radial == 0.0 and orthogonal.projected and math.sqrt(orthogonal.radial) == 0.0
+    half = _total([Stat(1.0), Stat(1.0, radial=0.5, projected=True)])
+    assert half.radial == 0.75 and half.projected
+    assert _total([parts[0], dataclasses.replace(parts[1], radial=math.nextafter(1.0, 0.0), projected=True)]).projected
+
+
+def _copies_backward(copies: int, covariance: bool):
+    """`Expand.first_step`'s backward of ``copies`` copies: a fixed axis of them over growing features, or
+    (``covariance``) a growing axis of them over three fixed entries, whose gradient's covariance the copies carry."""
+    from tensor_engine.along import Along
+    from tensor_engine.primitives.expand import Expand
+    from tensor_engine.step_constants import Stat, StepContext
+
+    g = Graph()
+    if covariance:
+        fixed, grown = g.dim("k"), g.dim("d", width=1)
+        op = g.expand(g.input("x", fixed, encoding="dense"), (fixed, grown), "copies", new=(1,)).producer
+        sizes = {"k": 3, "d": copies}
+    else:
+        grown, fixed = g.dim("d", width=1), g.dim("n")
+        op = g.expand(g.input("x", grown, encoding="dense"), (fixed, grown), "copies", new=(0,)).producer
+        sizes = {"d": 8, "n": copies}
+    ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], numel=lambda dims: math.prod(sizes[x.name] for x in dims))
+    return Expand().first_step(op, [Stat(1.0, along=Along(0.0))], None,
+                               StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())).backward
+
+
+@pytest.mark.parametrize("covariance", [False, True], ids=["independent", "covariance"])
+@pytest.mark.parametrize("copies", [2, 3], ids=["below", "above"])
+def test_independent_copies_hand_on_their_gradient_s_radial_share_exactly(copies, covariance):
+    """Copies whose gradients add in mean square keep g's radial share exactly (`Expand.first_step`), where
+    copies g.rms^2 / out.rms^2 rounds to 1 - 2^-52 (2 copies) or 1 + 2^-52 (3), with or without a covariance over the
+    copied entries: a later summand split then reads no share lost along an oblique direction, and a projected share
+    passes unchanged."""
+    from tensor_engine.along import Along
+    from tensor_engine.step_constants import Stat, summand_gradient
+
+    root = np.random.default_rng(1).normal(size=(3, 3))
+    along = Along(0.0, root @ root.T / np.mean(np.diag(root @ root.T)) if covariance else None)
+    backward = _copies_backward(copies, covariance)
+    (unprojected,) = backward(Stat(1.0, along=along))
+    split = summand_gradient(unprojected, (0.5, True))
+    assert not split.oblique and split.radial == 1.0 and not split.projected
+    if not covariance:      # copies of growing features: no projection of a projected share onto the copies
+        (projected,) = backward(Stat(1.0, along=along, radial=0.25, projected=True))
+        assert projected.radial == 0.25 and projected.projected
+
+
 def test_merged_gradients_preserve_and_validate_the_position_extent():
     from tensor_engine.step_constants import Stat, _total
     from tensor_engine.use_kernels import Uses
@@ -1477,9 +1541,9 @@ def test_transform_first_steps_are_spectral_functions_of_one_draw():
     assert frob == pytest.approx(math.sqrt(law.grad_f2()))
     rank = int((s > 1e-12 * s.max()).sum())          # 8 uses: the null directions of G stay zero (no 0^0 = 1)
     assert rank == 8
-    shampoo = Kronecker(0.25, 0.25).first_step(law, DEFAULT_BETAS)
+    shampoo = Kronecker("1/4", "1/4").first_step(law, DEFAULT_BETAS)
     assert shampoo.gain == pytest.approx(s.sum()) and shampoo.fro == pytest.approx(math.sqrt(rank))
-    shampoo = Kronecker(0.125, 0.25).first_step(law, DEFAULT_BETAS)             # power 1/4
+    shampoo = Kronecker("1/8", "1/4").first_step(law, DEFAULT_BETAS)             # power 1/4
     assert shampoo.gain == pytest.approx((s ** 1.25).sum()) and shampoo.fro == pytest.approx(math.sqrt((s ** 0.5).sum()))
     soap = Rotated().first_step(law, DEFAULT_BETAS)
     assert soap.gain == pytest.approx(s.sum()) and soap.fro == pytest.approx(math.sqrt(rank))
@@ -1529,7 +1593,7 @@ def _drawn_cases():
     from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
     return [
         # (transform, method, uses, reads the gradient's draw)
-        (Kronecker(0.25, 0.25), "first_step", 8, True),
+        (Kronecker("1/4", "1/4"), "first_step", 8, True),
         (Rotated(), "first_step", 8, True),
         (Orthogonal(), "first_step", 8, True),
         (Balanced(), "first_step", 8, True),
@@ -1664,7 +1728,7 @@ def _one_use_cases():
     sign = SignOrthogonal(rank="one", momentum=0.0)
     grafts = (Grafted(Identity(memory_class="fixed"), Orthogonal()), Grafted(Orthogonal(), Elementwise(damped=False)))
     return (*(t for t in executed_transforms() if not isinstance(t, Balanced)), Balanced(tau=0.0), Balanced(tau=0.9),
-            sign, Kronecker(0.5, 0.5), *grafts,
+            sign, Kronecker("1/2", "1/2"), *grafts,
             *(PostSecondMoment(inner, block) for inner in (Orthogonal(), sign) for block in ("entry", "rows", "columns")))
 
 
@@ -1674,7 +1738,7 @@ def _unexecuted_cases():
     from tensor_engine.calculus import Elementwise, Kronecker, Rotated
     block = (Mono.of(width=1), Mono.of(width=1))
     return (Rotated(True, False, rank="one"), Rotated(False, True, rank="one"),
-            Rotated(block=block), Kronecker(0.5, 0.5, block=block),
+            Rotated(block=block), Kronecker("1/2", "1/2", block=block),
             Elementwise(moment="block"))
 
 
@@ -2813,7 +2877,6 @@ def test_a_loss_without_a_first_step_law_is_refused():
 def test_probe_group_constants_use_unprobed_theory():
     from tensor_engine.assumptions import SpectralProbe
     model = _small_model(MUON)
-    op = model.graph.ops[0]
     probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.array([16.] + [0.] * 15)})
     pure = step_constants(model, MUON, batch=8, betas=DEFAULT_BETAS)
     measured = step_constants(model, MUON, batch=8, probe=probe, betas=DEFAULT_BETAS)

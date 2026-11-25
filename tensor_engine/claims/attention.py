@@ -8,7 +8,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 from __future__ import annotations
 
 from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
-from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
@@ -53,7 +53,7 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
            (("size", F(1, 2)), ("weight", F(1)), ("noise", F(1)))),
     counts=("size",),
     terms_kind="identity",
-    term_constants=(1.0, 1.0),          # uniform weights: K^2 w^2 m^2 + K w^2 s^2
+    term_constants=(F(1), F(1)),          # uniform weights: K^2 w^2 m^2 + K w^2 s^2
     lean_identity=PROBABILITY + """
   (T : ℕ) (p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
   (∀ k, MemLp (ξ k) 2) →

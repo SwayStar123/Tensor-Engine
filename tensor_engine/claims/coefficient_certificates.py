@@ -138,7 +138,7 @@ from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
-from .core import Claim
+from .core import Claim, lean_q
 from .updates import NEWTON_SCHULZ_BAND
 
 if TYPE_CHECKING:
@@ -947,7 +947,7 @@ class Config:
 
 def _unsupported_norm(op: Op) -> str | None:
     """Why a norm has no reading (only an RMSNorm over its trailing feature dims has one), or None."""
-    kind = op.attrs.get("norm_kind", "rms")
+    kind = op.attrs["norm_kind"]
     if kind != "rms":
         return {"layer": "LayerNorm", "l2": "L2 normalisation"}.get(kind, f"norm kind {kind!r}")
     return None if op.attrs["over"].axes is None else f"a norm over executed axes {op.attrs['over']}"
@@ -2181,16 +2181,10 @@ def certify_derivation(run, optimizer, gauge, eta_range=BOXES["eta"]):
 
 # ----- Lean rendering --------------------------------------------------------------------------------------------
 
-def _q(x: Fraction) -> str:
-    x = Fraction(x)
-    s = str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
-    return f"({s})" if x < 0 or x.denominator != 1 else s
-
-
 def _lean_expr(e: Expr, index: dict[str, int]) -> str:
     kind = e[0]
     if kind == "lit":
-        return f"(.lit {_q(e[1])})"
+        return f"(.lit {lean_q(e[1])})"
     if kind == "theta":
         return f"(.theta {index[e[1]]})"
     if kind == "pi":
@@ -2201,17 +2195,17 @@ def _lean_expr(e: Expr, index: dict[str, int]) -> str:
         return f"(.{kind} {_lean_expr(e[1], index)})"
     if kind == "sqrt":
         lo, hi = e[2]
-        return f"(.atom .sqrt {_lean_expr(e[1], index)} ⟨{_q(lo)}, {_q(hi)}⟩)"
+        return f"(.atom .sqrt {_lean_expr(e[1], index)} ⟨{lean_q(lo)}, {lean_q(hi)}⟩)"
     if kind == "gauss":
         lo, hi = e[3]
         return (f"(.atom (.gauss .{act_lower.LEAN_MOMENT[e[1]]}) {_lean_expr(e[2], index)} "
-                f"⟨{_q(lo)}, {_q(hi)}⟩)")
+                f"⟨{lean_q(lo)}, {lean_q(hi)}⟩)")
     if kind == "cdf":
         lo, hi = e[3]
-        return f"(.atom (.cdf {e[1]}) {_lean_expr(e[2], index)} ⟨{_q(lo)}, {_q(hi)}⟩)"
+        return f"(.atom (.cdf {e[1]}) {_lean_expr(e[2], index)} ⟨{lean_q(lo)}, {lean_q(hi)}⟩)"
     if kind == "arctan":
         lo, hi = e[2]
-        return f"(.atom .arctan {_lean_expr(e[1], index)} ⟨{_q(lo)}, {_q(hi)}⟩)"
+        return f"(.atom .arctan {_lean_expr(e[1], index)} ⟨{lean_q(lo)}, {lean_q(hi)}⟩)"
     raise ValueError(kind)
 
 
@@ -2254,7 +2248,7 @@ def render_lean_file(name: str, description: str, tgts: list[Target], cert: Cert
               "  box := ["]
     for i, n in enumerate(cert.names):
         lo, hi = cert.box[n]
-        lines.append(f"    ⟨{_q(lo)}, {_q(hi)}⟩{',' if i < len(cert.names) - 1 else ''}  -- {i}: {n}")
+        lines.append(f"    ⟨{lean_q(lo)}, {lean_q(hi)}⟩{',' if i < len(cert.names) - 1 else ''}  -- {i}: {n}")
     lines.append("  ]")
     lines.append("  coefs := [")
     owners = [t for t in tgts if t.certified for _ in t.entries]       # the target of each coefficient, in order
@@ -2266,7 +2260,7 @@ def render_lean_file(name: str, description: str, tgts: list[Target], cert: Cert
             lines.append(f"    --   claims: {', '.join(t.cites)}; assumptions: {', '.join(t.assumptions) or '-'}")
         lines.append(f'    ⟨"{_text(label)}",')
         lines.append(f"      {_lean_expr(expr, index)},")
-        lines.append(f"      ⟨{_q(lo)}, {_q(hi)}⟩⟩{sep}")
+        lines.append(f"      ⟨{lean_q(lo)}, {lean_q(hi)}⟩⟩{sep}")
     lines.append("  ]")
     lines += ["", "/-- Kernel evaluation of the exact interval checker on the certificate. -/",
               "theorem checks : check certificate = true := by decide +kernel", ""]
@@ -2278,14 +2272,14 @@ def render_lean_file(name: str, description: str, tgts: list[Target], cert: Cert
                   "   misses its interval, and one that contains 0, are rejected. -/",
                   "theorem rejects_wrong_bound :",
                   f'    check {{ certificate with coefs := [⟨"wrong bound", {e},',
-                  f"      ⟨{_q(hi + width + 1)}, {_q(hi + 2 * width + 2)}⟩⟩] }} = false := by",
+                  f"      ⟨{lean_q(hi + width + 1)}, {lean_q(hi + 2 * width + 2)}⟩⟩] }} = false := by",
                   "  decide +kernel", "",
                   "theorem rejects_empty_box :",
                   "    check { certificate with box := certificate.box.set 0 ⟨1, 0⟩ } = false := by",
                   "  decide +kernel", "",
                   "theorem rejects_bound_with_zero :",
                   f'    check {{ certificate with coefs := [⟨"bound containing zero", {e},',
-                  f"      ⟨{_q(-hi)}, {_q(hi)}⟩⟩] }} = false := by",
+                  f"      ⟨{lean_q(-hi)}, {lean_q(hi)}⟩⟩] }} = false := by",
                   "  decide +kernel", ""]
     lines += [f"end TensorEngine.Coefficients.{name}", ""]
     return "\n".join(lines)

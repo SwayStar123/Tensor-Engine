@@ -64,31 +64,31 @@ def prediction_of(delta, init_rms=None, zero_delta=(), zero_init=()):
 # ---------------------------------------------------------------- slopes of known curves
 
 def test_constant_exponent_is_recovered_by_the_mean_the_seeds_and_the_last_doubling():
-    fit = c.fit_module(by_ratio(lambda r, s: 3.0 * r ** 0.1))
+    fit = c.fit_module(by_ratio(lambda r, s: 3.0 * r ** 0.1), varying=False)
     assert fit.status == "fit" and verdict(fit, 0.0) == c.PASS
     assert fit.slope == pytest.approx(0.1) and fit.last == pytest.approx(0.1)
     assert fit.seed_slopes == pytest.approx((0.1, 0.1, 0.1))
-    steep = c.fit_module(by_ratio(lambda r, s: r ** -0.5))
+    steep = c.fit_module(by_ratio(lambda r, s: r ** -0.5), varying=False)
     assert steep.slope == pytest.approx(-0.5) and verdict(steep, 0.0) == c.FAIL
 
 
 def test_a_fit_passes_against_the_prediction_not_against_zero():
-    fit = c.fit_module(by_ratio(lambda r, s: r ** -1.0))
+    fit = c.fit_module(by_ratio(lambda r, s: r ** -1.0), varying=False)
     assert [verdict(fit, e) for e in (-1.0, -0.85, 0.0, -0.7, None)] == [c.PASS, c.PASS, c.FAIL, c.FAIL, c.FAIL]
 
 
 def test_slope_of_each_doubling_on_a_transient_and_on_a_constant_exponent():
     ratios = (1, 2, 4, 8, 16, 32)
-    transient = c.fit_module(by_ratio(curve([0.0, 0.8, 1.4, 1.8, 2.0, 2.1]), ratios=ratios))
+    transient = c.fit_module(by_ratio(curve([0.0, 0.8, 1.4, 1.8, 2.0, 2.1]), ratios=ratios), varying=False)
     assert transient.steps == pytest.approx((0.8, 0.6, 0.4, 0.2, 0.1)) and transient.last == pytest.approx(0.1)
-    constant = c.fit_module(by_ratio(lambda r, s: r ** 0.5, ratios=ratios))
+    constant = c.fit_module(by_ratio(lambda r, s: r ** 0.5, ratios=ratios), varying=False)
     assert constant.steps == pytest.approx((0.5,) * 5) and constant.slope == pytest.approx(0.5)
-    assert c.fit_module(by_ratio(lambda r, s: r ** 0.3, ratios=(1, 2, 4))).last == pytest.approx(0.3)
+    assert c.fit_module(by_ratio(lambda r, s: r ** 0.3, ratios=(1, 2, 4)), varying=False).last == pytest.approx(0.3)
 
 
 def test_flattening_transient_fails_on_the_mean_but_its_last_doubling_is_flat():
     # log2 values 0, -0.6, -0.8, -0.8 at ratios 1, 2, 4, 8: least-squares slope -1.3 / 5, last doubling 0
-    fit = c.fit_module({r: [2.0 ** y] * 3 for r, y in zip(c.RATIOS, (0.0, -0.6, -0.8, -0.8))})
+    fit = c.fit_module({r: [2.0 ** y] * 3 for r, y in zip(c.RATIOS, (0.0, -0.6, -0.8, -0.8))}, varying=False)
     assert fit.slope == pytest.approx(-0.26) and fit.last == pytest.approx(0.0, abs=1e-12)
     assert verdict(fit, 0.0) == c.FAIL
     assert fit.steps == pytest.approx((-0.6, -0.2, 0.0), abs=1e-12)
@@ -96,13 +96,13 @@ def test_flattening_transient_fails_on_the_mean_but_its_last_doubling_is_flat():
 
 def test_seeds_too_noisy_to_resolve_the_allowance_are_underpowered():
     # seed slopes 0, 0, 0.6: the mean slope is 0.2, within the allowance but not resolved by 3 seeds
-    fit = c.fit_module(by_ratio(lambda r, s: r ** (0.6 if s == 2 else 0.0)))
+    fit = c.fit_module(by_ratio(lambda r, s: r ** (0.6 if s == 2 else 0.0)), varying=False)
     assert fit.slope == pytest.approx(0.2)
     assert verdict(fit, 0.0) == c.UNDERPOWERED
     assert c.verdicts({"m": fit}, {"m": 0.0})["m"].seeds_needed > len(fit.seed_slopes)
     assert (min(fit.seed_slopes), max(fit.seed_slopes)) == pytest.approx((0.0, 0.6))
-    assert verdict(c.fit_module(by_ratio(lambda r, s: r ** 0.5)), 0.0) == c.FAIL
-    assert verdict(c.fit_module(by_ratio(lambda r, s: r ** (0.05 * s))), 0.0) == c.PASS
+    assert verdict(c.fit_module(by_ratio(lambda r, s: r ** 0.5), varying=False), 0.0) == c.FAIL
+    assert verdict(c.fit_module(by_ratio(lambda r, s: r ** (0.05 * s)), varying=False), 0.0) == c.PASS
 
 
 def test_the_slope_band_is_the_allowance_plus_the_t_margin_of_the_seed_spread():
@@ -114,7 +114,7 @@ def test_the_slope_band_is_the_allowance_plus_the_t_margin_of_the_seed_spread():
     edge = c.FINITE_SIZE + margin
 
     def at(mean):
-        return c.fit_module(by_ratio(lambda r, s: r ** (mean + spread * (s - 1))))
+        return c.fit_module(by_ratio(lambda r, s: r ** (mean + spread * (s - 1))), varying=False)
 
     assert [verdict(at(m), 0.0) for m in (edge - 0.03, -edge + 0.03, edge + 0.03, -edge - 0.03)] == [
         c.PASS, c.PASS, c.FAIL, c.FAIL]
@@ -122,10 +122,10 @@ def test_the_slope_band_is_the_allowance_plus_the_t_margin_of_the_seed_spread():
 
 
 def test_zero_and_non_finite_modules_are_not_fitted():
-    assert c.fit_module(by_ratio(lambda r, s: 0.0)).status == "structural_zero"
-    some = c.fit_module(by_ratio(lambda r, s: 0.0 if r == 8 else 1.0))
+    assert c.fit_module(by_ratio(lambda r, s: 0.0), varying=False).status == "structural_zero"
+    some = c.fit_module(by_ratio(lambda r, s: 0.0 if r == 8 else 1.0), varying=False)
     assert some.status == "zero_in_some_runs" and verdict(some, 0.0) == c.FAIL
-    broken = c.fit_module(by_ratio(lambda r, s: math.nan if s == 1 else 1.0))
+    broken = c.fit_module(by_ratio(lambda r, s: math.nan if s == 1 else 1.0), varying=False)
     assert broken.status == "non_finite" and verdict(broken, 0.0) == c.FAIL
 
 
@@ -812,7 +812,8 @@ def test_analysis_runs_on_real_records_with_zero_modules_checked_against_the_eng
     zeros = {}
     for arm in c.ARMS:
         rs = [r for r in records if r["arm"] == arm]
-        fits = {n: c.fit_module(by) for n, by in c.pooled(rs, "delta").items()}
+        vary = c.varying_copies(rs, "delta")
+        fits = {n: c.fit_module(by, varying=n in vary) for n, by in c.pooled(rs, "delta").items()}
         zeros[arm] = {n for n, f in fits.items() if f.status == "structural_zero"}
         assert f"zero: {'; '.join(sorted(zeros[arm]))}" in text
     assert "fourier" in zeros["engine"] and zeros["engine"] <= prediction.zero["delta"]

@@ -131,28 +131,29 @@ SDE_FIXED_MATCHING = Claim(
 
 SDE_HORIZON_RESPONSE = Claim(
     name="sde_horizon_response",
-    used_by="sde.schedule (eta exponent = h - response + displacement)",
-    statement=("The learning rate matches the run's drift and diffusion to the displacement Delta it travels: over "
-               "K = (B/D)^-1 steps (exponent -h) a step of lr times the response, mean exponent m and integrated "
-               "covariance Gamma, drifts lr K m ~ Delta and diffuses lr^2 K Gamma ~ Delta^2. In exponents both hold "
-               "iff lr = h - m + Delta and 2 m - Gamma = h: Delta moves lr only, never the family condition. The "
-               "response cancels exactly by the AdamW change of variables: with eta = c h b/a, eps = e b, "
-               "lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay step is "
-               "-c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l theta]."),
-    terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1))),),
+    used_by="sde.schedule (emitted lr exponent, including an asserted duration on a derived joint match)",
+    statement=("For step-count exponent K = -h, drift matching gives lr = h - m + Delta, with m = u for drift "
+               "alone. Joint matching also requires 2 m - Gamma = h. A derived joint match adds (gamma_D - matched) "
+               "times the parameter's tokens scale, with gamma_D asserted and matched the tokens power of the "
+               "baseline lr plus gain minus Delta."),
+    bounds=Bounds.EXACT,
+    terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1)), ("duration_shift", F(1))),),
     lean_identity="""
-(∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
-  0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
-  -(c * h * b / a) * rho *
-      (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
-    -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)) ∧
-∀ (lr K m Gamma dl : ℝ),
+(∀ (lr K m dl : ℝ),
+  lr + K + m = dl ↔
+    lr = {c0_horizon} * (-K) + {c0_response} * m + {c0_displacement} * dl) ∧
+(∀ (lr K m Gamma dl : ℝ),
   (lr + K + m = dl ∧ 2 * lr + K + Gamma = 2 * dl) ↔
-    (lr = {c0_horizon} * (-K) + {c0_response} * m + {c0_displacement} * dl ∧ 2 * m - Gamma = -K)
+    (lr = {c0_horizon} * (-K) + {c0_response} * m + {c0_displacement} * dl ∧
+      2 * m - Gamma = -K)) ∧
+(∀ (K m dl gainD gammaD : ℝ),
+  let baseline := {c0_horizon} * (-K) + {c0_response} * m + {c0_displacement} * dl
+  baseline + {c0_duration_shift} * (gammaD - (baseline + gainD - dl)) = gammaD - gainD + dl)
 """,
     lean_scaling="""
-∀ (N h r dl : ℝ), 0 < N →
-  N ^ h * N ^ dl / N ^ r = N ^ ({c0_horizon} * h + {c0_response} * r + {c0_displacement} * dl)
+∀ (N h r dl s : ℝ), 0 < N →
+  N ^ h * N ^ dl / N ^ r * N ^ s =
+    N ^ ({c0_horizon} * h + {c0_response} * r + {c0_displacement} * dl + {c0_duration_shift} * s)
 """,
 )
 
@@ -356,7 +357,7 @@ GRADIENT_NOISE_SCALE = Claim(
     counts=("batch",),                  # B counts examples; B_noise is a task statistic, read at 1
     terms_kind="identity",
     power=1,
-    term_constants=(1.0, 1.0),          # 1 + B_noise / B, exactly
+    term_constants=(F(1), F(1)),          # 1 + B_noise / B, exactly
     lean_identity="(" + PROBABILITY + """
   (d B : ℕ) (G θ0 : Fin d → ℝ) (H C : Fin d → Fin d → ℝ) (L0 a c T : ℝ) (L : (Fin d → ℝ) → ℝ)
   (ξ : Fin B → Ω → Fin d → ℝ) (g : Ω → Fin d → ℝ),

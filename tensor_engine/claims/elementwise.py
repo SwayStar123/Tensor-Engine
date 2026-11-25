@@ -942,7 +942,7 @@ BROADCAST_BACKWARD_SUM = Claim(
     terms=((("copies", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("noise", F(1)))),
     counts=("copies",),
     terms_kind="identity",
-    term_constants=(1.0, 1.0),          # K^2 m^2 + K s^2 at equal moments
+    term_constants=(F(1), F(1)),          # K^2 m^2 + K s^2 at equal moments
     lean_identity=PROBABILITY + """
   (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n),
   (∀ c, MemLp (ξ c) 2) →
@@ -1027,7 +1027,7 @@ RESIDUAL_FORWARD = Claim(
     terms=((("stream", F(1)),), (("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)))),
     counts=("depth",),
     terms_kind="identity",
-    term_constants=(1.0, 1.0),          # x0^2 + L factor^2 s^2 at equal moments
+    term_constants=(F(1), F(1)),          # x0^2 + L factor^2 s^2 at equal moments
     lean_identity=PROBABILITY + """
   (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ),
   (∀ l, MemLp (b l) 2) →
@@ -1220,7 +1220,9 @@ RESHAPE_BACKWARD_SCATTER = Claim(
 CONCAT_FORWARD = Claim(
     name="concat_forward",
     used_by=("the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the "
-             "parts; total = the largest part's size) and the training term of its backward"),
+             "parts; total = the largest part's size) and the training term of its backward. A positions concat's "
+             "parts all have the output's feature dims (size = total), so each reads its own scale: no position "
+             "joins features, and the max is the per-position envelope, not a position-weighted mean"),
     statement=("The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square "
                "ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share "
                "m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so "
@@ -1236,7 +1238,7 @@ CONCAT_FORWARD = Claim(
            (("b", F(1)), ("size_b", F(1, 2)), ("total", F(-1, 2)))),
     counts=("size_a", "size_b", "total"),
     terms_kind="identity",
-    term_constants=(1.0, 1.0),          # (m ms(a) + n ms(b)) / (m + n), exactly
+    term_constants=(F(1), F(1)),          # (m ms(a) + n ms(b)) / (m + n), exactly
     lean_identity="""
 ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
   ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b ∧

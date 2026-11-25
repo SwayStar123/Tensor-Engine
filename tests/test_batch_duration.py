@@ -22,18 +22,19 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
 from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
-from tensor_engine.grades import CONSTANT, Grade, State
+from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
-from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
-                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
+from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
+                               FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
+                               HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
-                               parameter_schedules, schedule)
+                               eps_premise, parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -48,6 +49,10 @@ WEAK = TrainingScale.noise_dominated(duration_exponent=MATCHED)    # A ~ D^-1/2,
 def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
     return TrainingScale(A, sigma, axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                          mean_noise_ratio=1, duration_exponent=duration_exponent, **kwargs)
+
+
+SIGNAL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                       mean_noise_ratio=100)      # mean-dominated on the family: gamma_D unasserted, lr drift-only
 
 
 def test_schedule_uses_parameter_exposure_scaling():
@@ -130,22 +135,16 @@ def test_adam_regime_rows_off_the_family_are_refused(scale):
     assert schedule(Elementwise(), scale).lr == Undetermined(NO_ISO_HORIZON_FAMILY)
 
 
-def test_complete_d_p_schedule_keeps_paper_claim_separate_from_engine_result():
-    result = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2")))
-    engine = {
-        "lr": result.lr,
-        "weight_decay": result.weight_decay,
-        "one_minus_beta1": result.one_minus_beta1,
-        "one_minus_beta2": result.one_minus_beta2,
-        "eps": result.eps,
-        "steps": result.steps,
-    }
-    for quantity, paper_claim in ref.COMPLETE_D_P_SCHEDULE.items():
-        key = ("COMPLETE_D_P_SCHEDULE", quantity)
-        if key in ref.KNOWN_DISAGREEMENTS:
-            assert engine[quantity] != paper_claim
-        else:
-            assert engine[quantity] == paper_claim
+def test_complete_d_p_schedule_differs_from_the_engine_in_eps_alone_by_the_recorded_factor():
+    """Every Complete(d)P Table 1 field is the engine's matched-horizon schedule on the noise-dominated family but eps,
+    the one recorded disagreement: theirs is the engine's times the recorded factor."""
+    result = ref.at_matched_horizon(Elementwise(), TrainingScale.noise_dominated(duration_exponent=None))
+    assert [key for key in ref.KNOWN_DISAGREEMENTS if key[0] == "COMPLETE_D_P_SCHEDULE"] == [
+        ("COMPLETE_D_P_SCHEDULE", "eps")]
+    for quantity, paper in ref.COMPLETE_D_P_SCHEDULE.items():
+        engine = getattr(result, quantity)
+        expected = paper - ref.COMPLETE_D_P_EPS_OVER_ENGINE if quantity == "eps" else paper
+        assert engine == expected, quantity
 
 
 @pytest.mark.parametrize("transform", [Elementwise(), Elementwise(memory_class="hybrid"),
@@ -209,10 +208,13 @@ def test_crossing_and_missing_ranges_are_undetermined():
 
 
 def test_fractional_power_corner_is_a_dominance_boundary():
-    fractional_boundary = TrainingScale(
-        Mono.of(batch="1/3"), axis_ranges=(("batch", 1, 1000),), mean_noise_ratio=0.1
-    )._dominant("x", Mono())
-    assert fractional_boundary == (None, "x: A and noise meet at a boundary of the stated axis ranges")
+    """1/10 1000^(1/3) = 1 exactly: a boundary; the float 0.1 is 1/10 + 5.6e-18, so its corner is past 1 and the
+    regimes cross inside the range (decided exactly, no log tolerance)."""
+    def dominant(ratio):
+        return TrainingScale(Mono.of(batch="1/3"), axis_ranges=(("batch", 1, 1000),),
+                             mean_noise_ratio=ratio)._dominant("x", Mono())
+    assert dominant(Fraction(1, 10)) == (None, "x: A and noise meet at a boundary of the stated axis ranges")
+    assert dominant(0.1) == (None, "x: A and noise cross inside the stated axis ranges")
 
 
 def test_dominance_uses_the_stated_relative_constant():
@@ -868,10 +870,96 @@ def test_innovations_exclude_a_skewed_stationary_response():
         TrainingScale(innovations="heavy_tailed")
 
 
-def test_epsilon_constant_offset_is_derived():
-    result = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2"), epsilon_response="fixed_dominant"))
-    assert result.eps == Mono()
-    assert result.lr == Mono.of(batch=1, tokens="-1/2")
+DAMPED = [Elementwise(), Elementwise(power=2), Elementwise(moment="block"), Elementwise(power=2, moment="factored"),
+          Kronecker("1/4", "1/4"), Kronecker("1/2", "1/2"), Rotated(True, True), AdEMAMix(), Corrected()]
+
+
+def _damped_records(transform):
+    """The damped quantities' gradient degrees and the power eps enters the step at once it replaces them."""
+    data = transform_rule_data(transform)
+    damped = {grade for quantity in data.damping for grade in quantity.grades}
+    assert not any(grade.first for grade in damped)        # second-moment quantities: their scale is b's
+    (power,) = data.output.without(data.damping, MARK).powers_of(MARK)
+    return sorted({grade.gradient for grade in damped}), power
+
+
+def _premise(assumes, name):
+    (stated,) = _eps_premises(assumes)
+    assert stated.name == name
+    return stated.statement
+
+
+@pytest.mark.parametrize("scale", [ranged(Mono.of(tokens="-1/2")), SIGNAL], ids=["noise", "signal"])
+@pytest.mark.parametrize("transform", DAMPED, ids=str)
+def test_each_eps_premise_states_the_power_its_schedules_read(transform, scale):
+    """Co-scaled eps is b (the root second moment's scale) times its damped quantities' gradient degree, the degree
+    its premise states; `FIXED_DOMINANT` holds eps constant and keeps lr * eps^p and the per-step decay, p the power
+    the records give eps in the step and its premise states. b moves along batch noise-dominated and along tokens
+    mean-dominated."""
+    (degree,), power = _damped_records(transform)
+    co_scaled = schedule(transform, scale)
+    dominant = schedule(transform, replace(scale, epsilon_response="fixed_dominant"))
+    assert co_scaled.eps == scale.moments()[1] * degree and dominant.eps == Mono()
+    assert dominant.lr == co_scaled.lr + co_scaled.eps * power
+    assert dominant.weight_decay_decoupled == co_scaled.weight_decay_decoupled
+    statement = _premise(co_scaled.assumes, CO_SCALED_EPS)
+    assert f"eps -> {Mono.of(c=degree)} eps" in statement
+    # Along duration the kept eps ratio is stated as resting on an assumption about path averages, never as derived.
+    assert "Assumed, not derived" in statement and "path averages carry no D power" in statement
+    assert f"fixes only lr * {Mono.of(eps=power)} (" in _premise(dominant.assumes, DOMINANT_EPS)
+
+
+@pytest.mark.parametrize("scale", [ranged(Mono.of(tokens="-1/2")), SIGNAL], ids=["noise", "signal"])
+def test_a_shared_eps_states_its_degrees_and_no_rescaling(scale):
+    """One eps added to quantities of two gradient degrees (a graft's parts') takes the smaller of their scales; its
+    premise names the degrees and claims no rescaling identity, and its dominant premise the records' power."""
+    graft = Grafted(Elementwise(), Elementwise(power=2))
+    degrees, power = _damped_records(graft)
+    assert len(degrees) == 2
+    co_scaled = schedule(graft, scale)
+    scales = [scale.moments()[1] * degree for degree in degrees]
+    assert co_scaled.eps in scales and all(co_scaled.eps.le(other) for other in scales)
+    statement = _premise(co_scaled.assumes, CO_SCALED_EPS)
+    assert f"gradient degrees {', '.join(map(str, degrees))}: no rescaling" in statement and "g -> c g" not in statement
+    dominant = schedule(graft, replace(scale, epsilon_response="fixed_dominant"))
+    assert f"fixes only lr * {Mono.of(eps=power)} (" in _premise(dominant.assumes, DOMINANT_EPS)
+
+
+def _eps_premises(assumes):
+    return [a for a in assumes if a.name in (CO_SCALED_EPS, DOMINANT_EPS)]
+
+
+@pytest.mark.parametrize("memory", ["slow", "hybrid", "fixed"])
+def test_an_emitted_eps_states_its_response(memory):
+    """A damped eps factor carries its response's premise, the same whether the user declares it or not."""
+    adam = Elementwise(memory_class=memory)
+    data = transform_rule_data(adam)
+    scale = ranged(Mono.of(tokens="-1/2"))
+    for declared, dominant in ((None, False), ("co_scaled", False), ("fixed_dominant", True)):
+        stated = _eps_premises(schedule(adam, replace(scale, epsilon_response=declared)).assumes)
+        assert stated == [eps_premise(data, dominant)]
+        assert stated[0].name == (DOMINANT_EPS if dominant else CO_SCALED_EPS)
+
+
+@pytest.mark.parametrize("transform,scale", [
+    (LION.transform, ranged(Mono.of(tokens="-1/2"))), (Identity(), ranged(Mono.of(tokens="-1/2"))),
+    (Elementwise(), ranged(Mono.of(tokens="-1/2"), epsilon_response="undetermined")),
+    (Elementwise(), ranged(Mono())),        # off the family: eps refused
+])
+def test_no_eps_premise_without_an_emitted_eps(transform, scale):
+    result = schedule(transform, scale)
+    assert not is_mono(result.eps)
+    assert not _eps_premises(result.assumes)
+
+
+@pytest.mark.parametrize("response,dominant", [(None, False), ("co_scaled", False), ("fixed_dominant", True)])
+def test_the_shipped_rules_carry_the_eps_premise(response, dominant):
+    training = replace(WEAK, epsilon_response=response)
+    expected = [eps_premise(transform_rule_data(ADAM.transform), dominant)]
+    for optimizer, premises in ((ADAM, expected), (LION, [])):
+        derivation = derive_for(mlp(), optimizer)
+        for rule in parameterize(derivation, optimizer, training=training).values():
+            assert _eps_premises(rule.assumes) == premises, optimizer
 
 
 @pytest.mark.parametrize("field", ["rho3", "eps_bias"])
@@ -961,8 +1049,6 @@ def test_fixed_memory_ignores_unused_first_moment_crossing():
 MEAN = TrainingScale(Mono(), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)), mean_noise_ratio=4)    # a = b = A = 0
 HALF = Mono.of(batch="1/2", tokens="-1/2")
 DRIFT = Mono.of(batch=1, tokens=-1)
-SIGNAL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                       mean_noise_ratio=100)
 
 
 @pytest.mark.parametrize("transform, scale, lr, update", [

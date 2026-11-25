@@ -146,7 +146,7 @@ def test_damped_adam_is_below_the_sign_and_matches_its_exact_form(eps_rel):
     A, gs, q = model("equicorrelated")
     n = 128
     g = gs[0]
-    w, gam, S = pos_var(A, g), pos_gamma(A, g, q), gram(A)[q, q]
+    w, gam = pos_var(A, g), pos_gamma(A, g, q)
     eps = eps_rel * math.sqrt(w)
     squares, forms = [], []
     for seed in SEEDS:

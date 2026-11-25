@@ -49,16 +49,16 @@ from typing import Callable
 
 import numpy as np
 
-from .core import PROBABILITY, Claim, _computed, claim_exports
+from .._scalar import exact_ratio, finite_real, integer_count
+from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
 AREA = "StepConstants"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Attention",
                                  "TensorEngine.Proofs.AdamPositions.General")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
-# Muon's executed quintic (`torch_optim.orthogonalise`), the coefficients of claims.NEWTON_SCHULZ_SPECTRAL (the Lean text
-# of `step_first_order_gain` spells them as the decimals 3.4445, -4.7750, 2.0315; a test ties both to the executed constants)
-# the iterate p^5(1) lies in this enclosure (proved in `step_first_order_gain`; the value is 0.69643640946975...)
+_NS_COEFFICIENTS = (("ns_a", Fraction(34445, 10000)), ("ns_b", Fraction(-47750, 10000)), ("ns_c", Fraction(20315, 10000)))
+# The enclosure of p^5(1) proved in `step_first_order_gain`.
 NS_FIVE_STEPS_ENCLOSURE = (Fraction(69643, 100000), Fraction(69644, 100000))
 
 
@@ -152,8 +152,7 @@ STEP_FIRST_ORDER_GAIN = ConstClaim(
 (({k_ns_lo} : ℝ) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ∧
   (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ≤ {k_ns_hi})
 """,
-    constants=(("ns_a", Fraction(34445, 10000)), ("ns_b", Fraction(-47750, 10000)), ("ns_c", Fraction(20315, 10000)),
-               ("ns_lo", NS_FIVE_STEPS_ENCLOSURE[0]), ("ns_hi", NS_FIVE_STEPS_ENCLOSURE[1])),
+    constants=(*_NS_COEFFICIENTS, ("ns_lo", NS_FIVE_STEPS_ENCLOSURE[0]), ("ns_hi", NS_FIVE_STEPS_ENCLOSURE[1])),
 )
 
 STEP_GAIN_GAUSSIAN = ConstClaim(
@@ -401,29 +400,80 @@ def wishart_inv_width(w: float, fan_in: float) -> float:  # boundary: float — 
     return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
 
 
-def quintic_divided_difference(a: float, b: float, c: float,  # boundary: float — numeric step constant
-                               steps: int, s: float, t: float) -> float:
-    """D_steps(s, t) = (t p^steps(t) - s p^steps(s)) / (t^2 - s^2) of ``p(x) = a*x + b*x^3 + c*x^5``, by the recurrence
-    of the claim."""
-    if s == -t and s != 0:
+def _quintic(a, b, c, x):
+    return a * x + b * x ** 3 + c * x ** 5
+
+
+def _quintic_recurrence(a, b, c, u, v, divided, companion):
+    """Yield the paired updates, leaving the final companion unevaluated."""
+    local = a + b * (u ** 2 + v ** 2) + c * (u ** 4 + u ** 2 * v ** 2 + v ** 4)
+    cross = u * v * (b + c * (u ** 2 + v ** 2))
+    yield local * divided + cross * companion
+    yield local * companion + cross * divided
+
+
+_DIVIDED_START, _COMPANION_START = 1, 0
+
+
+def quintic_divided_difference(constants, *, steps: int, s: float, t: float) -> float:  # boundary: float — numeric step constant
+    """Evaluate the claim's recurrence, including the repeated-input limits."""
+    try:
+        steps = integer_count(steps, minimum=0)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("quintic_divided_difference requires a nonnegative integer step count") from exc
+    try:
+        a, b, c = (float(finite_real(constants[name])) for name in ("ns_a", "ns_b", "ns_c"))
+        s, t = map(finite_real, (s, t))
+        exact_s, exact_t = exact_ratio(s), exact_ratio(t)
+    except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("quintic_divided_difference requires finite real inputs and exact ratios for s and t") from exc
+    if exact_s and exact_s == -exact_t:
         raise ValueError("quintic_divided_difference is undefined for opposite inputs")
-    divided, companion = 1.0, 0.0
-    for _ in range(steps):
-        local = a + b * (s ** 2 + t ** 2) + c * (s ** 4 + s ** 2 * t ** 2 + t ** 4)
-        local_companion = s * t * (b + c * (s ** 2 + t ** 2))
-        divided, companion = (local * divided + local_companion * companion,
-                              local * companion + local_companion * divided)
-        s = a * s + b * s ** 3 + c * s ** 5
-        t = a * t + b * t ** 3 + c * t ** 5
+    divided, companion = float(_DIVIDED_START), float(_COMPANION_START)
+    try:
+        for step in range(steps):
+            recurrence = _quintic_recurrence(a, b, c, s, t, divided, companion)
+            divided = next(recurrence)
+            if step == steps - 1:
+                break
+            companion = next(recurrence)
+            s = _quintic(a, b, c, s)
+            t = _quintic(a, b, c, t)
+        finite = math.isfinite(divided)
+    except (OverflowError, FloatingPointError) as exc:
+        raise ValueError("quintic_divided_difference requires a finite result") from exc
+    if not finite:
+        raise ValueError("quintic_divided_difference requires a finite result")
     return divided
 
 
-def _quintic_local(u: str, v: str) -> tuple[str, str]:
-    return (f"(a + b * ({u} ^ 2 + {v} ^ 2) + c * ({u} ^ 4 + {u} ^ 2 * {v} ^ 2 + {v} ^ 4))",
-            f"({u} * {v} * (b + c * ({u} ^ 2 + {v} ^ 2)))")
+@dataclass(frozen=True)
+class _LeanTerm:
+    """Render the recurrence's arithmetic with Lean's operator precedence."""
+
+    text: str
+    precedence: int = 4
+
+    def _at(self, precedence: int) -> str:
+        return self.text if self.precedence >= precedence else f"({self.text})"
+
+    def __add__(self, other: _LeanTerm) -> _LeanTerm:
+        return _LeanTerm(f"{self._at(1)} + {other._at(2)}", 1)
+
+    def __mul__(self, other: _LeanTerm) -> _LeanTerm:
+        return _LeanTerm(f"{self._at(2)} * {other._at(3)}", 2)
+
+    def __pow__(self, exponent: int) -> _LeanTerm:
+        return _LeanTerm(f"{self._at(4)} ^ {exponent}", 3)
 
 
-_LOCAL, _LOCAL_COMPANION = _quintic_local("p^[k] s", "p^[k] t")
+def _quintic_lean() -> tuple[str, str, str]:
+    a, b, c, x, u, v, d, e = map(_LeanTerm, ("a", "b", "c", "x", "p^[k] s", "p^[k] t", "D k s t", "C k s t"))
+    divided, companion = _quintic_recurrence(a, b, c, u, v, d, e)
+    return _quintic(a, b, c, x).text, divided.text, companion.text
+
+
+_POLYNOMIAL, _DIVIDED_NEXT, _COMPANION_NEXT = _quintic_lean()
 
 QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
     name="quintic_divided_difference",
@@ -440,25 +490,26 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
                "+-t "
                "the quotients; for s = t != 0 D = (P(s) + s P'(s)) / (2 s), C = (s P'(s) - P(s)) / (2 s); at 0, D = "
                "P'(0) = a^k, "
-               "C = 0. The last conjunct identifies Muon's executed polynomial as such a p (`Updates.nsPoly`, a = "
-               "3.4445, "
-               "b = -4.7750, c = 2.0315, the one `step_first_order_gain` and the Newton--Schulz identity iterate). "
+               "C = 0. The last conjunct identifies `Updates.nsPoly` with the coefficients read by "
+               "the divided difference. "
                "The matrix derivative (Daleckii--Krein) and Stein bridge remain open (stated as `first-step "
                "coherence ratios`)."),
     terms=(),
-    formula=quintic_divided_difference,
+    constants=_NS_COEFFICIENTS,
+    evaluator=quintic_divided_difference,
+    bounds=Bounds.EXACT,
     lean_identity=f"""
-(∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →
-  ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = 1 ∧ C 0 s t = 0) →
-  (∀ k s t, D (k + 1) s t = {_LOCAL} * D k s t + {_LOCAL_COMPANION} * C k s t ∧
-    C (k + 1) s t = {_LOCAL} * C k s t + {_LOCAL_COMPANION} * D k s t) →
+(∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = {_POLYNOMIAL}) →
+  ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = {_DIVIDED_START} ∧ C 0 s t = {_COMPANION_START}) →
+  (∀ k s t, D (k + 1) s t = {_DIVIDED_NEXT} ∧
+    C (k + 1) s t = {_COMPANION_NEXT}) →
   ∀ k, (∀ s t, s ≠ t → s ≠ -t →
       D k s t = (t * p^[k] t - s * p^[k] s) / (t ^ 2 - s ^ 2) ∧
       C k s t = (s * p^[k] t - t * p^[k] s) / (t ^ 2 - s ^ 2)) ∧
     (∀ s, s ≠ 0 → D k s s = (p^[k] s + s * deriv (p^[k]) s) / (2 * s) ∧
       C k s s = (s * deriv (p^[k]) s - p^[k] s) / (2 * s)) ∧
     (D k 0 0 = a ^ k ∧ C k 0 0 = 0 ∧ deriv (p^[k]) 0 = a ^ k)) ∧
-(∀ x : ℝ, Updates.nsPoly x = 3.4445 * x + -4.7750 * x ^ 3 + 2.0315 * x ^ 5)
+(∀ x : ℝ, Updates.nsPoly x = {{k_ns_a}} * x + {{k_ns_b}} * x ^ 3 + {{k_ns_c}} * x ^ 5)
 """,
 )
 

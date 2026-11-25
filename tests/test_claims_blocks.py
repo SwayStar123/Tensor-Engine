@@ -477,7 +477,6 @@ def test_random_stream_matches_limit(rho):
     dh, m, tau = 3, 400, 1.5
     g = gen(70 + int(10 * rho))
     runs = [_random_stream_run(dh, m, tau, rho, g) for _ in range(12)]
-    stat = torch.cat([r[0] for r in runs])
     gram = torch.stack([r[1] for r in runs]).mean(0)
     # the Gram averages n iid products per run: Var(x0 x1) = 1 + rho^2 and Var(x0^2) = 2 (x0, x1 jointly N, corr rho)
     entries = len(runs) * m * dh
@@ -946,7 +945,7 @@ def test_training_limit_numeric_and_nondegenerate():
     """The witness (deterministic orthogonal stream, G = I): the head average of the squared one-step change of the last
     position's value channel 0 equals its Gaussian-expectation limit (`Blocks.twit_step_positive`, positive for eta != 0
     and a nonzero loss gradient): finite-width average vs Monte Carlo of the limit with iid N(0, 1) rows."""
-    S, dh, tau, eta, T = 2, 3, 1.0, 0.8, 0
+    S, dh, tau, eta = 2, 3, 1.0, 0.8
     ys = torch.tensor([0.9, -0.6], dtype=D)
     g = gen(81)
     sq = []

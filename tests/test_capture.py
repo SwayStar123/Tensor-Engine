@@ -22,6 +22,7 @@ from tensor_engine.claims import capture as capture_claims
 from tensor_engine.claims.capture import KEY_POSITION_NULL, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
 from tensor_engine.filter_transforms import Corrected
+from tensor_engine.frontend import Traced
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
@@ -265,7 +266,7 @@ def test_capture_recorder_observes_executed_route_selection(selection):
     if configuration is not None:
         configuration.bias.copy_(torch.tensor([-10.0, 10.0]))
     shared = torch.tensor([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]])
-    recorder = _CaptureRecorder(_RoutedCaptureModule(configuration), (shared,), {})
+    recorder = _CaptureRecorder(_RoutedCaptureModule(configuration), (shared,), Traced(Graph(), {}))
     recorder.run(shared)
     route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
     selected = recorder.selections[route_node.name]
@@ -282,7 +283,7 @@ def test_capture_recorder_records_selection_from_state_updating_loss_forward():
     module = _RoutedCaptureModule(configuration)
     module.train()
     shared = torch.tensor([[1.0, 10.0], [2.0, 20.0]])
-    recorder = _CaptureRecorder(module, (shared,), {})
+    recorder = _CaptureRecorder(module, (shared,), Traced(Graph(), {}))
     output = recorder.run(shared)
     loss = output.square().sum()
     route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
@@ -294,7 +295,7 @@ def test_capture_recorder_records_selection_from_state_updating_loss_forward():
     assert configuration.selection(torch.zeros(2, 2), 1, None).eq(1).all()
 
     module.eval()
-    probe = _CaptureRecorder(module, (shared,), {})
+    probe = _CaptureRecorder(module, (shared,), Traced(Graph(), {}))
     probe.run(shared)
     torch.testing.assert_close(configuration.bias, torch.tensor([-1.0, 1.0]))
 

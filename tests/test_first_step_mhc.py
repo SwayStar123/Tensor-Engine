@@ -99,7 +99,7 @@ def _over_one(monkeypatch, mutant=False):
             dw, dx = backward(g)
             if over == 1:
                 seen.append(g.radial)
-                if mutant and g.radial != 1.0:
+                if mutant and g.projected:
                     dx = dataclasses.replace(dx, radial=None)
             return dw, dx
         return out, back
@@ -155,7 +155,7 @@ def test_a_one_source_mix_hands_its_values_the_executed_share(a):
     rest, mean = 256, 0.5
     _, backward = mix_module.mixed_stream(sc, op, Stat(1.0, along=Along(mean)), Stat(1.0, along=Along(0.0)), 1, 4,
                                           rest, 1.0)
-    _, dx = backward(Stat(1.0, along=Along(0.0, cov), radial=(1 - a) ** 2))
+    _, dx = backward(Stat(1.0, along=Along(0.0, cov), radial=(1 - a) ** 2, projected=True))
     share, se = _executed_share(a, cov, mean, rest=rest)
     band = bands.z(2) * se
     assert share == pytest.approx(dx.radial, abs=band)

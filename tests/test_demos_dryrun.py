@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scipy import stats
+from scipy import optimize, stats
 import torch
 import torch.nn.functional as F
 
@@ -23,10 +23,11 @@ from experiments.demos.vast import run
 from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
+from tensor_engine import finite_width as fw
+from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.tp.kappa import FirstStep
 from tests import bands
 from tests.known_misses import listed
 
@@ -39,6 +40,15 @@ def no_refusals(monkeypatch):
     """The plan's tests run with no variant refused, independent of the registered predictions.json (its own test reads
     it); a test refusing one sets `plan.refused` itself."""
     monkeypatch.setattr(plan, "refused", dict)
+
+
+@pytest.fixture
+def engine_none(monkeypatch):
+    """The gate's mechanics for a "none" prediction: the Engine cells predicted "none" (registered: "undetermined", off
+    the sign crossover's plateau, `predictions.plateau`), the others as registered."""
+    registered = plan.expected_drift
+    monkeypatch.setattr(plan, "expected_drift",
+                        lambda variant, arm: "none" if arm == "engine" else registered(variant, arm))
 
 
 def tiny(variant, arm="engine", depth=None):
@@ -83,17 +93,17 @@ def _paired(variant):
 
 @lru_cache(maxsize=None)
 def _pair_part(name):
-    return architecture_part.pair_part(name, _paired, replicas=2, virtual=4)
+    return architecture_part.pair_part(name, _paired)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", list(plan.PAIRS))
-def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures(name):
+def test_architecture_part_reports_every_group_once_without_first_steps_and_unit_exposures(name):
     """Every B group once, matched (to its namesake when A has one, else to A-only groups) or unmatched with why (dense's
     four attention blocks are ambiguous for a hybrid's one); the shared embedding, final norm and head match their
     namesakes and each FFN does or is ambiguous between layers whose first steps are not shown equal; every A group
-    matched or listed unmatched; every engine arm runs; κ undetermined with its refusal, else a positive number; every
-    exposure, so every ratio, 1."""
+    matched or listed unmatched; every engine arm runs; no first step run (κ is `tp.kappa.estimate`'s, per match);
+    every exposure, so every ratio, 1."""
     part = _pair_part(name)
     cfgs = {variant: _paired(variant) for variant in plan.PAIRS[name]}
     models = {variant: architecture_part.graph_model(cfg) for variant, cfg in cfgs.items()}
@@ -118,9 +128,7 @@ def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_uni
     steps += [group.first_step for group in part.groups.values()]
     for variant, cfg in cfgs.items():
         assert architecture_part.refusal(cfg) is None, variant
-    for step in steps:
-        assert (isinstance(step, Undetermined) and step.reason
-                or isinstance(step, FirstStep) and 0 < step.error < step.kappa < math.inf), step
+    assert all(isinstance(step, Undetermined) and step.reason == "first steps not run" for step in steps)
     for variant, model in models.items():
         for group, rule in model.rules.items():
             exposure = rule.exposure.constant * Fraction(rule.exposure.scale.value(model.shape.ratios))
@@ -202,7 +210,7 @@ def test_compared_seeds_run_on_seed_ones_finite_block():
     assert {c["seed"] for c in configs if c["arm"] == "mup"} == set(plan.COMPARED[:plan.MUP_SEEDS])
 
 
-def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds():
+def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds(engine_none):
     """dense's optimum at -9, the hybrids' own at -8: kda's fixed there stops at the first look, gdn's drifting 3τ per
     doubling continues to the second; X lists each hybrid's Engine at -9, every width, on the first look's 8 seeds
     (`plan.fixed_seeds`) whatever look the hybrid's gate is at, and nothing else."""
@@ -465,13 +473,16 @@ def test_drift_test_fails_a_width_without_an_interior_minimum():
         assert (verdict, slope) == ("FAIL", None) and "no interior minimum" in why, expected
 
 
-def test_a_mixed_prediction_has_no_test(monkeypatch):
-    """"mixed": (None, None, None) before any test, even on curves whose gate would raise `verdicts.NoOptimum`."""
+def test_an_untested_prediction_is_reported_descriptively():
+    """"mixed" and "undetermined" (`plan.UNTESTED`): no verdict, the gate's slope and bounds as `verdicts.optimum_drift`
+    gives them, or its `verdicts.NoOptimum` message where the data show no optimum (a FAIL for a tested prediction)."""
     axis = [math.log2(width) for width in plan.WIDTHS]
     assert plan.drift_test(_gate_input(broken=2), axis, plan.TAU, "none")[0] == "FAIL"
-    monkeypatch.setattr(verdicts, "optimum_drift", lambda *args, **kwargs: pytest.fail("tested a mixed prediction"))
-    for curves in (_gate_input(), _gate_input(broken=2)):
-        assert plan.drift_test(curves, axis, plan.TAU, "mixed") == (None, None, None)
+    found = verdicts.optimum_drift(_gate_input(), axis, plan.TAU)
+    for untested in plan.UNTESTED:
+        assert plan.drift_test(_gate_input(), axis, plan.TAU, untested) == (None, found["slope"], sorted(found["bounds"]))
+        verdict, slope, why = plan.drift_test(_gate_input(broken=2), axis, plan.TAU, untested)
+        assert verdict is None and slope is None and "interpolant" in why
 
 
 def test_only_no_optimum_is_a_fail_and_any_other_error_propagates(one_variant, predicting, monkeypatch):
@@ -575,7 +586,7 @@ def test_arm_d_reads_a_finished_run_without_its_loss_as_an_error_and_a_diverged_
     pair = _export(scale=2.0)
     monkeypatch.setattr(arm_d, "inputs", lambda: {"gdn": pair})
     rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr + 9) ** 2} for variant in ("dense", "gdn")
-            for lr in plan.registered([], variant, "engine", plan.PROXY)]
+            for lr in plan.registered([], variant, "engine", plan.PROXY)] + _anchor("gdn", -9.0)
     first = plan.arm_d_config("dense", -9.0, {pair["stepped"]["dense"][0]: plan.ARM_D_SCAN[0]}, 1)
     lost = rows + [{**first, "finished": True}]
     for call in (lambda: plan.arm_d_plan(lost, pair), lambda: analyze.arm_d_verdicts(lost)):
@@ -618,7 +629,8 @@ def _seed_one(rows, width, lrs, slope):
 
 def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_variant, predicting):
     """Seed 1 falling below the d2048 grid is extended two lrs at a time, EXTENSION_ROUNDS times; then the optimum is
-    beyond the grid: "beyond grid, consistent" for a predicted fall, FAIL for a predicted rise; a bracket stops it."""
+    beyond the grid: "beyond grid, consistent" for a predicted fall, FAIL for a predicted rise, no verdict for an
+    untested one; a bracket stops it."""
     widths = {width: sweep.half_grid(-9.0, plan.POINTS["width"]) for width in plan.WIDTHS[1:]}
     base = [row for row in _curves("dense", "sp", _fixed(-9.0)) + _curves("dense", "engine", _fixed(-9.0))
             if not (row["width"] == plan.WIDTHS[-1] and row["arm"] == "sp")]
@@ -635,6 +647,7 @@ def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_v
     assert plan.phase_configs("Wx", rows) == ([], [])
     assert _verdicts(predicting, rows, "falls")["dense", "sp"][1] == "beyond grid, consistent"
     assert _verdicts(predicting, rows, "rises")["dense", "sp"][1] == "FAIL"
+    assert all(_verdicts(predicting, rows, untested)["dense", "sp"][1] is None for untested in plan.UNTESTED)
     bracketed = _seed_one(base, plan.WIDTHS[-1], [*widths[plan.WIDTHS[-1]], low - 1], slope=1.0)
     bracketed += [{**plan.config("dense", "sp", plan.WIDTHS[-1], low - 0.5, 1), plan.LOSS: -100.0}]    # interior best
     assert plan.extension(bracketed, "dense", "sp", plan.WIDTHS[-1]) == []
@@ -694,7 +707,7 @@ def test_headline_without_a_margin_has_no_verdict(two_architectures, monkeypatch
     assert all(record["interval"][1] < 0 for record in found.values())
 
 
-def test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor():
+def test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor(engine_none):
     """Δ from the compared seeds (here the first look's) at seed 1's best ± 1 (-9.5, -9, -8.5); none where they curve
     down there (they then fail every look's gate: all of them)."""
     rows = _curves("dense", "engine", _fixed(-9.0))
@@ -932,7 +945,8 @@ def test_pair_at_depth_eight_matches_every_attention_block_by_role():
     """dense and gdn traced at depth 8 (two gdn patterns): dense's eight attention blocks and gdn's two (blocks 3 and
     7) share one role per projection, nothing of dense is a role only it has, and gdn's delta-rule projections are
     roles only gdn has."""
-    groups = {variant: predictions._variant(tiny(variant, depth=8))[1] for variant in ("dense", "gdn")}
+    cfgs = {variant: tiny(variant, depth=8) for variant in ("dense", "gdn")}
+    groups = {variant: predictions._variant(cfg, cfg)[1] for variant, cfg in cfgs.items()}     # its own run
     found = predictions._pair("dense", "gdn", groups)
     assert found["only_A"] == []
     wq = [role for role in found["shared"] if "blocks.0.mixer.wq.weight" in role["A"]]
@@ -949,7 +963,7 @@ def test_architecture_part_renders_one_line_per_pair_naming_its_blockers():
     costs = plan.arm_d_cost(pairs)
     lines = architecture_part.render({"pairs": pairs}).split("\n")
     assert lines == [architecture_part.BEGIN, "",
-                     f"- **dense → gdn**: fires. Runs {sum(costs['fires']['runs'].values())}, "
+                     f"- **dense → gdn**: {architecture_part.FIRES}. Runs {sum(costs['fires']['runs'].values())}, "
                      f"{costs['fires']['gpu_hours']:.1f} GPU-h before extensions.",
                      f"- **dense → gdn**: cannot fire: dense's engine arm refuses: engine derivation issues. Runs "
                      f"{sum(costs['refused']['runs'].values())}, {costs['refused']['gpu_hours']:.1f} GPU-h before "
@@ -970,6 +984,43 @@ def test_registered_predictions_are_current_and_no_variant_is_refused():
     assert data["pairs"].keys() == plan.PAIRS.keys()
     for name, pair in data["pairs"].items():
         assert (pair["A"], pair["B"]) == plan.PAIRS[name], name
+    for variant, dump in data["variants"].items():     # onsets at the run's uses per step, not the trace's
+        run = predictions.proxy_config(variant)
+        hard = fw.SignAction(declared(run.batch_seqs * run.seq, "hard uses")).onsets(plan.TAU).slope
+        found = dump["plateau"]["width"]
+        assert found["onsets"] == [pytest.approx(hard)] * 2
+        assert found["off"] == sorted(found["off"]) and len(found["off"]) == found["of"] > 0
+        assert found["fans"][1] < hard
+        for drift in dump["drift"].values():     # no update mismatch: "none" by exponents, off the plateau here
+            untested = drift["width"]["direction"] == "undetermined"
+            assert untested == (not drift["width"]["update"]) and untested == (drift["width"]["interval"] is None)
+
+
+def test_a_sign_stepped_arm_has_no_none_and_its_plateau_is_read_at_the_runs_shape():
+    """`predictions.plateau` enumerates the stepped sign reads from the graph, not from the trace's crossovers: traced at
+    one use per step (no crossover recorded, P_eff = 1) both reads (fans 32, 64) are listed and past the slope onset
+    5 (pi / 2 - 1); run at 200 times the trace's tokens (T = 200, onset 5 (100 pi - 1) = 1566) both are off it. A
+    "none" is "undetermined", with no slope interval, for any sign-stepped arm, on its plateau too (P_eff does not fix
+    the optimum's drift); it stands for an arm with no sign read (SGD), and a "falls" is kept. Uses that are not per
+    traced token are refused."""
+    from tensor_engine import ADAM, SGD, derive_for
+    from tensor_engine.claims import SIGN_UPDATE_COHERENCE
+    from tests.test_finite_width import head
+    none = {"direction": "none", "interval": ["0", "0"], "update": {}, "init": {}, "factors": {}}
+    undetermined = {**none, "direction": "undetermined", "interval": None}
+    d = derive_for(head(base_uses=1), ADAM)
+    assert not [c for cs in d.crossovers.values() for c in cs if c.claim == SIGN_UPDATE_COHERENCE.name]
+    at_trace, at_run = (predictions.plateau(d, ADAM, "width", scale, 1) for scale in (1, 200))
+    assert at_trace == {"off": [], "of": 2, "fans": [32, 64], "onsets": [pytest.approx(5 * (math.pi / 2 - 1))] * 2}
+    assert at_run["off"] == ["W1", "head"] and at_run["onsets"][0] == pytest.approx(5 * (100 * math.pi - 1))
+    assert predictions._undetermined(none, at_trace) == predictions._undetermined(none, at_run) == undetermined
+    unsigned = predictions.plateau(derive_for(head(base_uses=1), SGD), SGD, "width", 200, 1)
+    assert unsigned == {"off": [], "of": 0, "fans": None, "onsets": None}
+    assert predictions._undetermined(none, unsigned) == none
+    falls = {**none, "direction": "falls", "interval": ["-1", "0"]}
+    assert predictions._undetermined(falls, at_run) == falls
+    with pytest.raises(ValueError, match="not per token"):
+        predictions.plateau(derive_for(head(base_uses=2), ADAM), ADAM, "width", 1, 4)
 
 
 def test_graph_model_holds_every_block_of_an_untraced_depth():
@@ -981,33 +1032,39 @@ def test_graph_model_holds_every_block_of_an_untraced_depth():
     assert sorted(p.numel() for p in model.parameters()) == sorted(p.numel() for p in arms.construct(cfg).parameters())
 
 
-def _match(name, kappa, exposure=1.0):
-    return {"name": name, "kappa": kappa, "why": None, "exposure": exposure}
+def _match(name, ratio, exposure=1.0, relative_se=1e-3):
+    """A match whose κ_g/κ_h estimate is ``ratio`` (None: undetermined) with standard error ``relative_se`` · ratio."""
+    if ratio is None:
+        return {"name": name, "exposure": exposure, "ratio": None, "ratio_se": None, "ratio_rounding": None,
+                "ratio_why": "first-step constants refused: an L2 norm"}
+    return {"name": name, "exposure": exposure, "ratio": ratio, "ratio_se": relative_se * ratio, "ratio_rounding": 0.0,
+            "ratio_why": None}
 
 
-def _export(exposure=1.0, scale=1.0, **engine_arm):
+def _export(exposure=1.0, scale=1.0, relative_se=1e-3, **engine_arm):
     """A synthetic arm (d) export (`arm_d`'s module doc) of the pair dense → gdn: a matched group, the two factors of a
-    composed map matched to one A group, a gated, an unmatched and an undetermined one; κ ratios scaled by ``scale``."""
-    def group(kappa, matches, share="1", gates=(), unmatched=None, why=None):
-        return {"kappa": kappa, "why": why, "matches": matches, "share": share, "gates": list(gates),
-                "unmatched": unmatched}
-    groups = {"w1": group(2.0, [_match("w1", 2.0 * scale, exposure)]),
-              "f_down": group(1.0, [_match("a", 2.0 * scale)], share="1/2"),
-              "f_up": group(1.0 / scale, [_match("a", 2.0 * scale)], share="1/2"),
-              "gate": group(1.0, [_match("gate", 2.0)], gates=["w1"]),
-              "new": group(1.0, [], unmatched="no candidate"),
-              "odd": group(None, [_match("odd", 1.0)], why="first-step constants refused: an L2 norm")}
-    return {"A": "dense", "B": "gdn", "engine_arm": {"dense": None, "gdn": None, **engine_arm},
+    composed map matched to one A group, a gated, an unmatched and an undetermined one; κ ratios scaled by ``scale``,
+    each with standard error ``relative_se`` · ratio."""
+    def group(matches, share="1", gates=(), unmatched=None):
+        return {"matches": matches, "share": share, "gates": list(gates), "unmatched": unmatched}
+    groups = {"w1": group([_match("w1", scale, exposure, relative_se)]),
+              "f_down": group([_match("a", 2.0 * scale, relative_se=relative_se)], share="1/2"),
+              "f_up": group([_match("a", 2.0 * scale**2, relative_se=relative_se)], share="1/2"),
+              "gate": group([_match("gate", 2.0)], gates=["w1"]),
+              "new": group([], unmatched="no candidate"),
+              "odd": group([_match("odd", None)])}
+    return {"A": "dense", "B": "gdn", "replicas": 12, "engine_arm": {"dense": None, "gdn": None, **engine_arm},
             "stepped": {"dense": ["w1", "a", "gate", "odd"], "gdn": list(groups)}, "groups": groups}
 
 
 def test_arm_d_conversion_follows_the_export():
-    """c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) on the converted groups; U = gated, unmatched and κ
-    undetermined; b at the match's optimum, an unmatched group at A's; e_h/e_g ≠ 1 refused without α̂."""
+    """c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) on the converted groups, κ_g/κ_h the paired estimate; U =
+    gated, unmatched and κ ratio undetermined; b at the match's optimum, an unmatched group at A's; e_h/e_g ≠ 1 refused
+    without α̂."""
     pair = _export(scale=2.0)
     optima = {"w1": -8.0, "a": -9.0, "gate": -10.0, "odd": -7.0}
     assert {h: kind for h, (kind, _) in arm_d.unconverted(pair).items()} == {
-        "gate": "gated", "new": "unmatched", "odd": "κ undetermined"}
+        "gate": "gated", "new": "unmatched", "odd": "κ ratio undetermined"}
     expected = {"w1": -8.0 + 1.0, "f_down": math.log2(0.5 * 2.0**-9 * 4.0), "f_up": math.log2(0.5 * 2.0**-9 * 4.0 * 2.0)}
     assert arm_d.conversion(pair, optima) == pytest.approx(expected)
     zero = {"w1": -8.0, "f_down": -9.0, "f_up": -9.0, "gate": -10.0, "new": -8.5, "odd": -7.0}
@@ -1020,13 +1077,129 @@ def test_arm_d_conversion_follows_the_export():
     assert any("needs α̂" in why for why in arm_d.blockers(routed, 3))
 
 
+def _anchor(variant, centre, noise=0.02):
+    """``variant``'s Engine fixed seeds on the proxy's registered grid, LOSS (lr − centre)² plus per-run noise: the
+    curvature `plan.curvature_interval` reads."""
+    return [{**plan.config(variant, "engine", plan.PROXY, lr, seed),
+             plan.LOSS: (lr - centre) ** 2 + random.Random(f"{lr} {seed}").gauss(0, noise)}
+            for lr in plan.registered([], variant, "engine", plan.PROXY) for seed in plan.fixed_seeds("engine")]
+
+
+def _relative_se(log_error):
+    """The relative se whose `arm_d.log_error` (2 SE band's lower endpoint, octaves) is ``log_error``: (1 − 2^−w) / SES."""
+    return (1 - 2.0 ** -log_error) / arm_d.SES
+
+
+def test_arm_d_log_error_is_the_bands_farthest_endpoint_and_replicas_scale_its_se_as_one_over_root_r():
+    """The band r ± 2 SE's farthest endpoint from r in log₂ (the lower: log₂(r / (r − 2 SE)), above the upper's); the
+    regression case r = 1, 2 SE = 1/6: the geometric half-width log₂(7/5)/2 = 0.243 passed τ = 1/4 while the lower
+    endpoint lies 0.263 octave from the applied ratio, so it now blocks; the plug-in count R at which the se scaled by
+    √(12/R) fits τ, R − 1 not; a band reaching 0 is infinitely far."""
+    match = _match("w1", 3.0, relative_se=0.05)
+    assert arm_d.log_error(match) == pytest.approx(math.log2(1 / 0.9)) and math.log2(1 / 0.9) > math.log2(1.1)
+    case = _match("w1", 1.0, relative_se=1 / 12)
+    assert math.log2(7 / 5) / 2 < 0.25 < arm_d.log_error(case) == pytest.approx(math.log2(6 / 5))
+    assert not arm_d.tolerance({"stepped": {"gdn": ["w1"]}, "B": "gdn", "replicas": 12, "groups": {
+        "w1": {"matches": [case], "share": "1", "gates": [], "unmatched": None}}}, 0.25)["w1"]["within"]
+    tau = 0.05
+    needed = arm_d.replicas(match, 12, tau)
+    def width(n):
+        return arm_d.log_error({**match, "ratio_se": match["ratio_se"] * math.sqrt(12 / n)})
+    assert width(needed) <= tau < width(needed - 1)
+    assert arm_d.log_error(_match("w1", 3.0, relative_se=0.5)) == math.inf
+
+
+def test_arm_d_plans_replicas_by_its_neediest_match_and_none_under_a_rounding_floor():
+    """A group's replica count is the most any of its matches needs; a match whose estimated rounding alone exceeds
+    the band's room (r (1 - 2^-tau)) gives no finite count, whatever the other matches need."""
+    tight, loose = _match("w1", 3.0, relative_se=0.05), _match("w2", 3.0, relative_se=0.02)
+    floored = {**_match("w3", 3.0, relative_se=0.001), "ratio_rounding": 3.0 * (1 - 2.0 ** -0.05)}
+    assert arm_d.replicas(floored, 12, 0.05) == math.inf
+    pair = {"stepped": {"gdn": ["w1"]}, "B": "gdn", "replicas": 12,
+            "groups": {"w1": {"matches": [loose, tight], "share": "1", "gates": [], "unmatched": None}}}
+    assert arm_d.tolerance(pair, 0.05)["w1"]["replicas"] == arm_d.replicas(tight, 12, 0.05)
+    pair["groups"]["w1"]["matches"].append(floored)
+    assert arm_d.tolerance(pair, 0.05)["w1"]["replicas"] == math.inf
+
+
+def test_arm_d_blockers_from_the_runs_shrink_tau_by_the_curvatures_bounds():
+    """τ = (h/2)√(κ_lcb/κ_ucb) from B's fixed seeds (the t interval of their second differences, recomputed here); a
+    pair the export's upper limit passes is blocked at it, named as an estimate; no positive κ_lcb blocks with no
+    budget."""
+    pair = _export(scale=2.0, relative_se=_relative_se(arm_d.RADIUS * 0.97))
+    rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr + 9) ** 2}
+            for variant in ("dense", "gdn") for lr in plan.registered([], variant, "engine", plan.PROXY)]
+    rows += _anchor("gdn", -9.0)
+    found = plan.losses(rows, "gdn", "engine", plan.PROXY)
+    draws = [(found[-9.5, s] - 2 * found[-9.0, s] + found[-8.5, s]) / verdicts.STEP**2
+             for s in plan.fixed_seeds("engine")]
+    spread = stats.t.isf(verdicts.LEVEL, len(draws) - 1) * np.std(draws, ddof=1) / math.sqrt(len(draws))
+    lcb, ucb = np.mean(draws) - spread, np.mean(draws) + spread
+    assert plan.curvature_interval(rows, "gdn") == pytest.approx((lcb, ucb))
+    assert arm_d.blockers(pair, 3) == []
+    blocked, tau = plan.arm_d_blockers(rows, pair)
+    assert tau == pytest.approx(verdicts.STEP / 2 * math.sqrt(lcb / ucb)) and tau < arm_d.RADIUS
+    assert len(blocked) == 1 and blocked[0].startswith(
+        f"κ ratio estimate wider than the loss budget: τ = {tau:.3g} octave at 12 replicas (estimated, not certified: ")
+    assert plan.arm_d_blockers(rows, _export(scale=2.0)) == ([], tau)
+    flat = [{**row, plan.LOSS: 1.0} if row["seed"] != 1 else row for row in rows]
+    assert plan.arm_d_blockers(flat, pair) == (
+        ["no loss budget: gdn's Engine curvature has no positive lower bound at the proxy"], None)
+
+
+def _worst_regret(tau, curvatures, budget):
+    """The largest Σ k_h y_h²/2 − budget over the log box |y_h| ≤ ``tau`` octaves (a convex form, so a corner) and over
+    the curvature allocations given (each summing to κ)."""
+    corners = np.array(np.meshgrid(*[[-tau, tau]] * curvatures.shape[1])).reshape(curvatures.shape[1], -1)
+    return float(np.max(curvatures @ corners**2 / 2)) - budget
+
+
+def test_arm_d_radius_is_the_largest_log_box_inside_the_regret_budget():
+    """τ against a numerical solve of the quadratic-in-log regret region: Δ = κh²/8 (`verdicts.tolerance`) with the
+    three groups' curvatures any split of κ (the vertices and random splits), so τ = h/2 whatever κ; a box just wider
+    breaks the budget."""
+    kappa = 3.7
+    budget = verdicts.tolerance(kappa)
+    splits = np.vstack([np.eye(3), np.random.default_rng(3).dirichlet(np.ones(3), size=50)]) * kappa
+    solved = optimize.brentq(lambda t: _worst_regret(t, splits, budget), 1e-6, 2.0, xtol=1e-14)
+    assert arm_d.radius(budget, kappa) == pytest.approx(solved, rel=1e-9)
+    assert arm_d.RADIUS == pytest.approx(solved, rel=1e-9) == verdicts.STEP / 2    # κ cancels
+    assert _worst_regret(solved * (1 + 1e-6), splits, budget) > 0
+    with pytest.raises(ValueError, match="no radius"):
+        arm_d.radius(0.0, 1.0)
+
+
+def test_arm_d_tolerance_passes_inside_tau_and_blocks_outside_naming_the_replica_count():
+    """A converted ratio passes iff its estimated band's farthest endpoint from r is within τ: just inside passes, just outside
+    blocks with `arm_d.replicas`' count; a smaller τ blocks what the export's upper limit passes; a blocked tolerance
+    is reported beside a refused α̂."""
+    inside = _export(scale=2.0, relative_se=_relative_se(arm_d.RADIUS * (1 - 1e-9)))
+    assert all(found["within"] for found in arm_d.tolerance(inside).values())
+    assert arm_d.blockers(inside, 3) == []
+    tau = arm_d.RADIUS * 0.9
+    assert arm_d.blockers(inside, 3, tau=tau)[0].startswith(f"κ ratio estimate wider than the loss budget: τ = {tau:.3g}")
+    outside = _export(scale=2.0, relative_se=_relative_se(arm_d.RADIUS * (1 + 1e-6)))
+    found = arm_d.tolerance(outside)
+    assert sorted(found) == ["f_down", "f_up", "w1"] and not any(g["within"] for g in found.values())
+    (blocked,) = arm_d.blockers(outside, 3)
+    assert blocked.startswith(f"κ ratio estimate wider than the loss budget: τ = {arm_d.RADIUS:.3g} octave (the "
+                              "export's upper limit) at 12 replicas (estimated, not certified: ")
+    needed = arm_d.replicas(outside["groups"]["w1"]["matches"][0], 12, arm_d.RADIUS)
+    assert found["w1"]["replicas"] == needed == 13
+    assert f"w1 off by up to {found['w1']['log_error']:.3g} octave, ~{needed} replicas would fit it (plug-in)" in blocked
+    routed = _export(exposure=0.25, scale=2.0, relative_se=0.3)
+    reasons = arm_d.blockers(routed, 3)
+    assert len(reasons) == 2 and reasons[0].startswith("κ ratio estimate wider") and "needs α̂" in reasons[1]
+
+
 def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
-    """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ Σ m²/2, 2σ²), σ = r κ h², the one-sided t
-    test at `verdicts.LEVEL` with seeds − 1 df; within the binomial band."""
+    """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ max m²/2, 2σ²) (Σ_C k_h ≤ κ, all on the
+    farthest moved group), σ = r κ h², the one-sided t test at `verdicts.LEVEL` with seeds − 1 df; within the
+    binomial band."""
     pair, seeds, r, draws = _export(scale=2.0), 3, 5.0, 20000
     expected = arm_d.power(pair, seeds, r=r)
     assert 0.2 < expected < 0.8
-    gain = sum(m * m for m in arm_d.moves(pair).values()) / 2
+    gain = max(m * m for m in arm_d.moves(pair).values()) / 2
     sigma = r * verdicts.STEP**2
     d = np.random.default_rng(5).normal(-gain, math.sqrt(2) * sigma, size=(draws, seeds))
     t = d.mean(axis=1) / (d.std(axis=1, ddof=1) / math.sqrt(seeds))
@@ -1095,6 +1268,7 @@ def test_arm_d_phase_scans_each_group_in_turn_then_runs_b_and_reads_the_rule(mon
 
     rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr - centre) ** 2} for variant in truth
             for lr in plan.registered([], variant, "engine", plan.PROXY)]    # phase P's seed 1: the proxy optima
+    rows += _anchor("gdn", centre)    # B's curvature bounds: the tolerance's τ
     rounds = 0
     while configs := plan.phase_configs("D", rows)[0]:
         rows += [{**c, plan.LOSS: loss(c)} for c in configs]
@@ -1125,15 +1299,14 @@ def test_arm_d_cost_counts_the_runs_and_waits_for_each_scan_step(monkeypatch):
 
 
 @pytest.mark.parametrize("name", list(plan.PAIRS))
-def test_every_hybrid_pair_is_held_back_by_kappas_readout_refusal(name):
-    """The export holds arm (d) back on each dense → hybrid pair: both engine arms run, but the TP limit's kappa refuses
-    every group for its shared readout's particle bias (`tp.kappa`), so no group converts and phase D notes the pair with
-    no runs."""
+def test_every_hybrid_pair_is_held_back_by_its_stale_export(name):
+    """The frozen export holds arm (d) back on each dense → hybrid pair: both engine arms run, but it predates
+    `tp.kappa.estimate`, so no paired ratio is estimated, no group converts and phase D notes the pair with no runs."""
     pair = arm_d.inputs()[name]
     assert (pair["A"], pair["B"]) == plan.PAIRS[name] and pair["engine_arm"] == dict.fromkeys(plan.PAIRS[name])
-    (route,) = {group["why"] for group in pair["groups"].values()}
-    assert "`KAPPA_PARTICLE_BIAS`" in route
-    assert {detail for kind, detail in arm_d.unconverted(pair).values() if kind == "κ undetermined"} == {route}
+    (route,) = {m["ratio_why"] for group in pair["groups"].values() for m in group["matches"]}
+    assert "predates `tp.kappa.estimate`" in route
+    assert {detail for kind, detail in arm_d.unconverted(pair).values() if kind == "κ ratio undetermined"} == {route}
     assert arm_d.conversion(pair, dict.fromkeys(pair["stepped"][pair["A"]], -9.0)) == {}
     blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))
     assert len(blocked) == 1 and blocked[0].startswith("no group is converted") and route in blocked[0]
@@ -1148,3 +1321,16 @@ def test_arm_d_inputs_are_current():
     if "regeneration" in listed("arm d inputs"):
         pytest.xfail("listed in tests/known_misses.py ('arm d inputs'): owned by pool task eba33f6e")
     assert architecture_part.stale() == [], "stale: python -m experiments.demos.architecture_part --write"
+
+
+def test_an_undetermined_cell_is_reported_without_a_test():
+    """The registered Engine cell is "undetermined" (`predictions.plateau`): its gate reports no verdict, so it stops
+    at the first look, and the slope and bounds `verdicts.optimum_drift` gives the same curves, descriptively."""
+    rows = _curves("dense", "engine", _fixed(-9.0))
+    assert plan.expected_drift("dense", "engine") == "undetermined"
+    levels = plan.look_levels(plan.LOOKS[0])
+    verdict, slope, bounds, tested = plan.width_gate(rows, "dense", "engine", FIRST, levels)
+    assert verdict is None and not tested and plan.compared(rows, "dense", "engine") == FIRST
+    curves = [plan.gate_curve(rows, "dense", "engine", width, FIRST) for width in plan.WIDTHS]
+    found = verdicts.optimum_drift(curves, [math.log2(width) for width in plan.WIDTHS], plan.TAU, levels)
+    assert slope == found["slope"] is not None and bounds == sorted(found["bounds"])

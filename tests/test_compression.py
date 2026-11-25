@@ -1588,7 +1588,6 @@ def test_the_compressed_block_traces_along_width_and_depth(traced):
     assert kinds.count("stop_gradient") == 2 and kinds.count("expand") == 3      # shared K = V head: MQA copies
     assert [op.attrs.get("along") for op in g.ops if op.kind == "concat"] == ["positions", "positions"]
     assert len(g.loss_inputs) == 2 and traced.stacks == {"blocks": "depth"}
-    ops = {op.output.name: op for op in g.ops}
     sink = next(op for op in g.ops if op.kind == "sink_softmax")
     assert sink.param.name == "blocks.0.attn.sink" and sink.attrs["keys"] == Mono() and sink.attrs["mask"] == "none"
     pooled = [op for op in g.ops if op.kind == "pool"]

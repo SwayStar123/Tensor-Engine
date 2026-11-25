@@ -9,7 +9,7 @@ import pytest
 from scipy import integrate, stats
 
 from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_interval, draws, non_inferior_passes, rate,
-                                      ratio_delta)
+                                      ratio_delta, removed_range_rule)
 from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_tolerance,
                                   equivalence_power, equivalent, non_inferior, seed_count, tolerance, vertex_weight)
 from experiments import verdicts
@@ -33,6 +33,18 @@ def test_constant_gap_beyond_tolerance_fails_at_any_seed_count(test, delta):
     assert not test(losses, reference, delta)
     losses, reference = paired([1.0, 2.0, 3.0, 0.0, 5.0], [3.0] * 5)
     assert not test(losses, reference, delta)
+
+
+@pytest.mark.parametrize("delta", [0.03125, 0.125])
+@pytest.mark.parametrize("gaps", [[0.03125] * 3, [0.0625, 0.078125, 0.046875]])
+def test_shared_seed_offset_leaves_paired_verdict_and_flips_range_rule(gaps, delta):
+    """The critique's case: the same seed-specific offset in both arms leaves the paired record unchanged at a fixed Δ,
+    while the removed range rule flips (dyadic values, so equality is exact)."""
+    base = paired([1.0] * 3, gaps)
+    shifted = paired([1.0, 1.125, 0.875], gaps)
+    assert verdicts.paired(*base, delta) == verdicts.paired(*shifted, delta)
+    assert verdicts.paired(*base, delta)["non_inferior"] == (delta == 0.125)
+    assert not removed_range_rule(*base) and removed_range_rule(*shifted)
 
 
 @pytest.mark.parametrize("test", TESTS)

@@ -5,8 +5,9 @@ Role matching requires equal `MATCHED_FIELDS`, transform, manifold and forward e
 Writes align by feeding structure (`_align`); paths into them rank candidates (`AGREEMENTS`, `_embedded`). Lone pairs
 match; units interchangeable by structure pair in graph order only where the units on each side are equivalent in
 everything compared, first steps included, which a Monte Carlo kappa never shows (`_paired`): stepped groups alike by
-structure stay ambiguous, so deep models do not match layer by layer. kappa is the width limit's (`tp.kappa`, Monte
-Carlo with its standard error), and kappa_g / kappa_h is given for every match whose two kappas are determined. Factor
+structure stay ambiguous, so deep models do not match layer by layer. kappa is read at the finite virtual width 2V
+(`tp.kappa`: Monte Carlo with its standard error, its particle bias to the width limit uncertified), and kappa_g /
+kappa_h is given for every match whose two kappas are determined. Factor
 chains match through their composite under `FACTORISED_RATE_SPLIT`. Step exponents and member counts are differences.
 Axes match by name; a symmetric product cannot distinguish value from gate (reported). See
 `docs/research/cross_arch_conversion.md` for Theorem S.
@@ -37,8 +38,8 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 class SourceMatch:
     """One matched source group: its first step (`GroupPart`), the exposure ratio e_h / e_g of the target group to it,
     ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_bounds`` its paired
-    interval (`tp.kappa.ratio`; None where undetermined), for the width limit only (`FirstStep.error` has no
-    finite-width term)."""
+    approximate, model-based interval at 2V (`tp.kappa.ratio`; None where undetermined): not a width-limit
+    interval."""
     name: str
     first_step: FirstStep | Undetermined
     exposure: Exposure
@@ -423,21 +424,23 @@ def _ratio(h: Exposure, g: Exposure) -> Exposure:
 
 def architecture_part(source, target, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int,
                       data: DataLaw, replicas: int = REPLICAS,
-                      virtual: int = VIRTUAL) -> ArchitecturePart:
+                      virtual: int = VIRTUAL, kappa: bool = True) -> ArchitecturePart:
     """Theorem S's architecture part from ``source`` (A) to ``target`` (B), two `torch_model.GraphModel`s (a traced
     graph with its derivation and rules at a shape) rendered for ``optimizer``. ``betas``, ``batch``, ``seq_len``,
     ``data``, ``replicas``, ``virtual``: the first steps' (`tp.kappa.first_steps`; the two models on the same replicas,
-    paired in their ratios). A group the limit refuses gets its kappa undetermined with why. Matching, exposures and shares are
-    reported regardless (units interchangeable by structure: `_paired`). Loaded rules have no recorded optimizer and
-    are refused, as is an optimizer differing from the rules' recorded update. The optimizer must be the same object or
-    have value-equal resolved descriptors."""
+    paired in their ratios). A group the limit refuses gets its kappa undetermined with why; ``kappa`` False runs no
+    first steps (each undetermined, which matching treats as it does a Monte Carlo kappa: never shown equal).
+    Matching, exposures and shares are reported regardless (units interchangeable by structure: `_paired`). Loaded
+    rules have no recorded optimizer and are refused, as is an optimizer differing from the rules' recorded update. The
+    optimizer must be the same object or have value-equal resolved descriptors."""
     source_axes, target_axes = source.graph.scaling_axes, target.graph.scaling_axes
     common = source_axes & target_axes
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
                                     for reached in (reached_a, reached_b)))
-    steps_a, steps_b = (_first_steps(m, optimizer, betas, batch, seq_len, data, replicas, virtual)
-                        for m in (source, target))
+    skipped = Undetermined("first steps not run")
+    steps_a, steps_b = (_first_steps(m, optimizer, betas, batch, seq_len, data, replicas, virtual) if kappa
+                        else dict.fromkeys(m.graph.params, skipped) for m in (source, target))
     a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
     b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)
     matcher = _Matcher(a, b)

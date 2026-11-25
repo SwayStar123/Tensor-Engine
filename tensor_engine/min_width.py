@@ -406,7 +406,8 @@ def _analyse(model, steps: list[Step], tensor, stated, predict) -> _Chain | Unde
         return Undetermined(dims)
     scales = [1.0] + [acts[k - 1][0].scale for k in range(1, len(mats))]
     sigmas = [m.std * s * math.sqrt(m.fan_in) for (_, m), s in zip(mats, scales)]
-    if any(not math.isclose(s, sigmas[1], rel_tol=1e-12) for s in sigmas[2:]):
+    squares = [_sigma_squared(m, s) for (_, m), s in zip(mats, scales)]
+    if any(square != squares[1] for square in squares[2:]):
         return Undetermined(f"the matrices after the first have different sigma {sigmas[1:]}: the claim has one "
                             "for them")
     problem = _grows(model, steps, [(step, m, x if k == 0 else None) for k, (step, m) in enumerate(mats)], dims)
@@ -568,6 +569,11 @@ def _program(steps: list[Step]) -> tuple[list[_Read], dict[int, Fraction]] | Und
     return reads, last[1]
 
 
+def _sigma_squared(matrix, scale) -> Fraction:
+    """(std * scale)^2 fan_in of the floats exactly: the layers' sigma equal iff their squares are."""
+    return (Fraction(matrix.std) * Fraction(scale)) ** 2 * matrix.fan_in
+
+
 def _residual_shape(reads: list[_Read], target: dict[int, Fraction]) -> tuple | str:
     """(a, c, phi, sigma) if the program is the residual MLP of `RESIDUAL_INIT_WINDOW` (up to the embedding's scale a,
     absorbed into s0: instruction 0 reads a graph input, instruction k >= 1 reads phi(a g^0 + c sum_(0<j<k) g^j) with
@@ -579,7 +585,7 @@ def _residual_shape(reads: list[_Read], target: dict[int, Fraction]) -> tuple | 
     first, blocks = reads[0], reads[1:]
     if first.reads[0] != "input":
         return f"{first.step.op.output.name!r} reads no graph input"
-    a, c, phi, sigma = Fraction(1), None, None, None
+    a, c, phi, sigma, square = Fraction(1), None, None, None, None
     for k, read in enumerate(blocks, start=1):
         name = read.step.op.output.name
         if read.reads[0] != "act":
@@ -587,10 +593,11 @@ def _residual_shape(reads: list[_Read], target: dict[int, Fraction]) -> tuple | 
         _, form, nonlin, scale = read.reads
         if set(form) != set(range(k)):
             return f"{name!r} does not read the stream of every earlier matrix"
-        mine = float(read.matrix.std * scale * math.sqrt(read.matrix.fan_in))
+        mine = _sigma_squared(read.matrix, scale)
         if phi is None:
-            a, phi, sigma = form[0], nonlin, mine
-        elif form[0] != a or nonlin != phi or not math.isclose(mine, sigma, rel_tol=1e-12):
+            a, phi, square = form[0], nonlin, mine
+            sigma = float(read.matrix.std * scale * math.sqrt(read.matrix.fan_in))
+        elif form[0] != a or nonlin != phi or mine != square:
             return f"{name!r} reads a different nonlinearity, embedding weight or sigma than the first block"
         for j in range(1, k):
             if c is None:
