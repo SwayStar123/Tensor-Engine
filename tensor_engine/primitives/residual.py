@@ -279,7 +279,7 @@ class Residual(Primitive):
 
     def keeps_stream_moment(self, op):
         """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2."""
-        return not _normalized(op) and centred_write(op.inputs[1]) is not None
+        return not _normalized(op) and centred_write(op.inputs[1], op.inputs[0]) is not None
 
     def base_value(self, op, bases, graph):
         """At least its stream input's where it keeps the stream's mean square (`keeps_stream_moment`); centred where
@@ -287,7 +287,7 @@ class Residual(Primitive):
         x = bases[0]
         if x is None or x.side not in (EXACT, AT_LEAST) or not self.keeps_stream_moment(op):
             return None
-        return Base(x.value, AT_LEAST, centred=x.centred & centred_write(op.inputs[1]))
+        return Base(x.value, AT_LEAST, centred=x.centred & centred_write(op.inputs[1], op.inputs[0]))
 
     def floor_rows(self, op):
         return op.output.dims if _normalized(op) else None

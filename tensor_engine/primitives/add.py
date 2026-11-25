@@ -31,7 +31,7 @@ class Add(Primitive):
                 continue
             if zero_write(other):
                 return base
-            write = centred_write(other)
+            write = centred_write(other, op.inputs[i])
             if write is not None and base.side in (EXACT, AT_LEAST):
                 return Base(base.value, AT_LEAST, centred=base.centred & write)
         return None

@@ -1677,3 +1677,56 @@ def test_disjoint_upstream_intervals_leave_no_supported_region():
     from tensor_engine.solve import _inside, _intersected
     assert _intersected([{"width": (5.0, math.inf)}, {"width": (0.0, 2.0)}]) == {"width": None}
     assert _inside(1.0, None, "above") is None
+
+
+# ----- O22: base values through streams and centred writes -----
+
+def _centred_stream(write_source: str) -> Graph:
+    """tokens -> embed (fresh) -> a stream whose block writes ``write_source``: "fresh" W(gelu(s)), "zero" a
+    zero-initialised W, "self" the stream negated (not independent of it) -> a LayerNorm over d -> U."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=64), g.dim("d", base_size=32, width=1)
+    s = g.stream(g.linear(g.input("tokens", vocab), n, "embed"), "s", depth=ONE)
+    if write_source == "self":
+        write = g.scale(s, Mono(), "write", base_factor=-0.5)
+    else:
+        write = g.linear(g.act(s, "gelu", name="act"), n, "W")
+        if write_source == "zero":
+            g.params["W"].zero_init = True
+    h = g.residual(s, write, "res", scale=ONE)
+    g.loss(g.linear(g.norm(h, "ln", kind="layer", eps=P402_EPS, gain=False), vocab, "U"))
+    return g
+
+
+@pytest.mark.parametrize("write_source, side", [("fresh", AT_LEAST), ("zero", AT_LEAST), ("self", None)])
+def test_a_stream_keeps_its_starts_moment_only_under_a_write_independent_of_it(write_source, side):
+    """A fresh or zero write keeps at least the embedding's mean square (a lookup: 1) on the stream and after the
+    update; a write computed from the stream itself (x - x/2, the break-it repro) keeps none."""
+    d = derive_for(_centred_stream(write_source), ADAM, init_independent_of=("depth",))
+    for name in ("s", "res"):
+        base = declared_base(d.graph.tensors[name], d.graph)
+        assert (None if base is None else base.side) == side
+        assert base is None or base.value == pytest.approx(1.0)
+
+
+def test_the_derived_lower_sides_hold_on_the_shipped_executor():
+    """Over 4 blocks of fresh writes, at the base build, in expectation (the seeds' mean within 3 standard errors): the
+    stream's and the update's mean square are at least the embedding's (1), and the LayerNorm's centred moment at
+    least (1 - 1/32) of it."""
+    import numpy as np
+
+    from tensor_engine.validate import backward_pass
+    d = derive_for(_centred_stream("fresh"), ADAM, init_independent_of=("depth",))
+    ln = _norm(d, "ln")
+    moment, ratio, side = of(ln).eps_moment(ln, [d.forward["res"]], [declared_base(ln.inputs[0], d.graph)])
+    assert side == AT_LEAST and ratio == pytest.approx(P402_EPS / (1 - 1 / 32))
+    found = {"s": [], "res": [], "var": []}
+    for seed in range(4 * SEEDS):
+        recorded = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=8, seq=8, seed=seed,
+                                 base_depth={"s": 4}, data=None, derivation=d, init_independent_of=("depth",))[-2]
+        for name in ("s", "res"):
+            found[name].append(_rows(recorded[name]).detach().pow(2).mean().item())
+        found["var"].append(_rows(recorded["res"]).detach().var(-1, unbiased=False).mean().item())
+    for name, bound in (("s", 1.0), ("res", 1.0), ("var", 1 - 1 / 32)):
+        values = np.array(found[name])
+        assert values.mean() + 3 * values.std(ddof=1) / np.sqrt(len(values)) >= bound, (name, values)

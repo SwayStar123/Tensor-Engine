@@ -1480,7 +1480,8 @@ def _input_base(t: Tensor) -> Base | None:
 
 def floor_bound(op: Op) -> bool:
     """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its rules then
-    read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free)."""
+    read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free). Read without the graph
+    (a rule's op): only upper or exact sides decide it, which a stream never adds (`declared_base`)."""
     from . import of
     found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
     return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
@@ -1513,7 +1514,8 @@ def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
     level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
     if level is None:
         return None
-    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
+                              [declared_base(t, d.graph) for t in op.inputs])
     onset = provenance.count_grows(found[0]) and not above_floor(found)
     return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
             + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
@@ -1551,7 +1553,7 @@ def floor_ratio(eps: float, base: Base | None) -> float | None:
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
     """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
     from . import of
-    bases = {t.name: declared_base(t) for t in op.inputs}
+    bases = {t.name: declared_base(t, d.graph) for t in op.inputs}
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
     if found is None or not found[0].axes:
         return None
@@ -1580,7 +1582,8 @@ def other_eps(op: Op, d: Derivation, dtype) -> str | None:
     read = default_eps(op)
     if dtype is None or read is None or (run := default_eps(op, dtype)) == read:
         return None
-    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
+                              [declared_base(t, d.graph) for t in op.inputs])
     if found[2] == UNIT:
         return None
     return (f"its branch is read against its default epsilon at the traced dtype ({read:g}); this run executes "
@@ -1780,16 +1783,30 @@ def zero_write(b: Tensor) -> bool:
     return op is not None and op.param.zero_init and PARAM in of(op).linear_inputs(op)
 
 
-def centred_write(b: Tensor) -> frozenset | None:
+def _upstream_params(t: Tensor) -> set[str]:
+    found, seen, pending = set(), set(), [t]
+    while pending:
+        x = pending.pop()
+        if id(x) in seen or x.producer is None:
+            continue
+        seen.add(id(x))
+        if x.producer.param is not None:
+            found.add(x.producer.param.name)
+        pending += x.producer.inputs
+    return found
+
+
+def centred_write(b: Tensor, x: Tensor) -> frozenset | None:
     """Where ``b`` is zero at init (`zero_write`) or odd in a fresh zero-mean draw used nowhere else
-    (`sign_symmetric_draw`, untied), so E[x . b] = 0 for every x the draw is independent of: the dims over which its
-    entries are centred and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops);
-    else None."""
+    (`sign_symmetric_draw`, untied) that ``x`` is not computed from, so E[x . b] = 0: the dims over which its entries
+    are centred and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops); else
+    None."""
     from . import of
     if zero_write(b):
         return frozenset(b.dims)
     op, kept = _write_source(b)
-    if op is None or not (sign_symmetric_draw(op) and not op.param.tied and PARAM in of(op).odd_slots(op)):
+    if (op is None or not (sign_symmetric_draw(op) and not op.param.tied and PARAM in of(op).odd_slots(op))
+            or op.param.name in _upstream_params(x)):
         return None
     return frozenset(op.param.out_dims) if kept else frozenset()
 

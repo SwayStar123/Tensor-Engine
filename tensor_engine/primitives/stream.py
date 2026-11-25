@@ -58,7 +58,7 @@ class Stream(Primitive):
         updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
         if not all(of(o).keeps_stream_moment(o) for o in updates):
             return None
-        centred = start.centred.intersection(*(centred_write(o.inputs[1]) for o in updates))
+        centred = start.centred.intersection(*(centred_write(o.inputs[1], o.inputs[0]) for o in updates))
         return Base(start.value, AT_LEAST, centred=centred)
 
     def stream_depth(self, op):
