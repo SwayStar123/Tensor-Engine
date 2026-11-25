@@ -82,17 +82,18 @@ class Expression:
     def _grade(self, regime: dict[int, int]) -> Grade:
         raise NotImplementedError
 
-    def _without(self, damped: tuple[Expression, ...]) -> Expression:
+    def _without(self, damped: tuple[Expression, ...], by: Expression) -> Expression:
         raise NotImplementedError
 
-    def without(self, damped: tuple[Expression, ...]) -> Expression:
-        """This with the ``damped`` nodes replaced by constants: where a damping dominates the quantities it is added
-        to. Each must be a node of this very expression (records read off one transform object)."""
+    def without(self, damped: tuple[Expression, ...], by: Expression | None = None) -> Expression:
+        """This with the ``damped`` nodes replaced by ``by`` (a constant if None): where a damping dominates the
+        quantities it is added to. Each must be a node of this very expression (records read off one transform
+        object)."""
         nodes = tuple(self._nodes())
         missing = [node for node in damped if not _among(node, nodes)]
         if missing:
             raise GradeError(f"damped {', '.join(map(str, missing))} not a node of the step {self}")
-        return self._without(damped)
+        return self._without(damped, CONSTANT if by is None else by)
 
     def powers_of(self, node: Expression) -> frozenset[Fraction]:
         """Its powers of ``node`` (a node of it) with every other state held fixed, one per regime: 0 where the step
@@ -146,8 +147,8 @@ class State(Expression):
     def _grade(self, regime):
         return self.of
 
-    def _without(self, damped):
-        return CONSTANT if _among(self, damped) else self
+    def _without(self, damped, by):
+        return by if _among(self, damped) else self
 
     def _rebuilt(self, rebuild):
         return CONSTANT
@@ -173,10 +174,10 @@ class Norm(Expression):
     def _grade(self, regime):
         return self.of._grade(regime)
 
-    def _without(self, damped):
+    def _without(self, damped, by):
         if _among(self, damped):
-            return CONSTANT
-        inner = self.of._without(damped)
+            return by
+        inner = self.of._without(damped, by)
         return self if inner is self.of else Norm(inner, self.name, self.whole)
 
     def _rebuilt(self, rebuild):
@@ -202,10 +203,10 @@ class Product(Expression):
             out = out + factor._grade(regime) * power
         return out
 
-    def _without(self, damped):
+    def _without(self, damped, by):
         if _among(self, damped):
-            return CONSTANT
-        factors = tuple((factor._without(damped), power) for factor, power in self.factors)
+            return by
+        factors = tuple((factor._without(damped, by), power) for factor, power in self.factors)
         return self if all(new is old for (new, _), (old, _) in zip(factors, self.factors)) else Product(factors)
 
     def _rebuilt(self, rebuild):
@@ -240,12 +241,12 @@ class Polynomial(Expression):
     def _grade(self, regime):
         return self.seed._grade(regime) * self.powers[regime[id(self)]]
 
-    def _without(self, damped):
+    def _without(self, damped, by):
         """Where a damped node of the seed is replaced, the seed was normalised by the size that damping dominates
         (Newton-Schulz's m / (||M|| + eps)), so it is small and its lowest power leads."""
         if _among(self, damped):
-            return CONSTANT
-        seed = self.seed._without(damped)
+            return by
+        seed = self.seed._without(damped, by)
         return self if seed is self.seed else seed ** self.powers[0]
 
     def _rebuilt(self, rebuild):

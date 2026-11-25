@@ -114,16 +114,17 @@ COEFFICIENT_GRADIENT = Claim(
            (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)), ("factor", F(1)))),
     counts=("count",),                  # the coherent term is a Cauchy-Schwarz bound: no constants
     terms_kind="bound",
-    unattained=("the mean term is Cauchy-Schwarz's bound, attained only where g aligns with the vector's mean: an "
-                "upper bound in every case. For a multi-stream mixing over streams descending from copies of one "
-                "input, X_j = m + delta_j, the gradient splits into a source-constant part <g_k, m>, a direction the "
-                "mixing's fixed column sums leave without effect (no argument gives the alignment), and the "
-                "deviation's <g_k, delta_j>. Where every read of the stream is scale-invariant (norms) the first is "
-                "the stream gradient's radial part, minus the later blocks' write-coefficient gradients (Euler), "
-                "measured L^-1/2 below the exponent along depth (`hyper_residual`'s case, and a stack continuing "
-                "another's copied streams), an estimate only while delta stays below m: with writes at the stream's "
-                "scale the second reaches full order (measured about attained). Not derived: Cauchy-Schwarz plus "
-                "those measurements. Where a use fails is its primitive's `unattained_inputs`"),
+    unattained=("the mean term is Cauchy-Schwarz's bound, attained only where g aligns with the vector's mean, and g "
+                "is not independent of the vector for a multi-stream mixing M: <M, dM> = <X', g'> - c . dc exactly "
+                "(X' = M^T X + c b), and where every other later reader of the stream is degree 0 in it (a norm at "
+                "a finite eps only approximately) <X', g'> is the next block's <M, dM> (0 after the last), so "
+                "<M, dM> is minus the write alignments c . dc summed over this and the later blocks. Where the "
+                "streams and their cotangents are both in consensus (the cotangents': measured, not derived) dM is "
+                "one constant, that sum over the stream count: orthogonal over blocks at init (L^-1/2 below the "
+                "exponent along depth, L^-1 in the last blocks; measured), coherent in training. Not a rule "
+                "(docs/todo.md). The bound is the full count: a reading discounted to sqrt(count) (init) is the "
+                "independence reading, no bound along an axis the count grows on (`bounds._independence_reading`). "
+                "Where a use fails is its primitive's `unattained_inputs`"),
     lean_identity=PROBABILITY + """
   (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
   (∀ c, MemLp (ξ c) 2) →

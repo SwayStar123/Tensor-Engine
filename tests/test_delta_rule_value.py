@@ -22,7 +22,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import slots
 from tensor_engine.rescaling import gauges, kernel
 from tensor_engine.torch_ops import delta_rule  # bare name: fx autowrap sees module globals only
-from tests.slope_null import Mean, lowered, predicted, shifted, slopes
+from tests.slope_null import Mean, predicted, shifted, slopes
 from tests.test_liveness import delta_graph
 
 V, T, HEADS = 32, 4, 2
@@ -87,9 +87,7 @@ def derived(**mixer):
 
 
 def measured(build, traced, d, rules):
-    found, hidden = slopes(build, example, traced, d, rules, ADAM, ratios=RATIOS, allow_unobservable=True)
-    assert hidden == lowered("norm.weight")
-    return found
+    return slopes(build, example, traced, d, rules, ADAM, ratios=RATIOS)
 
 
 def within(result, key) -> bool:

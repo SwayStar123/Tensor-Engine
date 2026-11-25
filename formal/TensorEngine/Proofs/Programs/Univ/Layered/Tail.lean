@@ -2,7 +2,6 @@
    (`cvp_tight`). If Σ_j ‖X_j(ω)‖² is bounded in probability, then so is the row average (1/n) Σ_i (1 + ‖rowS X
    (a_i)‖)^r over the product of the block law and the sample law (conditional Markov inequality with the moment bound
    `moment_wsum`). -/
-import TensorEngine.Proofs.Programs.Tight
 import TensorEngine.Proofs.Programs.Univ.Layered.Block
 import TensorEngine.Proofs.Programs.Univ.Markov
 

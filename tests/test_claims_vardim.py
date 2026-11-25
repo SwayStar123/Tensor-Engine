@@ -35,9 +35,17 @@ def test_registered_claims_and_generated_statements_are_current():
         "cdc_class_master", "cdc_channel_factorization", "cdc_expansion_witness",
         "cdc_class_universality", "cdc_iid_law", "cdc_gaussian_kernel", "cdc_channel_witness",
         "cdc_master_commensurate", "cdc_zdot_identification",
+        "cdc_plus_zdot_identification", "cdc_plus_zdot_derivative",
         "cdc_plus_master_commensurate",
         "cdc_moment_feedback_witness", "cdc_silu_universality_witness", "cdc_master_real_ratios",
         "cdc_plus_master_real_ratios", "cdc_plus_real_ratio_witness",
+        "vardim_forward_rate", "vardim_complete_of_summable", "vardim_as_of_summable", "vardim_as_balanced_profiles",
+        "vardim_gaussian_forward_rate", "vardim_gaussian_as_of_summable", "vardim_balanced_rate",
+        "vardim_balanced_complete", "vardim_balanced_as_of_summable", "vardim_slow_min_not_as",
+        "vardim_unbalanced_transpose_not_prob",
+        "localize_moment_feedback", "local_feedback_master_real_ratios", "rms_norm_layer_norm_real_ratios",
+        "uniform_tight_empirical_abs_power",
+        "cdc_bplike_plus_master_real_ratios", "cdc_bplike_plus_witness",
     }
 
 

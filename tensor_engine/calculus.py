@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
+from ._scalar import full_rank_rms_width
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                           ROUTED_SELECTION, Check, Choice, ExactRank, Monotonicity, Stated, Structure, Unverifiable)
 from .capture import Law
@@ -280,10 +281,9 @@ class Optimizer:
         step on an exactly scale-invariant weight).
 
         ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
-        so ratio = 1 and weight decay times lr is the update scale. Only "init" carries the equilibrium-
-        radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
-        validate these predictions; they do not select a constant for this theory-only engine.
-        """
+        so ratio = 1 and lr wd has no width or depth exponent: one decay horizon for every group (where a group's
+        step is below its stored weight, `decay_reading` picks its reading). "init" holds the random-walk radius
+        under incoherent steps; a zero-init weight has no init radius and falls back to "update"."""
         from .sde import Undetermined
         if isinstance(lr, Undetermined):       # (a weight-relative step without a weight scale, `Chain.lr`)
             return lr
@@ -752,6 +752,14 @@ class Transform:
         step as isotropic."""
         return 1.0
 
+    def action_law(self, geometry: ParamGeometry, declared, **options):
+        """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
+        count it replaces, meeting, sides, drift) at the input the user ``declared`` for a read (a sign step's P_eff,
+        `effective_positions`) and declared ``options``; None: no law derived for that input (its crossover keeps the
+        hard count and `crossover.UNIT_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's RMS
+        (`Wrapper.scalar_reads_step`)."""
+        return None
+
     # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
     # two-sided SOAP): its Gram T^T T then acts on the span of the inputs as a scalar, which fixes how the step's changes at
     # different uses add (`step_constants.ParamStep.coupling`)
@@ -860,6 +868,10 @@ class Wrapper(Transform):
     # filtered gradient, its unit rows, its one-use direction and its signs carry over (`keeps_row_space`, `unit_rows`,
     # `one_use_direction`, `keeps_sign`)
     scalar_multiple = False
+    # its scalar reads the realised inner step (its RMS): it factors out of a first-step law's expectation only where
+    # that RMS is fixed under the law (`action_law`); otherwise the scalar is fixed given the init (a shape constant,
+    # RMS(W), Corrected's c_1 = g_1)
+    scalar_reads_step = False
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
@@ -897,6 +909,13 @@ class Wrapper(Transform):
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
+
+    def action_law(self, geometry, declared, **options):
+        """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
+        the law's expectation: fixed given the init, or reading the step's RMS where the law fixes it
+        (`scalar_reads_step`); it scales both terms, so the law's meeting and slopes stay. Else none."""
+        law = self.inner.action_law(geometry, declared, **options) if self.scalar_multiple else None
+        return law if law is None or not self.scalar_reads_step or law.fixed_rms else None
 
     def lifted_by(self, geometry):
         """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
@@ -1195,10 +1214,10 @@ class SecondMoment(Choice):
         if self is SecondMoment.FACTORED:
             state["r"].mul_(b2).add_(square.sum(1), alpha=1 - b2)
             state["c"].mul_(b2).add_(square.sum(0), alpha=1 - b2)
-            # normalising R first keeps the outer product in range; an all-zero g gives V = 0, which only eps on
-            # sqrt(V) (power 1) can reach: eps on g^2 keeps R positive
-            total = state["r"].sum().clamp_min(torch.finfo(g.dtype).tiny)
-            return torch.outer(state["r"] / total, state["c"])
+            # normalising R first keeps the outer product in range; an all-zero R (g = 0, no eps on g^2) gives V = 0
+            # with no floor on sum R, so V scales with g and eps at every size (`covariant`)
+            total = state["r"].sum()
+            return torch.outer(state["r"] / total.masked_fill(total == 0, 1), state["c"])
         return state["v"].mul_(b2).add_(self.mean(square), alpha=1 - b2)
 
     def sign_first_step(self, law) -> bool:
@@ -1275,10 +1294,7 @@ class Elementwise(Transform):
     structure = Structure.SIGN
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
-    @property
-    def covariant(self):
-        # Factored V floors sum(R) at dtype.tiny, independently of the gradient and eps scales.
-        return self.moment is not SecondMoment.FACTORED
+    covariant = True
 
     @property
     def bias_corrected(self) -> bool:
@@ -1553,6 +1569,23 @@ class Elementwise(Transform):
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
         return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
+
+    def action_law(self, geometry, declared, damping: float | None = None):
+        """The entrywise sign or first-step Adam step's at a declared P_eff (`finite_width.SignAction`: P300 (8), (10));
+        the row, column, block and factored estimators have no derived finite law. A damped step needs ``damping``
+        u = eps / sqrt(Var G) declared (0: the sign limit); u > 0 is (10)'s only for eps on sqrt(V) (power 1) of a
+        bias-corrected V: refused elsewhere."""
+        from .effective_positions import EffectivePositions
+        from .finite_width import SignAction
+        if not isinstance(declared, EffectivePositions) or self.moment.resolved(geometry) is not SecondMoment.ENTRY:
+            return None
+        if damping is None and self.damped:
+            raise ValueError(f"{self.name}'s first step is damped by eps: declare damping=u, u = eps / sqrt(Var G) of "
+                             "each row's gradient entries at init (0 declares the sign limit, eps negligible)")
+        if damping and not (self.damped and self.power == 1 and self.second_moment_bias_corrected):
+            raise ValueError(f"damping {damping} on {self.name}: P300 (10) is the first step of bias-corrected Adam "
+                             "with eps on sqrt(V); a sign step has no eps, eps on g^2 or an uncorrected V another law")
+        return SignAction(declared, damping or 0.0)
 
     def momentum_filter(self, betas):
         if self.damped:
@@ -2433,10 +2466,9 @@ class Orthogonal(Transform):
     def full_rank_rms(self, rows, cols):
         if self.branch == "linear":     # executed polar below min(rows, cols) ~ a^(2K): no shape-fixed RMS
             return None
-        # claims.ORTHOGONAL_FULL_RANK_RMS: ||U V^T||_F^2 = r = min(rows, cols) (unit singular values), so the RMS is
-        # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
+        width = full_rank_rms_width(rows, cols)
         per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
-        return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
+        return math.sqrt(per_rank / width)
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:

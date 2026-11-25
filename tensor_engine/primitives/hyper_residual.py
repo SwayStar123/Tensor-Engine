@@ -218,15 +218,12 @@ class HyperResidual(Primitive):
                             if gradient_formed(op, d, i))
 
     def unattained_inputs(self, op, claim, graph):
-        """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient where the streams descend from
-        copies of one input (`copies.descended`: at the start, or continuing copied streams through earlier blocks'
-        per-copy writes), X_j = m + delta_j: an upper bound always (Cauchy-Schwarz over the whole contraction); its
-        source-constant part <g_k, m> is the suppressed one (its `unattained`), <g_k, delta_j> full order once the
-        writes reach the stream's scale. The write's reads the branch, not a copy."""
-        from .. import copies
+        """claims.COEFFICIENT_GRADIENT's Cauchy-Schwarz bound is shown attained for the mixing's gradient at no stream
+        start (its `unattained`), so the edge is cut; along the feature count's axes the init reading is the
+        independence one, which `bounds` keeps two-sided. The write's reads the branch, not a stream."""
         if claim.name != COEFFICIENT_GRADIENT.name:
             return super().unattained_inputs(op, claim, graph)
-        return frozenset({1}) if 0 in copies.descended(graph).get(op.attrs["stream"], frozenset()) else frozenset()
+        return frozenset({1})
 
     def copy_flow(self, op, copies, shared):
         """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
@@ -446,9 +443,7 @@ class HyperResidual(Primitive):
         # logits', the Sinkhorn bound) and the copies' first-step changes rest on unattained claims: upper bounds
         # `bounds` reads off them, not listed
         read = "first order in copy deviation, which the bound keeps: measured above it along depth"
-        deviations = tuple(Deviation(q, name, "lower", read, axis="depth")
-                           for q, name in (("grad", "A"), *((q, name) for q in ("grad", "param")
-                                                            for name in ("W_pre", "S_pre"))))
+        deviations = tuple(Deviation("grad", name, "lower", read, axis="depth") for name in ("A", "W_pre", "S_pre"))
         return ConformanceCase(graph=conformance_graph, allowance=SMALL_SIZES, axes=("width", "depth"),
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
@@ -459,13 +454,15 @@ class HyperResidual(Primitive):
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
-                      streams: int | None = None) -> Graph:
+                      streams: int | None = None, copied: bool = True) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
-    n's exact extent (as a trace records it)."""
+    n's exact extent (as a trace records it). ``copied``: the streams start as copies of one embedding, else as a
+    graph input per stream."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
-    x = g.linear(g.input("tokens", vocab), d, "embed")
-    X = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
+    start = (g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)) if copied
+             else g.input("streams", (n, d), encoding="dense"))
+    X = g.stream(start, "stream", depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):

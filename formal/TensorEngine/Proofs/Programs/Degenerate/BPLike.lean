@@ -23,6 +23,12 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 /-- ±1 by a parity. -/
 def pm (b : Bool) : ℝ := if b then -1 else 1
 
+/-- A scalar register can itself be odd under the joint readout flip. -/
+def SignedMomentFeedback {width : ℕ → ℕ} (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin (width k) → ℝ) → ℝ)
+    (rowOdd scalarOdd tr : ℕ → Bool) (T : ℕ) : Prop :=
+  (∀ k < T, ∀ m u, φ k (flipB scalarOdd m) (flipB rowOdd u) = pm (tr k) * φ k m u) ∧
+  (∀ b < T, ∀ m u, ψ b (flipB scalarOdd m) (flipB rowOdd u) = pm (scalarOdd b) * ψ b m u)
+
 lemma flipB_apply {k : ℕ} (b : ℕ → Bool) (u : Fin k → ℝ) (s : Fin k) : flipB b u s = pm (b s) * u s := by
   unfold flipB pm
   cases b s <;> simp

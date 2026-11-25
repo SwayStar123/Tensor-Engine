@@ -55,6 +55,10 @@ class Relative(Wrapper):
     scalar_multiple = True
     covariant = _inner("covariant")     # its clamp is in units of RMS(W_1)
 
+    @property
+    def scalar_reads_step(self):
+        return self.normalised      # the trust ratio divides by RMS(Q(G))
+
     def __post_init__(self):
         super().__post_init__()
         if not (0 <= self.floor <= self.ceiling and self.ceiling > 0):

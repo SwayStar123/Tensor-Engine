@@ -85,6 +85,23 @@ def test_training_assumptions_reach_rules_export():
     assert loaded.rules == rules
 
 
+def test_conformed_rules_round_trip():
+    """Each coefficient's executed conformance (`verification.conformed`) survives export and load; a failed cell is a
+    miss on every coefficient, so the levels the loader expects hold."""
+    from tensor_engine.coverage import Cell
+    from tensor_engine.verification import Level, Outcome, conformed
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    first, second = sorted(rules)
+    cells = {first: {"lr": {"width": Cell(Outcome.FAILED, "fails: own")}},
+             second: {"eps": {"width": Cell(Outcome.CONSISTENT, "the law agrees")}}}
+    out = conformed(rules, cells)
+    raw = json.loads(json.dumps(export_rules(derivation, out, optimizer=ADAM, base_sizes={"width": 32})))
+    assert load_rules(raw).rules == out
+    assert out[second].verification["eps"].conformance == (("width", Outcome.CONSISTENT, "the law agrees"),)
+    assert all(v.level is Level.CONFORMANCE_FAILED for rule in out.values() for v in rule.verification.values())
+
+
 def test_derivation_assumed_notes_round_trip():
     graph = _hand_graph()
     derivation = replace(derive(graph), assumed=["norm eps dominates h along width"])
@@ -403,6 +420,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
         "depends_on": [],
         "level": "undetermined",
+        "conformance": [],
     }
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules["W_h1"].lr == rule.lr
@@ -458,7 +476,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 23
+    assert data["schema_version"] == 26
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -1009,5 +1027,5 @@ def test_an_infinite_crossover_survives_strict_json():
 def test_a_malformed_crossover_ratio_is_rejected():
     data = deepcopy(_head_crossover_export())
     data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
-    with pytest.raises(ValueError, match="malformed ratio"):
+    with pytest.raises(ValueError, match="malformed value"):
         load_rules(data)

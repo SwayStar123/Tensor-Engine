@@ -65,7 +65,7 @@ from .torch_ops import ENCODINGS, write_streams
 from .torch_optim import EngineOptimizer
 from .update_norms import DENSE_RANK_ONE_FACTOR, UPDATE_CLIPPING
 from .validate import (BATCH, ERROR_RATE, NO_COPY, SEQ, SMALL_SIZES, CheckReading, GradientPass, ShippedModel,
-                       Stepped, Use, UserModule, engine_slope, loss_positions, repeats, t_ppf)
+                       Stepped, Use, UserModule, engine_slope, loss_positions, param_uses, repeats, t_ppf)
 
 
 # what every check shares: the sites it binds and the seeds it reads
@@ -158,12 +158,6 @@ def _zero_at_init(d: Derivation, names) -> dict[str, str]:
     first = onset(d.graph, strict=False).update
     return {name: f"its gradient is structurally zero at init (`onset`: first update at step {first.get(name)})"
             for name in names if first.get(name) != 1}
-
-
-def param_uses(graph, name: str) -> list:
-    """The ops reading parameter ``name`` its gradient flows through (not a detached read)."""
-    return [op for op in graph.ops if op.param is not None and op.param.name == name
-            and not op.attrs.get("parameter_detached")]
 
 
 def _exact(held: bool) -> tuple[float, ...]:

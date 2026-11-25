@@ -537,7 +537,7 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
                                base_betas=(0.9, 0.95), seeds=1, steps=1, device="cpu", stack_sizes={})
 
     if batch == 1:
-        _, executed = run()
+        _, executed, _, _ = run()
         assert executed.first_step is LIFTED
     else:
         with pytest.raises(ValueError, match=f"use-count: executed {batch} outer-product terms"):
@@ -789,7 +789,8 @@ def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens
         _, rules, data, executed = measure(d.graph, AUTO_MUON, "width", ratios, base, {"stream": layers}, batch=1,
                                            seq=tokens, seeds=2, derivation=d, edit_rules=edit)
         rows = {ratio: {("delta", "W"): row[("delta", "W")]} for ratio, row in data.items()}
-        (check,) = compare(d.graph, d, "width", ratios, rows, rules, step=1, first_step=executed.first_step)
+        (check,) = compare(d.graph, d, "width", ratios, rows, rules, step=1, first_step=executed.first_step,
+                           varying=executed.varying)
         return check.error
 
     assert abs(delta_error()) < 0.15

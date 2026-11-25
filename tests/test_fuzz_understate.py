@@ -61,7 +61,7 @@ def test_a_lower_bound_never_fires_under_whatever_its_excess():
     for _ in range(40):
         s = dataclasses.replace(synthetic(rng, slope(rng.uniform(-1, 2)), rng.uniform(0.01, 0.3)), side=LOWER)
         assert verdict(s).verdict != "under"
-        assert understate.growth(s, 5.0) == -np.inf
+        assert understate.growth(s, 5.0) == ()
 
 
 def test_pure_seed_noise_fires_under_at_most_at_the_stated_level():
