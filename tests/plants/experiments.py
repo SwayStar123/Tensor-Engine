@@ -781,6 +781,15 @@ def _verified(change: str | None = None):
     return preprocess.verify(data)
 
 
+
+def _paired_within():
+    """Paired losses within ±0.01 of the reference at every seed: non-inferior and equivalent at Δ = 0.01."""
+    return verdicts.paired(*_paired([0.001, -0.001, 0.0005, -0.0005]), 0.01)
+
+
+def _both_passed(record) -> bool:
+    return record["non_inferior"] is True and record["equivalent"] is True
+
 PLANTS = {
     "experiments.fuzz.gate:Gate.judge": Plant(lambda: gate.CALIBRATED.judge(_quantities(0.5)),
                                               lambda: gate.CALIBRATED.judge(_quantities(0.0)), fired=_fires),
@@ -928,10 +937,12 @@ PLANTS = {
               fired=lambda record: record["gap"] is None, silent=lambda record: record["gap"] is not None),
         Plant(lambda: verdicts.paired(*ONE_PAIR), lambda: verdicts.paired(*_paired([-0.002, 0.001, 0.0, -0.0015])),
               fired=lambda record: record["gap"] is None, silent=lambda record: record["gap"] is not None),
-        Plant(lambda: verdicts.paired(*_paired([0.05, 0.06, 0.055, 0.052]), 0.01),
-              lambda: verdicts.paired(*_paired([0.05, 0.06, 0.055, 0.052])),
+        Plant(lambda: verdicts.paired(*_paired([0.05, 0.06, 0.055, 0.052]), 0.01), _paired_within,
               fired=lambda record: record["non_inferior"] is False and record["equivalent"] is False,
-              silent=lambda record: record["non_inferior"] is None and record["equivalent"] is None)),
+              silent=_both_passed),
+        Plant(lambda: verdicts.paired(*_paired([-0.05, -0.06, -0.055, -0.052]), 0.01), _paired_within,
+              fired=lambda record: record["non_inferior"] is True and record["equivalent"] is False,
+              silent=_both_passed)),
     "experiments.verdicts:within": (
         Plant(lambda: _drift(4 * TAU)["fixed"], lambda: _drift(0.0)["fixed"]),
         Plant(lambda: _drift(-4 * TAU)["fixed"], lambda: _drift(0.0)["fixed"])),

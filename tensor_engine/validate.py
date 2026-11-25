@@ -1615,6 +1615,9 @@ class CheckReading:
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
 
+    def __deepcopy__(self, memo) -> CheckReading:
+        return self      # read-only once built
+
     @property
     def observations(self) -> int:
         """The margins read, over ops and seeds."""

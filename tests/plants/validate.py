@@ -511,6 +511,7 @@ PLANTS = {
 }
 
 NOT_CHECKS = {
+    "tensor_engine.validate:CheckReading.__deepcopy__": "a read-only reading's copy is itself",
     "tensor_engine.validate:Deviation.bounded": "whether an offset or a cap is set, a label of the deviation",
     "tensor_engine.validate:counted_uses.<locals>.reads_uses": "whether a rank reading has a uses term, a lookup",
     "tensor_engine.verification:credited": "a claim's credit lookup (`claims.credit.BRIDGES`)",

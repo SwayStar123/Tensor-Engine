@@ -5,13 +5,14 @@ or a lambda named ``check...``; a def whose return annotation names a verdict (`
 polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to judge; in `LAYER`,
 where every def states its return type, also every def returning ``bool``; in `RENDERERS`, every public function
 that raises. A case passes only through the watched call: its verdict must be what the check's own outermost call
-returned and its exception what unwound from it; a raise or assert of the check's body is credited only to an
+returned, read as a copy taken when it returned, and its exception what unwound from that call; a raise or assert of the check's body is credited only to an
 exception its own frame raised there; a def nested in a check whose own body raises or asserts is a check too. A
 clean reading must be silent (a `CheckReading` confirmed) and a fired reading a real bool; a verdict check needs a
 fault that fires by its verdict, and its faults together must leave it from every raise and assert of its own body."""
 from __future__ import annotations
 
 import ast
+import copy
 import dis
 import importlib
 import inspect
@@ -29,6 +30,7 @@ import pytest
 import tests.plants
 from experiments.fuzz.mutants import Recovery
 from tensor_engine.validate import CheckReading
+from tensor_engine.checks import Record
 from tests.plants import Plant, merged
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -180,9 +182,25 @@ def code_of(found: Found):
     raise LookupError(f"{found.key}: no code object at line {found.first}")
 
 
+class Uncopyable:
+    """A return `copy.deepcopy` refused: its reading cannot be taken at return time."""
+
+    def __init__(self, error: Exception):
+        self.error = error
+
+
+@dataclass
+class Outcome:
+    """One outermost call: "return" or "unwind", the value it returned or the exception it left with, a deep copy of a
+    returned value taken as it returned, and the raise instructions of its own frame: (exception, line)."""
+    kind: str
+    value: object
+    snapshot: object
+    raised: list
+
+
 class Watch:
-    """The outermost calls of one code object: each one's outcome, ("return", value) or ("unwind", exception), and the
-    line of each raise instruction of its own frame by the exception it raised."""
+    """The outermost calls of one code object, each one's `Outcome`."""
 
     def __init__(self, code):
         self.code, self.depth, self.outcomes, self.raised = code, 0, [], []
@@ -191,22 +209,33 @@ class Watch:
     def start(self, code, offset):
         if code is self.code:
             self.depth += 1
+            if self.depth == 1:
+                self.raised = []
 
     def end(self, kind: str):
         def ended(code, offset, value):
             if code is self.code:
                 self.depth -= 1
                 if self.depth == 0:
-                    self.outcomes.append((kind, value))
+                    self.outcomes.append(Outcome(kind, value, _snapshot(value) if kind == "return" else value,
+                                                 self.raised))
         return ended
 
     def raised_at(self, code, offset, exception):
-        if code is self.code and self.lines.get(offset, ("",))[0] == "RAISE_VARARGS":
+        if code is self.code and self.depth == 1 and self.lines.get(offset, ("",))[0] == "RAISE_VARARGS":
             self.raised.append((exception, self.lines[offset][1]))
 
-    def site(self, exception) -> int | None:
-        """The line of the check's own raise instruction ``exception`` left from first (None: from a callee)."""
-        return next((line for raised, line in self.raised if raised is exception), None)
+
+def _snapshot(value):
+    try:
+        return copy.deepcopy(value)
+    except Exception as exc:    # judged by `problems`
+        return Uncopyable(exc)
+
+
+def _site(outcome: Outcome) -> int | None:
+    """The line of the call's own raise instruction its exception left from first (None: from a callee)."""
+    return next((line for raised, line in outcome.raised if raised is outcome.value), None)
 
 
 @contextmanager
@@ -289,7 +318,8 @@ def problems(found: Found, code, plant: Plant) -> tuple[list[str], int | None]:
         if not watch.outcomes:
             wrong.append(f"{role} never called the check")
             continue
-        kind, value = watch.outcomes[-1]
+        outcome = watch.outcomes[-1]
+        kind, value = outcome.kind, outcome.value
         if error is not None:
             if kind != "unwind" or value is not error:
                 wrong.append(f"{role} raised {error!r}, which did not unwind from the check's last call")
@@ -298,7 +328,7 @@ def problems(found: Found, code, plant: Plant) -> tuple[list[str], int | None]:
             elif not isinstance(error, plant.raises):
                 wrong.append(f"fault raised {error!r}, not {plant.raises.__name__}")
             else:
-                site = watch.site(error)
+                site = _site(outcome)
             continue
         if kind != "return":
             wrong.append(f"{role} swallowed the check's exception {value!r}")
@@ -306,9 +336,11 @@ def problems(found: Found, code, plant: Plant) -> tuple[list[str], int | None]:
             wrong.append(f"fault did not raise {plant.raises.__name__}")
         elif plant.raises is None and value is not verdict:
             wrong.append(f"{role}'s verdict {verdict!r} is not the check's return {value!r}"[:500])
+        elif plant.raises is None and isinstance(outcome.snapshot, Uncopyable):
+            wrong.append(f"{role}: the check's return cannot be copied as it returns ({outcome.snapshot.error!r})")
         elif plant.raises is None:
             try:
-                good = _read(plant, verdict, found.annotation, fire)
+                good = _read(plant, outcome.snapshot, found.annotation, fire)
             except TypeError as exc:
                 wrong.append(f"{role}: {exc}")
                 continue
@@ -409,3 +441,48 @@ def test_the_harness_credits_only_the_guard_s_own_raise_instruction():
     elsewhere = Plant(_raised_elsewhere, lambda: _guard(0.5), raises=ValueError)
     found = check_problems(guard, (elsewhere, _guard_plant(-1.0), _guard_plant(2.0)))
     assert len(found) == 1 and "did not unwind from the check" in found[0], found
+
+
+def _record(x: float) -> Record:
+    return {"passed": x > 0}
+
+
+_SHARED = ValueError("one exception object")
+
+
+def _twice(x: float) -> None:
+    if x < 0:
+        raise _SHARED
+    if x > 1:
+        raise _SHARED
+
+
+def _failed(found: dict) -> bool:
+    return found["passed"] is False
+
+
+def _flipped() -> dict:
+    found = _record(1.0)
+    found["passed"] = False      # after the check returned
+    return found
+
+
+def _first_swallowed() -> None:
+    try:
+        _twice(-1.0)
+    except ValueError:
+        pass
+    _twice(2.0)
+
+
+def test_the_harness_reads_a_verdict_as_it_returned_and_a_site_by_its_own_call():
+    record = _here(_record)
+    assert check_problems(record, (Plant(lambda: _record(-1.0), lambda: _record(1.0), fired=_failed),)) == []
+    assert "fault stayed silent" in check_problems(record, (Plant(_flipped, lambda: _record(1.0), fired=_failed),))[0]
+    twice = _here(_twice)
+    both = (Plant(lambda: _twice(-1.0), lambda: _twice(0.5), raises=ValueError),
+            Plant(lambda: _twice(2.0), lambda: _twice(0.5), raises=ValueError))
+    assert check_problems(twice, both) == []
+    found = check_problems(twice, (Plant(_first_swallowed, lambda: _twice(0.5), raises=ValueError),))
+    assert len(found) == 1 and "have no planted fault" in found[0], found
+
