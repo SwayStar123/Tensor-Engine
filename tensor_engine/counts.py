@@ -249,12 +249,13 @@ def on_sequence(graph: Graph, t) -> bool:
     """Whether ``t`` has exactly the positions of a graph input on the sequence (no layout, or a (batch, `Graph.seq`)
     lead), through ops keeping every positioned input's positions or one input's (`PositionMap.keeps`, `.of`)."""
     from .rule_memo import once
-    return t.name in once(("on sequence", graph), graph, lambda: _sequence_tensors(graph))
+    return t.name in once(("on sequence", graph), graph, lambda: sequence_tensors(graph, memo_position_counts(graph)))
 
 
-def _sequence_tensors(graph: Graph) -> frozenset[str]:
+def sequence_tensors(graph: Graph, counts) -> frozenset[str]:
+    """The tensors `on_sequence`, given the graph's `position_counts`."""
     from .primitives import of
-    counts, found = memo_position_counts(graph), set()
+    found = set()
     for t in graph.tensors.values():
         layout = t.physical_layout
         if t.producer is None and (layout is None or tuple(layout[:2]) == ("batch", graph.seq)
@@ -267,6 +268,24 @@ def _sequence_tensors(graph: Graph) -> frozenset[str]:
                 or positions.of is None and positions.keeps and positioned and set(positioned) <= found):
             found.add(op.output.name)
     return frozenset(found)
+
+
+def positions_at(graph: Graph, t, counts=None) -> tuple[Mono, bool]:
+    """P_eff over ``t``'s positions, and whether it is derived: the graph's (`Graph.positions`) on the sequence's own
+    positions (`on_sequence`); the count where it is fixed (P_eff is at most the count) or the graph declares its
+    positions independent (P_eff the count). Else not derived (`assumptions.USE_EFFECTIVE_POSITIONS`): the count where
+    the graph's is at least it, else the graph's. ``counts`` (`position_counts`; a graph being built passes its own)
+    defaults to the derivation's memoised ones."""
+    on = on_sequence(graph, t) if counts is None else t.name in sequence_tensors(graph, counts)
+    counts = memo_position_counts(graph) if counts is None else counts
+    if on:
+        return graph.positions, True
+    count = absolute(counts.get(t.name))
+    if count is None or count.source is not None:
+        return graph.positions, False
+    if count.scale == ONE or graph.positions == graph.seq:
+        return count.scale, True
+    return (count.scale if _dominates(graph.positions, count.scale) else graph.positions), False
 
 
 def memo_position_counts(graph: Graph) -> dict[str, Positions | None]:

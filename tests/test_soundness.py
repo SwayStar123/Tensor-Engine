@@ -204,6 +204,24 @@ def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
 
 
+def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):
+    """Every recorded execution is checked: a linear map bent only at a later layer's weight is refuted there, and at
+    no first-layer site."""
+    cls = type(PRIMITIVES["linear"])
+    later = next(site for site in _all_sites() if site.op.kind == "linear" and site.layer > 0
+                 and site.xs[0].is_floating_point() and site.op.param.trainable)
+    op = later.op
+    run = cls.run
+
+    def bent(self, at, xs, w, ctx):
+        out = run(self, at, xs, w, ctx)
+        return out + 1e-3 * xs[0].sum() ** 2 if at is op and torch.equal(w, later.w) else out
+    monkeypatch.setattr(cls, "run", bent)
+    refuted = [site.layer for site in _all_sites() if site.op is op
+               and soundness.check(site, ("linear_inputs",))["linear_inputs"]]
+    assert refuted and min(refuted) > 0
+
+
 # ----- calibration: valid identities pass, small local violations do not ---------------------------------------------
 def test_comparisons_read_entries_locally_and_non_finite_patterns_exactly():
     big = torch.tensor([1e2, 1.0, 1e-4], dtype=torch.float64)

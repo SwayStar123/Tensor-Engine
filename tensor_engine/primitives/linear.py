@@ -26,7 +26,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
                    Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
                    per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
-                   weight_std, use_positions)
+                   weight_std, use_positions, declared_positions)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -399,7 +399,8 @@ class MatrixUse(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def gradient_positions(self, op, graph):
-        return semantics.quantity(POSITIONS, op)
+        stated = op.attrs.get("positions_stated") and "action_positions" not in op.attrs
+        return None if stated else semantics.quantity(POSITIONS, op)
 
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the
@@ -512,7 +513,7 @@ class Linear(MatrixUse):
 
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
-        declared = frozenset({"transpose", "factor", "free_axes", "positions"})
+        declared = frozenset({"transpose", "factor", "free_axes", "positions", "positions_stated"})
         if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
             return None
         if is_lookup_input(op.inputs[0]):
@@ -548,23 +549,21 @@ class Linear(MatrixUse):
         ``scale`` is a multiplier fused into this use; ``None`` lets the engine derive it (only
         meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
         ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
-        the graph's ``positions``).
+        x's, `declared_positions`).
         ``uses``: the hard count of this parameter use (default: the graph's ``uses``); ``base_uses``: its value at
         the traced base build, before the broadcast feature dims (`Graph.base_uses`).
         """
         out = as_dims(out)
-        positions = graph.positions if positions is None else positions
         over = x.dims if over is None else over
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
         prefix = x.dims[:-len(over)]
-        for dim in prefix:
-            positions += dim.size
+        positions = declared_positions(graph, x, positions, prefix)
         uses = graph._parameter_uses(x, over, uses, name, base_uses)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
-                             factor=scale, free_axes=free_axes, positions=positions, uses=uses)
+                             factor=scale, free_axes=free_axes, uses=uses, **positions)
         p = graph.params[shared]
         if parameter_transpose is None:
             transpose = (p.out_dims, p.in_dims) != (out, over) and (p.in_dims, p.out_dims) == (out, over)
@@ -573,7 +572,7 @@ class Linear(MatrixUse):
             transpose, read = parameter_transpose, (p.out_dims, p.in_dims)
         p = graph._param(shared, *read, group_dims=p.group_dims, shared=True)     # every member, as declared
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
-                         factor=scale, free_axes=free_axes, positions=positions, uses=uses)
+                         factor=scale, free_axes=free_axes, uses=uses, **positions)
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
@@ -585,7 +584,7 @@ class Linear(MatrixUse):
         p = graph._param(param_name or name, as_dims(out), x.dims + (kernel,), zero_init=zero_init,
                          shared=param_name is not None)
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
-                         positions=graph.positions if positions is None else positions,
+                         **declared_positions(graph, x, positions),
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     propagation_fan_out = FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads

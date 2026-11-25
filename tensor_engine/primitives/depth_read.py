@@ -45,7 +45,7 @@ from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient, same_axes, use_positions)
+                   product_sum, weight_gradient, same_axes, use_positions, declared_positions)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -182,7 +182,7 @@ class DepthRead(Primitive):
         return sums
 
     def gradient_positions(self, op, graph):
-        return op.attrs["positions"]
+        return None if op.attrs.get("positions_stated") else op.attrs["positions"]
 
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
@@ -221,7 +221,7 @@ class DepthRead(Primitive):
         p = graph._param(query or name, stack.dims, zero_init=zero_init)
         inputs = (stack,) if partial is None else (stack, partial)
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
-                         positions=graph.positions if positions is None else positions,
+                         **declared_positions(graph, stack, positions),
                          uses=graph._parameter_uses(stack, stack.dims, uses, name))
 
     def capture_law(self, op, laws, scales):

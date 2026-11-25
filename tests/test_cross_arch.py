@@ -82,17 +82,19 @@ def test_a_delta_rules_keys_queries_and_gates_gate_its_values():
 
 @pytest.mark.parametrize("bias", [False, True])
 def test_a_pools_logits_gate_its_values_which_write_the_mode_beside_its_bias(bias):
-    """The pool's softmax weights gate its values: the logits' group is a gate, not a writer; the values' group writes
-    the sum the pool feeds, a trainable positional bias or not."""
+    """The pool's softmax weights gate its values: the logits' group and the bias added to the logits are gates, not
+    writers; the values' group writes the sum the pool feeds."""
     g = Graph()
     d, block = g.dim("d", width=1), g.dim("block")
     x = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_x")
     pooled = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z"), block, "pooled", bias=bias)
     g.loss(g.linear(g.add(pooled, g.linear(g.pool(x, x, block, "skip", bias=False), d, "W_s"), "sum"),
                     g.dim("out"), "head"))
-    found = shares(g)
-    assert "W_z" in parameter_roles(g)["W_v"].gates
+    found, gates = shares(g), parameter_roles(g)["W_v"].gates
+    assert "W_z" in gates
     assert "W_s" in found["W_v"] and "W_z" not in found["W_v"] and found["W_z"] == ()
+    if bias:
+        assert "pooled_bias" in gates and "pooled_bias" not in found["W_v"] and found["pooled_bias"] == ()
 
 
 def test_every_write_into_one_stream_is_one_mode():
