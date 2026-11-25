@@ -68,15 +68,10 @@ class Site:
 
 
 def sites(model, tape) -> list[Site]:
-    """One `Site` per op of ``model`` at its first executed layer, from a `GraphModel` ``tape``."""
-    out, seen = [], set()
-    for op, layer, xs, _ in tape:
-        if op in seen:
-            continue
-        seen.add(op)
-        w = None if op.param is None else model.used_parameter(op, layer).detach()
-        out.append(Site(model, op, layer, tuple(x.detach() for x in xs), w))
-    return out
+    """A `Site` per execution recorded on a `GraphModel` ``tape``: every op at every layer it runs at."""
+    return [Site(model, op, layer, tuple(x.detach() for x in xs),
+                 None if op.param is None else model.used_parameter(op, layer).detach())
+            for op, layer, xs, _ in tape]
 
 
 # ----- comparisons ---------------------------------------------------------------------------------------------------

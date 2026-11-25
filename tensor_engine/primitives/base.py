@@ -792,7 +792,8 @@ class Primitive:
         return ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
-        """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``."""
+        """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``, or
+        by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor)."""
         return ()
 
     def role_path(self, op: Op, input_index: int) -> str | None:
@@ -1282,24 +1283,31 @@ class Primitive:
 
 
 def use_positions(op: Op, graph: Graph) -> Mono:
-    """`Primitive.gradient_positions`, the graph's P_eff where it derives none (`assumptions.USE_EFFECTIVE_POSITIONS`,
-    which `solve` states there)."""
+    """`Primitive.gradient_positions`, else the output's P_eff not derived (`counts.positions_at`'s premise,
+    `assumptions.USE_EFFECTIVE_POSITIONS`, which `solve` states there)."""
     from . import of
+    from ..counts import positions_at
     found = of(op).gradient_positions(op, graph)
-    return graph.positions if found is None else found
+    return positions_at(graph, op.output)[0] if found is None else found
 
 
 def effective_positions(op: Op, graph: Graph) -> Mono | None:
-    """The P_eff of ``op``'s output: the graph's (`Graph.positions`) on the sequence's own positions
-    (`counts.on_sequence`); its derived count where that is fixed (P_eff is at most the count) or the graph declares
-    its positions independent (P_eff the sequence's count, `Graph.seq`); None otherwise."""
-    from ..counts import absolute, memo_position_counts, on_sequence
-    if on_sequence(graph, op.output):
-        return graph.positions
-    count = absolute(memo_position_counts(graph).get(op.output.name))
-    if count is not None and count.source is None and (count.scale == ONE or graph.positions == graph.seq):
-        return count.scale
-    return None
+    """The P_eff of ``op``'s output where `counts.positions_at` derives it; None otherwise."""
+    from ..counts import positions_at
+    found, derived = positions_at(graph, op.output)
+    return found if derived else None
+
+
+def declared_positions(graph: Graph, x: Tensor, positions: Mono | None, prefix=()) -> dict:
+    """A parameter use's P_eff attributes for input ``x``: ``positions`` declared, else ``x``'s (`counts.positions_at`
+    on the graph built so far), flagged ``positions_stated`` where not derived; times the ``prefix`` dims it is
+    applied along."""
+    from ..counts import position_counts, positions_at
+    stated = positions is None and not (found := positions_at(graph, x, position_counts(graph)))[1]
+    positions = found[0] if positions is None else positions
+    for dim in prefix:
+        positions += dim.size
+    return {"positions": positions, "positions_stated": True} if stated else {"positions": positions}
 
 
 def coupled_examples(op: Op) -> tuple[Stated, ...]:

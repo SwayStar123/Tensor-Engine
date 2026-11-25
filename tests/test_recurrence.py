@@ -1517,11 +1517,46 @@ SEQ = Mono.of(seq=1)
     ("mean", ONE, ONE, ONE),                              # one contribution per example
     ("pool", SEQ, ONE, None)])                            # coherent positions pooled: not derived
 def test_a_bias_after_a_position_reduction_reads_the_derived_effective_positions(reduce, seq, positions, expected):
+    """Not derived, the premise reads the graph's P_eff capped by the count (here one, never the count ratio r^-1)."""
     from tensor_engine.primitives.base import effective_positions
     from tensor_engine.solve import _use_counts
     g, op = _bias_after(reduce, seq, positions)
     assert effective_positions(op, g) == expected
     assert _use_counts(op, g)[1] == (positions if expected is None else expected)
+
+
+def _pool_growing_with_the_sequence(positions):
+    """T = n positions pooled over r = n slots (a fixed T / r blocks), the pool's own bias trained, a head after it."""
+    g = Graph(seq=Mono.of(width=1), positions=positions)
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.pool(g.linear(x, d, "W"), g.linear(x, d, "W_z"), g.dim("block", width=1), "pooled", bias=True)
+    g.loss(g.linear(h, g.dim("out"), "head"))
+    return g
+
+
+@pytest.mark.parametrize("positions", [ONE, Mono.of(width=1)])
+def test_a_pools_own_bias_sums_over_its_blocks(positions):
+    """The pool's bias gradient sums over its T / r blocks, a fixed count here: P_eff one, derived, not the graph's P_eff
+    over the block size (n^-1 at a fixed P_eff, below one position)."""
+    from tensor_engine.assumptions import USE_EFFECTIVE_POSITIONS
+    from tensor_engine.primitives.base import use_positions
+    g = _pool_growing_with_the_sequence(positions)
+    pool = next(op for op in g.ops if op.kind == "pool")
+    assert use_positions(pool, g) == ONE
+    assert USE_EFFECTIVE_POSITIONS not in derive_for(g, ADAM).param_stated.get(pool.param.name, ())
+
+
+def test_an_omitted_use_positions_is_the_inputs_not_the_graph_default():
+    """A head after the pool executes T / r positions: its omitted P_eff is theirs (one), not the graph's default T; a
+    declared one is kept as declared."""
+    g = _pool_growing_with_the_sequence(Mono.of(width=1))
+    head = g.ops[-1]
+    assert head.attrs["positions"] == ONE and "positions_stated" not in head.attrs
+    first = next(op for op in g.ops if op.output.name == "W")
+    assert first.attrs["positions"] == g.positions
+    g.linear(g.input("y", g.dims["d"], encoding="dense"), g.dims["out"], "W_declared", positions=ONE)
+    assert g.ops[-1].attrs["positions"] == ONE
 
 
 def test_a_bias_after_a_growing_global_mean_is_refused():

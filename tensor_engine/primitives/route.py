@@ -379,7 +379,9 @@ def _flips(op, assumptions) -> bool:
 
 
 def _undefined(op, z) -> bool:
-    return op.attrs["normalize"] and z[0]
+    """Whether the normalised weights s / sum(s) may divide by zero: identically zero scores, or scores not certified
+    positive (`entry_floor`), whose selected sum can vanish (1 and -1); no zero is claimed there (the top)."""
+    return op.attrs["normalize"] and (z[0] or entry_floor(op.inputs[0]) != POSITIVE)
 
 
 class Route(Primitive):
@@ -575,7 +577,7 @@ class Route(Primitive):
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
-    # normalised weights s / sum(s) of identically zero scores are 0 / 0, NaN when executed: no zero is claimed there
+    # normalised weights s / sum(s) at a zero sum are 0 / 0, NaN when executed: no zero is claimed there (`_undefined`)
     def forward_zero(self, op, z, pz):
         return not _undefined(op, z) and (z[1] or (not op.attrs["normalize"] and z[0]))
 
@@ -607,8 +609,9 @@ class Route(Primitive):
         lead = scores.dim() - 1
         rest = [1] * (values.dim() - lead - 1)
         reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
-        if op.attrs["normalize"]:           # a position whose scores are all zero: s / sum(s) is 0 / 0, not zero
-            reached = reached | ~scores.any(lead).reshape(*scores.shape[:lead], *rest)
+        if op.attrs["normalize"]:           # s / sum(s) at a zero sum is 0 / 0, not zero: all-zero or unsigned scores
+            vanishing = ~scores.any(lead) | (entry_floor(op.inputs[0]) != POSITIVE)
+            reached = reached | vanishing.reshape(*scores.shape[:lead], *rest)
         return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------

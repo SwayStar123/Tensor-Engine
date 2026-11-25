@@ -1,6 +1,6 @@
 """Zero and epsilon rules of the ops that divide (norm, normalised residual, normalised route) agree with their executed
-divisor: an identically zero statistic over a floor is eps-set, over no floor 0 / 0 (no zero claimed), and a zero
-branch over a nonzero stream is neither."""
+divisor: an identically zero statistic over a floor is eps-set, over no floor 0 / 0 (no zero claimed), a zero branch
+over a nonzero stream is neither, and a sum of scores not certified positive may vanish."""
 import torch
 
 from tensor_engine import Graph, Mono
@@ -44,6 +44,36 @@ def test_an_eps_free_one_entry_layer_norm_claims_no_zero():
         assert zeros["n"] is zero
         executed = torch.nn.functional.layer_norm(torch.randn(3, 1), (1,), eps=eps)
         assert bool((executed == 0).all()) is zero
+
+
+def test_an_eps_free_one_entry_layer_norm_has_no_constant_zero_entry():
+    """The per-entry constants path agrees with `forward_zero`: 0 / 0 without a floor, the eps-set 0 over one."""
+    for eps, zero in ((1e-6, True), (0.0, False)):
+        g = _norm(eps, 1)
+        op = next(op for op in g.ops if op.kind == "norm")
+        step = Step(op, None, [(3, 1)], (3, 1), None, [torch.full((3, 1), float("nan"))], None, (None,))
+        assert bool((of(op).constants(op, step) == 0).all()) is zero
+
+
+def _route(router: str):
+    from tensor_engine.primitives.route import moe_block
+    return next(op for op in moe_block(router=router).ops if op.kind == "route")
+
+
+def test_a_normalised_route_over_unsigned_scores_claims_no_zero():
+    """Selected scores (1, -1) sum to zero: zero values give 0 / 0 when executed, so neither `forward_zero` nor the
+    per-entry constants claim a zero, nor over merely nonnegative scores (a relu's, an underflowed sigmoid's, all zero at
+    the selection); scores certified positive (`entry_floor`) never sum to zero and keep the claim."""
+    from tensor_engine import torch_ops
+    executed = torch_ops.route(torch.tensor([[1.0, -1.0]]), torch.zeros(1, 2, 3), 2, normalize=True)
+    assert bool(executed.isnan().all())
+    for router, claimed in (("tanh", False), ("sigmoid", False), ("bounded_decay", True)):
+        op = _route(router)
+        assert of(op).forward_zero(op, [False, True], None) is claimed
+        step = Step(op, None, [(1, 2), (1, 2, 3)], (1, 3), None,
+                    [torch.tensor([[1.0, -1.0]], dtype=torch.float64), torch.zeros(1, 2, 3, dtype=torch.float64)],
+                    None, (None, None))
+        assert bool((of(op).constants(op, step) == 0).all()) is claimed
 
 
 def test_a_normalised_route_of_zero_scores_has_no_structural_zero():

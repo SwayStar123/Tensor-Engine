@@ -463,8 +463,11 @@ class Norm(Primitive):
 
     def constants(self, op, step):
         import torch
-        zero = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
-            | _centred_single(op, step.shapes[0]) | (op.attrs.get("constant_gain", 1.0) == 0)
+        # a statistic identically zero is eps-set over a floor, 0 / 0 (NaN, times any gain) without one
+        statistic = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
+            | _centred_single(op, step.shapes[0])
+        gain_zero = op.attrs.get("constant_gain", 1.0) == 0
+        zero = (statistic | gain_zero) if self.floored(op) else (~statistic & gain_zero)
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     # ----- execution -----------------------------------------------------------------------------------------------

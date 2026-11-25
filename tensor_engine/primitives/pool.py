@@ -42,7 +42,7 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
+from .base import (PARAM, Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
                    backward_coherence, rescaled, stored_std, weight_gradient, weight_std, use_positions)
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
@@ -160,9 +160,6 @@ class Pool(Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
-    def gradient_positions(self, op, graph):
-        return graph.positions - semantics.quantity(SIZE, op)          # T / r blocks
-
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
         spread weight times a value, their gain the forward and change rules': a trained reading once the values,
@@ -216,7 +213,8 @@ class Pool(Primitive):
         return (0,)  # softmax(logits)-weighted sums of the values
 
     def multiplicative_inputs(self, op):
-        return ((0, 1),)                    # the logits' softmax weights multiply the values
+        # the logits' softmax weights multiply the values, and so does the bias added to the logits (a gate, as W_z)
+        return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
@@ -408,7 +406,7 @@ class Pool(Primitive):
         # maps reach it from below (their block sum is coherent through Cov(h, v) of the input h they share with the
         # values, an incoherent part competing up to n ~ rank(h), 16 feats): the default span (1, 2, 4) sees +0.24
         graph = conformance_graph()
-        offsets = {name: float(-self.gradient_positions(op, graph).get("compression") / 2)
+        offsets = {name: float(-use_positions(op, graph).get("compression") / 2)
                    for op in graph.ops if op.kind == self.kind for name in _through_logits(graph, op)}
         pooled = ("a gradient through the logits, p_j (v_j - out) g, is centred over each block: at init its mean over "
                   "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "

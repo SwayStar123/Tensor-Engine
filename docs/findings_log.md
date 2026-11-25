@@ -11,7 +11,13 @@ master 36fae2e31: attend's and contract's inherited "same positions" (cross-atte
 zero input or of one centred entry); Sinkhorn's `fixed_sums` by an ambiguous dim name; gates missing for delta_rule,
 pool and keymask. The review of #455 added: a dropped TP fluctuation refused on an unrelated tensor; lead entries read
 off equal count exponents; P_eff scaled by a count ratio (now derived, else `USE_EFFECTIVE_POSITIONS`, stated for
-HDiT's `merge`). Derivation goldens otherwise unchanged.
+HDiT's `merge`). Derivation goldens otherwise unchanged. The re-review added:
+- a pool's own bias read P_eff over the block size (n^-1 at a fixed P_eff);
+- builders stored the graph's P_eff as a use's own (T after a pool executing T / r);
+- zeros were claimed at a normalised route's selected sum (1, -1, or nonnegative scores all zero) and in an eps-free
+  one-entry layer norm's per-entry constants;
+- the pool's bias was counted a writer, not a gate;
+- the oracle checked each op only at its first layer.
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
