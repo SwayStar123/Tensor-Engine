@@ -127,3 +127,31 @@ if __name__ == "__main__":
         print(f"clean single: E[a] {s['a']:.6g} +- {s['a_se']:.2g}  E[b] {s['b']:.6g} +- {s['b_se']:.2g}  "
               f"kappa {s['b'] / s['a']:.6g}")
         torch.save(s, f"{HERE}/strata_b1_single.pt")
+    if sys.argv[1] == "b256":
+        R = int(sys.argv[2])
+        runs = {}
+        for cross in (0.0, 1.0):        # the same replicas (seeded alike): dropped, at + Cauchy-Schwarz (-: V' < 0 possible)
+            runs[cross] = [replica_b256(lib, torch.Generator().manual_seed(50_000 + r), cross=cross) for r in range(R)]
+        rows = runs[0.0]
+        a = torch.tensor([x["a"] for x in rows], dtype=L.DT)
+        b = torch.tensor([x["b"] for x in rows], dtype=L.DT)
+        m = torch.tensor([x["coincident"] for x in rows])
+        print(f"B = 256, {R} replicas: E[a] {a.mean():.5g} +- {a.std() / R ** .5:.2g}  E[b] {b.mean():.5g} +- "
+              f"{b.std() / R ** .5:.2g}  kappa {b.mean() / a.mean():.5g}  per-replica CV a {a.std() / a.mean():.3g} "
+              f"b {b.std() / b.mean():.3g}")
+        for c in (1.0,):
+            ac = torch.tensor([x["a"] for x in runs[c]]).mean()
+            bc = torch.tensor([x["b"] for x in runs[c]]).mean()
+            print(f"  cross-row Pi^SS blocks at {c:+} x their Cauchy-Schwarz bound: E[a] {ac:.5g} ({ac / a.mean() - 1:+.2e})"
+                  f"  E[b] {bc:.5g} ({bc / b.mean() - 1:+.2e})")
+        rare = sum(x["rare"] for x in rows)
+        multi = sum(x["rows"] - x["coincident"] for x in rows)
+        print(f"  coincident held positions per replica {m.double().mean():.3f}; rare (repeat in held / within a row) ids"
+              f" {rare}; extra step rows (an id in several rows) {multi} over {int(m.sum())} coincidences")
+        for k in sorted(set(m.tolist())):
+            sel = m == k
+            n = int(sel.sum())
+            print(f"  stratum m = {k:2d}: P {n / R:.4f}  E[a|m] {a[sel].mean():.5g}" + (
+                f" +- {a[sel].std() / n ** .5:.2g}  E[b|m] {b[sel].mean():.5g} +- {b[sel].std() / n ** .5:.2g}"
+                if n > 1 else f"  E[b|m] {b[sel].mean():.5g}"))
+        torch.save({"a": a, "b": b, "m": m}, f"{HERE}/strata_b256_{R}.pt")

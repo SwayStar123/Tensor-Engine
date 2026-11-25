@@ -1,0 +1,18 @@
+library: 64 patterns over 32 held positions
+B = 256, 4000 replicas: E[a] 0.017498 +- 0.00023  E[b] 0.00013732 +- 9.4e-07  kappa 0.0078476  per-replica CV a 0.828 b 0.435
+  cross-row Pi^SS blocks at +1.0 x their Cauchy-Schwarz bound: E[a] 0.017426 (-4.13e-03)  E[b] 0.00013691 (-2.98e-03)
+  coincident held positions per replica 4.793; rare (repeat in held / within a row) ids 8; extra step rows (an id in several rows) 1573 over 19171 coincidences
+  stratum m =  0: P 0.0075  E[a|m] 0 +- 0  E[b|m] 0 +- 0
+  stratum m =  1: P 0.0343  E[a|m] 0.0025506 +- 0.00037  E[b|m] 2.8456e-05 +- 3.5e-07
+  stratum m =  2: P 0.0833  E[a|m] 0.0068991 +- 0.0004  E[b|m] 5.7312e-05 +- 3.1e-07
+  stratum m =  3: P 0.1593  E[a|m] 0.011363 +- 0.00038  E[b|m] 8.6113e-05 +- 2.7e-07
+  stratum m =  4: P 0.1837  E[a|m] 0.014263 +- 0.00042  E[b|m] 0.00011465 +- 2.9e-07
+  stratum m =  5: P 0.1795  E[a|m] 0.018418 +- 0.00047  E[b|m] 0.00014266 +- 3.3e-07
+  stratum m =  6: P 0.1527  E[a|m] 0.022124 +- 0.00057  E[b|m] 0.00017211 +- 4.1e-07
+  stratum m =  7: P 0.1003  E[a|m] 0.025803 +- 0.00077  E[b|m] 0.00020091 +- 5.1e-07
+  stratum m =  8: P 0.0555  E[a|m] 0.029018 +- 0.001  E[b|m] 0.00023059 +- 7.5e-07
+  stratum m =  9: P 0.0280  E[a|m] 0.03437 +- 0.0017  E[b|m] 0.0002565 +- 1.1e-06
+  stratum m = 10: P 0.0107  E[a|m] 0.034009 +- 0.0026  E[b|m] 0.00028517 +- 2e-06
+  stratum m = 11: P 0.0032  E[a|m] 0.037843 +- 0.0048  E[b|m] 0.00031217 +- 2.6e-06
+  stratum m = 12: P 0.0018  E[a|m] 0.036441 +- 0.0046  E[b|m] 0.00034263 +- 4.7e-06
+  stratum m = 13: P 0.0003  E[a|m] 0.033409  E[b|m] 0.00036505
