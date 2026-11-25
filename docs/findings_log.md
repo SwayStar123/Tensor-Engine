@@ -3,6 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-25 — Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1
+
+`validate` now has a per-class first-step `update` row (stored displacement vs the derivation's first-step update; the
+emitted lr never enters) and the `own` row on both executors. `experiments/lr_power.py` plants ±½ and ±¼ in one class's
+lr exponent and counts the edited class's lr cell failing with the plant's sign (`verify_traced`, 4 pilot / ≤ 16
+seeds), balanced over signs; cases zoo MLP, CNN, GPT (width, depth) and the release Llama-dense proxy (width), 2–5
+null replicates each on held-out seed blocks. Base cl-train-v44 (#426's own / step rows already there) vs this head:
+
+| optimizer | ±½ before | ±½ after | ±¼ after | null runs failing an lr cell, after |
+|---|---|---|---|---|
+| SGD | 0.89 (25 underpowered) | 1.00 | 0.04 | 2 / 14 |
+| Adam | 0.93 | 1.00 | 0.18 | 2 / 14 |
+| Muon | 1.00 | 0.96 | 0.17 | 1 / 12 |
+| Lion | 0.96 | 1.00 | 0.18 | 2 / 14 |
+| Adafactor | 0.96 | 1.00 | 0.04 | 2 / 14 |
+| SOAP | 1.00, CNN refused | 1.00 (4 undetermined) | 0.07 | 0 / 10 |
+| Shampoo | 1.00, CNN refused | 1.00 (4 undetermined) | 0.21 | 0 / 10 |
+
+- On the release Llama proxy a +½ plant went unseen before (1 / 6: the own rows sit below their bound unplanted, so
+  a plant moves them toward it); after 8 / 8 by the update row. Its null fails every lr cell before and after: all
+  hidden matrices' own rows read −0.32 ± 0.005 vs 0 while their update rows read −1.00 ± 0.000 vs −1 (Adam). The lr
+  matches the derivation; the first-step maximal-update premise (alignment of a step with B·T rows below the fans)
+  does not hold on this proxy. Not a known miss before; open.
+- ±¼ sits at the `SMALL_SIZES` allowance (0.25): not detectable by design.
+- Muon (preset and DeepSeek-V4.1's UnitRMS): the rules read the full rank, the executed first step below the fans has
+  rank B·T, so its entry is n^-1 vs the steady n^-1/2. The lr is rank-free for the output change (polar), so not an lr
+  error; the update row predicts the first step, and own rows there are undetermined.
+- The 593 / 603 SOAP / Shampoo refusals of #464 predate #426; left were convs (fixed: terms on output positions),
+  routed members (now unchecked rows) and GPT's position table (1-D ids, fixed).
+
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
 At the init reading (#429's `module_conformance` default) they conform at the same seeds (Llama wq -2.11 vs -2, BERT
