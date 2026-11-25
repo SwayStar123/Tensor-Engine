@@ -5,6 +5,8 @@ import hashlib
 import json
 import math
 import shutil
+import subprocess
+import sys
 from unittest import mock
 
 import numpy as np
@@ -138,18 +140,17 @@ def test_summarise_refuses_a_null_with_no_draw_in_it():
                                (1.0, -plan.TAU): [(True, 8, False)]})
 
 
-def test_inputs_hash_sources_with_line_endings_normalised(tmp_path, monkeypatch):
-    """A source written with CRLF hashes as with LF (the SHA-256 of its LF bytes); a changed source changes it."""
+def test_fingerprint_hashes_files_with_line_endings_normalised(tmp_path):
+    """A file written with CRLF hashes as with LF (the SHA-256 of its LF bytes), keyed by its path under the root; a
+    changed file changes it."""
     source = tmp_path / "source.py"
-    monkeypatch.setattr(seed_design, "SOURCES", (str(source),))
     source.write_bytes(b"a = 1\nb = 2\n")
-    lf = seed_design.inputs()
-    assert lf[str(source)] == hashlib.sha256(b"a = 1\nb = 2\n").hexdigest()
-    assert lf.keys() == {str(source), "experiments/demos/predictions.json"}
+    lf = seed_design._fingerprint(tmp_path, [source])
+    assert lf == {"source.py": hashlib.sha256(b"a = 1\nb = 2\n").hexdigest()}
     source.write_bytes(b"a = 1\r\nb = 2\r\n")
-    assert seed_design.inputs() == lf
+    assert seed_design._fingerprint(tmp_path, [source]) == lf
     source.write_bytes(b"a = 1\nb = 3\n")
-    assert seed_design.inputs()[str(source)] != lf[str(source)]
+    assert seed_design._fingerprint(tmp_path, [source]) != lf
 
 
 @pytest.mark.parametrize("slope", [0.0, plan.TAU, -plan.TAU])
@@ -224,47 +225,60 @@ def test_seed_designs_block_is_current():
     assert all(math.isfinite(laws[name]["null"]["bound"]) for laws in data["results"].values() for name in power.LAWS)
 
 
+
+
+PROBE = "from experiments import verdicts; print(verdicts.DRIFT_LEVELS['slope'])"
+
+
+def _run(root, code):
+    return subprocess.run([sys.executable, "-c", code], cwd=root, check=True, capture_output=True, text=True).stdout
+
+
+def _edit(root, path, old, new):
+    file = root / path
+    text = file.read_text(encoding="utf-8")
+    assert text.count(old) == 1, (path, old)
+    file.write_text(text.replace(old, new), encoding="utf-8")
+
+
 @pytest.fixture(scope="module")
 def checkout(tmp_path_factory):
-    """A copy of the code `seed_design.inputs` reads, to edit."""
+    """A copy of the repo's code that `seed_design.inputs` fingerprints, and its fingerprint."""
     root = tmp_path_factory.mktemp("checkout")
-    shutil.copytree(seed_design.ROOT / "tensor_engine", root / "tensor_engine",
-                    ignore=lambda _, names: [n for n in names if n == "__pycache__" or "." in n and not n.endswith(".py")])
-    for path in (*seed_design.SOURCES, "experiments/demos/predictions.json"):
-        (root / path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(seed_design.ROOT / path, root / path)
-    return root
+    for package in ("tensor_engine", "experiments"):
+        shutil.copytree(seed_design.ROOT / package, root / package, ignore=shutil.ignore_patterns("__pycache__"))
+    return root, seed_design.inputs(root)
 
 
-def _touched(root, key):
-    """``inputs(root)`` after a comment is added to the first line of the definition ``key`` ("path:name")."""
-    path, name = key.rsplit(":", 1)
-    file = root / path
-    original = file.read_text(encoding="utf-8")
-    lines = original.split("\n")
-    first = next(i for i, line in enumerate(lines) if line.startswith((f"def {name}(", f"class {name}", f"{name} =", f"{name}:")))
-    lines[first] += "  # edited"
-    file.write_text("\n".join(lines), encoding="utf-8")
-    try:
-        return seed_design.inputs(root)
-    finally:
-        file.write_text(original, encoding="utf-8")
+@pytest.mark.parametrize("path, old, new", [
+    ("tensor_engine/claims/gate_level.py", '("slope", F(3, 500))', '("slope", F(3, 1000))'),
+    ("tensor_engine/claims/core.py", "return dict(self.constants)[name]", "return dict(self.constants)[name] / 2")])
+def test_a_change_to_gate_2_1s_thresholds_through_the_claims_makes_the_key_stale(checkout, tmp_path, path, old, new):
+    """The claims build `verdicts.DRIFT_LEVELS` at import (the level the gate cuts at); halving a share, in the claim or
+    in what reads it, changes the thresholds (probed) and must change the key."""
+    root, key = checkout
+    mutated = tmp_path / "mutated"
+    shutil.copytree(root, mutated)
+    before = Fraction(_run(root, PROBE).strip())
+    _edit(mutated, path, old, new)
+    assert Fraction(_run(mutated, PROBE).strip()) == before / 2
+    assert seed_design.inputs(mutated)["files"][path] != key["files"][path]
+    assert seed_design.inputs(mutated) != key
 
 
-def test_inputs_cover_the_reached_definitions_of_validate_and_nothing_else_of_it(checkout):
-    """The simulation reads `validate.t_isf` only, so an edit to it moves the key and an edit to another function of
-    validate.py does not."""
-    before = seed_design.inputs(checkout)
-    assert [key for key in before if key.startswith("tensor_engine/validate.py")] == ["tensor_engine/validate.py:t_isf"]
-    assert _touched(checkout, "tensor_engine/validate.py:Deviation") == before
-    reached = _touched(checkout, "tensor_engine/validate.py:t_isf")
-    assert {key for key in before if before[key] != reached[key]} == {"tensor_engine/validate.py:t_isf"}
+def test_a_change_to_a_module_the_generator_does_not_import_leaves_the_key(checkout, tmp_path):
+    root, key = checkout
+    unimported = "experiments/coord_check_axes.py"
+    assert unimported not in key["files"] and (root / unimported).exists()
+    mutated = tmp_path / "mutated"
+    shutil.copytree(root, mutated)
+    _edit(mutated, unimported, "from __future__ import annotations", "from __future__ import annotations\nEDITED = 1")
+    assert seed_design.inputs(mutated) == key
 
 
-def test_an_edit_to_any_reached_definition_moves_the_key(checkout):
-    before = seed_design.inputs(checkout)
-    reached = [key for key in before if key.startswith("tensor_engine/")]
-    assert len(reached) > 1
-    for key in reached:
-        after = _touched(checkout, key)
-        assert {k for k in before if before[k] != after[k]} == {key}, key
+def test_a_changed_numpy_version_makes_the_key_stale(checkout, monkeypatch):
+    root, key = checkout
+    monkeypatch.setattr(seed_design, "loaded", lambda _: [str(root / path) for path in key["files"]])
+    assert seed_design.inputs(root) == key
+    monkeypatch.setattr(np, "__version__", "0.0.0")
+    assert seed_design.inputs(root)["environment"]["numpy"] == "0.0.0" and seed_design.inputs(root) != key
