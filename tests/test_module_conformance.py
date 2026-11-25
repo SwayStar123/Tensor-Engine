@@ -1689,24 +1689,26 @@ def test_every_recorded_pass_through_has_the_gradient_of_its_own_uses(forward, c
         assert torch.equal(grad, torch.full_like(x, cotangent))
 
 
-class GainlessPreNormBlock(nn.Module):
-    def __init__(self, width, bias):
-        super().__init__()
-        self.norm, self.proj = nn.LayerNorm(width, elementwise_affine=False), nn.Linear(width, width, bias=bias)
+def pre_norm_stack(bias, pooled, gain=False, second=False, head_bias=False):
+    """Archfuzz seed 430's grid: ``x + Linear(LN(x))`` blocks (a branch bias, a LayerNorm gain, a second gained RMSNorm
+    sublayer); its head reads every token, or the last one (a parameter-free read of the stream's last update)."""
+    class Block(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm, self.proj = nn.LayerNorm(width, elementwise_affine=gain), nn.Linear(width, width, bias=bias)
+            if second:
+                self.norm2, self.proj2 = nn.RMSNorm(width), nn.Linear(width, width, bias=False)
 
-    def forward(self, x):
-        return x + self.proj(self.norm(x))
+        def forward(self, x):
+            x = x + self.proj(self.norm(x))
+            return x + self.proj2(self.norm2(x)) if second else x
 
-
-def gainless_pre_norm_stack(bias, pooled):
-    """Archfuzz seed 430's stack: ``x + Linear(LN(x))`` blocks without a gain; its head reads every token, or the last
-    one (a parameter-free read of the stream's last update)."""
     class Stack(nn.Module):
-        def __init__(self, width, depth):
+        def __init__(self, width=16, depth=1):
             super().__init__()
             self.embed = nn.Embedding(32, width)
-            self.blocks = nn.ModuleList(GainlessPreNormBlock(width, bias) for _ in range(depth))
-            self.head = nn.Linear(width, 8, bias=False)
+            self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
+            self.head = nn.Linear(width, 8, bias=head_bias)
 
         def forward(self, ids):
             x = self.embed(ids)
@@ -1723,7 +1725,7 @@ POOLED_SEEDS = powered_seeds(12)    # the biased pooled stack's step and decay r
 def test_a_gainless_pre_norm_stack_conforms_along_depth(bias, pooled, seeds):
     """Archfuzz seed 430: the stream start's change reaches every view of the stream (a gainless norm, a pooled
     read), so the embedding's init has no depth factor (it was L^-1/2: the norms' changes grew like L^1/2)."""
-    model = gainless_pre_norm_stack(bias, pooled)
+    model = pre_norm_stack(bias, pooled)
     example = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
     traced = trace(model, example, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, ADAM)
@@ -1798,3 +1800,26 @@ def test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two
     data, _, unchecked, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 2)[2]
     assert ("delta", STREAM) not in unchecked
     assert all(by_key["delta", STREAM][0] > 0 for by_key in data.values())
+
+
+class PassThrough(nn.Module):
+    """A branch through nn.Identity and an eval-mode Dropout, beside the tensor they return."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.same, self.drop = nn.Linear(16, width, bias=False), nn.Identity(), nn.Dropout(0.5)
+
+    def forward(self, x):
+        h = self.up(x)
+        return h + 2 * self.same(h) + 4 * self.drop(h)
+
+
+def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns():
+    """nn.Identity and eval-mode dropout return their input: each node's gradient is its own uses', the input's all."""
+    traced = trace(PassThrough, EXAMPLE, (16, 32), {"x": "BF"})
+    model = PassThrough(16).eval()
+    inputs = EXAMPLE(model)
+    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced)
+    recorder.run(*inputs).sum().backward()
+    grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
+    assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}

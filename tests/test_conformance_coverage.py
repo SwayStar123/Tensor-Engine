@@ -22,7 +22,6 @@ from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_S
                                     module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
-from tests.known_misses import listed
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
 ALLOWANCE = 0.4

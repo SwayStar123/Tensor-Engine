@@ -22,8 +22,8 @@ from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var, _steps
 from tensor_engine.graph import Param
 from tensor_engine import lp as lp_module
-from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
-                              violated)
+from tensor_engine.lp import (Inexact, Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational,
+                              satisfies, violated)
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, hdit_graph, hourglass, mlp,
                                            mlp_with_positions, prenorm_tanh_stack, readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
@@ -272,7 +272,7 @@ def test_case_split_keeps_no_node_certificate_and_its_memo_keys_share_their_part
 
 
 def _lexmax_fresh(*args):
-    """`_lexicographic_max` outside any memo: (solution, last solve's values, certificates)."""
+    """`_lexicographic_max` outside any memo: (solution, its exact attaining point, certificates)."""
     point, certificates = [], []
     memo_token, token = solve._solve_memo.set(None), solve._solve_certificates.set(certificates)
     try:
@@ -945,11 +945,22 @@ def test_a_conflict_of_pins_alone_is_minimal():
 
 
 def _broken_witness(monkeypatch):
+    """Rows whose infeasibility is certified (exactly, when it is raised) but whose conflict search fails."""
+    def broken(*args):
+        raise ValueError("could not construct an infeasibility witness")
+
+    monkeypatch.setattr(solve, "_minimal_conflict", broken)
+    return _rows([({A: 1}, -1), ({A: -1}, -1)])
+
+
+def test_an_infeasible_status_without_an_exact_witness_is_undecided(monkeypatch):
+    """HiGHS's Infeasible is acted on only with an exact Farkas witness: without one the status is undecided."""
     def broken(*args):
         raise ValueError("could not construct an infeasibility witness")
 
     monkeypatch.setattr(solve, "infeasibility_witness", broken)
-    return _rows([({A: 1}, -1), ({A: -1}, -1)])
+    with pytest.raises(solve.CertificateValidationError, match="HiGHS reports Infeasible, but no exact certificate"):
+        solve._solve_axis(_rows([({A: 1}, -1), ({A: -1}, -1)]), [A], [A], "width", {})
 
 
 UNCERTIFIED = "conflict is not certified: could not construct"
@@ -1030,14 +1041,14 @@ def test_a_missing_witness_is_visible_in_tracebacks(monkeypatch):
     assert "str() failed" not in text
 
 
-def test_a_too_small_witness_is_caught_by_the_exact_refutation(monkeypatch):
-    """A support that names only the first row lets the filter drop the second without a search; the kept row alone
-    has a point, which the final exact refutation finds."""
+def test_a_too_small_witness_is_not_trusted(monkeypatch):
+    """A proposed support naming only the first row has no exact witness on it, so the exact witness replaces it and
+    the filter keeps both rows. Before the repair the filter dropped the second row on it, and only the final exact
+    refutation (finding a point of the first alone) stopped the search."""
     monkeypatch.setattr(solve, "farkas_support",
                         lambda rows, n, pins, cost: None if farkas_support(rows, n, pins, cost) is None else [0])
     exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
-    with pytest.raises(ValueError, match="the exact refutation of the conflict finds a point"):
-        solve._minimal_conflict([[row] for row in exact], 1, {})
+    assert solve._minimal_conflict([[row] for row in exact], 1, {}) == ([0, 1], [])
 
 
 def test_an_unnamed_conflict_pickles_and_says_why(monkeypatch):
@@ -1064,11 +1075,13 @@ def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(m
     rows = _rows([({A: 1}, 1), ({A: -1}, 0)])
 
     def broken(*args):
-        raise ValueError("reconstructed primal point is infeasible")
+        raise Inexact("reconstructed primal point is infeasible")
 
     monkeypatch.setattr(solve, "rational_point", broken)
-    with pytest.raises(solve.CertificateValidationError, match="certificate primal"):
-        _certifying(lambda: solve._solve_axis(rows, [A], [], "width", {}))
+    for solved in (lambda: solve._solve_axis(rows, [A], [], "width", {}),
+                   lambda: _certifying(lambda: solve._solve_axis(rows, [A], [], "width", {}))):
+        with pytest.raises(solve.CertificateValidationError, match="the exact bounds are not attained"):
+            solved()          # attainment is shown exactly in every mode, not only when certifying
 
 
 def test_a_parameterless_growing_sum_has_no_stable_parameterization():
@@ -1483,3 +1496,22 @@ def test_a_polyhedron_is_its_rows_at_construction_whatever_its_inputs_become():
     floats[0][0][0] = -1.0
     tautology = ({}, F(0))
     assert polyhedron.maximize({0: 1.0}).value == polyhedron.maximize({0: 1.0}, extra=[tautology]).value == 1
+
+
+def test_rows_infeasible_only_exactly_are_infeasible():
+    """x <= 1 and x >= 1 + 2^-54 have no point, but HiGHS reads both bounds as the float 1 and finds x = 1: the exact
+    attainment check refuses that optimum and an exact Farkas witness makes the verdict Infeasible, on every path."""
+    rows = _rows([({A: 1}, 1), ({A: -1}, -(1 + F(1, 2 ** 54)))])
+    assert float(1 + F(1, 2 ** 54)) == 1.0
+    for order in ([A], []):
+        with pytest.raises(solve.Infeasible, match="infeasible exactly"):
+            solve._solve_axis(rows, [A], order, "width", {})
+
+
+def test_a_split_accepts_a_feasible_piece_only_with_an_exact_point():
+    """`_refute`'s float residual proposes the alternative x >= 1 + 2^-54 next to x <= 1 as satisfied; without an exact
+    point the piece is split, refuted exactly, and the conflict is named."""
+    exact = [({0: F(1)}, F(1)), ({0: F(-1)}, -(1 + F(1, 2 ** 54)))]
+    elements = [[exact[0]], [exact[1], exact[1]]]
+    found, piece = solve._refute(elements, [0, 1], 1, {}, [], exact=True)
+    assert piece is None and found == {0, 1}

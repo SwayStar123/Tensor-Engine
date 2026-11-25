@@ -13,7 +13,7 @@ from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
 from .primitives import differs_at_init, of
-from .primitives.base import MOVES_COORDINATES, Passes, couples_slots, sign_symmetric_draw, unknown_value
+from .primitives.base import MOVES_COORDINATES, PARAM, Passes, couples_slots, sign_symmetric_draw, unknown_value
 from .rulelang import Flag, walk
 
 
@@ -45,7 +45,7 @@ def product_labels(graph: Graph) -> frozenset[str]:
     found = set()
     for op in graph.ops:
         primitive = of(op)
-        multiplied = {i for pair in primitive.multiplicative_inputs(op) for i in pair}
+        multiplied = {i for pair in primitive.multiplicative_inputs(op) for i in pair} - {PARAM}
         if op.param is not None and op.param.trainable:
             multiplied |= set(primitive.parameter_multiplied_inputs(op))
         found |= {label for i in multiplied if (label := primitive.role_path(op, i)) is not None}
@@ -466,7 +466,7 @@ def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
 
     A chain of ops each reading only the stream so far and its own parameter (a second input would be written or
     multiplied in at every block, a noise draw added over depth: none summed by the rule), all the identity at init
-    (`Primitive.identity_at_init`: a bias at zero, a reshape keeping entries) but at most one, `NORMALISER`: a
+    (`identity_at_init`: a bias at zero, a reshape keeping entries) but at most one, `NORMALISER`: a
     normaliser over exactly the stream's feature dims (`Primitive.floored`; no statistic pooled over batch, positions
     or feature groups) at an effective init gain g (`init_gain`) one value, positive and above its floor (g^2 > eps,
     g > eps for a clamp), without which the stream's radius falls to zero. Not a rectifier: relu after a LayerNorm
@@ -480,13 +480,22 @@ def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
         op = t.producer
         if op is None or len(op.inputs) != 1 or of(op).noise_channel(op) is not None or not of(op).carried(op):
             return None
-        if not of(op).identity_at_init(op):
+        if not identity_at_init(op):
             normaliser = of(op).floored(op) is not None and _normalises_vectors(op, value) and _above_floor(graph, op)
             if not normaliser or found == NORMALISER:
                 return None
             found = NORMALISER
         t = op.inputs[0]
     return found
+
+
+def identity_at_init(op: Op) -> bool:
+    """Whether the one-input ``op`` returns its input unchanged at init: it returns that input's values
+    (`Primitive.value_preserving_inputs`), or adds it a zero-init parameter (`Rescaling.param_summand`, as
+    `solve.unstepped_graph` reads a zero parameter's identity; trained: `stream_map.TRANSPORT`'s stated half)."""
+    primitive = of(op)
+    return 0 in primitive.value_preserving_inputs(op) or op.param is not None and op.param.zero_init \
+        and op.inputs[0].dims == op.output.dims and primitive.rescaling(op).param_summand
 
 
 def _normalises_vectors(op: Op, value: Tensor) -> bool:
@@ -550,6 +559,22 @@ def copied_axes(graph: Graph, t: Tensor) -> frozenset[int]:
     return cached(("copied axes",), graph, compute).get(id(t), frozenset())
 
 
+def map_refusal(graph: Graph, op: Op, zero: frozenset[str]) -> str | None:
+    """Why ``op``, a stream map (an update continuing its stream at another input's value,
+    `Primitive.value_preserving_inputs`), is not derived where it sits: not one map between residual updates as the
+    blocks repeat (`unmapped_composition`), or its normaliser's gain set to zero by the derivation's init (``zero``: the
+    parameters it overrides to zero). None: admitted, or no map."""
+    if of(op).stream_role != "update" or not any(of(op).value_preserving_inputs(op)):
+        return None
+    stream, value = op.inputs
+    before = set(Graph.upstream_ops((stream,)))
+    zeroed = sorted(o.param.name for o in Graph.upstream_ops((value,)) if o not in before
+                    and o.param is not None and o.param.name in zero and of(o).floored(o) is not None)
+    if zeroed:
+        return f"the derivation's init sets its normaliser's gain {zeroed[0]} to zero"
+    return unmapped_composition(graph, op)
+
+
 def unmapped_composition(graph: Graph, op: Op) -> str | None:
     """Why the stream map ``op`` composes, as the blocks repeat its stream's block, to more than one map
     (`maps_stream`): another map with no residual update between, either way round the block (one block's last
@@ -588,13 +613,25 @@ def stream_maps(graph: Graph) -> dict[int, Mono]:
     return cached(("stream maps",), graph, compute)
 
 
+def keeps_stream(op: Op) -> bool:
+    """Whether the stream update ``op`` outputs its stream plus its writes (x + c f(x)): its `Rescaling` has the stream
+    (input 0) a summand, of degree one and tied equal to one write in each tie it is in, and it does not renormalise
+    (`Primitive.renormalises_output`: nGPT's). A mixing (a hyper-connection's bilinear tie) or a map (no stream
+    degree) is no summand."""
+    primitive = of(op)
+    rescaling = primitive.rescaling(op)
+    ties = [t for t in rescaling.ties if t.get(0)]
+    return rescaling.degrees.get(0) == 1 and bool(ties) and all(len(t) == 2 and sum(t.values()) == 0 for t in ties) \
+        and not primitive.renormalises_output(op)
+
+
 def identity_streams(graph: Graph) -> frozenset[Tensor]:
-    """The stream starts every update of whose stream keeps it (`Primitive.keeps_stream`): each view of the stream is
-    its start plus the blocks' writes, with no map between."""
+    """The stream starts every update of whose stream keeps it (`keeps_stream`): each view of the stream is its start
+    plus the blocks' writes, with no map between."""
     updates = [op for op in graph.ops if of(op).stream_role == "update"]
     starts = [op.output for op in graph.ops if of(op).stream_role == "start"]
     return frozenset(start for start in starts
-                     if all(of(op).keeps_stream(op) for op in updates if Graph.stream_of(op.output) is start))
+                     if all(keeps_stream(op) for op in updates if Graph.stream_of(op.output) is start))
 
 
 def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
@@ -848,8 +885,10 @@ class _RoleStructure:
         for op in self.graph.ops:
             if id(op.output) not in self.reaching:
                 continue
+            own = {op.param.name} if op.param is not None and op.param.trainable else set()
             pairs = [(self.upstream_params(op.inputs[value], nearest=False),
-                      self.upstream_params(op.inputs[factor], nearest=True, trainable_only=True))
+                      own if factor == PARAM else self.upstream_params(op.inputs[factor], nearest=True,
+                                                                       trainable_only=True))
                      for value, factor in of(op).multiplicative_inputs(op)]
             if op.param is not None and op.param.trainable:       # the op's own parameter multiplies these inputs
                 pairs += [(self.upstream_params(op.inputs[value], nearest=False), {op.param.name})
@@ -919,7 +958,7 @@ def role_writes(graph: Graph) -> tuple[dict[str, ParamRole], dict[str, dict[str,
     return result, reached_writes
 
 
-def _pure_factors(op: Op) -> set[int]:
+def _pure_factors(op: Op) -> set[int | str]:
     """The operands that only multiply another (`Primitive.multiplicative_inputs`): a gate, a routing or mixing
     weight."""
     pairs = of(op).multiplicative_inputs(op)
@@ -957,17 +996,23 @@ class _Writers:
         return self.whole.get(id(tensor), frozenset())
 
     def _of(self, op: Op, read) -> frozenset[str]:
-        """A trainable parameter op writes its output, with what it adds its parameter to or multiplies by it (the
-        parameter multiplying those groups); any other op passes its operands', a pure factor's aside, each
-        multiplicative pair excluding its value's groups against its factor's."""
+        """A trainable parameter op writes its output, with what it adds its parameter to, multiplies by it (the
+        parameter multiplying those groups) or gates (a multiplicative pair's value); any other op, or one whose
+        parameter is a pure factor (`PARAM` in a pair: a pool's logit bias), passes its operands', a pure factor's
+        aside; each multiplicative pair excludes its value's groups against its factor's."""
         primitive = of(op)
-        if op.param is not None and op.param.trainable:
+        pairs = primitive.multiplicative_inputs(op)
+        trained = op.param is not None and op.param.trainable
+        for value, factor in pairs:
+            factors = ({op.param.name} if trained else frozenset()) if factor == PARAM else self.everything(
+                op.inputs[factor])
+            self._exclude(self.everything(op.inputs[value]), factors)
+        if trained and PARAM not in _pure_factors(op):
             multiplied = [op.inputs[i] for i in primitive.parameter_multiplied_inputs(op)]
             self._exclude({op.param.name}, frozenset().union(*map(self.everything, multiplied)))
-            added = frozenset().union(*map(read, op.inputs)) if primitive.rescaling(op).param_summand else ()
-            return frozenset({op.param.name, *frozenset().union(*map(read, multiplied)), *added})
-        for value, factor in primitive.multiplicative_inputs(op):
-            self._exclude(self.everything(op.inputs[value]), self.everything(op.inputs[factor]))
+            added = op.inputs if primitive.rescaling(op).param_summand else ()
+            values = [op.inputs[v] for v, _ in pairs]          # a gated value passes beside the parameter (a pool's)
+            return frozenset({op.param.name}).union(*map(read, [*multiplied, *added, *values]))
         factors = _pure_factors(op)
         return frozenset().union(*(read(t) for i, t in enumerate(op.inputs) if i not in factors))
 

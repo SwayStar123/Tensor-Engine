@@ -6,20 +6,19 @@ stream: the adds that follow update it and the map's ops lie in its repeated blo
 Read as the residual ``x + (N(x) - x)``, whose branch the exponents cannot form (a difference of equal scales): the
 map keeps the stream's scale (required both ways), a stream change passes through it once, and the changes its own
 parameters' updates build, one write per block, add over depth as a residual's (`rules.depth_coherence`). Both are
-upper bounds given `TRANSPORT`; `roles.maps_stream` says which maps are admitted, `roles.unmapped_composition` that
+upper bounds given `TRANSPORT`; `roles.maps_stream` says which maps are admitted, `roles.map_refusal` that
 two never meet.
 """
 from __future__ import annotations
 
 from .. import rulelang
 from ..assumptions import Stated
-from ..crossover import BaseCount
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import NOTHING, Attr, Cat, Change, Do, G, If, Input, Require, Str, StrIn, Sum, SumGains
 from .base import CARRIES, POSITION_WISE, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled, same_axes
-from .residual import SUMMED_BOUND
+from .residual import SUMMED_BOUND, stream_blocks
 
 STREAM, VALUE, DEPTH = Input(0), Input(1), Attr("depth")
 KEEPS_SCALE = "the map {name} of a stream keeps its scale (the stream at a typical layer is at its start's)"
@@ -80,19 +79,6 @@ class StreamMap(Primitive):
         itself needs none."""
         return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
 
-    def admission(self, op, graph, zero):
-        """One map between residual updates, as the blocks repeat (`roles.unmapped_composition`), its normaliser's
-        gain not set to zero by the derivation's init."""
-        from . import of
-        from ..roles import unmapped_composition
-        stream, value = op.inputs
-        before = set(Graph.upstream_ops((stream,)))
-        zeroed = sorted(o.param.name for o in Graph.upstream_ops((value,)) if o not in before
-                        and o.param is not None and o.param.name in zero and of(o).floored(o) is not None)
-        if zeroed:
-            return f"the derivation's init sets its normaliser's gain {zeroed[0]} to zero"
-        return unmapped_composition(graph, op)
-
     def premise_reach(self, op, graph):
         """The stream after its block's last update: every write into the stream reaches the map, those after it
         through the next block."""
@@ -117,9 +103,7 @@ class StreamMap(Primitive):
                           mono_max(changes) if changes else None,
                           "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
 
-    def base_counts(self, op, graph):
-        start = graph.stream_of(op.output).name
-        return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
+    base_counts = stream_blocks
 
     def capture_law(self, op, laws, scales):
         return laws[1]

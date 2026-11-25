@@ -10,6 +10,7 @@ from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, roles, so
 from tensor_engine.primitives import of
 from tests.test_frontend_postnorm import PostNorm, example as post_norm_example
 from tests.test_hyper_depth_tied import input_written_graph
+from tests.test_module_conformance import pre_norm_stack
 
 UNCANCELLED = "attained change not cancelled"
 
@@ -36,13 +37,13 @@ def updates(graph):
 @pytest.mark.parametrize("kind, keeps", [("plain", [True]), ("ngpt", [False]), ("mixed", [True, True, False])])
 def test_an_identity_stream_is_one_every_update_keeps(kind, keeps):
     graph = stream_graph(kind)
-    assert [of(op).keeps_stream(op) for op in updates(graph)] == keeps
+    assert [roles.keeps_stream(op) for op in updates(graph)] == keeps
     assert [t.name for t in roles.identity_streams(graph)] == (["stream"] if all(keeps) else [])
 
 
 def test_a_hyper_residual_stream_is_no_identity_stream():
     graph = input_written_graph(Mono.of(depth=-1), False)
-    assert [of(op).keeps_stream(op) for op in updates(graph)] == [False]
+    assert [roles.keeps_stream(op) for op in updates(graph)] == [False]
     assert roles.identity_streams(graph) == frozenset()
 
 
@@ -76,32 +77,9 @@ def test_an_identity_stream_carries_its_start_change(monkeypatch):
 
 
 def archfuzz_stack(bias, gain, second, pooled):
-    """Archfuzz seed 430's grid: ``x + Linear(LN(x))`` blocks (a branch bias, a LayerNorm gain, a second gained
-    RMSNorm sublayer), the head reading every token or the last."""
-    class Block(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.norm, self.proj = nn.LayerNorm(width, elementwise_affine=gain), nn.Linear(width, width, bias=bias)
-            if second:
-                self.norm2, self.proj2 = nn.RMSNorm(width), nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            x = x + self.proj(self.norm(x))
-            return x + self.proj2(self.norm2(x)) if second else x
-
-    class Stack(nn.Module):
-        def __init__(self, width=16, depth=1):
-            super().__init__()
-            self.embed = nn.Embedding(32, width)
-            self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
-            self.head = nn.Linear(width, 8)
-
-        def forward(self, ids):
-            x = self.embed(ids)
-            for block in self.blocks:
-                x = block(x)
-            return self.head(x[:, -1] if pooled else x)
-    traced = trace(Stack, lambda model: (torch.randint(0, 32, (2, 6)),), None, {"ids": "BT"},
+    """`pre_norm_stack`'s derivation, its head biased."""
+    traced = trace(pre_norm_stack(bias, pooled, gain, second, head_bias=True),
+                   lambda model: (torch.randint(0, 32, (2, 6)),), None, {"ids": "BT"},
                    axes={"width": (16, 32), "depth": (1, 2)})
     return derive_for(traced.graph, ADAM)
 

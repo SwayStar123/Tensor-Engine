@@ -12,8 +12,8 @@ from tensor_engine.exponents import ONE
 from tensor_engine.primitives.stream_map import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, DEFAULT_BETAS, SMALL_SIZES, _classes, _inputs, _ratios, conformance,
-                                    fired, mean_loss, off)
+from tensor_engine.validate import (DEFAULT_BETAS, SLOPE_ROUNDING, SMALL_SIZES, _classes, _inputs, _ratios,
+                                    conformance, fired, mean_loss, off)
 from tests.test_conformance import _shifted
 from tests.test_stream_map import DEPTH, TRAINED
 
@@ -33,17 +33,18 @@ def test_an_in_stream_gain_decays_by_the_rule_every_group_does():
 
 
 def _displacements(rules, derivation, ratio: int) -> tuple[float, float]:
-    """One AdamW step of the shipped optimizer on the in-stream gains: the RMS of the update's part and of the decay's
-    (the same step without decay taken away)."""
+    """One AdamW step of the shipped optimizer on the in-stream gains, in float64 at eps 0 (the update lr sign(g)): the
+    RMS of the update's part and of the decay's (the same step without decay taken away)."""
     graph, moved = derivation.graph, []
     shape = Shape(DEPTH["base"], _ratios("depth", ratio), DEPTH["base_depth"])
     for decay in (None, 1.0):
         torch.manual_seed(0)
-        model = GraphModel(graph, derivation, rules, shape)
+        model = GraphModel(graph, derivation, rules, shape).double()
         before = {key: p.detach().clone() for key, p in model.params.items() if p.requires_grad}
-        opt = EngineOptimizer(param_groups(model, 1e-3, BASE_EPS, optimizer=ADAM, base_weight_decay=decay,
+        opt = EngineOptimizer(param_groups(model, 1e-3, 0.0, optimizer=ADAM, base_weight_decay=decay,
                                            base_betas=DEFAULT_BETAS))
-        inputs = _inputs(graph, shape, DEPTH["batch"], DEPTH["seq"])
+        inputs = {name: x.double() if x.is_floating_point() else x
+                  for name, x in _inputs(graph, shape, DEPTH["batch"], DEPTH["seq"]).items()}
         targets = torch.randint(0, _classes(graph, shape), (DEPTH["batch"], DEPTH["seq"]))
         logits, _ = model(None, inputs=inputs)
         mean_loss(graph, logits, targets, DEPTH["batch"]).backward()
@@ -59,7 +60,7 @@ def _slopes(rules, derivation) -> tuple[float, float]:
 
 
 def test_one_steps_executed_decay_and_update_of_an_in_stream_gain_scale_as_rendered():
-    """Executed on 2-16 blocks: the update's displacement falls as lr and the decay's as lr * wd of the gain (at
+    """Executed on 2-16 blocks: the update's displacement falls exactly as lr and the decay's as lr * wd of the gain (at
     "update" a depth factor above its update: findings 2026-11-23), also at a decay a depth factor off."""
     graph = GAINS()
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
@@ -69,8 +70,8 @@ def test_one_steps_executed_decay_and_update_of_an_in_stream_gain_scale_as_rende
         edited = _shifted({(name, "weight_decay"): Fraction(shift) for name in ("ln1", "ln2")}, "depth")(dict(rules))
         lr, wd = (dict(getattr(edited["ln1"], quantity).powers).get("depth", 0) for quantity in ("lr", "weight_decay"))
         update, decay = _slopes(edited, d)
-        assert abs(update - lr) <= SMALL_SIZES
-        assert abs(decay - (lr + wd)) <= SMALL_SIZES
+        assert abs(update - lr) <= SLOPE_ROUNDING
+        assert abs(decay - (lr + wd)) <= SLOPE_ROUNDING
 
 
 @pytest.fixture(scope="module")

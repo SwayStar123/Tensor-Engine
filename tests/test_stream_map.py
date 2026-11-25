@@ -204,7 +204,7 @@ def mapped_twice(second, cyclic: bool = False):
 @pytest.mark.parametrize("cyclic", [False, True])
 @pytest.mark.parametrize("frozen", [False, True])
 def test_two_normalisers_meeting_across_calls_are_refused(cyclic, frozen):
-    """Whether or not a trainable parameter sits behind them (`StreamMap.admission`)."""
+    """Whether or not a trainable parameter sits behind them (`roles.map_refusal`)."""
     graph = mapped_twice(lambda g, h: g.norm(h, "ln1"), cyclic)
     if frozen:
         graph.freeze(*(name for name in graph.params if name != "W_out"))

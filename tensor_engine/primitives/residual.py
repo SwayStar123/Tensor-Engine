@@ -22,7 +22,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
 from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
                    equal, identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
-                   stream_depth_sums, suffix_axes, undeclared, weight_gradient)
+                   stream_depth_sums, suffix_axes, undeclared, weight_gradient, use_positions)
 
 
 def _floored_end(branch):
@@ -109,6 +109,12 @@ def summed_share(primitive, op, derivation) -> DepthShare:
                       mono_max(changes) if changes else None, reading, SUMMED_BOUND)
 
 
+def stream_blocks(self, op, graph) -> tuple[BaseCount, ...]:
+    """`Primitive.base_counts` of a stream update: the blocks of its stream, which its writes are summed over."""
+    start = graph.stream_of(op.output).name
+    return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
+
+
 def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
@@ -183,7 +189,7 @@ class Residual(Primitive):
         if d.grad.get(op.output.name) is not None:
             sums += (Accumulation("depth gradient", memory, gain, stated), backward_sum("radial gradient", size, d))
         if op.param.trainable:
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
     def netsor(self, op, ctx):
@@ -254,9 +260,7 @@ class Residual(Primitive):
                           "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
                           "earlier writes by a factor no rule bounds)", SUMMED_BOUND)
 
-    def base_counts(self, op, graph):
-        start = graph.stream_of(op.output).name       # the blocks the branches are summed over
-        return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
+    base_counts = stream_blocks
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         if not _normalized(op):
@@ -304,6 +308,11 @@ class Residual(Primitive):
     def capture_write_inputs(self, op, laws, scales):
         return (0, 1) if _normalized(op) else (1,)
 
+    def eps_dominated(self, op, z):
+        # it divides by sqrt(ms((1 - c) x + c b) + eps): a zero stream may leave it eps-set (its step c may be zero; the
+        # conservative side, which drops invariances), a zero branch over a nonzero stream does not
+        return _normalized(op) and z[0]
+
     def eps_moment(self, op, ins):
         from ..torch_ops import NORMALIZED_EPS
         return (ins[0] * 2, NORMALIZED_EPS) if _normalized(op) else None     # it divides by sqrt(ms + eps)
@@ -339,9 +348,6 @@ class Residual(Primitive):
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
-
-    def keeps_stream(self, op):
-        return not _normalized(op)          # x + c f(x); nGPT's renormalisation maps the stream
 
     def param_is_multiplier(self, op):
         return op.param is not None         # a normalised residual's step is the branch multiplier

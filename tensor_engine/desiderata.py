@@ -6,6 +6,12 @@ from fractions import Fraction
 
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
 from .errors import CaseSplitLimitError
+from . import lp
+
+
+def desideratum_level(alternatives, point):
+    """Largest residual of a desideratum's alternatives (exact rows) at a certified point (nonnegative: it holds)."""
+    return max(bound - lp.dot(form, point) for form, bound in alternatives)
 
 
 @dataclass(frozen=True)
@@ -213,10 +219,9 @@ class SearchRows:
         return options
 
     def groups_left(self, alternatives):
-        from .lp import merged
         # The first split sees every choice. Children remove whole equivalence classes in the original order.
         if self._groups is None:
-            self._groups = merged([[row for _, row in entries] for entries in alternatives.values()])
+            self._groups = lp.merged([[row for _, row in entries] for entries in alternatives.values()])
         return [group for group in self._groups if group[0] in alternatives]
 
     def unbounded_group(self, remaining, ray):
@@ -243,21 +248,25 @@ class SearchRows:
             yield path + [(d, k) for d in chosen], rest
 
     def complete(self, path, remaining, order, pinned, solution, point):
-        """Complete the relaxed maximum in selected pieces without changing its objectives."""
-        from .lp import Polyhedron, rational_point, satisfies
+        """``point`` (the piece's exact attaining point) where an alternative of every remaining desideratum holds there
+        exactly; else an exact point of the piece and the alternatives nearest to holding at ``point``, at the same
+        objectives; None where HiGHS finds none or its point is not made exact (the split goes on)."""
+        alternatives = self.alternatives(remaining)
+        if all(_held(entries, point) for entries in alternatives.values()):
+            return point
         base = self.entries_at(path)
-        selected = [min(entries, key=lambda entry: _value(entry[0], point))
-                    for entries in self.alternatives(remaining).values()]
-        exact = [row for _, row in base]
+        selected = [max(entries, key=lambda entry: desideratum_level([entry[1]], point))
+                    for entries in alternatives.values()]
+        exact = [row for _, row in base + selected]
         fixed = {self.index[v]: x for v, x in solution.items() if v in self.index and (v in order or v in pinned)}
-        pins = {self.index[v]: x for v, x in pinned.items() if v in self.index}
-        candidate = rational_point(exact, pins, point)
-        if all(candidate[i] == x for i, x in fixed.items()) and satisfies([row for _, row in selected], candidate):
-            return candidate
-        exact.extend(row for _, row in selected)
         floats = [(form, bound) for (_, _, form, bound), _ in base + selected]
-        feasibility = Polyhedron(exact, len(self.index), floats).maximize({}, fixed)
-        return rational_point(exact, fixed, feasibility.x) if feasibility.optimal else None
+        feasibility = lp.Polyhedron(exact, len(self.index), floats).maximize({}, fixed)
+        if not feasibility.optimal:
+            return None
+        try:
+            return lp.rational_point(exact, fixed, feasibility.x)
+        except lp.Inexact:
+            return None
 
 
 def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -313,10 +322,9 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
                         raise solve.CertificateValidationError(
                             f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
                 return solution
-            alternatives = search.alternatives(remaining)
-            chosen = next((group for group in search.groups_left(alternatives)
-                           if not all(any(_value(form, point) <= 1e-9 for form, _ in alternatives[d])
-                                      for d in group)), None)
+            alternatives = search.alternatives(remaining)        # (some does not hold exactly at ``point``)
+            chosen = next(group for group in search.groups_left(alternatives)
+                          if not all(_held(alternatives[d], point) for d in group))
         except solve.Infeasible:
             raise infeasible(path, solve_rows, remaining) from None
         except solve.Unbounded as unbounded:
@@ -324,8 +332,6 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
                 raise
             solution = None
             chosen = search.unbounded_group(remaining, unbounded.ray)
-        if chosen is None:
-            return solution
         best = None
         for child, rest in search.children(path, remaining, chosen):
             try:
@@ -350,10 +356,9 @@ def _vanishing_ray(scale) -> dict[str, Fraction] | None:
     return {axis: Fraction(1)} if axis is not None else witness(ONE, scale)
 
 
-def _value(form: tuple, point: list) -> float:
-    """The left side of a projected alternative at a numeric LP point."""
-    _, _, floats, bound = form
-    return -bound + sum(coefficient * point[i] for i, coefficient in floats.items())
+def _held(entries, point) -> bool:
+    """Whether an alternative of a projected desideratum (`SearchRows.alternatives`) holds exactly at ``point``."""
+    return desideratum_level([row for _, row in entries], point) >= 0
 
 
 def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> tuple[str, ...]:
