@@ -110,12 +110,24 @@ def sweep(path, task, method, width, depth, steps, seeds, centre, reference, spa
 
 
 def report(path, axis):
-    records = load(path)
-    references = {tuple(r["reference"]) for r in records}
-    if len(references) > 1:
-        raise ValueError(f"{path}: records tuned at different builds {sorted(references)}")
-    reference = dict(zip(("width", "depth"), next(iter(references), (None, None))))
-    print(f"reference build (base lrs tuned there): {reference}")
+    """Report each sweep along ``axis`` in ``path``: rows whose other size is their tuning build's, grouped by that size,
+    steps, batch and wd (rows of the other axis's sweeps never enter); one tuning build per sweep."""
+    fixed = "depth" if axis == "width" else "width"
+    sweeps = defaultdict(list)
+    for r in load(path):
+        reference = dict(zip(("width", "depth"), r["reference"]))
+        if r[fixed] == reference[fixed]:
+            sweeps[(r[fixed], r["steps"], r["batch_size"], r["wd"])].append(r)
+    for (size, steps, batch, wd), records in sorted(sweeps.items()):
+        references = {tuple(r["reference"]) for r in records}
+        if len(references) > 1:
+            raise ValueError(f"{path}: {fixed} {size} sweep records tuned at different builds {sorted(references)}")
+        reference = dict(zip(("width", "depth"), references.pop()))
+        print(f"reference build (base lrs tuned there): {reference}, steps {steps}, batch {batch}, wd {wd}")
+        report_sweep(records, axis, reference)
+
+
+def report_sweep(records, axis, reference):
     rows = defaultdict(list)
     for r in records:
         rows[(r["method"], r[axis])].append(r)

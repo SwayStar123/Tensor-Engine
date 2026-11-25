@@ -23,7 +23,8 @@ def test_module_change_intervals_applies_zero_slope_null():
     assert module_change_intervals(rows)[0]["zero_in_interval"] is False
 
 
-REFERENCE = {"width": 16, "depth": 2, "experts": 1}
+REFERENCE = {"width": 16, "depth": 2, "experts": 1, "batch": 4}
+SWEEP = {"model": "replica", "arm": "engine", "axis": "width", "steps": 1, "peff_width": False, "reference": REFERENCE}
 
 
 def sweep_rows():
@@ -32,17 +33,16 @@ def sweep_rows():
     for width in (16, 32):
         for lr in (-9, -8, -7):
             for seed in range(3):
-                rows.append({"model": "replica", "arm": "engine", "axis": "width", "value": width,
-                             "width": width, "depth": 2, "experts": 1, "log2_lr": lr, "seed": seed,
-                             "status": "complete", "val": losses[width][lr], "test": 1.0, "train": 1.0,
+                rows.append({**SWEEP, "value": width, "width": width, "depth": 2, "experts": 1, "log2_lr": lr,
+                             "seed": seed, "status": "complete", "val": losses[width][lr], "test": 1.0, "train": 1.0,
                              "parameter_update": 0.1,
                              "module_changes": {"projection": width ** (0.1 * (seed - 1))},
-                             "module_expected": {"projection": 0.0}, "reference": REFERENCE})
+                             "module_expected": {"projection": 0.0}})
     return rows
 
 
 def test_transfer_report_selects_per_size_lr_and_measures_grid_movement():
-    report = transfer_report(sweep_rows(), "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, REFERENCE)
+    report = transfer_report(sweep_rows(), SWEEP, [16, 32], [-9, -8, -7], 3)
 
     assert report["selected_log2_lr"] == {"16": -9, "32": -7}
     assert report["module_log2_lr"] == -9
@@ -56,7 +56,7 @@ def test_transfer_report_measures_modules_at_transferred_base_lr():
     for row in rows:
         row["module_changes"]["projection"] = 2.0 ** row["log2_lr"]
 
-    report = transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, REFERENCE)
+    report = transfer_report(rows, SWEEP, [16, 32], [-9, -8, -7], 3)
 
     assert report["selected_log2_lr"] == {"16": -9, "32": -7}
     assert report["module_log2_lr"] == -9
@@ -77,7 +77,7 @@ def test_transfer_report_rejects_incomplete_or_unusable_sweeps(damage):
     message = {"missing": "incomplete sweep", "divergent": "val is missing or non-finite",
                "module": "unusable module change"}[damage]
     with pytest.raises(ValueError, match=message):
-        transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, REFERENCE)
+        transfer_report(rows, SWEEP, [16, 32], [-9, -8, -7], 3)
 
 
 def test_transfer_report_tie_uses_lower_lr_exponent():
@@ -86,7 +86,7 @@ def test_transfer_report_tie_uses_lower_lr_exponent():
         if row["value"] == 16 and row["log2_lr"] == -8:
             row["val"] = 1.0
 
-    report = transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, REFERENCE)
+    report = transfer_report(rows, SWEEP, [16, 32], [-9, -8, -7], 3)
 
     assert report["selected_log2_lr"]["16"] == -9
 
@@ -95,8 +95,16 @@ def test_transfer_report_transfers_from_the_reference_build_and_refuses_another(
     rows = sweep_rows()
     wide = {**REFERENCE, "width": 32}
     with pytest.raises(ValueError, match="tuned at"):
-        transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, wide)
+        transfer_report(rows, {**SWEEP, "reference": wide}, [16, 32], [-9, -8, -7], 3)
     for row in rows:
         row["reference"] = wide
 
-    assert transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3, wide)["module_log2_lr"] == -7
+    assert transfer_report(rows, {**SWEEP, "reference": wide}, [16, 32], [-9, -8, -7], 3)["module_log2_lr"] == -7
+
+
+@pytest.mark.parametrize("other", [{"batch": 8}, {"depth": 4}])
+def test_transfer_report_leaves_out_a_sweep_tuned_at_another_batch_or_fixed_size(other):
+    """Rows of a sweep whose tuning build differs off the axis (batch, a fixed size) never enter the report."""
+    alien = [{**row, "reference": {**REFERENCE, **other}, "val": 4.0 - row["val"]} for row in sweep_rows()]
+    report = transfer_report(sweep_rows(), SWEEP, [16, 32], [-9, -8, -7], 3)
+    assert transfer_report(sweep_rows() + alien, SWEEP, [16, 32], [-9, -8, -7], 3) == report

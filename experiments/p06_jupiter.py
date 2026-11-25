@@ -323,7 +323,7 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
                                   and row.get("batch_size") == expected_batch
                                   and row.get("log_steps") == expected_logs for row in rows)
     elif name == "frontier":
-        from experiments.frontier_transfer import DEFAULT_BATCH, SIZE_AXES
+        from experiments.frontier_transfer import DEFAULT_BATCH
         from experiments.models.frontier import REPLICAS
         expected = {float(value) for value in _arg(task, "--lrs").split(",")}
         identities = [(row.get("model"), row.get("arm"), row.get("axis"), row.get("value"), row.get("seed"),
@@ -335,7 +335,7 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
         rep = REPLICAS[prefix[0]]
         base = dict(rep.defaults)
         base[prefix[2]] = prefix[3]
-        reference = {**{axis: base[axis] for axis in SIZE_AXES}, prefix[2]: int(_arg(task, "--reference"))}
+        reference = {**base, prefix[2]: int(_arg(task, "--reference")), "batch": DEFAULT_BATCH}
         valid = valid and all(all(row.get(field) == value for field, value in base.items())
                               and row.get("batch") == DEFAULT_BATCH and row.get("reference") == reference
                               for row in rows)

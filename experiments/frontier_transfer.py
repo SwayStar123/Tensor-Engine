@@ -16,6 +16,7 @@ import torch.nn.functional as F
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.frontier_check import DEVICE, text
+from experiments.frontier_transfer_report import run_key, sweep_key
 from tensor_engine import derive_for
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import MOONLIGHT, PRESETS
@@ -189,14 +190,15 @@ def module_change_intervals(rows: list[dict]) -> list[dict]:
     return reports
 
 
-def transfer_report(rows: list[dict], model: str, arm: str, axis: str, values: list[int],
-                    lrs: list[float], seeds: int, reference: dict) -> dict:
-    """Validate the sweep and evaluate transfer from the learning rate selected at the ``reference`` build."""
+def transfer_report(rows: list[dict], sweep: dict, values: list[int], lrs: list[float], seeds: int) -> dict:
+    """Validate the ``sweep`` (a record's identity fields, `sweep_key`) and evaluate transfer from the learning rate
+    selected at its ``reference`` build; rows of other sweeps are left out."""
     if seeds != 3:
         raise ValueError("the preregistered report requires exactly three seeds")
+    axis, reference = sweep["axis"], sweep["reference"]
     by_cell = {}
     for row in rows:
-        if row["model"] != model or row["arm"] != arm or row["axis"] != axis:
+        if sweep_key(row) != sweep_key(sweep):
             continue
         if row["reference"] != reference:
             raise ValueError(f"record tuned at {row['reference']}, the sweep at {reference}")
@@ -286,17 +288,10 @@ def smoke(model: str, arm: str) -> dict:
     return result
 
 
-def cell_key(rec: dict) -> tuple:
-    """Identify one run."""
-    return (rec["model"], rec["arm"], rec["axis"], rec["value"], rec.get("width"), rec.get("depth"),
-            rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"], rec.get("batch"),
-            tuple(sorted(rec["reference"].items())))
-
-
 def done_cells(path: str) -> set:
     try:
         with open(path, encoding="utf-8") as f:
-            return {cell_key(json.loads(line)) for line in f if line.strip()}
+            return {run_key(json.loads(line)) for line in f if line.strip()}
     except FileNotFoundError:
         return set()
 
@@ -420,28 +415,26 @@ def main():
     base_sizes = {**rep.defaults, **{a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None}}
     data = text(rep.seq)
     traced, rules = engine(args.model)
-    # every base lr is its value at the tuning build, the one whose selected lr the reports transfer
-    reference = {**{a: base_sizes[a] for a in SIZE_AXES}, args.axis: args.reference}
+    # every base lr is its value at the tuning build (its sizes and batch), the one whose selected lr reports transfer
+    sweep = {"model": args.model, "arm": args.arm, "axis": args.axis, "steps": args.steps, "peff_width": args.peff_width,
+             "reference": {**base_sizes, args.axis: args.reference, "batch": args.batch}}
     done = done_cells(args.out)
     for value in values:
-        sizes = {a: base_sizes[a] for a in SIZE_AXES}
-        sizes[args.axis] = value
+        sizes = {**base_sizes, args.axis: value}
         if args.arm == "engine":
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)
             describe(traced, rules, sizes, args.axis)
         cell_batch = max(1, round(args.batch * value / args.reference)) if args.peff_width else args.batch
         for e in lrs:
             for seed in seeds:
-                rec = {"model": args.model, "arm": args.arm, "axis": args.axis, "value": value, **sizes,
-                       "log2_lr": e, "seed": seed, "steps": args.steps, "batch": cell_batch,
-                       "peff_width": args.peff_width, "reference": reference}
-                if cell_key(rec) in done:
+                rec = {**sweep, "value": value, **sizes, "log2_lr": e, "seed": seed, "batch": cell_batch}
+                if run_key(rec) in done:
                     print(f"skip {args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: already in "
                           f"{args.out}", flush=True)
                     continue
                 t0 = time.time()
                 res = run_one(args.model, args.arm, sizes, 2.0 ** e, seed, args.steps, cell_batch, data, traced, rules,
-                              scale_of(reference, traced), args.axis)
+                              scale_of(sweep["reference"], traced), args.axis)
                 seconds = time.time() - t0
                 rec.update(res, seconds=round(seconds, 1))
                 print(f"{args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: val {res['val']:.4f} "
@@ -449,12 +442,12 @@ def main():
                       f"{seconds / args.steps:.2f}s/step)", flush=True)
                 with open(args.out, "a", encoding="utf-8") as f:
                     f.write(json.dumps(rec) + "\n")
-                done.add(cell_key(rec))
+                done.add(run_key(rec))
     if args.shard:
         return
     with open(args.out, encoding="utf-8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
-    report = transfer_report(rows, args.model, args.arm, args.axis, values, lrs, len(seeds), reference)
+    report = transfer_report(rows, sweep, values, lrs, len(seeds))
     report_path = args.report or args.out + ".modules.json"
     write_report(report, report_path)
     print(f"optimum movement: {report['movement_grid_intervals']} grid intervals; "

@@ -142,12 +142,12 @@ def test_shard_validation_rejects_wrong_frontier_default():
 
 
 def _frontier_shard(task):
-    from experiments.frontier_transfer import DEFAULT_BATCH, SIZE_AXES
+    from experiments.frontier_transfer import DEFAULT_BATCH
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[p06._arg(task, "--model")]
     axis = p06._arg(task, "--axis")
     sizes = {**rep.defaults, axis: int(p06._arg(task, "--values"))}
-    reference = {**{a: rep.defaults[a] for a in SIZE_AXES}, axis: int(p06._arg(task, "--reference"))}
+    reference = {**rep.defaults, axis: int(p06._arg(task, "--reference")), "batch": DEFAULT_BATCH}
     return [{"model": p06._arg(task, "--model"), "arm": p06._arg(task, "--arm"), "axis": axis,
              "value": int(p06._arg(task, "--values")), **sizes, "seed": int(p06._arg(task, "--seeds")),
              "steps": int(p06._arg(task, "--steps")), "log2_lr": float(lr), "batch": DEFAULT_BATCH,

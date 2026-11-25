@@ -171,16 +171,23 @@ def _transfer(monkeypatch, out, *options):
     xarch_transfer.main()
 
 
-def test_sharded_transfer_sweep_matches_the_unsharded_records_and_report(tmp_path, monkeypatch, capsys):
-    """One --values entry per shard, every shard naming the sweep's tuning build, reproduces the single run."""
+def _mock_training(monkeypatch):
+    """Training whose optimum moves with width and depth away from the build the lr is tuned at."""
     centre = X.TASKS["vit"].centre["mup"]
 
-    def run(task_name, method, width, depth, seed, steps, lr, reference, wd=0.0):    # mocked training
-        loss = 1 + (math.log2(lr) - centre + 0.5 * math.log2(width / reference[0])) ** 2 + 0.01 * seed
+    def run(task_name, method, width, depth, seed, steps, lr, reference, wd=0.0):
+        shift = 0.5 * math.log2(width / reference[0]) + math.log2(depth / reference[1])
+        loss = 1 + (math.log2(lr) - centre + shift) ** 2 + 0.01 * seed
         return dict(task=task_name, method=method, width=width, depth=depth, seed=seed, steps=steps, lr=lr,
-                    reference=list(reference), wd=wd, val_loss=loss, test_loss=loss, seconds=0.0)
+                    reference=list(reference), wd=wd, batch_size=X.TASKS[task_name].batch_size, val_loss=loss,
+                    test_loss=loss, seconds=0.0)
 
     monkeypatch.setattr(X, "run", run)
+
+
+def test_sharded_transfer_sweep_matches_the_unsharded_records_and_report(tmp_path, monkeypatch, capsys):
+    """One --values entry per shard, every shard naming the sweep's tuning build, reproduces the single run."""
+    _mock_training(monkeypatch)
     whole, shards = tmp_path / "whole.jsonl", tmp_path / "shards.jsonl"
     _transfer(monkeypatch, whole, "--values", "64,128")
     for value in ("64", "128"):
@@ -200,3 +207,18 @@ def test_sharded_transfer_sweep_matches_the_unsharded_records_and_report(tmp_pat
     with pytest.raises(SystemExit):
         _transfer(monkeypatch, tmp_path / "unused.jsonl", "--values", "128")
     assert "requires --reference" in capsys.readouterr().err
+
+
+def test_a_width_report_leaves_out_a_depth_sweep_sharing_its_file_and_tuning_build(tmp_path, monkeypatch, capsys):
+    """Width and depth sweeps both tuned at (64, 2) in one file: the width report is the width sweep's alone."""
+    _mock_training(monkeypatch)
+    alone, shared = tmp_path / "alone.jsonl", tmp_path / "shared.jsonl"
+    _transfer(monkeypatch, alone, "--values", "64,128")
+    _transfer(monkeypatch, shared, "--values", "64,128")
+    _transfer(monkeypatch, shared, "--axis", "depth", "--width", "64", "--values", "2,8")
+    assert any(r["depth"] == 8 and r["width"] == 64 for r in X.load(shared))
+    capsys.readouterr()
+    xarch_transfer.report(alone, "width")
+    report = capsys.readouterr().out
+    xarch_transfer.report(shared, "width")
+    assert capsys.readouterr().out == report
