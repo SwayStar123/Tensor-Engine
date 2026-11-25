@@ -60,20 +60,27 @@ def moves(X: torch.Tensor, D: torch.Tensor, gen: torch.Generator) -> tuple[float
 def premise_p(x, actual, rotated) -> tuple[float, float]:
     """The premise's exact sign-flip test on the moves (`moves`: sizes x seeds, paired): each seed's slope of
     log(actual / rotated) over log sizes ``x`` (RMS units) is symmetric about 0 under the premise and independent over
-    seeds, so its mean's two-sided p-value enumerates every sign pattern. Returns (that mean, p)."""
+    seeds (the sizes drawn independently), so its mean's two-sided p-value enumerates every sign pattern. Returns
+    (that mean, p)."""
     if np.shape(actual)[1] > MAX_FLIPS:
         raise ValueError(f"{np.shape(actual)[1]} seeds: more than MAX_FLIPS = {MAX_FLIPS} sign patterns to enumerate")
-    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    z = (w[:, None] * np.log(np.asarray(actual) / np.asarray(rotated))).sum(0) / 2
+    z = (_weights(x)[:, None] * np.log(np.asarray(actual) / np.asarray(rotated))).sum(0) / 2
+    if not np.isfinite(z).all():
+        raise ValueError("a move that is zero or not finite: no premise test")
     signs = 1 - 2 * ((np.arange(2 ** len(z))[:, None] >> np.arange(len(z))) & 1)
     flipped = np.abs(signs @ z)
     return float(z.mean()), float((flipped >= abs(z.sum()) * (1 - 1e-12)).mean())
 
 
+def _weights(x):
+    """Least-squares slope weights over ``x``."""
+    return (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+
+
 def law_statistic(x, M, law) -> tuple[np.ndarray, np.ndarray]:
     """(slope error, se) of U's mean squares ``M`` against the law's (``...`` x sizes x seeds, paired by seed): per
     size the log of the seeds' mean, slope over log sizes ``x`` in RMS units (halved), se by the delta method."""
-    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    w = _weights(x)
     error = (w * (np.log(M.mean(-1)) - np.log(law.mean(-1)))).sum(-1) / 2
     influence = (w[:, None] * (M / M.mean(-1, keepdims=True) - law / law.mean(-1, keepdims=True))).sum(-2)
     return error, influence.std(-1, ddof=1) / math.sqrt(M.shape[-1]) / 2
@@ -92,16 +99,15 @@ class LawNull:
 class LawCheck(Check):
     correction: float = field(kw_only=True)     # the slope the executed step's departure from U adds (`law_check`)
     shapes: tuple = field(kw_only=True)         # (fan-in, outputs) per size
-    tokens: int = field(kw_only=True, default=0)    # the rows per step, the null's batch
-    premise: tuple = field(kw_only=True, default=())    # `premise_p` of U's move against its rotation's
+    tokens: int = field(kw_only=True)           # the rows per step, the null's batch
+    premise: tuple = field(kw_only=True)        # `premise_p` of U's move against its rotation's (() if not read)
     null: LawNull | None = field(kw_only=True, default=None)
 
     def margin(self, level: float, seeds: int | None = None) -> float:
-        """The null's critical x se (`LawNull`: exact at this shape and level, not a Student t); ``seeds`` scales the
-        se only, so a seed count off the check's is approximate."""
-        if self.null is None or self.null.level != level:
-            raise ValueError(f"{self.name}: no law null at level {level}")
-        return self.null.critical * self.se * math.sqrt(self.seeds / (seeds or self.seeds))
+        """The null's critical x se (`LawNull`: at this shape, level and seed count, not a Student t)."""
+        if self.null is None or self.null.level != level or seeds not in (None, self.seeds):
+            raise ValueError(f"{self.name}: no law null at level {level} and {seeds or self.seeds} seeds")
+        return self.null.critical * self.se
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None if the margin is within ``allowance``, else the seeds that bring it within at this spread and critical
@@ -110,7 +116,7 @@ class LawCheck(Check):
         return None if margin <= allowance else math.ceil(self.seeds * (margin / allowance) ** 2)
 
 
-def law_check(name: str, x, measured, law, off, shapes: tuple = (), **fields) -> LawCheck:
+def law_check(name: str, x, measured, law, off, shapes: tuple = (), tokens: int = 0, premise: tuple = ()) -> LawCheck:
     """U's measured RMS slope over log sizes ``x`` against the law's (`law_statistic`; ``measured``: RMS, ``law``: mean
     squares, sizes x seeds, paired by seed). ``off``: per size and seed, log of the executed update's output RMS over lr
     U's on the same kernels, so U's mean square is the measured one over exp(2 off) (the statistic the law null
@@ -118,11 +124,11 @@ def law_check(name: str, x, measured, law, off, shapes: tuple = (), **fields) ->
     law that is not finite, or whose seeds' mean is not positive at a size, gives no slope: its engine slope is NaN."""
     off = np.broadcast_to(np.asarray(off, dtype=float), np.shape(law))
     M, law = np.asarray(measured, dtype=float) ** 2 * np.exp(-2 * off), np.asarray(law, dtype=float)
-    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    w = _weights(x)
     slope = lambda v: float((w * np.log(v.mean(1))).sum()) / 2   # noqa: E731
+    fields = dict(shapes=shapes, tokens=tokens, premise=premise)
     if not (np.isfinite(law).all() and np.isfinite(off).all() and (law.mean(1) > 0).all()):
-        return LawCheck("delta", name, math.nan, slope(M), math.nan, M.shape[1], correction=math.nan, shapes=shapes,
-                        **fields)
+        return LawCheck("delta", name, math.nan, slope(M), math.nan, M.shape[1], correction=math.nan, **fields)
     _, se = law_statistic(x, M, law)
     return LawCheck("delta", name, slope(law), slope(M), float(se), M.shape[1],
-                    correction=slope(law * np.exp(2 * off)) - slope(law), shapes=shapes, **fields)
+                    correction=slope(law * np.exp(2 * off)) - slope(law), **fields)

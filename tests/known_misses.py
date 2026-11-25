@@ -72,8 +72,9 @@ _WRONG_EXPONENT_TODO = "PR #473 (branch claude/stated-checks-or-unverifiable-2e8
 _V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compressed-attention projections, their "
                 "products, the logits: not the head's own step, a passing 'finite law' row); most likely the sign "
                 "step's crossover and init-vanishing parts, as in KDA's gate; not measured (diagnosis section 7)")
-_LAW_UNDERPOWERED = ("unresolved: its margin at 16 first-step seeds exceeds LAW_POWER (half the 0.01 resolution), so a "
-                     "0.01 gap from the finite law is not excluded (the needed count in its measured line)")
+_LAW_UNDERPOWERED = ("unresolved: at 16 first-step seeds its margin (the null's own critical x se) exceeds LAW_POWER "
+                     "(half the 0.01 resolution), or the null finds its shape underpowered, so a 0.01 gap from the "
+                     "finite law is not excluded (its measured line)")
 _UNDEFINED = ("undefined: a seed's change is zero (the step leaves the output unchanged) or not finite at some width, "
               "so the row has no log; its per-width mean RMS in its measured line")
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
