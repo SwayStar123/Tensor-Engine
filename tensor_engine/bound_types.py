@@ -11,7 +11,7 @@ from .assumptions import UNREACHED_GRADIENT
 from .claims.attainment import Unattained
 from .claims.core import shifted
 from .errors import DerivationError
-from .exponents import Affine, Mono, axes_carried, carries_axis, mono_max, mono_min, without_axes
+from .exponents import Affine, Mono, axes_carried, carries_axis, mono_max, mono_min, representation, without_axes
 from .graph import Op
 
 UPPER_MARK = "?upper"      # the axis prefix an upper-only claim term's reading is tagged with
@@ -21,8 +21,10 @@ def _scale(term):
     return term.const if isinstance(term, Affine) else term
 
 
+# The tags are bookkeeping, read off the representation (each monomial's): the same on every slice of swept axes, where
+# a slice dropping a tagged member leaves the value on the members kept (`_witnessed` keeps untagged groups only)
 def marked(term) -> bool:
-    return carries_axis(_scale(term), UPPER_MARK)
+    return any(carries_axis(m, UPPER_MARK) for g in _groups(term) for m in g)
 
 
 def upper_only(term):
@@ -46,28 +48,25 @@ def unmarked(term):
 
 
 def _tags(term) -> frozenset[str]:
-    return axes_carried(_scale(term), UPPER_MARK)
+    return frozenset().union(*(axes_carried(m, UPPER_MARK) for g in _groups(term) for m in g))
 
 
 def _groups(term):
-    scale = _scale(term)
-    return scale.groups if not isinstance(scale, Mono) else ((scale,),)
+    return representation(_scale(term))
 
 
 def _witnessed(term):
     """A tagged term's witnessed part: the max of its groups (mins) none of whose members is tagged; None if none."""
-    if isinstance(term, Affine) or isinstance(_scale(term), Mono):
+    if isinstance(term, Affine):
         return None if marked(term) else term
-    kept = [mono_min(list(g)) for g in _groups(term) if not any(carries_axis(m, UPPER_MARK) for m in g)]
-    return mono_max(kept)
+    return mono_max([mono_min(list(g)) for g in _groups(term) if not any(carries_axis(m, UPPER_MARK) for m in g)])
 
 
 def _upper(term):
     """A tagged term's upper-only part, untagged: the max of its groups with a tagged member; None if none."""
-    if isinstance(term, Affine) or isinstance(_scale(term), Mono):
+    if isinstance(term, Affine):
         return unmarked(term) if marked(term) else None
-    kept = [unmarked(mono_min(list(g))) for g in _groups(term) if any(carries_axis(m, UPPER_MARK) for m in g)]
-    return mono_max(kept)
+    return mono_max([unmarked(mono_min(list(g))) for g in _groups(term) if any(carries_axis(m, UPPER_MARK) for m in g)])
 
 
 class Typed(NamedTuple):

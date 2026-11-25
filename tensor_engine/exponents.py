@@ -674,6 +674,12 @@ def _groups(x: Scale) -> tuple[tuple[Mono, ...], ...]:
     return x.groups if isinstance(x, Envelope) else ((x,),)
 
 
+def representation(x: Scale) -> tuple[tuple[Mono, ...], ...]:
+    """``x`` as written, a max of minimums of monomials (a `Mono`: one of one): bookkeeping on its form
+    (`bound_types`' tags), not a read of its value, so alike on every slice of the swept and free axes."""
+    return _groups(x)
+
+
 @_exact
 def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
     """Each group's distinct monomials sorted, and the distinct groups sorted: a form independent of input order."""
