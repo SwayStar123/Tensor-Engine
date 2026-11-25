@@ -16,6 +16,7 @@ import itertools
 import math
 import numbers
 from dataclasses import dataclass
+from fractions import Fraction
 
 import numpy as np
 
@@ -148,20 +149,30 @@ class Filter:
             out += cq * np.power(rq, d) * pairs
         return out
 
-    def power_sum(self, p: int) -> float:
-        """sum_k |h_k|^p. Past the taps, |h_k|^p is h_k^p for an even p, and tails of one sign with positive ratios
-        keep h_k of one sign, so the sum is closed form: sum over p-tuples of tails of prod c (prod r)^L / (1 - prod
-        r), L = len(taps), with |c| for the one-sign tails. Otherwise it is summed until the tails fall below float
-        resolution."""
+    def exact_power_sum(self, p: int) -> Fraction | None:
+        """sum_k |h_k|^p of the float coefficients as exact rationals where it is closed form: past the taps, |h_k|^p
+        is h_k^p for an even p, and tails of one sign with positive ratios keep h_k of one sign, so the sum is
+        sum over p-tuples of tails of prod c (prod r)^L / (1 - prod r), L = len(taps), with |c| for the one-sign
+        tails; None otherwise."""
         start = len(self.taps)
         even = p % 2 == 0
-        if self.tails and (even or all(r > 0 for _, r in self.tails) and len({c > 0 for c, _ in self.tails}) == 1):
-            head = sum(abs(self(k)) ** p for k in range(start))
-            tail = 0.0
-            for combo in itertools.product(self.tails, repeat=p):
-                ratio = math.prod(r for _, r in combo)
-                tail += math.prod(c if even else abs(c) for c, _ in combo) * ratio ** start / (1 - ratio)
-            return head + tail
+        if self.tails and not (even or all(r > 0 for _, r in self.tails)
+                               and len({c > 0 for c, _ in self.tails}) == 1):
+            return None
+        tails = [(Fraction(c), Fraction(r)) for c, r in self.tails]
+        head = sum((abs(Fraction(self.taps[k]) + (sum((c * r ** k for c, r in tails), Fraction(0)) if k else 0))
+                    ** p for k in range(start)), Fraction(0))
+        tail = Fraction(0)
+        for combo in itertools.product(tails, repeat=p):
+            ratio = math.prod(r for _, r in combo)
+            tail += math.prod(c if even else abs(c) for c, _ in combo) * ratio ** start / (1 - ratio)
+        return head + tail
+
+    def power_sum(self, p: int) -> float:
+        """sum_k |h_k|^p: `exact_power_sum` where closed form, else summed until the tails fall below float
+        resolution."""
+        if (exact := self.exact_power_sum(p)) is not None:
+            return float(exact)
         r = self.slowest
         n = len(self.taps) + (0 if r == 0 else math.ceil(math.log(np.finfo(float).eps) / (p * math.log(r))))
         return float(np.sum(np.abs(self(np.arange(n + 1))) ** p))
