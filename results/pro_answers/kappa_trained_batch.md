@@ -253,8 +253,10 @@ the 17 seeds shared with dense.
 | dense / GDN, paired | **1.242 ± 0.003** | **1.071 ± 0.003** | blocks 1.236–1.249 / 1.069–1.073 |
 | dense / KDA, paired | **1.242 ± 0.004** | **1.074 ± 0.003** | blocks 1.238–1.248 / 1.070–1.077 |
 
-- The hybrids' a_out is 21% above dense (36.8 against 30.5) with b_out 3% lower: the common mode the hybrids carry
-  in every stratum, against dense's coincidence-dominated a. Per-stratum contributions are in the log.
+- The hybrids' a_out is 21% above dense (36.8 against 30.5) with b_out 3% lower. The strata locate it: in the
+  no-coincidence stratum (n_bg = n_in = 0, weight 0.321) a_out per token is 6.0 dense against 19.2 GDN / KDA (the
+  hybrids' common mode), while the top coincidence stratum (n_bg ≥ 16, n_in ≥ 129) is 224 against 198. Per-stratum
+  weights, means and contributions are in the log.
 - With the held target integrated over the unigram law (the i.i.d. convention) the hybrids give κ_out 4.07 and
   κ_norm 9.0: the stream's input-target link moves them by 0.66× and 0.37× (dense against its i.i.d. law: 0.63×
   and 0.36×).
