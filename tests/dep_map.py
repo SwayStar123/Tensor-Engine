@@ -72,8 +72,8 @@ class Record:
 class Segment:
     """A stretch of execution on the stack: a context (``record``), or a module import (``window``)."""
 
-    def __init__(self, name, record, role, writer=None, pending=frozenset()):
-        self.name, self.record, self.kind, self.writer, self.pending = name, record, role, writer, pending
+    def __init__(self, name, record, role, writer=None, pending=()):
+        self.name, self.record, self.kind, self.writer, self.pending = name, record, role, writer, dict(pending)
         self.nested = set()     # an outermost import's: the modules imported inside it
 
 
@@ -332,7 +332,7 @@ class Recorder:
         if segment.kind == "window" and outer:
             pass                                        # its state changes settle with the outermost import's
         elif segment.kind != "file" and any(s.kind == "file" for s in self.stack):
-            segment.pending = self.state.changed()     # the enclosing file's writes so far: not this segment's
+            segment.pending = {key: self.state.now(key) for key in self.state.changed()}   # the enclosing file's
         elif segment.kind == "file" and self.stack[-1].kind == "session":
             self.state.accept()                         # the session's writes: every file uses the session
         self.stack.append(segment)
@@ -350,10 +350,12 @@ class Recorder:
         else:
             writers = {s.writer for s in [*self.stack, segment] if s.writer} | segment.nested
             file = next((s.name for s in reversed(self.stack) if s.kind == "file"), None)
-            for key, holders in self.state.changed().items():
+            changed = self.state.changed()
+            untouched = {key for key, then in segment.pending.items() if key in changed and self.state.same(key, then)}
+            for key in changed.keys() - untouched:      # the file's writes this segment changed further are accepted
                 for writer in writers | ({file} if key in segment.pending else set()):
-                    self.taint_holders(holders, writer)
-            self.state.accept()
+                    self.taint_holders(changed[key], writer)
+            self.state.accept(keep=untouched)
         self.reroute()
         if self.stack[-1].kind == "window":
             sys.monitoring.restart_events()     # what the inner import ran, the outer one ran too
@@ -494,14 +496,21 @@ class State:
                         found.setdefault(id(inner), [inner, inner_part, set(), 2])[2].update(holders)
         return found
 
-    def accept(self):
-        self.parts = {key: (*entry, copy(entry[0], entry[1]) if entry[3] < 2 else signature(entry[0], entry[1]))
+    def accept(self, keep=()):
+        """Take the current state as the reference, except the parts in ``keep`` (a file's writes still to reset)."""
+        self.parts = {key: self.parts[key] if key in keep else (*entry, now(*entry))
                       for key, entry in self.walk().items()}
 
+    def now(self, key):
+        return now(*self.parts[key][:4])
+
+    def same(self, key, kept) -> bool:
+        value, part, _, depth, _ = self.parts[key]
+        return same(kept, value, part) if depth < 2 else kept == signature(value, part)
+
     def changed(self) -> dict[int, set]:
-        """The holders of each part that differs from the accepted state (a new part is its holder's change)."""
-        return {key: holders for key, (value, part, holders, depth, kept) in self.parts.items()
-                if not (same(kept, value, part) if depth < 2 else kept == signature(value, part))}
+        """The holders of each part that differs from the reference (a new part is its holder's change)."""
+        return {key: entry[2] for key, entry in self.parts.items() if not self.same(key, entry[4])}
 
     def restore(self) -> set[str]:
         """Reset the changed parts of every module whose change can be reset whole (none one level deep, none
@@ -532,6 +541,11 @@ def kind_of(cls) -> str | None:
 
 def kind(value) -> str | None:
     return kind_of(type(value))
+
+
+def now(value, part, holders, depth):
+    """What a part holds: its contents (to compare and reset), or one level deep its signature (to compare)."""
+    return copy(value, part) if depth < 2 else signature(value, part)
 
 
 def values_of(value, part):
