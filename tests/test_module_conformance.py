@@ -1030,6 +1030,20 @@ def test_the_module_loss_cotangent_is_the_derivation_seed(roles, shape):
     assert not torch.equal(first, other) and not torch.equal(first, reseeded)
 
 
+def test_the_module_loss_cotangent_reads_one_value_per_entry_at_every_size():
+    """Common random numbers across the ratios: before centring (no single feature axis), a smaller size's cotangent is
+    the leading block of a larger one's along every axis, and its entries are standard Gaussians."""
+    torch.manual_seed(5)
+    roles = ("batch", "pos", "feat", "feat")
+    large = _cotangent((64, 48, 32, 5), roles, 2)
+    for axis in range(4):
+        shape = [64, 48, 32, 5]
+        shape[axis] //= 2 if axis < 3 else 5
+        assert torch.equal(_cotangent(tuple(shape), roles, 2), large[tuple(slice(0, n) for n in shape)])
+    assert large.mean().item() == pytest.approx(0, abs=0.02) and large.var().item() == pytest.approx(1, rel=0.03)
+    assert (large ** 4).mean().item() == pytest.approx(3, rel=0.05)
+
+
 class FlatScores(nn.Module):
     def __init__(self, width):
         super().__init__()

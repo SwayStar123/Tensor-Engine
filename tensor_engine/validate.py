@@ -678,13 +678,32 @@ def _expected_objective(t, y, law: torch.Tensor, batch: int):
     return -(torch.log_softmax(y, -1)[..., :len(law)] * law.to(y.dtype)).sum() / batch
 
 
+def _signed(x: int) -> int:
+    return (x + 2 ** 63) % 2 ** 64 - 2 ** 63
+
+
+_MIX = (_signed(0xBF58476D1CE4E5B9), _signed(0x94D049BB133111EB))
+
+
+def _mix(z: torch.Tensor) -> torch.Tensor:
+    """splitmix64's finaliser on int64 (wrapping products, logical shifts)."""
+    for shift, factor in zip((30, 27), _MIX):
+        z = (z ^ ((z >> shift) & (2 ** (64 - shift) - 1))) * factor
+    return z ^ ((z >> 31) & (2 ** 33 - 1))
+
+
 def _cotangent(shape, roles: tuple[str, ...], index: int) -> torch.Tensor:
-    """The derivation's loss seed (`Derivation.grad`) on returned value ``index``: O(1) Gaussians per entry, from the
-    measured seed (`torch.initial_seed`, which `_module_measure` sets before the build: a module reseeding the global
-    generator moves it) and ``index``; centred where the cross-entropy ignores a shift (`onset.loss_invariance`: one
-    feature dim of several classes; several feature dims have none, one class is read live, as the derivation's seed)."""
-    generator = torch.Generator().manual_seed((torch.initial_seed() * 1_000_003 + index) % 2 ** 63)
-    c = torch.randn(shape, generator=generator, dtype=torch.float64)
+    """The derivation's loss seed (`Derivation.grad`) on returned value ``index``: a standard Gaussian per entry, a
+    function of (the measured seed, ``index``, the entry's index on each axis) alone (a counter-based draw: an entry
+    two sizes share reads one value, common random numbers across the ratios), from `torch.initial_seed`, which
+    `_module_measure` sets before the build (a module reseeding the global generator moves it); centred where the
+    cross-entropy ignores a shift (`onset.loss_invariance`: one feature dim of several classes; several feature dims
+    have none, one class is read live, as the derivation's seed)."""
+    h = torch.full(tuple(shape), _signed(torch.initial_seed() * 1_000_003 + index), dtype=torch.int64)
+    for axis, size in enumerate(shape):
+        h = _mix(h ^ torch.arange(size).view(*(-1 if k == axis else 1 for k in range(len(shape)))))
+    u, v = ((((g >> 11) & (2 ** 53 - 1)).double() + 0.5) / 2 ** 53 for g in (_mix(h), _mix(h ^ 1)))
+    c = (-2 * u.log()).sqrt() * torch.cos(2 * math.pi * v)
     feats = [k for k, role in enumerate(roles) if role == "feat"]
     return c - c.mean(feats[0], keepdim=True) if len(feats) == 1 and shape[feats[0]] > 1 else c
 
