@@ -116,7 +116,7 @@ def _independent(d, ops: tuple[str, ...]):
     if key not in d.orders_memo:
         alignments = dict(d.assumptions.activation_alignments) | dict.fromkeys(ops, Coherence.INDEPENDENT)
         try:
-            d.orders_memo[key] = reading(d, d.scales, activation_alignments=tuple(alignments.items()))
+            d.orders_memo[key] = reading(d, d.scales, activation_alignments=tuple(sorted(alignments.items())))
         except (*REFUSALS, ValueError) as error:
             d.orders_memo[key] = error
     return d.orders_memo[key]
