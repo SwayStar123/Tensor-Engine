@@ -1,0 +1,8 @@
+gdn B=1: direct recursion 16.9s per Gram at 4000 heads / groups
+gdn B=4: direct recursion 73.8s per Gram at 4000 heads / groups
+  pair closure 103.8s per Gram (3 pair classes, 1 sequence classes)
+  direct - pairs: rms 3.51e-04, mean z^2 9.97 (2 + 2 replicates: z^2 has a heavy null tail), median |z| 0.84
+B=256 draw 0: 508 pair classes of 32640 pairs, 4 sequence classes
+B=256 draw 1: 523 pair classes of 32640 pairs, 6 sequence classes
+B=256 draw 2: 515 pair classes of 32640 pairs, 3 sequence classes
+exit 0
