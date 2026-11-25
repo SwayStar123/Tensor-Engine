@@ -1123,6 +1123,13 @@ class Primitive:
         after; ``dp``: the parameter changes; ``pz0``: it is zero before. From the op's exact finite difference."""
         raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
 
+    def divisor_nonzero(self, op: Op, z: list[bool], values: list | None = None):
+        """Whether every divisor the op executes is provably nonzero: from its inputs' zero flags ``z`` (a bool), or
+        per entry from their known values ``values`` (`dependence.Step.constants`, NaN unknown: a bool tensor). Every
+        zero, constant and change rule of a dividing op reads it (`changes` at both endpoints). Default: True, an op
+        dividing by nothing that can vanish."""
+        return True
+
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input may leave the output set by a normaliser's eps (`onset.Onset.eps_dominated`). Default:
         wherever an input is zero and the op adds an epsilon (`eps_moment`); one adding none has none to be set by."""
@@ -1312,17 +1319,30 @@ def effective_positions(op: Op, graph: Graph) -> Mono | None:
 
 
 def declared_positions(graph: Graph, x: Tensor, positions: Mono | None, prefix=()) -> dict:
-    """A parameter use's P_eff attributes for input ``x``: ``positions`` declared, else ``x``'s (`counts.positions_at`
-    on the graph built so far), flagged ``positions_stated`` where not derived; times the ``prefix`` dims it is
-    applied along."""
-    from ..counts import positions_at
-    stated = False
-    if positions is None:
-        positions, derived = positions_at(graph, x, building=True)
-        stated = not derived
+    """A parameter use's P_eff attributes for input ``x``: ``positions`` declared, else omitted: ``x``'s
+    (`counts.positions_at` on the graph built so far), flagged ``positions_stated`` where not derived and re-derived
+    after a projection (`rederive_positions`); times the ``prefix`` dims it is applied along."""
+    extra = ONE
     for dim in prefix:
-        positions += dim.size
-    return {"positions": positions, "positions_stated": True} if stated else {"positions": positions}
+        extra += dim.size
+    if positions is not None:
+        return {"positions": positions + extra}
+    return _omitted_positions(graph, x, extra)
+
+
+def _omitted_positions(graph: Graph, x: Tensor, extra: Mono) -> dict:
+    from ..counts import positions_at
+    found, derived = positions_at(graph, x, building=True)
+    return {"positions": found + extra, "positions_prefix": extra} | ({} if derived else {"positions_stated": True})
+
+
+def rederive_positions(graph: Graph) -> None:
+    """Every omitted P_eff (`declared_positions`) re-derived on ``graph``'s own scales (after `Graph.along`: counts
+    incomparable before may compare after); declared ones are kept."""
+    for op in graph.ops:
+        if "positions_prefix" in op.attrs:
+            op.attrs.pop("positions_stated", None)
+            op.attrs.update(_omitted_positions(graph, op.inputs[0], op.attrs["positions_prefix"]))
 
 
 def coupled_examples(op: Op) -> tuple[Stated, ...]:

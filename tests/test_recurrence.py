@@ -1564,6 +1564,24 @@ def test_a_stated_use_keeps_its_prefix_dims():
     assert USE_EFFECTIVE_POSITIONS in derive_for(g, ADAM).param_stated["head"]
 
 
+def test_an_omitted_use_positions_is_rederived_after_a_projection():
+    """T = n, P_eff n^1/2, blocks of r on an axis of their own: n / r and n^1/2 do not compare at build, so the head's
+    omitted P_eff is the graph's under a premise; along r = n the pool keeps one block, which the head re-derives (one,
+    derived), while a declared P_eff is kept."""
+    g = Graph(seq=Mono.of(width=1), positions=Mono.of(width=Fraction(1, 2)))
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.pool(g.linear(x, d, "W"), g.linear(x, d, "W_z"), g.dim("block", r=1), "pooled", bias=False)
+    g.loss(g.linear(h, g.dim("out"), "head"))
+    g.loss(g.linear(h, g.dim("o"), "declared", positions=Mono.of(width=1)))
+    head, declared = (next(op for op in g.ops if op.output.name == name) for name in ("head", "declared"))
+    assert head.attrs["positions"] == g.positions and head.attrs.get("positions_stated")
+    projected = g.along({"width": Fraction(1), "r": Fraction(1)})
+    head, declared = (next(op for op in projected.ops if op.output.name == name) for name in ("head", "declared"))
+    assert head.attrs["positions"] == ONE and "positions_stated" not in head.attrs
+    assert declared.attrs["positions"] == Mono.of(t=1)
+
+
 def test_an_omitted_use_positions_is_the_inputs_not_the_graph_default():
     """A head after the pool executes T / r positions: its omitted P_eff is theirs (one), not the graph's default T; a
     declared one is kept as declared."""

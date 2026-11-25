@@ -743,6 +743,54 @@ def check_flat_at(site: Site):
     return found
 
 
+def check_constants(site: Site):
+    """`Primitive.constants`: given its inputs' values as known (each zero pattern's), every entry it certifies is the
+    executed output's."""
+    from .primitives.dependence import Step
+    prim, found, checked = of(site.op), [], False
+    for z, pz in _zero_patterns(site):
+        xs, w = _zeroed(site, z, pz)
+        out = site.run(xs, w)
+        step = Step(site.op, site.model.ctx, [tuple(x.shape) for x in xs], tuple(out.shape),
+                    None if w is None else tuple(w.shape), [x.double() for x in xs],
+                    lambda values, weight: site.run(tuple(values), weight), (None,) * len(xs))
+        try:
+            known = prim.constants(site.op, step)
+        except DerivationError:
+            continue
+        if known is None or not (certified := ~known.isnan()).any():
+            continue
+        checked = True
+        if moved(out.double()[certified], known.expand(out.shape)[certified]).any():
+            found.append(refute(site, "constants", f"zeros {z} (param {pz}): a certified entry is not executed"))
+    return found if checked else None
+
+
+def check_changes(site: Site):
+    """`Primitive.changes`: where it says the output does not change as one input (or the parameter) moves from a
+    zero pattern, the executed outputs at both ends agree."""
+    prim, found, checked = of(site.op), [], False
+    g = torch.Generator().manual_seed(16)
+    for z0, pz0 in _zero_patterns(site):
+        xs, w = _zeroed(site, z0, pz0)
+        for moved_slot in site.free + ([PARAM] if w is not None else []):
+            d = [i == moved_slot for i in range(len(xs))]
+            z1 = [flag and not moved for flag, moved in zip(z0, d)]
+            try:
+                if prim.changes(site.op, d, z0, z1, moved_slot == PARAM, pz0):
+                    continue
+            except DerivationError:
+                continue
+            checked = True
+            if moved_slot == PARAM:
+                xs1, w1 = xs, w + noise_like(w, g)
+            else:
+                xs1, w1 = tuple(x + noise_like(x, g) if i == moved_slot else x for i, x in enumerate(xs)), w
+            if not _finite_same(site.run(xs, w), site.run(xs1, w1)):
+                found.append(refute(site, "changes", f"zeros {z0} (param {pz0}): moving {moved_slot} changes it"))
+    return found if checked else None
+
+
 # ----- the defaults' own claims ---------------------------------------------------------------------------------------
 def check_noise_channel(site: Site):
     """`Primitive.noise_channel` None (deterministic): the output does not depend on the random state."""
@@ -845,8 +893,8 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_fixed_radius,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
-    check_backward_zero, check_flat_at, check_normalises, check_contracts_pairs, check_noise_channel,
-    check_constant_param)}
+    check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
+    check_noise_channel, check_constant_param)}
 
 
 def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:

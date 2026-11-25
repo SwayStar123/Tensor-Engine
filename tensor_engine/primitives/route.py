@@ -378,12 +378,6 @@ def _flips(op, assumptions) -> bool:
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
 
 
-def _undefined(op, z) -> bool:
-    """Whether the normalised weights s / sum(s) may divide by zero: identically zero scores, or scores not certified
-    positive (`entry_floor`), whose selected sum can vanish (1 and -1); no zero is claimed there (the top)."""
-    return op.attrs["normalize"] and (z[0] or entry_floor(op.inputs[0]) != POSITIVE)
-
-
 class Route(Primitive):
     kind = "route"
     carries_copies = True                   # one selection per position for every slice of the values' axes
@@ -577,14 +571,30 @@ class Route(Primitive):
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
-    # normalised weights s / sum(s) at a zero sum are 0 / 0, NaN when executed: no zero is claimed there (`_undefined`)
+    # normalised weights s / sum(s) at a zero sum are 0 / 0, NaN when executed: no zero is claimed there
+    def divisor_nonzero(self, op, z, values=None):
+        """Unnormalised: no divisor. Normalised, s / sum(s) over the selected scores: scores certified positive
+        (`entry_floor`), or per position known scores all of one sign; never zero or unsigned ones (1 and -1 sum to 0,
+        a relu's or an underflowed sigmoid's selected zeros too)."""
+        import torch
+        if not op.attrs["normalize"]:
+            return True
+        positive = not z[0] and entry_floor(op.inputs[0]) == POSITIVE
+        if values is None:
+            return positive
+        s = values[0]
+        signed = ((s > 0).all(-1) | (s < 0).all(-1)) & ~s.isnan().any(-1)
+        return signed | positive
+
     def forward_zero(self, op, z, pz):
-        return not _undefined(op, z) and (z[1] or (not op.attrs["normalize"] and z[0]))
+        return self.divisor_nonzero(op, z) and (z[1] or (not op.attrs["normalize"] and z[0]))
 
     def backward_zero(self, op, z, pz):
-        return [not _undefined(op, z) and z[1], not op.attrs["normalize"] and z[0]], None
+        return [self.divisor_nonzero(op, z) and z[1], not op.attrs["normalize"] and z[0]], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
+        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
+            return True
         return (d[0] and not z1[1]) or d[1]                     # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
@@ -604,14 +614,14 @@ class Route(Primitive):
         return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
 
     def constants(self, op, step):
+        import torch
         from .dependence import zero_unless
         scores, values = step.nonzero(0), step.nonzero(1)
         lead = scores.dim() - 1
         rest = [1] * (values.dim() - lead - 1)
         reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
-        if op.attrs["normalize"]:           # s / sum(s) at a zero sum is 0 / 0, not zero: all-zero or unsigned scores
-            vanishing = ~scores.any(lead) | (entry_floor(op.inputs[0]) != POSITIVE)
-            reached = reached | vanishing.reshape(*scores.shape[:lead], *rest)
+        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step.constants)).expand(scores.shape[:lead])
+        reached = reached | ~nonzero.reshape(*scores.shape[:lead], *rest)       # s / sum(s) at a zero sum: 0 / 0
         return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------

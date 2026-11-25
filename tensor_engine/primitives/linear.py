@@ -512,7 +512,7 @@ class Linear(MatrixUse):
 
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
-        declared = frozenset({"transpose", "factor", "free_axes", "positions", "positions_stated"})
+        declared = frozenset({"transpose", "factor", "free_axes", "positions", "positions_prefix", "positions_stated"})
         if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
             return None
         if is_lookup_input(op.inputs[0]):

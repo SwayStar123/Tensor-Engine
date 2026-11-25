@@ -177,6 +177,10 @@ PLANTED = [
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
+    # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
+    # and change rule of a dividing op
+    *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
+      for fact in ("forward_zero", "backward_zero", "constants", "changes")),
 ]
 
 
