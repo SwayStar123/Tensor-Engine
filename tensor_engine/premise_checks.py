@@ -163,6 +163,7 @@ def param_uses(graph, name: str) -> list:
 
 
 def _exact(held: bool) -> tuple[float, ...]:
+    """An exact read's margin: inf where it holds, else 0 (no statistic, so no null)."""
     return (math.inf if held else 0.0,)
 
 
