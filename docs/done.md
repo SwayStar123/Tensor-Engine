@@ -2129,3 +2129,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   admission checks the executed axes, the exact effective gain and its dtype floor, and one map between residual
   updates on the graph itself; `trace` checks each stack block's handed-on tensor through forward hooks.
 - **Finite-width sign crossover (2026-11-23, P300).** `effective_positions` gives a sign step's P_eff (uniform-id collisions exact or bracketed, declared, from init kernels, P300 (9)); `finite_width.declare` reads step one's sign crossover at it (`Transform.action_law`, `Crossover.span`) for lookup reads (the collision count, where the read's input is an odd position-wise map of one token lookup at its id count and T) and caller-supplied input laws, other reads undetermined; `finite_width.report` gives each read's conditional step-one side, lr drift, delivered step and onsets, or why it is undetermined. No rule changes.
+- **Train v44: stack-level tables tied along depth (2026-11-24).** A parameter outside every block that a block reads
+  (T5's relative bias, #425) is one tensor at every layer (`tie_outside_reads`); #421's deeper-build check caught it
+  untied per layer.
