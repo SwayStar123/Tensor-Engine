@@ -3121,6 +3121,12 @@ def with_settings(transform: Transform, moving: bool = False, **settings) -> Tra
     return out if rank is None else out.at_rank(rank)
 
 
+def step_degree(transform: Transform, manifold: Constraint | None) -> Fraction:
+    """e: the executed step ~ g^e (`Optimizer.noise_powers`), from its update descriptor (`update_descriptor`)."""
+    e = transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient")
+    return e if manifold is None else manifold.noise_powers(e, None)[0]
+
+
 def has_setting(transform: Transform, name: str) -> bool:
     """Whether ``transform`` or a transform it wraps has the setting ``name`` (`with_settings`)."""
     return any(f.name == name or isinstance(value := getattr(transform, f.name), Transform) and has_setting(value, name)
@@ -3264,9 +3270,9 @@ class Chain(Optimizer):
         return transform.cap if transform.structure == Structure.FLAT else None
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
-        transform, probe = self._for(param, geometry), Mono.of(gradient=1)
-        damping = transform.eps(probe, ONE, ONE)
-        return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
+        transform = self._for(param, geometry)
+        damping = transform.eps(Mono.of(gradient=1), ONE, ONE)
+        return step_degree(transform, None), (None if damping is None else damping.get("gradient"))
 
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
         return self._for(param, geometry).below_damping_degree()
@@ -3296,9 +3302,8 @@ class Chain(Optimizer):
         return alpha + (r.grad if grad is None else grad), r.geometry.read_fan_in, r.param.fan_out
 
     def step_entry(self, r, alpha, gradient, *, first=False):
-        """The transform's entry; a weight-relative step's is per unit of the stored weight's scale, which it adds
-        (`_weight_scale`; undetermined without one). A first step runs a rank setting at the rank its counts read
-        (`step_one_rank`), undetermined where they are not declared."""
+        """A weight-relative step's is per unit of the stored weight's scale (`_weight_scale`); a first step's rank
+        setting is the one its declared counts read (`step_one_rank`), undetermined where none are declared."""
         from .sde import Undetermined
         transform = self._for(r.param, r.geometry)
         if first and r.param.is_matrix and has_setting(transform, "rank"):
@@ -3631,6 +3636,8 @@ class Assignment(Optimizer):
         return manifold.step_entry(r, alpha, lambda: optimizer.step_entry(r, alpha, gradient, first=first))
 
     def lr(self, r, alpha):
+        # its `step_gradient` is the inner optimizer's wherever the inner step reads it: an unconstrained or raw step
+        # keeps the inner noise powers, a normalised step reads none, a tangent step runs a degree-0 LMO (Lion, Muon)
         optimizer, manifold = self._update(r.param, r.geometry)
         if manifold is not None and manifold.caps_spectral_norm:
             _check_spectral_cap(r, optimizer.rank_for(r.param, r.geometry))
