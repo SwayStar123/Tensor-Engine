@@ -1312,6 +1312,9 @@
   "fast": 86.2,
   "slow": 310.1
  },
+ "tests/test_read_capture.py": {
+  "fast": 1.0
+ },
  "tests/test_readout_coherence.py": {
   "fast": 22.5
  },
