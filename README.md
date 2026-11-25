@@ -561,7 +561,7 @@ python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean
 python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
-python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
+python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3
 python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
 # refresh tests/file_times.json and tests/file_memory.json from a complete Linux run
 python -m pytest -n 4 --dist loadfile --write-file-times \
@@ -578,17 +578,20 @@ PYTHONHASHSEED=0 python -m pytest --collect-only -q --shard I/12 > shard_I.txt
 ```
 
 A shard expects only the failures in its own files. Each machine reports its raw summary line, its elapsed time and
-its `file_times.json` / `file_memory.json` rows; the train commits the merged rows and checks that the twelve
-`shard_I.txt` lists together are `--collect-only -q`'s, each test once. Twelve shards spread the measured load
-(`file_times.json`) at about 23 min per machine over four workers; a machine still takes at least its longest file or
-shared-build unit.
+its `file_times.json` / `file_memory.json` rows; the train commits the merged rows (a split file's per-test rows test by
+test, each from the machine that ran it) and checks that the twelve `shard_I.txt` lists together are
+`--collect-only -q`'s, each test once. Twelve shards spread the measured load (`file_times.json`) at about 23 min per
+machine over four workers. A file above 300 s (`SPLIT_SECONDS`, recorded per test) is split into units for `--shard`
+and `--dist loadfile` alike (`split_units`): its heaviest pieces (a `shares` group, a test function, or each test of a
+function above 300 s) peel off until the rest is below 300 s. A machine still takes at least its longest unit (down to
+a single test) and all readers of a shared build; memory-heavy files stay whole on one worker.
 
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
 the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard. `--dist loadfile`
-keeps each file on one worker and schedules light files by duration for the selected test classes (fast, slow and lean).
-`--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
+keeps each file (or unit) on one worker and schedules light ones by duration for the selected test classes (fast, slow
+and lean). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
 `tests/file_memory.json`. Files above one worker's share of `--memory-budget GiB` run first on one worker, largest
 first, and other workers start as their shares fit alongside the largest remaining file. The budget counts only test
 workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller; elsewhere
