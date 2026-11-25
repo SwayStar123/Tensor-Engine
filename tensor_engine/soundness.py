@@ -774,24 +774,31 @@ def _axes_sum_to_one(out) -> list[int]:
 
 def _shared_divisor_axes(site: Site, xs, w, out) -> list[int]:
     """The axes along which ``out`` is a distribution less a hidden mass (a sink's): nonnegative, summing to at most
-    one, and divided by one shared sum, so raising an input entry of the output's shape rescales the rest of its row
-    alike."""
+    one, and divided by one shared sum, so raising an input entry (of the output's shape) of the row with the most
+    positive entries rescales its row's other positive entries alike."""
     if not torch.isfinite(out).all() or (out < 0).any():
         return []
-    axes = [a for a in range(out.dim()) if out.shape[a] > 1 and not moved(out.sum(a).clamp(min=1.0),
-                                                                          torch.ones_like(out.sum(a))).any()]
-    found = set()
-    for i in [i for i in site.free if xs[i].shape == out.shape]:
-        bumped = xs[i].clone()
-        bumped[(0,) * out.dim()] += 1.0 + bumped[(0,) * out.dim()].abs()
-        new = site.run(tuple(bumped if j == i else x for j, x in enumerate(xs)), w)
-        for a in axes:
-            row = tuple(slice(1, None) if k == a else 0 for k in range(out.dim()))
-            if (out[row] > 0).all():
-                ratio = new[row] / out[row]
-                if same(ratio, ratio[:1].expand_as(ratio)) and moved(ratio[:1], torch.ones(1, dtype=ratio.dtype)).all():
-                    found.add(a)
-    return sorted(found)
+    found = []
+    for a in [a for a in range(out.dim()) if out.shape[a] > 1]:
+        if moved(out.sum(a).clamp(min=1.0), torch.ones_like(out.sum(a))).any():
+            continue
+        rows = (out > 0).movedim(a, -1)
+        flat = rows.reshape(-1, rows.shape[-1])
+        best = int(flat.sum(-1).argmax())
+        live = flat[best].nonzero().flatten()
+        if len(live) < 2:
+            continue
+        index = [int(i) for i in torch.unravel_index(torch.tensor(best), rows.shape[:-1])]
+        at = index[:a] + [int(live[0])] + index[a:]
+        row = tuple(live[1:] if k == a else at[k] for k in range(out.dim()))
+        for i in [i for i in site.free if xs[i].shape == out.shape]:
+            bumped = xs[i].clone()
+            bumped[tuple(at)] += 1.0 + bumped[tuple(at)].abs()
+            ratio = site.run(tuple(bumped if j == i else x for j, x in enumerate(xs)), w)[row] / out[row]
+            if same(ratio, ratio[:1].expand_as(ratio)) and moved(ratio[:1], torch.ones_like(ratio[:1])).all():
+                found.append(a)
+                break
+    return found
 
 
 def check_normalises(site: Site):

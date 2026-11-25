@@ -121,8 +121,11 @@ SKIPPED = {
 
 
 def test_the_skipped_probes_are_the_listed_ones():
-    skipped = {(site.op.kind, fact): facts.why for site, found in results() for fact, facts in found.items()
-               if _skipped(facts)}
+    skipped = {}
+    for site, found in results():
+        for fact, facts in found.items():
+            if _skipped(facts):
+                skipped.setdefault((site.op.kind, fact), facts.why)
     assert skipped == SKIPPED
 
 
