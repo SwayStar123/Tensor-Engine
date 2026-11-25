@@ -1,0 +1,126 @@
+"""Each statistical premise check calibrated on the shipped path of a default model stating it, at its real level and
+default seeds: over independent trials (disjoint seed ranges) its false rate is within a binomial bound of its level
+and each trial reads exactly its sites, powered; its planted violation fires at least at `POWER`. Every bound is a
+binomial quantile at confidence 1 - ERROR_RATE / (the tests here), this file's own family. No premise checked here is
+about training (each is stated at init), so each is read at the init step."""
+import math
+from dataclasses import dataclass
+from typing import Callable
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from tensor_engine import premise_checks
+from tensor_engine.assumptions import DataLaw
+from tensor_engine.model_zoo import models as M
+from tensor_engine.premise_checks import (ALTERNATIVE, POWER, _op_premises, _param_premises, _term_sites,
+                                          spread_attention, uncorrelated_coordinates, uncorrelated_copy_gradients,
+                                          uncorrelated_writes, uniform_ids, use_sum_noncancellation)
+from tensor_engine.primitives import of
+from tensor_engine.validate import ERROR_RATE, CheckReading, Outcome, ShippedModel
+from tests import test_init_uncorrelated_check as uncorrelated
+from tests import test_uncorrelated_terms_check as terms
+from tests import test_use_sum_noncancellation as use_sum
+from tests.derivation_grid import BASE, STACK
+from tests.premise_fixtures import shipped, trial_refuted
+
+NULL_TRIALS, POWER_TRIALS = 60, 20
+
+
+def _scaled_init(monkeypatch, model, name: str, factor: float):
+    """Parameter ``name`` drawn ``factor`` times its rule's init (the derivation still predicts the rule's)."""
+    linear = type(of(next(op for op in model.derivation.graph.ops if op.param is not None and op.param.name == name)))
+    init = linear.init
+    monkeypatch.setattr(linear, "init", lambda self, op, shape, scale, ctx:
+                        init(self, op, shape, scale, ctx) * (factor if op.param.name == name else 1.0))
+    return model
+
+
+def _skewed_ids() -> DataLaw:
+    """`premise_checks.collision_test`'s alternative: half the ids weighted 1 + a, half 1 - a, a^2 = ALTERNATIVE - 1."""
+    a = math.sqrt(ALTERNATIVE - 1)
+    law = np.where(np.arange(BASE["vocab"]) < BASE["vocab"] // 2, 1 + a, 1 - a)
+    return DataLaw(tokens=tuple(map(float, law / law.sum())))
+
+
+def _transformer(data=None) -> ShippedModel:
+    return shipped(M.transformer(), BASE, {}, data=data, inputs_are_data=True)
+
+
+def _deep_modern() -> ShippedModel:
+    return shipped(M.deep_transformer(modern=True), BASE, STACK, inputs_are_data=True)
+
+
+def _sites(check, d) -> set[str]:
+    """The sites ``check`` binds on derivation ``d``, as the engine states them."""
+    if check in (spread_attention, uniform_ids):
+        return {op.output.name for op in _op_premises(d, check.check)}
+    if check is use_sum_noncancellation:
+        return set(_param_premises(d, check.check))
+    if check is premise_checks.uncorrelated_terms:
+        return {op.output.name for op in _term_sites(d)}
+    return uncorrelated._sites(d, check)
+
+
+@dataclass(frozen=True)
+class Case:
+    """A check's null model (a default model the premise holds on; for a check that shows its premise, one where it
+    fails) and its planted violation (for that check, one where it holds), each monkeypatch -> model."""
+    check: Callable
+    null: Callable
+    planted: Callable
+    shows: bool = False     # the check shows its premise (its null is the failure): it fires by holding
+
+
+CASES = {
+    "spread_attention": Case(spread_attention, lambda mp: _transformer(),
+                             lambda mp: _scaled_init(mp, _transformer(), "W_q0", 2.0)),
+    "uniform_ids": Case(uniform_ids, lambda mp: _transformer(), lambda mp: _transformer(_skewed_ids())),
+    "use_sum_noncancellation": Case(use_sum_noncancellation, lambda mp: use_sum._shipped("tanh"),
+                                    lambda mp: use_sum._shipped("relu"), shows=True),
+    "uncorrelated_coordinates": Case(
+        uncorrelated_coordinates,
+        lambda mp: _deep_modern(),
+        lambda mp: shipped(uncorrelated._copied_along_two(), {"vocab": 32, "d": 16, "half": 8, "two": 2}, {},
+                           inputs_are_data=True)),
+    "uncorrelated_writes": Case(uncorrelated_writes, lambda mp: uncorrelated.normalized_stack(),
+                                uncorrelated.identity_writes),
+    "uncorrelated_copy_gradients": Case(uncorrelated_copy_gradients, lambda mp: _deep_modern(),
+                                        uncorrelated.tied_copies_model),
+    "uncorrelated_terms": Case(premise_checks.uncorrelated_terms, lambda mp: terms._shipped("position_reduce"),
+                               terms.tied_members_model),
+}
+CONFIDENCE = 1 - ERROR_RATE / (2 * len(CASES))
+
+
+def _fired(case: Case, reading: CheckReading, sites: set[str]) -> bool:
+    """Whether a trial fired: refuted (`trial_refuted`), or for a check that shows its premise, held; each site read
+    to its test's outcome, never inconclusive or unread."""
+    if not case.shows:
+        return trial_refuted(reading, sites)
+    assert set(reading.premises) == sites and sites
+    assert set(reading.outcomes.values()) <= {Outcome.HELD, Outcome.PARTIAL}, dict(reading.inconclusive)
+    return any(outcome is Outcome.HELD for outcome in reading.outcomes.values())
+
+
+def _trials(case: Case, model, trials: int) -> int:
+    seeds = case.check.__kwdefaults__["seeds"]
+    sites = _sites(case.check, model.derivation)
+    return sum(_fired(case, case.check(model, first_seed=seeds * t), sites) for t in range(trials))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", CASES)
+def test_the_null_fires_within_the_level(name, monkeypatch):
+    case = CASES[name]
+    fired = _trials(case, case.null(monkeypatch), NULL_TRIALS)
+    assert fired <= stats.binom.ppf(CONFIDENCE, NULL_TRIALS, ERROR_RATE)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", CASES)
+def test_the_planted_violation_fires_at_the_power(name, monkeypatch):
+    case = CASES[name]
+    fired = _trials(case, case.planted(monkeypatch), POWER_TRIALS)
+    assert fired >= stats.binom.ppf(1 - CONFIDENCE, POWER_TRIALS, POWER)

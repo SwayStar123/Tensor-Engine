@@ -7,6 +7,7 @@ import torch
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine.graph import Graph
+from tensor_engine.premise_checks import Randomisation, _draws, _null_draws, _p_value
 from tensor_engine.validate import CheckReading, Outcome, ShippedModel
 from tests.test_liveness import FUSED
 
@@ -53,3 +54,8 @@ def trial_refuted(reading: CheckReading, sites) -> bool:
     assert set(reading.premises) == set(sites) and sites
     assert set(reading.outcomes.values()) <= {Outcome.NOT_REJECTED, Outcome.REFUTED}, dict(reading.unmeasured)
     return bool(reading.refuted)
+
+
+def p_value(test: Randomisation, level: float) -> float:
+    """``test``'s p-value over the null draws its check takes at ``level``."""
+    return _p_value(test.observed, _draws(test.null, _null_draws(level), test.units))
