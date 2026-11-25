@@ -19,7 +19,7 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
 from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change, _corresponds,
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _change, _corresponds,
                                     _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
                                     expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
@@ -508,8 +508,9 @@ def test_a_class_probe_that_moves_nothing_reads_exactly_zero(monkeypatch):
     found, probed = [], validate._class_changes
     monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
     monkeypatch.setattr(validate, "_class_changes", lambda *a: found.append(probed(*a)) or found[-1])
-    with pytest.raises(ValueError, match="unexpected zero RMS"):
-        _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    _, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    zeros = [c for c in result["width"] if isinstance(c, Finding) and c.failed and "exactly zero" in c.failed]
+    assert {c.quantity for c in zeros} >= {"delta", "own", "step"}
     assert found and all(value == 0 for changes, _ in found for value in changes.values())
 
 
@@ -994,6 +995,7 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
 
 
 def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scores_counting_queries():
+    """The returned logits against the seed's class-centred Gaussian cotangent, plus the objective's visible scores."""
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
@@ -1004,8 +1006,10 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     assert traced.loss_roles[index] == ("batch", "pos", "key")
     assert recorder.rows(roles_at) == (2, 6)
     scores = recorder.values[index]
-    total = out.sum() + scores[~torch.isneginf(scores)].sum()
-    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-6)
+    c = torch.randn(out.shape, generator=torch.Generator().manual_seed(torch.initial_seed()), dtype=torch.float64)
+    total = (out.double() * (c - c.mean(-1, keepdim=True))).sum() + scores[~torch.isneginf(scores)].sum()
+    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-5)
+    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-5)    # the same cotangent again
 
 
 class FlatScores(nn.Module):
@@ -1427,7 +1431,7 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered
+                                ratios={"depth": (2, 4, 8)}, seeds=54)     # 24 leave the gains' checks underpowered
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 

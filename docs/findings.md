@@ -700,6 +700,7 @@ before they are relied on.
 
 - [#464's ReLU fixture: conformance read zero-init biases at their grown size at init](findings_log.md#2026-11-25--464s-relu-fixture-conformance-read-zero-init-biases-at-their-grown-size-at-init)
 - [The fuzzer's attention-score misses were the first step compared with trained readings](findings_log.md#2026-11-25--the-fuzzers-attention-score-misses-were-the-first-step-compared-with-trained-readings)
+- [archfuzz's "unexpected zero RMS" crashes were the module loss's constant cotangent, not structural zeros](findings_log.md#2026-11-25--archfuzzs-unexpected-zero-rms-crashes-were-the-module-losss-constant-cotangent-not-structural-zeros)
 - [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)
 - [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)
 - [A shared target mean sets the collision P_eff at real batch sizes](findings_log.md#2026-11-24--a-shared-target-mean-sets-the-collision-p_eff-at-real-batch-sizes)

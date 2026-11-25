@@ -677,6 +677,23 @@ def _expected_objective(t, y, law: torch.Tensor, batch: int):
     return -(torch.log_softmax(y, -1)[..., :len(law)] * law.to(y.dtype)).sum() / batch
 
 
+def _returned_loss(x, roles: tuple[str, ...]):
+    """A returned value's loss summed over its rows: without feature axes (a value already a loss), its entries' sum;
+    else its entries against a cotangent the derivation's loss has (`Derivation.grad`): O(1) per entry at any class
+    count, independent across entries (Gaussians drawn from `torch.initial_seed`: the same at every pass of a seed, the
+    module's random state untouched), centred over a single feature axis of several classes, a shift along which the
+    cross-entropy ignores (`onset.loss_invariance`; one entry is read live, as the derivation's seed). A plain sum's one
+    cotangent is constant along whatever a centring normalises over (BatchNorm before a linear readout, a LayerNorm
+    returned), which cancels it exactly."""
+    feats = tuple(k for k, role in enumerate(roles) if role == "feat")
+    if not feats:
+        return x.sum()
+    c = torch.randn(x.shape, generator=torch.Generator().manual_seed(torch.initial_seed()), dtype=torch.float64)
+    if len(feats) == 1 and x.shape[feats[0]] > 1:
+        c = c - c.mean(feats[0], keepdim=True)
+    return torch.where(torch.isfinite(x), x * c.to(x), 0).sum()
+
+
 def _loss_positions(t, y, batch: int) -> int:
     """The positions T of loss input ``t`` (executed value ``y``) the mean runs over: a pairwise input's queries, else
     its lead (non-feature) entries per sequence (1 without a position axis, e.g. after a `position_reduce`)."""
@@ -1098,7 +1115,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     gradients (sums over independent terms, CLT), read off the shipped scales; the default "training" scale assumes
     training has correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
-    can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
+    reads its delta exactly zero, a failing `Finding` (see ``expected_quantities``)."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
     return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step, forward_step=step)
 
@@ -1281,7 +1298,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             # exactly zero at every ratio
             if all(y == 0 for y in ys) and structural_zero(quantity, name):
                 continue
-            raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
+            checks.append(Finding(quantity, name, f"RMS {ys} along {axis}", "exactly zero where the derivation "
+                                  "predicts no structural zero (`onset`)"))
+            continue
         varying = key in executed.varying
         if not varying and any(y == 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: "
@@ -1491,11 +1510,11 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return rows.pop()
 
     def loss(self, roles_at):
-        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
-        plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
-        inputs); a mask's -inf scores carry no loss."""
+        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of every returned value's
+        `_returned_loss` plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them
+        among its loss inputs); a mask's -inf scores carry no loss."""
         batch, positions = self.rows(roles_at)
-        total = (sum(self.values[name].sum() for name in self.returned)
+        total = (sum(_returned_loss(self.values[name], roles_at[self.positions[name]]) for name in self.returned)
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
 

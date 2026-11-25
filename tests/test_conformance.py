@@ -2285,9 +2285,10 @@ def test_frozen_stream_input_pins_typical_layer_limitation(tied):
     from tensor_engine.onset import onset
     assert onset(g).change["stream"] == 1
     assert ("delta", "stream") in expected_quantities(g)
-    with pytest.raises(ValueError, match="delta stream: unexpected zero RMS"):
-        conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER,
-                    base_depth={"stream": 2}, batch=1, seq=2, seeds=1)
+    checks = conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=2,
+                         seeds=1)
+    (zero,) = [c for c in checks if (c.quantity, c.name) == ("delta", "stream")]
+    assert isinstance(zero, validate.Finding) and "exactly zero" in zero.failure(validate.SMALL_SIZES, 0.05)
 
 
 def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):

@@ -2113,3 +2113,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Forward at init (2026-11-25, #464 fixture).** Conformance compares forward rows measured at init downstream of a
   zero-init parameter with `onset.init_forward` (it zero), not `Derivation.forward` (its grown size): a zero bias after
   a readout-like `up` (fixed hidden width) read relu at n^0 against the measured n^-1/2; a referee artefact.
+- **Module loss cotangent (2026-11-25).** `_ModuleRecorder.loss` reads logits against a per-seed class-centred
+  Gaussian cotangent, not their sum, whose constant cotangent a BatchNorm before a linear readout cancelled (#464's
+  zero-RMS crashes, findings_log 2026-11-25); an unpredicted exact zero is a failing `Finding`.

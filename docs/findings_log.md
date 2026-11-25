@@ -38,6 +38,16 @@ orders (onset's fixed point, step 2). At step 1 SGD steps at the init-scale grad
 n^-5/4), and dq . k is read aligned through the scores' gradient, still at its init order; the upstream part W_q dx is
 independent of k (2026-11-06). Validation now reads own changes at the step-1 update and, downstream of such a
 contraction, an independently lower change as an upper bound floored there. Bucket 63 (Muon) is another cause.
+## 2026-11-25 — archfuzz's "unexpected zero RMS" crashes were the module loss's constant cotangent, not structural zeros
+
+PR #464's buckets 1, 13 and 40 (a train-mode BatchNorm before a linear readout, through a mean pool or a zero-init
+gate or neither) read a stem's step, a gate's change or a gradient exactly zero. `_ModuleRecorder.loss` summed the
+logits: one cotangent at every example, so the readout's cotangent on BatchNorm's output is constant over the batch
+(and positions), and BatchNorm's backward (centring and radial part, its output summing to zero) cancels it: stem
+gradient 1e-17 in float64, 1e-8 in float32 (an SGD step below one ulp). Under the derivation's loss (cross-entropy,
+per-example cotangents; `BATCH_COUPLED_STATISTICS`) it is O(1) and the derivation (no zero, every parameter stepped)
+holds. The module loss now reads each returned value with features against a per-seed Gaussian cotangent, centred over
+a single feature axis; an exact zero onset does not predict is a failing `Finding`, not a ValueError.
 
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
