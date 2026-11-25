@@ -48,7 +48,8 @@ def exact_axes(graph: Graph) -> dict[str, frozenset[int]]:
 def descended(graph: Graph) -> dict[str, frozenset[int]]:
     """The axes (positions) along which each tensor descends from copies of one source: its exact copy axes
     (`exact_axes`), and a stream update's axes linked to its stream input's (input 0) descended ones, whatever its
-    blocks write per copy (the deviation the deviation rules bound). Not by axis name, unlike `flows`."""
+    blocks write per copy, even a write as large as the stream: read only by one-sided cuts, where over-including is
+    loose, never wrong. Not by axis name, unlike `flows`."""
     out: dict[str, frozenset[int]] = {}
     for op in graph.ops:
         ins = [out.get(t.name, frozenset()) for t in op.inputs]

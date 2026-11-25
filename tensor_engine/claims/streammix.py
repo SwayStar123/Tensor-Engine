@@ -73,11 +73,11 @@ WEIGHTED_SUM_NONNEGATIVE = Claim(
     statement=("A weighted sum y = s sum_i u_i of n terms (random, in L^2) whose raw cross moments are non-negative "
                "in sum, sum_{i != j} E[u_i u_j] >= 0 (not each pair: unequal terms can cancel with positive summed "
                "correlations), satisfies s^2 sum_i E[u_i^2] <= E[y^2] <= n s^2 sum_i E[u_i^2] (the upper side "
-               "Cauchy-Schwarz, for every joint law). Exponent reading (the third conjunct): if c <= E[u_i^2] <= C "
-               "for every i, then n s^2 c <= E[y^2] <= n^2 s^2 C, so for a fixed n, c and C of order N^(2 (weight + "
-               "x)) (each term's own second moment, `primitives.mix.TERM_MOMENTS`: the operands' scales alone do not "
-               "give it) and s = N^factor: weight + x + factor, two-sided within constants; orthogonal (n^(1/2)) and "
-               "coherent (n) sums are its two ends."),
+               "Cauchy-Schwarz, for every joint law); with per-term bounds c <= E[u_i^2] <= C, n s^2 c <= E[y^2] <= "
+               "n^2 s^2 C. The law may include a uniformly drawn output entry: the rule reads the output's mean "
+               "square. Proved for one law; the exponent weight + x + factor (fixed n, s = N^factor) needs c and C "
+               "of order N^(2 (weight + x)) uniformly in N, which is the stated `primitives.mix.TERM_MOMENTS`, not "
+               "proved."),
     terms=((("weight", F(1)), ("x", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
   (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),

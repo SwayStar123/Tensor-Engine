@@ -3,28 +3,34 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-25 — The release refutations: mHC mixes are copies (a constant, no exponent); routes and eps hold
+## 2026-11-25 — The release refutations: V4.1's mixes are copies (insensitive coefficients); routes and eps hold
 
 On #456's checks with drawn ids declared data (V4.1 replica: uniform ids and English text bytes, init, 1 and 3 Adam
 steps, seed blocks 0 / 8 / 16):
-- `orthogonal mixed terms` was false on every measured V4.1 / zoo `multi_stream` mix: the streams start as copies with
-  positive gates, executed / orthogonal init RMS 1.92-1.96 (coherent bound 2) on the stream mixes, 0.96-1.09 on the
-  f2 indexer head sums. Every V4.1 mix sums a fixed dim, so the readings differ by a constant: reading all 8 coherent
-  moves 0 of 581 release rows. A fixed-size mix now states `non-negatively correlated mixed terms` and reads
-  `claims.WEIGHTED_SUM_NONNEGATIVE` (s^2 sum E u_i^2 <= E y^2 <= n s^2 sum E u_i^2, Lean-proved), checked one-sidedly:
-  margin at its ceiling in every cell, null 0/60, an x / -x plant refutes. `Mix.predict`'s sqrt(n) reaches no output
-  there: `GraphModel.unpredicted` already refuses these mixes.
+- `orthogonal mixed terms` was false on every measured V4.1 / zoo `multi_stream` stream mix: copies read with positive
+  gates, executed / orthogonal init RMS 1.92-1.96 (copy bound 2). The f2 indexer head sums (`mix_1`, `mix_5`) are
+  unmeasured by the checks (no recorded layout); their RMS against the product-of-RMS reading is 0.96-1.09, which
+  tests no premise. Every V4.1 mix sums bounded dims. `tools/release_rule_rows.py` (581 rows: value, level, gradient
+  attainment) is byte-identical at #456's c12de64, at c12de64 with all 8 mixes read coherent, and on this branch: the
+  release coefficients are insensitive to this substitution, which says nothing of release-wide correctness. A mix
+  over bounded summed dims (each dim, not their exponent sum) now states `non-negative mixed cross moments` (raw, so
+  (Z, Z, Z, Z, -4Z) refutes) and `mixed term second moments` (the uniform per-term scale the Lean sandwich
+  `claims.WEIGHTED_SUM_NONNEGATIVE` does not prove).
 - `uncorrelated selected members` was never refuted on a route (the old reach report gave a multi-premise check's
-  verdict to each premise). Routes hold (margins 7-157); one init block on bytes reads 0.3, a type-I error: per-expert
-  sign flips of `W_down` leave the init law invariant, so the sign-flip null is exact there (null 0/60).
+  verdict to each premise). Routes hold (margins 7-157) but one: an init block on bytes reads 0.3, a nominal rejection
+  explained as a false positive: per-expert sign flips of `W_down` leave the init law invariant, so the sign-flip
+  null is exact there (null 0/60, 18 runs at a 5% level).
 - `norm eps dominance` on GDN / KDA (delta-rule output norms, eps moment exponent 0): #427 removes it from all 420 /
   441 rows with no coefficient change; the rows then rest on #427's unchecked floored-divisor attainment statements,
   whose low row tail (min m / eps near 0, mean about 2000) is #427's open item.
-- #384's V4.1 rows `grad sinkhorn_2` / `sinkhorn_3` (depth -0.45 / -0.43 against 0) were an engine reading: the
-  decoder's streams continue the encoder's copies, so the mixing gradient's source-constant part (minus the later
-  writes' gradients, by the norms' scale invariance) sums like L^(1/2 - alpha); `HyperResidual.unattained_inputs`
-  marked only exact copies. It now marks streams derived from copies (one-sided reading). `alpha_pre` (-1.05 against
-  -2) is subleading at depths 2-8: block 0's gradient is exactly zero, slopes steepen to -2.09 / -2.16 at 16-32.
+- #384's V4.1 rows `grad sinkhorn_2` / `sinkhorn_3` (depth -0.45 / -0.43 against 0): the decoder's streams descend
+  from the encoder's copies, so the mixing gradient's source-constant part (minus the later writes' gradients, by the
+  norms' scale invariance) sums like L^(1/2 - alpha) while the per-copy deviation stays below it. The gradient is now
+  read one-sided where the stream descends from copies (`copies.descended`, by ancestry, not axis name): an upper
+  bound always, about attained once writes reach the stream's scale. `alpha_pre` (-1.05 against -2) is subleading at
+  depths 2-8: block 0's gradient is exactly zero; slopes steepen to -2.09 / -2.16 at 16-32. Open: a two-stack graph
+  with a projected (uncopied) start misses along depth (several gradients +0.35 over derived), so it is checked along
+  width only.
 
 ## 2026-11-24 — Premise checks refute stated assumptions on release and zoo models
 

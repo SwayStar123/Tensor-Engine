@@ -64,8 +64,8 @@ NONNEGATIVE_TERMS_BEYOND_SAMPLE = Stated(
 NONNEGATIVE_TERMS = Stated(
     "non-negative mixed cross moments",
     "a weighted sum over bounded summed dims takes the raw cross moments of its terms u_i = w_i x_i non-negative in "
-    "sum at init (sum over i != j of E[u_i u_j] >= 0, over the output's entries: e.g. copies read with positive "
-    "weights), so its second moment is at least the terms' sum s^2 sum_i E[u_i^2] (and at most n times it, for every "
+    "sum at init (sum over i != j of E[u_i u_j] >= 0, the expectation also over a uniformly drawn output entry, as "
+    "the rule reads the output's mean square: e.g. copies read with positive weights), so its second moment is at least the terms' sum s^2 sum_i E[u_i^2] (and at most n times it, for every "
     "joint law: claims.WEIGHTED_SUM_NONNEGATIVE). Checked at init at the base build on the sampled rows: the summed "
     "raw cross moments across independent seeds are not below their sign-flip null "
     "(`premise_checks.nonnegative_terms`)",
