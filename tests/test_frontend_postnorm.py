@@ -4,7 +4,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, MUON, derive_for, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.primitives.stream_map import TRANSPORT
@@ -468,3 +468,37 @@ def test_a_returned_structure_fed_back_whole_is_refused():
     """The graph would feed back z, the module z.relu(): equal on a positive probe, not on the stream."""
     with pytest.raises(FrontendError, match="block 0 returns 2 tensors of the stream's shape"):
         trace(TupleStack, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+class OneLinearPostNormBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc, self.norm = nn.Linear(width, width, bias=False), nn.LayerNorm(width)
+
+    def forward(self, x):
+        return self.norm(x + self.fc(x))
+
+
+class FuzzedPostNorm(nn.Module):
+    """Archfuzz's shrunk post-norm repro: no norm before the stack, one bias-free linear branch per block."""
+    def __init__(self, width=16, depth=1):
+        super().__init__()
+        self.embed = nn.Linear(8, width, bias=False)
+        self.blocks = nn.ModuleList(OneLinearPostNormBlock(width) for _ in range(depth))
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        x = self.embed(x)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x)
+
+
+def test_the_fuzzed_post_norm_stack_conforms_along_depth_under_muon():
+    """Read once after the stack, the norms' gains kept lr L^0 and every update row along depth was +0.7 to +0.9 off
+    under Muon (archfuzz, findings 2026-11-24)."""
+    traced = trace(FuzzedPostNorm, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, MUON)
+    result = module_conformance(FuzzedPostNorm, example, traced, derivation, parameterize(derivation, MUON), MUON,
+                                ratios={"depth": (2, 4, 8)}, seeds=DEPTH_SEEDS)
+    assert off(result["depth"], MODULE_SIZES) == []
