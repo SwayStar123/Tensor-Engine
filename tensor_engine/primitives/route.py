@@ -462,7 +462,7 @@ class Route(Primitive):
         input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
         that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
         replacement there is recorded failed: p34 Theorem 8 is not formalised."""
-        shrinking = self.shrinking_mass(op, d)
+        shrinking = self.eps_refused(op, d)
         reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
         r = None if reader is None else d.params.get(reader.param.name)
         if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
@@ -476,17 +476,19 @@ class Route(Primitive):
         return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
     @staticmethod
-    def shrinking_mass(op, d) -> tuple[NotDerived, ...]:
+    def eps_refused(op, d) -> tuple[NotDerived, ...]:
         """With eps > 0, the refusal where the selected scores' sum S (claims.ROUTE_NORMALIZER) vanishes on some ray,
-        at init or trained: there w = s / (S + eps) leaves s / S for s / eps, which no rule reads."""
+        at init or trained: there w = s / (S + eps) leaves s / S for s / eps, which no rule reads. (Stable scores are
+        O(1), so one selected member's S is Theta(1) wherever it does not vanish: its weight's change
+        eps ds / (s + eps)^2 has the rules' exponent ds / S.)"""
         scores = op.inputs[0].name
         if not op.attrs["eps"] or all(ONE.le(semantics.quantity(NORMALIZER, op, [scale]))
                                       for scale in (d.forward[scores], d.trained(scores))):
             return ()
         from ..solve import upstream_params
         names = tuple(sorted(upstream_params(list(op.inputs)) & d.params.keys()))
-        return (NotDerived(f"coefficients not derived: route {op.output.name}: the selected scores' sum vanishes on "
-                           f"some ray, below its normaliser's eps = {op.attrs['eps']}: the weights leave s / S for "
+        return (NotDerived(f"coefficients not derived: route {op.output.name}: the selected scores' sum under its "
+                           f"normaliser's eps = {op.attrs['eps']} vanishes on some ray: the weights leave s / S for "
                            "s / eps, which no rule reads", names),)
 
     def own_stated(self, op, assumptions=None):
@@ -533,8 +535,9 @@ class Route(Primitive):
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5).
         ``selection_bias``: the members are selected on scores + b (b a non-gradient bias; its own differences are not
-        read: `SELECTION_BIAS`), b the module buffer ``buffer`` the executor loads, one value per member (None: not
-        executed). ``eps``: a constant added to the normalised weights' denominator (`NORMALIZER_EPS`)."""
+        read: `SELECTION_BIAS`), b the module buffer ``buffer`` the executor loads, one value per member (None: the
+        graph derives but does not execute). ``eps``: a constant added to the normalised weights' denominator
+        (`NORMALIZER_EPS`)."""
         if eps and not normalize:
             raise ValueError(f"route {name}: eps is added to the normaliser of normalised weights only")
         if buffer is not None and not selection_bias:
@@ -648,9 +651,8 @@ class Route(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        bias = ctx.buffer(op.attrs["buffer"]) if "buffer" in op.attrs else None
         return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
-                               bias=bias, eps=op.attrs["eps"])
+                               bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"])
 
     def predict(self, op, xs, ctx):
         (s, _), (v, rho) = xs
@@ -667,8 +669,8 @@ class Route(Primitive):
         ranked in the limit's lexicographic order, `tp.select`: scores that tie to leading order, e.g. all of a
         router's at init, are separated by their r^-1/2 fluctuation, which the series carries) is a fixed 0 / 1 array
         within the pass and has no gradient; the selected scores (linear), their weights (s / sum: homogeneous of
-        degree 0, or the scores themselves), the weighted sum over the members (bilinear, a fixed dim), times the
-        route scale."""
+        degree 0 without an eps, or the scores themselves), the weighted sum over the members (bilinear, a fixed dim),
+        times the route scale."""
         from ..tp.select import TIED, refuse_untracked, topk_mask
         from ..tp.series import Scalar
         scores, values = xs
@@ -676,7 +678,7 @@ class Route(Primitive):
         if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
             raise LimitRefusal(f"route {op.output.name}: a width-varying Mono top count needs a "
                                "growing-member limit rule")
-        if "buffer" in op.attrs and model.context(op).buffer(op.attrs["buffer"]).any():
+        if op.attrs["selection_bias"] and executed_bias(op, model.context(op).buffer).any():
             raise LimitRefusal(f"route {op.output.name}: a nonzero selection bias needs a limit rule for the biased "
                                "ranking")
         refuse_untracked(scores, model.refuse, op.output.name)
@@ -728,9 +730,11 @@ class Route(Primitive):
         root = identity_root(bias)
         while isinstance(root, fx.Node) and op_key(root) in ("reshape", "view"):        # one value per member
             root = identity_root(root.args[0])
-        if bias is not None and not module_buffer(builder.models[0], root):
-            raise FrontendError(f"{node.name}: route's selection bias must be a module buffer (read through casts "
-                                "and reshapes), which the graph loads from each target")
+        record = builder.records[0]
+        if bias is not None and not (module_buffer(builder.models[0], root)
+                                     and record[root.name].numel() == record[node.args[0].name].shape[-1]):
+            raise FrontendError(f"{node.name}: route's selection bias must be a module buffer of one value per member "
+                                "(read through casts and reshapes), which the graph loads from each target")
         y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
                             scale=builder.factor(*(float(c) for c in scales)), base_scale=float(scales[0]),
                             selection_bias=bias is not None, eps=float(epses[0]),
@@ -960,6 +964,17 @@ def executed_k(op, ctx) -> int:
     if not 0 < k <= members:
         raise ValueError(f"route {op.output.name}: k = {k} must be between 1 and {members} members")
     return k
+
+
+def executed_bias(op, buffer):
+    """The selection bias ``op`` executes, one value per member, read by ``buffer`` (None: it selects on the scores);
+    a bias the graph names no buffer for cannot be executed."""
+    if not op.attrs["selection_bias"]:
+        return None
+    if "buffer" not in op.attrs:
+        raise ValueError(f"route {op.output.name}: its selection bias names no buffer to execute (`Graph.route`'s "
+                         "``buffer``)")
+    return buffer(op.attrs["buffer"]).reshape(-1)
 
 
 def executed_scale(op, ctx) -> float:

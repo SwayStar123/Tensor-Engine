@@ -198,6 +198,34 @@ def _latent_rules(join, split_first=False):
     return _kinds(traced), rules
 
 
+class _Extents(nn.Module):
+    """Tensors whose extents are literals, or follow the input's shape."""
+
+    def forward(self, x):
+        rows = x.shape[0]
+        grouped = x.view(-1, 2, 3)
+        best = grouped.topk(2, dim=-1)[0].sum(dim=-1)
+        return {"viewed": grouped, "summed": best, "like": torch.zeros_like(best).bool(),
+                "kept": grouped.amax(1, keepdim=True), "paired": x.view((rows, 2, -1)).max(dim=1).values,
+                "sized": x.new_empty((rows, 6)), "sliced": x[:, :rows], "stored": x.new_zeros(4)}
+
+
+@pytest.mark.parametrize("name, axis, fixed", [
+    ("viewed", 1, True), ("viewed", -1, True), ("viewed", 0, False),      # a reshape's literal sizes, not its -1
+    ("summed", 1, True), ("summed", -2, False), ("like", -1, True),        # through a top-k, a reduction, a like, a cast
+    ("kept", 1, True), ("kept", 2, True), ("kept", 0, False),              # a kept reduced axis is 1
+    ("paired", 0, False), ("paired", 1, False),                           # a size read from the input, a -1
+    ("sized", 1, True), ("sized", 0, False), ("sliced", 1, False), ("stored", 0, True)])
+def test_an_extent_is_fixed_only_where_a_literal_or_a_stored_shape_sets_it(name, axis, fixed):
+    from tensor_engine.frontend import _Recorder
+    from tensor_engine.fx_ops import fixed_extent
+    gm = _symbolic_trace(_Extents(), (torch.randn(4, 6),))
+    recorder = _Recorder(gm)
+    recorder.run(torch.randn(4, 6))
+    (output,) = [node for node in gm.graph.nodes if node.op == "output"]
+    assert fixed_extent(output.args[0][name], axis, recorder.values) is fixed
+
+
 def test_keys_written_into_slices_of_a_fresh_tensor_trace_as_their_concatenation():
     assert _latent_rules(_written) == _latent_rules(_joined)
 

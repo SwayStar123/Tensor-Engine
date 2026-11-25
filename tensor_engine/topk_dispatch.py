@@ -612,8 +612,9 @@ class _Region:
             return replace(value, quantity=replace(weight, scale=weight.scale / other))
         total = self.values.get(other)
         if divides and isinstance(total, Other) and total.kind == "weight_sum" and total.of == value:
-            if weight.scale == 0:
-                raise self.reject(node, "routing weights scaled by zero before their normaliser")
+            if weight.scale == 0 or total.eps and weight.scale < 0:        # 0 / 0, or an eps of the wrong sign
+                raise self.reject(node, "routing weights scaled by zero, or by a negative constant under an eps, "
+                                        "before their normaliser")
             # (c s) / (c S + eps) = s / (S + eps / c)
             return replace(value, quantity=Weight(normalize=True, eps=total.eps / weight.scale))
         raise self.reject(node, f"{key} of the routing weights: they must be the top-k values, optionally over "

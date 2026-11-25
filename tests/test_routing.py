@@ -304,10 +304,25 @@ def test_a_normaliser_eps_keeps_the_router_trained_at_one_member_and_refuses_a_v
     plain, kept = (derive_for(moe_block(eps=eps), ADAM) for eps in (0.0, 0.5))
     assert exponents(plain) == exponents(kept) and not refused(kept)
     (vanishing,) = refused(derive_for(moe_block("softmax", eps=0.5), ADAM))
-    assert vanishing == ("coefficients not derived: route routed: the selected scores' sum vanishes on some ray, below "
-                         "its normaliser's eps = 0.5: the weights leave s / S for s / eps, which no rule reads")
+    assert vanishing == ("coefficients not derived: route routed: the selected scores' sum under its normaliser's "
+                         "eps = 0.5 vanishes on some ray: the weights leave s / S for s / eps, which no rule reads")
     assert vanishing.params == ("W_down", "W_gate", "W_router", "W_up", "embed", "ln")
     assert not refused(derive_for(moe_block("softmax"), ADAM))
+
+
+def test_a_selection_bias_without_a_buffer_derives_and_refuses_to_execute():
+    from tensor_engine.primitives.route import executed_bias
+    g = Graph()
+    members = g.dim("members", base_size=4)
+    scores = g.input("scores", members, encoding="dense")
+    values = g.input("values", (members, g.dim("n", width=1)), encoding="dense")
+    plain = g.route(scores, values, members, g.dim("top", base_size=2), "plain").producer
+    flagged = g.route(scores, values, members, g.dim("top", base_size=2), "flagged", selection_bias=True).producer
+    assert executed_bias(plain, None) is None
+    with pytest.raises(ValueError) as error:
+        executed_bias(flagged, None)
+    assert str(error.value) == "route flagged: its selection bias names no buffer to execute (`Graph.route`'s " \
+                               "``buffer``)"
 
 
 @pytest.mark.parametrize("bias, refusal", [

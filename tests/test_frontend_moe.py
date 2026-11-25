@@ -358,14 +358,15 @@ def test_routing_weights_over_eps_plus_their_sum_trace_with_that_eps(eps, k):
     assert "normaliser eps" in stated and "selected-mean centering" not in stated
 
 
-def test_routing_weights_scaled_by_zero_before_their_normaliser_reject():
+@pytest.mark.parametrize("factor", [0.0, -2.0])
+def test_routing_weights_scaled_by_zero_or_a_negative_before_their_normaliser_with_eps_reject(factor):
     def zeroed(self, x, members, weights):
-        scaled = weights * 0.0
+        scaled = weights * factor
         return self.batched(x, members, scaled / (scaled.sum(-1, keepdim=True) + 1e-20))
     with pytest.raises(FrontendError) as error:
         _trace(dispatch=zeroed, normalize=False)
-    assert str(error.value) == "truediv: top-k dispatch from topk: routing weights scaled by zero before their " \
-                               "normaliser"
+    assert str(error.value) == "truediv: top-k dispatch from topk: routing weights scaled by zero, or by a negative " \
+                               "constant under an eps, before their normaliser"
 
 
 MASKED = ("a selection restricted to the members a mask allows has no route rule; a mask is read as allowing every "
@@ -485,11 +486,20 @@ class _ComputedBias(_Routed):
         return self.offset[:self.members] * 2.0
 
 
-def test_a_route_bias_that_is_no_module_buffer_rejects():
+class _TokenBias(_Routed):
+    """`_Routed` with a buffer bias of a value per token and member."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.bias = torch.zeros(8, self.members)
+
+
+@pytest.mark.parametrize("module", [_ComputedBias, _TokenBias])
+def test_a_route_bias_that_is_no_module_buffer_of_the_members_rejects(module):
     with pytest.raises(FrontendError) as error:
-        trace(_ComputedBias, TOKENS, (8, 16), {"tokens": "BT"})
-    assert str(error.value) == "route: route's selection bias must be a module buffer (read through casts and " \
-                               "reshapes), which the graph loads from each target"
+        trace(module, TOKENS, (8, 16), {"tokens": "BT"})
+    assert str(error.value) == "route: route's selection bias must be a module buffer of one value per member " \
+                               "(read through casts and reshapes), which the graph loads from each target"
 
 
 class _Selection(nn.Module):
