@@ -38,11 +38,7 @@ SCHEDULING = frozenset({"tests/file_times.json", "tests/file_memory.json"})    #
 SPAWNS = frozenset({"os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn"})
 IMPORTER = "<frozen importlib._bootstrap_external>"     # the import system reading a module or writing its bytecode
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
-RESET = 2     # parts this many levels below a module's globals are reset between files; one level further, compared
 IMPORT_SYSTEM = frozenset({"__builtins__", "__loader__", "__spec__", "__path__"})     # module globals it maintains
-SETS = (set, weakref.WeakSet)
-SEQUENCES = (list, collections.deque)
-STATELESS = (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, types.MethodType, type)
 FIELDS = ("functions", "imports", "opened", "written", "probed", "listed", "trees", "everything", "uses")
 
 
@@ -352,13 +348,14 @@ class Recorder:
             writers = {s.writer for s in [*self.stack, segment] if s.writer} | segment.nested
             file = next((s.name for s in reversed(self.stack) if s.kind == "file"), None)
             references = {}     # the file's pending writes stay to reset where they can be told apart
-            for key, holders in self.state.changed().items():
+            for key in self.state.changed():
                 then = segment.pending.get(key)
                 if then is not None and self.state.same(key, then):
-                    references[key] = self.state.parts[key][4]
+                    references[key] = self.state.reference[key]
                     continue
                 if then is not None and (merged := self.state.merged(key, then)) is not None:
                     references[key] = merged
+                holders = self.state.holders(key)
                 for writer in writers | ({file} if then is not None and key not in references else set()):
                     self.taint_holders(holders, writer)
             self.state.accept(references)
@@ -472,50 +469,82 @@ def merge_record(into: Record, other: Record):
 
 
 class State:
-    """The repository modules' state: their globals and what those hold (containers, the classes a module defines,
-    instances with attributes), compared by contents and reset between files; one level further by signature only."""
+    """Everything mutable reachable from the repository modules' globals: through containers (tuples too), the classes
+    and instances the repository defines, its functions' closures, defaults and attributes. The reference is a copy of
+    each part's contents; a part that differs from it is reset (the whole graph returns to it) or accepted."""
 
     def __init__(self, recorder):
         self.recorder = recorder
+        self.kinds = {}
         self.accept()
 
-    def walk(self) -> dict[int, list]:
-        """id -> [object, kind, holder files, depth] of every part of the state, to one level past `RESET`."""
-        found, level = {}, []
-        for module in list(sys.modules.values()):
-            file = self.recorder.file(getattr(module, "__file__", None))
-            if file is not None:
-                found[id(module)] = entry = [module, "attrs", {file}, 0]
-                level.append(entry)
-        for depth in range(1, RESET + 2):
-            below, level = level, []
-            for value, part, holders, _ in below:
-                module = value.__name__ if depth == 1 else None
-                items = (item for name, item in vars(value).items() if name not in IMPORT_SYSTEM) if depth == 1 \
-                    else values_of(value, part)
-                for item in items:
-                    inner = kind(item)
-                    if inner is not None and (inner != "class" or module is not None and item.__module__ == module):
-                        entry = found.get(id(item))
-                        if entry is None:
-                            found[id(item)] = entry = [item, inner, set(), depth]
-                            level.append(entry)
-                        entry[2].update(holders)
+    def kind(self, value) -> str | None:
+        cls = type(value)
+        found = self.kinds.get(cls, self)
+        if found is self:
+            found = self.kinds[cls] = kind_of(cls, self.recorder.file(getattr(sys.modules.get(cls.__module__),
+                                                                                "__file__", None)) is not None)
+        if found == "class":
+            found = "attrs" if self.recorder.file(getattr(sys.modules.get(value.__module__), "__file__", None)) else None
+        elif found == "function":
+            found = found if self.recorder.code_file(value) is not None else None
         return found
+
+    def walk(self):
+        """id -> (part, kind) of every reachable part, and id -> the ids of the parts holding it (a module: its file)."""
+        parts, parents, stack = {}, collections.defaultdict(list), []
+        for module in list(sys.modules.values()):
+            if (file := self.recorder.file(getattr(module, "__file__", None))) is not None:
+                parts[id(module)] = (module, "module")
+                parents[id(module)].append(file)
+                stack.append(id(module))
+        while stack:
+            key = stack.pop()
+            value, part = parts[key]
+            for item in children(value, part):
+                if (inner := self.kind(item)) is None:
+                    continue
+                if id(item) not in parts:
+                    parts[id(item)] = (item, inner)
+                    stack.append(id(item))
+                parents[id(item)].append(key)
+        return parts, parents
 
     def accept(self, references=None):
         """Take the current state as the reference, except the parts ``references`` gives one for."""
         references = references or {}
-        self.parts = {key: (*entry, references[key] if key in references else now(*entry))
-                      for key, entry in self.walk().items()}
+        self.parts, self.parents = self.walk()
+        self.reference = {key: references[key] if key in references else contents(value, part)
+                          for key, (value, part) in self.parts.items() if part not in FIXED}
+
+    def now(self, key):
+        return contents(*self.parts[key])
+
+    def same(self, key, kept) -> bool:
+        return same(kept, *self.parts[key])
+
+    def changed(self) -> list[int]:
+        return [key for key, kept in self.reference.items() if not self.same(key, kept)]
+
+    def holders(self, key) -> set[str]:
+        """The files of the modules a part is reachable from."""
+        seen, stack, files = {key}, [key], set()
+        while stack:
+            for parent in self.parents[stack.pop()]:
+                if isinstance(parent, str):
+                    files.add(parent)
+                elif parent not in seen:
+                    seen.add(parent)
+                    stack.append(parent)
+        return files
 
     def merged(self, key, then) -> dict | None:
-        """The reference with the changes since ``then`` applied (entries or attributes), or None for a part whose
-        changes cannot be told apart (a sequence, a set, a part compared by signature)."""
-        value, part, _, depth, kept = self.parts[key]
-        if depth > RESET or part not in ("map", "attrs", "class"):
+        """The reference with the changes since ``then`` applied (entries or attributes), or None when they cannot be
+        told apart from the earlier ones (a sequence, a set, a cell)."""
+        value, part = self.parts[key]
+        if part not in ("map", "attrs", "module", "function"):
             return None
-        current, found = copy(value, part), dict(kept)
+        current, found = contents(value, part), dict(self.reference[key])
         for name in then.keys() - current.keys():
             found.pop(name, None)
         for name, item in current.items():
@@ -523,92 +552,88 @@ class State:
                 found[name] = item
         return found
 
-    def now(self, key):
-        return now(*self.parts[key][:4])
-
-    def same(self, key, kept) -> bool:
-        value, part, _, depth, _ = self.parts[key]
-        return same(kept, value, part) if depth <= RESET else kept == signature(value, part)
-
-    def changed(self) -> dict[int, set]:
-        """The holders of each part that differs from the reference (a new part is its holder's change)."""
-        return {key: entry[2] for key, entry in self.parts.items() if not self.same(key, entry[4])}
-
     def restore(self) -> set[str]:
-        """Reset the changed parts of every module whose change can be reset whole (none one level deep, none
-        refusing); the modules whose change stays."""
-        changed = self.changed()
-        kept = set().union(*(holders for key, holders in changed.items() if self.parts[key][3] > RESET))
-        for key, holders in changed.items():
-            value, part, _, depth, contents = self.parts[key]
-            if not holders & kept and not reset(value, part, contents):
-                kept |= holders
+        """Reset every changed part; the holders of those that refuse."""
+        refused = set()
+        for key in self.changed():
+            if not reset(*self.parts[key], self.reference[key]):
+                refused |= self.holders(key)
         self.accept()
-        return kept
+        return refused
 
 
-@functools.cache
-def kind_of(cls) -> str | None:
-    """How a type's instances hold state: "map", "seq", "set", "attrs" (an instance's attributes), "class", or None."""
+FIXED = frozenset({"fixed"})     # immutable holders (tuples, wrappers): followed, never compared
+WRAPPED = {types.MethodType: ("__func__", "__self__"), staticmethod: ("__func__",), classmethod: ("__func__",),
+           property: ("fget", "fset", "fdel"), functools.partial: ("func", "args", "keywords"),
+           functools.cached_property: ("func",)}
+
+
+def kind_of(cls, repository: bool) -> str | None:
+    """How a type's instances hold state ("class" and "function": if the repository defines them)."""
     if issubclass(cls, (dict, weakref.WeakValueDictionary)):
         return "map"
-    if issubclass(cls, SEQUENCES):
+    if issubclass(cls, (list, collections.deque)):
         return "seq"
-    if issubclass(cls, SETS):
+    if issubclass(cls, (set, weakref.WeakSet)):
         return "set"
+    if issubclass(cls, (tuple, frozenset)) or cls in WRAPPED or cls is functools._lru_cache_wrapper:
+        return "fixed"
+    if cls is types.CellType:
+        return "cell"
     if issubclass(cls, type):
         return "class"
-    return "attrs" if not issubclass(cls, STATELESS) and cls.__dictoffset__ != 0 else None
+    if cls is types.FunctionType:
+        return "function"
+    return "attrs" if repository and not issubclass(cls, types.ModuleType) and cls.__dictoffset__ != 0 else None
 
 
-def kind(value) -> str | None:
-    return kind_of(type(value))
-
-
-def now(value, part, holders, depth):
-    """What a part holds: its contents (to compare and reset), or one level deep its signature (to compare)."""
-    return copy(value, part) if depth <= RESET else signature(value, part)
-
-
-def values_of(value, part):
+def children(value, part) -> list:
     if part == "map":
-        return list(value.values())
+        return [*value.keys(), *value.values()]
     if part in ("seq", "set"):
         return list(value)
-    return list(vars(value).values())
+    if part == "cell":
+        return [value.cell_contents] if contents(value, part) else []
+    if part == "fixed":
+        names = WRAPPED.get(type(value), ("__wrapped__",) if type(value) is functools._lru_cache_wrapper else None)
+        return list(value) if names is None else [getattr(value, name, None) for name in names]
+    found = list(contents(value, part).values())
+    if part == "function":
+        found += [*(value.__closure__ or ()), value.__defaults__, value.__kwdefaults__]
+    return found
 
 
-def copy(value, part):
+def contents(value, part):
+    """What a part holds, to compare and reset: entries, items or attributes (without the modules bound in a module:
+    the import system's)."""
     if part == "map":
         return dict(value.items())
     if part == "seq":
         return list(value)
     if part == "set":
         return set(value)
-    return attributes(value)
-
-
-def attributes(value) -> dict:
-    """An object's attributes without the modules bound in them (a submodule's binding is the import system's)."""
-    return {key: item for key, item in vars(value).items() if type(item) is not types.ModuleType}
+    if part == "cell":
+        try:
+            return (value.cell_contents,)
+        except ValueError:      # empty
+            return ()
+    if part == "module":
+        return {key: item for key, item in vars(value).items()
+                if key not in IMPORT_SYSTEM and type(item) is not types.ModuleType}
+    return dict(vars(value))
 
 
 def same(kept, value, part) -> bool:
-    if part == "seq":
-        return len(kept) == len(value) and all(a is b for a, b in zip(kept, value))
+    now = contents(value, part)
     if part == "set":
-        return kept == set(value)
-    now = value if part == "map" else attributes(value)
+        return kept == now
+    if part in ("seq", "cell"):
+        return len(kept) == len(now) and all(a is b for a, b in zip(kept, now))
     return len(kept) == len(now) and all(now.get(key, same) is item for key, item in kept.items())
 
 
-def signature(value, part) -> tuple:
-    items = values_of(value, part)
-    return len(items), hash(tuple(map(id, items))), hash(tuple(value)) if part == "map" else 0
-
-
 def reset(value, part, kept) -> bool:
-    """Put ``kept`` back into ``value``, keeping the modules bound since (the import system's); False when it refuses."""
+    """Put ``kept`` back into ``value`` (a module keeps the modules bound since); False when it refuses."""
     try:
         if part in ("map", "seq", "set"):
             value.clear()
@@ -616,18 +641,21 @@ def reset(value, part, kept) -> bool:
                 value.extend(kept)
             else:
                 value.update(kept)
-        elif isinstance(value, (type, types.ModuleType)):
-            for key, item in list(vars(value).items()):
-                if key not in kept and not isinstance(item, types.ModuleType):
-                    delattr(value, key)
-            for key, item in kept.items():
-                if vars(value).get(key, kept) is not item:
-                    setattr(value, key, item)
+        elif part == "cell":
+            if kept:
+                value.cell_contents = kept[0]
+            else:
+                del value.cell_contents
+        elif part == "attrs" and not isinstance(value, type):
+            vars(value).clear()
+            vars(value).update(kept)
         else:
-            attrs = vars(value)
-            for key in [key for key, item in attrs.items() if key not in kept and not isinstance(item, types.ModuleType)]:
-                del attrs[key]
-            attrs.update(kept)
-    except (TypeError, AttributeError):
+            current = contents(value, part)
+            for key in current.keys() - kept.keys():
+                delattr(value, key)
+            for key, item in kept.items():
+                if current.get(key, kept) is not item:
+                    setattr(value, key, item)
+    except (TypeError, AttributeError, ValueError):
         return False
     return True
