@@ -697,6 +697,10 @@
  "tests/test_finite_width_executed.py": {
   "slow": 534.6
  },
+ "tests/test_first_step_alignment.py": {
+  "fast": 6.0,
+  "slow": 91.2
+ },
  "tests/test_first_step_concat_slice.py": {
   "fast": 198.2
  },

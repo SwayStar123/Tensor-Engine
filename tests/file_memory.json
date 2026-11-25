@@ -209,6 +209,7 @@
  "tests/test_filter_transforms.py": 1.4,
  "tests/test_finite_width.py": 1.3,
  "tests/test_finite_width_executed.py": 2.7,
+ "tests/test_first_step_alignment.py": 1.0,
  "tests/test_first_step_concat_slice.py": 1.2,
  "tests/test_first_step_mhc.py": 1.6,
  "tests/test_first_step_mhc_at_mean.py": 1.8,

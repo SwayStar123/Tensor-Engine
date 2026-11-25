@@ -7,7 +7,6 @@ are listed one-sided with the reason (`validate.Deviation`) and must be seen; an
 missing sum, or drift between the rules and the executor shows up here.
 """
 import dataclasses
-from collections import Counter
 import math
 import re
 from contextlib import contextmanager
@@ -1745,6 +1744,11 @@ CASE_MISSES = {
 }
 
 
+# the own rows of `test_primitive_case` its first steps leave undecided on `FIRST_STEP_ALIGNMENT` (too few seeds to
+# place the overlaps' shift against the allowance), by run: a new one is a failure, a removed one a diff
+UNDECIDED = {("grouped", "width", "adam"): {"W_block", "W_o", "unembed"}}
+
+
 def _case_ids():
     from tensor_engine.primitives import conformance_cases
     return [pytest.param(kind, axis, opt, marks=CASE_MISSES.get((kind, axis, opt), ()))
@@ -1854,20 +1858,36 @@ def _first_step_crossed(d, optimizer, axis: str, ratios) -> set:
 def test_primitive_case(kind, axis, opt):
     """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
     displacements and own changes whose first step crosses a crossover inside the ratios (`_first_step_crossed`), and
-    the own rows whose first steps refute or do not read `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`)."""
+    the own rows whose first steps refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the
+    undecided pinned in `UNDECIDED`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
     crossed = _first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
-    unaligned = {(c.quantity, c.name) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated
-                 and c.undetermined and f"`{FIRST_STEP_ALIGNMENT.name}`" in c.undetermined}
+    labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
+    unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
+    assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unaligned
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 
-def _plain_overlaps(d, case, axis, opt, names) -> dict:
-    """Per class of ``names`` (each one plain matrix use contracting all its input's dims), nu per ratio and seed from
-    its use's input on each executed first step (the explicit overlap matrix, its mean removed), the graph built and
-    fed as `validate.measure` builds it."""
+def _blocks(d, name):
+    """(members, contracted) of class ``name``'s one use where its input ends in its members then its contracted dims
+    (members the input does not carry read the same rows), else None."""
+    uses = validate.param_uses(d.graph, name)
+    if len(uses) != 1:
+        return None
+    (op,) = uses
+    roles = list(zip(op.param.shape, of(op).param_roles(op)))
+    contracted = tuple(dim for dim, role in roles if role == "in")
+    members = tuple(dim for dim, role in roles if role == "diag" and dim in op.inputs[0].dims)
+    dims = op.inputs[0].dims
+    return (members, contracted) if dims[len(dims) - len(members) - len(contracted):] == members + contracted else None
+
+
+def _executed_overlaps(d, case, axis, opt, names) -> dict:
+    """Per class of ``names`` (`_blocks`), nu per ratio and seed from its use's input on each executed first step: per
+    member block, the explicit overlap matrix less its mean over the own terms, the largest over the blocks; the graph
+    built and fed as `validate.measure` builds it."""
     kwargs = dict(case.kwargs)
     graph, rules = d.graph, parameterize(d, _optimizer(opt))
     found = {name: [] for name in names}
@@ -1883,44 +1903,56 @@ def _plain_overlaps(d, case, axis, opt, names) -> dict:
             with torch.no_grad():
                 _, rec = model(None, record=True, inputs=inputs)
             for name in names:
-                (op,) = validate.param_uses(graph, name)
-                x = op.inputs[0]
-                rows = torch.cat([v.reshape(-1, math.prod(v.shape[v.dim() - len(x.dims):])).double()
-                                  for v in ([inputs[x.name]] if x.producer is None else rec[x.name])])
-                overlaps = rows @ rows.T
-                cross = overlaps[~torch.eye(len(rows), dtype=torch.bool)]
-                by_seed[name].append(((cross - cross.mean()).pow(2).sum() / overlaps.diagonal().pow(2).sum()).item())
+                members, contracted = _blocks(d, name)
+                x = validate.param_uses(graph, name)[0].inputs[0]
+                values = [inputs[x.name]] if x.producer is None else rec[x.name]
+                block = len(members) + len(contracted)
+                rows = torch.cat([v.reshape(-1, math.prod(v.shape[v.dim() - block:v.dim() - len(contracted)]),
+                                            math.prod(v.shape[v.dim() - len(contracted):])).double() for v in values])
+                nus = []
+                for member in rows.unbind(1):
+                    overlaps = member @ member.T
+                    cross = overlaps[~torch.eye(len(member), dtype=torch.bool)]
+                    nus.append(((cross - cross.mean()).pow(2).sum() / overlaps.diagonal().pow(2).sum()).item())
+                by_seed[name].append(max(nus))
         for name in names:
             found[name].append(tuple(by_seed[name]))
     return found
 
 
-@pytest.mark.parametrize("kind,axis,opt", [("pool", "compression", "adam"), ("grouped", "width", "adam"),
-                                           ("delta_rule", "width", "adam")])
-def test_primitive_case_alignment_verdicts_are_the_executed_inputs(kind, axis, opt):
-    """The own rows' `FIRST_STEP_ALIGNMENT` verdicts (refuted, undecided, held) of a case's plain-matrix classes are
-    those read from nu recomputed on the executed first steps' inputs at the gate's level and the case's allowance:
-    pool-compression refutes W_out, the others hold or leave rows undecided."""
+def _alignment_label(check) -> str | None:
+    """A stating own row's alignment verdict: held (determined), refuted or undecided; None: undetermined otherwise."""
+    if check.undetermined is None:
+        return "held"
+    return next((v for v in ("refuted", "undecided") if f"`{FIRST_STEP_ALIGNMENT.name}`, {v}" in check.undetermined),
+                None)
+
+
+@pytest.mark.parametrize("kind,axis,opt,labels", [
+    ("pool", "compression", "adam", {"W_out": "refuted"}),
+    ("grouped", "width", "adam", {"W_block": "undecided"}),
+    ("delta_rule", "width", "adam", {"W_q": "held"})])
+def test_primitive_case_alignment_verdicts_are_the_executed_inputs(kind, axis, opt, labels):
+    """The own rows' `FIRST_STEP_ALIGNMENT` verdicts (refuted, undecided, held) of a case's classes, members included,
+    are those read from nu recomputed on the executed first steps' inputs (plain torch, per member block) at the gate's
+    level and the case's allowance. Only nu is independent: the slope, margin and thresholds are the shared
+    `_alignment_verdict`'s. ``labels`` pins the classes the cases exist for (pool's refuted readout, grouped's member
+    matrix, a held class)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
-    own = {c.name: c for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
-    names = [name for name in own if len(validate.param_uses(d.graph, name)) == 1 and Counter(
-        (op := validate.param_uses(d.graph, name)[0]).inputs[0].dims) == Counter(
-        dim for dim, role in zip(op.param.shape, of(op).param_roles(op)) if role == "in")]
+    own = {c.name: c for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated
+           and _alignment_label(c) is not None}
+    names = [name for name in own if _blocks(d, name) is not None]
     ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
-    nus = _plain_overlaps(d, case, axis, opt, names)
+    nus = _executed_overlaps(d, case, axis, opt, names)
     level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
 
     def verdict(name):
         margin, why = validate._alignment_verdict(nus[name], tuple(np.log(ratios)), level, case.allowance)
         return "undecided" if margin is None else "refuted" if why else "held"
-
-    def engine(c):
-        return "held" if c.undetermined is None else next(
-            v for v in ("refuted", "undecided") if f"`{FIRST_STEP_ALIGNMENT.name}`, {v}" in c.undetermined)
     expected = {name: verdict(name) for name in names}
-    assert names and {name: engine(own[name]) for name in names} == expected
-    assert ("refuted" in expected.values()) is (kind == "pool")
+    assert {name: _alignment_label(own[name]) for name in names} == expected
+    assert labels.items() <= expected.items()
 
 
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations is not tuple))

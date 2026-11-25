@@ -19,7 +19,7 @@ import torch.nn.functional as F
 from scipy import stats
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
@@ -510,12 +510,17 @@ HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk"
 def test_heads_regime_conforms(opt):
     """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
     per-step-change slope within the allowance of the engine; under Muon a fan-out of 4 meets the first step's 16 rows
-    inside the ratios (the first step's rank crossover), which leaves that displacement undetermined."""
+    inside the ratios (the first step's rank crossover, `validate.first_step_crossings`), which leaves that class's
+    displacement and own change undetermined."""
     checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
     assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False), first_step=True)
-    assert all("its first step's crossover: " in c.undetermined and "rank reading" in c.undetermined for c in checks
-               if c.quantity == "update" and c.undetermined is not None)
-    assert not [c for c in checks if c.undetermined is not None and c.quantity != "update"]
+    graph = validate.at_measurement(_kda_graph(head_dim_grows=False), HEADS_KWARGS["base"], {},
+                                    batch=HEADS_KWARGS["batch"], seq=HEADS_KWARGS["seq"])
+    d = derive_for(graph, opt, init_independent_of=("depth",))
+    crossed = {(q, n) for n, r in d.params.items() if r.mu is not None
+               and validate.first_step_crossings(d, n, opt, "width", HEADS_KWARGS["ratios"]) for q in ("update", "own")}
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
+    assert all("rank reading" in c.undetermined for c in checks if c.undetermined is not None)
     assert off([c for c in checks if c.undetermined is None], HEADS_SIZES) == []
 
 

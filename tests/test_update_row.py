@@ -311,6 +311,16 @@ def test_own_reads_first_step_mu():
     assert next(c for c in checks if (c.quantity, c.name) == ("own", "W_q")).engine == first
 
 
+def test_own_at_sixteen_rows_is_undecided_on_the_alignment():
+    """The same block at 16 rows per step (the fan at the base) and 2 seeds: its rows' overlaps move the query's action
+    by about -0.1, which 2 seeds cannot place against the allowance: its own row is undetermined, undecided."""
+    base = {"vocab": 32, "d_model": 16, "d_ff": 32, "heads": 2, "kv_heads": 1, "head_dim": 8}
+    checks = conformance(parallel_block(), SGD, "width", (1, 2, 4), base, gradient_scale="init", batch=2, seq=8,
+                         seeds=2)
+    own = next(c for c in checks if (c.quantity, c.name) == ("own", "W_q"))
+    assert "`first-step alignment`, undecided" in own.undetermined
+
+
 # each MLP matrix's (fan-out, fan-in) dims; the input set caps every layer's distinct inputs at the input's "in"
 MLP_FANS = {"W_in": ("hidden", "in"), "W_h1": ("hidden", "hidden"), "W_out": ("out", "hidden")}
 

@@ -3,6 +3,7 @@ update is built from overlap each other less than themselves (nu < 1), or their 
 Calibrated on independent rows; it fires where the rows per step reach a growing fan, holds below it or where the
 overlaps stay flat, and where it fires the own row is undetermined, naming it, not a miss."""
 import math
+import re
 
 import numpy as np
 import pytest
@@ -49,6 +50,39 @@ def test_overlap_of_independent_rows_is_its_null_mean(rows, features):
         # delta method on the ratio of means
         se = math.sqrt(np.var(cross - mean * own, ddof=1) / len(own)) / own.mean()
         assert (abs(mean - null) if not shift else mean - null) < 3 * se, shift
+
+
+RATIOS = (1, 2, 4)
+
+
+def _nus(slope, noise, seeds=8, scale=4.0):
+    """Synthetic nus whose 1 + nu scales as ratio^(2 slope) (half log slope ``slope``), each seed off by its own factor
+    exp(noise z) at each ratio (fixed draws)."""
+    generator = np.random.default_rng(0)
+    return tuple(tuple(scale * r ** (2 * slope) * math.exp(noise * z) - 1 for z in generator.standard_normal(seeds))
+                 for r in RATIOS)
+
+
+@pytest.mark.parametrize("slope, noise, outcome", [
+    (0.0, 0.01, "held"), (-0.5, 0.01, "refuted"), (0.5, 0.01, "refuted"), (-0.25, 0.3, "undecided"),
+    (-0.2, 0.0, "held"), (-0.3, 0.0, "refuted")])
+def test_the_verdict_reads_the_shift_against_the_allowance(slope, noise, outcome):
+    """Held where the shift and its margin sit within the allowance, refuted beyond it either sign, undecided between,
+    naming the seeds needed; a zero spread decides at the point estimate."""
+    margin, why = validate._alignment_verdict(_nus(slope, noise), tuple(np.log(RATIOS)), 1e-3, validate.SMALL_SIZES)
+    if outcome == "held":
+        assert margin >= 1 and why is None
+    elif outcome == "refuted":
+        assert margin < 1 and f"`{FIRST_STEP_ALIGNMENT.name}`, refuted" in why
+    else:
+        assert margin is None and re.search(r"needs ~\d+ seeds", why)
+
+
+def test_a_non_finite_reading_is_unread():
+    nus = _nus(0.0, 0.01)
+    margin, why = validate._alignment_verdict((nus[0], nus[1], (math.nan,) * 8), tuple(np.log(RATIOS)), 1e-3,
+                                              validate.SMALL_SIZES)
+    assert margin is None and "non-finite" in why
 
 
 def _derived(batch):
@@ -111,14 +145,19 @@ def _narrow_input():
 
 
 def test_large_overlaps_that_stay_flat_hold():
-    """256 rows per step on a 16-dim input: W's rows lead their overlaps (nu > 10) at every width, but nu does not move
-    along width, so the premise is confirmed and W's own row stays two-sided, stating it."""
+    """On a graph built for it (`_narrow_input`), 256 rows per step on a 16-dim input: W's rows lead their overlaps
+    (nu > 10) at every width, but nu does not move along width, so the premise is confirmed and W's own row stays
+    two-sided, stating it. The MLP's hidden matrix at 512 rows, whose input passes a ReLU, drifts (about -0.18) within
+    reach of the allowance: undecided at 4 seeds."""
     base, kwargs = {"in": 16, "d": 16, "out": 16}, dict(batch=256, seq=1, seeds=8)
     _, _, _, executed = validate.measure(_narrow_input(), ADAM, "width", (1, 2, 4), base, {}, **kwargs)
     assert min(map(min, executed.alignment["W"])) > 10
     own = next(c for c in conformance(_narrow_input(), ADAM, "width", (1, 2, 4), base, gradient_scale="init",
                                       **kwargs) if (c.quantity, c.name) == ("own", "W"))
     assert own.undetermined is None and FIRST_STEP_ALIGNMENT in own.stated
+    hidden = next(c for c in conformance(mlp(), ADAM, "width", (1, 2, 4), BASE, batch=512, seq=1, seeds=4,
+                                         gradient_scale="init") if (c.quantity, c.name) == ("own", HIDDEN))
+    assert f"`{FIRST_STEP_ALIGNMENT.name}`, undecided" in hidden.undetermined
 
 
 def test_an_unread_premise_leaves_the_own_row_undetermined():
