@@ -1,0 +1,4 @@
+t 30: a' 19 vs 21: sum ss 1.03890 vs 1.03854, max|diff|/max 2.36e-04
+t 31: a' 13 vs 15: sum ss 1.03627 vs 1.03615, max|diff|/max 1.18e-04
+t 31: a' 15 vs 17: sum ss 1.03615 vs 1.03603, max|diff|/max 1.13e-04
+pairs 34 median rel 0.00021328342882359595 max 0.0017770948942789008

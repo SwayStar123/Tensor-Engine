@@ -1,0 +1,3 @@
+library: 64 patterns over 32 held positions
+P(event) 0.02015064106  P(clean single) 0.01958075448  P(clean | event) 0.971719
+clean single: E[a] 0.0035898 +- 0.00012  E[b] 2.8736e-05 +- 4.6e-07  kappa 0.0080049

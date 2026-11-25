@@ -36,23 +36,24 @@ if mode == "engine":
     pickle.dump(found, open(f"{HERE}/engine_{K}_{R}_{V}_{wd}.pkl", "wb"))
     print(found if not hasattr(found, "replicas") else (found.kappa, found.a, found.b, found.error))
 elif mode == "rows":
-    # first_steps' per-replica rows (`_group`'s loop, its refusal policy aside): a, b at h and h/2 at V/2, V, 2V
+    # first_steps' per-replica rows (`_group`'s loop, its refusal policy aside): a, b at h and h/2 at V/2, V, 2V;
+    # resumable: kept rows are skipped, each new one saved (the step h is replica 0's pilot at V/2, as `_group`)
+    import os
     V = int(sys.argv[4])
+    path = f"{HERE}/engine_rows_{K}_{R}_{V}_{wd}.pt"
+    kept = torch.load(path) if os.path.exists(path) else {"rows": {}, "reach": {}, "step": None}
     rules = kappa._alone(model, "tok.weight")
-    rows, reach, step = {}, {}, None
     for v in (V // 2, V, 2 * V):
         for r in range(R):
+            if (v, r) in kept["rows"]:
+                continue
             gen = torch.Generator().manual_seed(r)
             batches = [kappa.probe(model.graph, model.shape.base, 1, cfg.seq, data, gen) for _ in range(2)]
-            try:
-                rep = kappa._run(model, "tok.weight", rules, ADAM, tuple(cfg.betas), v, r, data, batches, step, run)
-            except kappa.LimitRefusal as e:
-                print(v, r, "refused:", str(e)[:200], flush=True)
-                continue
-            step = rep.step if step is None else step
-            rows[v, r], reach[v, r] = rep.row, rep.reach
+            rep = kappa._run(model, "tok.weight", rules, ADAM, tuple(cfg.betas), v, r, data, batches, kept["step"], run)
+            kept["step"] = rep.step if kept["step"] is None else kept["step"]
+            kept["rows"][v, r], kept["reach"][v, r] = rep.row, rep.reach
+            torch.save(kept, path)
             print(v, r, [round(x, 8) for x in rep.row], "reach %.3g" % rep.reach, round(time.time() - t0), flush=True)
-    torch.save({"rows": rows, "reach": reach, "step": step}, f"{HERE}/engine_rows_{K}_{R}_{V}_{wd}.pt")
 elif mode == "executed":
     from dataclasses import replace
     from tensor_engine.torch_model import Shape
