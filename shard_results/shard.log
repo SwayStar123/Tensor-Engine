@@ -1,0 +1,65 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1345 items]
+
+........................................................................ [  5%]
+........................................................................ [ 10%]
+.............................................................ssssssss... [ 16%]
+........................................................................ [ 21%]
+........................................................................ [ 26%]
+........................................................................ [ 32%]
+........................................................................ [ 37%]
+........................................................................ [ 42%]
+........................................................................ [ 48%]
+........................................................................ [ 53%]
+........................................................................ [ 58%]
+........................................................................ [ 64%]
+........................................................................ [ 69%]
+........................................................................ [ 74%]
+........................................................................ [ 80%]
+........................................................................ [ 85%]
+........................................................................ [ 91%]
+........................................................................ [ 96%]
+.................................................                        [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_tp_grouped.py::test_moe_limit[adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
+  /home/user/Tensor-Engine/tests/test_position_means.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-adam]
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-sgd]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:527: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+    return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+1011.83s call     tests/test_spread_attention.py::test_step3_update_is_resolved_in_the_shipped_training
+820.13s call     tests/test_coupled_gate_level_parabolas.py::test_gate_pipeline_holds_its_level_at_few_seeds_and_at_the_registered_looks_on_parabolas
+422.77s call     tests/test_release_stage1_support.py::test_family_slopes_bound_every_directions_support[two reaches]
+391.20s call     tests/test_first_step_mhc_at_mean.py::test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_misses[sgd]
+245.65s call     tests/test_spread_attention.py::test_shipped_sgd_k_eff_drops_at_the_third_update
+237.56s call     tests/test_finite_width_executed.py::test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_it
+212.40s call     tests/test_release_stage1_support.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic[cycle]
+189.31s call     tests/test_delta_mixers.py::test_module_conformance_along_width_at_the_release_tolerance[kda]
+181.78s call     tests/test_first_step_mhc_at_mean.py::test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_misses[adam]
+181.10s setup    tests/test_primcheck_coverage_controls_names.py::test_unknown_rhs_operation_blocks_composition
+175.12s call     tests/test_delta_mixers.py::test_module_conformance_along_width_at_the_release_tolerance[gdn]
+161.42s call     tests/test_frontier_replicas_deepseek_v41_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41-dual]
+158.32s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41_headwise-deepseek_v41]
+153.51s call     tests/test_primcheck_coverage_controls_names.py::test_unknown_rhs_operation_blocks_composition
+145.98s setup    tests/test_finite_width_executed.py::test_executed_slope_follows_the_law_across_the_meeting[llama kda]
+=========== 1337 passed, 8 skipped, 4 warnings in 2921.60s (0:48:41) ===========
