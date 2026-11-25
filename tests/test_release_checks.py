@@ -147,9 +147,10 @@ def _cell_draws(seeds: int) -> int:
 
 def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
     """{parameter: (the law's mean square (`sign_law.mean_square`), off, action, (fan-in, outputs), `sign_law.moves`,
-    the row's own (move, law) then 2 ``draws`` `sign_law.null_draws`, design and held out)} of the ``uses`` on the init kernels of the pass ``measured`` (`measure_first_step` at ``seed``) records, tied to it by
-    bit-equal gradient norms (float64, one thread order). U = sign(G), independent of the rendered eps; its zeros are
-    structural only (an output with no cotangent, an input column that is zero: any other zero entry raises).
+    2 ``draws`` `sign_law.null_draws`: design, then held out)} of the ``uses`` on the init kernels of the pass
+    ``measured`` (`measure_first_step` at ``seed``) records, tied to it by bit-equal gradient norms (float64, one
+    thread order). U = sign(G), independent of the rendered eps; its zeros are structural only (an output with no
+    cotangent, an input column that is zero: any other zero entry raises).
     ``action``: the norm of the isolated update's output X ΔWᵀ (`StepMeasure.updates`, per unit lr); ``off``: its log
     over lr U's."""
     graph = r.traced.graph
@@ -181,9 +182,8 @@ def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
         if action == 0:     # no move: its measured change is zero, so the row is `_undefined`
             out[name] = 0.0, math.nan, action, (Xc.shape[1], len(G)), (math.nan, math.nan), None
             continue
-        law, pair = mean_square(Xc, D, rows), moves(Xc, D, gen)
-        out[name] = (law, math.log(action / sign), action, (Xc.shape[1], len(G)), pair,
-                     np.concatenate([[(pair[0], law)], null_draws(Xc, D, rows, gen, 2 * draws)]))
+        out[name] = (mean_square(Xc, D, rows), math.log(action / sign), action, (Xc.shape[1], len(G)),
+                     moves(Xc, D, gen), null_draws(Xc, D, rows, gen, 2 * draws))
     return out
 
 
@@ -284,16 +284,16 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
 
 
 def _design(c: LawCheck) -> np.ndarray:
-    """``c``'s own cell and its design rotations (`_mean_squares`)."""
-    return c.draws[:, :, :1 + (c.draws.shape[2] - 1) // 2]
+    """``c``'s design rotations (`_mean_squares`), the first half."""
+    return c.draws[:, :, :c.draws.shape[2] // 2]
 
 
 def _held_out(c: LawCheck) -> np.ndarray:
-    return c.draws[:, :, 1 + (c.draws.shape[2] - 1) // 2:]
+    return c.draws[:, :, c.draws.shape[2] // 2:]
 
 
 def _null(c: LawCheck, level: float):
-    """``c``'s null at ``level`` from its own cells and design rotations (`row_null`)."""
+    """``c``'s null at ``level`` from its design rotations (`row_null`)."""
     return row_null(_x(), _design(c), level, LAW_POWER, CRITICAL_ALARMS)
 
 
@@ -546,8 +546,7 @@ def test_the_row_null_holds_its_level_on_fresh_draws_of_the_premise():
             draws.append([null_draws(X, D, ones, gen, MIN_CELL_DRAWS) for X, D in cells])
         actual = np.array(actual)
         error, se = law_statistic(x, actual[..., 0], actual[..., 1])
-        null = row_null(x, np.concatenate([actual[:, :, None], np.array(draws)], 2), level, LAW_POWER,
-                        EXPECTED_ALARMS)
+        null = row_null(x, np.array(draws), level, LAW_POWER, EXPECTED_ALARMS)
         alarms += not null.low <= error / se <= null.high
     assert stats.binomtest(alarms, rows, level).pvalue > ERROR_RATE, alarms
 
@@ -556,8 +555,9 @@ def test_the_row_null_holds_its_level_on_fresh_draws_of_the_premise():
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_the_law_gate_is_calibrated_on_each_rows_held_out_rotations(model):
     """Each gated LAW row's null (`row_null` on its design rotations) at the model's level against its held-out
-    rotations (as many, independent), ceil(EXPECTED_ALARMS / level) resamples of them (`sign_law._resampled`, each a
-    draw of the row's conditional law). Over the rows (`_upper`): false alarms within CALIBRATION times the level; a
+    rotations (as many, independent), ceil(EXPECTED_ALARMS / level) plain resamples of them (`sign_law._resampled`:
+    over the draws, each an exact draw of the row's conditional law, so the rows' mean rate is a fresh run's). Over
+    the rows (`_upper`): false alarms within CALIBRATION times the level; a
     planted RESOLUTION slope missed while resolved at most at that rate; the held-out unpowered share of a row its null
     finds powered within CALIBRATION x (1 - POWERED). Rows read unresolved, undetermined or invalid are not gated."""
     checks = _first_steps(model)
@@ -570,7 +570,7 @@ def test_the_law_gate_is_calibrated_on_each_rows_held_out_rotations(model):
         held = _held_out(c)
         counts = dict.fromkeys(rates, 0)
         for start in range(0, resamples, 2 ** 14):
-            error, se = _resampled(x, held, min(2 ** 14, resamples - start), rng)
+            error, se = _resampled(x, held, min(2 ** 14, resamples - start), rng, predictive=False)
             resolved = (c.null.high - c.null.low) / 2 * se <= LAW_POWER
             outside = lambda e: (e / se < c.null.low) | (e / se > c.null.high)     # noqa: E731
             counts["alarms"] += int(outside(error).sum())

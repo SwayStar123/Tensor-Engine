@@ -2,8 +2,8 @@
 model's export (`tools/release_tree.py`) and fails its coefficients (`verification.failed`). They are not known misses
 (`tests/known_misses.py` only shrinks): a "miss" is a strict xfail naming its owner (`OWNERS`,
 `test_release_row_passes`); every other status (underpowered, unresolved, undetermined, invalid) is a reading the
-checks cannot settle at their seeds or premises. STATUS (generated: ``python -m tests.release_status MODEL``, which runs
-that model's checks, minutes to hours) must equal the checks' readings (the ratchets)."""
+checks cannot settle at their seeds or premises. The status (generated: ``python -m tests.release_status MODEL``, which
+runs that model's checks, minutes to hours) must equal the checks' readings (the ratchets)."""
 import json
 import sys
 from pathlib import Path
@@ -147,16 +147,29 @@ def blockers(model: str | None = None) -> list[str]:
             for key, (state, measured) in found.items()]
 
 
-def write(model: str) -> None:
-    """Runs ``model``'s checks (`test_release_checks`) and records their non-passing rows in PATH."""
+CACHE = Path(__file__).resolve().parents[1] / "results" / "release_status"      # gitignored: the checks as run
+
+
+def write(model: str, cached: bool = False) -> None:
+    """Runs ``model``'s checks (`test_release_checks`; ``cached``: CACHE's copy of an earlier run at this code, so a
+    change to how rows are read re-reads them in seconds) and records their non-passing rows in PATH."""
+    import pickle
+    from dataclasses import replace
     from tests import test_release_checks as checks
+    from tests.sign_law import LawCheck
+    path = CACHE / f"{model.replace(' ', '_')}.pkl"
+    if cached:      # the nulls re-drawn from each row's rotations (`_missed`) at the code as it now reads them
+        built = {group: {key: replace(c, null=None) if isinstance(c, LawCheck) else c for key, c in rows.items()}
+                 for group, rows in pickle.loads(path.read_bytes()).items()}
+    else:
+        built = {"release conformance": checks._conformance(model), "release first step": checks._first_steps(model)}
+        CACHE.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(pickle.dumps(built))
     data = json.loads(PATH.read_text(encoding="utf-8"))
-    data[model] = {group: {json.dumps(list(key)): list(found)
-                           for key, found in sorted(checks._missed(build(model)).items())}
-                   for group, build in (("release conformance", checks._conformance),
-                                        ("release first step", checks._first_steps))}
+    data[model] = {group: {json.dumps(list(key)): list(found) for key, found in sorted(checks._missed(rows).items())}
+                   for group, rows in built.items()}
     PATH.write_text(json.dumps(dict(sorted(data.items())), indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
-    write(sys.argv[1])
+    write(sys.argv[1], cached="--cached" in sys.argv[2:])
