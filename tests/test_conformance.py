@@ -2252,6 +2252,47 @@ def test_parameter_and_output_gradient_onsets_are_distinct():
     assert zero("param", "W") and not zero("grad", "W")
 
 
+@pytest.mark.parametrize("zero_readout", [True, False])
+def test_a_decay_reaching_the_loss_only_through_a_zero_weight_is_a_structural_zero(zero_readout):
+    """A nonzero weight's decay moves its output, but the loss inputs only through the readout: zero there at step one
+    (`onset.changed_alone`), as a class's step whose gradient is zero; with a nonzero readout both are live."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "relu", name="h")
+    g.loss(g.linear(h, g.dim("out"), "W_out", zero_init=zero_readout))
+    zero = validate._structural_zeros(g)
+    assert [zero(q, "W_in") for q in ("decay", "step", "own")] == [zero_readout] * 3
+    assert not any(zero(q, "W_out") for q in ("step", "own"))     # a zero weight's decay is not measured
+
+
+def _grown_branch_checks() -> dict:
+    """y = h + W_down relu(W_up h), h unit-L2 (coordinates n^-1/2), W_down zero at init, read out by W_out (archfuzz
+    "normalised-stream layer before a residual MLP"): its checks by (quantity, name)."""
+    g = Graph()
+    n = g.dim("n", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "h", gain=False, kind="l2")
+    y = g.add(h, g.linear(g.act(g.linear(h, n, "W_up"), "relu", name="a"), n, "W_down", zero_init=True), "y")
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    assert derive(g).forward["y"] == ONE        # W_down's grown branch
+    return {(c.quantity, c.name): c for c in conformance(g, ADAM, "width", ratios=(2, 8, 32),
+                                                         base={"in": 32, "n": 32, "out": 32}, batch=1, seq=1, seeds=4)}
+
+
+def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
+    """The derived forward of y is W_down's grown branch, n^0; measured at init y = h, so the referee compares
+    `onset.init_forward`'s n^-1/2, and the readout's n^-1 below it, which the measurement attains."""
+    checks = [_grown_branch_checks()["forward", name] for name in ("y", "W_out")]
+    assert [c.engine for c in checks] == pytest.approx([-0.5, -1.0])
+    assert off(checks, MLP_SIZES) == []
+
+
+@pytest.mark.xfail(strict=True, reason="lead 3a058f61-fuzzer: the first step's readout gradient and change read the "
+                                       "readout's input at init (n^-1/2 below the grown branch's n^0); the referee "
+                                       "compares them with the steady exponents (measured 0.5 / 0.24 below)")
+def test_a_readout_of_a_zero_init_weights_grown_part_is_compared_at_its_first_step():
+    checks = _grown_branch_checks()
+    assert off([checks["param", "W_out"], checks["delta", "W_out"]], MLP_SIZES) == []
+
+
 @pytest.mark.parametrize("ratio", [2, 32])
 def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
     real = validate.measure

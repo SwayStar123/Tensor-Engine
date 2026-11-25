@@ -616,15 +616,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     change: dict[str, int | None] = {t: None for t in graph.tensors}
     for k in range(1, len(states)):
         (pz0, z0), (_, z1) = states[k - 1], states[k]
-        steps = {p for p, s in moved.items() if s is not None and s <= k}
-
-        def rule(op, d, z0=z0, z1=z1, pz0=pz0, steps=steps):
-            p = op.param.name if op.param else None
-            return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
-                                  [z1[t.name] for t in op.inputs], p in steps, pz0[p] if p else None)
-        flags = forward_sweep(
-            graph, rule, lambda name: False,
-            lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
+        flags = _step_changes(graph, pz0, z0, z1, {p for p, s in moved.items() if s is not None and s <= k})
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
@@ -640,6 +632,24 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
                    copied, moved)
     return result.check() if strict else result
+
+
+def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: dict[str, bool],
+                  steps: Collection[str]) -> dict[str, bool]:
+    """Which tensors change over a step that moves the parameters ``steps``, from zero flags ``z0`` to ``z1``."""
+    def rule(op, d):
+        p = op.param.name if op.param else None
+        return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
+                              [z1[t.name] for t in op.inputs], p in steps, pz0[p] if p else None)
+    return forward_sweep(graph, rule, lambda name: False,
+                         lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
+
+
+def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> dict[str, bool]:
+    """Which tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
+    step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""
+    pz0 = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
+    return _step_changes(graph, pz0, _zeros(graph, pz0), _zeros(graph, pz0 | {param: False}), {param})
 
 
 QUANTITIES = ("grad", "update", "tensor_grad", "delta")

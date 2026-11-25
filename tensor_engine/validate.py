@@ -47,7 +47,8 @@ from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import gradient_tracked, init_reading, invariant_layers, null_blocks, onset, zero_init_params
+from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, null_blocks, onset,
+                    zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -2283,11 +2284,18 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
 def _structural_zeros(graph):
     """Whether onset predicts a measurement identically zero at the first step."""
     o = onset(graph, strict=False)
+    loss = [t.name for t in graph.loss_inputs]
+
+    @cache
+    def reaches(n: str, uses: bool) -> bool:    # a first step moving n alone changes its uses' outputs, or the loss's
+        alone = changed_alone(graph, n)
+        return any(alone[t] for t in ([op.output.name for op in param_uses(graph, n)] if uses else loss))
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
-             "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1}
-    first["step"] = first["own"] = first["param"]      # a class's own step moves nothing where its update is zero
-    first["init"] = lambda n: False     # a zero init is not measured (`_module_measure`)
-    first["decay"] = lambda n: False    # a nonzero weight decays (a zero one is not measured, `_class_changes`)
+             "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1,
+             "step": lambda n: o.update[n] != 1 or not reaches(n, False),
+             "own": lambda n: o.update[n] != 1 or not reaches(n, True),
+             "decay": lambda n: not reaches(n, False),     # a zero weight's is not measured (`_class_changes`)
+             "init": lambda n: False}   # a zero init is not measured (`_module_measure`)
     return lambda quantity, name: first[quantity](name)
 
 
