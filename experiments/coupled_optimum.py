@@ -292,7 +292,12 @@ def _release_decision(law, looks, arm, loss):
                 "val_loss": float(value) if math.isfinite(value) else None, "name": f"d{law.widths[k]} lr{lr:g} s{seed}",
                 "finished": math.isfinite(value), "diverged": None if math.isfinite(value) else 1}
 
-    with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths)), mock.patch.object(verdicts, "DRIFT_LOOKS", looks):
+    def on_curve(rows, stage, arch, arm, width):    # the law's widths have no release config (base_config's head_dim
+        # 64 does not divide them): every simulated run is on its curve by construction, the stand-in for `sweep.curve_rows`
+        return [row for row in rows if (row["stage"], row["arch"], row["arm"], row["width"]) == (stage, arch, arm, width)]
+
+    with (mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths)), mock.patch.object(verdicts, "DRIFT_LOOKS", looks),
+          mock.patch.object(sweep, "curve_rows", on_curve)):
         runs, blocks = [], []
         for k in range(len(law.widths)):
             first = [row(k, lr, 1) for lr in registered]

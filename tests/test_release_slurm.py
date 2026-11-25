@@ -233,7 +233,7 @@ def _refused_configs(root, case):
     (root / "ACCEPT_SEEDS").write_text("".join(f"{arch} {count}\n" for arch, count in counts.items()))
     config = sweep.base_config("small", "XT", "deepseek", "engine", *sweep._shape("XT", "deepseek", "small")[0], -8.0,
                                sweep.confirmation_seeds(1)[0])
-    config = {**config, "name": sweep.run_name(config)}
+    config = {**config, "name": sweep.run_name(config), "recipe": sweep.recipe_id(config)}    # stamped as generated
     shapes = json.loads((root / "calibration" / "micro.json").read_text())
     (root / "calibration" / "micro.json").write_text(json.dumps({**shapes, sweep.shape_key(config): config["micro_seqs"]}))
     return config, "is no registered XT run"
@@ -711,7 +711,7 @@ def test_advance_submits_gate_21s_due_later_look_through_the_sweep_cli(cluster_w
                     and config["log2_lr"] == carried.get(config["arch"])):
                 result["test_loss"] += 0.5 * (-1) ** config["seed"]
             write_run(root, config, **result)
-    assert due.key == "w-1" and due.phase == "w-seeds"
+    assert due.key == "w-1" and due.phase == "w-seeds-1"
     expected = advance.expected(due, "small", root)
     assert expected
     _calibrate(root)

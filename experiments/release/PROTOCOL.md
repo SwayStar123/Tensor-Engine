@@ -144,7 +144,7 @@ tolerance Δ.
   κ, its second difference (y₋ − 2y₀ + y₊)/h² (a per-seed shift or tilt cancels; the lrs need not share a noise level);
   κ_lcb = κ̂ − t·sd/√s, s − 1 df (`verdicts.curvature_bound`).
   - **Looks (registered).** s ∈ `verdicts.LOOKS` = (4, 8, 16, 32, 64), each bound at `LOOK_LEVEL` = 0.05/5 (a 2-seed
-    look has 1 df and only spends level); look j uses seeds 2..1 + s_j. The ladder's `kappa-seeds` phase (P's Engine arm)
+    look has 1 df and only spends level); look j uses seeds 2..1 + s_j. The ladder's `kappa-seeds-j` phase (P's Engine arm)
     runs look j's seeds that the seeds phase (2, 3) has not, at the anchor's three lrs, until a bound is positive and ≥
     `PRECISION` = 1/√2 of κ̂ (n ∝ Δ⁻² within 2× of plug-in) or the last look is in. Δ uses the largest positive bound
     walked (`verdicts.walk`), measured in Stage 2 before any target run.
@@ -743,10 +743,17 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 - **Inputs.** Each gate's inputs are declared run sets (Δ, the W regret walks, step-conformance evidence, the reported
   slopes, the parity run, P's design, each tuned target grid's registered points, the compared target seeds per
   comparison, the landscapes), evaluated once into a record. Completeness counts terminal runs only (finished or
-  diverged; a crash or OOM is none) at registered points only, selected before any grid, block or verdict is derived
-  from them: a W / L / D / P curve's grid and its extension (`sweep.registered_lrs`), a role scan's octaves with the
-  earlier roles at their fits (`sweep.role_scan`), the parity run's recipe and its test split (the eval record's data
-  identity equal to the reference's).
+  diverged; a crash or OOM is none).
+- **Recipe identity.** Every generated config carries its recipe id (`sweep.recipe_id`: a hash of every training and
+  evaluation field, defaults filled as the trainer reads them; how a run executes, its name, micro-batch, compile,
+  activation checkpointing and checkpoint cadence, is outside it, its nodes inside as they set the eval windows).
+  Each registered curve or arm is a set of recipe ids derived from the current evidence (`sweep.phase_configs`: P's
+  optimum, the W SP optima, the role fits, the seed counts). Every reader (P's anchor and lr, gate 2.1's blocks, tuned
+  SP's centre, the exploratory comparisons, every gate) takes a run only by membership; a W / L / D / P curve is a
+  grid config's recipe but for lr and seed (`sweep.curve_rows`) at its registered lrs (`sweep.registered_lrs`).
+  `authorize` admits a config only with a true stamp and a recipe its phases register now. Stale, off-grid, partial,
+  β-control and diagnostic runs enter no decision. The parity run's eval record and the reference must both name the
+  same test split.
 - **Verdicts.** One pure function per gate maps the record to a verdict (status plus components); a gate with an
   incomplete input or component is MISSING whatever its other components say (a FAIL among them included, shown as a
   diagnostic: the verdict waits for its inputs). `collect`'s summary and `analyze`'s gates.md render the verdicts
@@ -758,10 +765,9 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
   before its distributed start, on the config it executes, in every rank) and holds the runs that follow the paired
   seed counts (T, X, XT) to ACCEPT_SEEDS. A run the variants share (P, D, X) may run once one of them may launch. A
   finished run's checkpoint pruning waits for its authorization too. Every stage's launch needs Stage 1b's calibration,
-  and a calibrated stage's run its shape's calibrated micro-batch; a T or XT run must be one its phases generate now
-  (the approved counts, P's and W's optima, XT's qualification), an X run one of its phases' seeds, the parity run
-  `sweep.parity_config`'s recipe. `env.sh` writes nothing, so `run.sbatch` sources it before authorizing, which runs without the
-  release's cache variables (torch's import creates the inductor cache).
+  and a calibrated stage's run its shape's calibrated micro-batch; every run's recipe must be one the current evidence
+  registers ("Recipe identity"). `env.sh` writes nothing, so `run.sbatch` sources it before authorizing, which runs
+  without the release's cache variables (torch's import creates the inductor cache).
 - **Tests.** `tests/test_release_tools.py` walks the table from a passing Stage 2; `tests/test_release_slurm.py`
   runs the launchers as shipped (run.sbatch with the real env.sh; advance.sh through the sweep CLI up to a later W
   look) unless a test asks for the pending inputs cleared.
@@ -1653,3 +1659,6 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   Gaussian jointly finished differences, the truncation cases reported as sensitivity checks; evidence is selected by
   registered identity before grids or verdicts derive from it; `authorize` adds Stage 1b's calibration, the registered
   T / XT / X / parity runs, and runs before env.sh writes anything.
+  Fifth review (CTO, 2026-11-25): readers chose evidence by loose matching (stage, arch, arm, label); every config now
+  carries a recipe id and every reader and `authorize` take runs only by membership in the recipe sets the current
+  evidence registers ("Recipe identity"); P's and W's later looks are one phase per look.

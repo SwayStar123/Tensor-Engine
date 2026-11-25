@@ -32,12 +32,14 @@ from experiments.release import (
     sweep,
 )
 from experiments.release.arms import TUNED_ROLES
+from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
 from experiments.release.train import NO_EDITS, digest, main as train_main
 from tests import release_fixtures
-from tests.release_fixtures import planted_optimum, write_planted, write_run
+from tests.release_fixtures import due_looks, planted_optimum, write_planted, write_run
 from tests.test_release_train import _tiny_config, _write_data
 
+CONFIG_FIELDS = {field.name for field in dataclasses.fields(RunConfig)}
 pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op threads only add contention
 
 
@@ -198,27 +200,17 @@ def test_bench_has_three_micro_batches_per_release_shape(tmp_path):
 
 
 def test_target_center_is_architecture_specific():
+    """Registered W SP curves at every width (exact parabolas, seed 1): Llama's optima rise with width, DeepSeek's fall."""
     rows = []
-    for arch, optima in (("llama", (-10.0, -9.0)), ("deepseek", (-9.0, -10.0))):
-        for width, optimum in zip((256, 512), optima):
-            for lr in (-10.5, -10.0, -9.5, -9.0, -8.5):
-                loss = (lr - optimum) ** 2
-                rows.append(
-                    {
-                        "name": f"{arch}-{width}-{lr}",
-                        "stage": "W",
-                        "arch": arch,
-                        "arm": "sp",
-                        "seed": 1,
-                        "width": width,
-                        "log2_lr": lr,
-                        "val_loss": loss,
-                        "nonembedding_params": width * width,
-                    }
-                )
-    assert sweep.target_sp_center(rows, "llama", 2**20) > sweep.target_sp_center(
-        rows, "deepseek", 2**20
-    )
+    for arch, slope in (("llama", 0.5), ("deepseek", -0.5)):
+        for k, width in enumerate(sweep.PROTOCOL["widths"]):
+            optimum = sweep.PROTOCOL["centres"][arch]["sp"] + slope * min(k, 2)
+            for config in sweep.phase_configs("small", "W", "grid", []):
+                if (config["arch"], config["arm"], config["width"]) == (arch, "sp", width):
+                    config["name"] = sweep.run_name(config)
+                    rows.append({**config, "config": config, "val_loss": (config["log2_lr"] - optimum) ** 2,
+                                 "finished": True, "nonembedding_params": width * width})
+    assert sweep.target_sp_center(rows, "llama", 2**20) > sweep.target_sp_center(rows, "deepseek", 2**20)
 
 
 def test_extend_edge_and_w_seeds_on_seed_ones_finite_grid(tmp_path):
@@ -353,14 +345,20 @@ NOISE = ((0.01, -0.01, 0.005), (-0.005, 0.01, -0.01), (0.0, 0.005, 0.01), (0.01,
 SEEDS = range(1, 2 + verdicts.LOOKS[0])    # seeds 1..5: seed 1 and the first look's seeds 2..5
 
 
+def _p_row(arch, arm, lr, seed, loss):
+    """A finished P run of the registered recipe (`sweep.base_config`) at ``lr`` and ``seed``, as `_results` reads it."""
+    config = sweep.base_config("small", "P", arch, arm, *sweep.PROTOCOL["proxy"][arch], lr, seed)
+    config["name"] = sweep.run_name(config)
+    return {**config, "config": config, "val_loss": loss, "finished": True}
+
+
 def _p(arm="engine", seed_one=range(9), seed_rest=(3, 4, 5), offsets=(-0.01, 0.0, 0.02, -0.02, 0.01), noise=0.0, kappa=0.4, arch="llama"):
     """P rows of one arm: seed 1 at 9 lrs (index ``seed_one``), seeds 2..5 at ``seed_rest`` (loss κ(x − centre)²/2, seed
     offsets ``offsets``, ``noise`` times NOISE per seed at the anchor lrs (index 3..5)), on the registered grid of the arm."""
     centre = sweep.PROTOCOL["centres"][arch][arm]
     return [
-        {"name": f"P-{arch}-{arm}-{i}-s{seed}", "stage": "P", "arch": arch, "arm": arm, "seed": seed,
-         "log2_lr": centre + 0.5 * (i - 4),
-         "val_loss": kappa * (0.5 * (i - 4)) ** 2 / 2 + offsets[seed - 1] + (noise * NOISE[seed - 1][i - 3] if 3 <= i <= 5 else 0)}
+        _p_row(arch, arm, centre + 0.5 * (i - 4), seed,
+               kappa * (0.5 * (i - 4)) ** 2 / 2 + offsets[seed - 1] + (noise * NOISE[seed - 1][i - 3] if 3 <= i <= 5 else 0))
         for seed in SEEDS for i in (seed_one if seed == 1 else seed_rest)
     ]
 
@@ -397,10 +395,8 @@ def _looks(last, noise, kappa=0.4, arch="llama"):
     centre = sweep.PROTOCOL["centres"][arch]["engine"]
     engine = [row for row in _p(kappa=kappa, arch=arch) if row["seed"] == 1]
     engine += [
-        {"name": f"P-{arch}-engine-{i}-s{seed}", "stage": "P", "arch": arch, "arm": "engine", "seed": seed,
-         "log2_lr": centre + 0.5 * (i - 4),
-         "val_loss": kappa * (0.5 * (i - 4)) ** 2 / 2
-         + (noise(seed) if callable(noise) else noise) * random.Random(f"{seed} {i}").gauss(0, 1)}
+        _p_row(arch, "engine", centre + 0.5 * (i - 4), seed, kappa * (0.5 * (i - 4)) ** 2 / 2
+               + (noise(seed) if callable(noise) else noise) * random.Random(f"{seed} {i}").gauss(0, 1))
         for seed in range(2, last + 1) for i in (3, 4, 5)
     ]
     return engine + _p("sp", arch=arch)
@@ -599,6 +595,7 @@ def test_gpt2_reference_uses_the_last_gpt2_token():
 
 
 def _write_run(root, row, events=()):
+    """``row`` as a run directory; its embedded config holds the row's config fields (as train.py's), identity defaulted."""
     config = {
         "stage": row.get("stage", "smoke"),
         "arch": row.get("arch", "llama"),
@@ -613,6 +610,7 @@ def _write_run(root, row, events=()):
         "transfer_source": row.get("transfer_source", ""),
         "duration_factor": row.get("duration_factor", 1.0),
         "reference": row.get("reference", {"batch_seqs": row.get("batch_seqs", 1), "tokens": row.get("tokens", 1)}),
+        **{key: value for key, value in row.items() if key in CONFIG_FIELDS},
     }
     row = {**row, "config": config}
     path = root / "runs" / row["name"]
@@ -1239,9 +1237,9 @@ def _stage2_fixture(root):
     for stage in ("W", "P"):
         for phase in ("grid", "extend", "seeds"):    # exact W optima: gate 2.1 tests their slope, not the seed noise
             write_planted(root, sweep.generate("small", stage, phase, root / "runs"), noise=stage != "W")
-    while looks := sweep.generate("small", "P", "kappa-seeds", root / "runs"):    # P's κ looks until the walk is done
+    while looks := due_looks("small", "P", root / "runs"):    # P's κ looks until the walk is done
         write_planted(root, looks)
-    assert not sweep.generate("small", "W", "w-seeds", root / "runs")    # exact optima: decided at gate 2.1's first look
+    assert not due_looks("small", "W", root / "runs")    # exact optima: decided at gate 2.1's first look
     for phase in ("target", "target-seeds"):
         write_planted(root, sweep.generate("small", "T", phase, root / "runs"))
     _passing_parity(root)
@@ -1579,6 +1577,8 @@ def test_gate_2_5_covers_an_exploratory_role_scan_curve(tmp_path, planted):
         lambda row: row["stage"] == "X" and row["arch"] == "llama" and row.get("scan_role") == last,
         lambda row: 1 + math.log2(row["role_lr"][last]) / 100,
     )
+    for phase in ("xfinal", "xtransfer", "xtransfer-seeds"):    # the refit moves their recipes: they run again
+        write_planted(tmp_path, sweep.generate("small", "X", phase, tmp_path / "runs"))
     assert _gate_status("2", tmp_path, "2.5") == "FAIL"
 
 
@@ -1630,10 +1630,9 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
     for stage in ("W", "L", "D", "P"):
         for phase in ("grid", "extend", "seeds"):
             save(stage, phase)
-    while save("P", "kappa-seeds"):    # P's κ looks until the walk is done (gate 2.1's regret needs Δ)
-        pass
-    while save("W", "w-seeds"):    # gate 2.1's later looks until every arm's walk is decided
-        pass
+    for stage in ("P", "W"):    # P's κ looks until the walk is done (gate 2.1's regret needs Δ), then W's later looks
+        while looks := due_looks("small", stage, root / "runs"):
+            write_planted(root, looks, engine_drift, noise)
     for stage, phase in (("T", "target"), ("T", "target-seeds"), ("T", "parity")):
         save(stage, phase)
     for role in TUNED_ROLES:
@@ -1818,7 +1817,7 @@ def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_
     _carried_noise(tmp_path, delta)
     assert _regret_status(tmp_path) == "MISSING"
     assert "look 1 of 2 (6 seeds)" in (collect.collect("2", tmp_path) / "summary.md").read_text()
-    due = sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
+    due = due_looks("small", "W", tmp_path / "runs")
     blocks = {(row["arch"], row["width"]): set() for row in due}
     for row in analyze.load_runs(tmp_path):
         if row["stage"] == "W" and row["arm"] == "engine" and row["seed"] == 2:
@@ -1830,7 +1829,7 @@ def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_
     write_planted(tmp_path, due, noise=False)
     _carried_noise(tmp_path, delta)
     assert _regret_status(tmp_path) == "PASS"
-    assert not sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
+    assert not due_looks("small", "W", tmp_path / "runs")
     _carried_noise(tmp_path, 10 * delta)
     assert _regret_status(tmp_path) == "FAIL"
     assert "a regret not shown below Δ by the last look (6 seeds)" in (
@@ -2057,15 +2056,21 @@ def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status, gpt2_parity_r
     assert _gate_status("2", root, "2.2") == status
 
 
-@pytest.mark.parametrize("changes", [{"tokens": 10_000}, {"log2_lr": -10}, {"final_eval_tokens": 4096}])
-def test_parity_gate_reads_only_the_registered_recipe(tmp_path, changes):
-    """A parity run off the registered recipe (fewer tokens, another lr, other test windows) is no evidence: 2.2 stays
-    MISSING however low its loss, and `authorize` refuses its config."""
+@pytest.mark.parametrize("changes", [{"tokens": 10_000}, {"log2_lr": -10}, {"final_eval_tokens": 4096},
+                                     {"nested_init": True}])
+def test_parity_gate_reads_only_the_registered_recipe(tmp_path, monkeypatch, changes):
+    """A parity run off the registered recipe (fewer tokens, another lr, other test windows, another init) is no
+    evidence: 2.2 stays MISSING however low its loss, and `authorize` refuses its config while accepting the registered
+    one."""
     (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0, "tokens": 4096, "data": "test split"}))
     _parity_run(tmp_path, 1.0, [{"kind": "eval", "split": "test", "tokens": 4096, "data": "test split"}], **changes)
     assert _gate_status("2", tmp_path, "2.2") == "MISSING"
     (parity,) = sweep.generate("small", "T", "parity", tmp_path / "runs")
-    assert "not the registered parity recipe" in gates.authorize({**parity, **changes}, tmp_path)
+    _calibrate(tmp_path, [])
+    monkeypatch.setattr(gates, "GATES", {number: dataclasses.replace(gate, pending=None)
+                                         for number, gate in gates.GATES.items()})
+    assert gates.authorize(parity, tmp_path) is None    # the registered parity run, once its stage may launch
+    assert "is no registered parity run" in gates.authorize(_named({**parity, **changes}), tmp_path)
 
 
 @pytest.mark.parametrize("events, reason", [
@@ -2074,6 +2079,7 @@ def test_parity_gate_reads_only_the_registered_recipe(tmp_path, changes):
     ([{"kind": "eval", "split": "test", "tokens": 4096, "data": "another split"}],
      "evaluated 4096 test tokens of split another split, the reference 4096 of test split"),
     ([{"kind": "eval", "split": "val", "tokens": 4096, "data": "test split"}], "no test eval record"),
+    ([{"kind": "eval", "split": "test", "tokens": 4096}], "the parity eval record or the reference names no test split"),
 ])
 def test_parity_gate_fails_unless_the_test_windows_are_the_references(tmp_path, events, reason):
     (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0, "tokens": 4096, "data": "test split"}))
@@ -2081,6 +2087,13 @@ def test_parity_gate_fails_unless_the_test_windows_are_the_references(tmp_path, 
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     line = next(line for line in summary.splitlines() if line.startswith("| 2.2 "))
     assert "**FAIL**" in line and reason in line
+
+
+def test_parity_gate_fails_when_neither_record_names_its_split(tmp_path):
+    """No split identity on the eval record nor on the reference: two absences never agree."""
+    (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0, "tokens": 4096}))
+    _parity_run(tmp_path, 1.0, [{"kind": "eval", "split": "test", "tokens": 4096}])
+    assert _gate_status("2", tmp_path, "2.2") == "FAIL"
 
 
 def test_gpt2_reference_rejects_bad_inputs(tmp_path):
@@ -2415,6 +2428,77 @@ def test_off_grid_w_rows_move_neither_the_target_grid_nor_the_regret(tmp_path, p
     assert (sweep.target_grid(rows, "llama", "tuned sp", "small"), analyze.regret_walk(rows, "llama")) == before
 
 
+def _stray(root, row, **changes):
+    """A finished run of ``row``'s config with ``changes`` (named apart), at val and test loss 0: as good as any."""
+    config = {**row["config"], **changes}
+    write_run(root, {**config, "name": sweep.run_name(config) + "-stray"}, finished=True, val_loss=0.0, test_loss=0.0,
+              nonembedding_params=row.get("nonembedding_params"))
+
+
+def test_unregistered_p_and_w_rows_move_no_anchor_lr_block_or_count(tmp_path, planted, monkeypatch):
+    """Off-grid seed-1 P runs, W runs off their curve's recipe (the β control's held betas, another final_eval_tokens)
+    and a partial W SP width leave P's anchor, lr, Δ and n, gate 2.1's blocks and walk as they were; a W SP width with
+    no curve leaves tuned SP's target grid undetermined, not fitted from the rest."""
+    planted(tmp_path, _passing_small_run)
+    _clear_pending(monkeypatch)
+    rows = collect_runs(tmp_path)
+    before = ([analyze.anchor(rows, arch, "engine")[0] for arch in sweep.ARCHS], [sweep.proxy_lr(rows, arch) for arch in sweep.ARCHS],
+              [analyze.arch_design(rows, arch) for arch in sweep.ARCHS], analyze.regret_walk(rows, "llama"))
+    for row in rows:
+        if row["stage"] == "P" and row["seed"] == 1 and row["log2_lr"] == max(
+                r["log2_lr"] for r in rows if r["stage"] == "P" and r["arch"] == row["arch"] and r["arm"] == row["arm"]):
+            _stray(tmp_path, row, log2_lr=row["log2_lr"] + 2)
+        if row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine" and row["seed"] in (1, 2):
+            _stray(tmp_path, row, engine_hold_betas=True)
+            _stray(tmp_path, row, final_eval_tokens=4096)
+    rows = collect_runs(tmp_path)
+    assert ([analyze.anchor(rows, arch, "engine")[0] for arch in sweep.ARCHS], [sweep.proxy_lr(rows, arch) for arch in sweep.ARCHS],
+            [analyze.arch_design(rows, arch) for arch in sweep.ARCHS], analyze.regret_walk(rows, "llama")) == before
+    for row in rows:
+        if row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "sp" and row["width"] == 2048:
+            shutil.rmtree(row["path"])
+    with pytest.raises(ValueError, match="width 2048: its registered seed-1 points are not all in"):
+        sweep.target_grid(collect_runs(tmp_path), "llama", "tuned sp", "small")
+
+
+def test_each_later_w_look_is_its_own_phase(tmp_path, planted, monkeypatch):
+    """advance submits look k as phase w-seeds-k: an architecture whose walk is due at another look adds nothing."""
+    planted(tmp_path, _stage2_fixture)
+    looks = {"llama": 1, "deepseek": 2}
+    monkeypatch.setattr(analyze, "regret_walk",
+                        lambda rows, arch: analyze.RegretWalk("MISSING", looks[arch], "due", None, None))
+    for look in (1, 2):
+        due = sweep.generate("small", "W", f"w-seeds-{look}", tmp_path / "runs")
+        assert {c["arch"] for c in due} == {arch for arch, k in looks.items() if k == look}
+        assert {c["seed"] for c in due} == set(verdicts.drift_seeds(look)[verdicts.DRIFT_LOOKS[look - 1]:])
+
+
+def test_gate_24_reads_only_the_registered_beta_control(tmp_path, planted, monkeypatch):
+    """β-control runs at another lr than P's (P's optimum moved since they ran) are no evidence: with the registered
+    control gone, 2.4 is MISSING however good they look."""
+    planted(tmp_path, _stage2_fixture)
+    _clear_pending(monkeypatch)
+    for row in analyze.load_runs(tmp_path):
+        if row["stage"] == "T" and row["engine_hold_betas"]:
+            _stray(tmp_path, row, log2_lr=row["log2_lr"] + 0.5)
+            shutil.rmtree(row["path"])
+    assert _statuses(tmp_path)["2.4"][0] == "MISSING"
+
+
+def test_gate_25_counts_duplicates_among_registered_runs_only(tmp_path, planted, monkeypatch):
+    """Two runs of one unregistered recipe (an off-grid W lr) leave 2.5 PASS; two of a registered one FAIL it."""
+    planted(tmp_path, _passing_small_run)
+    _clear_pending(monkeypatch)
+    (row, *_) = [row for row in collect_runs(tmp_path) if row["stage"] == "W" and row["seed"] == 1]
+    for copy in ("-a", "-b"):
+        config = {**row["config"], "log2_lr": row["log2_lr"] + 5}
+        write_run(tmp_path, {**config, "name": sweep.run_name(config) + copy}, finished=True, val_loss=1.0, test_loss=1.0)
+    assert _statuses(tmp_path)["2.5"][0] == "PASS"
+    _rerun(tmp_path, row, val_loss=row["val_loss"], test_loss=row["test_loss"])
+    status, line = _statuses(tmp_path)["2.5"]
+    assert status == "FAIL" and "two terminal runs of one recipe" in line
+
+
 @pytest.mark.parametrize("case", ["grid diverged", "neighbour diverged"])
 def test_gate_25_fails_a_w_curve_that_diverged_without_waiting(tmp_path, planted, monkeypatch, case):
     """A W Engine curve whose whole seed-1 grid diverged, or whose seed-1 neighbour of its best diverged (so the seeds
@@ -2460,14 +2544,15 @@ def _calibrate(root, configs):
 
 
 def _named(config):
-    return {**config, "name": sweep.run_name(config)}
+    """``config`` named and stamped as `sweep.generate` leaves a config."""
+    return {**config, "name": sweep.run_name(config), "recipe": sweep.recipe_id(config)}
 
 
 def test_authorize_holds_seeded_runs_to_the_approved_counts_and_their_registered_seeds(tmp_path, planted, monkeypatch):
     """With no input pending and Stage 1b's calibration in, a run that follows the paired seed counts (a target, an
-    exploratory X config) is refused until ACCEPT_SEEDS holds the derived counts, then accepted only as registered: a T
-    config off its confirmation seeds, an X one past n_ds + 1 and a direct XT config (no transfer qualified) are
-    refused. A W config is held to neither."""
+    exploratory X config) is refused until ACCEPT_SEEDS holds the derived counts, then accepted only as registered now:
+    a T config off its confirmation seeds or with another final_eval_tokens, a role-scan config at seed 2 and a direct
+    XT config (no transfer qualified) are refused. A W config is held to neither."""
     planted(tmp_path, _stage2_fixture)
     _clear_pending(monkeypatch)
     first = sweep.confirmation_seeds(1)[0]
@@ -2475,8 +2560,7 @@ def test_authorize_holds_seeded_runs_to_the_approved_counts_and_their_registered
                  if row["stage"] == "T" and row["arch"] == "llama" and row["arm"] == "engine" and row["seed"] == first
                  and not row["engine_hold_betas"]]
     width = sweep.generate("small", "W", "grid", tmp_path / "runs")[0]
-    shape = sweep._shape("P", "deepseek", "small")[0]
-    exploratory = _named(sweep.base_config("small", "X", "deepseek", "engine", *shape, -8.0, 2))
+    exploratory = sweep.generate("small", "X", "xroles", tmp_path / "runs")[0]    # the first role scan's
     direct = _named(sweep.base_config("small", "XT", "deepseek", "engine", *sweep._shape("XT", "deepseek", "small")[0],
                                       -8.0, first))
     _calibrate(tmp_path, [target, width, exploratory, direct])
@@ -2487,8 +2571,27 @@ def test_authorize_holds_seeded_runs_to_the_approved_counts_and_their_registered
     assert gates.authorize(target, tmp_path) is None and gates.authorize(exploratory, tmp_path) is None
     assert "is no registered XT run" in gates.authorize(direct, tmp_path)
     assert "is no registered T run" in gates.authorize(_named({**target, "seed": 2}), tmp_path)
-    beyond = _named({**exploratory, "seed": counts["deepseek"] + 2})
-    assert "none of the exploratory arm's seeds" in gates.authorize(beyond, tmp_path)
+    assert "recipe stamp" in gates.authorize({**target, "final_eval_tokens": 4096}, tmp_path)    # edited after generate
+    assert "is no registered T run" in gates.authorize(_named({**target, "final_eval_tokens": 4096}), tmp_path)
+    assert "is no registered X run" in gates.authorize(_named({**exploratory, "seed": 2}), tmp_path)
+    assert "is no registered W run" in gates.authorize(_named({**width, "seed": 30}), tmp_path)    # no phase runs it
+
+
+def test_recipe_id_reads_a_config_as_the_trainer_does():
+    """How a run executes (name, micro-batch, compile, activation checkpointing, checkpoint cadence, a stop step) and
+    JSON or filled defaults leave the id as it is; an init flag or eval budget changes it; a config with an unknown
+    or missing field is refused."""
+    config = sweep.generate("small", "W", "grid", Path("/nonexistent"))[0]
+    rid = sweep.recipe_id(config)
+    executed = {"name": "x", "micro_seqs": 1, "compile": False, "act_ckpt": True, "ckpt_minutes": 1, "stop_at_step": 3}
+    assert sweep.recipe_id({**config, **executed}) == rid == config["recipe"]
+    assert sweep.recipe_id(json.loads(json.dumps(config))) == rid
+    assert sweep.recipe_id({**config, "nested_init": False, "role_lr": None}) == rid
+    assert sweep.recipe_id({**config, "nested_init": True}) != rid != sweep.recipe_id({**config, "final_eval_tokens": 4096})
+    with pytest.raises(ValueError, match="not a release run config"):
+        sweep.recipe_id({**config, "unknown": 1})
+    with pytest.raises(ValueError, match="not a release run config"):
+        sweep.recipe_id({key: value for key, value in config.items() if key != "betas"})
 
 
 def test_authorize_holds_a_run_to_stage_1bs_calibration(tmp_path, monkeypatch):

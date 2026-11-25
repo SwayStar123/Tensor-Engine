@@ -5,6 +5,7 @@ import json
 import math
 import random
 
+from experiments import verdicts
 from experiments.release import sweep
 
 
@@ -62,3 +63,9 @@ def planted_result(config, engine_drift=0.0, noise=True):
 def write_planted(root, configs, engine_drift=0.0, noise=True):
     for config in configs:
         write_run(root, config, **planted_result(config, engine_drift, noise))
+
+
+def due_looks(variant, stage, results):
+    """The configs of every sequential look due now (P's κ looks, W's later regret looks; one phase per look)."""
+    prefix, count = {"P": ("kappa-seeds", len(verdicts.LOOKS)), "W": ("w-seeds", len(verdicts.DRIFT_LOOKS) - 1)}[stage]
+    return [c for look in range(1, count + 1) for c in sweep.generate(variant, stage, f"{prefix}-{look}", results)]
