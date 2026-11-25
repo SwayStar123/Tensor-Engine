@@ -79,7 +79,8 @@ def out_weight(con, k: int, n_step: int, pi: torch.Tensor, lam_lr: float, eps: f
     x = f_c - f_r[:, None]
     a = gain(x, classes, pi, k, held_targets)
     b = ((x * x).sum(1) - x.sum(1) ** 2 / k) / k
-    return a, b, {"r_rest": r_r, "r_class_max": float(r_c.max()), "D": len(classes)}
+    return a, b, {"r_rest": r_r, "r_class_max": float(r_c.max()), "D": len(classes),
+                  "a_integrated": None if held_targets is None else gain(x, classes, pi, k)}
 
 
 def norm_weight(con, k: int, n_step: int, pi: torch.Tensor, eta: float, sigma_w: float, vn: float, lam: float,
@@ -125,4 +126,5 @@ def norm_weight(con, k: int, n_step: int, pi: torch.Tensor, eta: float, sigma_w:
     b_perp = (k - 1) / k * vn * (1 - drop + lam ** 2) * kt_aa      # `_perp` corrected: the whole self-term, D-free
     return a, b_coh, b_perp, {"lam_min_cov": lam_min, "eps_r_max": r_hi, "psi2_drop": drop,
                                "norm_m_cv": float(norms.std() / norms.mean()),
-                               "a_half_diff": float((a_halves[0] - a_halves[1]).mean())}
+                               "a_half_diff": float((a_halves[0] - a_halves[1]).mean()),
+                               "a_integrated": None if held_targets is None else gain(x, classes, pi, k)}

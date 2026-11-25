@@ -68,13 +68,15 @@ def evaluate(ids_step, y_step, ids_held, law, recursion, const, gen, norm_sample
     kt_aa = gram["hh_diag"]
     a_n, b_c, b_p, d_n = fn.norm_weight(con, k, n_step, law, const["eta"], const["sigma_w"], const["vn"],
                                         const["lam_decay"], const["eps"], kt_aa, norm_samples, gen, held)
+    integrated = {f"{name}_integrated": d.pop("a_integrated") for name, d in (("a_out", d_o), ("a_norm", d_n))}
+    integrated = {name: v for name, v in integrated.items() if v is not None}    # real text: held target over pi
     info.update(out=d_o, norm=d_n, total_s=time.time() - t0,
                 maxrss_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
     pos = torch.arange(ids_held.shape[1]).repeat(ids_held.shape[0])
     strata = coincidences(ids_step, y_step, ids_held, y_held, k)
     count = strata.pop("n_in")
-    return {**strata, "a_out": a_o, "b_out": b_o, "a_norm": a_n, "b_norm_coh": b_c, "b_perp": b_p, "count": count,
-            "pos": pos}, info
+    return {**strata, **integrated, "a_out": a_o, "b_out": b_o, "a_norm": a_n, "b_norm_coh": b_c, "b_perp": b_p,
+            "count": count, "pos": pos}, info
 
 
 def main():
@@ -121,7 +123,8 @@ def main():
                              gen if a.rep == 0 else torch.Generator().manual_seed(10 ** 6 * a.rep + seed), y_held=y_held)
         np.savez(out / f"batch_{seed}.npz", perp_fixed=np.array(2), **{k: v.numpy() for k, v in res.items()})
         (out / f"batch_{seed}.json").write_text(json.dumps(info, indent=1))
-        m = {k: float(v.double().mean()) for k, v in res.items() if k not in ("count", "pos") and not k.startswith("n_")}
+        m = {k: float(v.double().mean()) for k, v in res.items()
+             if k not in ("count", "pos") and not k.startswith("n_") and "integrated" not in k}
         print(f"seed {seed}: " + " ".join(f"{k} {v:.6g}" for k, v in m.items()) + f"  ({info['total_s']:.0f} s)",
               flush=True)
 

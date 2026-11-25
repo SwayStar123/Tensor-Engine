@@ -169,17 +169,22 @@ weights of (n_bg, n_in) are exact under the model: n_bg ~ Bin(N, p_ij), and n_in
 The model ignores within-window dependence. Targets are the inputs shifted by one, so a window's target and input
 multisets share 31 of 32 tokens, and documents are bursty. I measured that error instead of bounding it: the same
 strata's frequencies over 2000 sampled real batches (MC se ≤ 2e-4) differ from the model by
-- **+0.0056 on "input absent" (0.3206 vs 0.3150)** and −0.0057 on n_in ∈ [1, 3) (burstiness clumps the counts);
-- ≤ 1e-3 on the bigram strata.
+- **up to 6e-3 on two of the 2-D cells used** (bg 0 / in 0: 0.3206 vs 0.3150; bg 0 / in [1, 3): 0.1441 vs 0.1493),
+  since burstiness clumps the counts;
+- up to 1.5e-3 on the bigram-count marginal (referee, 3000 batches).
 
-Both weight sets are reported. κ moves by ≤ 0.3% between them (pooled κ_out 3.337 vs 3.345, κ_norm 3.628 vs 3.635),
-far below the se.
+The model therefore moves κ by about 0.5%: pooled κ_out 3.337 → 3.352 and κ_norm 3.628 → 3.647 with the referee's
+3000-batch real weights. That is under 1 se.
+
+**The empirical weights (sampled real batches, no model) are primary.** The model weights are reported as the
+enumeration check (`runs/aggregate_text.log`).
 
 The model makes the four 1-D count laws identical: P(absent) = 0.31501 for each of n_in, n_tgt, n_ti and n_it. In
 reality they differ only through the shift, by < 1e-4.
 
-Primary estimator: post-stratification on (n_bg, n_in), 6 × 6 cells (27 with weight), with the model weights. A cell
-empty in a block has its weight moved to the nearest non-empty n_in cell of its n_bg row: 7e-6 of weight in every block.
+Primary estimator: post-stratification on (n_bg, n_in), 6 × 6 cells (27 with weight), with the empirical weights. A
+cell empty in a block has its weight moved to the nearest non-empty n_in cell of its n_bg row: 1.5e-5 of weight in
+every block.
 
 **Contributions** (pooled 20 batches; model weight; per-cell means and contributions in `runs/aggregate_text.log`):
 
@@ -193,35 +198,35 @@ empty in a block has its weight moved to the nearest non-empty n_in cell of its 
 The held target must be among the step targets: n_tgt = 0 contributes ≈ 0 to a, since X is zero off C. Most of a
 comes from held positions whose own bigram occurs in the step batch.
 
-**κ per block and pooled** (± batch-jackknife se; model weights):
+**κ per block and pooled.** Weights are empirical. The pooled ± is the delete-one-batch jackknife. A block's ± is the
+pooled se scaled by √(n_pooled / n_block): a 5-batch jackknife has 4 dof, and the referee found it understated block
+A's κ_out se threefold.
 
 | block (seeds) | batches | a_out | b_out | a_norm | κ_out | κ_norm |
 |---|---|---|---|---|---|---|
-| A (300–304) | 5 | 30.93 ± 0.14 | 101.5 ± 0.7 | 0.0947 ± 0.0017 | **3.281 ± 0.016** (0.5%) | **3.552 ± 0.064** (1.8%) |
-| B (310–319) | 10 | 30.50 ± 0.14 | 101.8 ± 1.2 | 0.0921 ± 0.0017 | **3.336 ± 0.036** (1.1%) | **3.655 ± 0.067** (1.8%) |
-| C (320–324) | 5 | 30.37 ± 0.25 | 103.0 ± 1.7 | 0.0923 ± 0.0012 | **3.391 ± 0.069** (2.0%) | **3.645 ± 0.046** (1.3%) |
-| pooled | 20 | 30.57 ± 0.10 | 102.0 ± 0.7 | 0.0928 ± 0.0010 | **3.337 ± 0.026** | **3.628 ± 0.038** |
-| pooled, plain mean | 20 | | | | 3.359 ± 0.027 | 3.722 ± 0.037 |
-| pooled, sampled-stream weights | 20 | 30.51 ± 0.10 | 102.1 ± 0.7 | 0.0926 ± 0.0010 | 3.345 ± 0.026 | 3.635 ± 0.038 |
+| A (300–305) | 6 | 30.78 ± 0.18 | 101.5 ± 1.3 | 0.0946 ± 0.0017 | **3.296 ± 0.046** (1.4%) | **3.556 ± 0.068** (1.9%) |
+| B (310–319) | 10 | 30.44 ± 0.14 | 101.8 ± 1.0 | 0.0919 ± 0.0013 | **3.345 ± 0.036** (1.1%) | **3.662 ± 0.053** (1.4%) |
+| C (320–324) | 5 | 30.31 ± 0.20 | 103.0 ± 1.4 | 0.0921 ± 0.0019 | **3.400 ± 0.050** (1.5%) | **3.652 ± 0.075** (2.1%) |
+| pooled | 21 | 30.50 ± 0.10 | 102.0 ± 0.7 | 0.0927 ± 0.0009 | **3.344 ± 0.025** | **3.630 ± 0.036** |
+| pooled, model weights | 21 | | | | 3.336 | 3.623 |
+| pooled, plain mean | 21 | | | | 3.353 ± 0.026 | 3.710 ± 0.037 |
 
 b_norm = 0.33653 throughout (b_coh about 1.6e-5). κ_norm is finite-shape, as in §3.
-- **Block agreement:** the three blocks agree within 2σ (κ_out 3.28–3.39, κ_norm 3.55–3.66).
-- **Precision per block:** every block meets se ≤ 2% on both κ (κ_out 0.5–2.0%, κ_norm 1.3–1.8%). Block B needed 10
-  batches: at 5 its κ_norm se was 2.9%, with a stratum empty (9e-4 of weight collapsed onto a neighbour); at 10 none
-  is empty.
-- **Batches needed:** one batch carries about 1–4.5% se on κ_out and about 3–6% on κ_norm, so a 2% block needs about
-  5–10 batches.
-- **Plain vs stratified:** the plain κ_norm sits 2.6% above the stratified one. As in §3, that is held-frequency noise
-  in the bigram strata, which the exact weights remove.
+- **Block agreement:** blocks against pooled give χ² = 2.3 (κ_out) and 1.6 (κ_norm) on 2 dof: consistent.
+- **Precision per block:** with the pooled per-batch spread (sd 0.11 on κ_out, 0.17 on κ_norm), a 2% κ_norm se needs 6
+  batches. Block C has 5 until seed 325 lands (queued, `queue_hybrid.sh`); A and B meet it.
+- **Plain vs stratified:** the plain κ_norm sits 2.2% above the stratified one (+0.08 ± 0.04, referee). That is
+  *consistent with* held-frequency noise in the bigram strata at about 2σ, not established; post-stratification
+  barely cuts the se here.
 
 **Against the i.i.d. law (same estimator).** i.i.d. law (stratified, (K−1)/K b_perp): κ_out 5.26 ± 0.02, κ_norm
 10.16 ± 0.09. Real text: 3.34 ± 0.03 and 3.63 ± 0.04, ratios 0.63 and 0.36.
 - **b barely changes:** b_out 102.0 vs 99.7 (+2%, step-target structure), and b_norm is the same.
 - **a carries the whole difference:** a_out ×1.61, a_norm ×2.80.
-- **The mechanism is the referee's decomposition** (`kappa_trained_batch_referee.md` §6, one Gram of seed 300 under
-  target variants): text inputs with i.i.d.-like targets (step targets permuted or drawn from the law, held target
-  integrated) give κ within about 5% of the i.i.d. law. Real co-occurrence of inputs alone is not the driver. Breaking
-  only the held position's own input→target link takes a_out from 30.3 to 18.7.
+- **The target-variant decomposition** (`kappa_trained_batch_referee.md` §6) is one batch (seed 300). Not a finding
+  yet: there, text inputs with i.i.d.-like targets came within about 5% of the i.i.d. law, and integrating the held
+  target took a_out from 30.3 to 16.3. The three-seed rerun is queued: seeds 300, 305 and 325 now save a with the held
+  target integrated over the unigram law (`a_*_integrated`; `aggregate_text.py` reports it).
 - **The strata above locate it:** the 17.5% of held positions whose own bigram is in the step batch carry 78% of
   a_out and 94% of a_norm. The step pushes the logit of the target that followed the same input, and the held
   position's actual next token is often that target. Under the checkout's i.i.d. `DataLaw` the held target is
@@ -232,7 +237,8 @@ b_norm = 0.33653 throughout (b_coh about 1.6e-5). κ_norm is finite-shape, as in
 ## 8. Open / not done
 
 - B = 4 validation: killed by the OOM killer under the shared VM; not rerun within the wall-time budget.
-- Three seed blocks on real text (§7: 5 + 10 + 5 batches); 7 i.i.d. batches (one block). Validation: 5 replicas at B = 1, 2 at B = 2.
+- Three seed blocks on real text (§7: 6 + 10 + 5 batches); 7 i.i.d. batches (one block, `runs/aggregate_h256.log`
+  regenerated: κ_norm 10.16). Validation: 5 replicas at B = 1, 2 at B = 2.
 - Real-text cost: 293–421 s per batch (2 threads, peak RSS 4.0 GB). A 5-batch block is about 30 min of compute; block B
   (10 batches) about 62 min. Wall time under the shared lock was far longer. Strata: enumeration over
   5.9M bigrams plus 2000 sampled batches, a few minutes.

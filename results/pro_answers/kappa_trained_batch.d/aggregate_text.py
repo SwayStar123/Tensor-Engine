@@ -1,8 +1,11 @@
-"""Real-text κ per seed block and pooled: post-stratified on (n_bg, n_in) with the weights of `text_strata.py` (model
-weights primary, the sampled-stream weights as the check), batch-jackknife se; plus the plain mean and each 1-D
-stratification's table (weight, stratum mean, contribution).
+"""Real-text κ per seed block and pooled: post-stratified on (n_bg, n_in) with the weights of `text_strata.py`
+(primary: the frequencies over sampled real batches, no model; check: the i.i.d.-bigram enumeration). The se is the
+delete-one-batch jackknife of the pooled estimate; a block's se is the pooled one scaled to the block's batch count
+(sqrt(n_pooled / n_block)), since a 5-batch jackknife has 4 degrees of freedom. Blocks are checked against the pooled
+value (chi^2). With several run directories (dense first), κ_first / κ_other is paired on the shared seeds. Real text
+also carries a with the held target integrated over the unigram law (`*_integrated`), the input-target link removed.
 
-    python aggregate_text.py runs/text   -> printed tables, runs/text/aggregate_text.json
+    python aggregate_text.py runs/text [runs/text_gdn runs/text_kda]   -> printed tables, <dir>/aggregate_text.json
 """
 import json
 import math
@@ -73,50 +76,114 @@ def estimates(batches, weights):
     return res
 
 
+ROLES = ("kappa_out", "kappa_norm")
+
+
+def kappa(bs, weights, role, key_a=None):
+    cols = len(IN) - 1
+    return post(bs, weights, key=f"b_{role}", cols=cols)[0] / post(bs, weights, key=key_a or f"a_{role}", cols=cols)[0]
+
+
+def summary(data, weights, label):
+    """Per block and pooled: (value, se from the pooled spread) of a, b and κ; chi^2 of the blocks against pooled."""
+    pooled = [data[k] for k in sorted(data)]
+    n = len(pooled)
+    rows = {"pooled": estimates(pooled, weights)}
+    out = {}
+    for name, seeds in BLOCKS.items():
+        bs = [data[k] for k in seeds if k in data]
+        if bs:
+            rows[name] = {key: (estimates(bs, weights)[key][0] if len(bs) > 1 else post(bs, weights, key=key,
+                                                                                         cols=len(IN) - 1)[0],
+                                rows["pooled"][key][1] * math.sqrt(n / len(bs)))
+                          for key in rows["pooled"] if not key.endswith("_plain")} | {"batches": len(bs)}
+    for name, r in rows.items():
+        r = dict(r)
+        nb = r.pop("batches", n)
+        out[name] = {"batches": nb, **{k: list(v) for k, v in r.items()}}
+        print(f"{label} {name} ({nb} batches): " + "  ".join(
+            f"{k} {r[k][0]:.5g}±{r[k][1]:.2g}" for k in ("a_out", "b_out", "a_norm", "b_norm", *ROLES)), flush=True)
+    for role in ROLES:
+        chi2 = sum(((rows[b][role][0] - rows["pooled"][role][0]) / rows[b][role][1]) ** 2 for b in BLOCKS if b in rows)
+        print(f"{label} {role}: blocks against pooled chi^2 {chi2:.2f} on {sum(b in rows for b in BLOCKS) - 1} dof"
+              f" (pooled-spread se); plain {rows['pooled'][role + '_plain'][0]:.5g}±{rows['pooled'][role + '_plain'][1]:.2g}")
+    return out
+
+
+def paired(first, other, weights, label):
+    """κ_first / κ_other per role on the shared seeds: pooled jackknife, block se from the pooled spread."""
+    seeds = sorted(set(first) & set(other))
+    pairs = [(first[k], other[k]) for k in seeds]
+    out = {}
+    for role in ("out", "norm"):
+        f = (lambda ps: kappa([p[0] for p in ps], weights, role) / kappa([p[1] for p in ps], weights, role))
+        value, se = jack(pairs, f)
+        out[role] = {"pooled": [value, se, len(pairs)]}
+        line = f"{label} kappa_{role} ratio: pooled {value:.4g}±{se:.2g} ({len(pairs)} paired batches)"
+        for name, block in BLOCKS.items():
+            ps = [p for k, p in zip(seeds, pairs) if k in block]
+            if ps:
+                bse = se * math.sqrt(len(pairs) / len(ps))
+                out[role][name] = [f(ps), bse, len(ps)]
+                line += f"; {name} {f(ps):.4g}±{bse:.2g} ({len(ps)})"
+        print(line, flush=True)
+    return out
+
+
 def main():
-    d = sys.argv[1]
-    data = load(d)
+    dirs = sys.argv[1:]
     s = json.loads((HERE / "text_strata.json").read_text())
-    report = {}
-    for wname in ("w2", "w2_empirical"):
-        print(f"== weights: {wname}")
-        for name, seeds in [*BLOCKS.items(), ("pooled", range(300, 330))]:
-            bs = [data[k] for k in seeds if k in data]
-            if len(bs) < 2:
-                continue
-            r = estimates(bs, s[wname])
-            report[f"{wname}/{name}"] = {"batches": len(bs), **{k: list(v) for k, v in r.items()}}
-            print(f"{name} ({len(bs)} batches): " + "  ".join(
-                f"{k} {r[k][0]:.5g}±{r[k][1]:.2g}" for k in ("a_out", "b_out", "a_norm", "b_norm",
-                                                              "kappa_out", "kappa_norm", "kappa_out_plain",
-                                                              "kappa_norm_plain")), flush=True)
+    runs = {d: load(d) for d in dirs}
+    for d, data in runs.items():
+        report = {}
+        for wname, label in (("w2_empirical", "empirical weights (primary)"), ("w2", "model weights")):
+            report[wname] = summary(data, s[wname], f"{Path(d).name} [{label}]")
+        bs = [data[k] for k in sorted(data) if "a_out_integrated" in data[k]]
+        if len(bs) >= 2:
+            w = s["w2_empirical"]
+            for role in ("out", "norm"):
+                a, se = jack(bs, lambda b: post(b, w, key=f"a_{role}", cols=len(IN) - 1)[0])
+                ai, sei = jack(bs, lambda b: post(b, w, key=f"a_{role}_integrated", cols=len(IN) - 1)[0])
+                k_i = jack(bs, lambda b: kappa(b, w, role, f"a_{role}_integrated"))
+                report[f"integrated_{role}"] = [ai, sei, k_i[0], k_i[1]]
+                print(f"{Path(d).name}: held target integrated over the unigram law ({len(bs)} batches): a_{role} "
+                      f"{ai:.5g}±{sei:.2g} against actual {a:.5g}±{se:.2g}; kappa_{role} {k_i[0]:.5g}±{k_i[1]:.2g}")
+        if d != dirs[0]:
+            report["ratio"] = paired(runs[dirs[0]], data, s["w2_empirical"],
+                                     f"{Path(dirs[0]).name}/{Path(d).name} [empirical weights]")
+        for name in BLOCKS:
+            moved = post([data[k] for k in BLOCKS[name] if k in data], s["w2_empirical"], cols=len(IN) - 1)[2] \
+                if any(k in data for k in BLOCKS[name]) else 0.0
+            print(f"{Path(d).name} {name}: weight of empty strata collapsed onto a neighbour: {moved:.2e}")
+        tables(data, s, Path(d).name)
+        Path(d, "aggregate_text.json").write_text(json.dumps(report, indent=1))
+
+
+def tables(data, s, label):
     bs = list(data.values())
-    for name, seeds in [*BLOCKS.items(), ("pooled", range(300, 330))]:
-        moved = post([data[k] for k in seeds if k in data], s["w2"], cols=len(IN) - 1)[2]
-        print(f"{name}: model weight of empty strata collapsed onto a neighbour: {moved:.2e}")
-    print("2-D strata (n_bg bin, n_in bin): model weight, empirical weight, pooled mean a_out / b_out / a_norm, "
-          "contribution to a_out / b_out / a_norm")
-    w, we = np.asarray(s["w2"]).ravel(), np.asarray(s["w2_empirical"]).ravel()
-    tabs = {key: post(bs, s["w2"], key=key, cols=len(IN) - 1)[1] for key in KEYS}
+    print(f"{label}: 2-D strata (n_bg bin, n_in bin): empirical weight, model weight, pooled mean a_out / b_out / "
+          "a_norm, contribution (empirical weight) to a_out / b_out / a_norm")
+    w, wm = np.asarray(s["w2_empirical"]).ravel(), np.asarray(s["w2"]).ravel()
+    tabs = {key: post(bs, s["w2_empirical"], key=key, cols=len(IN) - 1)[1] for key in KEYS}
     for c in range(len(w)):
         a, b = divmod(c, len(IN) - 1)
         if w[c] < 1e-6 and np.isnan(tabs["a_out"][c]):
             continue
-        print(f"bg[{BG[a]},{BG[a + 1]}) in[{IN[b]},{IN[b + 1]}) {w[c]:.5f} {we[c]:.5f}  " +
+        print(f"bg[{BG[a]},{BG[a + 1]}) in[{IN[b]},{IN[b + 1]}) {w[c]:.5f} {wm[c]:.5f}  " +
               " / ".join(f"{tabs[k][c]:.4g}" for k in ("a_out", "b_out", "a_norm")) + "  " +
               " / ".join(f"{w[c] * tabs[k][c]:.4g}" for k in ("a_out", "b_out", "a_norm")))
     for name in ("n_in", "n_tgt", "n_ti", "n_it", "n_bg"):
         bins = BG if name == "n_bg" else IN
         for z in bs:
             z["f"] = np.searchsorted(bins, z[name], side="right") - 1
-        wm = s["marginals"][name]
-        print(f"-- 1-D {name}: [lo,hi) model weight / empirical, mean a_out, contribution a_out / b_out / a_norm")
-        means = {key: post(bs, wm, "f", key)[1] for key in KEYS}
+        we = s["marginals_empirical"][name][0]
+        print(f"-- {label} 1-D {name}: [lo,hi) empirical / model weight, mean a_out, contribution a_out / b_out / "
+              "a_norm")
+        means = {key: post(bs, we, "f", key)[1] for key in KEYS}
         for j in range(len(bins) - 1):
-            print(f"  [{bins[j]},{bins[j + 1]}) {wm[j]:.5f}/{s['marginals_empirical'][name][0][j]:.5f}  "
-                  f"{means['a_out'][j]:.4g}  " + " / ".join(f"{wm[j] * means[k][j]:.4g}"
+            print(f"  [{bins[j]},{bins[j + 1]}) {we[j]:.5f}/{s['marginals'][name][j]:.5f}  "
+                  f"{means['a_out'][j]:.4g}  " + " / ".join(f"{we[j] * means[k][j]:.4g}"
                                                            for k in ("a_out", "b_out", "a_norm")))
-    Path(d, "aggregate_text.json").write_text(json.dumps(report, indent=1))
 
 
 if __name__ == "__main__":
