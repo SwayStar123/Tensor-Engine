@@ -192,7 +192,7 @@ def _measure_block(graph, d, reached, optimizer, axis, ratios, seeds: range, ste
         "nulls": nulls})
     data, rejected = _clean(graph, data)
     checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
-                                                                 executed, step=step)}
+                                                                 executed, step=step, forward_step=step)}
     compared = {key for key, c in checks.items() if c.undetermined is None}
     values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
     skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
