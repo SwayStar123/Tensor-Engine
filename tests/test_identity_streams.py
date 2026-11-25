@@ -1,12 +1,12 @@
 """Which streams carry their start's change to every view (`roles.identity_streams`), and the non-lazy rows reading it
-(`solve._start_change_read`): archfuzz seed 430's gainless pre-norm stacks."""
+(`solve._carry_start_change`): archfuzz seed 430's gainless pre-norm stacks."""
 import itertools
 
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, roles, trace
+from tensor_engine import ADAM, Graph, Mono, derive_for, roles, solve, trace
 from tensor_engine.primitives import of
 from tests.test_frontend_postnorm import PostNorm, example as post_norm_example
 from tests.test_hyper_depth_tied import input_written_graph
@@ -124,3 +124,65 @@ def test_only_a_gainless_norm_reads_its_start_change(gain):
     else:
         assert set(derived.carried_reads) == norms and norms
         assert len(uses) == 1 and all(f"{name} (non-lazy, its stream" in uses[0] for name in norms)
+
+
+BODIES = {
+    "chain": lambda block, x: torch.roll(torch.relu(x), 1, -2),
+    "parameterised": lambda block, x: torch.relu(block.inner(torch.relu(x))),
+    "masked": lambda block, x: x * block.mask,
+    "roll_difference": lambda block, x: x - torch.roll(x, 1, -2),
+    "relu_difference": lambda block, x: torch.relu(x) - x,
+}
+
+
+def bodied_stack(body):
+    """A stack of ``x + proj(body(x))`` blocks: ``body`` is what lies between the stream and ``proj``."""
+    class Block(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.inner, self.proj = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+            self.register_buffer("mask", torch.arange(6)[:, None] % 2 == 0)
+
+        def forward(self, x):
+            return x + self.proj(BODIES[body](self, x))
+
+    class Stack(nn.Module):
+        def __init__(self, width=16, depth=1):
+            super().__init__()
+            self.embed = nn.Embedding(32, width)
+            self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
+            self.head = nn.Linear(width, 8, bias=False)
+
+        def forward(self, ids):
+            x = self.embed(ids)
+            for block in self.blocks:
+                x = block(x)
+            return self.head(x)
+    return trace(Stack, lambda model: (torch.randint(0, 32, (2, 6)),), None, {"ids": "BT"},
+                 axes={"width": (16, 32), "depth": (1, 2)}).graph
+
+
+def carried_kinds(body):
+    graph = bodied_stack(body)
+    reads = derive_for(graph, ADAM).carried_reads
+    return sorted(op.kind for op in graph.ops if op.output.name in reads), sorted(set(reads.values()))
+
+
+@pytest.mark.parametrize("body, kinds", [
+    ("chain", ["act", "reshape", "spatial_transform"]),   # a relu, then a roll (its layout and its shift)
+    ("parameterised", ["act"]),                           # the relu after `inner` reads no start change
+    ("masked", ["scale"]),                                # a fixed mask: a scale of the start's change
+    # two copies of one start's change meet at the difference (they can cancel: ``h - h``), which reads none
+    ("roll_difference", ["reshape", "scale", "spatial_transform"]),
+    ("relu_difference", ["act", "scale"]),
+])
+def test_a_start_change_flows_through_parameter_free_ops_until_a_parameter_or_a_meeting(body, kinds):
+    assert carried_kinds(body) == (kinds, ["blocks.stream"])
+
+
+def test_an_op_reading_an_unattained_claim_ends_the_chain(monkeypatch):
+    """Its change is not known attained: neither it nor the ops after it read the start's change."""
+    unattained = solve._unattained_inputs
+    monkeypatch.setattr(solve, "_unattained_inputs", lambda graph, op, used: frozenset({0}) if op.kind == "act"
+                        else unattained(graph, op, used))
+    assert carried_kinds("chain") == ([], [])

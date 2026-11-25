@@ -267,7 +267,7 @@ class Build:
     frozen_params: frozenset = field(compare=False)    # the parameters they bound (noise channels' rows aside)
     capped: frozenset = field(compare=False)    # `_LPContext.capped`
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
-    # the tensors whose non-lazy row reads their identity stream's start change (`_start_change_read`) -> the stream
+    # the tensors whose non-lazy row reads their identity stream's start change (`_carry_start_change`) -> the stream
     carried_reads: dict = field(compare=False)
 
     @cached_property
@@ -1506,7 +1506,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # Under non_lazy, built alike with and without the desiderata (their exact minimums are variables of both): the
     # identity streams' starts (`roles.identity_streams`); their operands -> each one's whole change at exact scales
     # per channel ({}: none); a start -> its attained change as a view of its stream receives it; a parameter-free op's
-    # output -> (its streams, the part of its change built from their starts' changes) (`_start_change_read`); the
+    # output -> (its streams, the part of its change built from their starts' changes) (`_carry_start_change`); the
     # tensors whose non-lazy row reads it -> their streams
     non_lazy = "non_lazy" in a.desiderata
     starts = identity_streams(graph) if non_lazy else frozenset()
@@ -1696,15 +1696,13 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 start_inputs[out] = at_exact if whole and None not in exact_inputs else {}
             at_exact = at_exact if with_desiderata else None
         learns = non_lazy and not _in_stream(op) and attained
-        streams, carried = ((), {}) if not learns or op.param is not None or id(op) in maps else _start_change_read(
-            op, operand_xs, start_changes, carried_of, ctx, exact)
-        if any(carried.values()):
-            carried_of[out] = streams, carried
-        carried = [term for terms in carried.values() for term in terms]
+        if learns and op.param is None and id(op) not in maps:
+            _carry_start_change(op, operand_xs, start_changes, carried_of, ctx, exact)
+        start_terms = [term for terms in carried_of[out][1].values() for term in terms] if out in carried_of else []
         if with_desiderata and learns:
-            own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP] + carried
-            if carried and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
-                carried_reads[out.name] = ", ".join(streams)
+            own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP] + start_terms
+            if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
+                carried_reads[out.name] = ", ".join(carried_of[out][0])
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
             for f in init if own else ():
@@ -8052,22 +8050,22 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
     return fractions, issues
 
 
-def _start_change_read(op: Op, xs: list, start_changes: dict[Tensor, dict], carried_of: dict[Tensor, tuple], ctx,
-                       exact: dict) -> tuple[tuple, dict]:
-    """A parameter-free op's change per channel from the attained change of the start of each identity stream it reads
-    (``start_changes``, `roles.identity_streams`), directly or through parameter-free ops (``carried_of``: their
-    streams and such changes), at its inputs' exact forward scales (`_attained_runs`): every view of such a stream is
-    its start plus the blocks' writes, so the start's change reaches it whole, a lower bound of the stream's grown
-    change (``S``, an upper bound) beside its init-map change (``Sprop``). Behind a map (post-norm, nGPT) a change
-    passes once only as a bound and a normaliser erases a write's radial part: not read. Returns the streams' names
-    and the change."""
-    reads = {t: ((Graph.stream_of(t).name,), start_changes[Graph.stream_of(t)]) for t in rules.operands(op)
-             if t.producer is not None and _in_stream(t.producer) and Graph.stream_of(t) in start_changes}
-    reads |= {t: carried_of[t] for t in rules.operands(op) if t in carried_of}
-    if not reads:
-        return (), {}
-    streams = tuple(dict.fromkeys(name for names, _ in reads.values() for name in names))
-    return streams, _attained_runs(op, xs, {t: change for t, (_, change) in reads.items()}, ctx, exact)
+def _carry_start_change(op: Op, xs: list, start_changes: dict[Tensor, dict], carried_of: dict[Tensor, tuple], ctx,
+                        exact: dict) -> None:
+    """Into ``carried_of`` (a tensor -> its streams and the part of its change per channel built from their starts'
+    changes): ``op``'s, by its rule from its operands' (a view of an identity stream: its start's, ``start_changes``;
+    else their own ``carried_of``) at exact scales (`_attained_runs`). Every view of an identity stream is its start
+    plus the blocks' writes, so the start's change reaches it whole, a lower bound of its grown change ``S``. Where two
+    operands carry one start's change none is kept: those copies can cancel (``h - h``)."""
+    reads = [(t, (Graph.stream_of(t).name,), start_changes[Graph.stream_of(t)]) for t in rules.operands(op)
+             if t.producer is not None and _in_stream(t.producer) and Graph.stream_of(t) in start_changes]
+    reads += [(t, *carried_of[t]) for t in rules.operands(op) if t in carried_of]
+    streams = [name for _, names, _ in reads for name in names]
+    if not reads or len(streams) > len(set(streams)):
+        return
+    change = _attained_runs(op, xs, {t: change for t, _, change in reads}, ctx, exact)
+    if any(change.values()):
+        carried_of[op.output] = tuple(dict.fromkeys(streams)), change
 
 
 def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:
