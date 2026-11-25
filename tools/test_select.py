@@ -459,10 +459,9 @@ def map_select(dep_map: dict, root: Path = ROOT) -> dict[str, str]:
     for file, window in windows.items():
         if file not in module_level and (reason := change.hit(window)):
             module_level[file] = f"the import of {file} {reason}"
-    for file in dep_map["preloaded"]:       # imported before recording: what its import ran is unknown
-        if file not in module_level and (hit := sorted(graph.closure(file) & change.paths if file in graph.files
-                                                       else {file})):
-            module_level[file] = f"{hit[0]} changed (reached from {file}, imported before recording)"
+    preloaded = set(dep_map["preloaded"])     # imported before recording: their imports ran only each other's code
+    if hit := sorted(preloaded & change.paths):
+        module_level |= {file: f"{hit[0]} changed (imported before recording)" for file in preloaded - module_level.keys()}
     edges = collections.defaultdict(set, {file: set(targets) for file, targets in graph.top.items()})
     for file, window in windows.items():
         edges[file].update(*map(graph.resolve, window.get("imports", ())))
