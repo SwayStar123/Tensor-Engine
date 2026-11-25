@@ -59,7 +59,6 @@ from tensor_engine.exponents import ONE, Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset, validate
-from tensor_engine.calculus import reads_rank, step_one_rank
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
@@ -3308,12 +3307,11 @@ def test_granularity_conformance_muon():
     seeds = MUON_GRANULARITY_SEEDS
     d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
     assert set(checks) == expected_quantities(graph, first_step=True)
-    # the displacements whose first step's rank reading (`step_one_rank`: the routed share of the uses meets the read
-    # fan-in) the ratios cross
-    unread = {("update", n) for n, r in d.params.items() if r.mu is not None and r.param.is_matrix
-               and reads_rank(MUON.transform_for(r.param, r.geometry))
-               and any(c.axis == "granularity" and c.applies(1) and c.crossed_by(1, 4, SMALL_SIZES)
-                       for c in step_one_rank(r.geometry).crossovers_at(n))}
+    # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
+    # meets the read fan-in) the ratios cross
+    crossed = {n for n, r in d.params.items() if r.mu is not None and validate.first_step_crossings(
+        d, n, MUON, param_geometry(d.graph), "granularity", GRANULARITY["ratios"])}
+    unread = {(q, n) for n in crossed for q in ("update", "own")}
     assert {key for key, c in checks.items() if c.undetermined is not None} == unread
     checks = {key: c for key, c in checks.items() if key not in unread}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]

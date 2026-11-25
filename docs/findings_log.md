@@ -41,6 +41,23 @@ Null failures after: the release Llama proxy's own rows (below), zoo Llama's lis
   ± 0.04 vs −1): their inputs at init are near-degenerate averages, so the step runs below its counted rank.
 - The 593 / 603 SOAP / Shampoo refusals of #464 predate #426; left were convs (fixed: terms on output positions),
   routed members (now unchecked rows) and GPT's position table (1-D ids, fixed).
+- `FIRST_STEP_ALIGNMENT` (own rows' checked premise) on the release Llama proxy: wq / wk / wv / w1 / w3 / out
+  undetermined (refuted: their B·T rows overlap), wo / w2 hold and pass.
+- Diagnoses (probes; now strict xfails, owned by the lr-conformance lead):
+  - AdaMuon own rows: the polar of Sign(M) of k = 4 sign terms is unaligned below R_K(k), gain ∝ n^-1/2
+    (`SIGN_TERM_COUNT`); flat predicts −0.5, measured −0.6.
+  - depth_push / depth_stack pooled reads: `QUERY_UPDATE` reads block l = L, which conforms (−1.006); early blocks
+    dominate the pooled mean square (≈ −0.56). Not alignment.
+  - grouped W_block: P_eff read without its base count; B·T = 128 ≥ fans puts the sign gain in its diluted branch
+    (conforms at B·T = 2). W_o's own row: alignment refuted (undetermined).
+  - pool-compression pooled_bias: the sign step over B·T / r block instances dilutes coherence (B = 1 +0.05, 8 −0.28,
+    64 −0.45 vs 0). W_out's own row (Adam): alignment refuted.
+  - routed experts W_gate / W_up / W_down (Muon): routed pairs flat (conform), unrouted fall N^-1/2, pooled ≈ −0.42:
+    read the routed support entries or carry `MEMBER_CHANGE`.
+  - Muon granularity W_router: a harness bug, the own row was compared across the first step's rank crossover the
+    update row already refused; both now undetermined there (`validate.first_step_crossings`).
+  - SOAP c_proj / wo update: `DAMPING_ABOVE_ROUNDOFF` fails at step 1, float32 eigh on a steep attention-output
+    spectrum (σ2/σ1 ≈ 3e-2); a float64 replay gives exactly √r/n.
 
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
