@@ -209,7 +209,7 @@ b_norm = 0.33653 throughout (b_coh about 1.6e-5). κ_norm is finite-shape, as in
 - **Precision per block:** every block meets se ≤ 2% on both κ (κ_out 0.5–2.0%, κ_norm 1.3–1.8%). Block B needed 10
   batches: at 5 its κ_norm se was 2.9%, with a stratum empty (9e-4 of weight collapsed onto a neighbour); at 10 none
   is empty.
-- **Batches needed:** one batch carries about 1–4.5% se on κ_out and about 4–6% on κ_norm, so a 2% block needs about
+- **Batches needed:** one batch carries about 1–4.5% se on κ_out and about 3–6% on κ_norm, so a 2% block needs about
   5–10 batches.
 - **Plain vs stratified:** the plain κ_norm sits 2.6% above the stratified one. As in §3, that is held-frequency noise
   in the bigram strata, which the exact weights remove.
