@@ -3093,13 +3093,13 @@ class EpsReading(NamedTuple):
     """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
     onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
     whole parameter (``slice`` None) or of its row slice ``slice``; ``smallest_layer``: moved to a block parameter's
-    smallest layer, a bound on it (`Primitive.layer_spread`)."""
+    smallest layer, a bound on it, under this premise (`Primitive.layer_spread`)."""
     gradient: Mono | Envelope | None
     scale: str | None = None
     step: int | None = None
     bracket: str | None = None
     slice: str | None = None
-    smallest_layer: bool = False
+    smallest_layer: Stated | None = None
 
 
 def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
@@ -3122,7 +3122,8 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         return None
     slices = parts.slices_of(d.graph)
     from .roles import blocks       # (roles imports the primitives, as this module does)
-    layered = [op for block in blocks(d.graph).values() for op in block.ops if op.param is not None]
+    layered = [(op, spread) for block in blocks(d.graph).values() for op in block.ops if op.param is not None
+               if (spread := primitives.of(op).layer_spread(op, tuple(block.ops), d.graph)) is not None]
     found, by_slice, per_entry_names = {}, [], set()
     scales = (d.assumptions.gradient_scale.value, scale.value)
     for name in names:
@@ -3145,11 +3146,9 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
                      for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
                      for k, step in enumerate(steps, 1) if step[name] is not None]
         # a block parameter's readings at its smallest layer too (`Primitive.layer_spread`): the one eps damps most
-        spread = mono_min([s for op in layered if op.param.name == name
-                           if (s := primitives.of(op).layer_spread(op)) is not None] or [ONE])
-        found[name] = readings + ([] if spread == ONE else [
-            reading._replace(gradient=reading.gradient + spread, smallest_layer=True) for reading in readings
-            if reading.gradient is not None])
+        spreads = [spread for op, spread in layered if op.param.name == name]
+        found[name] = readings + [reading._replace(gradient=reading.gradient + factor, smallest_layer=premise)
+                                  for factor, premise in spreads for reading in readings if reading.gradient is not None]
     return found, by_slice, per_entry_names, sliced_regimes
 
 

@@ -1200,7 +1200,8 @@ class SecondMoment(Choice):
 
         if self is SecondMoment.ENTRY:
             state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
-            return state["v"] if eps is None else state["v"].add_(eps(state["v"]) * (1 - b2))
+            # v + (1 - b2) eps is eps added to this step's g^2 before the average: eps is compared with g^2
+            return state["v"] if eps is None else state["v"].add_(eps(g * g) * (1 - b2))
         square = g * g
         if eps is not None:
             square = square + eps(square)

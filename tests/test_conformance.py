@@ -2035,7 +2035,8 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
     assert measured(checks) == measured(base_checks)
     # a row the unmutated run already leaves undetermined fails either way: it detects nothing
     open_rows = {(c.quantity, c.name) for c in base_checks if c.undetermined is not None}
-    if validate.fired([c for c in checks if (c.quantity, c.name) not in open_rows], allowance):
+    level = validate.ERROR_RATE / validate.n_tests(checks)       # the full run's threshold, as production gates it
+    if validate.gate([c for c in checks if (c.quantity, c.name) not in open_rows], allowance, level)[0]:
         return True, None
     label = f"{kind} {rule} {sign:+d}/2"
     return False, _unexplained(label, base_checks, base_d, checks, d, allowance)

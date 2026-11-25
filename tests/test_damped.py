@@ -9,7 +9,7 @@ import torch
 import torch.nn as nn
 
 from experiments import eps_wave7
-from tensor_engine import derive_for, parameterize, validate
+from tensor_engine import Graph, derive_for, parameterize, validate
 from tensor_engine.calculus import (ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
 from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
@@ -117,16 +117,19 @@ def _self_weighted(x: torch.Tensor) -> float:
 @pytest.mark.parametrize("transform, expected", [
     (Elementwise(), lambda g: _self_weighted(g)),                                   # sqrt(v_hat) = |g| at step 1
     (Elementwise(power=2, moment="factored"), lambda g: _self_weighted(g * g)),     # eps1 on g^2
+    (Elementwise(power=2, moment="entry"), lambda g: _self_weighted(g * g)),        # on g^2, not (1 - b2) g^2
     (Kronecker(0.25, 0.25), lambda g: _self_weighted(torch.linalg.eigvalsh(g @ g.T))),
     (Orthogonal(), lambda g: Orthogonal().filtered(g.clone(), {}, BETAS).norm().item())],      # ||M||_F
-    ids=["adam", "adafactor", "shampoo", "muon"])
-def test_the_first_step_records_what_its_eps_is_added_to(transform, expected):
-    """Recomputed at step 1 without the record: Adam's |g|, Adafactor's g^2, Shampoo's left Gram G G^T's eigenvalues,
-    Muon's ||M||_F of its filtered momentum."""
+    ids=["adam", "adafactor", "entry square", "shampoo", "muon"])
+@pytest.mark.parametrize("b2", [0.99, 0.5])
+def test_the_first_step_records_what_its_eps_is_added_to(transform, expected, b2):
+    """Recomputed at step 1 without the record, at either beta clock: Adam's |g|, g^2 for an eps on the square (in eps's
+    units, whatever the average's (1 - b2)), Shampoo's left Gram G G^T's eigenvalues, Muon's ||M||_F of its filtered
+    momentum."""
     g = torch.randn(6, 5, dtype=torch.double, generator=torch.Generator().manual_seed(3))
     weight = nn.Parameter(torch.zeros(6, 5, dtype=torch.double))
-    opt = EngineOptimizer([{"params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-14, "lr": 1e-3}],
-                          record_damping=True)
+    opt = EngineOptimizer([{"params": [weight], "transform": transform, "betas": (BETAS[0], b2), "eps": 1e-14,
+                            "lr": 1e-3}], record_damping=True)
     weight.grad = g
     opt.step()
     assert opt.damped[weight][0][0].size() == pytest.approx(expected(g), rel=1e-9)
@@ -186,24 +189,57 @@ def test_the_limiting_unit_is_kept():
     assert units[:3] == pytest.approx([1.0, 1e-3, None]) and isinstance(units[3], validate.AtRoundoff)
     sizes, roundoff = validate.smallest_damped([{"w": [layer(1.0), layer(1e-5)]}], {})
     assert sizes == {"w": [1.0, math.inf]} and roundoff == {"w": {1: {0: pytest.approx(1e-5)}}}
-    assert validate.limiting_unit([(1.0, 1e-3, math.inf), (0.9, 2e-3, math.inf)]) == [1e-3, 2e-3]
-    assert validate.limiting_unit([(1.0, 0.5), (0.4, 0.6)]) == [1.0, 0.6]
-    assert validate.limiting_unit([(1.0, math.inf), (0.9, 0.1), (0.8, 0.2)]) == [1.0, 0.1, 0.2]     # its live units
+    assert validate.limiting_unit([(1.0, 1e-3, math.inf), (0.9, 2e-3, math.inf)]) == ([1e-3, 2e-3], False)
+    assert validate.limiting_unit([(1.0, 0.5), (0.4, 0.6)]) == ([1.0, 0.6], False)
+    assert validate.limiting_unit([(1.0, math.inf), (0.9, 0.1), (0.8, 0.2)]) == ([1.0, 0.1, 0.2], False)   # live units
+    # a sparse top-1 sweep: seed 0's only live expert no other seed routes to reads its own, flagged; none live reads 0
+    inf = math.inf
+    assert validate.limiting_unit([(0.3, inf, inf), (inf, 0.2, inf), (inf, 0.4, inf), (inf, inf, inf)]) == (
+        [0.3, 0.2, 0.4, 0.0], True)
 
 
 @pytest.mark.parametrize("wide, size, unmeasured", [
-    ([1e-14, 3e-14], math.inf, set()),          # shrinks with the dtype at both steps: an exact cancellation
-    ([None, None], math.inf, set()),            # nothing damped in float64
-    ([1.2e-5, 2.5e-5], 1.2e-5, set()),          # the same values: real, and gated at its smallest
-    ([1e-14, 2.5e-5], math.inf, {("w", 1)}),    # cancelled at one step, real at the other: unmeasured
-    ([4e-5, 2e-5], math.inf, {("w", 1)})])      # larger in float64: unmeasured
+    ([None, None], math.inf, set()),                                    # zero in float64: cancelled
+    ([validate.AtRoundoff(1e-14), None], math.inf, set()),              # at float64's roundoff: cancelled
+    ([6e-8, 9e-8], 6e-8, set()),                # resolved in float64 (below half its float32 value): real, gated
+    ([validate.AtRoundoff(1e-14), 9e-8], math.inf, {("w", 1)}),         # cancelled at one step only: unmeasured
+    ([None, None, 0.5], math.inf, {("w", 1)})])     # unit 0 moved: another path (a fresh top-k), unmeasured
 def test_a_unit_at_roundoff_is_read_again_in_float64(wide, size, unmeasured):
-    """`resolved_roundoff`: a float32 unit at roundoff at steps 0 and 1 is an exact cancellation, a real value or
-    unmeasured, by its float64 readings at those same steps."""
-    sizes, roundoff = {"w": [1.0, math.inf]}, {"w": {1: {0: 1e-5, 1: 2e-5}}}
-    steps = [{"w": [1.0, value]} for value in wide]
-    assert validate.resolved_roundoff(sizes, roundoff, steps) == unmeasured
+    """`resolved_roundoff`: a float32 unit at roundoff at steps 0 and 1 is an exact cancellation only at float64's
+    roundoff (or zero) on the same execution path, real where float64 resolves it, else unmeasured."""
+    sizes, roundoff = {"w": [1.0, math.inf]}, {"w": {1: {0: 1.8e-7, 1: 2e-7}}}
+    narrow = [{"w": [1.0, validate.AtRoundoff(low)]} for low in (1.8e-7, 2e-7)]
+    moved = len(wide) == 3
+    steps = [{"w": [wide[2] if moved else 1.0, value]} for value in wide[:2]]
+    assert validate.resolved_roundoff(sizes, roundoff, narrow, steps) == unmeasured
     assert sizes == {"w": [1.0, size]}
+
+
+def _encoder_decoder():
+    """An encoder's depth stack (axis enc) pushed by its block, then a decoder stream (axis dec) whose block reads the
+    completed stack through a norm."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "enc", depth=Mono.of(enc=1))
+    stack = g.depth_push(stack, g.linear(g.norm(g.depth_read(stack, "read_enc"), "ln_enc"), d, "W_enc"), "push")
+    m = g.stream(g.linear(g.norm(g.depth_read(stack, "enc_out"), "ln_e"), d, "merge"), "dec", depth=Mono.of(dec=1))
+    r = g.norm(g.depth_read(stack, "read_dec"), "ln_dec")
+    m = g.residual(m, g.linear(g.add(r, g.norm(m, "ln_m"), "mix"), d, "W_dec"), "dec.res", scale=None,
+                   free_axes=("dec",))
+    g.loss(g.linear(g.norm(m, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer():
+    """`DepthRead.layer_spread` (`QUERY_UPDATE`): the encoder block's read of the stack it pushes to is sized at its
+    smallest layer, n^-1 below; the decoder block reads the completed stack, the full history at every layer, and a
+    read outside any block has one layer: neither moves."""
+    from tensor_engine.solve import executed_eps_readings
+    d = derive_for(_encoder_decoder(), ADAM, init_independent_of=())
+    readings = executed_eps_readings(d, ADAM, ["read_enc", "read_dec", "enc_out"], frozenset())[0]
+    spread = {name: {r.smallest_layer.name for r in found if r.smallest_layer} for name, found in readings.items()}
+    assert spread == {"read_enc": {"query update as a readout"}, "read_dec": set(), "enc_out": set()}
+    assert parameterize(d, ADAM)["read_dec"].eps.get("enc") == Fraction(1, 2)
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
@@ -220,8 +256,8 @@ def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
 
 def test_a_unit_at_roundoff_is_reported_in_the_verdict():
     """A damped row whose units its dtype cannot resolve says so on its line and is not passed by `gate`."""
-    check = validate.Check("damped", "w", -1.0, -1.0, 0.01, 8, unmeasured="unmeasured (at roundoff): unit 0 at ratio 2")
-    assert "unmeasured (at roundoff)" in str(check) and validate.gate([check], 0.15) == ([], [str(check)])
+    check = validate.Check("damped", "w", -1.0, -1.0, 0.01, 8, unmeasured="unmeasured: unit 0 at roundoff at ratio 2")
+    assert "unmeasured: unit 0 at roundoff" in str(check) and validate.gate([check], 0.15) == ([], [str(check)])
 
 
 def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(monkeypatch):
@@ -344,6 +380,20 @@ def test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_
     checks = conformance(readout_into_stack(), ADAM, "depth", **STACK)
     assert all(c.bound is not None and c.bound.side == "lower" and c.incomplete for c in _damped(checks))
     assert not _gated(checks)[0]
+
+
+def test_a_training_scale_run_observes_only_the_steps_it_executes():
+    """A projection feeding a normaliser has a larger gradient at init than in training (tests/test_gradient_peak.py):
+    eps sized at the training reading is not observed by a fresh model's first step, whatever scale the rows compare
+    with, so the row is a lower bound ceiled at step one's reading, and it passes."""
+    from tests.test_gradient_peak import normalised_projection
+    base = {"vocab": 32, "d_model": 32, "k": 8}
+    for scale in ("training", "init"):
+        checks = conformance(normalised_projection(), ADAM, "width", ratios=(1, 2, 4, 8), base=base, batch=2, seq=4,
+                             seeds=8, gradient_scale=scale)
+        (row,) = (c for c in _damped(checks) if c.name == "W_r")
+        assert row.bound.side == "lower" and row.incomplete and row.ceiling == pytest.approx(0.5)
+        assert row.failure(ALLOWANCE, ERROR_RATE / n_tests(checks)) is None
 
 
 def test_an_undamped_optimizer_has_no_damped_rows():
