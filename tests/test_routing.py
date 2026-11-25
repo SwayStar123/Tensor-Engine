@@ -1030,8 +1030,12 @@ def _coherence_terms(logits, pre, cotangent, top, branches, uniform):
     return terms
 
 
+COHERENCE_TRIALS, COHERENCE_CHUNK = 1600, 100
+
+
 @cache
-def _inverse_coherences(experts, top, positions, seed, cases=COHERENCE_CASES, trials=1600, chunk=100, d=64):
+def _inverse_coherences(experts, top, positions, seed, cases=COHERENCE_CASES, trials=COHERENCE_TRIALS,
+                        chunk=COHERENCE_CHUNK, d=64):
     """{(branch, uniform): (1 / kappa^2, its standard error over chunk replicates)} for one member's sign update in the
     shipped-style executed route: scores sigmoid(x R) of the positions' own inputs select and (normalised) weight the
     members, values silu(x U). ``branch`` "value": a scalar per (position, member) gating the value's pre-activation;
@@ -1095,7 +1099,8 @@ def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
         measured[uniform] = {"positions": _slope(*along_p, ratio), "experts": _slope(*along_n, ratio)}
     for axis in ("positions", "experts"):
         (routed, routed_error), (uniform, uniform_error) = measured[False][axis], measured[True][axis]
-        assert abs(routed - uniform) < 4 * math.hypot(routed_error, uniform_error), axis
+        band = bands.t(COHERENCE_TRIALS // COHERENCE_CHUNK - 1, tests=2) * math.hypot(routed_error, uniform_error)
+        assert abs(routed - uniform) < band, axis
     assert measured[False]["positions"][0] < 0.5 and measured[False]["experts"][0] < -0.5     # not the graph's P
 
 
@@ -2489,7 +2494,7 @@ def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
     """Calibrated at the granularity tests' operating point (sizes 1-8, 12 seeds, multiplicative 2% seed noise) on the
     law RMS^power = a + sum_i n^(-power gaps_i) (lowering, raising with a negative power, and a joint law of two gaps):
     one without its leading term (a = 0) passes `fit_passes` (the t-test), and one that holds at ``a`` fails it (the
-    lack of fit), each at LEVEL within four binomial standard errors; at ``a`` the t-test misses at most at LEVEL (its power)."""
+    lack of fit), each at LEVEL within the binomial band; at ``a`` the t-test misses at most at LEVEL (its power)."""
     rng = np.random.default_rng(3)
     ratios, draws = np.array([1.0, 2.0, 4.0, 8.0]), 40000
     rates = {}
@@ -2499,9 +2504,9 @@ def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
         fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
         passed = np.array([fit_passes(fit, LEVEL, LEVEL) for fit in fits])
         rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
-    se = 4 * math.sqrt(LEVEL * (1 - LEVEL) / draws)
-    assert abs(rates[0.0][0] - LEVEL) <= se, rates
-    assert abs(1 - rates[a][0] - LEVEL) <= se and rates[a][1] <= LEVEL, rates
+    band = bands.proportion(draws, LEVEL, tests=2)
+    assert abs(rates[0.0][0] - LEVEL) <= band, rates
+    assert abs(1 - rates[a][0] - LEVEL) <= band and rates[a][1] <= LEVEL, rates
 
 
 @contextlib.contextmanager
@@ -3458,7 +3463,7 @@ def test_aux_free_sign_step_recurs_at_a_balanced_router():
     for step in range(6):
         loads.append(_population_loads(config, probe, 1, 2)[0].item())
         route(x, torch.ones(tokens, 2, 1), 1, normalize=False, configuration=config, update_state=True)
-    band = 6 * math.sqrt(0.25 / population)       # 6 binomial standard deviations of the population estimate
+    band = bands.proportion(population, 0.5, tests=4)       # the population estimate's binomial band, worst p
     assert loads[0::2] == pytest.approx([0.5] * 3, abs=band)
     assert loads[1] == loads[3] == loads[5]
     assert min(abs(loads[1] - off), abs(loads[1] - (1 - off))) < band
@@ -3490,7 +3495,7 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     `observe` negates them and centres the biases, so b2 - b0 = 3.
     Only cluster B can change winner near this bias: it compares u + v with b2 - b0 - 2. Its density is at most 1
     and its mass 1/4, giving load error <= |(b2 - b0) - 3|/4 plus midpoint error <= 1/(4m). A separate evaluation
-    sample checks the integrated loads within 6 binomial standard deviations."""
+    sample checks the integrated loads within their binomial band."""
     gen = torch.Generator().manual_seed(0)
 
     def tokens(n):
@@ -3508,12 +3513,12 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     grid_size = 1000
     exact = _cluster_loads(config.bias, grid_size)
     # At q = 2/3 and density f = 1/4, sd(quantile) ~ sqrt(q(1-q)/(n f^2)); the shared sample gives
-    # sd(b2-b0) <= 2 sd(quantile). Propagate 3 sd through load sensitivity 1/4, then add midpoint error.
+    # sd(b2-b0) <= 2 sd(quantile). Propagate the band's sds through load sensitivity 1/4, then add midpoint error.
     q, density = 2 / 3, 0.25
     quantile_sd = math.sqrt(q * (1 - q) / (population * density**2))
-    law_band = 3 * (2 * quantile_sd) / 4 + 1 / (4 * grid_size)
+    law_band = bands.z(tests=4) * (2 * quantile_sd) / 4 + 1 / (4 * grid_size)
     assert exact.tolist() == pytest.approx((3 / 8, 1 / 2, 1 / 8), abs=law_band)
-    band = 6 * torch.sqrt((exact * (1 - exact)).max() / population).item()
+    band = bands.proportion(population, exact[(exact - 0.5).abs().argmin()].item(), tests=4)
     loads = _population_loads(config, tokens(population), 1, 3)
     assert loads.tolist() == pytest.approx(exact.tolist(), abs=band)
     assert (exact - 1 / 3).abs().max() > 0.15

@@ -364,12 +364,17 @@ def test_adam_noatom_regime():
     assert _lip_seq(R, ETA_A, BETAS[0], BETAS[1], EPS_A, steps)[-1][0] < 1.0
     assert _lip_seq(R, 0.5, BETAS[0], BETAS[1], 0.3, steps)[-1][0] > 1.0
     states = _adam_rows(u0, v0, thetas, XIS, ETA_A, EPS_A, BETAS, steps)
+    widest, narrowest = 0.004, 0.001
     for t in range(steps):
         u = states[t][0]
         h = u @ XIS.T / math.sqrt(D_IN)
         for b in range(B):
-            dens = [float((h[:, b].abs() < dl).to(D).mean()) / (2 * dl) for dl in (0.004, 0.002, 0.001)]
-            assert abs(dens[2] - dens[0]) < 0.25 * dens[0] + 0.08, (t, b, dens)
+            dens = [float((h[:, b].abs() < dl).to(D).mean()) / (2 * dl) for dl in (widest, 0.002, narrowest)]
+            # nested window counts of N iid rows: multinomial variance of the density difference, density smooth
+            # (its curvature bias is O(widest^2))
+            variance = dens[0] * (2 * narrowest * (1 / narrowest - 1 / widest) ** 2
+                                  + 2 * (widest - narrowest) / widest ** 2) / (4 * N_rows)
+            assert abs(dens[2] - dens[0]) < bands.z(steps * B) * math.sqrt(variance), (t, b, dens)
             assert dens[2] < 2.0, (t, b, dens)
             assert float((h[:, b].abs() < 1e-9).to(D).mean()) < 1e-5
     errs = []

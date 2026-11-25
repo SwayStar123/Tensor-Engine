@@ -24,9 +24,10 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law, softmax_draws
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.validate import backward_pass, measure_first_step
+from tests import bands
 from tests.cached import cache
 from tests.known_misses import listed
-from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
 SINK_BASE = {"feats": 16, "vocab": 16, "d": 32, "heads": 8, "head_dim": 2, "classes": 8}
@@ -200,7 +201,7 @@ def test_the_attention_layers_open_sgd_gap_at_16_by_8_is_pinned(name):
 @cache
 def _score_energy(sink, count=300):
     """The executed E Sum_k dS_tk^2 (per row) over E dP_tk^2 (per entry) at the attention layer (``sink``; else the
-    plain-softmax control), 4 x 8 uses: (ratio of the means, its relative standard error)."""
+    plain-softmax control), 4 x 8 uses: (ratio of the means, its relative half-width)."""
     graph, base, derivation = _measurement_setup("sink" if sink else "plain", ADAM)
     rows, entries = [], []
     for seed in hashed_seeds(count, SEED_BLOCK + 1):
@@ -210,8 +211,7 @@ def _score_energy(sink, count=300):
         rows.append(float((rec["scores"][0].grad ** 2).sum(2).mean()))
         entries.append(float((rec["probs"][0].grad ** 2).mean()))
         del rec
-    per_seed = np.array(rows) / np.array(entries)
-    return float(np.mean(rows) / np.mean(entries)), float(per_seed.std() / math.sqrt(count) / per_seed.mean())
+    return float(np.mean(rows) / np.mean(entries)), bands.ratio_rel(rows, entries)
 
 
 def _check_score_energy(sink):
@@ -221,7 +221,7 @@ def _check_score_energy(sink):
     sc = predict(sink_attention(sink=sink), ADAM, SINK_BASE, {"width": 1.0}, 4, 8)
     ratio, error = _score_energy(sink)
     predicted = sc.backward["scores"][0] / sc.backward["probs"][0]
-    assert abs(predicted / ratio - 1) <= 0.10 + sampling_sds(300, 1) * error, (predicted, ratio, error)
+    assert abs(predicted / ratio - 1) <= 0.10 + error, (predicted, ratio, error)
 
 
 @pytest.mark.slow

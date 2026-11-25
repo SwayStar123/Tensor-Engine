@@ -4,7 +4,7 @@ readout's entries of variance 1/n^2: init logits of std n^-1/2).
 
 b_perp = (K - 1 - D) v / (2K) d^2/dc^2 ||z||^2 is exactly 0 for W (behind the norm) and out (z fixed), and the closed
 form (K - 1 - D) v n eta^2 / K for the norm's gain under Adam's first step (sign). The engine's E[b] (`kappa._run`, the
-shipped replica path at one virtual width) brackets the executed E[b] (`kappa.executed`): from below within `Z`
+shipped replica path at one virtual width) brackets the executed E[b] (`kappa.executed`): from below within `bands.z`
 standard errors, from above by the D in-span directions' share D / (K - 1 - D) of b_perp, which the width limit drops
 at finite n (findings 2026-11-19). Few step rows keep that share small. A mutant without b_perp misses the gain's.
 Calibrated on three further seed sets per K: the upper side sat within -1.0 to 1.7 standard errors, W within 1.6, the
@@ -22,10 +22,10 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
 from tensor_engine.validate import _ratios_of
+from tests import bands
 
 pytestmark = pytest.mark.torch_threads(1)
 
-Z = 4.0
 WIDTH = 32
 BATCH, SEQ = 2, 2       # 4 step rows: D <= 4
 SEEDS = 512             # executed seeds
@@ -95,8 +95,8 @@ def test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b(k)
     mutant, mutant_se = mean_se([r[0] - r[1] for r in rows])
     se = math.hypot(found.b_se, b_se)
     assert mean_se([r[1] for r in rows])[0] > 0.9 * b, "b_perp is not the gain's dominant term"
-    assert b - Z * se <= found.b <= b + share + Z * se, (found.b, found.b_se, b, b_se, share)
-    assert not found.b <= mutant + Z * math.hypot(found.b_se, mutant_se), (found.b, mutant)
+    assert b - bands.z(2) * se <= found.b <= b + share + bands.z(2) * se, (found.b, found.b_se, b, b_se, share)
+    assert not found.b <= mutant + bands.z(2) * math.hypot(found.b_se, mutant_se), (found.b, mutant)
 
 
 @pytest.mark.parametrize("k", [64, 512])
@@ -105,7 +105,7 @@ def test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp(group, k):
     """W (z on the norm's sphere) and out (z fixed): b_perp is 0 on every replica, and the measured d^2 (||z||^2 / n)
     along the line is float64 rounding: a second difference at step c of three evaluations of ||z||^2 / n = 1, each
     within a few ulps, is at most 16 eps / c^2 (measured: 4 eps / c^2 at most). At K = 64 W's engine E[b]
-    matches the executed one within Z standard errors (at K = 512 its E[b] is within noise of 0, where `executed`
+    matches the executed one within `bands.z` standard errors (at K = 512 its E[b] is within noise of 0, where `executed`
     refuses some seed sets; out's executed b carries a finite-n excess that closes with width, findings 2026-11-19,
     so only their zero terms are asserted)."""
     m = model(k)
@@ -116,7 +116,7 @@ def test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp(group, k):
     if group == "W" and k == 64:
         found = kappa.executed(m, ADAM, group, **probe(k), seeds=range(SEEDS))
         b, b_se = mean_se([r[0] for r in rows])
-        assert abs(found.b - b) <= Z * math.hypot(found.b_se, b_se), (found.b, found.b_se, b, b_se)
+        assert abs(found.b - b) <= bands.z() * math.hypot(found.b_se, b_se), (found.b, found.b_se, b, b_se)
 
 
 def test_a_moving_readout_input_off_any_sphere_refuses_b_perp():

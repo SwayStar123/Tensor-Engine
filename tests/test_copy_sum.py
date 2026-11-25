@@ -537,10 +537,10 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian entries (relative spread 1 / sqrt(32) = 0.18
     per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means) within 1.5x where the artifact was 2.8x
     (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the ratio) within 1.25x where it was 2x.
-    The law-of-large-numbers coefficient with a fixed slot within three standard errors of its seeds' difference (its
-    per-seed spread is 11% at 128 particles, 6% at 1024; ten seeds' means 0.0207 and 0.0193, a 1.7-sigma gap, possibly
-    a finite-particle share of the CLT part, not derived). Six seeds give the standard error few degrees of freedom."""
-    seeds = 3 if grow_slot else 6
+    The law-of-large-numbers coefficient with a fixed slot within the band of its seeds' difference (its per-seed spread
+    is 11% at 128 particles, 6% at 1024; ten seeds' means 0.0207 and 0.0193, a 1.7-sigma gap, possibly a finite-particle
+    share of the CLT part, not derived). Eight seeds give each side's standard error 7 degrees of freedom."""
+    seeds = 3 if grow_slot else 8
     series = {v: [_series(True, optimizer, lr, v, seed, grow_slot) for seed in range(seeds)] for v in virtuals}
     coarse, fine = virtuals
     clt = series[coarse][0].lead - Fraction(1, 2)
@@ -548,8 +548,8 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     assert 1 / bound < mean[fine] / mean[coarse] < bound
     if not grow_slot:
         lln = {v: [s.rms.get(0, 0.0) for s in series[v]] for v in virtuals}
-        se = math.sqrt(sum(statistics.variance(x) / len(x) for x in lln.values()))
-        assert abs(statistics.fmean(lln[fine]) - statistics.fmean(lln[coarse])) <= 3 * se, lln
+        band = math.hypot(*(bands.mean(x) for x in lln.values()))
+        assert abs(statistics.fmean(lln[fine]) - statistics.fmean(lln[coarse])) <= band, lln
 
 
 @pytest.mark.slow

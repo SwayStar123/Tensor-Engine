@@ -864,23 +864,24 @@ def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
     from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
     g, params = _drawn_parameters(law, init_law)
     _, constant = _drawn_parameters(None, init_law)
+    tests = 3 * len(params)                             # mean, rms and kurtosis of each parameter
     for name, p in params.items():
         op = next(o for o in g.ops if o.param is not None and o.param.name == name)
         assert differs_at_init(op) == (law == "normal")
         if law is None:
             assert (p == p[0]).all()
             continue
-        assert abs(p.mean()) < 4 * p.std() / len(p) ** 0.5
+        assert abs(p.mean()) < bands.mean(p.double().numpy(), tests=tests)
         if InitLaw(init_law) == InitLaw.ORTHOGONAL:     # one random direction: its norm is exactly the scale's
             assert abs(p.norm() / (constant[name][0] * len(p) ** 0.5) - 1) < 1e-4, name
         else:
             entry = ENTRY_KURTOSIS[InitLaw(init_law)]
-            rms = bands.second_moment_rel(len(p), entry, tests=6) / 2        # the rms of i.i.d. entries
+            rms = bands.second_moment_rel(len(p), entry, tests) / 2        # the rms of i.i.d. entries
             assert abs(p.pow(2).mean().sqrt() / constant[name][0] - 1) < rms, name
             standard = ((p - p.mean()) / p.std(unbiased=False)).double()
             kurtosis = standard.pow(4).mean().item()
             influence = standard.pow(4) - 2 * kurtosis * standard.pow(2) + kurtosis    # the kurtosis' delta-method draws
-            assert abs(kurtosis - entry) < bands.mean(influence, tests=6), (name, kurtosis)
+            assert abs(kurtosis - entry) < bands.mean(influence, tests), (name, kurtosis)
 
 
 def test_a_drawn_gain_refuses_the_readings_of_a_known_value():

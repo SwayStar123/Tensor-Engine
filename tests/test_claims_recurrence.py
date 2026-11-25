@@ -260,7 +260,7 @@ def test_readout_moment_monte_carlo_ignores_the_values_correlation():
 
 def test_shared_projection_moment_and_gram_bounds():
     """Keys and values projected from one stream (p26 Thm 9): E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w over
-    independent Gaussian maps (Monte Carlo, within 4 standard errors), and H2 <= w^T (C o C) w <= H1^2 <= r w^T (C o C)
+    independent Gaussian maps (Monte Carlo, within its band), and H2 <= w^T (C o C) w <= H1^2 <= r w^T (C o C)
     w for a Gram of rank r (exact, on every draw)."""
     g = torch.Generator().manual_seed(2)
     T, d, N, sk, sv = 10, 6, 400_000, 0.8, 1.3
@@ -272,7 +272,7 @@ def test_shared_projection_moment_and_gram_bounds():
     values = sv / math.sqrt(d) * torch.randn(N, d, generator=g, dtype=DT) @ x.T
     entry = (w * keys * values).sum(1).pow(2)
     want = sk ** 2 * sv ** 2 * w @ (C * C) @ w
-    assert abs(entry.mean() - want) < 4 * entry.std() / math.sqrt(N)
+    assert abs(entry.mean() - want) < bands.mean(entry.numpy())
     for rank in (1, 3, 6):
         y = torch.randn(T, rank, generator=g, dtype=DT)
         y = y / y.norm(dim=1, keepdim=True)

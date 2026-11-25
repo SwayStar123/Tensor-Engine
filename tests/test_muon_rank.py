@@ -309,7 +309,8 @@ def test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n(n):
     plateau = np.mean([r[k] for k in ks if k >= 2 * n])
     assert all(abs(r[k] / plateau - 1) < 0.05 for k in ks if k >= 2 * n)     # saturated: independent of K
     ratio_small = np.mean([r[k] / k for k in ks if 4 <= k <= n // 4])
-    assert abs(math.log(plateau / n / ratio_small)) < math.log(1.6)        # the two branches meet at K* = c2/c1 n
+    # both branches' per-direction energies lie in [LO^2, HI^2] (the rank cap), so c2/c1 is within HI^2 / LO^2
+    assert abs(math.log(plateau / n / ratio_small)) < 2 * math.log(HI / LO)        # the branches meet at K* = c2/c1 n
     kstar = min(k for k in ks if r[k] >= 0.95 * plateau)
     assert 0.5 <= kstar / n <= 1.0 + 1e-9, (kstar, n)                      # the switch: where K reaches the width
 

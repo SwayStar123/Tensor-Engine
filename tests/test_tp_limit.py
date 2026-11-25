@@ -532,11 +532,12 @@ def test_gaussian_matrix_matches_random_matrices():
         z, _ = m.apply(torch.relu(v) + x, mixed)
         return {"x": x, "h": h, "u": u, "v": v, "z": z}
 
-    fin = [_moments(finite(s)) for s in range(12)]
-    lim = _moments(limit(0))
-    for k in lim:
-        f = sum(m[k] for m in fin) / len(fin)
-        assert abs(f - lim[k]) < 0.05 * abs(lim[k]) + 0.02, (k, f, lim[k])
+    fin = [_moments(finite(s)) for s in range(48)]
+    lim = [_moments(limit(s)) for s in range(48)]
+    for k in lim[0]:
+        f, l = [m[k] for m in fin], [m[k] for m in lim]      # independent seeds of each side
+        band = math.hypot(bands.mean(f, len(lim[0])), bands.mean(l, len(lim[0])))
+        assert abs(sum(f) / len(f) - sum(l) / len(l)) < band, (k, sum(f) / len(f), sum(l) / len(l))
 
 
 def test_gaussian_fill_is_the_basis_span_over_the_particles():
@@ -704,8 +705,7 @@ def test_logits_at_init_are_a_fluctuation():
         series = LimitModel(g, d, rules, ADAM, MLP_BASE, virtual=256, seed=seed).train(TOKENS, TARGETS, 0).values[0][("W_out", 0)]
         assert series.lead == Fraction(-1, 2)
         squares.append(series.rms()[series.lead] ** 2)
-    mean, sem = sum(squares) / len(squares), torch.tensor(squares).std().item() / len(squares) ** 0.5
-    assert abs(mean - c ** 2) < 4 * sem + 0.02 * c ** 2
+    assert abs(sum(squares) / len(squares) - c ** 2) < bands.mean(squares)
 
 
 def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02, virtual=64,

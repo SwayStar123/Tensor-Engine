@@ -14,6 +14,7 @@ from experiments import normalized_stream_depth as experiment
 from experiments import normalized_stream_drift_theory as theory
 from experiments import normalized_stream_sign_step as sign_step
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tests import bands
 from tests.normalized_stream_shared import derive_arm, shared_derivation  # noqa: F401
 
 
@@ -653,7 +654,7 @@ def test_control_variate_drop_removes_the_branch_factor_noise(branch_rms_samples
     samples["moves"] = np.stack([np.full(seeds, 3.0), np.sqrt(9 - drop * slope ** 2 / n)])
     mean, error = sign_step.control_variate_drop(samples, 1, n, depth)
     raw = drop.std(ddof=1) / seeds ** 0.5
-    assert abs(mean - 2.0) < 3 * error
+    assert abs(mean - 2.0) < bands.z() * error             # 400 seeds: the t quantile is the normal's
     assert error < raw / 20
 
 

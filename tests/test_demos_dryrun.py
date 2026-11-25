@@ -27,6 +27,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.tp.kappa import FirstStep
+from tests import bands
 from tests.known_misses import listed
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -1019,7 +1020,7 @@ def test_arm_d_conversion_follows_the_export():
 
 def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
     """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ Σ m²/2, 2σ²), σ = r κ h², the one-sided t
-    test at `verdicts.LEVEL` with seeds − 1 df; within 4 Monte Carlo SEs."""
+    test at `verdicts.LEVEL` with seeds − 1 df; within the binomial band."""
     pair, seeds, r, draws = _export(scale=2.0), 3, 5.0, 20000
     expected = arm_d.power(pair, seeds, r=r)
     assert 0.2 < expected < 0.8
@@ -1028,7 +1029,7 @@ def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
     d = np.random.default_rng(5).normal(-gain, math.sqrt(2) * sigma, size=(draws, seeds))
     t = d.mean(axis=1) / (d.std(axis=1, ddof=1) / math.sqrt(seeds))
     rate = float(np.mean(t < -stats.t.isf(verdicts.LEVEL, seeds - 1)))
-    assert abs(rate - expected) <= 4 * math.sqrt(expected * (1 - expected) / draws), (rate, expected)
+    assert abs(rate - expected) <= bands.proportion(draws, expected), (rate, expected)
 
 
 def test_arm_d_blockers_name_a_refusal_a_vacuous_pair_and_let_a_detectable_one_fire():

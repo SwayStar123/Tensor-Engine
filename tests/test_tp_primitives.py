@@ -1861,7 +1861,9 @@ def test_generated_frequency_family_joint_position_covariance():
             rotated.append(actual[0])
         # The two basis responses give the exact covariance of shared independent N(0,1) pair entries.
         covariance = sum(value @ value.T for value in rotated) / size
-        error_bound = 2 * position_scale * math.log(base) / (2 * (size // 2))
+        # a left Riemann sum over size // 2 cells of u in [0, 1] of cos(lag omega(u)), Lipschitz with (max lag) ln(base):
+        # off the integral by at most half of that per cell
+        error_bound = differences.abs().max().item() * math.log(base) / (size // 2) / 2
         torch.testing.assert_close(covariance, expected, atol=error_bound, rtol=0)
 
 

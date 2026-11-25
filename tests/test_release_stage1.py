@@ -17,6 +17,7 @@ from experiments.release.config import RunConfig
 from tensor_engine import ADAM, SGD, crossover
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.validate import Check, n_tests
+from tests import bands
 from tests.release_coord import (
     _CHECKS,
     _coord_args,
@@ -799,7 +800,7 @@ def test_the_slope_checks_err_at_their_share_of_the_fail_share():
     """A look's fail-class tests (slope checks, lack-of-fit tests, conformance tests) and both models share the look's
     part of FAIL_SHARE: their levels, over all of a run's tests, sum to it. A one-row run on the exponent, judged by
     `coord.judge` with no allowance (the power rule off: it needs a positive allowance), fails its slope check at the
-    level, within four binomial standard errors, whether it is two-sided or one-sided (crossovers lowering or raising
+    level, within its binomial band, whether it is two-sided or one-sided (crossovers lowering or raising
     it), so the gate fails a correct engine at most at FAIL_SHARE over all its looks."""
     checks = 7
     for look in range(3):
@@ -820,7 +821,7 @@ def test_the_slope_checks_err_at_their_share_of_the_fail_share():
                     "measured": float(sample.mean()), "low_side": [], "decay_bounds": None,
                     "slope": {"se": float(sample.std(ddof=1) / math.sqrt(seeds)), "seeds": seeds}}], 0, 0)
                 failed += not _slope_holds(row)
-            assert abs(failed / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws), direction
+            assert abs(failed / draws - level) <= bands.proportion(draws, level, tests=3), direction
 
 
 def test_coord_resumes_a_killed_run_exactly(tmp_path):

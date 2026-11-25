@@ -29,7 +29,7 @@ from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 from tests import bands
 from tests.known_misses import listed
 
-from .tp_kappa_helpers import (BATCH, CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SEQ, Z,
+from .tp_kappa_helpers import (BATCH, CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SEQ,
                                _constant_layer_norm, _model, limit, mlp, readout, refused)
 from .tp_models import mlp_zero_readout
 
@@ -146,7 +146,7 @@ def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypat
         ratio = found[name].a / found["W_out"].a
         se = ratio * math.hypot(found[name].a_se / found[name].a, found["W_out"].a_se / found["W_out"].a)
         predicted = gain[name] / gain["W_out"]
-        if not abs(ratio - predicted) <= Z * se:
+        if not abs(ratio - predicted) <= bands.t(REPLICAS - 1, tests=2) * se:
             missed[name] = (ratio, predicted, se)
     assert missed.keys() <= known.keys(), missed
     assert known.keys() <= missed.keys(), ("closed gaps", known.keys() - missed.keys())
@@ -257,6 +257,7 @@ def _delta_readout(eps: float = 1e-12) -> Graph:
     return g
 
 
+SEEDS = 64    # executed seeds per delta-readout run (the replicates of its kappa and standard error)
 DELTA_BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
 
 
@@ -280,12 +281,13 @@ def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_p
     as widely at eps 1e-12 as at 1e-3 (its b reads the eps-scale rows: 1250 +- 1180 against 13 +- 52)."""
     found = limit(_delta_readout(), ADAM, DELTA_BASE, "W_v", 16)
     for width in (1.0, 4.0):
-        runs = [executed(_model(_delta_readout(eps), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(64))
+        runs = [executed(_model(_delta_readout(eps), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(SEEDS))
                 for eps in (1e-12, 1e-3)]
         for run in runs:
-            assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
-        assert abs(runs[0].kappa - runs[1].kappa) <= Z * math.hypot(runs[0].se, runs[1].se), (width, runs)
-    tail, smooth = (executed(_model(_delta_readout(eps), ADAM, DELTA_BASE), ADAM, "W_q", **PROBE, seeds=range(64))
+            assert abs(run.kappa - found.kappa) - bands.t(SEEDS - 1, tests=6) * run.se <= found.error, (width, run, found)
+        gap = bands.t(SEEDS - 1, tests=6) * math.hypot(runs[0].se, runs[1].se)
+        assert abs(runs[0].kappa - runs[1].kappa) <= gap, (width, runs)
+    tail, smooth = (executed(_model(_delta_readout(eps), ADAM, DELTA_BASE), ADAM, "W_q", **PROBE, seeds=range(SEEDS))
                     for eps in (1e-12, 1e-3))
     assert tail.se > 10 * smooth.se, (tail, smooth)
 
@@ -336,8 +338,8 @@ def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
     found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, "W_v", 16)
     assert FIXED_EPS_PARTICLES in found.stated and found.doubling <= 1, found
     for width in (1.0, 4.0):
-        run = executed(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(64))
-        assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
+        run = executed(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(SEEDS))
+        assert abs(run.kappa - found.kappa) - bands.t(SEEDS - 1, tests=2) * run.se <= found.error, (width, run, found)
     query = first_steps(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16,
                         groups={"W_q"})["W_q"]
     assert not isinstance(query, FirstStep) and "E ||x||^-2" not in query.reason, query
@@ -671,7 +673,7 @@ def test_leave_one_out_controls_keep_the_mean_unbiased_and_cut_its_variance():
     x = 2 + 3 * c + noise
     adjusted = torch.stack([kappa._adjusted(xs, cs).mean() for xs, cs in zip(x, c)])
     raw = x.mean((1, 2))
-    assert abs(adjusted.mean().item() - 2) <= Z * adjusted.std().item() / math.sqrt(len(adjusted))
+    assert abs(adjusted.mean().item() - 2) <= bands.mean(adjusted.numpy())
     assert adjusted.var().item() <= 1.25 / 16 < raw.var().item() / 4
     unrelated = torch.stack([kappa._adjusted(xs, cs).mean() for xs, cs in zip(noise, c)])
     assert unrelated.var().item() <= noise.mean((1, 2)).var().item() * (1 + 1 / 13) * 1.1
@@ -815,4 +817,4 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
         exact.append(kappa.kernel_step(-f_unit.mean(0) * rows, 1.0, weights, weights, law)[1])
         found.append(lines[1].readout.classes.curvature(f[0], f[1], 0, 0).item())
     gap = torch.tensor(found) - torch.tensor(exact)
-    assert abs(gap.mean().item()) <= Z * gap.std().item() / math.sqrt(len(gap)), (found, exact)
+    assert abs(gap.mean().item()) <= bands.mean(gap.numpy()), (found, exact)

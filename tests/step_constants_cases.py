@@ -995,7 +995,7 @@ def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4"):
         return coherence(Uses(np.eye(positions), 0.0), kernel, 4, mixing=mixing, inputs=ATTENTION_BASE["width"], gamma=kernel).shared
     laws = (data, None) if iid_mixing else (data,)
     measured, error = _executed_signal_kernels(name, *laws, case=case)(formula)
-    assert abs(shared - measured) <= UNVERIFIED_SIGNAL_BUDGET * measured + 3 * error, (shared, measured, error)
+    assert abs(shared - measured) <= UNVERIFIED_SIGNAL_BUDGET * measured + bands.z() * error, (shared, measured, error)
 
 
 @pytest.mark.slow

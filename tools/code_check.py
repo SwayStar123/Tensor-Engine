@@ -1413,13 +1413,19 @@ def hand_picked(project: Project, src: Source, node) -> bool:
 def arithmetic(project: Project, src: Source, node, op, depth=0):
     """(source, operand, folded value or UNKNOWN, enclosing operator) for the operands of ``node``'s arithmetic, names
     followed through their assignments; a call, attribute or subscript is one operand."""
+    if isinstance(node, (ast.Name, ast.Attribute)) and (project.qualified(src, node) or "").startswith("tensor_engine."):
+        yield src, node, UNKNOWN, op                                   # an allowance the engine states, not the test
+        return
     value = project.fold(src, node)
     found = project.resolve(src, node) if isinstance(node, ast.Name) and value is UNKNOWN else None
     if depth < 8 and found and found[1].kind == "assign":
         yield from arithmetic(project, found[0], found[1].value, op, depth + 1)
     elif value is UNKNOWN and isinstance(node, ast.BinOp):
         yield from arithmetic(project, src, node.left, node.op, depth)
-        if not isinstance(node.op, ast.Pow):                         # an exponent (``** 0.5``) is no factor
+        exponent = project.fold(src, node.right) if isinstance(node.op, ast.Pow) else UNKNOWN
+        if isinstance(exponent, int) and 2.0 ** exponent <= TIGHT:   # a unit roundoff (``mpf(2) ** -53``)
+            yield src, node, 2.0 ** exponent, op
+        elif not isinstance(node.op, ast.Pow):                       # an exponent (``** 0.5``) is no factor
             yield from arithmetic(project, src, node.right, node.op, depth)
     elif value is UNKNOWN and isinstance(node, (ast.UnaryOp, ast.IfExp, ast.BoolOp)):
         for child in [node.operand] if isinstance(node, ast.UnaryOp) else \

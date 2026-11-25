@@ -11,6 +11,7 @@ from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_group
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.validate import mean_loss
+from tests import bands
 
 BASE = {"vocab": 4, "d": 1, "classes": 2}
 TOKENS, TARGETS = torch.tensor([[0], [0]]), torch.tensor([[0], [1]])
@@ -87,7 +88,7 @@ def test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuatio
     for name in terms:      # the mapping is width-free, and the executed init's squared norms are its LLN values
         assert wide[name] == pytest.approx(terms[name], rel=1e-12)
         actual, lln, n = norms[name]
-        assert abs(actual / lln - 1) < 4 * (2 / n) ** 0.5      # a chi-square mean: relative sd sqrt(2 / n)
+        assert abs(actual / lln - 1) < bands.second_moment_rel(n, 3, tests=len(terms) + 1)      # a chi-square mean
     curvature = torch.func.hessian(lambda f: mean_loss(g, [(f * DIRECTION).expand(2, 1, 2)], TARGETS, 2))(
         torch.zeros((), dtype=torch.float64))
     expected = 1 - sum(terms.values()) * float(curvature)
@@ -102,7 +103,7 @@ def test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuatio
     residual = y - y.mean() - slope * xc
     standard_error = float((residual.pow(2).sum() / (len(x) - 2) / (xc ** 2).sum()).sqrt())
     assert standard_error > 0
-    assert abs(slope - expected) < 4 * standard_error, (slope, expected, standard_error)
+    assert abs(slope - expected) < bands.t(len(x) - 2, tests=len(terms) + 1) * standard_error, (slope, expected, standard_error)
 
 
 @pytest.mark.parametrize("optimizer, grown, width, seeds", [
@@ -131,7 +132,8 @@ def test_a_scale_invariant_balanced_step_moves_the_logits_at_order_one_as_execut
 
     executed = torch.tensor([executed_seed(seed) for seed in range(seeds)])
     standard_error = float((limit.var() / len(limit) + executed.var() / len(executed)).sqrt())
-    assert abs(float(limit.mean() - executed.mean())) < 4 * standard_error, (limit.mean(), executed.mean())
+    # Welch's degrees of freedom are at least the smaller sample's seeds - 1
+    assert abs(float(limit.mean() - executed.mean())) < bands.t(seeds - 1) * standard_error, (limit.mean(), executed.mean())
 
 
 def test_a_grown_matrix_balanced_muon_step_is_finite_and_moves_the_logits_at_order_one():

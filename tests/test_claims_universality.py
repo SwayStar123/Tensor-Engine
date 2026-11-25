@@ -198,7 +198,7 @@ def test_other_standardised_entry_laws():
     gen = torch.Generator().manual_seed(11)
     rademacher = torch.randint(0, 2, (n,), generator=gen).to(torch.float64) * 2 - 1
     assert float(rademacher.pow(2).mean()) == 1.0
-    assert abs(float(rademacher.mean())) < 4 / math.sqrt(n)
+    assert abs(float(rademacher.mean())) < bands.gaussian_mean(n, 1.0, tests=5)
     # the standard Gaussian truncated to [-a, a], divided by its standard deviation (std_subG_truncGauss)
     a = 1.5
     pdf = math.exp(-a * a / 2) / math.sqrt(2 * math.pi)
@@ -210,9 +210,8 @@ def test_other_standardised_entry_laws():
     u = (torch.rand(n, generator=gen) < 1 / 3).to(torch.float64) * 3 - 1
     u = u / math.sqrt(2)
     for law in (z, u):
-        assert abs(float(law.mean())) < 4 * float(law.std()) / math.sqrt(len(law))
-        sem = float(law.pow(2).std()) / math.sqrt(len(law))
-        assert abs(float(law.pow(2).mean()) - 1) < 4 * sem
+        assert abs(float(law.mean())) < bands.gaussian_mean(len(law), 1.0, tests=5)     # standardised: sigma = 1
+        assert abs(float(law.pow(2).mean()) - 1) < bands.mean(law.pow(2).numpy(), tests=5)
     assert float(u.abs().max()) <= 2 / math.sqrt(2)
 
 
@@ -264,8 +263,8 @@ def test_engine_orthogonal_draws_are_right_invariant():
     haar = 3 / (n * (n + 2))
     for entries in (torch.stack(first), torch.stack(shifted)):
         fourth = entries.pow(4)
-        assert abs(float(fourth.mean()) - haar) < 4 * float(fourth.std()) / math.sqrt(draws), float(fourth.mean())
-        assert abs(float(entries.pow(2).mean()) - 1 / n) < 4 * float(entries.pow(2).std()) / math.sqrt(draws)
+        assert abs(float(fourth.mean()) - haar) < bands.mean(fourth.numpy(), tests=4), float(fourth.mean())
+        assert abs(float(entries.pow(2).mean()) - 1 / n) < bands.mean(entries.pow(2).numpy(), tests=4)
     assert 1 / n ** 2 < haar / 2
 
 

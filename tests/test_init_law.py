@@ -12,7 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
 from tests import bands
-from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
+from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants
@@ -278,13 +278,15 @@ def test_traced_init_draws_uniform_on_every_random_parameter(convolutions):
     gaussian = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, scale, "gaussian")}
     assert {name for name, (kind, _) in plan.items() if kind == "uniform"} == {
         name for name, (kind, _) in gaussian.items() if kind == "normal"} != set()
+    tests = sum(kind != "zero" for kind, _ in plan.values())
     for name, p in model.named_parameters():
         kind, std = plan[name]
         if kind == "zero":
             assert not p.any(), name
             continue
         assert p.abs().max().item() <= 3 ** 0.5 * std * (1 + 1e-6), name
-        assert p.pow(2).mean().sqrt().item() == pytest.approx(std, rel=5 * (0.8 / p.numel()) ** 0.5 / 2), name
+        rms = bands.second_moment_rel(p.numel(), ENTRY_KURTOSIS[InitLaw.UNIFORM], tests) / 2   # rms of iid entries
+        assert p.pow(2).mean().sqrt().item() == pytest.approx(std, rel=rms), name
         assert (kind, std) == ("uniform", gaussian[name][1]), name
 
 

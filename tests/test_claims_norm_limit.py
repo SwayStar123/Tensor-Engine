@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import functools
 import math
+import sys
 
 import numpy as np
 import torch
@@ -37,6 +38,7 @@ from .tp_helpers import _limit_m
 
 D = torch.float64
 ETA, GAMMA, EPS = 0.6, 1.3, 0.2
+SAMPLES = 40_000       # rows of the limit's Monte Carlo
 
 
 def _ones(n, lib):
@@ -147,7 +149,7 @@ def _prog(T):
 
 
 @functools.lru_cache(maxsize=None)
-def _limit(T, samples=40_000, seed=0):
+def _limit(T, samples=SAMPLES, seed=0):
     """The limit moments m*_b of the program (`Programs.NormNet.momStarN`), by Monte Carlo over the limit row map."""
     return _limit_m(_prog(T)[0], samples=samples, seed=seed)[3]
 
@@ -340,7 +342,8 @@ def test_limit_numeric():
         mu, tau, up, dd = (targets[(nm, t)] for nm in ("mu", "tau", "up", "d"))
         assert mu > 0
         formula = up / (mu + EPS) - tau ** 2 * (mu + 2 * EPS) / (mu + EPS) ** 3
-        assert abs(dd - formula) < 0.03 * max(1.0, abs(dd)), (t, dd, formula)
+        # an identity of the sample moments (D, mu, tau, upsilon are means over the same rows): summation round-off only
+        assert abs(dd - formula) <= SAMPLES * sys.float_info.epsilon * max(1.0, abs(dd)), (t, dd, formula)
         assert formula <= up / (mu + EPS) + 1e-12
         if t == 0:
             assert abs(tau) < 0.005 and abs(targets[("f", 0)]) < 0.005   # tau*_0 = 0 (`norm_mlp_init_backward_attained`): the bound is exact at init

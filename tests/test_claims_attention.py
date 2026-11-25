@@ -555,10 +555,18 @@ def test_self_contraction_second_moment_and_cauchy_schwarz():
 # The claim holds for independent W_q, W_k GIVEN the input, so it covers the self score (q = W_q x, k = W_k x of the
 # same token). The round-1 hypothesis (the query row independent of the key row) fails there.
 
-def _mean_and_se(values, batches=20):
+BATCHES = 20
+
+
+def _mean_and_se(values):
     """Mean of i.i.d. draws and its standard error (from batch means)."""
-    chunks = values.reshape(batches, -1).mean(1)
-    return chunks.mean().item(), (chunks.std() / batches ** 0.5).item()
+    chunks = values.reshape(BATCHES, -1).mean(1)
+    return chunks.mean().item(), (chunks.std() / BATCHES ** 0.5).item()
+
+
+def _band(se):
+    """Half-width of one mean from its batch-means standard error, estimated on BATCHES - 1 degrees of freedom."""
+    return bands.t(BATCHES - 1) * se
 
 
 def _correlation(u, v):
@@ -590,14 +598,14 @@ def _gaussian_scores(n, d, seed, draws=160_000, chunk=20_000, f=0.7, same_input=
 def test_conditional_contract_identity_self_score_of_gaussian_projections(n, d, seed):
     """The self score of Gaussian q = W_q x, k = W_k x: E[S^2] = f^2 d E|x|^4 = f^2 d (n^2 + 2 n) (conditional claim,
     sa^2 = sb^2 = |x|^2), NOT f^2 d n^2 = f^2 d E|x|^2 E|x|^2 (what the independent-rows formula would give): measured
-    on the executed contract, three seeds, within 4 standard errors of the first and far from the second. The old
+    on the executed contract, three seeds, within the band of the first and far from the second. The old
     hypothesis fails: q and k of the same token are dependent (their squared norms are correlated across draws of x,
     exactly 2 n d^2 / ((n^2 + 2 n)(d^2 + 2 d) - n^2 d^2) for Gaussian x)."""
     f = 0.7
     S, nq, nk = _gaussian_scores(n, d, seed, f=f)
     mean, se = _mean_and_se(S ** 2)
     conditional, unconditional = f ** 2 * d * (n ** 2 + 2 * n), f ** 2 * d * n ** 2
-    assert abs(mean - conditional) < 4 * se, (mean, conditional, se)
+    assert abs(mean - conditional) < _band(se), (mean, conditional, se)
     assert abs(mean - unconditional) > 8 * se, (mean, unconditional, se)       # the restatement is not cosmetic
     exact = 2 * n * d ** 2 / ((n ** 2 + 2 * n) * (d ** 2 + 2 * d) - n ** 2 * d ** 2)
     corr = _correlation(nq, nk)
@@ -611,7 +619,7 @@ def test_conditional_contract_identity_reduces_to_independent_rows(seed):
     n, d, f = 16, 8, 0.7
     S, nq, nk = _gaussian_scores(n, d, seed, f=f, same_input=False)
     mean, se = _mean_and_se(S ** 2)
-    assert abs(mean - f ** 2 * d * n ** 2) < 4 * se
+    assert abs(mean - f ** 2 * d * n ** 2) < _band(se)
     assert abs(_correlation(nq, nk)) < bands.correlation(nq.numel(), 0.0)[1]
 
 
@@ -639,7 +647,7 @@ def test_conditional_contract_identity_after_qk_norm_and_rope(n, d, seed):
         qs, ks = (rope(v[:, None, :].expand(chunk, T, d).contiguous(), 0) for v in (q, k))
         scores.append(contract(qs[:, tq:tq + 1], ks[:, tk:tk + 1], 1, f)[:, 0, 0])
     mean, se = _mean_and_se(torch.cat(scores) ** 2)
-    assert abs(mean - f ** 2 * d) < 4 * se, (mean, f ** 2 * d, se)
+    assert abs(mean - f ** 2 * d) < _band(se), (mean, f ** 2 * d, se)
     # the second-moment matrix of one row given one input is the identity (sample covariance over 200k weight draws)
     x0 = torch.randn(n, generator=gen, dtype=torch.float64) * 2.5
     z = norm(torch.einsum("scj,j->sc", torch.randn(200_000, d, n, generator=gen, dtype=torch.float64), x0), (-1,))

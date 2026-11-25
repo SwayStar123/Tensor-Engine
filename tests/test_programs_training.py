@@ -213,12 +213,12 @@ def test_tp4_limit_by_monte_carlo_matches_quadrature():
         del r, zh, zhb, zv, integrand, Z
     mean = total / k
     se = math.sqrt((total_sq - total * mean) / (k - 1) / k)
-    assert abs(mean - f_q) < 5 * se
+    assert abs(mean - f_q) < bands.z(tests=7) * se
     # `rowZ_cov`: covariance of (Z^h, Z^h̄, Z^v) is [[|ξ|²/d, ⟨ξ,ξ̄⟩/d, 0], [., |ξ̄|²/d, 0], [0, 0, 1]]
     cov = cross / k
     want = torch.tensor([[_gram(XI, XI), c, 0], [c, _gram(XI_BAR, XI_BAR), 0], [0, 0, 1]], dtype=D)
-    # Gaussian rows: Var(Z_i Z_j) = want_ii want_jj + want_ij^2 per sample, six distinct entries
-    band = bands.z(tests=6) * torch.sqrt((want.diagonal()[:, None] * want.diagonal()[None, :] + want ** 2) / k)
+    # Gaussian rows: Var(Z_i Z_j) = want_ii want_jj + want_ij^2 per sample, six distinct entries (seven bands with the mean's)
+    band = bands.z(tests=7) * torch.sqrt((want.diagonal()[:, None] * want.diagonal()[None, :] + want ** 2) / k)
     assert ((cov - want).abs() <= band).all()
 
 

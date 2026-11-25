@@ -463,6 +463,10 @@ CASES = [
      "def test_x(se):\n    assert abs(draw() - 1) < Z * se\n",
      "import sys\nfrom tensor_engine.sampling import draw\nEPS = sys.float_info.epsilon\ndef test_x(x):\n"
      "    assert abs(draw() - x) < 8 * EPS * max(1.0, abs(x)) and abs(draw() - x) < 1e-12 * x ** 0.5\n"),
+    ("bare-tolerance", "tests/test_a.py",             # an engine-stated allowance and a unit roundoff are not hand-set
+     "from tensor_engine.sampling import draw\ndef test_x(se):\n    assert abs(draw() - 1) < 0.3 + 2 * se\n",
+     "from mpmath import mp\nfrom tensor_engine.depth_read import ALLOWANCE\nfrom tensor_engine.sampling import draw\n"
+     "def test_x(m):\n    assert abs(draw() - 1) <= ALLOWANCE + m.band and abs(draw()) <= 16 * mp.mpf(2) ** -53\n"),
     # float-equality: folded constants, membership, the absence default only in a single comparison
     ("float-equality", "tensor_engine/a.py",
      "import math\ndef f(x):\n    return x == float(1) or x == math.pi or x == 2 * 0.5 or x in (0.5, 1.0)\n",

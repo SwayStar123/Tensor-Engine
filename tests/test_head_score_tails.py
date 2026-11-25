@@ -17,11 +17,12 @@ from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
 from tensor_engine.model_zoo.models import attention_block
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
+from tests import bands
 
 D64 = torch.float64
 SEEDS = range(3)
+GROWTH_SEEDS = range(16)     # the seed spread of ln(max / mean) is estimated from them (a t band needs several)
 ALPHA = 1e-3            # two-sided level per check
-SE = 4                  # band of an average, in standard errors
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
@@ -73,12 +74,12 @@ def test_growing_heads_state_the_head_average_reading():
     assert d.forward["scores"].powers == ()
     for H in (10 ** 3, 10 ** 5):
         ms = _scores(*_heads(H, 1, 2, 0)[:2])[0, 1, 0].pow(2).mean().item()
-        assert abs(ms - 1) <= SE * math.sqrt(8 / H)                # Var s^2 = 8 at d = 1
+        assert abs(ms - 1) <= bands.second_moment_rel(H, 9, tests=2)     # E s^4 = 9 at d = 1 (product of two N(0, 1))
 
 
 @pytest.mark.parametrize("d", [1, 4])
 def test_head_mean_square_converges_while_the_max_follows_the_product_law(d):
-    """The quantity the rules read, the head mean square of s_10 = d^-1/2 q_1.k_0, is within SE standard errors of
+    """The quantity the rules read, the head mean square of s_10 = d^-1/2 q_1.k_0, is within its band of
     E s^2 = 1; its max over heads follows the exact product law (median diverging like ln H / sqrt(d)) and is rejected
     by a Gaussian of the same mean square (sqrt(2 ln H)) at 10^6 heads."""
     var = 3 * (1 + 2 / d) - 1                              # Var s^2: E s^4 = 3 E|q|^4 / d^2
@@ -86,7 +87,7 @@ def test_head_mean_square_converges_while_the_max_follows_the_product_law(d):
     for H in (10 ** 3, 10 ** 6):
         for seed in SEEDS:
             s = _scores(*_heads(H, d, 2, seed)[:2])[0, 1, 0]
-            assert abs(s.pow(2).mean().item() - 1) <= SE * math.sqrt(var / H)
+            assert abs(s.pow(2).mean().item() - 1) <= bands.second_moment_rel(H, var + 1, tests=2 * len(SEEDS))
             top = s.abs().max().item()
             assert ALPHA <= _max_cdf(top, H, d) <= 1 - ALPHA, (H, seed, top)
             assert H < 10 ** 6 or (1 - math.erfc(top / math.sqrt(2))) ** H > 1 - ALPHA, (seed, top)
@@ -123,19 +124,20 @@ def _changes(H, seed):
 def test_changes_only_head_shares_grow_with_heads():
     """Removing the init part and keeping the change linear in the backward signal does not bound the max / mean share
     (Theta_P(ln^4 H) at S = 2: it grows with H), while the mean change converges to its positive limit mu_1 (a 10^6-head
-    reference within SE standard errors, itself SE above 0). The growth is
-    tested on ln(max / mean) over seeds: the large-H mean exceeds the small-H one by SE standard errors of the difference."""
+    reference within its band, itself above 0 by its band). The growth is
+    tested on ln(max / mean) over seeds: the large-H mean exceeds the small-H one by the band of the difference."""
     reference = _changes(10 ** 6, 100)
     mu, se = reference.mean().item(), reference.std().item() / 10 ** 3
-    assert mu > SE * se
+    tests = len(GROWTH_SEEDS) + 2
+    assert mu > bands.z(tests) * se
     logs = {H: [] for H in (10 ** 3, 10 ** 5)}
-    for seed in SEEDS:
+    for seed in GROWTH_SEEDS:
         small, large = _changes(10 ** 3, seed), _changes(10 ** 5, seed)
         for H, c in ((10 ** 3, small), (10 ** 5, large)):
             logs[H].append(math.log((c.max() / c.mean()).item()))
-        assert abs(large.mean().item() - mu) <= SE * math.hypot(se, large.std().item() / math.sqrt(10 ** 5))
+        assert abs(large.mean().item() - mu) <= bands.z(tests) * math.hypot(se, large.std().item() / math.sqrt(10 ** 5))
     low, high = (torch.tensor(logs[H]) for H in (10 ** 3, 10 ** 5))
-    assert (high.mean() - low.mean()).item() > SE * math.sqrt((low.var() + high.var()).item() / len(SEEDS))
+    assert (high.mean() - low.mean()).item() > bands.mean((high - low).numpy(), tests)     # seeds are the replicates
 
 
 def _raw_query_gram(n, seed):

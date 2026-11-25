@@ -26,6 +26,7 @@ from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.step_correlation import decay_correlation_factor
+from tests import bands
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.relative import Relative
 from tests import bands
@@ -243,7 +244,7 @@ def test_unbiased_noise_sign_teacher_refutes_width_independent_coherence(size):
     # the exact finite-history mean and sd of this statistic under the i.i.d. sign law (all of w^2's cumulants)
     mean, sd = _sign_teacher_moments(size, burn, steps)
     assert mean == pytest.approx((size + 1) / 2, rel=1e-6)      # the stationary value, the transient from w_0 = 0 gone
-    assert abs(measured - mean) < 5 * sd, (measured, mean, sd)
+    assert abs(measured - mean) < bands.z() * sd, (measured, mean, sd)
     rules = parameterize(derive_for(mlp(2), calculus.LION), calculus.LION)
     assert all(DECAY_EQUILIBRIUM in r.assumes for r in rules.values() if r.weight_decay is not None)
 

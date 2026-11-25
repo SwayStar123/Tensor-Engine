@@ -34,6 +34,7 @@ from tests import bands
 from tensor_engine.calculus import Elementwise, Identity
 
 D = torch.float64
+ROUNDOFF = np.finfo(np.float64).eps
 
 
 # ----- Python transcriptions of the Lean definitions (Proofs/UpdateActions/Adam.lean, Sgd.lean) ----------------------
@@ -169,7 +170,8 @@ def test_adam_sharp_bound_and_the_duration_finding():
             for s in _sequences(rng, 40):
                 for t in (1, 2, 5, 40):
                     if np.any(s[:t]):
-                        assert abs(adam_dir(b1, b2, eps, s, t)) <= adam_cs(b1, b2, t) * (1 + 1e-12)
+                        # rounding: both moments are t three-flop steps, then the sqrt, two divisions and the bound's own sum
+                        assert abs(adam_dir(b1, b2, eps, s, t)) <= adam_cs(b1, b2, t) * (1 + 10 * (t + 1) * ROUNDOFF)
     assert adam_cs(0.8, 0.5, 1) == pytest.approx(1.0)               # S_1 = 1
     for b in (0.5, 0.9, 0.999):                                      # b1 = b2: S_t = 1, attained by a constant gradient
         for t in (1, 3, 20):

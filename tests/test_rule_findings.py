@@ -838,9 +838,9 @@ def test_use_mean_gradient_noise_is_one_use_over_sqrt_p_noise():
         noise = _gradient_noise(B, P, r, draws=2000, seed=1)
         for name, deviations in noise.items():
             std, one = _noise_rms(deviations), _noise_rms(single[name])
-            # the two stds' relative errors are half those of their variances (means of the per-draw deviations)
-            band = 0.5 * math.hypot(bands.mean_rel(deviations.numpy(), tests), bands.mean_rel(single[name].numpy(), tests))
-            assert abs(std * math.sqrt(B * P / r) / one - 1) < band, (B, P, r, name)
+            # the variances are means of the per-draw deviations; the stds agree exactly when their variances do
+            band = math.hypot(bands.mean_rel(deviations.numpy(), tests), bands.mean_rel(single[name].numpy(), tests))
+            assert abs((std * math.sqrt(B * P / r) / one) ** 2 - 1) < band, (B, P, r, name)
             if r == 4:
                 assert abs(std * math.sqrt(B * P) / one - 1) > 0.5, (B, P, r, name)
 

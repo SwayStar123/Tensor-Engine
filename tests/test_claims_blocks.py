@@ -256,13 +256,13 @@ def test_class_zdot_expansion_activation(name, act, dact, d):
     stein = d * _gauss_expect(dact)
     direct = d * _gauss_expect(lambda x: x * act(x))
     assert stein == pytest.approx(direct, rel=1e-9)               # Stein: E[xi act] = E[act']
-    se = avgs.std(ddof=1) / math.sqrt(trials)
-    assert abs(avgs.mean() - stein) < 4 * se + 0.02 * abs(stein)   # finite-width bias O(1/m)
+    band = bands.mean(avgs, tests=2)                              # unbiased at every width: g1 is exactly N(0, 1)
+    assert abs(avgs.mean() - stein) < band
     if name == "identity":
         # the engine's coherent coefficient k² fan_in s² dy at W = U^T (fan_in m d), k² = 1/m: exactly d at every width
         k2, fan_in, s2 = 1 / m, m * d, 1.0
         assert k2 * fan_in * s2 == pytest.approx(d, rel=1e-12)
-        assert abs(avgs.mean() - d) < 4 * se
+        assert abs(avgs.mean() - d) < band
 
 
 @pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
@@ -383,6 +383,11 @@ def _one_head_samples(dh: int, tau: float, count: int, g: torch.Generator, group
     return w, v
 
 
+def _difference_band(a, b, tests):
+    """Half-width of mean(a) - mean(b), a and b independent samples of independent replicates (SE from the draws)."""
+    return math.hypot(bands.mean(np.asarray(a), tests), bands.mean(np.asarray(b), tests))
+
+
 def _head_weights(q, k, tau):
     """Executed per-head attention weights: q, k (1, S, H, dh): causal softmax of the fixed-scale scores."""
     return causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
@@ -401,17 +406,17 @@ def test_attention_witness_matches_limit(dh, tau):
             for _ in range(2))
     # per-head rows are iid N(0, 1)
     rows = torch.cat([q.reshape(2, m, dh), k.reshape(2, m, dh)], 0).reshape(-1)
-    lo, hi = bands.variance_ratio(rows.numel(), tests=2)
-    assert abs(rows.mean().item()) < bands.gaussian_mean(rows.numel(), 1.0, tests=2)
+    lo, hi = bands.variance_ratio(rows.numel(), tests=3)
+    assert abs(rows.mean().item()) < bands.gaussian_mean(rows.numel(), 1.0, tests=3)
     assert lo < rows.var().item() < hi
     pw = _head_weights(q.reshape(1, 2, m, dh), k.reshape(1, 2, m, dh), tau)   # (1, S, S, m)
     stat = (pw[0, 1, 0, :] - 0.5) ** 2
     # the limit: one-head Gaussian expectation (Monte Carlo)
     w_mc, _ = _one_head_samples(dh, tau, 400000, gen(12))
-    limit = ((w_mc[:, 0] - 0.5) ** 2).mean().item()
-    se = math.sqrt(stat.var().item() / m + ((w_mc[:, 0] - 0.5) ** 2).var().item() / 400000)
+    mc = (w_mc[:, 0] - 0.5) ** 2
+    limit = mc.mean().item()
     assert limit > 1e-3                                             # positive limit (attnWit_limit_pos)
-    assert abs(stat.mean().item() - limit) < 5 * se
+    assert abs(stat.mean().item() - limit) < _difference_band(stat, mc, tests=3)
     # tau = 0: all weights are exactly uniform, the statistic and its limit vanish (so tau != 0 is needed)
     pw0 = _head_weights(q.reshape(1, 2, m, dh), k.reshape(1, 2, m, dh), 0.0)
     assert float(((pw0[0, 1, 0, :] - 0.5) ** 2).max()) < 1e-30
@@ -456,18 +461,18 @@ def test_random_stream_matches_limit(rho):
     gram = torch.stack([r[1] for r in runs]).mean(0)
     # the Gram averages n iid products per run: Var(x0 x1) = 1 + rho^2 and Var(x0^2) = 2 (x0, x1 jointly N, corr rho)
     entries = len(runs) * m * dh
-    assert gram[0, 1].item() == pytest.approx(rho, abs=bands.gaussian_mean(entries, math.sqrt(1 + rho ** 2), tests=2))
-    assert gram[0, 0].item() == pytest.approx(1.0, abs=bands.gaussian_mean(entries, math.sqrt(2), tests=2))
+    tests = 4 if rho == 0.0 else 3
+    assert gram[0, 1].item() == pytest.approx(rho, abs=bands.gaussian_mean(entries, math.sqrt(1 + rho ** 2), tests))
+    assert gram[0, 0].item() == pytest.approx(1.0, abs=bands.gaussian_mean(entries, math.sqrt(2), tests))
     lim = _random_stream_limit(dh, tau, rho, 600000, gen(71))
     # one run has m heads, but the runs share nothing: the 12 averages are independent
     avgs = torch.stack([r[0].mean() for r in runs])
-    se = math.sqrt(avgs.var().item() / len(runs) + lim.var().item() / 600000)
-    assert abs(avgs.mean().item() - lim.mean().item()) < 5 * se
+    assert abs(avgs.mean().item() - lim.mean().item()) < _difference_band(avgs, lim, tests)
     if rho == 0.0:
         # the deterministic orthogonal stream (attnWit) has the same limit
         w_mc, _ = _one_head_samples(dh, tau, 600000, gen(72))
         det = ((w_mc[:, 0] - 0.5) ** 2)
-        assert abs(det.mean().item() - lim.mean().item()) < 5 * math.sqrt(2 * det.var().item() / 600000)
+        assert abs(det.mean().item() - lim.mean().item()) < _difference_band(det, lim, tests)
     else:
         lim0 = _random_stream_limit(dh, tau, 0.0, 600000, gen(73))
         assert lim.mean().item() < 0.7 * lim0.mean().item()              # the limit depends on the kernel
@@ -522,8 +527,7 @@ def test_random_stream_general_kernel(kernel):
     count = 400000
     q, k, v = _rg_limit_rows(xh, dh, count, gen(83))
     lim = torch.cos(_causal_heads(q, k, v, tau)[2, :, 0])
-    se = math.sqrt(avgs.var().item() / len(runs) + lim.var().item() / count)
-    assert abs(avgs.mean().item() - lim.mean().item()) < 5 * se
+    assert abs(avgs.mean().item() - lim.mean().item()) < _difference_band(avgs, lim, tests=1)
     # the limit depends on the kernel: the identity kernel gives a different value
     q0, k0, v0 = _rg_limit_rows(torch.eye(3, dtype=D), dh, count, gen(84))
     lim0 = torch.cos(_causal_heads(q0, k0, v0, tau)[2, :, 0])
@@ -540,14 +544,18 @@ def test_random_out_matches_limit():
     runs = [_rg_run(xh, dh, m, tau, g, out=True) for _ in range(16)]
     avgs = torch.stack([r[0].mean() for r in runs])
     grams = torch.stack([r[1] for r in runs])
-    gram, gram_se = grams.mean(0), grams.std(0) / math.sqrt(len(runs))
+    gram = grams.mean(0)
     count = 400000
     q, k, v = _rg_limit_rows(xh, dh, count, gen(86))
     o = _causal_heads(q, k, v, tau)                                     # (S, count, dh)
-    ko = torch.einsum("pnc,qnc->pq", o, o) / (count * dh)
-    assert ((gram - ko).abs() < 5 * gram_se + 0.01).all()             # G_o -> K_o
+    products = torch.einsum("pnc,qnc->npq", o, o).div(dh)               # one limit draw's K_o entries, (count, S, S)
+    ko = products.mean(0)
+    tests = grams[0].numel() + 1
+    for p in range(len(ko)):
+        for q in range(len(ko)):
+            assert abs((gram - ko)[p, q]) < _difference_band(grams[:, p, q], products[:, p, q], tests)   # G_o -> K_o
     var = (ko[0, 0] + ko[2, 2] + 2 * ko[0, 2]).item()
-    assert abs(avgs.mean().item() - math.exp(-var / 2)) < 5 * math.sqrt(avgs.var().item() / len(runs))
+    assert abs(avgs.mean().item() - math.exp(-var / 2)) < bands.mean(avgs.numpy(), tests)
 
 
 @pytest.mark.parametrize("gsz", [2, 3, 4])
@@ -566,8 +574,7 @@ def test_gqa_shared_keys(gsz):
     w_mc, _ = _one_head_samples(dh, tau, 600000, gen(22), groups=gsz)
     pair = ((w_mc[:, 0] - 0.5) ** 2) * ((w_mc[:, 1] - 0.5) ** 2)
     single = ((w_mc[:, 0] - 0.5) ** 2).mean().item()
-    se = math.sqrt(stat.var().item() / m + pair.var().item() / 600000)
-    assert abs(stat.mean().item() - pair.mean().item()) < 5 * se
+    assert abs(stat.mean().item() - pair.mean().item()) < _difference_band(stat, pair, tests=1)
     # heads sharing a key head are correlated: the pair expectation differs from the independent-heads value
     sq = (w_mc[:, 0] - 0.5) ** 2
     se_diff = math.sqrt(pair.var().item() / 600000 + (2 * single) ** 2 * sq.var().item() / 600000)
@@ -595,11 +602,11 @@ def test_moe_expert_average():
     rr = torch.randn(500000, generator=gen(32), dtype=D)
     uu = torch.randn(500000, df, generator=gen(33), dtype=D)
     lim = ((torch.sigmoid(rr)[:, None] * torch.tanh(uu)) ** 2).sum(1)
-    se = math.sqrt(stat.var().item() / m + lim.var().item() / 500000)
-    assert abs(stat.mean().item() - lim.mean().item()) < 5 * se
+    assert abs(stat.mean().item() - lim.mean().item()) < _difference_band(stat, lim, tests=2)
     # the down projection reads every expert: ms(y) = ms(hidden) (down iid N(0, 1/h), ms of hat = mean over experts)
     # given hat the n entries of y are iid N(0, ms(hat))
-    assert (y ** 2).mean().item() == pytest.approx((hat ** 2).mean().item() * 1.0, rel=bands.second_moment_rel(n, 3))
+    assert (y ** 2).mean().item() == pytest.approx((hat ** 2).mean().item() * 1.0,
+                                                   rel=bands.second_moment_rel(n, 3, tests=2))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1167,8 +1174,7 @@ def test_moe_group_softmax_gate_average():
     stat = (torch.softmax(r, dim=-1) ** 2).sum(-1)
     z = torch.randn(300000, N, generator=gen(96), dtype=D)
     lim = (torch.softmax(z, dim=-1) ** 2).sum(-1)
-    se = math.sqrt(stat.var().item() / m + lim.var().item() / 300000)
-    assert abs(stat.mean().item() - lim.mean().item()) < 5 * se
+    assert abs(stat.mean().item() - lim.mean().item()) < _difference_band(stat, lim, tests=1)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1205,7 +1211,7 @@ def test_moe_topk_selection_frequency():
     ds, df, N, k, m = 2, 2, 4, 2, 3000
     sel, ghat, _ = _topk_groups(ds, df, N, k, m, gen(201))
     freq = sel[:, 0].mean().item()
-    assert abs(freq - k / N) < 5 * math.sqrt(k / N * (1 - k / N) / m)
+    assert abs(freq - k / N) < bands.proportion(m, k / N, tests=3)
     assert 0 < freq < 1
     sel_dense, _, _ = _topk_groups(ds, df, N, N, 200, gen(202), project_down=False)
     assert sel_dense[:, 0].mean().item() == 1.0
@@ -1216,15 +1222,14 @@ def test_moe_topk_selection_frequency():
     zgate = zsel * torch.softmax(z, -1) / (zsel * torch.softmax(z, -1)).sum(-1, keepdim=True)
     lim_routed = ((zgate[:, :, None] * torch.tanh(w)).sum(1)[:, 0] ** 2)
     stat = ghat.sum(1)[:, 0] ** 2
-    se = math.sqrt(stat.var().item() / m + lim_routed.var().item() / 400000)
-    assert abs(stat.mean().item() - lim_routed.mean().item()) < 5 * se
+    assert abs(stat.mean().item() - lim_routed.mean().item()) < _difference_band(stat, lim_routed, tests=3)
     # output energy: E y_0^2 -> E[sum_e gate_e^2] E[tanh(u)^2] / N
     lim_y = (zgate ** 2).sum(-1).mean().item() * (torch.tanh(w) ** 2).mean().item() / N
     ys = [(_topk_groups(ds, df, N, k, 1500, gen(210 + s))[2][:, 0] ** 2).mean().item() for s in range(10)]
     # the seeds' spread (the groups of one run share ms of the hidden vector), and the limit's two independent means
-    lim_rel = math.hypot(bands.mean_rel((zgate ** 2).sum(-1).numpy()),
-                         bands.mean_rel((torch.tanh(w) ** 2).reshape(-1).numpy()))
-    assert np.mean(ys) == pytest.approx(lim_y, abs=math.hypot(bands.mean(np.array(ys)), lim_y * lim_rel))
+    lim_rel = math.hypot(bands.mean_rel((zgate ** 2).sum(-1).numpy(), tests=3),
+                         bands.mean_rel((torch.tanh(w) ** 2).reshape(-1).numpy(), tests=3))
+    assert np.mean(ys) == pytest.approx(lim_y, abs=math.hypot(bands.mean(np.array(ys), tests=3), lim_y * lim_rel))
 
 
 def _sr_stat(R, x, k, e0=0):
@@ -1347,7 +1352,7 @@ def test_moe_train_step_limit():
     independent; the trained router's selection frequency of expert 0 converges to its limit (k/N by exchangeability)."""
     ds, df, N, k, eta, ystar, m = 1, 2, 4, 2, 0.8, 1.5, 700
     f1s, freqs = [], []
-    for s in range(4):
+    for s in range(12):
         _, r0, _, _, _, _, r1, _, _, f1 = _moe_train_run(ds, df, N, k, m, eta, ystar, gen(900 + s))
         f1s.append(f1)
         sel1 = torch.zeros_like(r1).scatter(-1, r1.topk(k, dim=-1).indices, 1.0)
@@ -1359,6 +1364,6 @@ def test_moe_train_step_limit():
     r1, _, _, f1v = _step_maps(1.0, 0.0, r0, u0, a0, k, ds, df, N, eta, ystar)
     lim = f1v.mean().item()
     assert abs(lim) > 0.05                                                     # the step moved the output
-    se = f1v.std().item() / math.sqrt(4 * m)
-    assert abs(np.mean(f1s) - lim) < 5 * se + 0.01                             # + O(1/sqrt(m)) moment fluctuation
-    assert abs(np.mean(freqs) - k / N) < 5 * math.sqrt(k / N * (1 - k / N) / (4 * m))
+    # the runs' spread carries the O(1/sqrt(m)) fluctuation of their moments, which the limit rows' spread alone lacks
+    assert abs(np.mean(f1s) - lim) < math.hypot(bands.mean(np.array(f1s), tests=2), bands.mean(f1v.numpy(), tests=2))
+    assert abs(np.mean(freqs) - k / N) < bands.mean(np.array(freqs), tests=2)

@@ -14,6 +14,7 @@ from scipy.special import expit
 from torch.func import jvp
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, torch_ops
+from tests import bands
 
 DTYPE = torch.float64
 HALF_NORMAL = math.sqrt(2 / math.pi)         # E|u| for u ~ N(0, 1)
@@ -69,13 +70,13 @@ def _rho(cfg, seeds, start):
     return (ratio / (cfg["k"] - 1)).item(), (error / (cfg["k"] - 1)).item()
 
 
-def _calibration(null_cfg, seeds, start, replicates=20):
+def _calibration(null_cfg, seeds, start, tests, replicates=20):
     """The factor on `_rho`'s standard error at an operating point, from replicates of its exact null (rho_0 = 0 at
     every size): the z-scores' root mean square at its upper 95% bound (heavy-tailed draws make the delta method
-    understate it; Gaussian z assumed), at least 1. Their mean is within 3 standard errors of 0: the ratio has no
-    bias."""
+    understate it; Gaussian z assumed), at least 1. Their mean is within its band of 0 (``tests`` bands in the
+    caller): the ratio has no bias."""
     z = np.array([mean / error for mean, error in (_rho(null_cfg, seeds, start + i) for i in range(replicates))])
-    assert abs(z.mean()) < 3 * z.std(ddof=1) / math.sqrt(replicates), z
+    assert abs(z.mean()) < bands.mean(z, tests), z
     return max(1.0, math.sqrt((z * z).sum() / stats.chi2.ppf(0.05, replicates)))
 
 
@@ -136,7 +137,7 @@ def test_r_star_is_positive_and_the_count_grows_faster_than_sqrt_k():
     ks, seeds = (128, 512, 2048), 4000
     count = {}
     for k in ks:
-        factor = _calibration(_s7_cfg(k, frozen_E=True), seeds, start=10_000 * k)
+        factor = _calibration(_s7_cfg(k, frozen_E=True), seeds, start=10_000 * k, tests=len(ks))
         mean, error = _rho(_s7_cfg(k), seeds, start=k)
         count[k] = 1 + mean * (k - 1), factor * error * (k - 1)
     for small, large in zip(ks, ks[1:]):
@@ -151,7 +152,7 @@ def test_rho_is_positive_with_a_trained_stream_and_not_distinguishable_from_zero
     calibrated on the exact null of P78 (19) (P = 1, V = 2, a frozen stream: rho_0 = 0 at every size) at the same width,
     members and seeds."""
     k, seeds = 64, 1500
-    factor = _calibration(_model(2, 2, 1, k, 0.5, 2, frozen_E=True), seeds, start=1000)
+    factor = _calibration(_model(2, 2, 1, k, 0.5, 2, frozen_E=True), seeds, start=1000, tests=1)
     trained, trained_error = _rho(_model(2, 4, 4, k, 0.5, 2), seeds, start=1)
     frozen, frozen_error = _rho(_model(2, 4, 4, k, 0.5, 2, frozen_E=True), seeds, start=2)
     assert trained > 5 * factor * trained_error, (trained, trained_error, factor)
@@ -237,7 +238,7 @@ def test_mup_rates_keep_rho_where_equal_steps_lose_it():
     """P117 Theorem 4A (P = 1, frozen stream, V = 8, k = 2), one sign step (Adam's first as eps -> 0) at the engine's
     Adam rates (`_engine_rules`; W's rate does not enter X, P117 Thm 2; the readout's init is the theorem's, `_block`)
     and at equal steps: rho_0 -> K / (K + J) T_V as D, F -> inf at F / D = gamma (`_limit`).
-    - Compared with the limit (3 calibrated standard errors; finite F is an approximation with no derived bound on its
+    - Compared with the limit (calibrated bands; finite F is an approximation with no derived bound on its
       bias, so only gross errors such as the wrong rates, a factor 2.3 at gamma = 1/4, are caught): the engine's rates
       at F = D / 4, D = 32 and 128 (the theorem's own limit); equal steps at F = 8, D = 32 and 128, whose fixed-F limit
       c(F) / D, c(F) = F c_1 + O(1) (P106) the theorem's small-gamma form carries (P117 (55)).
@@ -248,15 +249,17 @@ def test_mup_rates_keep_rho_where_equal_steps_lose_it():
     assumed conservative)."""
     runs = (((32, 8, "mup"), 80000, True), ((32, 8, "equal"), 80000, True), ((128, 32, "mup"), 20000, True),
             ((128, 8, "mup"), 40000, False), ((128, 8, "equal"), 40000, True))
+    tests = len(runs) + sum(flag for *_, flag in runs) + 2     # calibrations, limit comparisons, the two orderings
     rho = {}
     for start, ((D, F_, rule), seeds, compared) in enumerate(runs, 1):
-        factor = _calibration(_block(D, F_, 2, rule), seeds // 10, start=1000 * start)
+        factor = _calibration(_block(D, F_, 2, rule), seeds // 10, start=1000 * start, tests=tests)
         value, error = _rho(_block(D, F_, 8, rule), seeds, start=start)
         rho[D, F_, rule] = value, factor * error
         if compared:
             target, target_error = _limit(_block(D, F_, 8, rule))
-            assert abs(value - target) < 3 * math.hypot(factor * error, target_error), (D, F_, rule, value, target)
+            band = bands.z(tests) * math.hypot(factor * error, target_error)
+            assert abs(value - target) < band, (D, F_, rule, value, target)
     (equal_32, e32), (equal_128, e128) = rho[32, 8, "equal"], rho[128, 8, "equal"]
     mup_128, m128 = rho[128, 8, "mup"]
-    assert equal_32 - equal_128 > 3 * math.hypot(e32, e128), rho
-    assert mup_128 - equal_128 > 3 * math.hypot(m128, e128), rho
+    assert equal_32 - equal_128 > bands.z(tests) * math.hypot(e32, e128), rho
+    assert mup_128 - equal_128 > bands.z(tests) * math.hypot(m128, e128), rho

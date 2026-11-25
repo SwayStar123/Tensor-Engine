@@ -139,9 +139,8 @@ def test_layer_concentration_numeric():
     v = sigma ** 2 * a.pow(2).mean().item()
     ms = h.pow(2).mean(-1)
     mean, second = ms.mean().item(), (ms - v).pow(2).mean().item()
-    se = ms.std().item() / math.sqrt(samples)
-    assert abs(mean - v) < 5 * se
-    assert abs(second / (2 * v ** 2 / m) - 1) < bands.second_moment_rel(samples, 3 + 12 / m)    # ms - v: chi^2_m / m - 1
+    assert abs(mean - v) < bands.gaussian_mean(samples, v * math.sqrt(2 / m), tests=2)    # ms / v: chi^2_m / m
+    assert abs(second / (2 * v ** 2 / m) - 1) < bands.second_moment_rel(samples, 3 + 12 / m, tests=2)
 
 
 _NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh}

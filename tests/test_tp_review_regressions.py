@@ -19,6 +19,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
 from tensor_engine.errors import LimitRefusal
+from tests import bands
 from tests.test_tp_limit import SEEDS, _rms_ratio_band
 
 
@@ -455,8 +456,6 @@ def test_fading_dropout_in_eval_mode_is_identity():
 
 def test_fading_per_example_dropout_has_the_rare_event_limit_and_correct_order():
     """Finite masks and the TP correction follow the fading per-example law."""
-    import math
-
     from tensor_engine.torch_model import GraphModel
 
     exponent = -Fraction(1, 4)
@@ -481,8 +480,7 @@ def test_fading_per_example_dropout_has_the_rare_event_limit_and_correct_order()
         rho2 = (0.2 / 0.8) * width ** float(2 * exponent)
         probability = rho2 / (1 + rho2)
         samples = batch * trials
-        error = math.sqrt(probability * (1 - probability) / samples)
-        assert abs(dropped / samples - probability) <= 4 * error
+        assert abs(dropped / samples - probability) <= bands.proportion(samples, probability, tests=3)
         assert kept_values == pytest.approx([1 + rho2] * len(kept_values), rel=2e-6)
 
     limit = LimitModel(graph, derivation, rules, ADAM, base, virtual=16, sample=32)

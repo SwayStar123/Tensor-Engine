@@ -361,9 +361,9 @@ def test_the_readout_coherence_moments_by_monte_carlo():
     b = np.einsum("dia,ij,djb->dab", w, a, w)
     tr_b = np.trace(b, axis1=1, axis2=2)
     tr_b2 = np.einsum("dab,dba->d", b, b)
-    assert tr_b.mean() == pytest.approx(n * np.trace(a), abs=4 * tr_b.std() / draws ** 0.5)
+    assert tr_b.mean() == pytest.approx(n * np.trace(a), abs=bands.mean(tr_b, tests=2))
     expected = n * (n + 1) * float(np.sum(a * a)) + n * float(np.trace(a)) ** 2
-    assert tr_b2.mean() == pytest.approx(expected, rel=4 * tr_b2.std() / draws ** 0.5 / expected + 1e-12)
+    assert tr_b2.mean() == pytest.approx(expected, rel=bands.mean(tr_b2, tests=2) / expected)
     # the recursion: from the logits (w = 0) one map of fan-in d gives 1 + (V + 1) / d
     v, d = 256, 64
     w1 = READOUT_COHERENCE.formula(0.0, d)

@@ -128,11 +128,12 @@ def test_the_nested_marginal_is_the_independent_draw_at_every_width(setup, law, 
     kurtosis = ENTRY_KURTOSIS[InitLaw(law)]
     names = _random(plan, kind)
     assert names
+    tests = 2 * len(names)
     for name in names:
         std, w = plan[name][1], nested.get_parameter(name).detach().double().flatten()
         n = w.numel()
-        assert abs(w.mean()) <= 4 * std / n ** 0.5, name
-        assert abs(w.var() / std ** 2 - 1) <= 4 * ((kurtosis - 1) / n) ** 0.5, name
+        assert abs(w.mean()) <= bands.gaussian_mean(n, std, tests), name
+        assert abs(w.var() / std ** 2 - 1) <= bands.second_moment_rel(n, kurtosis, tests), name
         assert ks_2samp(w.numpy(), default.get_parameter(name).detach().double().flatten().numpy()).pvalue > LEVEL, name
 
 

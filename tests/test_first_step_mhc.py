@@ -145,7 +145,7 @@ def _executed_share(a, cov, mean, draws=4096, rest=256):
 def test_a_one_source_mix_hands_its_values_the_executed_share(a):
     """`mix.mixed_stream`'s backward over one source into four targets (`hyper_residual`'s write) gives dx the share
     the executed `mix.mix_values` reaches (autograd, 4096 draws, R = 256, the same weight law) up to O(1 / R), within
-    four standard errors; a mutant share sqrt(q) = 1 - a misses."""
+    its derived band; a mutant share sqrt(q) = 1 - a misses."""
     op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
     ctx = SimpleNamespace(size=lambda dim: BASE[dim.name],
                           numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
@@ -157,9 +157,10 @@ def test_a_one_source_mix_hands_its_values_the_executed_share(a):
                                           rest, 1.0)
     _, dx = backward(Stat(1.0, along=Along(0.0, cov), radial=(1 - a) ** 2))
     share, se = _executed_share(a, cov, mean, rest=rest)
-    assert share == pytest.approx(dx.radial, abs=4 * se)
+    band = bands.z(2) * se
+    assert share == pytest.approx(dx.radial, abs=band)
     if a:
-        assert share != pytest.approx(1 - a, abs=4 * se)
+        assert share != pytest.approx(1 - a, abs=band)
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():

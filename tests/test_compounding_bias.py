@@ -8,6 +8,7 @@ import torch
 from scipy import special, stats
 
 from tensor_engine.torch_optim import DEFAULT_EPS
+from tests import bands
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.model_zoo.models import mlp
@@ -224,7 +225,7 @@ def test_tied_sign_steps_in_torch_bf16(lr):
     for t, settled in ((0, False), (1, True)):
         realised = (path[t] - path[t + 1]) * sign.double() / lr
         se = float(realised.std()) / math.sqrt(n)
-        assert abs(float(realised.mean()) - update_bias(lr, rms, store, settled=settled)) < 5 * se
+        assert abs(float(realised.mean()) - update_bias(lr, rms, store, settled=settled)) < bands.mean(realised.numpy(), 2)
     assert update_bias(lr, rms, store) - update_bias(lr, rms, store, settled=True) > 50 * se
 
 

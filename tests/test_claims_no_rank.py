@@ -29,7 +29,7 @@ import torch
 
 from tensor_engine.claims.no_rank import CLAIMS
 
-from . import bands
+from tests import bands
 from .test_claims_programs import ETA, RHO_M, _limit_deg, _prog_mlp, _run_m
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment
 
