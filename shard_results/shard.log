@@ -1,0 +1,104 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1525 items]
+
+........................................................................ [  4%]
+........................................................................ [  9%]
+........................................................................ [ 14%]
+........................................................................ [ 18%]
+........................................................................ [ 23%]
+........................................................................ [ 28%]
+........................................................................ [ 33%]
+........................................................................ [ 37%]
+....................................................................xxxx [ 42%]
+x....................................................................... [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 56%]
+........................................................................ [ 61%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+....................................................F................... [ 75%]
+......x................................................................. [ 80%]
+........................................................................ [ 84%]
+........................................................................ [ 89%]
+........................................................................ [ 94%]
+........................................................................ [ 99%]
+.............                                                            [100%]--write-file-times: unexpected failures ['tests/test_tp_review_regressions.py::test_limit_parameter_map_runs_forward_backward_and_update'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+__________ test_limit_parameter_map_runs_forward_backward_and_update ___________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_limit_parameter_map_runs_forward_backward_and_update():
+        graph = Graph()
+        d = graph.dim("d")
+        output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
+        op = output.producer
+        op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square())
+        graph.loss(output)
+        derivation = derive_for(graph, SGD)
+        model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                           {"d": 3}, base_lr=0.1, virtual=8, sample=16)
+        parameter = model.params["gain__0"]
+        parameter.value = model.param_init["gain__0"] = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
+        x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
+        values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
+        torch.testing.assert_close(values[("gain", 0)].value.coef(0), 16 * x)
+        model.backward(torch.zeros(1, 1, dtype=torch.long))
+        upstream = torch.softmax(16 * x, -1)
+        upstream[..., 0] -= 1
+        expected_gradient = (upstream * x * 8).reshape(-1)
+>       torch.testing.assert_close(parameter.grad.coef(0), expected_gradient)
+                                   ^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'coef'
+
+tests/test_tp_review_regressions.py:66: AttributeError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc.py::test_a_sinkhorn_mixing_of_copies_matches_the_executed_step[adam]
+tests/test_routed_product_rho.py::test_r_star_is_positive_and_the_count_grows_faster_than_sqrt_k
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_release_tools.py: 16 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1b3_accepts_the_trainers_stop_and_resume
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_frontend_init_law.py::test_init_keeps_the_module_tensor_at_base_scale
+  /home/user/Tensor-Engine/tests/test_frontend_init_law.py:63: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float(model.shift.mean()) == pytest.approx(0.5, abs=0.1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+1025.97s call     tests/test_release_stage1_rows.py::test_coord_compares_a_row_resting_on_crossovers_one_sided
+1024.02s call     tests/test_fuzz_understate_held_out.py::test_held_out_false_positive_rates_are_below_the_ceiling_and_planted_mis_statements_fire
+456.21s call     tests/test_coupled_analysis.py::test_optimum_too_few_interior_seeds_is_reported
+428.65s call     tests/test_routed_product_rho.py::test_mup_rates_keep_rho_where_equal_steps_lose_it
+386.45s call     tests/test_release_stage1_rows.py::test_a_mix_of_five_reaches_leaves_the_decay_not_excluded_at_ten_seeds
+352.06s setup    tests/test_coupled_analysis.py::test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluation_seeds
+184.55s call     tests/test_corpus_marker.py::test_unmarked_tests_import_no_corpus_package
+165.43s setup    tests/test_coupled_analysis.py::test_optimum_jackknife_is_exact_for_a_linear_statistic
+159.02s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[closed]
+153.56s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[open]
+126.30s call     tests/test_routed_product_rho.py::test_r_star_is_positive_and_the_count_grows_faster_than_sqrt_k
+120.44s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[adam-multi_stream_1]
+120.04s setup    tests/test_absint_deps.py::test_lean_sources_contain_lineage[attn_norm_unit]
+103.47s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[sgd-multi_stream_1]
+101.37s call     tests/test_release_tools.py::test_stage2_analysis_dry_run_and_planted_drift
+=========================== short test summary info ============================
+FAILED tests/test_tp_review_regressions.py::test_limit_parameter_map_runs_forward_backward_and_update
+===== 1 failed, 1518 passed, 6 xfailed, 22 warnings in 1826.47s (0:30:26) ======
