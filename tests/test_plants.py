@@ -43,6 +43,7 @@ RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engi
              "tensor_engine.parameterization")
 VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Recovery|Finding|Verdict|"
                      r"Verification)\b|^((str|Exception) \| None|None \| (str|Exception)|Optional\[(str|Exception)\])$")
+REFUSAL_ROOTS = ("DerivationError", "LimitRefusal", "FrontendError", "UnsupportedMeasurementError", "ValueError")
 NAMED = re.compile(r"(^|_)(checks?|checked|verify\w*)(_|$)")
 GUARDS = (ast.Raise, ast.Assert)
 
@@ -90,15 +91,23 @@ class Found:
             arg.annotation)) for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg)
                                     if arg is not None)
 
-    def sites(self) -> dict[int, int]:
-        """Every line of a raise or assert of its own body (nested defs are their own checks): the line it starts on."""
+    def own(self) -> Iterator[ast.AST]:
+        """The nodes of its own body (nested defs are their own)."""
         def walk(node):
             for child in ast.iter_child_nodes(node):
                 if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
                     yield child
                     yield from walk(child)
-        return {line: node.lineno for node in walk(self.node) if isinstance(node, GUARDS)
+        return walk(self.node)
+
+    def sites(self) -> dict[int, int]:
+        """Every line of a raise or assert of its own body: the line it starts on."""
+        return {line: node.lineno for node in self.own() if isinstance(node, GUARDS)
                 for line in range(node.lineno, node.end_lineno + 1)}
+
+    def refuses(self) -> bool:
+        """Whether its own body raises an engine refusal (`refusals`)."""
+        return any(isinstance(node, ast.Raise) and _raised_name(node.exc) in refusals() for node in self.own())
 
 
 def _module(path: Path) -> str:
@@ -132,10 +141,30 @@ def _paths() -> list[Path]:
                   for path in ((ROOT / source).rglob("*.py") if (ROOT / source).is_dir() else [ROOT / source]))
 
 
+def _raised_name(exc) -> str | None:
+    exc = exc.func if isinstance(exc, ast.Call) else exc
+    return exc.id if isinstance(exc, ast.Name) else getattr(exc, "attr", None)
+
+
+@cache
+def refusals() -> frozenset[str]:
+    """`REFUSAL_ROOTS` and every class of `tensor_engine` deriving from one (by name)."""
+    bases = {}
+    for path in (ROOT / "tensor_engine").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ClassDef):
+                bases.setdefault(node.name, set()).update(_raised_name(base) for base in node.bases)
+    found = set(REFUSAL_ROOTS)
+    while grown := {name for name, of in bases.items() if of & found} - found:
+        found |= grown
+    return frozenset(found)
+
+
 def _is_check(found: Found) -> bool:
     name = found.qualname.rpartition(".")[2]
     return bool(NAMED.search(name) or VERDICT.search(found.annotation) or found.judges()
                 or found.module in LAYER and found.annotation == "bool"
+                or found.module.split(".")[0] == "tensor_engine" and found.refuses()
                 or found.module in RENDERERS and "." not in found.qualname and not name.startswith("_")
                 and any(isinstance(node, GUARDS) for node in ast.walk(found.node)))
 
