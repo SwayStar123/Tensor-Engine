@@ -1,0 +1,5 @@
+kda: limit c_o Gamma(C) at 40000 heads in 171.8s; diag mean 0.08824, cross-sequence block mean 0.00507; max entry se 2.39e-04
+  common mode m_t = E o^_t[c]: t=0 0.0066, t=8 0.1831, t=31 0.2566 (se 1.1e-03); gate mean 1/2 exactly
+  n=1024: rms error 5.580e-03 (x sqrt(n) = 0.179); fluctuation rms x sqrt(n) 0.177; bias rms 8.33e-04 (its se rms 8.10e-04), mean z^2 1.11 over 2080 entries, max |z| 3.56; diag bias -3.45e-04; 48 seeds 29s
+  n=2048: rms error 3.937e-03 (x sqrt(n) = 0.178); fluctuation rms x sqrt(n) 0.176; bias rms 5.54e-04 (its se rms 5.76e-04), mean z^2 0.99 over 2080 entries, max |z| 3.68; diag bias +9.90e-04; 48 seeds 108s
+  n=4096: rms error 2.802e-03 (x sqrt(n) = 0.179); fluctuation rms x sqrt(n) 0.177; bias rms 4.27e-04 (its se rms 4.14e-04), mean z^2 1.12 over 2080 entries, max |z| 3.67; diag bias +2.53e-04; 48 seeds 392s
