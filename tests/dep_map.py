@@ -500,13 +500,17 @@ class State:
         cls = type(value)
         found = self.kinds.get(cls, self)
         if found is self:
-            found = self.kinds[cls] = kind_of(cls, self.recorder.file(getattr(sys.modules.get(cls.__module__),
-                                                                                "__file__", None)) is not None)
+            found = self.kinds[cls] = kind_of(cls, self.defined(cls))
         if found == "class":
-            found = "attrs" if self.recorder.file(getattr(sys.modules.get(value.__module__), "__file__", None)) else None
+            found = "attrs" if self.defined(value) else None
         elif found == "function":
-            found = found if self.recorder.code_file(value) is not None else None
+            found = found if self.recorder.code_file(value) not in (None, self.recorder.own) else None
         return found
+
+    def defined(self, cls) -> bool:
+        """Whether the repository defines ``cls`` (the recorder's own classes are not state)."""
+        file = self.recorder.file(getattr(sys.modules.get(cls.__module__), "__file__", None))
+        return file not in (None, self.recorder.own)
 
     def walk(self):
         """id -> (part, kind) of every reachable part, and id -> the ids of the parts holding it (a module: its file)."""
