@@ -835,7 +835,7 @@ class StepContext:
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     loss_seed: float = 1.0                              # its objective's seed at the shape (`objectives.seed`)
-    law: str = "cross_entropy"                          # its objective's law (`objectives.law`)
+    law: str | None = None                              # its objective's law (`objectives.law`); None: not read
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
     overridden_inputs: frozenset[str] = frozenset()      # graph inputs supplied through input_stats
@@ -1386,8 +1386,8 @@ class StepConstants:
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
     betas: tuple[float, float] = field(kw_only=True)        # the betas the first steps were rendered at
     loss_rows: int = field(kw_only=True)
-    loss_seed: float = 1.0                      # the loss's objective seed at the shape (`StepContext`)
-    law: str = "cross_entropy"                  # the loss's objective law (`StepContext`)
+    loss_seed: float = field(kw_only=True)      # the loss's objective seed at the shape (`StepContext`)
+    law: str = field(kw_only=True)              # the loss's objective law (`StepContext`)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
@@ -1679,8 +1679,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     sc.loss_seed = objective_seed(model.graph, instances[logits][0].output).value(model.shape.ratios)
     rows = sc.loss_rows / sc.loss_seed
     if sc.law == "mse":
-        raw = 4 * (logit_stat.rms ** 2 + data.target_rms ** 2)      # E (2 (y - t))^2 per entry
         sc.state(data.mse_targets())
+        raw = 4 * (logit_stat.rms ** 2 + data.target_rms ** 2)      # E (2 (y - t))^2 per entry
 
         def loss_stat(uses):
             return _mse_stat(raw / rows ** 2, rows, logit_stat, data.target_rms, uses)

@@ -134,6 +134,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..exponents import Mono
+from ..objectives import law as objective_law
 from ..objectives import seed as objective_seed
 from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS
@@ -1424,7 +1425,7 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
         if op.param is not None:
             occurrences += (op.param.name,)
         forward_occurrences[op.output.name] = occurrences
-    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg, graph.objectives[t.name].law,
+    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg, objective_law(graph, t),
                                                                     objective_seed(graph, t))
                                                for t in graph.loss_inputs}
     parts: dict[str, list] = {}

@@ -78,8 +78,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
-    training = _objective_batch(d.graph, training)
     exposures = parameter_exposures(d.graph, d.trained_uses)
+    summed = _objective_batch(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():
@@ -88,6 +88,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         if isinstance(training, Mapping) and name not in training:
             raise ValueError(f"{name}: missing batch/duration assumptions")
         group = training[name] if isinstance(training, Mapping) else training
+        if summed:
+            group = _summed(group)
         data = optimizer.rule_data_for(r.param, r.geometry)
         if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
             raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
@@ -129,19 +131,20 @@ UNREAD_DURATION_EXPONENT = (
 )
 
 
-def _objective_batch(graph, training):
-    """``training`` as the objectives' batch reduction reads it: a mean is the step's; a sum scales the step's
-    gradient, its mean A and its noise alike, by B. Undeclared, or differing between loss inputs, raises."""
+def _objective_batch(graph) -> bool:
+    """Whether the objectives sum over the batch (a mean is the step's); undeclared, or differing between loss
+    inputs, raises."""
     reductions = {graph.objectives[t.name].batch for t in graph.loss_inputs}
     if None in reductions or len(reductions) != 1:
         raise DerivationError(f"batch rules read the objectives' batch reduction, here {sorted(map(str, reductions))}: "
                               "declare one, Graph.loss(t, Objective(batch=...)) or trace(objective=)")
-    if reductions != {"sum"}:
-        return training
+    return reductions == {"sum"}
 
-    def summed(scale):
-        return replace(scale, mean_gradient=scale.mean_gradient + B, token_noise=scale.token_noise + B)
-    return {k: summed(v) for k, v in training.items()} if isinstance(training, Mapping) else summed(training)
+
+def _summed(scale: TrainingScale) -> TrainingScale:
+    """``scale`` under a batch-sum objective: every gradient, its mean A and its noise alike, times the global B. A
+    parameter seeing an exposed batch (an expert) has no iso-horizon family then: `schedule` leaves it undetermined."""
+    return replace(scale, mean_gradient=scale.mean_gradient + B, token_noise=scale.token_noise + B)
 
 
 def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:

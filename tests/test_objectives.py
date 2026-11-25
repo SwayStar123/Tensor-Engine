@@ -21,6 +21,7 @@ from tensor_engine.tp.program import LimitModel
 BASE, TARGET = 4, 64
 BASE_SIZES = {"in": 8, "hidden": 8}
 MATCHED = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
+TARGETS = DataLaw(target_rms=1.0)      # a squared error's real targets
 
 
 class _Regressor(nn.Module):
@@ -119,6 +120,28 @@ def test_a_traced_batch_sum_scales_the_step_by_the_batch():
     assert sums["sum"]["sgd"].lr - sums["mean"]["sgd"].lr == -Mono.of(batch=1)
     assert sums["sum"]["adam"].lr == sums["mean"]["adam"].lr
     assert sums["sum"]["adam"].eps - sums["mean"]["adam"].eps == Mono.of(batch=1)
+
+
+def test_a_batch_sum_scales_a_dense_step_by_b_and_leaves_an_exposed_one_undetermined():
+    """A batch-sum objective multiplies every gradient by the global B: a dense parameter's SGD lr drops by B; an
+    expert, whose schedule reads its exposed batch, gets no iso-horizon family and is left undetermined, never scaled
+    by its exposure."""
+    from tensor_engine.model_zoo.models import topk_moe
+    schedules = {}
+    for reduce in ("mean", "sum"):
+        graph = topk_moe(growing_experts=True)
+        (t,) = graph.loss_inputs
+        graph.objectives[t.name] = Objective("cross_entropy", "sum", "mean", reduce)
+        schedules[reduce] = parameter_schedules(derive_for(graph, SGD), SGD, MATCHED)
+    exposed = {name for name, s in schedules["mean"].items() if s.exposure.scale.powers}
+    assert exposed and exposed < set(schedules["mean"])
+    assert all(isinstance(schedules["mean"][name].lr, Mono) for name in schedules["mean"])
+    for name, mean in schedules["mean"].items():
+        summed = schedules["sum"][name].lr
+        if name in exposed:
+            assert "no iso-horizon family" in summed.reason, name
+        else:
+            assert summed - mean.lr == -Mono.of(batch=1), name
 
 
 def test_a_traced_batch_reduction_is_the_returned_objective():
@@ -260,6 +283,8 @@ def test_finite_execution_binds_the_law_and_seed():
                                4 * validate.mean_loss(mean.graph, [y], targets + 1, 2, mean.shape.ratios))
     with pytest.raises(ValueError, match="pass the run's axis ratios"):
         validate.mean_loss(mean.graph, [y], targets, 2)
+    with pytest.raises(ValueError, match="a squared error's targets"):
+        validate.mean_loss(mean.graph, [y], targets[..., :1], 2, mean.shape.ratios)
     undeclared = _hand_built(Objective(features="sum"))
     with pytest.raises(ValueError, match="law is undeclared"):
         validate.mean_loss(undeclared, [y], targets, 2, mean.shape.ratios)
@@ -272,7 +297,7 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
     for features in ("mean", "sum"):
         model = _models(Objective("mse", features, "mean", "mean"))
         signals[features] = validate.measure_signals_batched(model.graph, SGD, BASE_SIZES, {"width": 4.0}, batch=2,
-                                                             seq=1, seeds=[0, 1])
+                                                             seq=1, seeds=[0, 1], data=TARGETS)
         traces[features] = finite_trace(model.graph, model.derivation, model.rules, SGD, BASE_SIZES, {"width": 4.0},
                                         torch.zeros(2, 1).long(), targets, 1,
                                         inputs={"x": torch.randn(2, 1, 8, generator=torch.Generator().manual_seed(2))})
@@ -289,8 +314,8 @@ def test_first_step_constants_bind_the_mse_law():
     """MSE's first step: the loss gradient's mean square is 4 (ms(y) + ms(t)) s^2 / rows^2 (measured on the executed
     gradient), its curvature 2 V s rms^2; at s = 1/4 against the sum the mean square is 4^-2 times, gain and curvature
     4^-1 times under each one's lr, the same greedy base lr (the transfer); a cross-entropy's is its own."""
-    constants = {f: step_constants(_models(Objective("mse", f, "mean", "mean")), SGD, betas=(0.9, 0.99), batch=4)
-                 for f in ("mean", "sum")}
+    constants = {f: step_constants(_models(Objective("mse", f, "mean", "mean")), SGD, betas=(0.9, 0.99), batch=4,
+                                   data=TARGETS) for f in ("mean", "sum")}
     spaces = {f: c.function_space() for f, c in constants.items()}
     assert constants["mean"].loss_gradient_ms == pytest.approx(constants["sum"].loss_gradient_ms / 16, rel=1e-12)
     for key in ("gain", "curvature"):
@@ -303,16 +328,19 @@ def test_first_step_constants_bind_the_mse_law():
         torch.manual_seed(seed)
         (y,), _ = model(None, inputs={"x": torch.randn(4, 1, 8, dtype=torch.float32)})
         y.retain_grad()
-        validate.mean_loss(model.graph, [y], None, 4, model.shape.ratios).backward()
+        targets = torch.randn(y.shape) * TARGETS.target_rms
+        validate.mean_loss(model.graph, [y], targets, 4, model.shape.ratios).backward()
         executed.append(y.grad.double().square().mean().item())
     assert constants["mean"].loss_gradient_ms == pytest.approx(np.mean(executed), rel=0.1)
     ce = step_constants(_models(CROSS_ENTROPY), SGD, betas=(0.9, 0.99), batch=4)
     assert ce.law == "cross_entropy" and ce.loss_gradient_ms != pytest.approx(constants["sum"].loss_gradient_ms)
 
 
-def test_first_step_constants_refuse_a_law_without_derived_moments():
+def test_first_step_constants_refuse_a_law_without_derived_moments_or_targets():
     with pytest.raises(FirstStepRefused, match="under law 'value'"):
         step_constants(_models(Objective("value", "sum", "mean", "mean")), SGD, betas=(0.9, 0.99))
+    with pytest.raises(ValueError, match="declare DataLaw\\(target_rms=...\\)"):
+        step_constants(_models(MSE), SGD, betas=(0.9, 0.99))
 
 
 def test_the_limit_backward_binds_the_law_and_seed():
@@ -320,6 +348,7 @@ def test_the_limit_backward_binds_the_law_and_seed():
     (zero targets); the mean's every order the sum's times r^-1; an explicit cotangent is not rescaled."""
     grads, boundary = {}, {}
     x = torch.randn(2, 1, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    batch, positions = x.shape[:2]
     for features in ("mean", "sum"):
         graph = _hand_built(Objective("mse", features, "mean", "mean"))
         derivation = derive_for(graph, SGD)
@@ -332,7 +361,7 @@ def test_the_limit_backward_binds_the_law_and_seed():
     value, grad = boundary["mean"]
     assert set(grad.terms) == {e - 1 for e in value.terms}
     for e, term in value.terms.items():
-        torch.testing.assert_close(grad.terms[e - 1].coef, 2 * term.coef / 2)
+        torch.testing.assert_close(grad.terms[e - 1].coef, 2 * term.coef / (batch * positions))
     assert grads["sum"].keys() == grads["mean"].keys() and grads["sum"]
     for key, total in grads["sum"].items():
         assert set(grads["mean"][key].terms) == {e - 1 for e in total.terms}, key

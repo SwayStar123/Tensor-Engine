@@ -490,15 +490,17 @@ def _objective(graph, t, y, targets, batch: int):
     dim) against ``targets`` (uniform random classes, drawn now if None; the first positions if ``y`` has fewer, e.g.
     after a `pool`), or, for a pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores
     (`keymask.objective`), over the keys against a uniform random visible (finite) key per row (rows without one are
-    left out); the squared error against real ``targets`` (independent standard normal entries if None); the value
-    itself; or a supplied cotangent law's linear objective, whose gradient is that law."""
+    left out); the squared error against real ``targets`` of its shape; the value itself; or a supplied cotangent
+    law's linear objective, whose gradient is that law."""
     law = objective_law(graph, t)
     if callable(law):
         return (y * law(y, targets).detach()).sum() / batch
     if law == "value":
         return y.sum() / batch
     if law == "mse":
-        targets = torch.randn_like(y) if targets is None else targets
+        if targets is None or targets.shape != y.shape:
+            raise ValueError(f"{t.name}: a squared error's targets: shape {None if targets is None else tuple(targets.shape)}, "
+                             f"expected its values' {tuple(y.shape)}")
         return (y - targets).square().sum() / batch
     if y.dim() == 3 + len(t.dims):
         rows = y.movedim(2, -1).reshape(-1, y.shape[2])
@@ -1339,6 +1341,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
     `measure`'s data and `Executed`."""
+    if traced.objective_reduction is not None:
+        raise UnsupportedMeasurementError("the module returns its objective, a reduction over the batch: module "
+                                          "conformance reads per-example values, return them")
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
 
@@ -2773,7 +2778,7 @@ def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
     (logits, recording, loss input), the recording holding every activation with its gradient."""
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
-    mean_loss(graph, [logits], draw_targets(data, batch, seq, logits.shape[-1]), batch, model.shape.ratios).backward()
+    mean_loss(graph, [logits], draw_targets(graph, data, logits, batch, seq), batch, model.shape.ratios).backward()
     return logits, rec, t_out
 
 
@@ -2787,10 +2792,23 @@ def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, 
     return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data))
 
 
-def draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
-    """Random (batch, seq) targets from ``data.targets`` (uniform over ``classes`` by default)."""
+def draw_targets(graph, data, logits: torch.Tensor, batch: int, seq: int) -> torch.Tensor | None:
+    """Random targets for the loss input's law (`objectives.law`): (batch, seq) classes from ``data.targets`` (uniform
+    over the logits' last dim by default) for a cross-entropy, real ones of the logits' shape and ``data``'s declared
+    RMS for a squared error, none for the value; a supplied law's are not drawn."""
+    (t,) = graph.loss_inputs
+    law = objective_law(graph, t)
+    if law == "mse":
+        if data is None:
+            raise ValueError("a squared error reads its targets' law: pass a DataLaw(target_rms=...)")
+        data.mse_targets()
+        return torch.randn(logits.shape, dtype=logits.dtype) * data.target_rms
+    if law == "value":
+        return None
+    if law != "cross_entropy":
+        raise UnsupportedMeasurementError(f"{t.name}: a supplied cotangent law's targets are not drawn")
     if data is None or data.targets is None:
-        return torch.randint(0, classes, (batch, seq))
+        return torch.randint(0, logits.shape[-1], (batch, seq))
     law = torch.as_tensor(data.targets, dtype=torch.float64)
     return torch.multinomial(law, batch * seq, True).view(batch, seq)
 
@@ -2831,12 +2849,13 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
         torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are
         params = model.initial_params()
         inputs = draw_inputs(model, batch, seq, data)
-        drawn.append((params, inputs, draw_targets(data, batch, seq, logits.shape[-1])))
+        drawn.append((params, inputs, draw_targets(graph, data, logits, batch, seq)))
     model.double()
     params = {f"params.{key.replace('.', _Params.DOT)}": torch.stack([p[key] for p, _, _ in drawn]).detach().double()
               for key in drawn[0][0]}
     inputs = {name: torch.stack([x[name] for _, x, _ in drawn]) for name in drawn[0][1]}
-    targets = torch.stack([t for _, _, t in drawn])
+    # the value's law reads no targets: a stand-in batched alike
+    targets = torch.stack([torch.zeros(()) if t is None else t for _, _, t in drawn])
     probes = {(name, layer): torch.zeros(len(drawn), *shape, dtype=torch.float64) for name, layer, shape in signals}
 
     def loss(params, inputs, targets, probes):

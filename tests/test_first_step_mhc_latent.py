@@ -143,8 +143,8 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
     steps = {key: e.step(key, e.law, None) for key, e in entries.items()}
 
     def energy(params):
-        sc = StepConstants(params, loss_gradient_ms=1e-3, batch=2, seq_len=t, classes=16, betas=DEFAULT_BETAS,
-                           loss_rows=2 * t)
+        sc = StepConstants(params, loss_gradient_ms=1e-3, batch=2, seq_len=t, classes=16, loss_seed=1.0,
+                           law="cross_entropy", betas=DEFAULT_BETAS, loss_rows=2 * t)
         return sc.function_space()["rms"] ** 2
     weights = [w for w, _ in steps[("p", 0)].drawn]
     per_draw = sum(w * energy({key: step.drawn[d][1] for key, step in steps.items()}) for d, w in enumerate(weights))
