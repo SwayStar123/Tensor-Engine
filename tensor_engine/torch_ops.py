@@ -434,7 +434,7 @@ class Context:
             missing = sorted(set(scale.axes) - set(self.ratios))
             if missing:
                 raise ValueError(f"input {expr[1]!r} axis {expr[2]}: its count needs the ratio of axis {missing[0]!r}")
-            return max(1, round(base * scale.value(self.ratios)))
+            return max(1, scale.count(self.ratios, base))
         return count_value(expr, leaf)
 
     def input_extents(self, name: str) -> list[int]:

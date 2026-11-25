@@ -2115,3 +2115,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `DataLaw.laws`); `tp.kappa` reads held-out a on the actual next tokens and samples the step's (no integration),
   post-stratified on (n_bg, n_in) with exact model weights (`tp.strata`, #466's strata); step constants read its laws
   with `INDEPENDENT_TOKENS` stated; `validate`'s independent draws refuse it.
+- **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 20 of 21 cells, each repro a regression test.
+- **κ stencil inside the smooth region (2026-11-24).** `tp.kappa._within` shrinks the piloted step until its stencil's
+  largest rho is ≤ 1/4, steps are validated, and each stencil's rounding is an estimated component, an unresolved
+  stencil refused (`KAPPA_ROUNDING_ESTIMATE`). One-seed probe: GDN's arm (d) step left its output norms' smooth region.
+- **κ particle bias uncertified, width certificates (2026-11-24).** `KAPPA_PARTICLE_BIAS` no longer enters any bound
+  (a cubic in 1/V refutes it); `tp.width` carries derived certificates (`FirstStep.limits`); embedding replicas whose
+  held-out ids miss the step's are exact zeros (`kappa._unread`).
+- **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
+  calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
+  their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).

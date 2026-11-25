@@ -16,22 +16,25 @@ array: its readout writes a reduced class space (`_classes`) on which every hidd
 linear in the gradient (SGD) and a law the step's targets are integrated too (two reduced rows); otherwise they are
 sampled (one row per class of the step's targets and one for the rest). b reads fdot's square as the product of two
 independent particle halves of the readout's fan-in (`_Line._halves`): no readout Wishart self-term, so no K / V bias.
-What stays particle-biased is the hidden law's population statistics (normalisers, attention, conditioning): its 1/V
-series, with K-free coefficients, is read from virtual widths V/2, V and 2V (`_particle`, `KAPPA_PARTICLE_BIAS`,
-Stated). That series assumes a deterministic limit: after its own step a fixed-size map shared across heads (KDA's
-f_down) has a random rank-d Gram, and kappa is then the init-averaged E[b] / E[a] over replicas.
+What stays particle-biased is the hidden law's population statistics (normalisers, attention, conditioning),
+uncertified (`KAPPA_PARTICLE_BIAS`): its extrapolation over virtual widths V/2, V and 2V (`_particle`) is a reported
+number, never a bound; a mean whose width limit a derivation bounds carries that certificate (`tp.width`,
+`FirstStep.limits`). After its own step a fixed-size map shared across heads (KDA's f_down) has a random rank-d Gram,
+and kappa is then the init-averaged E[b] / E[a] over replicas.
 
 Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
-conditioned sample path. Central differences of the reduced logits at h (`MOVE`) and h/2 give per replica a, b at each
-step; the replicas are adjusted by control variates of known mean 0 (`_controls`, leave-one-out coefficients:
-`_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step and each bounded (`_bounded`: t-quantile se under
-`KAPPA_SAMPLING_NORMAL`, particle bias, removed h^2 term widened by its remainder under `KAPPA_STEP_EXPANSION`), and
-kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`)
-unless E[a] > e_a and the bound is below kappa. A stencil reaching a rule's nearest singularity in c
+conditioned sample path. Central differences of the reduced logits at h (`MOVE`, shrunk into its rules' smooth regions:
+`_within`) and h/2 give per replica a, b at each step; the replicas are adjusted by control variates of known mean 0
+(`_controls`, leave-one-out coefficients: `_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step and
+each given an error estimate at 2V (`_bounded`: t-quantile se under `KAPPA_SAMPLING_NORMAL`, removed h^2 term widened
+by its remainder under `KAPPA_STEP_EXPANSION`, and the estimated rounding, `KAPPA_ROUNDING_ESTIMATE`), and kappa =
+E[b] / E[a] with P115 (92)'s error estimate (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`) unless
+E[a] > e_a and that estimate is below kappa. A stencil reaching a rule's nearest singularity in c
 (`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
 (`LimitModel.degenerate_at_init`) refuses. Under `FIXED_EPS_PARTICLES`, `_doubling` screens the paired replicas for
 particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every source they share
-alike (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas and refuses a fired side.
+alike (`LimitModel.stream`), so `ratio` estimates kappa_g / kappa_h with its error on the paired replicas and
+refuses a fired side.
 """
 from __future__ import annotations
 
@@ -39,6 +42,7 @@ import copy
 import functools
 import gc
 import math
+import sys
 import warnings
 from itertools import product
 from dataclasses import dataclass, field, replace
@@ -46,10 +50,10 @@ from dataclasses import dataclass, field, replace
 import torch
 from scipy import optimize, stats
 
-from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_GAUSSIAN_ENTRIES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS,
-                           KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw, Stated)
+from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_GAUSSIAN_ENTRIES, KAPPA_ROUNDING_ESTIMATE, KAPPA_LIMIT_READOUT,
+                           KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
-from ..graph import Dim, Op
+from ..graph import Dim, Op, Reduction
 from ..init_law import InitLaw, vector_like
 from ..parameterization import Status
 from ..sde import Undetermined
@@ -58,21 +62,28 @@ from ..torch_optim import DEFAULT_EPS
 from ..param_geometry import param_geometry
 from ..primitives import of
 from ..primitives.base import PARAM, sign_symmetric_draw, unknown_value
-from ..primitives.linear import executes_plain_linear
+from ..primitives.linear import executes_plain_linear, summed_side
+from ..primitives.reshape import row_major_kept
 from ..solve import upstream_params
 from ..validate import expected_loss, mean_loss
 from . import strata
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, keyed, to_scalar, transform_of, with_init
-from .series import Saturated, Scalar
+from .series import ROUNDING, Saturated, Scalar, Series
+from .slices import dense
 from .tape import Layout, Node
 from .updates import take_unreached
+from .width import NO_CERTIFICATE, ratio as width_ratio
 
 REPLICAS = 12       # replicas per virtual width: the controls' leave-one-out fit needs 4 per control (`_adjusted`)
-VIRTUAL = LimitModel.VIRTUAL    # V (even); the estimate is read at 2V, its particle bias from V/2, V, 2V
+VIRTUAL = LimitModel.VIRTUAL    # V (even); kappa is read at 2V, a width certificate's means at V/2, V, 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
 TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
-MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
+MOVE = 1e-2         # the step h moves the logits by at most this RMS (to first order, from a pilot); h / 2 beside it
+RHO = 0.25          # and reaches at most this rho on the pilot (`_within`): `_step_bound` inflates its h^2 term by 1.1
+PASSES = 8          # `_within`'s rescalings of the step (one suffices where rho is linear in c)
+RESOLUTION = 1e-3   # a stencil's estimated rounding at most this share of its signal (`_replica`)
+NOISE_ORDER, NOISE_STEP = 4, 1e-2   # `_noise`'s difference order and relative spacing of c
 _NO_MOVE = "its first step does not move the logits at leading order (a -> 0 in the limit)"
 REFUSES = "read what the limit refuses: "      # `_logits`' refusal, before the refusals the logits read
 REDUCED = "~classes"   # marks the reduced class dim (`_reclassed`) and its readout's evaluations
@@ -107,15 +118,19 @@ _NO_GRADIENT = ("the targets' law is uniform and the init logits are class-const
 @dataclass(frozen=True)
 class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (module docstring): ``a``, ``b`` the replica means
-    Richardson-extrapolated in the step, with standard errors ``a_se``, ``b_se`` and error bounds ``a_error``,
-    ``b_error`` (`_bounded`); ``kappa`` = b / a with its delta-method standard error ``se``, its particle bias ``bias``
-    (`_particle`) and ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115 (92)'s bound on kappa; ``stated`` what
-    the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and
-    ``virtual`` V, ``replicas`` per replica (rows, in seed order; stratified under a stream, `_pooled`) a and b at h
-    and h / 2 at V/2, V and 2V, ``controls`` its control variates (`_controls`): what `ratio` pairs across models;
-    ``doubling`` the detector's reading under `FIXED_EPS_PARTICLES`; ``strata`` under a stream per stratum (`tp.strata`)
-    its exact weight (after `strata.collapsed`) and its contributions to a and b at 2V before control variates (Richardson in the step; they sum
-    to the replicas' post-stratified a and b), None under a law."""
+    Richardson-extrapolated in the step, with standard errors ``a_se``, ``b_se`` and error estimates ``a_error``,
+    ``b_error`` at 2V (`_bounded`; their rounding part estimated, `KAPPA_ROUNDING_ESTIMATE`); ``kappa`` = b / a with
+    its delta-method standard error ``se``, its uncertified particle-bias extrapolation ``bias`` (`_particle`) and
+    ``step_error`` (kappa_(h/2) - kappa_h) / 3; ``error`` P115 (92)'s estimate of kappa's error at 2V (not of its
+    particle bias; its rounding part estimated); ``stated`` what the limit's value rests on; ``reach`` the stencil's
+    largest rho (`_step_bound`); ``seeds`` the replica seeds and ``virtual`` V, ``replicas`` per replica (rows, in seed
+    order; stratified under a stream, `_pooled`) a and b at h and h / 2 at V/2, V and 2V, ``controls`` its control
+    variates (`_controls`) and ``rounding`` its estimated rounding (`_Replica.rounding`): what `ratio` pairs across
+    models; ``limits`` the width limits of "a", "b" and "kappa" under the means' derived certificates
+    (`width.Bounded`, or why undetermined); ``doubling`` the detector's reading under `FIXED_EPS_PARTICLES`;
+    ``strata`` under a stream per stratum (`tp.strata`) its exact weight (after `strata.collapsed`) and its
+    contributions to a and b at 2V before control variates (Richardson in the step; they sum to the replicas'
+    post-stratified a and b), None under a law."""
     kappa: float
     se: float
     a: float
@@ -133,6 +148,8 @@ class FirstStep:
     virtual: int
     replicas: torch.Tensor = field(compare=False)     # their summaries above compare
     controls: torch.Tensor = field(compare=False)
+    rounding: torch.Tensor = field(compare=False)
+    limits: dict = field(compare=False)
     doubling: float | None = None
     strata: torch.Tensor | None = field(default=None, compare=False)
 
@@ -378,6 +395,22 @@ class _Classes:
         x, y = self._shifted(f, beta_f), self._shifted(g, beta_g)
         return ((x * y).sum(1) - x.sum(1) * y.sum(1) / k) / k
 
+    def cross(self, r: torch.Tensor, s: torch.Tensor, r_beta: torch.Tensor, s_beta: torch.Tensor) -> torch.Tensor:
+        """A bound on the curvature's bilinear part at deviations bounded by ``r`` (f, ``r_beta`` its beta) and ``s``
+        (g, ``s_beta``), per held-out row: every coefficient taken absolute (`_replica`'s estimated rounding of b)."""
+        k = self.classes
+        if self.labels is None:
+            return (abs(1 - self.pi2) * r[:, 1] * s[:, 1] + abs(self.pi2 - 1 / k) * r[:, 0] * s[:, 0]) / k
+        x, y = self._shift_bound(r, r_beta), self._shift_bound(s, s_beta)
+        return ((x * y).sum(1) + x.sum(1) * y.sum(1) / k) / k
+
+    def _shift_bound(self, r: torch.Tensor, r_beta: torch.Tensor) -> torch.Tensor:
+        """`_shifted`'s output bound at inputs bounded by ``r`` and ``r_beta``."""
+        if not self.rest:
+            return r
+        d = len(self.labels)
+        return r[:, :d] + ((r[:, d] + r_beta) / (self.classes - d) + r_beta)[:, None]
+
     def _shifted(self, f: torch.Tensor, beta: torch.Tensor) -> torch.Tensor:
         """fdot on C less its value alpha on every class outside C (the same there in the limit; the loss is blind to a
         shift of every class): the rest row reads (K - D) alpha's init part plus the readout's own per-class update
@@ -455,13 +488,15 @@ class _Scaled:
 class _Line:
     """theta0 (1 - c lambda) + c u on a run stepped once at base constant 1 (``explicit``: its explicit parameters,
     each rebuilt from its init and its moves, `with_init`; ``decay``: per parameter lambda, `line_decay`): `forward`
-    sets c and returns the held-out rows' reduced logits (r^0) per particle half. A step moving the input of a rule
-    degenerate at init (`LimitModel.degenerate_at_init`: a normaliser's statistic zero or eps-dominated) is refused
-    through the logits it reaches (`_logits`), with each degeneracy's consequence (`cross_arch_conversion.md` §2, R1
-    / R2)."""
+    sets c and returns the held-out rows' reduced logits (r^0) per particle half; ``unread`` whether the step moved
+    entries those rows do not read (`_unread`). A step moving the input of a rule degenerate at init
+    (`LimitModel.degenerate_at_init`: a normaliser's statistic zero or eps-dominated) is refused through the logits it
+    reaches (`_logits`), with each degeneracy's consequence (`cross_arch_conversion.md` §2, R1 / R2)."""
 
-    def __init__(self, limit: LimitModel, explicit: list, joint, held: int, readout: _ReadoutRun, decay: dict):
-        self.limit, self.joint, self.held, self.readout, self.decay = limit, joint, held, readout, decay
+    def __init__(self, limit: LimitModel, explicit: list, joint, held: int, readout: _ReadoutRun, unread: bool,
+                 decay: dict):
+        self.limit, self.joint, self.held, self.readout = limit, joint, held, readout
+        self.unread, self.decay = unread, decay
         limit.tape.clear()
         limit.tape.recording = False        # only forwards from here: nothing is differentiated
         self.explicit = explicit
@@ -472,7 +507,7 @@ class _Line:
         self.keep = {limit._key(readout.op.inputs[0], readout.layer, None),
                      *((t.name, limit._final_layer(t)) for t in limit.graph.loss_inputs)}
 
-    def forward(self, c: float) -> torch.Tensor:
+    def _at(self, c: float) -> None:
         for key in self.explicit:
             init, decay = self.limit.param_init[key], self.decay.get(_name(key))
             self.limit.params[key].value = with_init(init.scale(1 - c * decay) if decay else init,
@@ -481,6 +516,9 @@ class _Line:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
         for m, scale, decay in self.decayed:
             m.scale = Scalar(scale.coef * (1 - c * decay), scale.exp)
+
+    def forward(self, c: float) -> torch.Tensor:
+        self._at(c)
         tokens, _, inputs = self.joint
         try:
             self.limit.forward(tokens, step=1, inputs=inputs, keep=self.keep)
@@ -489,13 +527,71 @@ class _Line:
         _logits(self.limit)
         return self._halves(self.limit.params[self.readout.key].value)
 
-    def update_part(self) -> torch.Tensor:
+    def running(self, c: float) -> float:
+        """The held-out logits' float64 rounding at c, per entry: Linnainmaa's first-order running error (1976;
+        Higham, Accuracy and Stability, ch. 3) of y = <s, logits>, s a fixed +-1 seed over the N held-out entries:
+        u sum |dy / dv| |v| over every node the recorded forward's tape holds, its ops' operands included (a sum's
+        terms, so its cancellation), plus each reduction's and contraction's accumulation u |dy / ds| sum |terms|
+        (`_Entry.sums`), each value order paired with the cotangent order that meets it at order 0 (a growing axis's
+        particles one coordinate each), over sqrt(N): per entry for a node all entries share, up to sqrt(N) above it for
+        one row's. A detached value passes its cotangent on (`Tape.through_detach`): its rounding reaches y forward,
+        whatever its training gradient. Rounding alike at +-c, which the central difference cancels, counts too. Not
+        visited: a primitive's checkpointed replay (its inner nodes), the sums inside a smooth map or a fixed linear map,
+        floors, and order pairs that vanish in the width limit (as everywhere in `tp.kappa`). One recorded forward and
+        its backward, read at h and reused at h / 2."""
+        limit = self.limit
+        self._at(c)
+        tokens, targets, inputs = self.joint
+        limit.tape.recording = limit.tape.through_detach = True
+
+        def meets(node: Node, g: Series, e, size: torch.Tensor) -> float:
+            """sum |g| size over node's entries, g's order meeting e at order 0, per particle."""
+            grows = [n for d, n in zip(node.axes, node.shape) if isinstance(d, Dim) and Layout.grows(d)]
+            paired = g.terms.get(-e - len(grows))
+            if paired is None:
+                return 0.0
+            return (size.expand(node.shape) * paired.coef.expand(node.shape).abs()).sum().item() / math.prod(grows)
+        try:
+            limit.forward(tokens, step=1, inputs=inputs)
+            nodes = {id(n): n for e in limit.tape.entries for n in (e.out, *e.inputs) if isinstance(n, Node)}
+            nodes.update({id(p): p for p in limit.params.values() if isinstance(p, Node)})
+            for e in limit.tape.entries:        # an identity (a detach) rounds nothing: its input's value object
+                if any(e.out.value is x.value for x in e.inputs):
+                    nodes.pop(id(e.out), None)
+            sums = [(e.out, e.inputs, e.sums) for e in limit.tape.entries if e.sums]   # the backward drops entries
+            (t,) = limit.graph.loss_inputs
+            seed = torch.zeros(limit.values[(t.name, limit._final_layer(t))].shape, dtype=limit.dtype)
+            held = seed[self.held:]
+            held.copy_(2.0 * torch.randint(0, 2, held.shape, generator=torch.Generator().manual_seed(0)) - 1)
+            limit.backward(targets, loss_grads={t.name: seed})
+            total = 0.0
+            for node in nodes.values():
+                g = node.cotangent()
+                if g is not None:
+                    total += sum(meets(node, g, e, term.coef.abs()) for e, term in node.value.terms.items())
+            for out, operands, (fn, power, coef) in sums:
+                g = out.cotangent()
+                if g is None:
+                    continue
+                for parts in product(*(x.value.terms.items() for x in operands)):
+                    sizes = fn(*(dense(t.coef).expand(x.shape).abs() for (_, t), x in zip(parts, operands))).abs()
+                    total += coef * meets(out, g, sum(e for e, _ in parts) + power, sizes)
+        except Saturated as e:
+            raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
+        finally:
+            limit.tape.clear()
+            limit.tape.recording = limit.tape.through_detach = False
+        return torch.finfo(limit.dtype).eps / 2 * total / math.sqrt(held.numel())
+
+    def update_part(self) -> tuple[torch.Tensor, torch.Tensor]:
         """Per half, the rest row's own update times the readout's input at the last forward (0 without a rest row or
-        a readout step): the per-class part of the rest's change (`_Classes._shifted`)."""
+        a readout step): the per-class part of the rest's change (`_Classes._shifted`); and its rounding estimate
+        (`KAPPA_ROUNDING_ESTIMATE`)."""
         classes = self.readout.classes
         if not classes.rest or self.readout.key not in self.explicit:
             tokens = self.joint[0]
-            return torch.zeros(2, (tokens.shape[0] - self.held) * tokens.shape[1], dtype=self.limit.dtype)
+            zero = torch.zeros(2, (tokens.shape[0] - self.held) * tokens.shape[1], dtype=self.limit.dtype)
+            return zero, zero
         rest = torch.zeros(len(classes.scales), dtype=self.limit.dtype)
         rest[-1] = 1.0
         node = self.limit.params[self.readout.key]
@@ -503,32 +599,46 @@ class _Line:
         shape = [1] * len(node.shape)
         shape[axis] = len(rest)
         delta = self.limit.moves[self.readout.key].map(lambda x: x * rest.reshape(shape))
-        return self._halves(delta)[..., -1]
+        return (self._halves(delta)[..., -1],
+                ROUNDING * self._halves(delta.map(torch.abs), absolute=True)[..., -1])
 
     def _input(self) -> Node:
         """The readout's input z at the last forward."""
         r = self.readout
         return self.limit.values[self.limit._key(r.op.inputs[0], r.layer, None)]
 
-    def squared(self) -> torch.Tensor:
-        """||z||^2 / n of the readout's input z at the last forward per held-out row: its squares summed over its fixed
-        axes and averaged over its growing ones (particles)."""
-        node = self._input()
-        coef = node.value.coef(0)
+    def held_input(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """The held-out rows of the readout's input z at the last forward (0 where z is) and their rounding estimate
+        (`KAPPA_ROUNDING_ESTIMATE`)."""
+        coef = self._input().value.coef(0)
         if coef is None:
-            return torch.zeros(1, dtype=self.limit.dtype)
-        x = coef[self.held:].pow(2)
+            return (torch.zeros((), dtype=self.limit.dtype),) * 2
+        z = coef[self.held:].clone()
+        return z, ROUNDING * z.abs().flatten(2).amax(2).reshape(*z.shape[:2], *[1] * (z.dim() - 2)).expand_as(z)
+
+    def squared(self, x: torch.Tensor) -> torch.Tensor:
+        """sum_j x_j / n of entrywise products x (e.g. z^2) of held-out rows laid out as the readout's input
+        (`held_input`), per held-out row: summed over its fixed axes and averaged over its growing ones (particles)."""
+        node = self._input()
         for i in reversed(range(2, x.dim())):
             d = node.axes[i]
             x = x.mean(i) if isinstance(d, Dim) and Layout.grows(d) else x.sum(i)
         return x.reshape(-1)
 
-    def _halves(self, value) -> torch.Tensor:
-        """(half, held-out row, reduced class): the readout of the last forward's input with its parameter at ``value``,
-        masked to each half's particles."""
+    def resolution(self) -> torch.Tensor:
+        """Per half, held-out row and reduced class, the last forward's logits' rounding estimate
+        (`KAPPA_ROUNDING_ESTIMATE`)."""
+        return ROUNDING * self._halves(self.limit.params[self.readout.key].value.map(torch.abs), absolute=True)
+
+    def _halves(self, value, absolute: bool = False) -> torch.Tensor:
+        """(half, held-out row, reduced class): the readout of the last forward's input (``absolute``: of its |z|) with
+        its parameter at ``value``, masked to each half's particles."""
         limit, r = self.limit, self.readout
         node = limit.params[r.key]
         x = self._input()
+        if absolute:
+            x = copy.copy(x)
+            x.value = x.value.map(torch.abs)
         kept, out = node.value, []
         try:
             for mask in r.masks:
@@ -616,7 +726,57 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     limit.step(1)
     decay = {name: line_decay(limit, name, run.weight_decay) for name in limit.hyper}
     readout = _ReadoutRun(op, layer, key, _masks(node, op), classes)
-    return _Line(limit, explicit, (tokens, targets, inputs), held, readout, decay)
+    # a decayed parameter moves every entry along the line
+    unread = not any(decay.values()) and _unread(limit, explicit, tokens[held:], inputs)
+    return _Line(limit, explicit, (tokens, targets, inputs), held, readout, unread, decay)
+
+
+def _unread(limit: LimitModel, explicit: list, ids: torch.Tensor, given: dict) -> bool:
+    """Whether the step moved entries and the held-out rows (their token ``ids``) read none of them: every stepped
+    parameter is read only by row lookups of the token ids (`Primitive.reads_rows`, `LimitModel._gathered`, not a
+    ``given`` input), carries no refusal, has no order of its move pruned below its floor, and no held id names a row
+    its move changed; and every example reads only itself (`_batch_local`). The held-out logits are then exactly those
+    at init: a = b = 0 at every width (the off-event stratum of the step's ids)."""
+    if any(m.updates for m in _matrices(limit)) or not _batch_local(limit.graph):
+        return False        # a grown matrix moved (every row reads it), or examples read each other
+    moved_any = False
+    for key in explicit:
+        name, node, moves = key.rsplit("__", 1)[0], limit.params[key], limit.moves[key]
+        readers = [op for op in limit.graph.ops if op.param is not None and op.param.name == name]
+        if (moves.floor is not None or node.refused or key in limit.update_refused
+                or not all(of(op).reads_rows(op) and limit._gathered(op.inputs[0]) and op.inputs[0].name not in given
+                           for op in readers)):
+            return False        # the pilot path then refuses or reads it
+        for op in readers:
+            (dim,) = summed_side(op)
+            axis = next(i for i, d in enumerate(node.axes) if isinstance(d, Dim) and d.name == dim.name)
+            moved = torch.zeros(node.shape[axis], dtype=torch.bool)
+            for term in moves.terms.values():
+                moved |= (term.coef.expand(node.shape) != 0).movedim(axis, 0).flatten(1).any(1)
+            if bool(moved[limit._ids(op.inputs[0], ids).flatten()].any()):     # a compacted dim's positions
+                return False
+            moved_any |= bool(moved.any())
+    return moved_any
+
+
+def _batch_local(graph) -> bool:
+    """Whether each example's values read that example's alone: no statistic sums over the batch
+    (`Reduction.couples_examples`), and every executed regroup carries the batch axis whole from its input's recorded
+    layout (a permutation moves it; a row-major regroup keeps it only as an unchanged leading or trailing axis,
+    `reshape.row_major_kept`; a select does not index it). Conservative: a regroup of an unrecorded layout, or of an
+    inferred batch extent, is not proved local, so its replicas take the pilot path."""
+    for op in graph.ops:
+        if any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values()):
+            return False
+        before = op.inputs[0].physical_layout if op.inputs else None
+        if "physical_shape" in op.attrs and (before is None or not any(
+                before[i] == "batch" == op.attrs["physical_shape"][j]
+                for i, j in row_major_kept(tuple(before), tuple(op.attrs["physical_shape"])))):
+            return False
+        if "physical_index" in op.attrs and (before is None or
+                                             before[op.attrs["physical_index"][0] % len(before)] == "batch"):
+            return False
+    return True
 
 
 def _pilot(change) -> float:
@@ -626,8 +786,40 @@ def _pilot(change) -> float:
     moved = change(1.0)
     if _rms(moved) <= ZERO_TOL * _rms(moved):
         raise LimitRefusal(_NO_MOVE)
-    step = MOVE / _rms(moved)
-    return step * MOVE / _rms(change(step))
+    step = _checked(MOVE / _rms(moved))
+    moved = _rms(change(step))
+    if not moved > 0:
+        raise LimitRefusal(f"{_NO_MOVE}: its logits do not move at c = {step:.3g}")
+    return _checked(step * MOVE / moved)
+
+
+def _checked(step: float) -> float:
+    """``step``, refused unless it and its half are positive normal floats and 2c is finite (the stencil divides by
+    2c at c and c / 2)."""
+    if not (math.isfinite(2 * step) and step / 2 >= sys.float_info.min):
+        raise LimitRefusal(f"no usable step: c = {step:.3g} (c / 2 must be a positive normal float, 2c finite)")
+    return step
+
+
+def _stencil_rho(line: _Line, c: float) -> float:
+    """The stencil's largest rho at +-c (`LimitModel.smooth_reach`)."""
+    reach = 0.0
+    for s in (c, -c):
+        line.forward(s)
+        reach = max([reach, *line.limit.smooth_reach.values()])
+    return reach
+
+
+def _within(line: _Line, step: float) -> float:
+    """``step`` shrunk until its stencil's largest rho is at most `RHO`: rho is linear in c to first order, so each pass
+    rescales it to RHO / 2. An infinite rho (no step is admissible) is left to `_admissible`; refused where `PASSES`
+    rescalings do not reach RHO."""
+    for _ in range(PASSES):
+        reach = _stencil_rho(line, step)
+        if reach <= RHO or math.isinf(reach):
+            return step
+        step = _checked(step * RHO / (2 * reach))
+    raise LimitRefusal(f"its stencil's rho does not shrink with the step: {reach:.3g} after its rescalings")
 
 
 def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
@@ -645,52 +837,126 @@ def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
 @dataclass
 class _Replica:
     """One run: per held-out row a and b at h and h / 2 (``row``, rows x 4; the run's are their means, or stratified,
-    `_pooled`), the step h, the stencil's largest rho and what the limit stated; ``radial`` per row the second
-    differences of ||z||^2 / n at h and h / 2 (`_Line.squared`), ``perp`` b_perp per unit of them (`_perp`, set by
-    `_run`, which adds it to ``row``'s b)."""
+    `_pooled`) with their estimated rounding ``rounding`` (`KAPPA_ROUNDING_ESTIMATE`, the run's, set by `_run`), the
+    step h, the stencil's largest rho and what the limit stated; ``radial`` per row 2 ||zdot||^2 / n at h and h / 2,
+    zdot the readout input's central difference (`_Line.squared`; 0 where b_perp is structurally 0), with its estimated
+    rounding ``radial_rounding``; ``perp`` b_perp per unit of ``radial`` (`_perp`, set by `_run`, which adds it to
+    ``row``'s b)."""
     row: torch.Tensor
+    rounding: torch.Tensor | list
     stated: tuple[Stated, ...]
-    step: float
+    step: float | None
     reach: float
     radial: tuple
+    radial_rounding: tuple
     perp: float = 0.0
 
 
-def _replica(line: _Line, step: float) -> _Replica:
+def _replica(line: _Line, step: float, radial: bool) -> _Replica:
     """The run's a and b at h and h / 2: fdot by central differences of the reduced logits per half, a of the halves'
     mean, b of their product (`_Classes`), after checking that the forward at c = 0 gives the init (vanishing) logits;
-    refused where the limit could not determine something."""
+    ``radial``: b_perp reads 2 ||zdot||^2 / n (`_perp` nonzero; at 0 the stencil it scales is skipped). Each stencil's
+    rounding is estimated (`KAPPA_ROUNDING_ESTIMATE`): per entry the larger of the final readout's share and
+    sqrt(2) / 2c times the larger of the logits' ECnoise level (`_noise`) and their running error (`_Line.running`),
+    both read at h (after every stencil forward: the running error's backward reads nothing a stencil does) and reused
+    at h / 2. Refused where the limit could not determine something, or where a stencil's estimate is not below
+    `RESOLUTION` of its signal."""
     limit, classes = line.limit, line.readout.classes
+    _checked(step)
     if _rms(line.forward(0.0)) > 0:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
-    q0, beta = line.squared(), line.update_part()
-    row, radial, reach = [], [], 0.0
+    beta, beta_rounding = line.update_part()
+    stencils, reach = [], 0.0
     for c in (step, step / 2):
-        (plus, r_plus, q_plus), (minus, r_minus, q_minus) = [(*_admissible(line, s), line.squared()) for s in (c, -c)]
-        f = (plus - minus) / (2 * c)
-        row += [classes.gain(f.mean(0), beta.mean(0)), classes.curvature(f[0], f[1], beta[0], beta[1])]
-        radial.append((q_plus - 2 * q0 + q_minus) / c ** 2)
+        (plus, r_plus, e_plus, (z_plus, ez_plus)), (minus, r_minus, e_minus, (z_minus, ez_minus)) = [
+            (*_admissible(line, s), line.resolution(), line.held_input() if radial else (0.0, 0.0)) for s in (c, -c)]
+        if c == step:
+            noise, noise_z = _noise(line, c, plus - minus, z_plus - z_minus if radial else None)
+        stencils.append((c, plus - minus, e_plus + e_minus, z_plus - z_minus, ez_plus + ez_minus))
         reach = max(reach, r_plus, r_minus)
+    noise = max(noise, line.running(step))
+    row, rounding, radials, radial_rounding = [], [], [], []
+    for c, change, e, z_change, ez in stencils:       # each end's noise independent: sqrt(2) noise / 2c
+        f, e = change / (2 * c), torch.clamp(e / (2 * c), min=math.sqrt(2) * noise / (2 * c))
+        _resolved(f, e, c, "logits")
+        row += [classes.gain(f.mean(0), beta.mean(0)), classes.curvature(f[0], f[1], beta[0], beta[1])]
+        rounding += [  # a is linear in (f, beta), b bilinear in its halves: first order plus b's cross term, exact
+            _first_order(lambda f, beta: classes.gain(f.mean(0), beta.mean(0)), (f, beta), (e, beta_rounding)),
+            _first_order(lambda f, beta: classes.curvature(f[0], f[1], beta[0], beta[1]), (f, beta), (e, beta_rounding))
+            + classes.cross(e[0], e[1], beta_rounding[0], beta_rounding[1])]
+        if radial:      # 2 ||zdot + d||^2 - 2 ||zdot||^2 = 4 <zdot, d> + 2 ||d||^2 over |d| <= e: exact, no difference
+            zdot, ez = z_change / (2 * c), torch.clamp(ez / (2 * c), min=math.sqrt(2) * noise_z / (2 * c))
+            _resolved(zdot, ez, c, "readout input")
+            radials.append(2 * line.squared(zdot * zdot))
+            radial_rounding.append(4 * line.squared(zdot.abs() * ez) + 2 * line.squared(ez * ez))
+        else:
+            radials.append(torch.zeros((), dtype=limit.dtype))
+            radial_rounding.append(torch.zeros((), dtype=limit.dtype))
     unreached = take_unreached()
     if unreached:
         raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
-    return _Replica(torch.stack(row, 1), tuple(dict.fromkeys(s for _, s in limit.stated)), step, reach, tuple(radial))
+    return _Replica(torch.stack(row, 1), torch.stack(rounding, 1), tuple(dict.fromkeys(s for _, s in limit.stated)),
+                    step, reach, tuple(radials), tuple(radial_rounding))
+
+
+def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tensor | None) -> tuple[float, float]:
+    """The computed held-out logits' (and, given the readout input's stencil ``input_change``, its) noise level near c,
+    by ECnoise (Moré and Wild 2011): from the order-k differences of the forward at c (1 + j `NOISE_STEP`), j = 0..k
+    (k = `NOISE_ORDER`; k + 1 forwards), sqrt(gamma_k mean (Delta^k)^2), gamma_k = (k!)^2 / (2k)!, pooled over the
+    entries (an RMS floor, not each entry's): an estimate derived from ECnoise at a fixed order, the smooth part's
+    k-th difference, of order (c NOISE_STEP)^k, read as noise too. Refused where the entries whose k + 1 values are
+    equal (one rounding cell holds the window: quantised output, ECnoise's blind spot) carry over `RESOLUTION` of the
+    stencil ``change``."""
+    logits, inputs = [], []
+    for j in range(NOISE_ORDER + 1):
+        logits.append(line.forward(c * (1 + j * NOISE_STEP)))
+        if input_change is not None:
+            inputs.append(line.held_input()[0])
+
+    def level(values, change, what) -> float:
+        d = torch.stack(values)
+        if not _rms(torch.where((d == d[0]).all(0), change, 0.0)) <= RESOLUTION * _rms(change):
+            raise LimitRefusal(f"its stencil at c = {c:.3g} does not resolve the {what}' change: constant over "
+                               f"c (1 + j {NOISE_STEP:g}), j <= {NOISE_ORDER}, but not across the stencil (quantised)")
+        for _ in range(NOISE_ORDER):
+            d = d[1:] - d[:-1]
+        return math.sqrt(math.factorial(NOISE_ORDER) ** 2 / math.factorial(2 * NOISE_ORDER) * d.pow(2).mean().item())
+    z = 0.0 if input_change is None else level(inputs, input_change, "readout input")
+    return level(logits, change, "logits"), z
+
+
+def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:
+    """Refused unless the stencil's estimated rounding ``e`` of ``x`` is finite and at most `RESOLUTION` of its RMS."""
+    if not _rms(e) <= RESOLUTION * _rms(x):
+        raise LimitRefusal(f"its stencil at c = {c:.3g} does not resolve the {what}' change: estimated rounding "
+                           f"{_rms(e):.3g} against {_rms(x):.3g} (`KAPPA_ROUNDING_ESTIMATE`)")
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None, run: Run) -> _Replica:
-    """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
+    """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step
+    moved, `_unread`, without a step given): its run is released on return, so no two are alive at once."""
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches, run)
+    if line.unread:     # exact zeros, no step read: a later replica pilots
+        zero = torch.zeros((), dtype=line.limit.dtype)
+        return _Replica(torch.zeros(batches[1][0].numel(), 4, dtype=line.limit.dtype), [0.0] * 4,
+                        tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0, (zero, zero), (zero, zero))
     forward, readout = line.forward, line.readout
-    replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
-    damping = _damping(line.limit, group)
+    step = _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step
+    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes, optimizer,
+                 _damping(line.limit, group))
+    replica = _replica(line, step, perp != 0)
+    replica.perp = perp
     del line
     gc.collect()
-    replica.perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes,
-                         optimizer, damping)
-    replica.row = torch.stack([x + replica.perp * replica.radial[i // 2] if i % 2 else x
-                               for i, x in enumerate(replica.row.T)], 1)
+    replica.row = torch.stack([x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row.T)],
+                              1)
+    rounding = torch.stack([x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
+                            for i, x in enumerate(replica.rounding.T)], 1)
+    # a law's run is its rows' mean (`_pooled`); a stream's stratified one is a convex combination of all replicas'
+    # rows, whose rounding the largest row's estimates
+    replica.rounding = (rounding.mean(0) if data.stream is None else rounding.amax(0)).tolist()
     return replica
 
 
@@ -734,6 +1000,75 @@ def _delta(f, x: torch.Tensor) -> tuple[float, torch.Tensor, float]:
     hessian = torch.autograd.functional.hessian(f, mean)
     cov = torch.atleast_2d(torch.cov(x.T))
     return f(mean).item(), (x - mean) @ grad, (hessian * cov).sum().item() / (2 * len(x))
+
+
+def _first_order(f, xs: tuple, rs: tuple) -> torch.Tensor:
+    """Per entry of f's output, sum |df / dx| r over the tensors ``xs`` and their deviation bounds ``rs``: its shift at
+    first order."""
+    shape = f(*xs).shape
+    jacobians = torch.autograd.functional.jacobian(f, tuple(xs))
+    return sum((j.abs() * r).reshape(*shape, -1).sum(-1) for j, r in zip(jacobians, rs))
+
+
+class _Box:
+    """An interval [lo, hi] closed under + - * / with outward rounding (`_enclosed`)."""
+    __slots__ = ("lo", "hi")
+
+    def __init__(self, lo: float, hi: float):
+        self.lo, self.hi = math.nextafter(lo, -math.inf), math.nextafter(hi, math.inf)
+
+    @staticmethod
+    def of(x) -> "_Box":
+        return x if isinstance(x, _Box) else _Box(float(x), float(x))
+
+    def __add__(self, y):
+        y = _Box.of(y)
+        return _Box(self.lo + y.lo, self.hi + y.hi)
+
+    __radd__ = __add__
+
+    def __neg__(self):
+        return _Box(-self.hi, -self.lo)
+
+    def __sub__(self, y):
+        return self + -_Box.of(y)
+
+    def __rsub__(self, y):
+        return _Box.of(y) + -self
+
+    def __mul__(self, y):
+        y = _Box.of(y)
+        ends = [a * b for a in (self.lo, self.hi) for b in (y.lo, y.hi)]
+        return _Box(min(ends), max(ends))
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, y):
+        y = _Box.of(y)
+        if y.lo <= 0 <= y.hi:
+            raise LimitRefusal(f"its error box reaches a zero denominator ([{y.lo:.3g}, {y.hi:.3g}])")
+        return self * _Box(1 / y.hi, 1 / y.lo)
+
+    def __rtruediv__(self, y):
+        return _Box.of(y) / self
+
+
+def _enclosed(f, m: torch.Tensor, r: torch.Tensor) -> float:
+    """The largest |f(m + d) - f(m)| over |d| <= ``r`` entrywise that an outward-rounded interval evaluation of the
+    rational function ``f`` of replica means encloses (0 for no box); refused where the box reaches a zero
+    denominator."""
+    if not bool(r.any()):
+        return 0.0
+    value = float(f(m))
+    box = f([_Box(a - b, a + b) for a, b in zip(m.tolist(), r.tolist())])
+    return max(box.hi - value, value - box.lo)
+
+
+def _adjusted_rounding(x: torch.Tensor, controls: torch.Tensor, rounding: torch.Tensor) -> torch.Tensor:
+    """Per column, the shift of `_adjusted`'s mean under per-replica deviations of ``x`` bounded by ``rounding``: the
+    adjusted mean is linear in x (each fit a least squares of x), so sum |d mean / d x| rounding is exact."""
+    jacobian = torch.autograd.functional.jacobian(lambda v: _adjusted(v, controls).mean(0), x)
+    return torch.einsum("jik,ik->j", jacobian.abs(), rounding)
 
 
 def _se(influence: torch.Tensor) -> float:
@@ -795,16 +1130,13 @@ def _quantile(replicas: int) -> float:
     return float(stats.t.ppf(1 - TAIL, replicas - 1))
 
 
-def _particle(y: torch.Tensor, at, z: float) -> tuple[float, float]:
-    """(the 2V value's particle bias, the bound on it) of an estimate ``at(m, i)`` at virtual widths V/2, V, 2V
-    (i = 0, 1, 2) under `KAPPA_PARTICLE_BIAS`: with d0, d1 the V/2-to-V and V-to-2V changes, c1 / V and c2 / V^2
-    solved from them give the bias d1 - (d0 - 2 d1) / 3; the next order at 2V is at most the c2 term, |d0 - 2 d1| / 6;
-    each with its paired t-quantile se (the bias's own c2 part counted again in the remainder: conservative)."""
+def _particle(y: torch.Tensor, at) -> float:
+    """The 2V value's particle bias as a 1/V series would extrapolate it from ``at(m, i)`` at virtual widths V/2, V, 2V
+    (i = 0, 1, 2): with d0, d1 the V/2-to-V and V-to-2V changes, d1 - (d0 - 2 d1) / 3. Uncertified, a reported number
+    and never a bound (`KAPPA_PARTICLE_BIAS`: three widths do not identify the limit)."""
     def d(m, i):
         return at(m, i) - at(m, i + 1)
-    bias, psi_bias, _ = _delta(lambda m: d(m, 1) - (d(m, 0) - 2 * d(m, 1)) / 3, y)
-    curve, psi_curve, _ = _delta(lambda m: (d(m, 0) - 2 * d(m, 1)) / 6, y)
-    return bias, abs(bias) + z * _se(psi_bias) + abs(curve) + z * _se(psi_curve)
+    return _delta(lambda m: d(m, 1) - (d(m, 0) - 2 * d(m, 1)) / 3, y)[0]
 
 
 @functools.lru_cache
@@ -841,7 +1173,7 @@ def _doubling(x: torch.Tensor) -> float:
 def _averaged(model, group: str, optimizer) -> bool:
     """Whether ``group``'s step is not linear in its gradient while none of its dims grows but a tensor on its way to
     the loss has one: its gradient entries are then particle averages (contractions over that dim), and a nonlinear
-    map of them (a sign's V^-1/2 term) is not the power series in 1/V the particle bias reads."""
+    map of them (a sign's V^-1/2 term) is not smooth in 1/V, as every width certificate presumes."""
     graph, param = model.graph, model.graph.params[group]
     if any(Layout.grows(d) for d in param.shape):
         return False
@@ -858,16 +1190,21 @@ def _averaged(model, group: str, optimizer) -> bool:
     return False
 
 
-def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[float, float, float]:
+def _bounded(y: torch.Tensor, column: int, z: float, reach: float,
+             rounding: torch.Tensor) -> tuple[float, float, float]:
     """(the 2V value of a mean, Richardson-extrapolated in the step, of columns ``column`` (h) and ``column`` + 2
-    (h/2) per width; its se; e, the bound on its error: t se, its particle bias over V/2, V, 2V (`_particle`) and its
-    removed h^2 term with its remainder (`_step_bound`))."""
+    (h/2) per width; its se; e, the estimate of its error at 2V: t se, its removed h^2 term with its remainder
+    (`_step_bound`) and each one's shift over the means' estimated ``rounding`` box (`_enclosed`); not its particle
+    bias, `KAPPA_PARTICLE_BIAS`)."""
     def at(m, i):
         return (4 * m[4 * i + column + 2] - m[4 * i + column]) / 3
+
+    def step_of(m):
+        return (m[10 + column] - m[8 + column]) / 3
     value, psi, _ = _delta(lambda m: at(m, 2), y)
-    _, particle = _particle(y, at, z)
-    step, psi_step, _ = _delta(lambda m: (m[10 + column] - m[8 + column]) / 3, y)
-    return value, _se(psi), z * _se(psi) + particle + _step_bound(abs(step) + z * _se(psi_step), reach)
+    step, psi_step, _ = _delta(step_of, y)
+    shift, step_shift = (_enclosed(fn, y.mean(0), rounding) for fn in (lambda m: at(m, 2), step_of))
+    return value, _se(psi), z * _se(psi) + shift + _step_bound(abs(step) + step_shift + z * _se(psi_step), reach)
 
 
 def _entries_stated(model) -> tuple[Stated, ...]:
@@ -891,70 +1228,79 @@ def _unrun(model) -> str | None:
     return f"the limit does not run this model: {'; '.join(unrun)}" if unrun else None
 
 
-def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas, virtual,
-           seed) -> FirstStep | Unbounded:
+def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas, virtual, seed,
+           certificates: dict) -> FirstStep | Unbounded:
     if _averaged(model, h, optimizer):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
-                       "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
-                       "the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
+                       "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not smooth in 1/V, as a width "
+                       "certificate presumes (`tp.width`)")
     rules = _alone(model, h)
     seeds = tuple(range(seed, seed + replicas))
-    blocks, drawn, stated, reach, step = [], [], [], 0.0, None
-    for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired
+    blocks, roundings, drawn, stated, reach, step = [], [], [], [], 0.0, None
+    for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: `_doubling` pairs them
         runs = []
         for r in seeds:
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
             runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step, run))
-            step = runs[0].step
+            step = runs[-1].step
             if v == virtual:
                 drawn.append(batches)
         blocks.append([replica.row for replica in runs])
+        roundings.append(torch.tensor([replica.rounding for replica in runs], dtype=torch.float64))
         reach = max(reach, *(r.reach for r in runs))
         stated += [s for replica in runs for s in replica.stated]
     x, pooled, by_stratum = _pooled([torch.cat(rows, 1) for rows in zip(*blocks)], drawn, data)
     c = torch.stack([_controls(model.graph, model.shape.base, data, batches) for batches in drawn])
+    rounding = torch.cat(roundings, 1)
     stated += pooled
     y = _adjusted(x, c)
     _quadratic(y)
     z = _quantile(replicas)
-    a, a_se, e_a = _bounded(y, 0, z, reach)
-    b, b_se, e_b = _bounded(y, 1, z, reach)
+    mean_rounding = _adjusted_rounding(x, c, rounding)
+    a, a_se, e_a = _bounded(y, 0, z, reach, mean_rounding)
+    b, b_se, e_b = _bounded(y, 1, z, reach, mean_rounding)
     def at(m, i):       # E[b] / E[a] at width i, each Richardson-extrapolated in the step
         return (4 * m[4 * i + 3] - m[4 * i + 1]) / (4 * m[4 * i + 2] - m[4 * i])
     kappa, psi, _ = _delta(lambda m: at(m, 2), y)
-    bias, _ = _particle(y, at, z)
+    bias = _particle(y, at)
     step_error = _delta(lambda m: _step(m[8:]), y)[0]
     stated = tuple(dict.fromkeys((*stated, *data.statements(), KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION,
-                                  KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, *_entries_stated(model))))
+                                  KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, KAPPA_ROUNDING_ESTIMATE,
+                                  *_entries_stated(model))))
     error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
     doubling = _doubling(x) if FIXED_EPS_PARTICLES in stated else None
+    limits = {name: certificates[name].bounds() if name in certificates else Undetermined(NO_CERTIFICATE)
+              for name in ("a", "b")}
+    limits["kappa"] = width_ratio((limits["b"],), (limits["a"],))
     parts = None if by_stratum is None else torch.stack(
         [by_stratum[:, 0], *((4 * by_stratum[:, 11 + i] - by_stratum[:, 9 + i]) / 3 for i in (0, 1))], 1)
     found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, bias, step_error, error, stated, reach, seeds,
-                      virtual, x, c, doubling, parts)
+                      virtual, x, c, rounding, limits, doubling, parts)
     if doubling is not None and doubling > 1:
         return Unbounded(f"its particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): the paired "
                          f"replicas' mean log variance ratio leaves [log 2, log 4] by {doubling:.3g} times its "
                          "Chernoff bound", found)
     if error < found.kappa:
         return found
-    return Unbounded(f"kappa {found.kappa:.6g} is within its error bound {error:.3g} of 0 (E[a] {a:.4g} with error "
-                     f"bound {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's particle bias {bias:.3g}, step term "
+    return Unbounded(f"kappa {found.kappa:.6g} is within its error estimate {error:.3g} of 0 (E[a] {a:.4g} with error "
+                     f"estimate {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's uncertified particle bias {bias:.3g}, "
+                     "step term "
                      f"{step_error:.3g})", found)
 
 
 @dataclass(frozen=True)
 class Unbounded(Undetermined):
-    """kappa undetermined by its own bound; ``estimate`` its `FirstStep` (``error`` >= ``kappa``), whose replicas a
-    paired `ratio` may still bound."""
+    """kappa undetermined by its own error estimate; ``estimate`` its `FirstStep` (``error`` >= ``kappa``), whose
+    replicas a paired `ratio` may still resolve."""
     estimate: FirstStep
 
 
 @dataclass(frozen=True)
 class Ratio:
     """kappa_source / kappa_target from replicas paired across the two models (`ratio`): ``value``, its standard
-    error ``se`` and the interval ``bounds``."""
+    error ``se`` and ``bounds``, an approximate model-based interval at 2V (Monte Carlo, step and estimated rounding;
+    the particle bias uncertified, `KAPPA_PARTICLE_BIAS`)."""
     value: float
     se: float
     bounds: tuple[float, float]
@@ -964,22 +1310,29 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     """kappa_source / kappa_target on the replicas the two first steps share (the same seeds and V: common random
     numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
     do; the pairing is valid regardless, only its gain depends on the overlap), adjusted by both sides' controls
-    (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias over
-    V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS` for R), its O(1/R) delta-method bias, and the h^2 term the
+    (`_adjusted`). Its interval is an approximate, model-based one at 2V, as kappa's (`_group`; the particle bias
+    uncertified, `KAPPA_PARTICLE_BIAS`): its t-quantile se, its O(1/R) delta-method bias, the h^2 term the
     extrapolation of R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder
-    (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h). A side whose own kappa is `Unbounded` still
-    pairs if its kappa at each width is bounded away from 0 by its Monte Carlo, second-order and step terms alone
-    (only the particle bias, which the pairing bounds on R, excused): R's delta method then holds and R_h has no pole
-    from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not
-    positive, a side is not so bounded, or the bound reaches the ratio."""
+    (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h), and each term's shift over the adjusted means'
+    estimated rounding box (`FirstStep.rounding`, `_enclosed`). A side whose own kappa is `Unbounded` still pairs if
+    its kappa at each width is away from 0 by its Monte Carlo, second-order, step and rounding terms: R's delta method
+    then holds and R_h has no pole from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a
+    paired stencil mean is not positive, a side is not so, an error box reaches a zero denominator, or the interval
+    reaches 0."""
     source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
     if any(s.doubling is not None and s.doubling > 1 for s in (source, target)):
         return Undetermined("a side's particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): "
-                            "the paired particle bias does not bound it")
+                            "its replicas' Monte Carlo error is not the paired t-interval's")
     if (source.seeds, source.virtual) != (target.seeds, target.virtual):
         raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
                          f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")
-    y = _adjusted(torch.cat((source.replicas, target.replicas), 1), torch.cat((source.controls, target.controls), 1))
+    x = torch.cat((source.replicas, target.replicas), 1)
+    controls = torch.cat((source.controls, target.controls), 1)
+    y = _adjusted(x, controls)
+    rounding = _adjusted_rounding(x, controls, torch.cat((source.rounding, target.rounding), 1))
+
+    def shift(fn):      # its shift over the means' estimated rounding box
+        return _enclosed(fn, y.mean(0), rounding)
     try:
         _quadratic(y)
     except LimitRefusal as e:
@@ -999,30 +1352,31 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
             columns = slice(at_side + 4 * i, at_side + 4 * i + 4)
             kappa, psi, second = _delta(lambda m: _richardson(m[columns]), y)
             step_error, psi_step, _ = _delta(lambda m: _step(m[columns]), y)
-            if z * _se(psi) + abs(second) + _step_bound(abs(step_error) + z * _se(psi_step), reach) >= kappa:
+            steps = _step_bound(abs(step_error) + shift(lambda m: _step(m[columns])) + z * _se(psi_step), reach)
+            if not z * _se(psi) + abs(second) + shift(lambda m: _richardson(m[columns])) + steps < kappa:
                 return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at width {i} is not bounded away from 0 "
-                                    "by its Monte Carlo and step terms alone")
+                                    "by its Monte Carlo, step and rounding terms alone")
         value, psi, second = _delta(lambda m: at(m, last), y)
-        bias, particle = _particle(y, at, z)
         step_error, psi_step, _ = _delta(step, y)
-        steps = _step_bound(abs(step_error) + z * _se(psi_step), reach)
+        steps = _step_bound(abs(step_error) + shift(step) + z * _se(psi_step), reach)
+        error = z * _se(psi) + abs(second) + steps + shift(lambda m: at(m, last))
     except LimitRefusal as e:
         return Undetermined(f"paired: {e}")
-    error = z * _se(psi) + particle + abs(second) + steps
-    if error >= value:
-        return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (se "
-                            f"{_se(psi):.2g}, particle bias {bias:.3g} bounded by {particle:.3g}, second-order bias "
-                            f"{second:.2g}, step term {steps:.2g})")
+    if not error < value:
+        return Undetermined(f"paired: the ratio {value:.4g} is within its error estimate {error:.3g} of 0 (se "
+                            f"{_se(psi):.2g}, second-order bias {second:.2g}, step term {steps:.2g})")
     return Ratio(value, _se(psi), (value - error, value + error))
 
 
 @dataclass(frozen=True)
 class Estimate:
     """kappa_g(source) / kappa_h(target) at the finite virtual width 2V (`estimate`): ``value``, its Monte Carlo
-    standard error ``se`` over independent replicas, ``controls`` the control columns the pilot fitted (0: none
-    applied), ``stated`` what it rests on. No bound: not certified."""
+    standard error ``se`` over independent replicas, ``rounding`` its estimated rounding component
+    (`KAPPA_ROUNDING_ESTIMATE`), ``controls`` the control columns the pilot fitted (0: none applied), ``stated`` what it
+    rests on. Not certified: an estimate with estimated error components."""
     value: float
     se: float
+    rounding: float
     controls: int
     stated: tuple[Stated, ...]
 
@@ -1038,21 +1392,25 @@ def _seed_row(model, group: str, optimizer, betas, batch, seq_len, data, run, vi
 
 def _rows(sides, optimizer, settings, virtual, seeds, steps):
     """Both sides' replicas side by side at ``seeds`` (rows: a, b at h and h / 2 per side, `_pooled` per side), their
-    controls side by side, each side's step (``steps``, or its first replica's pilot) and what the runs stated."""
+    rounding estimates and controls side by side, each side's step (``steps``, or its first replica's pilot) and what
+    the runs stated."""
     found = [[] for _ in sides]
-    controls, stated, steps = [], [], list(steps)
+    roundings, controls, stated, steps = [], [], [], list(steps)
     for seed in seeds:
-        control = []
+        rounding, control = [], []
         for i, (model, group) in enumerate(sides):
             replica, c, batches = _seed_row(model, group, optimizer, *settings, virtual, seed, steps[i])
             steps[i] = replica.step
             found[i].append((replica.row, batches))
+            rounding += replica.rounding
             control.append(c)
             stated += replica.stated
+        roundings.append(rounding)
         controls.append(torch.cat(control))
     pooled = [_pooled(*map(list, zip(*side)), settings[3]) for side in found]
     stated += [s for _, more, _ in pooled for s in more]
-    return torch.cat([x for x, _, _ in pooled], 1), torch.stack(controls), steps, stated
+    return (torch.cat([x for x, _, _ in pooled], 1), torch.tensor(roundings, dtype=torch.float64),
+            torch.stack(controls), steps, stated)
 
 
 def _coefficients(x: torch.Tensor, controls: torch.Tensor) -> tuple[list[int], torch.Tensor]:
@@ -1077,14 +1435,15 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
              virtual: int = VIRTUAL, seed: int = 0) -> Estimate | Undetermined:
     """kappa_g(source) / kappa_h(target) as a finite-2V estimate: each group stepping alone in the limit at virtual
     width 2V only (`_run`), both on the same probe batches per seed (common random numbers, `LimitModel.stream`). An
-    independent pilot (seeds ``seed`` onwards, ``pilot`` of them) fixes each side's stencil step (its first replica's
-    `_pilot`) and the control-variate coefficients (`_coefficients`); the ``replicas`` production rows (the seeds after
-    it) are then independent, so their adjusted ratio's delta-method se is a plain sd / sqrt(R), its screen read as
-    normal (`KAPPA_SAMPLING_NORMAL`). The value is the ratio
-    of the step-Richardson-extrapolated means at 2V. Neither the width limit's particle bias nor the step term is
-    bounded or included, and no particle-expansion or step-remainder premise is used. Undetermined where the limit
-    refuses a run, a production stencil mean or the estimate is not positive, or a side's kappa is not bounded away from
-    0 by its t-quantile Monte Carlo term, or the limit does not run a model (`_unrun`)."""
+    independent pilot (seeds ``seed`` onwards, ``pilot`` of them) fixes each side's stencil step (its first moving
+    replica's `_pilot`) and the control-variate coefficients (`_coefficients`); the ``replicas`` production rows (the
+    seeds after it) are then independent, so their adjusted ratio's delta-method se is a plain sd / sqrt(R), its screen
+    read as normal (`KAPPA_SAMPLING_NORMAL`). The value is the ratio of the step-Richardson-extrapolated means at 2V;
+    ``rounding`` its shift over the means' estimated rounding box (`_enclosed`). Neither the width limit's particle
+    bias nor the step term is bounded or included. Undetermined where the limit refuses a run, no pilot replica of a
+    side moves (all the zero stratum, `_unread`: no step fixed apart from production), a production stencil mean or
+    the estimate is not positive, a side's kappa is not bounded away from 0 by its t-quantile Monte Carlo and rounding
+    terms, or the limit does not run a model (`_unrun`)."""
     if replicas < 2 or pilot < 1:
         raise ValueError("the standard error needs at least two replicas and the step a pilot")
     if virtual < 1:
@@ -1095,43 +1454,53 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
         if unrun := _unrun(model):
             return Undetermined(unrun)
     try:
-        x, c, steps, stated = _rows(sides, optimizer, settings, 2 * virtual, range(seed, seed + pilot), (None, None))
+        x, _, c, steps, stated = _rows(sides, optimizer, settings, 2 * virtual, range(seed, seed + pilot),
+                                       (None, None))
+        for (model, group), step in zip(sides, steps):
+            if step is None:
+                return Undetermined(f"no pilot replica of {group} moves its held-out logits (all {pilot} the zero "
+                                    "stratum, `_unread`): its step is not fixed apart from the production rows")
         kept, beta = _coefficients(x, c)
-        x, c, _, more = _rows(sides, optimizer, settings, 2 * virtual, range(seed + pilot, seed + pilot + replicas),
-                              steps)
+        x, rounding, c, _, more = _rows(sides, optimizer, settings, 2 * virtual,
+                                        range(seed + pilot, seed + pilot + replicas), steps)
         y = x - c[:, kept] @ beta
         _quadratic(y)
+
+        def shift(fn):      # its shift over the means' estimated rounding box (the coefficients fixed: a plain mean)
+            return _enclosed(fn, y.mean(0), rounding.mean(0))
         for side, at in (("source", 0), ("target", 4)):
             kappa, psi, _ = _delta(lambda m: _richardson(m[at:at + 4]), y)
-            if _quantile(replicas) * _se(psi) >= kappa:
+            if not _quantile(replicas) * _se(psi) + shift(lambda m: _richardson(m[at:at + 4])) < kappa:
                 return Undetermined(f"the {side}'s kappa {kappa:.4g} at 2V is not bounded away from 0 by its Monte "
-                                    "Carlo term")
+                                    "Carlo and rounding terms")
         value, psi, _ = _delta(lambda m: _richardson(m[:4]) / _richardson(m[4:]), y)
+        rounded = shift(lambda m: _richardson(m[:4]) / _richardson(m[4:]))
     except LimitRefusal as e:
         return Undetermined(str(e))
     except LogitsGrow as e:
         return Undetermined(f"the limit refuses: {e}")
     if value <= 0:
         return Undetermined(f"the ratio estimate {value:.4g} is not positive")
-    return Estimate(value, _se(psi), len(kept),
-                    tuple(dict.fromkeys((*stated, *more, *data.statements(), KAPPA_LIMIT_READOUT,
-                                         KAPPA_SAMPLING_NORMAL, *_entries_stated(source), *_entries_stated(target)))))
+    return Estimate(value, _se(psi), rounded, len(kept), tuple(dict.fromkeys(
+        (*stated, *more, *data.statements(), KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL, KAPPA_ROUNDING_ESTIMATE,
+         KAPPA_PARTICLE_BIAS, *_entries_stated(source), *_entries_stated(target)))))
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
-                run: Run, replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
-                groups=None) -> dict[str, FirstStep | Undetermined]:
+                run: Run, replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0, groups=None,
+                certificates=None) -> dict[str, FirstStep | Undetermined]:
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
-    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept), under the
-    trained ``run``'s eps (in the limit: vanishing, held or dominating by its width exponent against the gradient's)
-    and decoupled decay (`line_decay`).
-    ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init
-    logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same at V and 2V), shared
-    by the model's groups. The init is the model's (`GraphModel.base_init`, the trace's one source)."""
+    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own error estimate, its estimate kept),
+    under the trained ``run``'s eps (in the limit: vanishing, held or dominating by its width exponent against the
+    gradient's) and decoupled decay (`line_decay`). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per
+    replica; uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed``
+    onwards (``replicas``, the same at V and 2V), shared by the model's groups. The init is the model's
+    (`GraphModel.base_init`, the trace's one source). ``certificates``: {group: {"a" or "b": a width certificate}}
+    (`tp.width`), the derived ones a group's means carry (`FirstStep.limits`)."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
     if virtual < 2 or virtual % 2:
-        raise ValueError(f"virtual {virtual}: the particle bias reads V/2, so an even V of at least 2")
+        raise ValueError(f"virtual {virtual}: its means are read at V/2, so an even V of at least 2")
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
@@ -1140,7 +1509,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     found = {}
     for h in groups:
         try:
-            found[h] = _group(model, h, optimizer, betas, batch, seq_len, data, run, replicas, virtual, seed)
+            found[h] = _group(model, h, optimizer, betas, batch, seq_len, data, run, replicas, virtual, seed,
+                              (certificates or {}).get(h, {}))
         except LimitRefusal as e:
             found[h] = Undetermined(str(e))
         except LogitsGrow as e:
