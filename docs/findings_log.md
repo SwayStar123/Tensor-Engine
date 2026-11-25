@@ -41,9 +41,11 @@ on cl-train-v44 with #421 restored.
   change S itself (an upper bound) instead let mean-zero gated writes go lazy. Open: a biased branch before a pooled
   head keeps L^-1/2 with or without a gain (the pool reads a stream with no exact forward).
 - **Full Kimi K3's deeper-build graph check** (KDA gradients 5e-8 relative off on one draw): roundoff, by precision
-  scaling (`roundoff`: 8 and 20 bits fewer, growth 0.46 bits off the line, the difference 1.7 estimated sigmas). Limits:
-  a well-conditioned entry is held to 1e-8 relative (a 5e-9 mismatch passes), an ill-conditioned one to 16 sigmas; a
-  difference a broken tie dominates does not scale and is refused.
+  scaling (`roundoff`: 8 and 20 bits fewer, growth 0.46 bits off the line within 3.6, the difference 1.7 estimated
+  sigmas within 21). Limits: a well-conditioned entry is held to 1e-8 relative (a 5e-9 mismatch passes), an
+  ill-conditioned one to the window (19+ sigmas, Bonferroni over the entries examined); a broken tie's difference does
+  not scale and is refused (an exact tie: a false refusal). The null's growth tail is heavier than Gaussian (6.3% past
+  the 5% band over 4000 recurrence entries, their fine runs a few grid steps).
 Fresh runs of the 50 seeds of these buckets: the other depth / stream misses are seed 204's Lion param row (single,
 unshrunk) and sphere stacks; most other outcomes are the fuzzer referee's crashes on v44's `validate` (zero first-step
 RMS, KeyErrors outside the engine).

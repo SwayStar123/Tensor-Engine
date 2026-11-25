@@ -1854,7 +1854,7 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
 
         def emulated(projection=projection, differentiated=differentiated):
             return {lost: [run.emulated(projection.detach(), differentiated, seed, lost)
-                           for seed in range(roundoff.SEEDS)] for lost in (roundoff.FINE, roundoff.COARSE)}
+                           for seed in range(roundoff.SEEDS)] for lost in roundoff.PRECISIONS}
 
         gradients = module_gradients_of(False)
         module_gradients = dict(zip((id(parameter) for parameter in differentiated), gradients))
@@ -1882,7 +1882,7 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
     the projection, so they are recomputed with their graph, ``differentiable_gradients``) admits the final
     reduction's roundoff; an entry past that too is accepted only if precision scaling explains it as roundoff
     (`roundoff.explained` on the module-graph difference of ``emulated``'s runs, made once): there a real mismatch
-    within `roundoff.WINDOW` (16) times the entry's roundoff passes."""
+    within `roundoff.window` estimated sigmas of its roundoff passes (19 for one entry examined, more for more)."""
     def dense(gradients):
         return {key: value.to_dense() if value is not None and value.layout != torch.strided else value
                 for key, value in gradients.items()}
@@ -1931,8 +1931,8 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
             expected = graphed[id(parameter)].reshape(-1)
             differences = (expected - actual.reshape(-1)).abs()
             budget = (1e-8 * expected.abs() + 1e-12 * global_scale).contiguous()
-            explained = None
-            for entry in torch.nonzero(differences > budget).flatten().tolist():
+            explained, over = None, torch.nonzero(differences > budget).flatten().tolist()
+            for entry in over:
                 contributions = torch.autograd.grad(expected[entry], projection, retain_graph=True)[0] * projection
                 # Sum absolute backward operands before cancellation, with a reduction roundoff bound.
                 count = contributions.numel()
@@ -1943,7 +1943,7 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
                                     for lost, samples in emulated().items()}
                     explained = roundoff.explained(differences, *(
                         [_flat(module.get(id(parameter)), differences) - _flat(graph.get(key), differences)
-                         for module, graph in runs[lost]] for lost in (roundoff.FINE, roundoff.COARSE)))
+                         for module, graph in runs[lost]] for lost in roundoff.PRECISIONS), len(over))
                     budget[explained] = math.inf        # this parameter's budget, for this projection
                 if differences[entry] > budget[entry]:
                     break
