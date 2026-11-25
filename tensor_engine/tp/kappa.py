@@ -266,29 +266,23 @@ def _radial(model, group: str, op: Op) -> bool:
 
 def _perp(model, group: str, op: Op, classes: _Classes) -> float:
     """b_perp per unit of d^2/dc^2 (||z||^2 / n) (`_Replica.radial`) at the model's own shape (`KAPPA_LIMIT_READOUT`):
-    (K - 1 - R) v n / (2K), v the readout's entry variance, n its growing fan-in, R the residual directions the step
-    fixes in each readout column (`_fixed_directions`); 0 where `_radial` reads nothing."""
+    the readout's self-terms, which the halves' product (`_Line._halves`) drops, (K - 1) v n / (2K), v the readout's
+    entry variance, n its growing fan-in; 0 where `_radial` reads nothing. Exact where z's coordinate j moves by a
+    gain's step of a W-free square (a sign-like entrywise step: E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E zdot_j^2);
+    refused where the step's square reads W: a linear step (integrated targets) or a producer of fan-in above 1."""
     if not _radial(model, group, op):
         return 0.0
+    producer = op.inputs[0].producer
+    fan = math.prod(math.inf if Layout.grows(d) else model.shape.size(model.graph, d.name)
+                    for d in producer.param.in_dims)
+    if classes.labels is None or fan != 1:
+        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for a gain under "
+                           f"a sign-like step only (here: {'a linear step' if classes.labels is None else f'fan-in {fan}'}"
+                           "), where zdot_j^2 does not read W")
     k = classes.classes
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))
-    return (k - 1 - _fixed_directions(model, op.inputs[0].producer, classes)) / (2 * k) * model.weight_std(op) ** 2 * n
-
-
-def _fixed_directions(model, producer: Op, classes: _Classes) -> int:
-    """How many of a readout column's K - 1 residual directions the step conditions on: the readout's column enters
-    the group's gradient only through one functional per entry of the group's parameter feeding that coordinate of z
-    (its fan-in m: a gain's 1), each in the span of the step's D distinct targets' residuals, so min(m, D, K - 1); the
-    column's other directions keep their init energy. Refused where m > 1 under integrated targets, which draw no D."""
-    m = math.prod(math.inf if Layout.grows(d) else model.shape.size(model.graph, d.name)
-                  for d in producer.param.in_dims)
-    if m == 1:
-        return 1
-    if classes.labels is None:
-        raise LimitRefusal("its b_perp reads d^2 ||z||^2 with the step's distinct targets D, which the integrated "
-                           "targets (a step linear in the gradient) do not draw")
-    return int(min(m, len(classes.labels), classes.classes - 1))
+    return (k - 1) / (2 * k) * model.weight_std(op) ** 2 * n
 
 
 def kernel_step(k: torch.Tensor, lam: float, q: torch.Tensor, v: torch.Tensor, law: torch.Tensor) -> tuple[float, float]:

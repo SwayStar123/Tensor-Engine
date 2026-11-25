@@ -707,13 +707,13 @@ KAPPA_LIMIT_READOUT = Stated(
     "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
     "vanishes in the limit (given, not derived); the tangent lies in the span of the step targets' residuals. The data "
     "law draws targets i.i.d., independently of the inputs. At the model's own width n and vocabulary K the readout's "
-    "directions the step does not fix add b_perp = (K - 1 - R) v / (2K) d^2/dc^2 ||z||^2 (z the readout's input, v its "
-    "entry variance, R = min(m, D) the residual directions per readout column the group's gradient fixes, m its "
-    "parameter's entries per coordinate of z (a gain's 1), D the step's distinct targets: the executed Gauss-Newton and "
-    "network-curvature K / n pieces, to first order in the init logits; refereed kappaexact §2, R findings 2026-11-25). The limit is accurate at K >> n only because these cancel "
-    "where z leaves a fixed-radius producer of uniform fixed gain (an eps-free norm; machine eps counts as free: "
-    "b_perp = 0); a z affine in the step (a norm's gain under sign: (K - 2) v n eta^2 / K) reads it, any other "
-    "refuses. Dropped at finite n: the readout step's finite-n excess, which closes with width.")
+    "self-terms, which the two particle halves' product drops, add b_perp = (K - 1) v / (2K) d^2/dc^2 ||z||^2 (z the "
+    "readout's input, v its entry variance: E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E zdot_j^2 where zdot_j^2 does not "
+    "read W; refereed kappaexact §2, findings 2026-11-19 and 2026-11-25). The limit is accurate at K >> n only because "
+    "these cancel where z leaves a fixed-radius producer of uniform fixed gain (an eps-free norm; machine eps counts as "
+    "free: b_perp = 0); a gain under a sign-like step ((K - 1) v n eta^2 / K, its eps share stated) reads it, any other "
+    "z moving in the step refuses. Dropped at finite n: the coherent part's own diagonal (b_coh / n) and the readout "
+    "step's finite-n excess, both closing with width.")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",

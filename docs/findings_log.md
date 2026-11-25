@@ -3,14 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-25 — The gain's in-span share: the step fixes one residual direction per readout column
+## 2026-11-25 — The gain's b_⊥ is the readout's whole self-term, (K−1)/K, whatever D
 
-`kappa._perp` read b_⊥ with all D in-span directions of each readout column fixed by the step, (K−1−D)/K. The gain's
-gradient sees a column only through one functional, u_i = Σ_t r_t x_ti (zero-sum, in span{r_t}), so the step fixes
-R = min(m, D) directions, m the parameter's entries per readout-input coordinate (a gain's 1): b_⊥ = (K−1−R)v/(2K)·∂²_c‖z‖².
-At K = 64 and 512 with 16 step rows (`tests/test_kappa_radial.py`) the engine's E[b] now meets the executed one within
-4 se; the D reading and a mutant without b_⊥ miss it. At the dense proxy (D ≈ 3400) b_norm rises 7.3%. Under integrated
-targets a gain's b_⊥ no longer needs D.
+`kappa._perp` read b_⊥ = (K−1−D)v/(2K)·∂²_c‖z‖², as if the step fixed each readout column's D in-span directions. The
+halves' product drops every self-term j = k, and under a sign-like step ż_j² does not read W, so the dropped part is
+E[ż_j² W_jᵀH0W_j] = v(K−1)/K·E ż_j² exactly, D-free: b_⊥ = (K−1)v/(2K)·∂²_c‖z‖² (the 2026-11-19 executed reading). A
+referee Monte Carlo (K = 64..512, n = 32..256, D = 4..64) meets (K−1) − b_coh/n; a linear step (ż_j² reads |g|) and a
+producer of fan-in above 1 depart from it and now refuse. At the dense proxy (D ≈ 3400) b_norm rises 7.3%.
 
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
