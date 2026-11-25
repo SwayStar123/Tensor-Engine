@@ -2117,3 +2117,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **κ particle bias uncertified, width certificates (2026-11-24).** `KAPPA_PARTICLE_BIAS` no longer enters any bound
   (a cubic in 1/V refutes it); `tp.width` carries derived certificates (`FirstStep.limits`); embedding replicas whose
   held-out ids miss the step's are exact zeros (`kappa._unread`).
+- **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
+  calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
+  their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).

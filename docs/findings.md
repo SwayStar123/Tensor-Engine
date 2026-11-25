@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate](findings_log.md#2026-11-25--random-architecture-fuzzing-on-master-14-minimal-repros-counts-are-coverage-not-a-defect-rate)
 - [Float edge cases decided coefficients, crossovers and LP verdicts on master](findings_log.md#2026-11-24--float-edge-cases-decided-coefficients-crossovers-and-lp-verdicts-on-master)
 - [κ's rounding is an estimated component; replica locality is proved from the graph](findings_log.md#2026-11-24--κs-rounding-is-an-estimated-component-replica-locality-is-proved-from-the-graph)
 - [The three-width particle bias is refuted as a bound; embedding replicas off the shared-id event are exact zeros](findings_log.md#2026-11-24--the-three-width-particle-bias-is-refuted-as-a-bound-embedding-replicas-off-the-shared-id-event-are-exact-zeros)

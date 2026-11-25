@@ -257,6 +257,67 @@ non-conservative flush quantile; an exactly-1 escape growth read as escaping (1.
 cancelling means; a banded-zero use trace reread as cross coherence 2^52. Each now decides by `certified` or Fractions.
 Still approximate, stated where exposed: unit-gauge factors (quadrature, rounded twice), lifted rank crossings,
 precision rounding crossings, use traces inside a 2^-48 band (`USE_TRACE_ROUNDING`).
+## 2026-11-25 — Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate
+
+`experiments/archfuzz` synthesizes plain-PyTorch modules, takes the library path (`trace`, `derive_for`,
+`parameterize`) and referees each optimizer by `module_conformance`; separately, two writings of one function must
+get equal rules. Master 36fae2e plus this PR's recorder fix; nothing else in the engine is changed. Outputs are in
+gitignored `results/`; the confirmed buckets' minimal modules are fixtures (`experiments/archfuzz/fixtures.py`)
+for the fix leads, who land each as a passing test with its fix. Nothing is added to `tests/known_misses.py`.
+
+**Null** (`null.py`). Population: the zoo's MLP, GPT and CNN families at weights 3/8, 3/8, 1/4, a family's
+configurations equally likely. Design: stratified, each family's units drawn without replacement, 20 / 20 / 12 for
+selection and 40 / 60 / 12 held out, own seeds each. The unit is one architecture; the deployed procedure is replayed
+at each candidate band (0.25 to 0.5) and its outcome kept per candidate, so a refusal at one band leaves the others;
+a unit is eligible, and fires, by the fuzzer's own rules (its calibrated optimizers' judged runs). No selection unit
+fires at any candidate, so the band is the least candidate, 0.25 (the engine's stated allowance: the selection does
+not move it). Holdout at 0.25: 0 of 40, 0 of 60, 0 of 12, each family's rate at most 9.7%, 6.6% and 28.9%
+(exact, jointly 95%), the population's at most 13.3% among eligible units (none was ineligible). Not a 5% bound:
+the CNN family has 24 configurations in all, 12 held out. It covers width
+and depth and five optimizers; SOAP and Shampoo have no judged null run, and heads / hidden / experts axes no unit:
+the fuzzer judges neither. A drifting verdict has no null rate of its own (9 of the null's 4920 judged outcomes
+over all candidates). Planted exponents on passing modules: init ±½ fires 17 / 20, ±1 10 / 10; lr ±½ 7 / 19, ±1
+17 / 31 (one parameter's lr rarely leads a measured change: an lr referee is a separate task).
+
+**Coverage** (712 modules, seeds 0–711). Traced 603 (27 fail the frontend's graph check, 75 are refused, 7 crash).
+Per optimizer about 559 derive and 394–439 are judged (Adam 435); SOAP and Shampoo: 868 runs refused for use counts,
+13 measured, none judged. Other unjudged runs: 14 failed solver certificates, 280 derivation refusals, 823 other
+measurement refusals (MoE dispatch, a hand-written RMS norm, causal nn.MultiheadAttention stacks), 91 exactly zero
+rows, 2 timeouts with 11 runs skipped after them. A judged run leaves a median 13% of its quantities unobserved.
+440 modules have a judged run. **155 of them have at least one referee miss under this coverage.** That is not a
+defect rate: they fall in 54 signatures, 24 of which gave the same signature again on fresh seeds; several share a
+cause, and the unjudged runs hide their own.
+
+**Fixtures** (one minimal module each):
+- post-norm stack, update along depth: +0.8 to +0.9 under Muon (17 modules);
+- one un-normed SDPA block, scores' update along width: −0.9 / −0.7 under SGD (27; the size varies with the seeds);
+- GLU at a fixed hidden width: gate and up −0.5, product and down −1.0 (15);
+- ReLU MLP on an un-normed residual: forward −0.5 (12);
+- normalised-stream layers: gradients +0.5 to +1.0 in a stack (8), −0.45 before a residual MLP (4);
+- exactly zero first steps, raised by `validate._checks` as a ValueError: a conv before BatchNorm under SGD (13), a
+  zero-init gate before BatchNorm (6); 91 runs in all;
+- `KeyError: 'blocks.stream'` tracing nn.MultiheadAttention in a stack (7).
+Fixed here: the recorder read a pass-through's gradient (nn.Identity, eval dropout) on the tensor it returns, skip
+path included; a view now gives the node its own. The earlier "dropout along depth" bucket was that artefact.
+
+**Rewrites** (223 modules, 931 pairs, Adam / Muon / Shampoo / SGD, first site of each of 16 classes). Each pair is
+first established as one function (every traced size, three inputs, outputs and mapped gradients, every parameter
+mapped) and traced at one init law (the original's, carried over); none fails. A rule difference counts only where
+the optimizer's step commutes with the rewrite, by a numerical spot check, not a proof: two executed steps of each
+writing at the base sizes must end at parameters that still map, each within 1% of its own update (floored at 0.1%
+of the largest).
+- nn.MultiheadAttention vs hand-written, 8 of the 20 pairs compared (a ninth differs, but its steps fail the
+  check): `in_proj_weight` eps n^-3/4 vs the fused `qkv` n^-5/4 under Adam
+  (blind wave 7's bug; its own fixture).
+- fused vs separate qkv, 5 of the 21 compared: the output projection's init, lr and decay differ under SGD in all
+  five, and eps too under Adam in four (a fixture);
+  under Muon, and under Shampoo in four, the steps do not commute, so nothing is required.
+- Linear as a kernel-1 Conv1d on tokens: 59 of 61 traced originals fail the graph check (cannot run the op, or
+  output off by O(1));
+  two fixtures of their own, a layout defect.
+- concat-then-linear as a sum: one failed solver certificate on the sum only (a fixture).
+No difference in the pairs compared: functional norms (154), nn.Sequential (170), `x @ W.T` (73), swapped products
+(91), reshape + permute heads (38), einsum scores (16), chunk vs split (17), a 1×1 conv as a Linear (5).
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
