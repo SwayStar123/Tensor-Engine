@@ -3161,7 +3161,11 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
                       _encoded({key: value for key, value in vars(child).items() if not key.startswith("_")}, None),
                       held, tuple((name, *bind(parameter))
                                   for name, parameter in child.named_parameters(remove_duplicate=False)))
-        result.append((node.op, target, encode(node.args), encode(node.kwargs)))
+        args, kwargs = node.args, node.kwargs
+        if target is torch._assert:     # its message names the trace's proxies, not the computation
+            args = args[:1]
+            kwargs = {key: value for key, value in kwargs.items() if key != "message"}
+        result.append((node.op, target, encode(args), encode(kwargs)))
     return tuple(result), tuple(names)
 
 
