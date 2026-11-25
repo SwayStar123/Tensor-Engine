@@ -67,8 +67,9 @@ def engine(m: GraphModel, group: str, k: int, replicas: int = REPLICAS) -> list[
         step = replica.step
         classes = kappa._classes(torch.tensor(data.targets), batches[0][1], BATCH * SEQ, False, torch.Generator())
         perp = kappa._perp(m, group, m.graph.tensors[m.graph.loss_inputs[0].name].producer, classes, ADAM)
-        b = (4 * replica.row[3] - replica.row[1]) / 3
-        out.append((b, perp * (4 * replica.radial[1] - replica.radial[0]) / 3, len(classes.labels), replica.radial,
+        row, radial = replica.row.mean(0), tuple(r.mean().item() for r in replica.radial)     # the replica's means
+        b = (4 * row[3] - row[1]) / 3
+        out.append((b, perp * (4 * radial[1] - radial[0]) / 3, len(classes.labels), radial,
                     replica.step))
     return out
 

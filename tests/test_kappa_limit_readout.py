@@ -122,8 +122,8 @@ def run(t: Toy, v: int, replicas: int, rng, *, integrated: bool, step: str = "sg
         f, beta = torch.from_numpy(f), torch.from_numpy(beta)
         for i in range(n):
             c = classes[i if integrated else 0]
-            a[start + i] = c.gain(f[i].mean(0), beta[i].mean(0))
-            b[start + i] = c.curvature(f[i, 0], f[i, 1], beta[i, 0], beta[i, 1])
+            a[start + i] = c.gain(f[i].mean(0), beta[i].mean(0)).mean()
+            b[start + i] = c.curvature(f[i, 0], f[i, 1], beta[i, 0], beta[i, 1]).mean()
     return a, b
 
 
@@ -236,8 +236,9 @@ def test_plug_in_square_has_the_k_over_v_bias():
     classes = kappa._classes(t.law, t.targets, t.n_t, False, torch.Generator())
     reduced = reduced_from_full(f, classes)
     zero = torch.zeros(n, 2, t.n_h, dtype=torch.float64)
-    halves = np.array([classes.curvature(reduced[i, 0], reduced[i, 1], zero[i, 0], zero[i, 1]).item() for i in range(n)])
-    gain = np.array([classes.gain(reduced[i].mean(0), zero[i].mean(0)).item() for i in range(n)])
+    halves = np.array([classes.curvature(reduced[i, 0], reduced[i, 1], zero[i, 0], zero[i, 1]).mean().item()
+                       for i in range(n)])
+    gain = np.array([classes.gain(reduced[i].mean(0), zero[i].mean(0)).mean().item() for i in range(n)])
     # E||F||^2 per particle: its features t_ac(Z) = sum_{i: c_i = c} q_i <x_a, x_i> 1_a 1_i on exact particles
     rng, classes_c = np.random.default_rng(52), np.unique(t.labels)
     w = rng.standard_normal((400000, t.d0)) / math.sqrt(t.d0)
@@ -337,8 +338,8 @@ def test_p84_limit_readout_has_no_k_over_v_term(k, v):
     dh = -ETA * np.einsum("rvm,m->rv", u, classes.seeds.numpy()[0])      # step: -eta alpha^2 Q (u_p . r), Q = 1
     f = torch.from_numpy(np.einsum("hv,rvm,rv->rhm", mask, u, dh) / v)[:, :, None]
     zero = torch.zeros(2, 1, dtype=torch.float64)
-    a = np.array([classes.gain(f[i].mean(0), zero.mean(0)).item() for i in range(n)])
-    b = np.array([classes.curvature(f[i, 0], f[i, 1], zero[0], zero[1]).item() for i in range(n)])
+    a = np.array([classes.gain(f[i].mean(0), zero.mean(0)).mean().item() for i in range(n)])
+    b = np.array([classes.curvature(f[i, 0], f[i, 1], zero[0], zero[1]).mean().item() for i in range(n)])
     c = p84(k)
     q1, q2 = QS.mean(), (QS ** 2).mean()
     within(a, c["a"] / q1, f"a (Q = 1), K={k}, V={v}")
