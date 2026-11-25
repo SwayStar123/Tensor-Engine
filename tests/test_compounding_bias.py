@@ -314,7 +314,9 @@ def test_noisy_grad_accumulation_follows_the_mean_field(sd):
     # the fp64 sum of the n independent entries' increments: mean 1, sd sd / sqrt(count) per entry
     assert abs(float(total.mean()) - 1) < bands.gaussian_mean(n, sd / math.sqrt(count), tests=2)
     grad = p.grad.double()
-    assert abs(float(grad.mean()) / predicted - 1) < MEAN_FIELD_BUDGET + bands.mean(grad / predicted, tests=2)
+    band = bands.mean(grad / predicted, tests=2)
+    assert band < MEAN_FIELD_BUDGET / 2                 # the sampling band resolves the budget: it only tightens the check
+    assert abs(float(grad.mean()) / predicted - 1) < MEAN_FIELD_BUDGET
     assert predicted > accumulation_path(1 / count, 0.0, count, store)[-1]
 
 
