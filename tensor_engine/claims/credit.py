@@ -180,7 +180,7 @@ BRIDGES = {
     'used_once_init_rate': 'one-sided',
     'weight_decay_equilibrium': 'undeclared',
     'weighted_sum_coherent': 'conditional',
-    'weighted_sum_nonnegative': 'rule',
+    'weighted_sum_nonnegative': 'conditional',
     'weighted_sum_orthogonal': 'undeclared',
     'weighted_sum_vjp': 'rule',
 }
