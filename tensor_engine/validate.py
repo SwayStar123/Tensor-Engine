@@ -368,7 +368,7 @@ class Finding:
     name: str
     evidence: str
     failed: str | None = None
-    floor = expected = bound = undetermined = uncalibrated = side = None
+    floor = expected = bound = undetermined = uncalibrated = side = unmeasured = None
 
     def failure(self, allowance: float, level: float) -> str | None:
         return None if self.failed is None else str(self)

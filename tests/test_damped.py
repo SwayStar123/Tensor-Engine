@@ -28,7 +28,7 @@ from tests import wave7_cases
 
 # every executed transform, the duals and a graft composed of two, and the refreshed statistics reused between refreshes
 TRANSFORMS = executed_transforms() + (Dual(kind="spectral"), Dual(kind="rows"), Grafted(Identity(), Elementwise()),
-                                      Kronecker(0.25, 0.25, every=2), Rotated(every=2))
+                                      Kronecker("1/4", "1/4", every=2), Rotated(every=2))
 BETAS = (0.9, 0.99)
 C = 4.0
 
@@ -69,7 +69,7 @@ def test_a_use_of_eps_that_bypasses_the_record_is_seen(monkeypatch):
         vals, vecs = torch.linalg.eigh(stat + used * torch.eye(stat.shape[0], dtype=stat.dtype))
         return (vecs * vals.clamp_min(eps).pow(-power)) @ vecs.T
     monkeypatch.setattr(Kronecker, "inverse_root", staticmethod(floored))
-    transform = Kronecker(0.25, 0.25)
+    transform = Kronecker("1/4", "1/4")
     substituted = _stream(transform, 0.6, torch.float64, substitute=lambda eps: eps / 2)[0]     # the floor binds
     assert not torch.equal(substituted, _stream(transform, 0.3, torch.float64)[0])
 
@@ -118,7 +118,7 @@ def _self_weighted(x: torch.Tensor) -> float:
     (Elementwise(), lambda g: _self_weighted(g)),                                   # sqrt(v_hat) = |g| at step 1
     (Elementwise(power=2, moment="factored"), lambda g: _self_weighted(g * g)),     # eps1 on g^2
     (Elementwise(power=2, moment="entry"), lambda g: _self_weighted(g * g)),        # on g^2, not (1 - b2) g^2
-    (Kronecker(0.25, 0.25), lambda g: _self_weighted(torch.linalg.eigvalsh(g @ g.T))),
+    (Kronecker("1/4", "1/4"), lambda g: _self_weighted(torch.linalg.eigvalsh(g @ g.T))),
     (Orthogonal(), lambda g: Orthogonal().filtered(g.clone(), {}, BETAS).norm().item())],      # ||M||_F
     ids=["adam", "adafactor", "entry square", "shampoo", "muon"])
 @pytest.mark.parametrize("b2", [0.99, 0.5])
@@ -149,7 +149,7 @@ def test_a_max_of_uses_records_its_governing_steps():
 
 
 WEIGHT = nn.Parameter(torch.randn(6, 5))
-SHAMPOO_STEP = EngineOptimizer([{"params": [WEIGHT], "transform": Kronecker(0.25, 0.25), "betas": BETAS, "eps": 1e-8,
+SHAMPOO_STEP = EngineOptimizer([{"params": [WEIGHT], "transform": Kronecker("1/4", "1/4"), "betas": BETAS, "eps": 1e-8,
                                  "lr": 1e-3}], record_damping=True)
 
 
