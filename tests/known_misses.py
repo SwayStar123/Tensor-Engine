@@ -321,178 +321,6 @@ _RELEASE = (
         ('width', 'delta', 'collapse.base -> collapse.base'): 'slope -0.00, no derived exponent',
         ('width', 'delta', 'norm.weight -> norm.weight'): 'slope -0.00, no derived exponent',
     }),
-    ("llama dense", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
-        ('width', 'finite law', 'blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight'):
-            "slope -0.26 se 0.002: against the law's -0.26: needs ~54 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~54 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight'):
-            "slope -0.28 se 0.002: against the law's -0.28: needs ~69 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~54 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight'):
-            "slope -0.28 se 0.001: against the law's -0.28: needs ~54 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight'):
-            "slope -0.24 se 0.002: against the law's -0.23: needs ~54 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight'):
-            "slope -0.24 se 0.002: against the law's -0.24: needs ~28 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
-            "slope -0.28 se 0.002: against the law's -0.28: needs ~54 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
-            "slope -0.20 se 0.002: against the law's -0.20: needs ~55 seeds",
-        ('width', 'finite law', 'out.weight -> out.weight'):
-            "slope -0.16 se 0.002: against the law's -0.16: needs ~26 seeds",
-    }),
-    ("llama dense", "release first step", _LAW_MISS, _RELEASE_TODO, "miss", {
-        ('width', 'finite law', 'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight'):
-            "slope -0.20 se 0.002 against the law's -0.19",
-    }),
-    ("llama dense", "release first step", _LAW_PREMISE, _RELEASE_TODO, "undetermined (premise)", {
-        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
-            "slope -0.19, input premise +25.0 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight'):
-            "slope -0.19, input premise -4.5 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
-            "slope -0.20, input premise +25.4 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight'):
-            "slope -0.18, input premise -4.4 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
-            "slope -0.21, input premise +20.8 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
-            "slope -0.17, input premise -3.9 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight'):
-            "slope -0.20, input premise +29.2 se from 0, beyond its null's quantile",
-    }),
-    ("llama gdn", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
-        ('width', 'finite law', 'blocks.0.mixer.wq.weight -> blocks.0.mixer.wq.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight'):
-            "slope -0.25 se 0.003: against the law's -0.25: needs ~111 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.a_proj.weight -> blocks.0.mixer.a_proj.weight'):
-            "slope -0.25 se 0.002: against the law's -0.25: needs ~111 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.g_proj.weight -> blocks.0.mixer.g_proj.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.wq.weight -> blocks.1.mixer.wq.weight'):
-            "slope -0.28 se 0.001: against the law's -0.28: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight'):
-            "slope -0.28 se 0.001: against the law's -0.28: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight'):
-            "slope -0.28 se 0.001: against the law's -0.28: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight'):
-            "slope -0.28 se 0.003: against the law's -0.28: needs ~111 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.a_proj.weight -> blocks.1.mixer.a_proj.weight'):
-            "slope -0.27 se 0.004: against the law's -0.28: needs ~151 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.g_proj.weight -> blocks.1.mixer.g_proj.weight'):
-            "slope -0.28 se 0.001: against the law's -0.28: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wq.weight -> blocks.2.mixer.wq.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight'):
-            "slope -0.29 se 0.003: against the law's -0.29: needs ~111 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.a_proj.weight -> blocks.2.mixer.a_proj.weight'):
-            "slope -0.29 se 0.003: against the law's -0.28: needs ~111 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.g_proj.weight -> blocks.2.mixer.g_proj.weight'):
-            "slope -0.28 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
-            "slope -0.30 se 0.002: against the law's -0.29: needs ~59 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~59 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
-            "slope -0.26 se 0.003: against the law's -0.25: needs ~99 seeds",
-    }),
-    ("llama gdn", "release first step", _LAW_PREMISE, _RELEASE_TODO, "undetermined (premise)", {
-        ('width', 'finite law', 'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight'):
-            "slope -0.31, input premise +17.1 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
-            "slope -0.19, input premise +10.8 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight'):
-            "slope -0.31, input premise +20.8 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
-            "slope -0.20, input premise +10.8 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight'):
-            "slope -0.30, input premise +28.0 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
-            "slope -0.20, input premise +19.3 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight'):
-            "slope -0.21, input premise +19.4 se from 0, beyond its null's quantile",
-    }),
-    ("llama kda", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
-        ('width', 'finite law', 'blocks.0.mixer.wq.weight -> blocks.0.mixer.wq.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight'):
-            "slope -0.25 se 0.002: against the law's -0.25: needs ~114 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.f_down.weight -> blocks.0.mixer.f_down.weight'):
-            "slope -0.25 se 0.002: against the law's -0.25: needs ~71 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.f_up.weight -> blocks.0.mixer.f_up.weight'):
-            "slope -0.52 se 0.003: against the law's -0.51: needs ~73 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.g_proj.weight -> blocks.0.mixer.g_proj.weight'):
-            "slope -0.25 se 0.001: against the law's -0.25: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.wq.weight -> blocks.1.mixer.wq.weight'):
-            "slope -0.28 se 0.001: against the law's -0.28: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight'):
-            "slope -0.28 se 0.001: against the law's -0.28: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight'):
-            "slope -0.28 se 0.001: against the law's -0.28: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight'):
-            "slope -0.28 se 0.002: against the law's -0.28: needs ~114 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.f_down.weight -> blocks.1.mixer.f_down.weight'):
-            "slope -0.28 se 0.002: against the law's -0.28: needs ~71 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.f_up.weight -> blocks.1.mixer.f_up.weight'):
-            "slope -0.53 se 0.003: against the law's -0.53: needs ~76 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.g_proj.weight -> blocks.1.mixer.g_proj.weight'):
-            "slope -0.28 se 0.001: against the law's -0.28: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wq.weight -> blocks.2.mixer.wq.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight'):
-            "slope -0.29 se 0.002: against the law's -0.29: needs ~114 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.f_down.weight -> blocks.2.mixer.f_down.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~71 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.f_up.weight -> blocks.2.mixer.f_up.weight'):
-            "slope -0.53 se 0.002: against the law's -0.52: needs ~33 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.g_proj.weight -> blocks.2.mixer.g_proj.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight'):
-            "slope -0.29 se 0.001: against the law's -0.29: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
-            "slope -0.30 se 0.001: against the law's -0.30: needs ~59 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
-            "slope -0.29 se 0.002: against the law's -0.29: needs ~59 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
-            "slope -0.25 se 0.002: against the law's -0.24: needs ~75 seeds",
-    }),
-    ("llama kda", "release first step", _LAW_PREMISE, _RELEASE_TODO, "undetermined (premise)", {
-        ('width', 'finite law', 'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight'):
-            "slope -0.31, input premise +16.9 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
-            "slope -0.19, input premise +6.6 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight'):
-            "slope -0.31, input premise +23.6 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
-            "slope -0.21, input premise +11.0 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight'):
-            "slope -0.31, input premise +23.5 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
-            "slope -0.20, input premise +19.5 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight'):
-            "slope -0.21, input premise +20.1 se from 0, beyond its null's quantile",
-    }),
     ("deepseek_v41", "release first step", _LAW_MISS, _RELEASE_TODO, "miss", {
         ('width', 'finite law', 'enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight'):
             "slope -0.32 se 0.001 against the law's -0.29",
@@ -558,6 +386,124 @@ _RELEASE = (
             "slope -0.42, input premise +15.1 se from 0, beyond its null's quantile",
         ('width', 'finite law', 'dec.0.moe.body.shared_down.weight -> dec.0.moe.body.shared_down.weight'):
             "slope -0.43, input premise +13.7 se from 0, beyond its null's quantile",
+    }),
+    ("llama dense", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight'):
+            "slope -0.26 se 0.002: against the law's -0.26: needs ~62 seeds",
+        ('width', 'finite law', 'blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight'):
+            "slope -0.25 se 0.001: against the law's -0.25: needs ~62 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight'):
+            "slope -0.28 se 0.002: against the law's -0.28: needs ~66 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight'):
+            "slope -0.25 se 0.001: against the law's -0.25: needs ~62 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight'):
+            "slope -0.28 se 0.001: against the law's -0.28: needs ~62 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight'):
+            "slope -0.24 se 0.002: against the law's -0.23: needs ~62 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight'):
+            "slope -0.24 se 0.002: against the law's -0.24: needs ~25 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
+            "slope -0.28 se 0.002: against the law's -0.28: needs ~62 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
+            "slope -0.20 se 0.002: against the law's -0.20: needs ~62 seeds",
+        ('width', 'finite law', 'out.weight -> out.weight'):
+            "slope -0.16 se 0.002: against the law's -0.16: needs ~24 seeds",
+    }),
+    ("llama dense", "release first step", _LAW_PREMISE, _RELEASE_TODO, "undetermined (premise)", {
+        ('width', 'finite law', 'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight'):
+            "slope -0.20, input premise -3.4 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
+            "slope -0.19, input premise +25.0 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight'):
+            "slope -0.19, input premise -4.5 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
+            "slope -0.20, input premise +25.4 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight'):
+            "slope -0.18, input premise -4.4 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
+            "slope -0.21, input premise +20.8 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
+            "slope -0.17, input premise -3.9 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight'):
+            "slope -0.20, input premise +29.2 se from 0, beyond its null's quantile",
+    }),
+    ("llama gdn", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight'):
+            "slope -0.25 se 0.003: against the law's -0.25: needs ~123 seeds",
+        ('width', 'finite law', 'blocks.0.mixer.a_proj.weight -> blocks.0.mixer.a_proj.weight'):
+            "slope -0.25 se 0.002: against the law's -0.25: needs ~123 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight'):
+            "slope -0.28 se 0.003: against the law's -0.28: needs ~123 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.a_proj.weight -> blocks.1.mixer.a_proj.weight'):
+            "slope -0.27 se 0.004: against the law's -0.28: needs ~171 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight'):
+            "slope -0.29 se 0.003: against the law's -0.29: needs ~123 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.a_proj.weight -> blocks.2.mixer.a_proj.weight'):
+            "slope -0.29 se 0.003: against the law's -0.28: needs ~123 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
+            "slope -0.30 se 0.002: against the law's -0.29: needs ~66 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
+            "slope -0.29 se 0.001: against the law's -0.29: needs ~66 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
+            "slope -0.26 se 0.003: against the law's -0.25: needs ~87 seeds",
+    }),
+    ("llama gdn", "release first step", _LAW_PREMISE, _RELEASE_TODO, "undetermined (premise)", {
+        ('width', 'finite law', 'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight'):
+            "slope -0.31, input premise +17.1 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
+            "slope -0.19, input premise +10.8 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight'):
+            "slope -0.31, input premise +20.8 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
+            "slope -0.20, input premise +10.8 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight'):
+            "slope -0.30, input premise +28.0 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
+            "slope -0.20, input premise +19.3 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight'):
+            "slope -0.21, input premise +19.4 se from 0, beyond its null's quantile",
+    }),
+    ("llama kda", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight'):
+            "slope -0.25 se 0.002: against the law's -0.25: needs ~126 seeds",
+        ('width', 'finite law', 'blocks.0.mixer.f_down.weight -> blocks.0.mixer.f_down.weight'):
+            "slope -0.25 se 0.002: against the law's -0.25: needs ~72 seeds",
+        ('width', 'finite law', 'blocks.0.mixer.f_up.weight -> blocks.0.mixer.f_up.weight'):
+            "slope -0.52 se 0.003: against the law's -0.51: needs ~79 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight'):
+            "slope -0.28 se 0.002: against the law's -0.28: needs ~126 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.f_down.weight -> blocks.1.mixer.f_down.weight'):
+            "slope -0.28 se 0.002: against the law's -0.28: needs ~72 seeds",
+        ('width', 'finite law', 'blocks.1.mixer.f_up.weight -> blocks.1.mixer.f_up.weight'):
+            "slope -0.53 se 0.003: against the law's -0.53: needs ~82 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight'):
+            "slope -0.29 se 0.002: against the law's -0.29: needs ~126 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.f_down.weight -> blocks.2.mixer.f_down.weight'):
+            "slope -0.29 se 0.001: against the law's -0.29: needs ~72 seeds",
+        ('width', 'finite law', 'blocks.2.mixer.f_up.weight -> blocks.2.mixer.f_up.weight'):
+            "slope -0.53 se 0.002: against the law's -0.52: needs ~34 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
+            "slope -0.30 se 0.001: against the law's -0.30: needs ~67 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
+            "slope -0.29 se 0.002: against the law's -0.29: needs ~67 seeds",
+        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
+            "slope -0.25 se 0.002: against the law's -0.24: needs ~66 seeds",
+    }),
+    ("llama kda", "release first step", _LAW_PREMISE, _RELEASE_TODO, "undetermined (premise)", {
+        ('width', 'finite law', 'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight'):
+            "slope -0.31, input premise +16.9 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
+            "slope -0.19, input premise +6.6 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight'):
+            "slope -0.31, input premise +23.6 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
+            "slope -0.21, input premise +11.0 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight'):
+            "slope -0.31, input premise +23.5 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
+            "slope -0.20, input premise +19.5 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight'):
+            "slope -0.21, input premise +20.1 se from 0, beyond its null's quantile",
     }),
 )
 
