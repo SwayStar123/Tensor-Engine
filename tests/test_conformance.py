@@ -1836,6 +1836,20 @@ def test_a_depth_reads_forward_is_a_lower_bound_along_the_stacks_depth_only():
     assert forward == {"depth": dict.fromkeys(reads, LOWER), "width": {}}
 
 
+def test_an_early_reads_lower_bound_crosses_only_a_rising_slot():
+    """The bound follows a slot whose output rises with it, its tied slots moved along: a sum's tied addend carries
+    it, a denominator (degree -1) or a pinned slot (an op without a rescaling rule) stops it."""
+    from fractions import Fraction
+    from tensor_engine.bounds import _joint_degree
+    from tensor_engine.primitives.base import Rescaling, equal
+    add = Rescaling({0: Fraction(1), 1: Fraction(0)}, equal(0, 1))
+    ratio = Rescaling({0: Fraction(1), 1: Fraction(-1)}, ())
+    pinned = Rescaling({}, ({0: Fraction(1)},))
+    assert [_joint_degree(add, 0), _joint_degree(add, 1)] == [1, 1]
+    assert [_joint_degree(ratio, 0), _joint_degree(ratio, 1)] == [1, -1]
+    assert _joint_degree(pinned, 0) == 0
+
+
 # seeds of the fast routed run: the power rule's need on route experts / Muon
 ROUTED_FAST_SEEDS = powered_seeds(16)
 

@@ -138,19 +138,25 @@ def _depth_sums(d, axis: str) -> dict[tuple[str, str], Bound]:
 
 
 def _early_reads(graph, axis: str) -> dict[tuple[str, str], Bound]:
-    """The forward rows carrying the scale of a read of a depth stack growing along ``axis``: the read's output and
-    every tensor an input carrying it rescales (`Primitive.rescaling`: a slot of degree 0 in no tie, a normaliser's,
-    stops it)."""
+    """The forward rows growing with a read of a depth stack growing along ``axis``: the read's output and every
+    tensor whose output rises with an input that does (`Primitive.rescaling`: the slot's degree, summed over the slots
+    a tie moves with it, is positive; a normaliser's 0 or a denominator's negative degree stops it). A sum's other
+    addend may lead: the row is then still at least the prediction, only less sharply checked."""
     carried = {op.output.name for op, _, start in _history_reads(graph)
                if primitives.of(start).stream_depth(start).get(axis) > 0}
     for op in graph.ops:
         rule = primitives.of(op).rescaling(op)
-        if any(t.name in carried and (rule.degrees.get(i, 0) or any(tie.get(i) for tie in rule.ties))
-               for i, t in enumerate(op.inputs)):
+        if any(t.name in carried and _joint_degree(rule, i) > 0 for i, t in enumerate(op.inputs)):
             carried.add(op.output.name)
     why = ("a read of a depth stack at block l is its state over l (`depth_stack.EARLY_READS`): the row is the "
            "representative block's, the copies pooled over the blocks at least it")
     return {("forward", name): Bound(LOWER, why) for name in carried}
+
+
+def _joint_degree(rule, slot) -> Fraction:
+    """The output's degree when ``slot`` is rescaled with every slot a tie moves along with it."""
+    moved = {slot} | {s for tie in rule.ties if tie.get(slot) for s, x in tie.items() if x}
+    return sum((rule.degrees.get(s, 0) for s in moved), Fraction(0))
 
 
 def forward_reach(graph, marks) -> dict[str, tuple]:

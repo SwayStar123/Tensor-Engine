@@ -1221,7 +1221,7 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
     if scale == GradientScale.INIT and first_pass:
         return init_reading(d), regimes
     if own:
-        return d, regimes
+        return d, ()
     with scoped(zero_set(d)):
         return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=scale),
                                  d.evaluated_factors), regimes

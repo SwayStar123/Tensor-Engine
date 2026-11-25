@@ -106,7 +106,7 @@ def _root(findings, order: dict[str, int]):
 
 def _op(graph, quantity: str, name: str) -> str:
     """The op kind producing a tensor, or using a parameter."""
-    if quantity == "param" or name not in graph.tensors:
+    if quantity == "param" or name in graph.params:
         return "+".join(sorted({use.kind for use in param_uses(graph, name)}))
     return graph.tensors[name].producer.kind
 
