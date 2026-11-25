@@ -163,7 +163,7 @@ def random_query_depth_read_graph() -> Graph:
     g = Graph()
     d = g.dim("hidden", width=1)
     stack = g.depth_stack(g.input("x", d), "stack", depth=Mono.of(depth=1))
-    g.loss(g.depth_read(stack, "read", zero_init=False))
+    g.loss(g.depth_read(stack, "read", zero_init=False), "sum")
     return g
 
 
