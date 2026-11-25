@@ -46,7 +46,7 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated, Structure)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .calculus import Manifold, Optimizer, Stiefel, reads_rank, step_degree, step_one_rank
-from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
+from .errors import REFUSALS, FrontendError, TangentProjectionRefusal, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
@@ -1082,7 +1082,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         return None, {t: found[t] for ts in uses.values() for t in ts}
                     engine = {id(p): key.rsplit("__", 1)[0] for key, p in model.params.items()}
                     owns, skipped = _class_changes(model, engine, rules, groups, None, probe, uses)
-                    unread.update({key: why for key, why in skipped.items() if key[0] == "own"})
+                    unread.update(skipped)      # its own rows only: the graph path reads no loss inputs
                     for key, change in owns.items():
                         acc.setdefault(key, []).append(change)
                         if key[0] == "own":     # pooled over its uses' recorded copies
@@ -1402,9 +1402,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 own_stated = (FIRST_STEP_ROW_SPACE,)
             try:
                 unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
-                if unread is None:     # its first step's rank, rank-one included, is in its scales: no lift bound
-                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None if scales else first,
-                                                            scales, step=step)
+                if unread is None:
+                    # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
+                    # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
+                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step)
             except UNSOLVED as error:
                 unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
                           f"{type(error).__name__}: {error}")
@@ -1446,8 +1447,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             own_stated if quantity == "own" else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
-    seeds = len(next(iter(data[ratios[0]].values())))
-    checks += [Check(*key, math.nan, math.nan, math.nan, seeds, undetermined=why)
+    seed_count = len(next(iter(data[ratios[0]].values()), ()))
+    checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why)
                for key, why in executed.unread.items()]
     return checks + _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
 
@@ -1549,7 +1550,7 @@ def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mo
 
 
 def first_scales(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
-                 gain: Mono = Mono()) -> Mapping | Undetermined:
+                 gain: Mono) -> Mapping | Undetermined:
     """``d.scales`` with ``name``'s update at its first step's (`first_update`), moved by the action ``gain`` its
     first step's rank adds (`_first_gain`): what its own change reads there."""
     u = first_update(d, name, optimizer, alpha, gradient)
@@ -2195,8 +2196,8 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     for cls in dict.fromkeys(engine[id(g["params"][0])] for g in groups if g["lr"]):
         try:
             stepped, stepped_uses = change(groups, cls)
-        except UnsupportedMeasurementError as error:     # its lone step refuses (a tangent projection's conditioning)
-            skipped.update(dict.fromkeys(((q, cls) for q in ("step", "own")),
+        except TangentProjectionRefusal as error:     # its lone step's tangent projection refuses
+            skipped.update(dict.fromkeys((("own", cls), *((("step", cls),) if before is not None else ())),
                                          f"its own step alone does not execute: {error}"))
             continue
         if before is not None:
