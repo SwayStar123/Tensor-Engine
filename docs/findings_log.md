@@ -11,13 +11,17 @@ get equal rules. Master 36fae2e plus this PR's recorder fix; nothing else in the
 gitignored `results/`; the confirmed buckets' minimal modules are fixtures (`experiments/archfuzz/fixtures.py`)
 for the fix leads, who land each as a passing test with its fix. Nothing is added to `tests/known_misses.py`.
 
-**Null** (`null.py`). 120 distinct architectures drawn from the zoo's MLP, GPT and CNN families (45 / 52 / 23), own
-seeds each. The unit is one architecture under every optimizer, judged by the deployed procedure at each candidate
-band (0.25 to 0.5). No selection unit fires at any candidate, so the band is the least candidate, 0.25 (the engine's
-stated allowance: the selection does not move it). Holdout: 0 of 60 fire, at most 4.9% at 95%. It covers width and
-depth and five optimizers; SOAP and Shampoo have no judged null run, and heads / hidden / experts axes no unit: the
-fuzzer judges neither. Only 10 units have a depth axis (the bound pools both axes), and a drifting verdict has no
-null rate of its own. Planted exponents on passing modules: init ±½ fires 17 / 20, ±1 10 / 10; lr ±½ 7 / 19, ±1
+**Null** (`null.py`). Population: the zoo's MLP, GPT and CNN families at weights 3/8, 3/8, 1/4, a family's
+configurations equally likely. Design: stratified, each family's units drawn without replacement, 20 / 20 / 12 for
+selection and 40 / 60 / 12 held out, own seeds each. The unit is one architecture; the deployed procedure is replayed
+at each candidate band (0.25 to 0.5) and its outcome kept per candidate, so a refusal at one band leaves the others;
+a unit is eligible, and fires, by the fuzzer's own rules (its calibrated optimizers' judged runs). No selection unit
+fires at any candidate, so the band is the least candidate, 0.25 (the engine's stated allowance: the selection does
+not move it). Holdout at 0.25: 0 of 40, 0 of 60, 0 of 12, each family's rate at most 9.7%, 6.6% and 28.9%
+(exact, jointly 95%), the population's at most 13.3%. Not a 5% bound: 12 CNN units cannot give one. It covers width
+and depth and five optimizers; SOAP and Shampoo have no judged null run, and heads / hidden / experts axes no unit:
+the fuzzer judges neither. A drifting verdict has no null rate of its own (9 of the null's 4920 judged outcomes
+over all candidates). Planted exponents on passing modules: init ±½ fires 17 / 20, ±1 10 / 10; lr ±½ 7 / 19, ±1
 17 / 31 (one parameter's lr rarely leads a measured change: an lr referee is a separate task).
 
 **Coverage** (712 modules, seeds 0–711). Traced 603 (27 fail the frontend's graph check, 75 are refused, 7 crash).
@@ -44,12 +48,16 @@ path included; a view now gives the node its own. The earlier "dropout along dep
 **Rewrites** (223 modules, 931 pairs, Adam / Muon / Shampoo / SGD, first site of each of 16 classes). Each pair is
 first established as one function (every traced size, three inputs, outputs and mapped gradients, every parameter
 mapped) and traced at one init law (the original's, carried over); none fails. A rule difference counts only where
-the optimizer's executed step commutes with the rewrite.
-- nn.MultiheadAttention vs hand-written, 9 of the 20 pairs compared: `in_proj_weight` eps n^-3/4 vs the fused `qkv` n^-5/4 under Adam
+the optimizer's step commutes with the rewrite, by a numerical spot check, not a proof: two executed steps of each
+writing at the base sizes must end at parameters that still map, each within 1% of its own update.
+- nn.MultiheadAttention vs hand-written, 8 of the 20 pairs compared (a ninth differs, but its steps fail the
+  check): `in_proj_weight` eps n^-3/4 vs the fused `qkv` n^-5/4 under Adam
   (blind wave 7's bug; its own fixture).
-- fused vs separate qkv, 5 of the 21 compared: the output projection's init, lr, eps and decay differ under Adam and SGD (a fixture);
-  under Muon and Shampoo the steps do not commute, so nothing is required.
-- Linear as a kernel-1 Conv1d on tokens: 59 of 61 traced originals fail the graph check (cannot run the op, or output off by O(1));
+- fused vs separate qkv, 5 of the 21 compared: the output projection's init, lr and decay differ under SGD in all
+  five, and eps too under Adam in four (a fixture);
+  under Muon, and under Shampoo in four, the steps do not commute, so nothing is required.
+- Linear as a kernel-1 Conv1d on tokens: 59 of 61 traced originals fail the graph check (cannot run the op, or
+  output off by O(1));
   two fixtures of their own, a layout defect.
 - concat-then-linear as a sum: one failed solver certificate on the sum only (a fixture).
 No difference in the pairs compared: functional norms (154), nn.Sequential (170), `x @ W.T` (73), swapped products

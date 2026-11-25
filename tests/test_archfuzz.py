@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+from scipy import stats
 
 from experiments.archfuzz import fixtures, gate, metamorphic, null, report, run, shrink, synth
 from tensor_engine import Mono, parameterize, trace
@@ -197,46 +198,82 @@ def test_a_run_under_an_optimizer_the_null_does_not_cover_is_reported_uncalibrat
     assert (outcome["kind"], outcome["verdict"]) == ("uncalibrated", "pass")
 
 
-def _row(index: int, miss_at=(), refused=False) -> dict:
-    kinds = {"refusal": "x"} if refused else {str(b): "miss" if b in miss_at else "pass" for b in null.CANDIDATES}
-    return {"unit": index, "family": "mlp", "half": null.HALVES[index % 2],
-            "kinds": {"adam": kinds, "soap": {"refusal": "x"}}}
+def _row(family: str, half: str, miss_at=(), refused_at=()) -> dict:
+    """A null row: Adam misses at ``miss_at``, every optimizer is refused at ``refused_at``, SOAP always."""
+    def kind(name, band):
+        if band in refused_at or name == "soap":
+            return "refusal:measure:x"
+        return "miss" if band in miss_at and name == "adam" else "pass"
+    return {"family": family, "half": half,
+            "kinds": {name: {str(band): kind(name, band) for band in null.CANDIDATES} for name in gate.OPTIMIZERS}}
 
 
-def test_the_band_is_the_least_candidate_from_which_the_selection_half_stays_within_alpha():
-    """No monotone threshold: a unit firing only at a larger band rules out every smaller one."""
+def _rows(half: str, count: int = 12, **options) -> list[dict]:
+    """``count`` rows per family, the first of each with ``options``."""
+    return [_row(family, half, **(options if i == 0 else {})) for family in null.FAMILIES for i in range(count)]
+
+
+def test_the_band_is_the_least_candidate_from_which_the_selection_strata_stay_within_alpha():
+    """Weighted by family, and with no monotone threshold: a unit firing only at a larger band rules out the smaller."""
     low, mid = null.CANDIDATES[0], null.CANDIDATES[2]
-    quiet = [_row(i) for i in range(80)]
-    assert null.select(quiet)["band"] == low
-    twice = [_row(0, (low,)), _row(2, (low,)), _row(4, (low,)), *quiet[5:]]       # 3 of 40 at the least band
-    assert null.select(twice)["band"] == null.CANDIDATES[1]
-    late = [_row(0, (mid,)), _row(2, (mid,)), _row(4, (mid,)), *quiet[5:]]        # quiet below, firing at a larger band
-    found = null.select(late)
-    assert found["band"] == null.CANDIDATES[3] and found["selection_fires_by_band"][str(mid)] == 3
+    holdout = _rows("holdout")
+    assert null.select(_rows("selection") + holdout)["band"] == low
+    # 1 of 12 in each family at the least band: a weighted rate of 1/12
+    assert null.select(_rows("selection", miss_at=(low,)) + holdout)["band"] == null.CANDIDATES[1]
+    found = null.select(_rows("selection", miss_at=(mid,)) + holdout)
+    assert found["band"] == null.CANDIDATES[3]
+    assert found["selection_weighted_rate_by_band"][str(mid)] == pytest.approx(1 / 12)
+    # the same fire in one small family alone weighs its share: 1/4 of 1/12 stays within alpha
+    one = [_row("cnn", "selection", miss_at=(low,)), *_rows("selection")[1:]]
+    assert null.select(one + holdout)["band"] == low
 
 
-def test_the_holdout_is_scored_at_the_frozen_band_over_judged_units_only():
-    band = null.CANDIDATES[0]
-    rows = [_row(i) for i in range(80)] + [_row(81, (band,)), _row(83, refused=True)]
-    found = null.select(rows)
-    assert (found["holdout_units"], found["holdout_fires"], found["unjudged_units"]) == (41, 1, 1)
-    assert found["judged_runs_by_optimizer"]["adam"] == 81 and found["judged_runs_by_optimizer"]["soap"] == 0
-    assert 0.09 < found["holdout_upper_95"] < 0.12       # the binomial bound of 1 fire in 41 units
+def test_a_refusal_at_one_candidate_band_leaves_the_outcomes_at_the_others():
+    """A miss at the least band stays a miss though a larger band's replay ends in a refusal; there the unit is
+    ineligible, not passing."""
+    low, mid = null.CANDIDATES[0], null.CANDIDATES[2]
+    row = _row("mlp", "holdout", miss_at=(low,), refused_at=(mid,))
+    assert null.fires(row, low) and not null.fires(row, mid)
+    assert null.judged(row, low) == list(gate.CALIBRATED_OPTIMIZERS) and null.judged(row, mid) == []
+    found = null.select(_rows("selection") + [row, *_rows("holdout")[1:]])
+    assert found["band"] == low and found["holdout"]["mlp"][:2] == [1, 12]
 
 
-def test_the_null_draws_distinct_architectures_and_a_longer_draw_extends_a_shorter():
-    drawn = null.units(60)
-    assert null.units(20) == drawn[:20]
-    assert len({(family, tuple(config.items())) for _, family, config in drawn}) == 60
-    assert {family for _, family, _ in drawn} == set(null.FAMILIES)
+def test_the_holdout_is_bounded_per_family_and_weighted_over_the_population():
+    """Fires in one family alone cannot hide in a pooled count: each stratum has its own exact bound."""
+    low = null.CANDIDATES[0]
+    quiet = null.select(_rows("selection") + _rows("holdout"))
+    each = 1 - (0.05 / 3) ** (1 / 12)       # zero fires in 12 units at level 0.05 / 3
+    assert quiet["holdout"] == {family: [0, 12, pytest.approx(each)] for family in null.FAMILIES}
+    assert quiet["holdout_weighted_upper_95"] == pytest.approx(each)
+    cnn = [_row("cnn", "holdout", miss_at=(low,)) for _ in range(3)] + [_row("cnn", "holdout") for _ in range(9)]
+    found = null.select(_rows("selection") + [r for r in _rows("holdout") if r["family"] != "cnn"] + cnn)
+    exact = stats.beta.ppf(1 - 0.05 / 3, 3 + 1, 12 - 3)       # 3 fires in 12: far above the quiet strata's bound
+    assert found["holdout"]["cnn"] == [3, 12, pytest.approx(exact)] and exact > 0.59
+    assert found["holdout_weighted_upper_95"] == pytest.approx(0.75 * each + 0.25 * found["holdout"]["cnn"][2])
+    unjudged = null.select(_rows("selection") + _rows("holdout", refused_at=null.CANDIDATES))
+    assert unjudged["ineligible_units"] == {"selection": 0, "holdout": 3}
+    assert unjudged["judged_runs_by_optimizer"]["soap"] == 0
 
 
-@pytest.mark.parametrize("task", null.units(6))
-def test_the_first_null_units_do_not_fire_at_the_stored_band(task):
+def test_the_null_design_draws_each_familys_strata_without_replacement():
+    drawn = null.units()
+    assert null.units() == drawn and [index for index, *_ in drawn] == list(range(len(drawn)))
+    assert len({(family, tuple(config.items())) for _, family, config, _ in drawn}) == len(drawn)
+    for family, (_, _, counts, _) in null.FAMILIES.items():
+        halves = [half for _, name, _, half in drawn if name == family]
+        assert (halves.count("selection"), halves.count("holdout")) == counts
+    assert sum(weight for _, weight, _, _ in null.FAMILIES.values()) == 1
+
+
+@pytest.mark.parametrize("task", [next(u for u in null.units() if u[1] == family and u[3] == half)
+                                  for family in null.FAMILIES for half in null.HALVES],
+                         ids=lambda task: f"{task[1]}-{task[3]}")
+def test_a_null_unit_of_each_stratum_does_not_fire_at_the_stored_band(task):
     """A slice of the calibration, rerun: the deployed procedure at `gate.BAND` on architectures of the null."""
     row = null.unit(task)
     assert not null.fires(row, gate.BAND), row
-    assert set(null.judged(row)) >= set(gate.CALIBRATED_OPTIMIZERS)
+    assert null.judged(row, gate.BAND) == list(gate.CALIBRATED_OPTIMIZERS)
 
 
 def test_power_counts_judged_controls_only():

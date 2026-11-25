@@ -1,23 +1,28 @@
 """The referee's calibration: its band and false-positive rate on a null, and its power on planted controls.
 
-    python -m experiments.archfuzz.null --out results/archfuzz/null [--units 120]
+    python -m experiments.archfuzz.null --out results/archfuzz/null
     python -m experiments.archfuzz.null --out results/archfuzz/null --controls results/archfuzz/master
 
-Null: architectures drawn from the model zoo's plain families (`FAMILIES`: MLP, GPT, CNN, whose conformance the
-repository's tests assert at their defaults; Llama is left out: #426 reports a RoPE gradient miss on it),
-each a distinct configuration with its own seeds. The unit of inference is one architecture: the deployed procedure
-(`gate.referee` under every optimizer in the fuzzer's order, later looks conditional and shared as in `run.stages`)
-fires on it if any optimizer's run is a miss. Units alternate between a selection and a holdout half. The band is the
-least of `CANDIDATES` at which, and at every larger one, at most ALPHA of the selection units fire: the verdict is
-evaluated at each candidate, on cached looks, and no monotone threshold is assumed. The selection is then frozen
-(`gate.BAND`) and the holdout scored once. The null has only width and depth axes, and no judged run under an
-optimizer the measurement refuses: the fuzzer judges nothing else (`gate.CALIBRATED_AXES`, `CALIBRATED_OPTIMIZERS`).
+Null population: the model zoo's plain families (`FAMILIES`: MLP, GPT, CNN, whose conformance the repository's tests
+assert at their defaults; Llama is left out: #426 reports a RoPE gradient miss on it), each family at its stated
+weight and its configurations equally likely. Design: stratified. Per family, a fixed number of configurations is
+drawn without replacement for a selection and a holdout stratum (`units`), each with its own seeds. The unit of
+inference is one architecture: the deployed procedure (`gate.referee` under every optimizer in the fuzzer's order,
+later looks conditional and shared as in `run.stages`) is replayed at each candidate band on cached looks, and its
+outcome kept per candidate. A unit is eligible at a band if a calibrated optimizer's run is judged there, and fires
+if one of those runs is a miss (the fuzzer's own rules). The band is the least of `CANDIDATES` at which, and at every
+larger one, the selection strata's weighted fire rate is at most ALPHA: no monotone threshold is assumed. The
+selection is then frozen (`gate.BAND`) and the holdout scored once: per family its fires and an exact binomial upper
+bound at 1 - 0.05 / families (conservative for draws without replacement), and their weighted sum, a 95% bound on
+the population's rate. The null has only width and depth axes, and no judged run under an optimizer the measurement
+refuses: the fuzzer judges nothing else (`gate.CALIBRATED_AXES`, `CALIBRATED_OPTIMIZERS`).
 Controls: a rule exponent of a module that passed, moved by half a power or a whole one along one axis (`plant`); the
 rate at which the referee then reports a miss is its power, per field and size.
 """
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import multiprocessing
 import random
@@ -42,7 +47,6 @@ from . import gate, run, synth
 RATIOS = (2, 4, 8)      # of the traced base, as the synthesizer's width and depth axes
 CANDIDATES = tuple(round(SMALL_SIZES + 0.05 * i, 2) for i in range(6))     # from the engine's stated allowance up
 HALVES = ("selection", "holdout")
-UNITS = 120
 
 
 def _mlp(width, d_in, d_out) -> synth.Case:
@@ -65,86 +69,112 @@ def _cnn(width, classes, image) -> synth.Case:
                       {"x": "BCHW"}, {"width": (width, 2 * width)}, {"width": RATIOS})
 
 
-# family -> (its case, how often it is drawn, each option's values)
+# family -> (its case, its weight in the population, its units per half, each option's values)
 FAMILIES = {
-    "mlp": (_mlp, 3, {"width": (16, 32), "d_in": (8, 12, 16, 24, 32, 48, 64), "d_out": (4, 6, 8, 10, 16)}),
-    "gpt": (_gpt, 3, {"width": (16, 32), "head_dim": (8, 16), "tied": (False, True), "vocab": (32, 48, 64),
-                      "positions": (8, 12, 16), "depth": ("axis", 1, 2, 3)}),
-    "cnn": (_cnn, 2, {"width": (8, 16), "classes": (4, 6, 10, 16), "image": (8, 10, 12)}),
+    "mlp": (_mlp, Fraction(3, 8), (20, 40),
+            {"width": (16, 32), "d_in": (8, 12, 16, 24, 32, 48, 64), "d_out": (4, 6, 8, 10, 16)}),
+    "gpt": (_gpt, Fraction(3, 8), (20, 60),
+            {"width": (16, 32), "head_dim": (8, 16), "tied": (False, True), "vocab": (32, 48, 64),
+             "positions": (8, 12, 16), "depth": ("axis", 1, 2, 3)}),
+    "cnn": (_cnn, Fraction(1, 4), (12, 12), {"width": (8, 16), "classes": (4, 6, 10, 16), "image": (8, 10, 12)}),
 }
 
 
-def units(count: int) -> list[tuple[int, str, dict]]:
-    """``count`` distinct (index, family, configuration), drawn in order: a prefix of a longer draw."""
-    rng, drawn = random.Random("archfuzz null"), []
-    while len(drawn) < count:
-        family = rng.choices(list(FAMILIES), [weight for _, weight, _ in FAMILIES.values()])[0]
-        config = {option: rng.choice(values) for option, values in FAMILIES[family][2].items()}
-        if (family, config) not in [unit[1:] for unit in drawn]:
-            drawn.append((len(drawn), family, config))
-    return drawn
+def units() -> list[tuple[int, str, dict, str]]:
+    """The design's (index, family, configuration, half): per family, its units drawn without replacement from all
+    its configurations, the selection stratum first."""
+    drawn = []
+    for family, (_, _, counts, options) in FAMILIES.items():
+        configs = [dict(zip(options, values)) for values in itertools.product(*options.values())]
+        sample = random.Random(f"archfuzz null {family}").sample(configs, sum(counts))
+        drawn += [(family, config, HALVES[i >= counts[0]]) for i, config in enumerate(sample)]
+    return [(index, *rest) for index, rest in enumerate(drawn)]
 
 
-def unit(task: tuple[int, str, dict]) -> dict:
-    """One architecture's row: per optimizer its verdict at each candidate band, or the refusal that left it unjudged.
-    Every band replays the deployed order on the same looks (each measured once, on the unit's own seeds)."""
-    index, family, config = task
+def unit(task: tuple[int, str, dict, str]) -> dict:
+    """One architecture's row: per optimizer and candidate band, its verdict or the signature of what left it
+    unjudged there. Every band replays the deployed order on the same looks (each measured once, on the unit's own
+    seeds; a look that raises, raises again)."""
+    index, family, config, half = task
     torch.set_num_threads(1)
     case = FAMILIES[family][0](**config)
     traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
-    cache, rendered, kinds = {}, {}, {}
+    cache, rendered, kinds = {}, {}, {name: {} for name in gate.OPTIMIZERS}
 
     def look(case, traced, derivation, rules, optimizer, **window):
         key = (optimizer.name, *sorted(window.items()))
         if key not in cache:
-            cache[key] = gate.measure(case, traced, derivation, rules, optimizer, **window)
+            try:
+                cache[key] = gate.measure(case, traced, derivation, rules, optimizer, **window)
+            except (*run.REFUSALS, gate.ZeroRow) as error:
+                cache[key] = error
+        if isinstance(cache[key], Exception):
+            raise cache[key]
         return cache[key]
 
     for band in CANDIDATES:
         looks = []
         for name, optimizer in gate.OPTIMIZERS.items():
-            if "refusal" in kinds.get(name, {}):
-                continue
             try:
                 if name not in rendered:
                     derivation = derive_for(traced.graph, optimizer)
                     rendered[name] = derivation, parameterize(derivation, optimizer)
                 verdict = gate.referee(case, traced, *rendered[name], optimizer, band=band, earlier=looks,
                                        first_seed=1000 * (index + 1), look=look)
-                kinds.setdefault(name, {})[str(band)] = verdict.kind
-            except (*run.REFUSALS, gate.ZeroRow) as refusal:
-                kinds[name] = {"refusal": run.error_signature("measure", refusal)[1]}
-    return {"unit": index, "family": family, "config": config, "half": HALVES[index % 2], "kinds": kinds}
+                kinds[name][str(band)] = verdict.kind
+            except gate.ZeroRow as zero:
+                kinds[name][str(band)] = f"zero_row:{zero}"
+            except run.REFUSALS as refusal:
+                kinds[name][str(band)] = run.error_signature("measure", refusal)[1]
+    return {"unit": index, "family": family, "config": config, "half": half, "kinds": kinds}
+
+
+def judged(row: dict, band: float) -> list[str]:
+    """The calibrated optimizers under which the unit is judged at ``band``: the runs the fuzzer would count."""
+    return [name for name in gate.CALIBRATED_OPTIMIZERS if row["kinds"][name][str(band)] in JUDGED]
 
 
 def fires(row: dict, band: float) -> bool:
-    return any(kinds.get(str(band)) == "miss" for kinds in row["kinds"].values())
+    return any(row["kinds"][name][str(band)] == "miss" for name in judged(row, band))
 
 
-def judged(row: dict) -> list[str]:
-    """The optimizers under which the unit was judged."""
-    return [name for name, kinds in row["kinds"].items() if "refusal" not in kinds]
+def _strata(rows: list[dict], half: str, band: float) -> dict[str, tuple[int, int]]:
+    """Per family, (fires, eligible units) of ``half`` at ``band``."""
+    eligible = [r for r in rows if r["half"] == half and judged(r, band)]
+    return {family: (sum(fires(r, band) for r in eligible if r["family"] == family),
+                     sum(r["family"] == family for r in eligible)) for family in FAMILIES}
+
+
+def _weighted(strata: dict[str, tuple[int, int]], of=lambda k, n: k / n) -> float:
+    return float(sum(FAMILIES[family][1] * of(k, n) for family, (k, n) in strata.items()))
 
 
 def select(rows: list[dict]) -> dict:
-    """The band from the selection half, then the holdout's fire rate at it with its Clopper-Pearson 95% upper bound
-    (independent units: a binomial count). Units judged under no optimizer are counted apart."""
-    halves = {half: [r for r in rows if r["half"] == half and judged(r)] for half in HALVES}
-    fired = {band: sum(fires(r, band) for r in halves["selection"]) for band in CANDIDATES}
-    allowed = int(gate.ALPHA * len(halves["selection"]))
-    passing = [band for i, band in enumerate(CANDIDATES) if all(fired[b] <= allowed for b in CANDIDATES[i:])]
+    """The band from the selection strata, then the holdout at it: per family its fires, eligible units and exact
+    upper bound, and the weighted bound on the population's rate (see the module docstring)."""
+    rates = {band: _weighted(_strata(rows, "selection", band)) for band in CANDIDATES}
+    passing = [band for i, band in enumerate(CANDIDATES) if all(rates[b] <= gate.ALPHA for b in CANDIDATES[i:])]
     if not passing:
-        raise ValueError(f"no candidate band holds the selection half to {allowed} fires: {fired}")
-    band, n = passing[0], len(halves["holdout"])
-    k = sum(fires(r, band) for r in halves["holdout"])
-    runs = {name: sum(name in judged(r) for r in rows) for name in gate.OPTIMIZERS}
-    return {"unit": "one architecture under every optimizer", "band": band, "selection_units": len(halves["selection"]),
-            "selection_fires_by_band": {str(b): count for b, count in fired.items()}, "holdout_units": n,
-            "holdout_fires": k, "holdout_upper_95": float(beta.ppf(0.95, k + 1, n - k)) if k < n else 1.0,
-            "unjudged_units": len(rows) - sum(map(len, halves.values())), "judged_runs_by_optimizer": runs,
-            "units_by_family": {f: sum(r["family"] == f for r in rows) for f in FAMILIES}}
+        raise ValueError(f"no candidate band holds the selection strata's weighted rate to {gate.ALPHA}: {rates}")
+    band, level = passing[0], 0.05 / len(FAMILIES)
+    holdout = _strata(rows, "holdout", band)
+
+    def upper(k: int, n: int) -> float:
+        return float(beta.ppf(1 - level, k + 1, n - k)) if k < n else 1.0
+    drawn = {half: sum(r["half"] == half for r in rows) for half in HALVES}
+    return {"unit": "one architecture under every calibrated optimizer", "band": band,
+            "population": {family: str(weight) for family, (_, weight, _, _) in FAMILIES.items()},
+            "selection_weighted_rate_by_band": {str(b): rate for b, rate in rates.items()},
+            "selection": {f: list(kn) for f, kn in _strata(rows, "selection", band).items()},
+            "holdout": {f: [k, n, upper(k, n)] for f, (k, n) in holdout.items()},
+            "holdout_weighted_upper_95": _weighted(holdout, upper),
+            "ineligible_units": {half: drawn[half] - sum(n for _, n in _strata(rows, half, band).values())
+                                 for half in HALVES},
+            "judged_runs_by_optimizer": {name: sum(r["kinds"][name][str(band)] in JUDGED for r in rows)
+                                         for name in gate.OPTIMIZERS}}
 
 
+JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered")     # the referee's verdicts
 SHIFTS = (Fraction(1, 2), Fraction(-1, 2), Fraction(1), Fraction(-1))
 FIELDS = ("lr", "init_std")
 
@@ -194,9 +224,6 @@ def controls(records: list[dict], count: int, jobs: int) -> list[dict]:
         return [row for row in pool.imap(control, tasks) if row is not None]
 
 
-JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered")     # the referee's verdicts
-
-
 def power(rows: list[dict]) -> dict:
     """The rate at which planted controls the referee judged are reported as misses, per field and size of the shift;
     a control that ended otherwise (a refusal, a crash) is counted apart."""
@@ -216,13 +243,12 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--controls", type=Path, help="a fuzz run's directory: plant controls in its passing modules")
     parser.add_argument("--count", type=int, default=60)
-    parser.add_argument("--units", type=int, default=UNITS)
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     if args.controls is None:
         with multiprocessing.get_context(run.START).Pool(args.jobs, maxtasksperchild=5) as pool:
-            rows = list(pool.imap(unit, units(args.units)))
+            rows = list(pool.imap(unit, units()))
         report = {"units": rows, "selection": select(rows)}
         name = "null.json"
     else:

@@ -11,8 +11,9 @@ For a synthesized module and a rewrite of it (`synth.rewrites`), in this order:
      have one init law (natively nn.MultiheadAttention draws Xavier where a Linear draws fan-in uniform, and a
      concatenated input doubles a Linear's fan-in).
   3. Per optimizer, corresponding parameters' rules are compared coefficient by coefficient, exactly. A difference
-     is a mismatch only if the optimizer's executed step commutes with the rewrite (`commutes`: two steps of each
-     writing end at parameters that still map); a packed weight under a whole-matrix step need not equal its parts.
+     is a mismatch only if the optimizer's executed step commutes with the rewrite, by a numerical spot check
+     (`commutes`: two steps of each writing at the base sizes end at parameters that still map, each within a
+     tolerance of its own update); a packed weight under a whole-matrix step need not equal its parts.
 Kinds: pass; mismatch; noncommuting (rules differ, and so do the steps); split (one parameter rewritten as several
 whose rules differ among themselves, the one rule equal to some); asymmetry (one writing is refused or crashes, the
 other is not); refusal (both, alike); timeout.
@@ -39,7 +40,9 @@ from . import gate, run, synth
 
 TOLERANCE = 1e-4        # of the largest entry compared: float32 round-off of a reordered sum, not a different function
 INPUTS = 3              # the inputs each size is compared on
-STEPS, STEP_TOLERANCE = 2, 1e-2     # `commutes`: the steps taken, and the mapped difference allowed, of the update
+# `commutes`: the steps taken, the mapped difference allowed of a parameter's own update, and the least update
+# (of the largest) it is compared at
+STEPS, STEP_TOLERANCE, STEP_FLOOR = 2, 1e-2, 1e-3
 LIMIT = 900             # seconds one rewrite's record may take (`run.supervised`)
 
 
@@ -120,8 +123,9 @@ def _stepped(case, traced, rules, optimizer, model: torch.nn.Module) -> None:
 
 
 def commutes(original: tuple, rewritten: tuple, name: str, transfer: Callable) -> bool:
-    """Whether ``name``'s executed step is the same on both writings ((case, traced, rules) each): from mapped
-    parameters, the stepped parameters still map, within `STEP_TOLERANCE` of the update."""
+    """A numerical spot check, not a proof, that ``name``'s executed step is the same on both writings ((case, traced,
+    rules) each): from mapped parameters, after `STEPS` steps at the base sizes every stepped parameter still maps,
+    within `STEP_TOLERANCE` of its own update (of `STEP_FLOOR` of the largest update, for one that barely moves)."""
     case, traced, _ = original
     base = {axis: traced.bases[axis] for axis in traced.build_axes}
     torch.manual_seed(0)
@@ -133,8 +137,9 @@ def commutes(original: tuple, rewritten: tuple, name: str, transfer: Callable) -
         _stepped(*side, gate.OPTIMIZERS[name], model)
     expected = _mapped(a, holder, {n: p.detach() for n, p in a.named_parameters()}, transfer)
     after = dict(b.named_parameters())
-    update = max((after[n] - before[n]).abs().max().item() for n in before)
-    return all((after[n] - expected[n]).abs().max().item() <= STEP_TOLERANCE * update for n in before)
+    moved = {n: (after[n] - before[n]).abs().max().item() for n in before}
+    floor = STEP_FLOOR * max(moved.values())
+    return all((after[n] - expected[n]).abs().max().item() <= STEP_TOLERANCE * max(moved[n], floor) for n in before)
 
 
 def _rules(traced, name: str) -> dict:

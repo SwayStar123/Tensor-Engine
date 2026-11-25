@@ -14,13 +14,14 @@ from dataclasses import dataclass
 from . import shrink, synth
 
 DEPTH, STEP = "fix lead 64ef9156 (depth)", "fix lead 1976ea9b (attention, GLU, first step)"
+REST = "fix lead 3a058f61"
 DEEP = ("width", "depth")
 
 
 @dataclass(frozen=True)
 class Fixture:
     name: str
-    owner: str | None       # None: no fix lead yet
+    owner: str
     spec: str               # `synth.from_json`
     optimizer: str | None   # None: the failure is the trace's
     rewrite: str | None     # the rewrite class compared (`metamorphic`), None: the conformance referee
@@ -89,22 +90,22 @@ FIXTURES = (
     Fixture("fused qkv, output projection", STEP, _module("tokens", _layer(_piece("attn", fused=True))),
             "adam", "qkv:fused->separate", "mismatch:qkv:fused->separate",
             "the output projection's init n^-1/4 vs n^-1/2, lr n^-3/4 vs n^-1, eps n^-5/4 vs n^-1, decay n^3/4 vs n"),
-    Fixture("ReLU MLP on an un-normed residual, forward along width", None,
+    Fixture("ReLU MLP on an un-normed residual, forward along width", REST,
             _module("series", _layer(_piece("mlp", bias=True)), axes=("width", "hidden")),
             "adam", None, "miss:forward:act:width:-0.5", "relu forward -0.54 / -0.47 against 0"),
-    Fixture("normalised-stream layer before a residual MLP", None,
+    Fixture("normalised-stream layer before a residual MLP", REST,
             _module("patches", _layer(_piece("linear"), style="sphere"), _layer(_piece("mlp", zero=True))),
             "adam", None, "miss:forward:add:width:-0.5",
             "the residual sum's forward -0.50 against 0; every gradient up to the layer -0.44 / -0.46 below"),
-    Fixture("Linear as a kernel-1 Conv1d, graph check cannot run", None,
+    Fixture("Linear as a kernel-1 Conv1d, graph check cannot run", REST,
             _module("tokens", _layer(_piece("linear")), width=16),
             None, "linear->conv1d", _CONV1D + "could not run an engine op: Given groups=<n>, weight of size",
             "the Linear traces; the Conv1d over transposed tokens does not"),
-    Fixture("Linear as a kernel-1 Conv1d, graph check output differs", None,
+    Fixture("Linear as a kernel-1 Conv1d, graph check output differs", REST,
             _module("patches", _layer(_piece("linear")), width=16),
             None, "linear->conv1d", _CONV1D + "output differs",
             "after a patch stem the traced graph's output differs from the module's by O(1)"),
-    Fixture("concat-then-linear as a sum, solver certificate", None,
+    Fixture("concat-then-linear as a sum, solver certificate", REST,
             _module("patches", _layer(_piece("concat")), axes=DEEP, pool="mean", bias=True),
             "adam", "concat+linear->sum",
             "asymmetry:concat+linear->sum:rewritten:refusal:derive:CertificateValidationError:[depth] sampled rule mu",
@@ -116,5 +117,5 @@ if __name__ == "__main__":
     for fixture in FIXTURES:
         if sys.argv[1:] in ([], [fixture.name]):
             spec = synth.from_json(fixture.spec)
-            print(f"## {fixture.name} ({fixture.owner or 'unowned'})\n{synth.describe(spec)}")
+            print(f"## {fixture.name} ({fixture.owner})\n{synth.describe(spec)}")
             print(json.dumps(shrink.outcomes(spec, fixture.optimizer, fixture.rewrite), indent=1))

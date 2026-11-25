@@ -79,10 +79,10 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_archfuzz.py::test_a_module_compared_with_itself_has_equal_rules",
+    "test_archfuzz.py::test_a_null_unit_of_each_stratum_does_not_fire_at_the_stored_band",
     "test_archfuzz.py::test_a_planted_rule_difference_fires_the_rewrite_comparison",
     "test_archfuzz.py::test_a_rewrite_that_leaves_parameters_untransferred_is_the_generators_bug_not_a_finding",
     "test_archfuzz.py::test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash",
-    "test_archfuzz.py::test_the_first_null_units_do_not_fire_at_the_stored_band",
     "test_archfuzz.py::test_the_fixed_seed_subset_passes",
     "test_archfuzz.py::test_the_referee_fires_on_a_planted_control_and_not_on_the_null",
     "test_archfuzz_synth.py::test_every_class_of_rewrite_is_established_as_the_same_function",
