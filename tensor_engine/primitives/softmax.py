@@ -22,7 +22,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..rulelang import semantics
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    PositionMap, Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys,
-                   gradient_formed, passes, visible_counts, visible_keys, same_axes)
+                   gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -151,6 +151,13 @@ class Softmax(Primitive):
         shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return [passes(out) | ({KEYS} if shifts else set())]
 
+    def divisor_nonzero(self, op, z, step=None):
+        """A row's sum of exponentials: nonzero unless every key it reads is masked (-inf), e.g. a fully padded row
+        (an unknown logit is taken finite: -inf is a structural constant)."""
+        if step is None:
+            return unmasked(op.inputs[0])
+        return readable(_mask(op), step.constants[0]).any(2, keepdim=True)
+
     def forward_zero(self, op, z, pz):
         return False                        # weights summing to 1
 
@@ -173,8 +180,11 @@ class Softmax(Primitive):
                        also={"max": const(1.0)})
 
     def constants(self, op, step):
+        import torch
+
         from .dependence import softmax_constants
-        return softmax_constants(readable(_mask(op), step.constants[0]), 2)
+        out = softmax_constants(readable(_mask(op), step.constants[0]), 2)
+        return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
 
     def run(self, op, xs, w, ctx):
         return softmax(xs[0], _mask(op))
@@ -213,7 +223,7 @@ class Softmax(Primitive):
 
 
 def _mask(op) -> str:
-    return op.attrs.get("mask", "causal")
+    return op.attrs["mask"]
 
 
 def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:

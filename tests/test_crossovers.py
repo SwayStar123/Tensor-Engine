@@ -116,7 +116,8 @@ def test_the_routed_positions_crossover_reads_the_constants_its_lean_identity_fi
     value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term P k / N
     falls to 1 at 16x the base experts; P over-reads n, so an upper bound, with no unit constant stated."""
     assert "= (1 : ℝ) * 1 + (1 : ℝ) * (n * q)" in ROUTED_EFFECTIVE_POSITIONS.lean()
-    assert "= (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(2.0, 1.0)).lean()
+    two = replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(Fraction(2), Fraction(1)))
+    assert "= (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in two.lean()
     with pytest.raises(KeyError, match=r"\{t0\}"):
         replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=None).lean()
     experts = Mono.of(experts=1)
@@ -683,4 +684,4 @@ def test_a_saturated_crossover_scaled_by_a_factor_below_one_is_unknown_not_nan()
     tolerance = 1e-4
     assert above.min_ratio(tolerance) is None and below.max_ratio(tolerance) is None
     assert replace(above, leading=Fraction(1)).min_ratio(0.1) == math.inf       # factor 9
-    assert replace(above, crossover=1.0).min_ratio(tolerance) == 0.0    # finite: the underflow is a true zero
+    assert replace(above, crossover=1.0).min_ratio(tolerance) == 5e-324     # 0.5^(20000/3), rounded up
