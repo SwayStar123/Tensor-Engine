@@ -4,16 +4,14 @@ import pytest
 from tensor_engine import Graph
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT
 from tensor_engine.roles import factor_chains
-from tests.cross_arch_gpt import GPT_BASE
-from tests.cross_arch_matching import _model_from_setup, _part, _part_for_models
+from tests.cross_arch_gpt import GPT_BASE, _gpt
+from tests.cross_arch_matching import _part
 
 
 @pytest.mark.parametrize("factorised", ["target", "source"])
-def test_a_factorised_query_matches_the_plain_one_with_a_flat_split(factorised, cross_arch_gpt_setup):
+def test_a_factorised_query_matches_the_plain_one_with_a_flat_split(factorised):
     source_latent = factorised == "source"
-    source = _model_from_setup(cross_arch_gpt_setup(source_latent), GPT_BASE)
-    target = _model_from_setup(cross_arch_gpt_setup(not source_latent), GPT_BASE)
-    part = _part_for_models(source, target)
+    part = _part(_gpt(1, latent=source_latent), _gpt(1, latent=not source_latent), GPT_BASE)
     chain = ("W_qa0", "W_qb0")
     if factorised == "target":
         for member in chain:

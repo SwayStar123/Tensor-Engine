@@ -57,7 +57,7 @@ import pytest
 import torch
 from packaging.requirements import Requirement
 
-from tests import cached, disk_cache, prebuild
+from tests import cached, disk_cache, prebuild, result_cache
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
 from tools import test_select
@@ -644,6 +644,7 @@ def pytest_configure(config):
     else:
         config.stash[prebuild.RUN_NONCE] = uuid.uuid4().hex
         os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
+        os.environ["RESULT_CACHE_SOURCE_KEY"] = disk_cache.build_key(result_cache.sources())
     prebuild.guard()
     config.pluginmanager.register(UnsureFiles(), "unsure files")
     if not config.option.collectonly:
@@ -692,7 +693,7 @@ def pytest_runtest_protocol(item, nextitem):
         if last:
             item.stash[RSS_RESET] = config.stash[RSS_RESET]
             del config.stash[RSS_RESET]
-    with prebuild.running(item):
+    with prebuild.running(item), result_cache.testing(item):
         result = yield
     if last:
         module_boundary(config)

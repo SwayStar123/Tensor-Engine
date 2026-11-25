@@ -20,7 +20,7 @@ from tests.child_process import REPO, child_env
 # conftest sets it per worker; None: every call builds. Entries are pickles, so the root must be private to the user.
 ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]).resolve() if "DISK_CACHE_ROOT" in os.environ else None
 # the third-party modules `default_sources` import (`test_disk_cache` checks it against their import statements)
-THIRD_PARTY = ("filelock", "highspy", "numpy", "pytest", "scipy", "torch")
+THIRD_PARTY = ("filelock", "highspy", "mpmath", "numpy", "pytest", "scipy", "torch")
 DECLARED: dict[str, str] = {}   # entry name -> the fixture declaring its build (`tests.prebuild.shared_build`)
 reading: frozenset | None = None    # the builds the running test requests; None: not a test run (a builder, a tool)
 
@@ -71,24 +71,27 @@ def _read(path: Path) -> memoryview | None:
     return body if hashlib.sha256(body).hexdigest().encode() == data[:64] else None
 
 
-_BUILD = ("import hashlib, importlib, json, sys\n"
+_BUILD = ("import importlib, json, pathlib, sys\n"
           "module, function = sys.argv[1].split(':')\n"
           "body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))\n"
           "loaded = [getattr(m, '__file__', None) for m in list(sys.modules.values())]\n"
-          "importlib.import_module('tests.disk_cache').check_keyed(loaded)\n"
-          "open(sys.argv[3], 'wb').write(hashlib.sha256(body).hexdigest().encode() + body)\n")
+          "cache = importlib.import_module('tests.disk_cache')\n"
+          "cache.check_keyed(loaded)\n"
+          "cache.write(pathlib.Path(sys.argv[3]), body)\n")
 
 
-def check_keyed(loaded=None) -> None:
+def check_keyed(loaded=None, keyed=None) -> None:
     """Raise if a repository module this build process imported (``loaded``: their files; default: `sys.modules`'s;
-    files read without an import are not seen) is not among the sources its entry is keyed on (``DISK_CACHE_SOURCES``;
-    unset outside a `payload` build). Builders that spawn processes call it in each."""
-    if "DISK_CACHE_SOURCES" not in os.environ:
-        return
-    keyed = set(json.loads(Path(os.environ["DISK_CACHE_SOURCES"]).read_text()))
+    files read without an import are not seen) is not among the sources its entry is keyed on (``keyed``: resolved
+    paths; default: ``DISK_CACHE_SOURCES``'s, unset outside a `payload` build). Builders that spawn processes call it
+    in each."""
+    if keyed is None:
+        if "DISK_CACHE_SOURCES" not in os.environ:
+            return
+        keyed = {Path(p) for p in json.loads(Path(os.environ["DISK_CACHE_SOURCES"]).read_text())}
     files = loaded if loaded is not None else [getattr(m, "__file__", None) for m in list(sys.modules.values())]
     files = {Path(f).resolve() for f in files if f and os.path.isabs(f)}   # torch's op namespaces name relative files
-    outside = sorted(str(f) for f in files if f.is_relative_to(REPO) and str(f) not in keyed)
+    outside = sorted(str(f) for f in files if f.is_relative_to(REPO) and f not in keyed)
     if outside:
         raise RuntimeError(f"the build loaded repository files its entry is not keyed on: {outside}")
 
@@ -124,32 +127,47 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
     keyed = source_key() if sources is None else build_key(sources, None)
     sources = default_sources() if sources is None else sources
     key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
-    folder = ROOT / "disk_cache"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = folder / f"{name}-{key}.bin"
+
+    def build(temp: Path) -> None:
+        listing = Path(f"{temp}.sources")
+        listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+        try:
+            done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                   builder, json.dumps(args), str(temp)], cwd=REPO,
+                                  stderr=subprocess.PIPE, text=True,
+                                  env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+        finally:
+            listing.unlink(missing_ok=True)
+        if done.returncode:
+            raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+    return shared(ROOT / "disk_cache" / f"{name}-{key}.bin", build)
+
+
+def shared(path: Path, build) -> memoryview:
+    """The entry at ``path`` (a file under `ROOT`): read, else built by the one process holding its lock
+    (``build(temp)`` writes the checksum and body to the file ``temp``, as `write` does; the others wait and read it),
+    then moved into place atomically."""
     body = _read(path)
     if body is not None:
         return body
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with filelock.FileLock(f"{path}.lock"):
         body = _read(path)              # another worker may have built it while this one waited
         if body is None:
-            fd, temp = tempfile.mkstemp(dir=folder)
+            fd, temp = tempfile.mkstemp(dir=path.parent)
             os.close(fd)
-            listing = Path(f"{temp}.sources")
-            listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
             try:
-                done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
-                                       builder, json.dumps(args), temp], cwd=REPO,
-                                      stderr=subprocess.PIPE, text=True,
-                                      env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
-                if done.returncode:
-                    raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+                build(Path(temp))
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
                 os.replace(temp, path)
             finally:
                 Path(temp).unlink(missing_ok=True)
-                listing.unlink(missing_ok=True)
             body = _read(path)
             if body is None:
                 raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")
     return body
+
+
+def write(path: Path, body: bytes) -> None:
+    """Write an entry: its body after the body's checksum (what `_read` checks)."""
+    path.write_bytes(hashlib.sha256(body).hexdigest().encode() + body)

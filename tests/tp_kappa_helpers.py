@@ -1,7 +1,7 @@
 """Graphs and first-step probes shared by the kappa tests."""
 import math
 
-from tensor_engine import Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine import Graph, Mono, architecture_part, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import Undetermined
@@ -10,6 +10,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.validate import _ratios_of
+from tests.result_cache import cached, derived
 
 BATCH, SEQ = 8, 4
 PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8)}
@@ -33,16 +34,18 @@ def mlp(sphere: bool = True) -> Graph:
 
 
 def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None) -> GraphModel:
-    derivation = derive_for(graph, optimizer)
+    graph, derivation = derived(graph, optimizer)
     return GraphModel(graph, derivation, rules or parameterize(derivation, optimizer),
                       Shape(base, _ratios_of({"width": width, **(ratios or {})}), {}))
 
 
+@cached
 def finite_kappa(graph, optimizer, base, width: float, group: str, seeds) -> tuple[float, float]:
     found = executed(_model(graph, optimizer, base, width), optimizer, group, **PROBE, seeds=seeds)
     return found.kappa, found.se
 
 
+@cached
 def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None) -> FirstStep:
     (found,) = first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios), optimizer, **PROBE,
                            replicas=replicas, groups={group}).values()
