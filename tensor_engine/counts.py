@@ -236,7 +236,7 @@ class _Counted:
 
     def extend(self, graph: Graph, building: bool = False) -> "_Counted":
         """Count the new tensors; a rule disagreeing with a recorded layout is an engine bug, or (``building``) a
-        layout not yet final there: not derived."""
+        layout not yet final there, as an input not yet counted is one not yet produced: not derived."""
         from .primitives import of
         from .primitives.base import pairwise_contractions
         analysis, counts = CountAnalysis(graph), self.counts
@@ -247,7 +247,8 @@ class _Counted:
                 if layout is None or tuple(layout[:2]) == ("batch", graph.seq) and len(layout) == 2 + len(t.dims):
                     self.sequence.add(t.name)
         for op in graph.ops[self.ops:]:
-            derived = of(op).position_count(op, [counts[x.name] for x in op.inputs])
+            derived = of(op).position_count(op, [counts[x.name] if not building else counts.get(x.name)
+                                                 for x in op.inputs])
             recorded = None if pairwise_contractions(op.output) else _layout_positions(op.output, analysis)
             rule, layout = absolute(derived), absolute(recorded)
             disagree = rule is not None and layout is not None and rule.source is None and rule != layout
