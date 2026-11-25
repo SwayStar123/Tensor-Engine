@@ -1220,7 +1220,9 @@ RESHAPE_BACKWARD_SCATTER = Claim(
 CONCAT_FORWARD = Claim(
     name="concat_forward",
     used_by=("the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the "
-             "parts; total = the largest part's size) and the training term of its backward"),
+             "parts; total = the largest part's size) and the training term of its backward. A positions concat's "
+             "parts all have the output's feature dims (size = total), so each reads its own scale: no position "
+             "joins features, and the max is the per-position envelope, not a position-weighted mean"),
     statement=("The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square "
                "ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share "
                "m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so "

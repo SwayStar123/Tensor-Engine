@@ -1,5 +1,6 @@
 """Kappa's first-step estimates, refusal paths, and statistical controls."""
 import math
+from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -68,6 +69,290 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     tailed = replace(source.estimate, doubling=2.0)    # its detector fired (`FIXED_EPS_PARTICLES`)
     assert "does not halve per doubling" in kappa.ratio(tailed, _estimate(side(2.0))).reason
     assert "does not halve per doubling" in kappa.ratio(source, kappa.Unbounded("detector", tailed)).reason
+
+
+_TINY = _model(mlp(), ADAM, MLP_BASE)    # the synthetic tests' models: only the guards read them
+
+
+def _synthetic_rows(calls, shift=0.0, live=True):
+    """A `kappa._seed_row` stand-in: per seed three controls of mean 0, the same on both sides (so the target's copies
+    are deduplicated): the first scales the source's b (sd 0.3), the second the target's, the third pure noise;
+    all reported 0 unless ``live``. Each side's a
+    and b at h and h/2 with means 1 and ``scale`` and independent noise sd 0.05; ``calls`` records (group, seed,
+    step); a pilot replica's step depends on its seed."""
+    def seed_row(model, group, optimizer, betas, batch, seq_len, data, virtual, seed, step):
+        scale = {"g": 1.0, "h": 2.0}[group]
+        rng = np.random.default_rng([seed, int(scale)])
+        c = np.random.default_rng(seed).normal(size=3)
+        common = 1 + 0.3 * c[0 if group == "g" else 1]
+        row = [m + 0.05 * rng.normal() + shift for m in (1.0, scale * common, 1.0, scale * common)]
+        calls.append((group, seed, step))
+        picked = 0.01 * (1 + seed % 7) if step is None else step
+        return SimpleNamespace(row=row, step=picked, stated=()), torch.tensor(c * live)
+    return seed_row
+
+
+def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monkeypatch):
+    """`estimate` at R = 12 with active controls: the pilot's seeds (0..11) precede the production seeds (12..23), each
+    side's first pilot replica picks the step every later run uses, and the production rows are adjusted by
+    coefficients fitted on the pilot only (recomputed here); the value is the 2V ratio of Richardson means."""
+    calls = []
+    shifted = []
+    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(shifted))
+    kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12,
+                   pilot=12, virtual=8, seed=3)
+    assert [step for _, _, step in shifted] == [None, None] + [0.04] * 46    # seed 3's pilot step, 0.01 · (1 + 3)
+    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(calls))
+    found = kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+                           replicas=12, pilot=12, virtual=8)
+    assert [seed for _, seed, _ in calls] == [s for s in range(24) for _ in "gh"]
+    assert [step for _, _, step in calls] == [None, None] + [0.01] * 46    # seed 0's step, 0.01 · (1 + 0)
+    rows, controls = [], []
+    for seed in range(24):
+        a, ca = _synthetic_rows([])(None, "g", None, None, None, None, None, None, seed, 0.01)
+        b, cb = _synthetic_rows([])(None, "h", None, None, None, None, None, None, seed, 0.01)
+        rows.append(a.row + b.row)
+        controls.append(torch.cat((ca, cb)))
+    x, c = torch.tensor(rows, dtype=torch.float64), torch.stack(controls)
+    kept, beta = kappa._coefficients(x[:12], c[:12])
+    assert kept == [0, 1, 2]    # the target's copies of the source's controls are dropped
+    y = (x[12:] - c[12:, kept] @ beta).mean(0)
+    expected = ((4 * y[3] / y[2] - y[1] / y[0]) / 3) / ((4 * y[7] / y[6] - y[5] / y[4]) / 3)
+    assert found.value == pytest.approx(expected.item(), rel=1e-12)
+    assert found.controls == 3 and {KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL} <= set(found.stated)
+
+
+def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monkeypatch):
+    """Over 1000 independent pilot + production draws at R = 12 with controls explaining most of the variance, the mean
+    reported se^2 equals the values' variance within 4 of its Monte Carlo SEs (sqrt(2 / (n - 1)) relative), and the
+    values centre on the true ratio 1/2; the controls shrink the se below an unadjusted run's (controls all 0). Negative
+    control: production rows that reuse the pilot's draws (an in-sample fit) understate the se, and the same check
+    fires."""
+    def run(offset, live=True, reuse=False):
+        rows = _synthetic_rows([], live=live)
+        def seed_row(*args):
+            return rows(*args[:8], offset + (args[8] - offset) % 12 if reuse else args[8], args[9])
+        monkeypatch.setattr(kappa, "_seed_row", seed_row)
+        return kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+                              replicas=12, pilot=12, virtual=8, seed=offset)
+    draws = 1000
+
+    def calibration(reuse):
+        found = [run(24 * i, reuse=reuse) for i in range(draws)]
+        values = np.array([f.value for f in found])
+        return values, np.mean([f.se ** 2 for f in found]) / values.var(ddof=1)
+    values, ratio = calibration(False)
+    band = 4 * math.sqrt(2 / (draws - 1))
+    assert abs(ratio - 1) < band, ratio
+    assert calibration(True)[1] < 1 - band
+    se2 = ratio * values.var(ddof=1)
+    assert abs(values.mean() - 0.5) < 4 * values.std(ddof=1) / math.sqrt(draws)
+    assert np.mean([run(24 * i, live=False).se for i in range(50)]) > 2 * np.sqrt(se2)
+
+
+def test_the_ratio_estimate_runs_the_limit_and_pairs_a_model_with_itself_to_one():
+    """The real path (`_run` at 2V): a group against itself on the same seeds is the ratio 1 with se 0 (every row
+    paired exactly); against another group it is a positive ratio with a positive se and the readout's statement."""
+    model = _model(mlp(), ADAM, MLP_BASE)
+    settings = {**PROBE, "replicas": 8, "pilot": 8, "virtual": 8}
+    same = kappa.estimate(model, model, "W_h", "W_h", ADAM, **settings)
+    assert same.value == pytest.approx(1.0, abs=1e-12) and same.se == pytest.approx(0.0, abs=1e-12)
+    other = kappa.estimate(model, model, "W_in", "W_h", ADAM, **settings)
+    assert other.value > 0 and other.se > 0 and KAPPA_LIMIT_READOUT in other.stated
+
+
+def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkeypatch):
+    """A model the limit does not run (no derivation) is refused before any run; a refusal raised by a run is the
+    estimate's reason; non-positive stencil means are undetermined; the estimate does not apply the step-remainder
+    refusal (a run whose stencil reach is 0.7, which `_step_bound` refuses, still estimates)."""
+    def refusing(*args):
+        raise LimitRefusal("the init forward saturates a bounded map: x")
+    monkeypatch.setattr(kappa, "_seed_row", refusing)
+    underived = _model(mlp(), ADAM, MLP_BASE)
+    underived.derivation = None
+    settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12, pilot=12, virtual=8)
+    assert kappa.estimate(underived, _TINY, "g", "h", ADAM, **settings).reason == (
+        "the limit does not run this model: the model carries no derivation")
+    assert kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason == "the init forward saturates a bounded map: x"
+    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows([], shift=-3.0))
+    assert "no quadratic optimum" in kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason
+    with pytest.raises(LimitRefusal, match="rho"):
+        kappa._step_bound(1.0, 0.7)
+    def far(*args):
+        replica, c = _synthetic_rows([])(*args)
+        replica.reach = 0.7
+        return replica, c
+    monkeypatch.setattr(kappa, "_seed_row", far)
+    assert isinstance(kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings), kappa.Estimate)
+
+
+def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_changes_none(monkeypatch):
+    """A pass with ``keep`` (as `kappa._Line`'s): kept logits equal to the bit, every other value's arrays freed (its
+    noise resolved, so no consumer's closure holds it), a gradient refusal of a released value recorded as a message;
+    a recorded pass refuses ``keep`` before it clears anything."""
+    import gc
+    import weakref
+    g = Graph()
+    vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
+    g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    tokens = torch.tensor([[3, 7], [7, 20]])
+    limits = [LimitModel(g, d, rules, ADAM, {"vocab": 32, "classes": 8, "d_model": 8}, virtual=16) for _ in range(2)]
+    keep = {("unembed", 0)}
+    for limit in limits:
+        limit.forward(tokens)       # the init pass, whose values a stepped pass reads (`LimitModel.init_values`)
+    values, entries = limits[0].values, list(limits[0].tape.entries)
+    with pytest.raises(ValueError, match="recorded pass"):
+        limits[0].forward(tokens, step=1, keep=keep)
+    assert limits[0].values is values and limits[0].tape.entries == entries     # refused before it clears the pass
+    for limit in limits:
+        limit.tape.recording = False
+    full = limits[0].forward(tokens, step=1)
+    arrays, run = [], LimitModel._run
+
+    def tracked(self, op, values, layer, block):
+        run(self, op, values, layer, block)
+        arrays.extend(((op.output.name, layer), weakref.ref(t.coef))
+                      for t in values[(op.output.name, layer)].value.terms.values())
+    monkeypatch.setattr(LimitModel, "_run", tracked)
+    kept = limits[1].forward(tokens, step=1, keep=keep)
+    gc.collect()
+    assert kept.keys() == keep
+    a, b = full[("unembed", 0)].value.terms, kept[("unembed", 0)].value.terms
+    assert a.keys() == b.keys() and all(torch.equal(a[e].coef, b[e].coef) for e in a)
+    assert [key for key, ref in arrays if key not in keep and ref() is not None] == []
+    assert {key for key, _ in arrays} == {(op.output.name, 0) for op in g.ops}
+    h_reader = next(op for op in g.ops if op.inputs and op.inputs[0].name == "h")      # h is released: the message only
+    limits[1].refuse_gradient_of(h_reader.inputs[0], h_reader, 0, "a normaliser's eps-dominated gradient")
+    assert "a normaliser's eps-dominated gradient" in limits[1].tape.refusals
+
+
+def test_a_pass_keeping_its_logits_resolves_a_deep_chain_without_recursion():
+    """600 maps in a chain, each read again by a skip add in reverse order (so each stays live to the end): a pass with
+    ``keep`` resolves each value's noise as it is produced, never walking the chain (it raised `RecursionError`)."""
+    g = Graph()
+    xs = [g.linear(g.input("tokens", g.dim("vocab")), g.dim("d_model", width=1), "embed")]
+    for i in range(600):
+        xs.append(g.act(xs[-1], "identity", name=f"s{i}"))
+    y = xs[-1]
+    for i, x in enumerate(reversed(xs[:-1])):
+        y = g.add(y, x, name=f"skip{i}")
+    g.loss(g.linear(y, g.dim("classes"), "unembed"))
+    d = derive_for(g, ADAM)
+    limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"vocab": 8, "classes": 4, "d_model": 4}, virtual=4)
+    tokens = torch.tensor([[1, 2]])
+    limit.forward(tokens)
+    limit.tape.recording = False
+    assert limit.forward(tokens, step=1, keep={("unembed", 0)}).keys() == {("unembed", 0)}
+
+
+def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypatch):
+    """`kappa._run` on a short convolution under a norm, at one seed: the replica's rows, radial differences, step and
+    reach equal to the bit with each stencil forward keeping every value."""
+    g = Graph()
+    d_model = g.dim("d_model", width=1)
+    h = g.shortconv(g.linear(g.input("tokens", g.dim("vocab")), d_model, "W_in"), g.dim("kernel"), "conv")
+    g.loss(g.linear(g.norm(g.act(h, "silu"), "norm", eps=0.0), g.dim("classes"), "out"))      # on a fixed sphere
+    m = _model(g, ADAM, {"vocab": 8, "d_model": 4, "kernel": 3, "classes": 8})
+    group = "W_in"
+    rules = {name: r if name == group else replace(r, lr=None) for name, r in m.rules.items()}
+    data = PROBE["data"]
+
+    def replica():
+        gen = torch.Generator().manual_seed(0)
+        batches = [kappa.probe(m.graph, m.shape.base, 2, SEQ, data, gen) for _ in range(2)]
+        r = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, 8, 0, data, batches, None)
+        return [*r.row, *r.radial, r.step, r.reach]
+    forward, kept = LimitModel.forward, []
+
+    def counted(self, tokens, step=0, inputs=None, keep=None):
+        kept.append(keep is not None)
+        return forward(self, tokens, step=step, inputs=inputs, keep=keep)
+    monkeypatch.setattr(LimitModel, "forward", counted)
+    pruned = replica()
+    assert kept.count(True) >= 4         # the pilot's and the stencil's forwards pruned
+    monkeypatch.setattr(LimitModel, "forward", lambda self, tokens, step=0, inputs=None, keep=None:
+                        forward(self, tokens, step=step, inputs=inputs))
+    assert replica() == pruned
+
+
+def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
+    """A token embedding read by an MLP layer or by a delta-rule mixer (its scan a `Tape.checkpoint`), and its base."""
+    g = Graph()
+    vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
+    if mixer == "mlp":
+        g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+        return g, {"vocab": 32, "classes": 8, "d_model": 8}
+    heads, dk, dv, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("hv", width=1)
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads,), "a_proj"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o")
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), classes, "unembed"))
+    return g, {"vocab": 32, "classes": 8, "d_model": 8, "heads": 2, "dk": 8, "dv": 8, "hv": 16}
+
+
+@pytest.mark.parametrize("mixer", ["mlp", "delta_rule"])
+@pytest.mark.parametrize("release", [False, True])
+def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(monkeypatch, release, mixer):
+    """A frozen embedding (lr None, as `kappa._stepped`'s other groups), with or without a checkpoint (the delta
+    rule's scan): the backward does not pull its lookup into the table (`Tape.backward`'s ``unread``: pure maps of
+    frozen parameters alone). Against a run where nothing is pure (never skipped): the other pulls, the update, the
+    stepped forward, the refusals, the statements and the null tests' accounting (`nulltest.Resolution`) are equal."""
+    from tensor_engine.tp.tape import Tape
+    g, base = _frozen_embedding(mixer)
+    d = derive_for(g, ADAM)
+    rules = {name: replace(rule, lr=None) if name == "embed" else rule for name, rule in parameterize(d, ADAM).items()}
+    tokens, targets = torch.tensor([[3, 7, 1], [7, 20, 5]]), torch.tensor([[1, 5, 2], [0, 2, 7]])
+    pulled, pull, record = [], Tape._pull, Tape.record
+
+    def tracked(self, entry, g):
+        pulled.append(entry.out.name)
+        return pull(self, entry, g)
+
+    def run():
+        pulled.clear()
+        limit = LimitModel(g, d, rules, ADAM, base, virtual=16, test_updates=True)     # the step's sums are tested
+        limit.forward(tokens)
+        limit.backward(targets, release=release)
+        table = limit.params["embed__0"].cotangent()
+        update = limit.step(1)
+        stepped = {k: v.value for k, v in limit.forward(tokens, step=1).items()}
+        tests = {k: v for k, v in vars(limit.resolution).items() if k != "step"}
+        return Counter(pulled), table, update, stepped, list(limit.refusals), list(limit.stated), tests
+    monkeypatch.setattr(Tape, "_pull", tracked)
+    with monkeypatch.context() as unpruned:      # nothing is pure: no entry is ever skipped
+        unpruned.setattr(Tape, "record", lambda self, *args, pure=False, **kwargs: record(self, *args, **kwargs))
+        full = run()
+    pruned = run()
+    assert full[1] is not None and pruned[1] is None
+    assert full[0] - pruned[0] == Counter({"embed@0": 2}) and not pruned[0] - full[0]   # the lookup, its multiplier
+    assert pruned[2] == full[2] and pruned[4:] == full[4:]
+    assert full[6]["tested"] > 0 and pruned[3].keys() == full[3].keys()
+    for key, series in pruned[3].items():
+        assert series.terms.keys() == full[3][key].terms.keys(), key
+        assert all(torch.equal(t.coef, full[3][key].terms[e].coef) for e, t in series.terms.items()), key
+
+
+def test_a_checkpoints_replay_reads_no_unread_id():
+    """The replay allocates fresh nodes, which may take a released node's id: it runs with no unread ids."""
+    from tensor_engine.tp.series import Scalar
+    from tensor_engine.tp.tape import Layout, Node, Tape
+    tape = Tape(Layout(Graph(), {}, 1))
+    x = Node.leaf(Series.of(torch.ones(3, dtype=torch.float64)), ("F",), (3,), "x")
+    seen = []
+
+    def fn(a):
+        if tape.recording:
+            seen.append(tape.unread)
+        return tape.scale(a, Scalar(2.0))
+    y = tape.checkpoint(fn, [x])
+    tape.backward([(y, Series.of(torch.ones(3, dtype=torch.float64)))], unread=frozenset({id(x)}))
+    assert seen == [frozenset()]
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():

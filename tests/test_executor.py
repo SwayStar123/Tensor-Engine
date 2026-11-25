@@ -865,3 +865,35 @@ def test_a_trainable_parameter_without_a_rule_has_no_multiplier():
     model.rules = {}
     with pytest.raises(DerivationError, match="missing rule for trainable parameter 'embed'"):
         model.multiplier("embed")
+
+
+def test_a_feature_reduction_over_no_dimension_is_refused():
+    """torch reduces every axis for dim=(): the builder refuses it rather than record an op the rules read as a copy."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    with pytest.raises(ValueError, match="over no dimension"):
+        g.feature_reduce(x, (), d, "none", "sum", (), False)
+
+
+@pytest.mark.parametrize("sizes", [(3, 4), (2, None)], ids=["base sizes", "executed sizes"])
+def test_an_expand_is_a_whole_number_of_repeats_before_any_rule_reads_it(sizes):
+    """An output dim that is not a multiple of its source's is refused where the sizes are known: at build from base
+    sizes, else at `GraphModel` from the executed ones, never first at `run` after the derivation read the copies."""
+    g = Graph()
+    kv, heads = g.dim("kv", base_size=sizes[0]), g.dim("heads", base_size=sizes[1])
+    x = g.input("x", kv, encoding="dense")
+    if sizes[1] is not None:
+        with pytest.raises(ValueError, match=r"expand copies: heads \(4\) is not a multiple of its source kv's size"):
+            g.expand(x, (heads,), "copies", new=())
+        return
+    g.loss(g.expand(x, (heads,), "copies", new=()))
+    with pytest.raises(ValueError, match=r"expand copies: heads \(3\) is not a multiple of its source kv's size"):
+        GraphModel(g, None, {}, Shape({"kv": 2, "heads": 3}, {}, {}))
+
+
+def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
+    g = Graph()
+    d, fixed = g.dim("d", width=1), g.dim("fixed", base_size=4)
+    with pytest.raises(ValueError, match="grows slower than its source d"):
+        g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())

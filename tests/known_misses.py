@@ -50,7 +50,24 @@ _TIED_CAUSE = ("undiagnosed: not Adam's eps, the CLT reading or the graph's posi
                "the fixed input dim, as if the sign-like step of a gradient summed over T ~ n positions aligned with "
                "each position's input like T^-1/2 down to an input-dim floor, a crossover the engine does not model")
 
+_GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 .. 128, -0.13 at 256 .. 1024, not an "
+              "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
+_VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
+           "whole step's change")
+_POST_NORM = ("the norm after a block's last add is read once, after the stack, so its gain keeps lr L^0 and moves the "
+              "output like L (findings 2026-11-23; #421); undiagnosed: the first branch's gradient (and so the eps "
+              "sized at it) falls below its derived exponent")
+
+_ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
+          "lead)")
+_ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
+_REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
+
 MISSES: tuple[Miss, ...] = (
+    Miss("step share", ("moe", "W_down", "granularity"),
+         "slope -0.104 against derived -1/2 (band ±0.085, 8 seeds, granularity 1 .. 4)",
+         "undiagnosed (a one-step sign step may not test the routed member's steady-state share)",
+         "todo 'Decay readings (2026-11-24, `decay_reading`)'"),
     Miss("hyper depth tied offsets", "sum", "-0.00034 ± 0.000033 (held-out seed sets SETS .. 2 SETS - 1)",
          "the tied sum's last slope (L = 16 .. 32): " + SUBLEADING, SLOPES, Mean(-0.00034, 0.000033, 7)),
     Miss("muon rank k offsets", "K", "-0.050 ± 0.0070 (held-out seeds SETS .. 2 SETS - 1)",
@@ -256,8 +273,7 @@ MISSES: tuple[Miss, ...] = (
            "first order in copy deviation, which the bound keeps",
            f"{_FRONTIER}; findings 2026-11-06 'mHC depth rules match p21; mixing-only gradients are upper bounds; "
            "Sinkhorn eps reads at depth scale'")
-      for quantity, name in (("grad", "A"), ("grad", "W_pre"), ("grad", "S_pre"), ("param", "W_pre"),
-                             ("param", "S_pre"))),
+      for quantity, name in (("grad", "A"), ("grad", "W_pre"), ("grad", "S_pre"))),
     # ----- test-side deviations ---------------------------------------------------------------------------------------
     Miss("transformer width head", ("delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO),
     Miss("dual crossover caps", ("grouped", "groups", "delta", "W_o"),
@@ -295,11 +311,6 @@ MISSES: tuple[Miss, ...] = (
            "its RMS n^-1/2 below the engine's per-row gradient", "none (no todo item or findings entry names it)", -0.5)
       for name in ("embed", "pos_embed")),
     # ----- strict xfails on numerical misses --------------------------------------------------------------------------
-    Miss("fuzz probe recipe", ("delta", "W_probe_out17"), "-0.33 +- 0.09 vs 0 under Adam / width (band 0.18)",
-         "undiagnosed (fuzz seed 30 after task 80's registry change; not shrunk)",
-         "todo 'Theory-fuzzer follow-ups' (candidate: seed 30 after task 80's registry change); findings 2026-11-07 "
-         "'Task-80 probe reruns contradict the engine on GCN's readout, CLIP's logit_scale, GAT and Swin's score path "
-         "(open)'"),
     Miss("route flips width", "score_step",
          "slope -0.21 (band 0.08) vs the derived 0; local slopes -0.34, -0.19, -0.10",
          "preasymptotic at CPU widths 32-256",
@@ -630,15 +641,41 @@ MISSES: tuple[Miss, ...] = (
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
            "findings 2026-11-19 'Pool's shared input at random logits'")
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
+    # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
+    # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
+    *(Miss("deepseek_v41 replica width coverage", (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
+           model="deepseek_v41")
+      for name, measured, cause in (
+          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA), ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA),
+          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA), ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA),
+          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA), ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA),
+          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA),
+          ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
+    # tests/test_conformance_coverage.py's post-norm stack (P420 B1): `x = LN(x + f(x))` twice per block
+    *(Miss("post-norm stack class checks", key, measured, _POST_NORM, "todo P0.10.2 'Coverage'")
+      for key, measured in ((("step", "blocks.0.n2.weight"), "+1.10 ± 0.045 over L = 2 .. 8 (bound 0)"),
+                            (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"),
+                            (("eps", "blocks.0.f1.0.weight"), "-2.21 ± 0.079 (engine -1)"),
+                            (("eps", "blocks.0.f1.2.weight"), "-1.27 ± 0.102 (engine 0)"))),
+    # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
+    Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
+         _GQA_SCORE, "todo P0.10.2 'Coverage'"),
+    *(Miss("vitmoe depth steps", (quantity, name), measured, _VITMOE, "todo P0.10.2 'Coverage'")
+      for quantity, name, measured in (
+          ("step", "blocks.0.attn.k.weight", "+0.69 ± 0.070 over L = 2 .. 8 (bound 0)"),
+          ("step", "blocks.0.moe.down", "+0.86 ± 0.092 over L = 2 .. 8 (bound 0)"),
+          ("step", "blocks.0.moe.up", "+0.86 ± 0.097 over L = 2 .. 8 (bound 0)"),
+      )),
 )
 
 MISSES += (
     Miss("arm d inputs", "regeneration",
-         "not run: killed at ~13 GB (a 15 GB VM) at kappa's first norm; arm_d_inputs.json predates #354 (its 123 "
-         "groups hold the removed 'classes per particle' refusal)",
-         "#354 runs kappa at the proxy: lookups gather (no one-hot), but each activation part is 16384 rows x 8192 "
-         "virtual width in float64 (~1 GB), held for the backward",
-         "pool task eba33f6e (kappa / arm (d) lead): arm_d_inputs.json regenerated on a large VM"),
+         "not run: the finite-2V estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, 2V = 128, pilot and R 12) does "
+         "not fit a cloud VM; "
+         "arm_d_inputs.json predates it (its fields renamed by hand, every kappa undetermined by a removed refusal)",
+         "the hybrids' limit ops' run time and the retained stencil values' memory "
+         "(experiments/demos/PROTOCOL.md 'Cost')",
+         "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
     Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (`TorchModel.unpredicted`)",
          "`predict` carries (RMS, correlation across positions) only, not second moments along a fixed axis: the first "

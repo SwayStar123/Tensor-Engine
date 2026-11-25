@@ -29,7 +29,8 @@ TP5_TABLE3 = {
 
 # Complete(d)P (Mlodozeniec et al. 2025), Table 1, width part of Adam epsilon
 # (`docs/papers/complete_d_p.md`, §4.1, [tab:46-50]).
-# (It notes CompleteP's table had the input-embedding epsilon constant; it should be 1/n.)
+# (It notes CompleteP's table had the input-embedding epsilon constant: a table typo in CompleteP v2-v3, whose appendix
+# always had 1/n; v1 had no such row and v4 fixed it [main:166, 237-239]; audit completep-cdp-emb_eps.)
 COMPLETE_D_P_EPS = {
     ("input", "adam_eps"): n(-1), ("hidden", "adam_eps"): n(-1), ("bias", "adam_eps"): n(-1),
     ("output", "adam_eps"): ONE,
@@ -178,9 +179,12 @@ for _quantity in ("init_std", "multiplier", "lr", "eps"):
 
 for _name in _COMPLETEP_HIDDEN:
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "weight_decay")] = (
-        "CompleteP explicitly gives AdamW lambda no depth correction, so lr*lambda scales as L^-1/2. "
-        "The engine's update-radius decay rule keeps lr*weight_decay constant and therefore gives "
-        "weight_decay L^1/2*n. This is a differing decay desideratum, not an engine bug."
+        "CompleteP explicitly gives AdamW lambda no depth correction, so lr*lambda scales as L^-1/2. It matches decay "
+        "and update on 'the same scale' (`docs/papers/completep.md:154`); the per-copy match is our reading of that "
+        "sentence, which names no block. The engine's update-radius decay rule keeps lr*weight_decay constant and "
+        "therefore gives weight_decay L^1/2*n; its default holds the horizon. Its fixed-point reading, which a run "
+        "declared coherent past the horizon reading's edge takes (`decay_reading`), is the paper's n. A differing decay "
+        "desideratum, not an engine bug."
     )
 
 _COMPLETEP_LITERAL_SCORE = (
@@ -212,17 +216,28 @@ COMPLETE_D_P_TRANSFORMER = {
     ("q_norm0", "adam_eps"): ONE,
     ("ln_f", "adam_lr"): ONE, ("ln_f", "adam_eps"): ONE,
     ("unembed", "adam_lr"): n(-1), ("unembed", "adam_eps"): ONE, ("unembed", "init_std"): n(-1),
+    ("ln_attn0", "weight_decay"): ONE, ("unembed", "weight_decay"): n(1),
 }
+
+# Complete(d)P's "Rest" weight-decay row (`docs/papers/complete_d_p.md`, [tab:55]) has no depth factor while the hidden
+# norm's lr carries m_L^(alpha-1): the engine's lr * weight_decay constant agrees at alpha = 1 and not at alpha = 1/2.
+# The row is a table entry [tab:55] with no derivation beside it.
+COMPLETE_D_P_REST_WD_ALPHA_HALF = {("ln_attn", "weight_decay"): ONE}
+COMPLETE_D_P_REST_WD_ALPHA_ONE = {("ln_attn", "weight_decay"): ONE}
+KNOWN_DISAGREEMENTS[("COMPLETE_D_P_REST_WD_ALPHA_HALF", "ln_attn", "weight_decay")] = (
+    "Complete(d)P's 'Rest' row gives the hidden norm gain no depth factor of weight decay, next to an lr of "
+    "m_L^(alpha-1), so at alpha = 1/2 lr*lambda shrinks with depth. The engine keeps lr*weight_decay constant "
+    "(weight_decay L^1/2) by default; its fixed-point reading (a coherent run past the horizon edge) is the row's 1. "
+    "The row is a table entry with no derivation beside it [tab:55]: a differing decay desideratum.")
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "Complete(d)P lists 'output weights/biases/norms' with width-independent epsilon. The final "
     "norm gain's gradient is the hidden-state gradient (W_out^T dlogits ~ 1/n) times the "
     "normalised input, so its entries are Theta(1/n); measured at init: grad*width = 0.044 "
     "constant for widths 128-8192. A constant epsilon then dominates the gradient by a factor "
-    "~n and freezes the gain at large width. CompleteP's reference code (nanoGPT-mup@completep; "
-    "external code, not transcribed) "
-    "after its Jan 2026 epsilon fix) gives ln_f eps/m_N, agreeing with the engine; Complete(d)P's "
-    "code is not public. Likely a table error in Complete(d)P."
+    "~n and freezes the gain at large width. Inconsistent with the paper's own rules (eps matches the gradient "
+    "[app:169]; hidden-activation gradients are Theta(1/N) [app:161]), reading 'norms' in that row as the final "
+    "norm (audit cdp-ref-ln_f_eps, arXiv 2512.22382v1)."
 )
 
 
@@ -285,7 +300,8 @@ def in_claim_gauge(rule, claims, name, quantity):
 # Goyal et al. 2017; Jastrzebski et al. 2017; no reference files, not checked). It holds at a fixed momentum beta1;
 # the engine's default SGD memory is slow (1 - beta1 ~ B/D), whose executed heavy-ball gain 1/(1 - beta1) ~ D/B the lr
 # absorbs, so its weak-force lr is B^2 D^-3/2: a differing assumption (memory class), not a mismatch. Malladi et al.
-# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md`, §4, [sqrt_scaling:9]);
+# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md`, §4, [sqrt_scaling:9]); the table's lr,
+# eps, beta and step cells are that rule with kappa = m_B/m_D [tab:40,47,58,59,61].
 # Complete(d)P gives AdamLH weight decay m_lambda = m_eta^2 (`docs/papers/complete_d_p.md`, §4.3, [cdp:109]).
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
@@ -366,12 +382,18 @@ _NGPT_EQUAL_RATE = (
 for _name in ("alpha", "s_qk", "s_z"):
     KNOWN_DISAGREEMENTS[("NGPT_SCALARS", _name, "lr_over_matrix_lr")] = _NGPT_EQUAL_RATE
 
+COMPLETE_D_P_EPS_OVER_ENGINE = Mono.of(tokens="1/2")   # paper eps / engine eps on the noise-dominated family
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Paper error (inconsistent with their own principle). Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor "
-    "(docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
-    "sqrt(m_D/m_B) [tab:47], not derived in their text [cdp:99-104], is their lr factor inverted: it keeps Malladi's "
-    "eps*eta fixed while sigma*eta moves along D, so eps/sigma grows as sqrt(D), against their own eps-matches-gradient "
-    "principle [app:169,179,185]. Both agree at fixed D; measured in tests/test_rule_findings.py."
+    "Differing assumption, not a paper error, in tension with the paper's own eps-matches-gradient principle "
+    "[app:169,179,185] (audit cdp-ref-schedule_eps, arXiv 2512.22382v1; docs/research/adam_eps_duration.md). "
+    "The paper's sqrt(m_D/m_B) [tab:47] "
+    "is Malladi's batch rule at kappa = m_B/m_D ('B and D grown together need no change' [cdp:151-154] with the batch "
+    "rule [cdp:173-174]); it claims no kept eps / sqrt(v) along D. Both agree along B. Along D the engine's D^0 is "
+    "the weak limit's eps on its iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) and keeps "
+    "eps / sqrt(v) on a fixed noise-dominated loss whose path-averaged v carries no D power (assumed); the paper's "
+    "D^1/2 is the limit's eps when one-sample noise grows as D^1/2, and on a fixed loss raises eps / sqrt(v) by "
+    "sqrt(m_D). Neither is a proved final-loss optimum on a fixed loss. Measured: findings 2026-11-23."
+
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
@@ -694,7 +716,8 @@ PAPER_CLAIM_RECORDS = {
     name: globals()[name] for name in (
         "TP5_TABLE3", "COMPLETE_D_P_EPS", "COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE",
         "COMPLETEP_BRANCH_SCALE", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
-        "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", "COMPLETE_D_P_SCHEDULE", "SCG_BATCH",
+        "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", "COMPLETE_D_P_REST_WD_ALPHA_HALF",
+        "COMPLETE_D_P_REST_WD_ALPHA_ONE", "COMPLETE_D_P_SCHEDULE", "SCG_BATCH",
         "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
@@ -769,6 +792,7 @@ _CP_ROWS = {
 _CDP_ROWS = {
     "emb_init": 33, "hidden_init": 34, "unemb_init": 37, "emb_lr": 40, "hidden_lr": 41, "norm_lr": 42,
     "unemb_ln_lr": 43, "unemb_lr": 44, "hidden_eps": 47, "qk_eps": 48, "emb_eps": 49, "out_eps": 50, "wd": 53,
+    "wd_unemb": 54, "wd_rest": 55,
     "beta1": 58, "beta2": 59, "steps": 61,
 }
 # TP5 Table 3 rows and the column of each role in them.
@@ -827,6 +851,7 @@ def _complete_d_p_transformer_sources():
         ("ln_f", "adam_lr"): _cdp("unemb_ln_lr", 2), ("ln_f", "adam_eps"): _cdp("out_eps", 2),
         ("unembed", "adam_lr"): _cdp("unemb_lr", 2), ("unembed", "adam_eps"): _cdp("out_eps", 2),
         ("unembed", "init_std"): _cdp("unemb_init", 2, True),
+        ("ln_attn0", "weight_decay"): _cdp("wd_rest", 2), ("unembed", "weight_decay"): _cdp("wd_unemb", 2),
     }
     for name in ("W_q0", "W_o0", "W_down0"):
         sources[(name, "adam_lr")] = _cdp("hidden_lr", 2)
@@ -967,6 +992,9 @@ PAPER_CLAIM_EVIDENCE = {
     },
     "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF": _complete_d_p_vector_eps_sources(Fraction(1, 2)),
     "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE": _complete_d_p_vector_eps_sources(Fraction(1)),
+    **{f"COMPLETE_D_P_REST_WD_ALPHA_{label}": {
+        ("ln_attn", "weight_decay"): Source(_CDP, f"tab:{_CDP_ROWS['wd_rest']}", 3, bind=((r"\alpha", alpha),))}
+       for label, alpha in (("HALF", Fraction(1, 2)), ("ONE", Fraction(1)))},
     "COMPLETE_D_P_SCHEDULE": {
         "lr": _cdp("emb_lr", 4),
         "weight_decay": _cdp("wd", 4),
