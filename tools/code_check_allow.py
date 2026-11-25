@@ -72,6 +72,7 @@ TEST_DUP = 'todo: deduplicate test helpers (`--rule duplicate-function --list`)'
 UNUSED = '#452: unused import or local'
 UNUSED_TEST_IMPORT = 'todo: unused test import (surfaced when the tests F401 ignore was dropped)'
 VARDIM_PIN = "#452: pins the derived init_std width exponent the test's subject already checks"
+VARS_VALUE = '#443: reads module setting values through vars(), not only their names; values go through the view'
 WRONG_FALLBACK = "#460: an op without `positions` gets Mono(), not the graph's positions"
 ZOO = "model-zoo user models: each file is a self-contained copy of the user's code"
 
@@ -1454,6 +1455,10 @@ DEFECTS: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/solve.py', '_lexicographic_solve', 'float(value)', 1, FLOAT_DECISION),
     Site('float-in-exact', 'tensor_engine/solve.py', '_ray', '1e-09', 1, FLOAT_DECISION),
     Site('float-in-exact', 'tensor_engine/solve.py', '_refute.refute', '1e-09', 1, FLOAT_DECISION),
+    Site('frontend-direct-read', 'tensor_engine/frontend.py', '_Builder.activation_module', 'vars(mod)', 1,
+         VARS_VALUE),
+    Site('frontend-direct-read', 'tensor_engine/frontend.py', '_Builder.activation_module', 'vars(type(mod)())', 1,
+         VARS_VALUE),
     Site('getattr-default', 'tensor_engine/calculus.py', 'Transform.unresolved_rank', "getattr(self, 'rank', None)", 1,
          RANK),
     Site('handwritten-exponent', 'tests/test_claims_vardim.py', 'test_rectangular_graph_fanin_and_dimension_ratios',

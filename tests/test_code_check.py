@@ -489,6 +489,12 @@ CASES = [
      "            dict(**op.attrs).get('kind', 1), {**d, **op.attrs}.get('kind', 2))\n",
      "def f(op, d):\n    return (op.attrs['kind'], ({'kind': 'rms'} | op.inputs).get('kind', 'rms'),\n"
      "            {**d}.get('kind', 2))\n"),
+    # the activation_module exception covers vars() used for its names only, never a value
+    ("frontend-direct-read", "tensor_engine/frontend.py",
+     "class _Builder:\n    def activation_module(self, mod):\n        names = sorted(vars(mod))\n"
+     "        return vars(mod)['p'], vars(mod).get('p'), names\n",
+     "class _Builder:\n    def activation_module(self, mod):\n"
+     "        return sorted(vars(mod)), 'p' in vars(mod), [k for k in vars(mod)], vars(mod).keys()\n"),
 ]
 DUPLICATE = """
 from . import rules
@@ -507,6 +513,22 @@ def {name}(op, xs):
 def test_rule_flags_its_planted_violation_and_not_its_near_miss(rule, path, planted, near):
     assert flagged(path, planted, rule), f"{rule} missed its planted violation"
     assert not flagged(path, near, rule), f"{rule} flagged its near miss"
+
+
+@pytest.mark.xfail(strict=True, reason="known limit: super() takes the first base defining the name, not the C3 MRO")
+def test_super_in_a_diamond_follows_the_mro():
+    planted = SLOPE + "class Base(Primitive):\n    def work(self, xs):\n        return xs\n" \
+        "class Left(Base):\n    pass\n" \
+        "class Right(Base):\n    def work(self, xs):\n        return inner(xs)\nclass Act(Left, Right):\n" \
+        "    def forward(self, op, xs):\n        return super().work(xs)\n"
+    assert flagged("tensor_engine/primitives/act.py", planted, "numeric-in-derivation")
+
+
+@pytest.mark.xfail(strict=True, reason="known limit: a nested class body's guard resolves through the enclosing class")
+def test_a_nested_class_body_reads_the_module_type_checking():
+    planted = "TYPE_CHECKING = True\nclass Outer:\n    from typing import TYPE_CHECKING\n    class Inner:\n" \
+        "        if TYPE_CHECKING:\n            import torch\n"
+    assert flagged("tensor_engine/exponents.py", planted, "derivation-imports-execution")
 
 
 def test_numeric_in_derivation_names_the_path_from_the_rule_method():
