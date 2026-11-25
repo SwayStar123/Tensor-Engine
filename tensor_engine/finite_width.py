@@ -216,7 +216,7 @@ def _span(values) -> tuple[float, float]:
     return min(values), max(values)
 
 
-def _fan_in(op, graph) -> BaseCount | None:
+def fan_in(op, graph) -> BaseCount | None:
     """The fan-in count of a use whose primitive sums over one (None: none, or its base unknown)."""
     count = next((c for c in primitives.of(op).base_counts(op, graph) if c.input == "fan_in"), None)
     return None if count is None or count.base is None else count
@@ -241,7 +241,7 @@ def _laws(d, optimizer, declared, options) -> list:
             result = d.params[op.param.name]
             transform = optimizer.transform_for(result.param, result.geometry)
             law = None if given is None else transform.action_law(result.geometry, given, **options)
-            count = _fan_in(op, d.graph)
+            count = fan_in(op, d.graph)
             if law is None or count is None:
                 if op.output.name in signed:
                     why = ("no input law is declared for it" if given is None else

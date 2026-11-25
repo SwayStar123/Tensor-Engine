@@ -317,8 +317,9 @@ equivalent, first steps included.
 
 ### Architecture lint
 
-`lint(model, optimizer)` (a `Graph` or a `Traced`) ranks what the engine derives into findings, each with the
-affected parameters, the structural reason, the scaling and the design change that removes it:
+`lint(model, optimizer)` (a `Graph` or a `Traced`; `scale=` the target's axis values, for the findings that depend on
+it) ranks what the engine derives into findings, each with the affected parameters, the structural reason, the scaling
+and the design change that removes it:
 
 ```python
 from tensor_engine import lint
@@ -333,7 +334,9 @@ checked against autograd) or whose changes the loss is invariant to (the same pa
 primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
 never reads; stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
-whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
+whose data exposure vanishes along a ray (routed experts as N grows with k fixed: `starved` without `training=`,
+`exposure` with it); sign-like reads before
+their finite-width coherence crossover at the target (`scale=`, `finite_width`); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
 from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
@@ -356,7 +359,7 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   unread: todo); gauges as for Llama, the router moving with its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's
   q and k each cancelled by their norm. The router's top-k margin is `vanishing` against its trained scale (n^-1/2 at
   init, Θ(1) per step: the first steps re-rank; `docs/findings.md`, routing). With the experts growing at k = 2 the
-  experts are `starved`; the router too under normalised weights, not under the default raw softmax weights (checked on
+  experts' exposure falls as k/N: `starved` without `training=`, informational `exposure` with it (the demo passes it); the router's too under normalised weights, not under the default raw softmax weights (checked on
   the real models; its routed write, ~k/N of an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's
   init stays at its per-axis product, below its joint stable bound (`not_maximal`), because the joint-ray derivation's
   stream sweep does not settle. DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
