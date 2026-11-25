@@ -73,7 +73,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
-from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
+from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
@@ -1687,6 +1687,12 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
+
+
+def shown_values(weights) -> Map:
+    """How a sum over keys weighted by ``weights`` reads its values (`index_map`): at every key position where each row
+    shows every key, else at those a row shows (some)."""
+    return Map("all") if visible_keys(weights) is None else Map(("window", False))
 
 
 def visible_keys(t) -> KeyRestriction | None:

@@ -10,10 +10,10 @@ Stage 2 A2 of P0.14: each tensor's positions (exact extent, count, `on_sequence`
 (`index_maps.extents`), so extents pass attention (the queries'), residual broadcasts (a side of at least two
 positions sets it), reductions, pools and slices; a traced input axis that does not grow is its traced extent. #442's
 `h[:, -16:-1].mean(1)` and `h[:, :1].mean(1)` reads are now placed: the patches' and the class token's eps are
-two-sided at the measured depth slopes (`test_unread_positions`). Found by the read probe, which A1's head failed: a
-causal softmax's first query row (one visible key) and a keymask row with none pass no gradient, nor does a delta
-rule's decay at the first position, so a read placed at chosen rows is not proven through them (every row read stays
-proven). Corrections, no derivation golden moved: a pool's input is read at some positions, not all (its last
+two-sided at the measured depth slopes (`test_unread_positions`). The read probe now also checks an every-position
+read (`must` None, but its `missing`): an attention's values were claimed read at every key for one query's row; a
+row reads only the keys it shows, so under a key restriction (a causal mask) the values are read at some positions
+(`base.shown_values`, also for a keyed mix). Corrections, no derivation golden moved: a pool's input is read at some positions, not all (its last
 incomplete block is dropped); a position reduction without keepdim has no position axis (`FREE`, the same absolute
 count); a broadcast's undecided side reads only the anchors both agree on (its one position is 0 and -1 alike).
 
@@ -23,7 +23,12 @@ Stage 2 A1 of P0.14: `index_maps` pulls the loss's reads back through each op's 
 positions and feature parts alike, with an unknown read (`TOP`) distinct from every position (`ALL`). A feature concat
 read through a slice of p's half (`cat([p, q], -1)[..., :w]`) sent q its O(1) part: q's edge is now read at no feature
 and sends none, so q's eps follows its live n^-1 gradient (measured, two-sided). The oracle's `index_map` probe found
-`zero` declared to read its input wherever its output is read; it reads none. Derivation goldens unchanged.
+`zero` declared to read its input wherever its output is read; it reads none. Its corpus pass refuted four more, all
+"every position read" defaults: a causal softmax's first query row is a constant one-hot, so its scores' first position
+is never read (a class token read through causal attention sends W_q, W_k nothing); a delta rule's decay at the first
+position scales a zero state; a top-k selector sends no gradient; a positions concat without a recorded axis is
+placed by parts. A read now carries the positions missing from "every" (`Reads.missing`), so the scores' read count
+keeps its seq scale. Derivation goldens unchanged.
 
 ## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
 

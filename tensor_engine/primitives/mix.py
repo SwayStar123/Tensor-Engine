@@ -39,7 +39,7 @@ from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled,
-                   weights_logits)
+                   shown_values, weights_logits)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -258,8 +258,10 @@ class Mix(Primitive):
     sums = Sums.DECLARED
 
     def index_map(self, op):
-        # with `keys`, the values at the key positions are read, not just this position's
-        return position_wise(op) if op.attrs.get("keys") is None else IndexMap((Map(keys="all"), Map("all")), None)
+        # with `keys`, the values at the key positions a weights' row shows are read (all, unrestricted)
+        if op.attrs.get("keys") is None:
+            return position_wise(op)
+        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them

@@ -25,7 +25,7 @@ from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   rescaled, same_axes, weights_logits)
+                   rescaled, same_axes, shown_values, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -52,8 +52,8 @@ class Attend(Primitive):
     unit_constant = True
 
     def index_map(self, op):
-        # at the queries (the weights' keys and the values' positions read whole)
-        return IndexMap((Map(keys="all"), Map("all")), None)
+        # at the queries: the weights' keys read whole, the values at the keys a row shows (all, unrestricted)
+        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
 
     def axis_links(self, op):
         links = same_axes(op, [1])                       # the output has v's dims; probs prefix them

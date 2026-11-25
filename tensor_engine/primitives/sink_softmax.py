@@ -53,7 +53,7 @@ class SinkSoftmax(Primitive):
     layout_preserving = True
 
     def index_map(self, op):
-        return IndexMap((Map(keys="normalise"),), None)        # over the keys of each query
+        return IndexMap((Map(keys="all"),), None)        # over the keys of each query
 
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims

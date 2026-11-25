@@ -443,8 +443,10 @@ class DeltaRule(Primitive):
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
     def index_map(self, op):
-        # a causal scan, one output per position; the decay acts on the state before each
-        return IndexMap(tuple(Map("earlier" if slot == "decay" else "prefix") for slot in op.attrs["slots"]), None)
+        # o_t reads q_t, and k, v, beta up to t through the state; a decay scales the state, zero before the first
+        # position, so its first is never read
+        return IndexMap(tuple(Map() if slot == "q" else Map("prefix", lag=int(slot == "decay"))
+                              for slot in op.attrs["slots"]), None)
 
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
