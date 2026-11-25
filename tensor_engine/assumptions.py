@@ -829,16 +829,23 @@ BACKWARD_ALIGNMENT = Stated(
     unverifiable=Unverifiable.TRAINING
 )
 
-MULTIPLIER_SCALE_BOUNDS = Stated(
-    "multiplier scale bounds",
+MULTIPLIER_SCALE_BOUNDS_ALONG_AXES = Stated(
+    "multiplier scale bounds along the axes",
     "For every vector to which the multiplier exponent sigma is applied (activations, input changes and "
     "backward gradients), its entrywise multiplier w satisfies c N^(2 sigma) <= w_i^2 <= C N^(2 sigma), "
-    "with 0 < c <= C < infinity independent of coordinate and scale N. These bounds give the claimed "
+    "with 0 < c <= C < infinity independent of coordinate, scale N and step. These bounds give the claimed "
     "two-sided RMS scale. The multiplier's own RMS does not establish them: zeros can erase a vector's "
-    "support. Stated for learned gains, loaded tables, and a zero or non-finite factor or recorded entry; a "
-    "constant or derived factor times nonzero finite recorded entries meets them by construction (`Scale.stated`).",
-    consequence=("gain_forward", "gain_backward"),
+    "support. No finite build bounds c and C along an axis, and a learned gain moves in training.",
     unverifiable=Unverifiable.LIMIT
+)
+MULTIPLIER_SCALE_BOUNDS = Stated(
+    "multiplier scale bounds",
+    "at init on the base build, every entry of each multiplier it is stated on (a learned gain as used, a loaded "
+    "table times its factor, a zero or non-finite factor or recorded entry) is nonzero and finite: a zero entry "
+    "erases the vector's support at every c (`premise_checks.nonzero_multipliers`). A constant or derived factor "
+    "times nonzero finite recorded entries meets the bounds by construction (`Scale.stated`).",
+    consequence=("gain_forward", "gain_backward"),
+    check=Check("nonzero_multipliers"), remainder=MULTIPLIER_SCALE_BOUNDS_ALONG_AXES
 )
 
 CONTRACT_FORWARD_PRODUCT_LAW = Stated(
@@ -1034,7 +1041,8 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
     "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
     "coherence the per-block deviation is L^-(1 - beta/2), outside the claim, and the check is not applied. An update "
-    "without the applied check states `grown response unchecked`.",
+    "without the applied check states `grown response unchecked`. One build's deviation fixes no K uniform over "
+    "depth and training.",
     consequence=("forced_response_near_identity",),
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
     unverifiable=Unverifiable.LIMIT
@@ -1435,7 +1443,7 @@ DECAY_EQUILIBRIUM = Stated(
     "counterexamples, unformalised): each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at "
     "a = 1 - Theta(1/N)) or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous "
     "|<W_t,u_t>| / (|W_t| |u_t|) is not the criterion; c_eff (expectations) or the signed radius-weighted time "
-    "average is.",
+    "average is. It forms over the decay's memory 1 / (1 - a) steps, far beyond a check's few.",
     consequence=("weight_decay_equilibrium",),
     special_cases=("decay_tangent_momentum",),
     unverifiable=Unverifiable.TRAINING
@@ -1453,13 +1461,21 @@ DECAY_EQUILIBRIUM_TANGENT = Stated(
     unverifiable=Unverifiable.TRAINING
 )
 
+DECAY_PRODUCT = Check("decay_product")     # shared by the premises on a rendered group's lr wd
+
+DECAY_STEP_STATIONARITY_IN_TRAINING = Stated(
+    "decay step stationarity in training",
+    "A derived decay's equilibrium reads a stationary update size: E|u_t|^2 -> U^2 at the step's derived scale, "
+    "at a constant lr over the decay's memory 1 / (1 - a) (`weight_decay_equilibrium`, `decay_tangent_momentum`). "
+    "U is a fixed-point self-consistency, not an input: scale-invariant gradients scale like 1 / R, so a linear "
+    "step's U depends on the radius it sets. A check's few steps are far shorter than that memory.",
+    unverifiable=Unverifiable.TRAINING
+)
 DECAY_STEP_STATIONARITY = Stated(
     "decay step stationarity",
-    "A derived decay's equilibrium reads a stationary update size: E|u_t|^2 -> U^2 at the step's derived scale, "
-    "at a constant lr over the decay's memory 1 / (1 - a), and 0 < lr wd < 1 at the base constants "
-    "(`weight_decay_equilibrium`, `decay_tangent_momentum`). U is a fixed-point self-consistency, not an input: "
-    "scale-invariant gradients scale like 1 / R, so a linear step's U depends on the radius it sets.",
-    unverifiable=Unverifiable.TRAINING
+    "at the base constants, every param group rendered for a derived decay has 0 < lr wd < 1, so a = 1 - lr wd is "
+    "the contraction its equilibrium reads (`weight_decay_equilibrium`; `premise_checks.decay_product`).",
+    check=DECAY_PRODUCT, remainder=DECAY_STEP_STATIONARITY_IN_TRAINING
 )
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
@@ -1675,14 +1691,19 @@ TWO_SCALE_SELECTION = Stated(
     "selection bias equal across the members. Its lr -> 0 limit differs (Propositions 17-18)",
     consequence=("route_two_scale",), unverifiable=Unverifiable.IDEALISED)
 
+RESONANT_TRAINED_CONSTANTS = Stated(
+    "resonant trained constants",
+    "boundary avoidance, two-scale selection and the margin reading take the base constants off p25's resonances of "
+    "trained components (an unverified gpt-pro answer), each a choice of base constants of codimension one, not of "
+    "exponents, so stated, not refused: a router lr at which a trained contrast is identically zero (p25's G4A), and "
+    "a base lr at which another trained component sends the stream the scores read to 0 (every score then vanishes "
+    "at every router lr). Where these lie depends on the trajectory, which no finite run locates.",
+    unverifiable=Unverifiable.TRAINING)
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",
-    "boundary avoidance, two-scale selection and the margin reading take the base constants off p25's resonances (an "
-    "unverified gpt-pro answer), each a choice of base "
-    "constants of codimension one, not of exponents, so stated, not refused: lr * lambda = 1 where decoupled weight "
-    "decay is on (1 - lr lambda annihilates the scores' initial random component), a router lr at which a trained "
-    "contrast is identically zero (p25's G4A), and a base lr at which another trained component sends the stream the "
-    "scores read to 0 (every score then vanishes at every router lr)", unverifiable=Unverifiable.TRAINING)
+    "at the base constants, no param group rendered with decoupled weight decay for a parameter the ranked scores "
+    "are computed from has lr wd = 1 (1 - lr wd annihilates the scores' initial random component; "
+    "`premise_checks.decay_product`).", check=DECAY_PRODUCT, remainder=RESONANT_TRAINED_CONSTANTS)
 
 POLAR_ROUTER_ROWS = Stated(
     "polar router rows",
@@ -1957,14 +1978,17 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "loss, one Adam step, fixed large L). That answer's section 9 plausibility discussion covers only a depth-first "
     "limit with bounded phi' and phi'' "
     "and a final-output loss; it establishes no transport bound and gives no plausibility argument for ReLU or "
-    "joint width-depth limits. The engine enforces none of these restrictions",
+    "joint width-depth limits. The engine enforces none of these restrictions. Any build's finite norms meet some "
+    "K: no finite build shows one free of depth.",
     special_cases=("ngpt_transport_local",), unverifiable=Unverifiable.LIMIT)
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "init stream/branch orthogonality",
     "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
-    "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)",
+    "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`). The "
+    "reading is the width-before-depth limit, which no build reaches; the per-layer init cosine is "
+    "`uncorrelated_writes`'s where stated",
     unverifiable=Unverifiable.LIMIT)
 
 SYMMETRIC_ACT_INPUT = Stated(

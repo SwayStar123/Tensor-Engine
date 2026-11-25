@@ -1899,6 +1899,11 @@ class ShippedModel:
         from ``data``)."""
         return None
 
+    @property
+    def rules(self) -> dict:
+        """The rendered rules (`parameterize`) its groups are rendered by, as `UserModule.rules`."""
+        return parameterize(self.derivation, self.optimizer)
+
     def transform(self, name: str):
         """The transform parameter ``name``'s updates run (`Optimizer.transform_for`)."""
         r = self.derivation.params[name]
