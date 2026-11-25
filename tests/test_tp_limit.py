@@ -34,12 +34,20 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
                                       take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from . import bands
 from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, growing_rank, limit_vs_finite,
                         linear_cubic, log_slope, norm_on_tape, participation, record_muon, series_at)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
                         mlp_unequal_sides, mlp_zero_readout, unit)
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
+SEEDS = 8       # independent seeds of each of the limit and the finite network, the replicates of their RMS ratio
+
+
+def _rms_ratio_band(finite_squares, limit_squares, tests: int) -> float:
+    """Half-width for an RMS ratio sqrt(mean(finite) / mean(limit)) about 1, from the per-seed mean squares of the two
+    independent runs: half the relative band of the ratio of their means."""
+    return math.hypot(bands.mean_rel(finite_squares, tests), bands.mean_rel(limit_squares, tests)) / 2
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 
@@ -549,8 +557,7 @@ def test_gaussian_fill_is_the_basis_span_over_the_particles():
 
 @pytest.mark.slow
 def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
-    """At a small fill the limit's step-4 residual changes are the executed network's (seed spread about 3% on each
-    side). The q / k norm gains' steps are undamped (eps at their r^-1/2 init gradient): that gradient's unknown part,
+    """At a small fill the limit's step-4 residual changes are the executed network's (within the seeds' band). The q / k norm gains' steps are undamped (eps at their r^-1/2 init gradient): that gradient's unknown part,
     read through an LLN sum, climbs r^1/2 a step, so step 4 is decided only with orders kept 3/2 below each lead."""
     g = deep_transformer()
     d = derive_for(g, ADAM, init_independent_of=("depth",))
@@ -571,12 +578,11 @@ def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
                          base_depth={"stream": 1}, base_lr=0.02, seed=seed)
         return {name: [rms(f["values"][4][(name, layer)] - f["values"][3][(name, layer)]) ** 2 for layer in range(4)]
                 for name in names}
-    lims, fins = [limit_sq(s) for s in range(2)], [finite_sq(s) for s in range(3)]
-    lim_sq = {name: sum(x for r in lims for x in r[name]) for name in names}
-    fin_sq = {name: sum(x for r in fins for x in r[name]) for name in names}
+    lims, fins = [limit_sq(s) for s in range(SEEDS)], [finite_sq(s) for s in range(SEEDS)]
     for name in names:
-        lim, fin = math.sqrt(lim_sq[name] / (2 * 4)), math.sqrt(fin_sq[name] / (3 * 4))
-        assert abs(fin / lim - 1) < 0.08, (name, fin, lim)
+        lim_sq, fin_sq = ([sum(r[name]) for r in runs] for runs in (lims, fins))        # per seed, over the 4 layers
+        lim, fin = math.sqrt(sum(lim_sq) / len(lim_sq)), math.sqrt(sum(fin_sq) / len(fin_sq))
+        assert abs(fin / lim - 1) < _rms_ratio_band(fin_sq, lim_sq, len(names)), (name, fin, lim)
 
 
 def test_muon_core_is_newton_schulz_on_the_span():
@@ -590,20 +596,22 @@ def test_muon_core_is_newton_schulz_on_the_span():
 
 @pytest.mark.parametrize("opt, lr", [(SGD, 0.5), (ADAM, 0.02)], ids=["sgd", "adam"])
 def test_finite_width_converges_to_the_limit(opt, lr):
-    """Feature and logit changes after 2 steps at width ratio 64 are within a few % of the limit."""
+    """Feature and logit changes after 2 steps at width ratio 64 are the limit's, within the seeds' band."""
     g = mlp(depth=2)
     d = derive_for(g, opt)
     rules = parameterize(d, opt)
     eps = 1e-12
     traces = [LimitModel(g, d, rules, opt, MLP_BASE, base_lr=lr, base_eps=eps, virtual=256, sample=1024, seed=s)
-              .train(TOKENS, TARGETS, 2) for s in range(2)]
+              .train(TOKENS, TARGETS, 2) for s in range(SEEDS)]
     fins = [finite_trace(g, d, rules, opt, MLP_BASE, {"width": 64.0}, TOKENS, TARGETS, 2, base_lr=lr,
                          base_eps=eps, seed=s)
-            for s in range(3)]
-    for key in [("h0", 0), ("h1", 0), ("W_out", 0)]:
-        lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)
-        fin = math.sqrt(sum(rms(f["values"][2][key] - f["values"][0][key]) ** 2 for f in fins) / 3)
-        assert abs(fin / lim - 1) < 0.06, (key, fin, lim)
+            for s in range(SEEDS)]
+    keys = [("h0", 0), ("h1", 0), ("W_out", 0)]
+    for key in keys:
+        lim_sq = [(t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces]
+        fin_sq = [rms(f["values"][2][key] - f["values"][0][key]) ** 2 for f in fins]
+        lim, fin = math.sqrt(sum(lim_sq) / SEEDS), math.sqrt(sum(fin_sq) / SEEDS)
+        assert abs(fin / lim - 1) < _rms_ratio_band(fin_sq, lim_sq, len(keys)), (key, fin, lim)
 
 
 def _sgd_limit(**kwargs):
@@ -662,18 +670,21 @@ def test_limit_runs_the_executors_network():
     tokens, targets = _tf_data()
     base, ratios = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "ctx": 4}, {"depth_outer": 2.0}
     lims = [LimitModel(g, d, rules, SGD, base, {"stream": 1}, ratios, base_lr=0.5, virtual=128, seed=s)
-            .train(tokens, targets, 1) for s in range(2)]
+            .train(tokens, targets, 1) for s in range(SEEDS)]
     fins = [finite_trace(g, d, rules, SGD, base, {"width": 64.0, **ratios}, tokens, targets, 1,
-                         base_depth={"stream": 1}, base_lr=0.5, seed=s) for s in range(2)]
+                         base_depth={"stream": 1}, base_lr=0.5, seed=s) for s in range(SEEDS)]
     inputs = {t.name for t in g.tensors.values() if t.producer is None}
     assert {k for k in lims[0].values[0] if k[0] not in inputs} == set(fins[0]["values"][0])
     assert ("attn", 1) in fins[0]["values"][0]                         # two blocks: depth_outer = 2
+    compared = []
     for t in (0, 1):
         for key in fins[0]["values"][t]:
-            lim = math.sqrt(sum(tr.values[t][key].value_rms(64) ** 2 for tr in lims) / 2)
-            fin = math.sqrt(sum(rms(f["values"][t][key]) ** 2 for f in fins) / 2)
-            if lim > 0.1:
-                assert abs(fin / lim - 1) < 0.06, (t, key, fin, lim)
+            lim_sq = [tr.values[t][key].value_rms(64) ** 2 for tr in lims]
+            if math.sqrt(sum(lim_sq) / SEEDS) > 0.1:
+                compared.append((t, key, [rms(f["values"][t][key]) ** 2 for f in fins], lim_sq))
+    for t, key, fin_sq, lim_sq in compared:
+        lim, fin = math.sqrt(sum(lim_sq) / SEEDS), math.sqrt(sum(fin_sq) / SEEDS)
+        assert abs(fin / lim - 1) < _rms_ratio_band(fin_sq, lim_sq, len(compared)), (t, key, fin, lim)
 
 
 def test_logits_at_init_are_a_fluctuation():

@@ -23,6 +23,7 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
+from tests import bands
 
 D = torch.float64
 D_IN = 3
@@ -184,7 +185,7 @@ def test_sharpness_atom_when_degenerate():
     thetas = torch.tensor([1 / eta, -1 / eta, 0.3], dtype=D)
     rows = _limit_rows(u0, v0, thetas, xis, eta, 3)
     h2 = rows[2][0][:, 0]
-    assert abs(float((h2.abs() < 1e-12).to(D).mean()) - 3 / 8) < 0.005
+    assert abs(float((h2.abs() < 1e-12).to(D).mean()) - 3 / 8) < bands.proportion(N, 3 / 8)
     h1 = rows[1][0][:, 0]
     assert float((h1.abs() < 1e-12).to(D).mean()) < 1e-5                # step 1 has no atom, as proved
     # nondegeneracy fails exactly there: eta^2 theta_0^2 xi^2 = 1 = B^2 d for the all-active pattern

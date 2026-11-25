@@ -18,6 +18,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
 
 from tensor_engine.model_zoo.models import deep_transformer
+from tests import bands
 from tests.cached import cache
 
 
@@ -71,7 +72,9 @@ def test_activation_constants_match_closed_forms():
     # a non-zero mean creates correlation between independent positions: silu's (E silu)^2 / E silu^2
     z = np.random.default_rng(0).standard_normal(2_000_000)
     silu = z / (1 + np.exp(-z))
-    assert abs(act_corr("silu", 1.0, 0.0) - silu.mean() ** 2 / (silu ** 2).mean()) < 2e-3
+    mean, second = silu.mean(), (silu ** 2).mean()
+    influence = mean ** 2 / second * (2 * silu / mean - silu ** 2 / second)       # the ratio's delta-method draws
+    assert abs(act_corr("silu", 1.0, 0.0) - mean ** 2 / second) < bands.mean(influence)
     # sin: E sin(s z)^2 = (1 - exp(-2 s^2)) / 2; E sin(x) sin(y) = exp(-s^2) sinh(rho s^2) for correlated inputs
     for s in (0.5, 1.0, 2.0):
         assert abs(act_rms("sin", s) - math.sqrt((1 - math.exp(-2 * s * s)) / 2)) < 1e-6

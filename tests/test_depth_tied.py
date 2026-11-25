@@ -11,6 +11,7 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
 import functools
+import statistics
 from dataclasses import replace
 from fractions import Fraction
 
@@ -25,7 +26,7 @@ from tensor_engine.primitives import differs_at_init, of
 from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identical_share
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
-from tests import slope_null
+from tests import bands, slope_null
 from tests.known_misses import listed
 from tests.slope_null import SEEDS_PER_SET, SETS
 
@@ -308,6 +309,11 @@ def test_per_layer_buffers_differ_fails_where_they_coincide_and_stays_stated():
     assert _stream_slope(g, derivation, coincide=True) > forward + 0.4
 
 
+def _centred(slopes, exponent: float, tests: int) -> bool:
+    """The slopes' mean within its band (over independent seeds) of ``exponent``."""
+    return abs(statistics.fmean(slopes) - exponent) < bands.mean(slopes, tests)
+
+
 def _buffered_branch() -> Graph:
     """Frozen blocks writing L^-1 (W_l c + b_l): a per-block random branch shifted by a per-layer buffer."""
     g = Graph()
@@ -356,8 +362,9 @@ def test_a_buffered_part_of_a_random_write_is_a_bound_and_its_fading_is_reported
     bound = identical_share(op, d) - d.forward["stream"]
     assert attained.strictly_below(bound)
     assert roles.buffered_parts(g) == ["res"]
-    assert abs(_buffered_sum_slope(g, d, False) - float(attained.get("depth"))) < 0.1
-    assert abs(_buffered_sum_slope(g, d, True) - float(bound.get("depth"))) < 0.1
+    for coincide, exponent in ((False, attained), (True, bound)):
+        slopes = [_buffered_sum_slope(g, d, coincide, seed) for seed in range(SETS)]
+        assert _centred(slopes, float(exponent.get("depth")), tests=2), (coincide, slopes)
     (fading,) = [f for f in lint(g, derivation=d) if f.kind == "fading"]
     assert fading.params == ("W",)
     assert any(s.name == "per-layer buffers coincide" and "divisor" in s.statement for s in d.stated)
@@ -485,8 +492,9 @@ def test_a_buffer_in_the_write_weights_makes_the_coherent_part_a_bound_and_is_re
     op = g.tensors["res"].producer
     attained = float((of(op).depth_share(op, d).init - d.forward["stream"]).get("depth"))
     bound = float((identical_share(op, d) - d.forward["stream"]).get("depth"))
-    assert abs(_weighed_sum_slope(g, d, True) - bound) < 0.1
-    assert abs(_weighed_sum_slope(g, d, False) - attained) < 0.1 and attained < bound - 0.4
+    seeds = range(SETS)
+    assert _centred(_weighed_sum_slopes(g, d, True, seeds), bound, tests=2)
+    assert _centred(_weighed_sum_slopes(g, d, False, seeds), attained, tests=2) and attained < bound - 0.4
     assert "nondegenerate" in d.assumptions.desiderata
     assert any(s.name == "per-layer buffers coincide" for s in d.stated)
     assert any(isinstance(i, NotMaximal) and i.startswith("res: the per-layer") for i in d.issues)
@@ -863,12 +871,16 @@ def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
             assert (p == p[0]).all()
             continue
         assert abs(p.mean()) < 4 * p.std() / len(p) ** 0.5
-        assert abs(p.pow(2).mean().sqrt() / constant[name][0] - 1) < 0.1, name
         if InitLaw(init_law) == InitLaw.ORTHOGONAL:     # one random direction: its norm is exactly the scale's
             assert abs(p.norm() / (constant[name][0] * len(p) ** 0.5) - 1) < 1e-4, name
         else:
-            kurtosis = ((p - p.mean()) ** 4).mean() / p.var(unbiased=False) ** 2
-            assert abs(kurtosis.item() - ENTRY_KURTOSIS[InitLaw(init_law)]) < 0.4, (name, kurtosis)
+            entry = ENTRY_KURTOSIS[InitLaw(init_law)]
+            rms = bands.second_moment_rel(len(p), entry, tests=6) / 2        # the rms of i.i.d. entries
+            assert abs(p.pow(2).mean().sqrt() / constant[name][0] - 1) < rms, name
+            standard = ((p - p.mean()) / p.std(unbiased=False)).double()
+            kurtosis = standard.pow(4).mean().item()
+            influence = standard.pow(4) - 2 * kurtosis * standard.pow(2) + kurtosis    # the kurtosis' delta-method draws
+            assert abs(kurtosis - entry) < bands.mean(influence, tests=6), (name, kurtosis)
 
 
 def test_a_drawn_gain_refuses_the_readings_of_a_known_value():

@@ -33,6 +33,7 @@ from tensor_engine.update_norms import (ADAMUON, BALANCED_POSITION_SUM, BLOCK_MO
                                         NORMUON_STEP, SIGN_RANK_ONE_STEP, SIGN_TERM_COUNT,
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
                                         clip_factor, score_clip_factors)
+from tests import bands
 from tests.patching import patch_claim, with_constants, without_facts
 from tests.rank_counts import with_base_counts
 
@@ -522,11 +523,11 @@ def test_post_moment_rank_one_gradients_give_rank_one_steps():
     assert PostSecondMoment(Orthogonal(rank="one"), "entry").structure == "aligned"
 
 
-def _post_moment_sizes(t, rank, sizes, steps=3):
+def _post_moment_sizes(t, rank, sizes, steps=3, replicate=0):
     """(entry RMS, RMS of sqrt(V)) of ``t``'s executed step after ``steps`` fresh full-rank or rank-one gradients."""
     entries, roots = [], []
     for size in sizes:
-        gen = torch.Generator().manual_seed(size)
+        gen = torch.Generator().manual_seed(size + 1000 * replicate)
         state = {}
         for step in range(1, steps + 1):
             g = (torch.randn(size, size, generator=gen, dtype=torch.double) if rank == "full" else
@@ -552,11 +553,13 @@ def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_
     for rank, inner_slope, momentum in (("full", -0.5, 0.95), ("one", -1.0, 0.0)):
         for block, sign in (("rows", False), ("entry", True)):
             t = PostSecondMoment((SignOrthogonal if sign else Orthogonal)(rank=rank, momentum=momentum), block)
-            entries, roots = _post_moment_sizes(t, rank, sizes)
+            runs = [_post_moment_sizes(t, rank, sizes, replicate=r) for r in range(8)]
+            entries, roots = runs[0]
             # null spread over 40 seeds: max/min of the entries <= 1.16 (a rank-one row's mean square fluctuates by
             # sqrt(2 / 32) at the smallest size), the slope's offset from the inner's <= 0.024 (finite size)
             assert max(entries) <= (1 - t.beta) ** -0.5 and max(entries) / min(entries) < 1.25, (rank, block, entries)
-            assert _slope(sizes, roots) == pytest.approx(inner_slope, abs=0.05), (rank, block, roots)
+            slopes = [_slope(sizes, run[1]) for run in runs]        # independent gradient draws
+            assert abs(np.mean(slopes) - inner_slope) < bands.mean(slopes, tests=4), (rank, block, slopes)
             assert t.entry(Mono.of(gradient=1), n, n) == ONE
 
 

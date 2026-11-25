@@ -410,7 +410,7 @@ def test_coherent_contract_identity_on_the_executed_contract():
     assert torch.allclose(scores, factor * (a * b).sum(-1), rtol=1e-12)
     rho = gq * gk * s ** 2 * din                            # E[a_c b_c] = gq gk s^2 E||x||^2
     mean = factor * d * rho
-    assert abs(scores.mean().item() / mean - 1) < bands.mean_rel(scores)
+    assert abs(scores.mean().item() / mean - 1) < bands.mean_rel(scores.numpy())
     assert (scores ** 2).mean().item() >= mean ** 2
 
 
@@ -548,7 +548,7 @@ def test_self_contraction_second_moment_and_cauchy_schwarz():
         exact = factor ** 2 * (d ** 2 * s ** 4 + d * (kappa - 1) * s ** 4)
         sq = Sqq.pow(2)
         rounding = N * torch.finfo(sq.dtype).eps        # the constant Rademacher square has no sampling spread
-        assert math.isclose(sq.mean().item(), exact, rel_tol=bands.mean_rel(sq, tests=2) + rounding), kind
+        assert math.isclose(sq.mean().item(), exact, rel_tol=bands.mean_rel(sq.numpy(), tests=2) + rounding), kind
 
 
 # ----- `contract_init_forward`, conditional on the block's input (T14 part C) --------------------------------------

@@ -26,6 +26,7 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
+from tests import bands
 from tests.known_misses import listed
 
 from .tp_kappa_helpers import (BATCH, CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SEQ, Z,
@@ -59,7 +60,7 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
         return torch.cat(blocks, 1)
     source = kappa.Unbounded("own bound", _estimate(side(1.0)))
     paired = kappa.ratio(source, kappa.Unbounded("own bound", _estimate(side(2.0))))
-    assert paired.value == pytest.approx(0.5, abs=0.02), paired
+    assert paired.value == pytest.approx(0.5, abs=bands.t(32 - 1) * paired.se), paired       # 32 replicas
     assert paired.bounds[0] <= 0.5 <= paired.bounds[1] and paired.bounds[1] - paired.bounds[0] < 0.15, paired
     unshared = kappa.ratio(source, _estimate(side(2.0, widths=(1.0, 1.0, 1.0))))
     assert unshared.bounds[1] - unshared.bounds[0] > 5 * (paired.bounds[1] - paired.bounds[0]), unshared
@@ -622,7 +623,8 @@ def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
     estimated = torch.tensor([kappa._delta(lambda m: m[1] / m[0], torch.stack((x, y), 1))[2] for x, y in zip(a, b)])
     tolerance = Z * realised.std().item() / math.sqrt(len(realised)) + 3 * (0.04 / 8) ** 2
     assert abs(realised.mean().item() - estimated.mean().item()) <= tolerance
-    assert abs(estimated.mean().item() - 0.005) <= 0.001
+    bias = 0.04 / 8                                  # Var a / R; the estimate's mean carries E[a-bar^-3] = 1 + 6 Var a / R
+    assert abs(estimated.mean().item() - bias) <= bands.mean(estimated.tolist()) + 6 * bias ** 2
 
 
 def test_the_particle_bias_from_three_widths_is_exact_to_second_order_and_bounded():

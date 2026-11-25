@@ -1168,13 +1168,13 @@ def test_every_primitive_declares_what_its_rules_read_as_independent():
         type("Custom", (Primitive,), {"kind": "custom"})().dependence(None)
 
 
-def _rms_at(traced, derivation, width: int, seed: int = 0) -> dict[str, list[float]]:
-    """The executed module's init RMS of every tensor at ``width``, and the model."""
+def _rms_at(traced, derivation, width: int, seed: int = 0, batch: int = 512) -> dict[str, list[float]]:
+    """The executed module's init RMS of every tensor at ``width`` over a batch of tokens, and the model."""
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     torch.manual_seed(seed)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, traced.ratios({"width": width}), {})).double()
-    return _measured_rms(model), model
+    return _measured_rms(model, batch), model
 
 
 def _reduced(reduce, size=lambda width: 1):
@@ -1235,7 +1235,7 @@ def test_a_sum_over_a_group_an_rms_norm_scales_keeps_its_clt_moment():
 
 def test_a_mean_of_entries_sharing_a_mean_over_the_width_is_a_law_of_large_numbers_sum():
     """mean(relu(z)) over the width tends to E relu(z) (Theta(1)), not n^-1/2: the derivation reads it coherent, as
-    executed (rms ratio ~1 from width 64 to 1024); its CLT init moment rejects."""
+    executed (mean square ratio ~1 from width 64 to 1024, up to the finite-width k / n); its CLT init moment rejects."""
     from tensor_engine.exponents import ONE
     traced = _reduced(lambda m, x: F.relu(x).mean(-1, keepdim=True))
     derivation = derive_for(traced.graph, ADAM)
@@ -1243,9 +1243,11 @@ def test_a_mean_of_entries_sharing_a_mean_over_the_width_is_a_law_of_large_numbe
     (found,) = correlated_operands(traced.graph)[0]
     assert found.derived and str(found) == ("mean: feature_reduce reads its sum as a CLT sum, but it is coherent at "
                                             "init (no flip of a.weight makes its entries odd)")
-    small, model = _rms_at(traced, derivation, 64)
-    large, _ = _rms_at(traced, derivation, 1024)
-    assert abs(large["mean"][0] / small["mean"][0] - 1) < 0.05
+    small, large = ([_rms_at(traced, derivation, width, seed, batch=16)[0]["mean"][0] ** 2 for seed in range(SEEDS)]
+                    for width in (64, 1024))
+    k = math.pi - 1     # Var relu(z) / E[relu(z)]^2: a mean over n entries has mean square mu^2 (1 + k / n)
+    assert abs(np.mean(large) / np.mean(small) - (1 + k / 1024) / (1 + k / 64)) <= bands.ratio(large, small)
+    model = _rms_at(traced, derivation, 64, batch=1)[1]
     with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
