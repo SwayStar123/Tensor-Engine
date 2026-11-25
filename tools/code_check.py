@@ -10,6 +10,8 @@ from float-in-exact; on a `def` header it exempts the declaration, which mixed-b
 Limits: values are followed through names, aliases, element-wise unpacking and class attributes, not through
 containers, calls or data flow; reflection beyond `getattr` / `__import__` / `importlib` / eval / exec is unseen; a receiver with no
 resolvable binding (a parameter, a call's result) is judged by the rule's structural fallback, or not at all.
+bare-tolerance reads a tolerance's own arithmetic in ``abs(..) < tol`` and tolerance keywords: a number hidden in a
+call's result, a standard error under a name not like ``se``, or a bound written without ``abs`` is unseen.
 """
 from __future__ import annotations
 
@@ -51,7 +53,8 @@ MATH_CONSTANTS = {"math.pi", "math.e", "math.tau", "math.inf", "math.nan"}
 ROLE = re.compile(r"(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln_?\w?|layernorm|mlp|ffn|fc|proj|"
                   r"[qkvo]_proj|qkv|query|key|value|router|gate|experts?|up|down|readout|unembed|bias|weight|"
                   r"c_attn|c_proj|c_fc)\d*")         # one dotted component of a parameter or module name
-BUDGET = re.compile(r"#\s*budget:.*\bfindings \d{4}-\d{2}-\d{2}\b")  # a stated approximation budget: its finding
+BUDGET = re.compile(r"#\s*budget:.*\bfindings (\d{4}-\d{2}-\d{2})\b")  # a stated approximation budget: its finding
+FINDINGS = "docs/findings_log.md"                # the dated entries a budget cites
 BOUNDARY = re.compile(r"#\s*boundary:\s*float(?:\s*—|\s+-)\s+(.+)")
 NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buffers"}
 MODULE_ITERS = {"named_modules", "modules", "named_children", "children"}
@@ -1430,7 +1433,7 @@ def hand_z(project: Project, src: Source, node, depth=0) -> bool:
         return hand_z(project, found[0], found[1].value, depth + 1)
     if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
         return hand_z(project, src, node.left, depth) or hand_z(project, src, node.right, depth)
-    if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult)):
+    if not (isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Div))):
         return False
     factors = list(product_factors(project, src, node))
     written = any(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 2 and v == int(v)
@@ -1462,12 +1465,23 @@ def literal(project: Project, src: Source, node) -> bool:
 
 def parameter(project: Project, src: Source, b: Binding, tolerance: set) -> bool:
     """A constant the test also computes with (read outside the tolerance), or a `# budget:` constant: a stated
-    approximation budget, its reason in the comment."""
-    comment = src.comments.get(b.node.lineno, "")
-    if BUDGET.match(comment):
+    approximation budget whose cited findings entry names it."""
+    cited = BUDGET.match(src.comments.get(b.node.lineno, ""))
+    if cited and isinstance(b.node, ast.Name) and re.search(rf"\b{b.node.id}\b", findings().get(cited.group(1), "")):
         return True
     return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n not in tolerance and n.id == b.node.id
                and computed_with(project, src, n) and b in project.lookup(src, n) for n in src.nodes)
+
+
+@functools.cache
+def findings() -> dict[str, str]:
+    """{date: the text of that date's entries} of the findings log."""
+    out: dict[str, str] = defaultdict(str)
+    date = ""
+    for line in (ROOT / FINDINGS).read_text(encoding="utf-8").splitlines():
+        date = line[3:13] if line.startswith("## ") else date
+        out[date] += line + "\n"
+    return dict(out)
 
 
 def computed_with(project: Project, src: Source, node) -> bool:

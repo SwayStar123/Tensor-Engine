@@ -701,9 +701,12 @@ def test_mqa_random_limit():
     # (2) the conditional limit varies with the keys by a Theta(1) amount: there is no deterministic limit
     assert limits.std() > 0.02
     assert avgs.std() > 0.02
-    # std(avgs) ~ std(limits): the paired variance ratio (delta method on the rows' centred squares)
-    ratio = np.var(avgs) / np.var(limits)
-    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, (limits - limits.mean()) ** 2), ratio
+    # std(avgs) ~ std(limits): avgs = limits + an independent finite-width error, so Var avgs = Var limits + Var error
+    # (the paired ratio, delta method on the rows' centred squares)
+    error = avgs - limits
+    spread = (limits - limits.mean()) ** 2 + (error - error.mean()) ** 2
+    ratio = np.var(avgs) / spread.mean()
+    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, spread), ratio
     # tau = 0: all weights exactly 1/2 whatever the keys
     avg0, _ = _mqa_run(dh, m, 0.0, g)
     assert avg0 < 1e-30
@@ -734,9 +737,12 @@ def test_mqa_key_groups_random_limit(groups):
     avgs, limits = np.array(avgs), np.array(limits)
     assert np.abs(avgs - limits).max() < 0.025                               # the average of the conditional limits
     assert limits.std() > 0.01 and avgs.std() > 0.01                         # still random for a fixed number of key heads
-    # std(avgs) ~ std(limits): the paired variance ratio (delta method on the rows' centred squares)
-    ratio = np.var(avgs) / np.var(limits)
-    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, (limits - limits.mean()) ** 2, tests=2), ratio
+    # std(avgs) ~ std(limits): avgs = limits + an independent finite-width error, so Var avgs = Var limits + Var error
+    # (the paired ratio, delta method on the rows' centred squares)
+    error = avgs - limits
+    spread = (limits - limits.mean()) ** 2 + (error - error.mean()) ** 2
+    ratio = np.var(avgs) / spread.mean()
+    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, spread, tests=2), ratio
     single = np.array([_mqa_conditional_limit(torch.randn(2, dh, generator=g, dtype=D), tau, 20000, g) for _ in range(120)])
     # Var(h) / G: two independent samples' variances
     spread = math.hypot(_variance_band(limits, tests=2), _variance_band(single, tests=2) / groups)

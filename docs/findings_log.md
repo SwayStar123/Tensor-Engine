@@ -24,6 +24,8 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
     d = 8, eps = 4 (the old 2% passed by sampling luck). The test now checks both exactly.
   - The score-row law's row-energy error (plain 4%, sink 6.5% measured) has no derived bound: `SCORE_ENERGY_BUDGET`
     (`test_first_step_softmaxes`) states it as a budget.
+  - The mean-field accumulation (`accumulation_path`) misses the noisy-gradient sum by -1.1e-4 (sd 0.3) and -2.2e-3
+    (sd 1.0), 1.4 and 2.2 bands: `MEAN_FIELD_BUDGET` (`test_compounding_bias`) states the old 1% until it is derived.
   - Finite-size biases beyond the seed band, failing honestly: `test_rule_findings` logit-gain second/first
     (0.0038 vs band 0.0020) and lerp gap (0.4924 vs 0.5, band 0.0019); `test_update_norms` full-rank entry slope
     (0.0196 vs band 0.0052); `test_lineage` `_rotated_self` (rope phase, no derived deficit).

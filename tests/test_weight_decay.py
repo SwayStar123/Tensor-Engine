@@ -709,4 +709,4 @@ def test_sign_teacher_studentised_variance_is_calibrated_at_the_operating_point(
     spread = math.sqrt(df / (df - 2))
     low, high = bands.std_ratio(len(draws), tests=2)
     assert low * spread < zs.std().item() < high * spread, zs.std().item()
-    assert zs.abs().max().item() < bands.t(df, tests=2), zs.abs().max().item()
+    assert zs.abs().max().item() < bands.t(df, tests=2 * len(draws)), zs.abs().max().item()   # each draw a band
