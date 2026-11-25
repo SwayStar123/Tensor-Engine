@@ -151,7 +151,28 @@ def test_structural_zero_of_a_use_trace_is_exact():
                 coherence(s, g, 1)
         else:
             assert abs(coherence(s, g, 1).effective_uses - float(exact)) < 1e-14 < float(exact)
-    assert coherence(Uses(s_matrix, 0.0), Uses(equicorrelated(4, -1 / 3), 0.0), 1).effective_uses == 0.0
+    zero = coherence(Uses(s_matrix, 0.0), Uses(equicorrelated(4, -1 / 3), 0.0), 1)      # float(-1/3): within the band
+    assert zero.effective_uses == 0.0 and zero.rounded
+
+
+def test_a_use_trace_zeroed_in_the_band_is_reported():
+    """The 2^-48 band zeroes an exact positive trace: all-ones S, unit-diagonal G with off-diagonal -1 + 2^-51 has
+    tr(G S) = 2^-50 (master returned 0.0 silently); it is read as 0 and flagged, and the first-step context states
+    `USE_TRACE_ROUNDING`; an exact zero is not flagged."""
+    from tensor_engine.assumptions import USE_TRACE_ROUNDING
+    from tensor_engine.step_constants import StepContext
+    s = Uses(np.ones((2, 2)), 0.0)
+    g = Uses(np.array([[1.0, -1 + 2.0 ** -51], [-1 + 2.0 ** -51, 1.0]]), 0.0)
+    assert sum(Fraction(x) for x in g.within.ravel()) == Fraction(1, 2 ** 50)
+    found = coherence(s, g, 1)
+    assert found.effective_uses == 0.0 and found.rounded
+    exact = coherence(s, Uses(equicorrelated(2, -1.0), 0.0), 1)
+    assert exact.effective_uses == 0.0 and not exact.rounded
+    stated = {}
+    context = SimpleNamespace(uses_of=lambda stat: stat.uses, batch=1, state=lambda a: stated.setdefault(a))
+    found = StepContext.coherence(context, None, SimpleNamespace(uses=s), SimpleNamespace(uses=g, loss_kernel=g,
+                                                                                          gram=None))
+    assert found.rounded and USE_TRACE_ROUNDING in stated
 
 
 def test_one_sigma_is_exact():
@@ -173,22 +194,34 @@ def test_one_sigma_is_exact():
         assert isinstance(found, tuple) == (other == std), (std, other)
 
 
+def _momentum_reference(growth: float, beta: float, decay: float):
+    """`momentum_log_growth` at 400 digits from the float inputs (x = expm1 of the exact growth)."""
+    with mp.workdps(400):
+        x, e, dec = mp.expm1(mp.mpf(growth)), 1 - mp.mpf(beta), mp.mpf(decay)
+        y, d = x - e - dec, x - e * dec
+        if y * y + 4 * d < 0:
+            return mp.log(mp.mpf(beta) * (1 - dec)) / 2
+        return mp.log1p((y + mp.sqrt(y * y + 4 * d)) / 2)
+
+
 def test_momentum_log_growth_sign_and_value():
-    """Master: momentum_log_growth(1e-17, 0.0) returned 0.0 (exact growth 1e-17 > 0), so escape_steps raised."""
+    """Master: momentum_log_growth(1e-17, 0.0) returned 0.0 (exact growth 1e-17 > 0), so escape_steps raised; it
+    rounded x = expm1(growth) to a float first: (2^-60, 0, 2^-60) returned 0.0 (true ~2^-121), and many draws were an
+    ulp off."""
     rng = random.Random(6)
+    cases = [(2.0 ** -60, 0.0, 2.0 ** -60), (2.0 ** -1074, 0.0, 2.0 ** -1074), (1e-17, 0.0, 0.0), (0.0, 0.5, 0.1)]
     for _ in range(400):
         growth = rng.choice((10.0 ** rng.uniform(-17, -1), 0.0))      # 0: exactly no growth (review: was refused)
         beta = rng.choice([0.0, 10.0 ** rng.uniform(-17, -1), 1 - 10.0 ** rng.uniform(-9, -1), rng.random()])
-        decay = rng.choice([0.0, 10.0 ** rng.uniform(-17, -2)])
-        x, e, dec = mp.mpf(math.expm1(growth)), 1 - mp.mpf(beta), mp.mpf(decay)
-        y, d = x - e - dec, x - e * dec
-        if y * y + 4 * d < 0:
-            expected = mp.log(mp.mpf(beta) * (1 - dec)) / 2
-        else:
-            expected = mp.log1p((y + mp.sqrt(y * y + 4 * d)) / 2)
+        decay = rng.choice([0.0, 10.0 ** rng.uniform(-17, -2),
+                            float(Fraction(math.expm1(growth)) / (1 - Fraction(beta)))])     # x ~ e decay: d ~ 0
+        cases.append((growth, beta, decay if decay < 1 else 0.0))
+    for growth, beta, decay in cases:
+        expected = _momentum_reference(growth, beta, decay)
         got = momentum_log_growth(growth, beta, decay)
         assert (got > 0) == (expected > 0) and (got == 0) == (expected == 0), (growth, beta, decay)
         assert got == float(expected), (growth, beta, decay)
+    assert momentum_log_growth(2.0 ** -60, 0.0, 2.0 ** -60) > 0
 
 
 def test_gamma_ratio_is_accurate_at_large_and_small_shape():
@@ -335,3 +368,42 @@ def test_a_summand_is_oblique_exactly_where_its_cross_term_is_nonzero():
     # hand-computed: deterministic equal parts align (cos^2 1); means 1/2, RMS 2 each: (4 + 1)^2 / (4 * 10) = 5/8
     assert summand_cosines([(Along(1.0), 1.0), (Along(1.0), 1.0)]) == [(1.0, True), (1.0, True)]
     assert summand_cosines([(Along(0.5), 2.0), (Along(0.5), 2.0)]) == [(0.625, True), (0.625, True)]
+
+
+def test_a_sum_mean_ratio_is_exact_at_extreme_rms():
+    """Master: Along(1.0) at RMS 2^-600 summed to mean ratio 0.0 (its square underflows; the ratio is exactly 1), and
+    the RMS of the sum read 0.0; with a covariance, two parts of RMS 2^-600 read as independent zero-mean entries."""
+    from tensor_engine.along import Along, sum_rms, summed
+    rng = random.Random(14)
+    for _ in range(300):
+        parts = [(Along(rng.choice((1.0, -1.0, 0.5, rng.uniform(-1, 1)))), 2.0 ** rng.randint(-1074, 1023)
+                  * rng.uniform(1, 2)) for _ in range(rng.randint(1, 4))]
+        mean = sum(Fraction(a.mean) * Fraction(r) for a, r in parts)
+        ms = sum(Fraction(r) ** 2 * (1 - Fraction(a.mean) ** 2) for a, r in parts) + mean ** 2
+        with mp.workdps(1000):
+            ratio = mp.mpf(mean.numerator) / mean.denominator / mp.sqrt(mp.mpf(ms.numerator) / ms.denominator)
+            rms = mp.sqrt(mp.mpf(ms.numerator) / ms.denominator)
+            assert summed(parts, 1).mean == float(ratio), parts
+            assert sum_rms(parts) == float(rms), parts
+    assert summed([(Along(1.0), 2.0 ** -600)], 1).mean == 1.0
+    cov = 0.75 * np.eye(2)
+    for r in (2.0 ** -600, 2.0 ** 600, 1.0):
+        found = summed([(Along(0.5, cov), r), (Along(0.5, cov), r)], 2)
+        assert abs(found.mean - math.sqrt(0.4)) < 1e-15, r      # means 1/2, 1/2 of RMS r: ratio 1 / sqrt(1 + 3/2)
+
+
+def test_the_flush_level_bounds_the_chi_square_quantile():
+    """Master froze the float `gammaincinv(1/2, level)` into the level: below the quantile for some draws (the flush
+    region then too small), 0 at level 1e-300 (a ZeroDivisionError). The level is over / (2 x), x a certified lower
+    bound on x* = erfinv(level)^2 (one square), within a relative 2^-64 of it."""
+    from tensor_engine.compounding import _flush_level
+    statistic = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1), damped=False)
+    rng = random.Random(15)
+    levels = [0.5, 1e-300, 5e-324, 1 - 2.0 ** -53] + [rng.random() for _ in range(40)]
+    levels += [10.0 ** rng.uniform(-300, -1) for _ in range(10)]
+    for level in levels:
+        x = 1 / (2 * _flush_level(statistic, level))
+        with mp.workdps(60):
+            def cdf(at):
+                return mp.erf(mp.sqrt(mp.mpf(at.numerator) / at.denominator))
+            assert cdf(x) < level < cdf(x * (1 + Fraction(1, 2 ** 64))), level

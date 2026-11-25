@@ -503,8 +503,8 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
     weights = _weights(laws)
     coherence = None if first.coherence is None else Coherence(**{
         f.name: _blend([getattr(law.coherence, f.name) for law in laws], weights) for f in fields(Coherence)
-        if f.name not in ("effective_uses", "batch")}, effective_uses=effective / first.copies,
-        batch=first.coherence.batch)
+        if f.name not in ("effective_uses", "batch", "rounded")}, effective_uses=effective / first.copies,
+        batch=first.coherence.batch, rounded=any(law.coherence.rounded for law in laws))
     return replace(first, columns=columns, delta=delta, x=x, mean=population, mean_sd=math.sqrt(max(spread, 0.0)),
                    corr=_blend([law.corr for law in laws], weights), coherence=coherence, root=root)
 

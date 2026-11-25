@@ -60,7 +60,8 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
-from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, USE_TRACE_ROUNDING, DataLaw, SpectralProbe,
+                          Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -904,7 +905,10 @@ class StepContext:
         if g.loss_kernel is None:       # the loss seeds one; every backward rule carries or transports it
             from .primitives.base import UnsupportedFirstStepError
             raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to its position axis")
-        return coherence(ux, ug, self.batch, g.gram, inputs, gamma=g.loss_kernel)
+        out = coherence(ux, ug, self.batch, g.gram, inputs, gamma=g.loss_kernel)
+        if out.rounded:
+            self.state(USE_TRACE_ROUNDING)
+        return out
 
     def constant_uses(self, positions: int | None = None) -> Uses:
         """The uses of the constant 1 (a bias's input): fully correlated."""

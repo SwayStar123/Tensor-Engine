@@ -1,10 +1,11 @@
 """Certified rounding of positive reals given by their logs. `rounded` returns the float e^log rounds to (half-even),
 `product` that of prod x^g, `bound` its outward rounding, `sign_of_log` decides it against 1, `product_is_one`
-decides exact equality, `exact_power` gives x^g where it is rational. A log is an interval in private Decimal
-contexts at doubling precision: +, -, x, / rounded outward, ln and exp (correctly rounded half-even) widened by one
-step, a rational past 3 x digits bits by its top bits. A float is returned only once both ends of the value's
-interval round to it (opposite signed zeros and infinities disagree), or to adjacent floats whose midpoint is decided
-exactly to be the value; past CAP digits the value is refused as undecided, never guessed.
+decides exact equality, `exact_power` gives x^g where it is rational, `sign` the sign of a nonzero interval-given
+value. A log is an interval in private Decimal contexts at doubling precision: +, -, x, / rounded outward, ln and exp
+(correctly rounded half-even) widened by one step, a rational past 3 x digits bits by its top bits, pi by Machin's
+formula. A float is returned only once both ends of the value's interval round to it (opposite signed zeros and
+infinities disagree), or to adjacent floats whose midpoint is decided exactly to be the value; past CAP digits the
+value is refused as undecided, never guessed.
 
 The domain: a product of at most TERMS factors x^g, each x a positive rational of at most OPERAND_BITS bits (numerator
 and denominator), each g a rational whose numerator and denominator are at most 2^EXPONENT_BITS, |log2 of the
@@ -108,10 +109,32 @@ class Arithmetic:
         return (min(self.down.multiply(s, t) for s in u for t in v),
                 max(self.up.multiply(s, t) for s in u for t in v))
 
+    def div(self, u: Interval, v: Interval) -> Interval:
+        """u / v (v > 0)."""
+        return (min(self.down.divide(s, t) for s in u for t in v),
+                max(self.up.divide(s, t) for s in u for t in v))
+
     def _top(self, n: int) -> tuple[int, int, int]:
         """n's top 3 x digits bits m, whether any were dropped, the shift k: m 2^k <= n < (m + 1) 2^k."""
         k = max(n.bit_length() - 3 * self.digits, 0)
         return n >> k, int(k > 0), k
+
+    @functools.cached_property
+    def pi(self) -> Interval:
+        """pi by Machin's formula, 16 atan(1/5) - 4 atan(1/239), in integers scaled by 2^bits: each term floored
+        (off by under 1), the alternating tail under 1."""
+        one = 1 << int(3.33 * self.digits) + 16
+
+        def atan_inverse(n: int) -> tuple[int, int]:        # (atan(1/n) one, within its second entry)
+            total, power, k = 0, one // n, 0
+            while power:
+                total += (-1) ** k * (power // (2 * k + 1))
+                power //= n * n
+                k += 1
+            return total, k + 1
+        (a, ea), (b, eb) = atan_inverse(5), atan_inverse(239)
+        middle, error = 16 * a - 4 * b, 16 * ea + 4 * eb
+        return self.value(Fraction(middle - error, one))[0], self.value(Fraction(middle + error, one))[1]
 
     def ln(self, x: Fraction) -> Interval:
         """ln x (x > 0): ln of the top bits' quotient plus the shifts' multiple of ln 2."""
@@ -325,10 +348,12 @@ def one_minus(terms: list[Term]) -> float:
 def sign_of_log(terms: list[Term]) -> int:
     """The sign of ln prod x^g: 0 by `product_is_one`, else once the log's interval excludes 0 (domain: `product`);
     ValueError where undecided at CAP digits."""
-    if product_is_one(terms):
-        return 0
-    log = _product_log(terms)
+    return 0 if product_is_one(terms) else sign(_product_log(terms))
+
+
+def sign(value: Callable[[Arithmetic], Interval]) -> int:
+    """The sign of a nonzero ``value``: once its interval excludes 0; ValueError where undecided at CAP digits."""
     for a in _precisions():
-        low, high = log(a)
+        low, high = value(a)
         if low > 0 or high < 0:
             return 1 if low > 0 else -1
