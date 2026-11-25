@@ -49,7 +49,7 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, reads_rank, step_degree, step_one_rank
-from .errors import REFUSALS, FrontendError, TangentProjectionRefusal, UnsupportedMeasurementError
+from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
@@ -2246,12 +2246,7 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     before, before_uses = read()
     changes, skipped = {}, {}
     for cls in dict.fromkeys(engine[id(g["params"][0])] for g in groups if g["lr"]):
-        try:
-            stepped, stepped_uses = change(groups, cls)
-        except TangentProjectionRefusal as error:     # its lone step's tangent projection refuses
-            skipped.update(dict.fromkeys((("own", cls), *((("step", cls),) if before is not None else ())),
-                                         f"its own step alone does not execute: {error}"))
-            continue
+        stepped, stepped_uses = change(groups, cls)
         if before is not None:
             changes["step", cls] = _rms([_change(x, y) for x, y in zip(stepped, before)])
         if cls in uses:     # (an unstepped class's reason: `_unstepped_reasons`)
@@ -3874,23 +3869,20 @@ def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> t
 
 def _alignment_verdict(nus: tuple[tuple[float, ...], ...], x) -> tuple[tuple[float, ...], str | None]:
     """`FIRST_STEP_ALIGNMENT` on a class's executed first steps (``nus``: per ratio its seeds' largest nu over its
-    copies, ``x`` the log ratios): (its margins, at least 1 where it holds; why it is refuted, or None). Where every nu is
-    below 1 its own terms lead (margins 1 / nu). Where the overlaps lead somewhere, they must scale along the axis as the
-    own terms do: their exponent over the own terms' (half the seeds' slope of log nu, `fit`) within the allowance and
-    its margin (`Check.failure` at `ERROR_RATE`); one seed gives no margin and reads nothing."""
-    largest = max(map(max, nus))
-    if largest < 1:
-        return tuple(1 / nu for found in nus for nu in found), None
+    copies, ``x`` the log ratios): (its margin, at least 1 where it holds; why it is refuted, or None). The overlaps
+    scale the action by sqrt(1 + nu) over its own terms': their exponent along the axis (the seeds' slope, `fit`) must
+    lie within the allowance and its margin (`Check.failure` at `ERROR_RATE`), as the own row's gate reads it. One seed
+    gives no margin and reads nothing."""
     if len(nus[0]) < 2:
         return (), None
-    f = fit(np.array(x), nus, 2, varying=False)
+    f = fit(np.array(x), [[1 + nu for nu in found] for found in nus], 2, varying=False)
     check = Check("overlap", "", 0.0, f.slope, f.se, len(nus[0]))
     margin = (SMALL_SIZES + check.margin(ERROR_RATE)) / abs(f.slope) if f.slope else math.inf
     if check.failure(SMALL_SIZES, ERROR_RATE) is None:
         return (margin,), None
     return (margin,), (f"its own change reads `{FIRST_STEP_ALIGNMENT.name}`, refuted on the executed first steps: its "
-                       f"rows' overlaps lead (nu up to {largest:.2f}) and scale against its own "
-                       f"terms at {f.slope:+.2f} (se {f.se:.3f}) along the axis")
+                       f"rows' overlaps (nu up to {max(map(max, nus)):.2f}) move its action by {f.slope:+.2f} (se "
+                       f"{f.se:.3f}) along the axis, beyond the allowance")
 
 
 def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
@@ -3924,7 +3916,8 @@ def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, fi
                 nus[name] += reading
     partial = {name: (f"its rows' overlaps lead at the base build (nu up to {max(found):.2f}): how they scale along an "
                       "axis decides it (`module_conformance`)") for name, found in nus.items() if found and max(found) >= 1}
-    return CheckReading({name: tuple(1 / nu if nu < 1 else 1.0 for nu in found) for name, found in nus.items() if found},
+    return CheckReading({name: tuple(1.0 if nu >= 1 else 1 / nu if nu else math.inf for nu in found)
+                         for name, found in nus.items() if found},
                         unmeasured, partial)
 
 

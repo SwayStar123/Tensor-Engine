@@ -10,6 +10,7 @@ import torch
 
 from tensor_engine.assumptions import FIRST_STEP_ALIGNMENT
 from tensor_engine.calculus import ADAM, MUON, SGD
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.solve import derive_for
 from tensor_engine import validate
@@ -72,39 +73,46 @@ def test_a_flat_update_does_not_read_it():
     assert not any(map(validate.states_first_step_alignment, d.params.values()))
 
 
+def _wide_input():
+    """A dense input of the width itself through two matrices: their rows span the growing fan."""
+    g = Graph()
+    width = g.dim("d", width=1)
+    g.loss(g.linear(g.linear(g.input("x", width, encoding="dense"), width, "W"), g.dim("out"), "W_out"))
+    return g
+
+
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
-@pytest.mark.parametrize("batch", [4, 64])
+@pytest.mark.parametrize("batch", [4, 256])
 def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
-    """Executed along width (hidden 16 to 64). At 4 rows per step both matrices' own rows are two-sided, stating the
-    alignment. At 64 rows the output matrix's rows (nu ~ 7 at the base) lead their overlaps, which fall with the growing
-    fan: undetermined, naming it. The hidden matrix's rows span the fixed 16-dim input: their overlaps lead too but
-    stay flat, so its row stays two-sided. The update rows are read either way."""
-    checks = {(c.quantity, c.name): c for c in conformance(mlp(), optimizer, "width", (1, 2, 4), BASE, batch=batch,
-                                                           seq=1, seeds=4, gradient_scale="init")}
-    for name in (HIDDEN, "W_out"):
+    """Executed along width (16 to 64) on rows spanning the fan. At 4 rows per step the own rows are two-sided, stating
+    the alignment; at 256 the overlaps lead (nu ~ 16 / ratio) and sqrt(1 + nu) moves the action by about -0.4 along
+    width: undetermined, naming it. The update rows are read either way."""
+    checks = {(c.quantity, c.name): c for c in conformance(_wide_input(), optimizer, "width", (1, 2, 4),
+                                                           {"d": 16, "out": 16}, batch=batch, seq=1, seeds=4,
+                                                           gradient_scale="init")}
+    for name in ("W", "W_out"):
         own = checks["own", name]
-        if batch == 64 and name == "W_out":
-            assert f"`{FIRST_STEP_ALIGNMENT.name}`, refuted" in own.undetermined
-        else:
+        if batch == 4:
             assert own.undetermined is None and FIRST_STEP_ALIGNMENT in own.stated and math.isfinite(own.engine)
+        else:
+            assert f"`{FIRST_STEP_ALIGNMENT.name}`, refuted" in own.undetermined
         assert checks["update", name].undetermined is None
 
 
 @pytest.mark.slow
-def test_the_release_proxy_s_hidden_matrices_refute_it():
-    """The release Llama-dense proxy (128 rows per step, fans 32 to 352): every hidden matrix's own row is
-    undetermined on the alignment, which the result records; the norm gains, which sum no fan, stay two-sided."""
+def test_the_release_proxy_s_own_rows_read_through_it():
+    """The release Llama-dense proxy under Adam (128 rows per step, fans 32 to 352): the matrices whose rows' overlaps
+    move their action beyond the allowance (q, k, v, w1, w3, the readout) are undetermined on the alignment, which the
+    result records; no own row fails (those of the attention output and w2 move within it, the norm gains sum no fan)."""
     from experiments.lr_power import release_cases
     case = release_cases(["rel_llama_dense"])[0]
     traced, d, rules, optimizer = case.freeze(ADAM)
-    result = validate.module_conformance(case.build, case.example, traced, d, rules, optimizer, seeds=2,
+    result = validate.module_conformance(case.build, case.example, traced, d, rules, optimizer, seeds=4,
                                          axes=["width"])
     own = {c.name: c for c in result["width"] if c.quantity == "own"}
-    stating = {name for name, r in d.params.items() if validate.states_first_step_alignment(r)}
     reading = result.alignment["width"]
-    assert stating and set(reading.refuted) == set(reading.failures) == stating
-    for name, check in own.items():
-        if name in stating:
-            assert f"`{FIRST_STEP_ALIGNMENT.name}`, refuted" in check.undetermined, name
-        else:
-            assert check.undetermined is None and FIRST_STEP_ALIGNMENT not in check.stated, name
+    refuted = {name for name, c in own.items() if c.undetermined}
+    assert refuted and set(reading.refuted) == set(reading.failures) == refuted
+    assert {name.rsplit(".", 2)[-2] for name in refuted} == {"wq", "wk", "wv", "w1", "w3", "out"}
+    assert all(f"`{FIRST_STEP_ALIGNMENT.name}`, refuted" in own[name].undetermined for name in refuted)
+    assert not [c for c in own.values() if c.undetermined is None and c.failure(validate.SMALL_SIZES, result.level)]

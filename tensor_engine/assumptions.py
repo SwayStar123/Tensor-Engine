@@ -1897,12 +1897,11 @@ FIRST_STEP_ALIGNMENT = Stated(
     "first-step alignment",
     "an aligned or sign-coherent first update of a matrix whose fan-in grows (`Structure.ALIGNED`, `Structure.SIGN`) is "
     "a sum over the r rows x_p of the step (B T per use), and acts on its own inputs with the gain its rules read "
-    "(`rules.update_gains`, a sum over fan-in: LLN) only where each row's own term leads the other rows' overlaps: "
-    "nu = sum_{p != q} (<x_p, x_q> - m)^2 / sum_q |x_q|^4 < 1, m the overlaps' mean (a mean the rows share acts "
-    "coherently, LLN; nu ~ r / fan_in for independent rows), or, where the overlaps lead, they scale along the axis as "
-    "the own terms do (nu flat, e.g. rows spanning a fixed-size input). Overlaps leading and falling (a CLT sum, as where "
-    "B T reaches a growing fan) make the own change grow slower than the reading. The rows' weights (output gradients) "
-    "are read as incoherent.",
+    "(`rules.update_gains`, a sum over fan-in: LLN) to within sqrt(1 + nu), nu = sum_{p != q} (<x_p, x_q> - m)^2 / "
+    "sum_q |x_q|^4 the other rows' overlaps over the own terms (m their mean: a mean the rows share acts coherently; "
+    "nu ~ r / fan_in for independent rows). Premise: that factor's exponent along the axis stays within the conformance "
+    "allowance; it fails where B T reaches a growing fan (the overlaps lead and fall, a CLT sum). The rows' weights "
+    "(output gradients) are read as incoherent; one base build reads nu, not its exponent (`nu >= 1`: partial).",
     check="first_step_alignment")
 SMALL_POLAR_RETRACTION = Stated(
     "small polar retraction",

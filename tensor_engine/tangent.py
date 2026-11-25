@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .claims import TANGENT_DUALITY
-from .errors import TangentProjectionRefusal, UnsupportedMeasurementError
+from .errors import UnsupportedMeasurementError
 from .unit_ball import UnitBall
 
 
@@ -49,7 +49,7 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
         # eigh's backward error p eps d_max, p modelled as m + k; sqrt(d_i) / (d_i + d_j) <= 1 / (2 sqrt(d_min))
         rounding = sum(w.shape) * eps * (d.max() / d.min()).item() if d.min() > 0 else math.inf
         if rounding >= 1:
-            raise TangentProjectionRefusal("a tangent step on a Stiefel manifold needs W^T W well conditioned "
+            raise UnsupportedMeasurementError("a tangent step on a Stiefel manifold needs W^T W well conditioned "
                                               f"(eigenvalues {d.min().item():.3g} .. {d.max().item():.3g}, rank "
                                               "deficient or the projection's modelled rounding bound (m + k) eps cond "
                                               f"= {rounding:.3g} >= 1 in {w.dtype}: no tangent part is determined)")
@@ -60,7 +60,7 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
         return Normal(lambda a: inner(a.reshape(1, -1)).reshape(a.shape), inner.rounding)
     squares = (w * w).sum(1, keepdim=True)
     if not (squares > 0).all():
-        raise TangentProjectionRefusal("a tangent step on a per-vector sphere needs every vector nonzero (a zero "
+        raise UnsupportedMeasurementError("a tangent step on a per-vector sphere needs every vector nonzero (a zero "
                                           "one has no sphere)")
     return Normal(lambda a: w * ((w * a).sum(1, keepdim=True) / squares), (2 * w.shape[1] + 3) * eps)
 
