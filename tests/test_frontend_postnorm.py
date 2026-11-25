@@ -5,11 +5,13 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, derive_for, parameterize
+from tensor_engine import frontend
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.frontend import _block_calls, _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.primitives.stream_map import TRANSPORT
 from tensor_engine.roles import blocks
 from tensor_engine.validate import module_conformance, off, powered_seeds
+from tests.test_batch_norm_statistics import Stack as BatchNormStack
 from tests.test_module_conformance import MODULE_SIZES
 
 DEPTH_SEEDS = powered_seeds(24)     # the largest `Check.seeds_needed` at these sizes (the decay rows, at 18 seeds)
@@ -468,6 +470,56 @@ def test_a_returned_structure_fed_back_whole_is_refused():
     """The graph would feed back z, the module z.relu(): equal on a positive probe, not on the stream."""
     with pytest.raises(FrontendError, match="block 0 returns 2 tensors of the stream's shape"):
         trace(TupleStack, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+def test_a_stack_whose_example_batch_differs_at_the_deeper_build_traces():
+    """The edge check reads each block call's own stream: a batch of 4 at the base build and 8 at the deeper one."""
+    traced = trace(PostNorm, lambda model: (torch.randn(4 * len(model.blocks), 8),), None, {"x": "BF"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
+    assert updates(traced) == ["residual", "stream_map", "residual", "stream_map"]
+
+
+def test_the_edge_check_leaves_buffers_and_mode_as_they_were():
+    """`_block_calls` runs a training BatchNorm stack: its running statistics are restored, its mode kept."""
+    model = BatchNormStack(16, 2).train()
+    before = {name: buffer.clone() for name, buffer in model.named_buffers()}
+    calls = _block_calls(model, (torch.randn(8, 16),), {"blocks": ("0", "1")})
+    assert [(block, tuple(output.shape)) for block, _, output in calls["blocks"]] == [("0", (8, 16)), ("1", (8, 16))]
+    assert all(torch.equal(buffer, before[name]) for name, buffer in model.named_buffers())
+    assert model.training and all(block.training for block in model.blocks)
+
+
+class DriftingBlock(PostNormBlock):
+    """`PostNormBlock` whose second branch's gradient is 1 + 1e-7 times the function's (its forward value exact)."""
+    def forward(self, x):
+        x = self.first_norm(x + self.first(x))
+        write = self.second(x)
+        return self.second_norm(x + write + 1e-7 * (write - write.detach()))
+
+
+def test_a_small_gradient_mismatch_at_the_deeper_build_is_refused(traced, monkeypatch):
+    """The second block's gradients off by 1e-7 relative, far above their roundoff: the cancellation and Monte Carlo
+    arithmetic roundoff bounds (both run) do not absorb it."""
+    seeds = []
+
+    class Counted(frontend.MonteCarloArithmetic):
+        def __init__(self, seed):
+            super().__init__(seed)
+            seeds.append(seed)
+
+    torch.manual_seed(0)
+    model = PostNorm(16, 2)
+    inputs = example(model)
+    gm = _symbolic_trace(model, inputs)
+    ratios = traced.ratios({"width": 16, "depth": 2})
+    _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), ratios)
+    drifting = DriftingBlock(16)
+    drifting.load_state_dict(model.blocks[1].state_dict())
+    model.blocks[1] = drifting
+    monkeypatch.setattr(frontend, "MonteCarloArithmetic", Counted)
+    with pytest.raises(FrontendError, match="parameter gradient differs"):
+        _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), ratios)
+    assert seeds == [seed for seed in range(frontend.ROUNDOFF_RUNS) for _ in ("module", "graph")]   # run once
 
 
 class OneLinearPostNormBlock(nn.Module):
