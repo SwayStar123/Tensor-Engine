@@ -876,8 +876,11 @@ def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
             assert abs(p.norm() / (constant[name][0] * len(p) ** 0.5) - 1) < 1e-4, name
         else:
             entry = ENTRY_KURTOSIS[InitLaw(init_law)]
-            rms = bands.second_moment_rel(len(p), entry, tests) / 2        # the rms of i.i.d. entries
-            assert abs(p.pow(2).mean().sqrt() / constant[name][0] - 1) < rms, name
+            # the mean square of iid entries about the known mean 0: its exact law (chi^2_n / n for a Gaussian)
+            n = len(p)
+            low, high = (bands.uniform_mean_square(n, tests) if InitLaw(init_law) == InitLaw.UNIFORM
+                         else bands.variance_ratio(n + 1, tests))
+            assert low <= p.pow(2).mean() / constant[name][0] ** 2 <= high, name
             standard = ((p - p.mean()) / p.std(unbiased=False)).double()
             kurtosis = standard.pow(4).mean().item()
             influence = standard.pow(4) - 2 * kurtosis * standard.pow(2) + kurtosis    # the kurtosis' delta-method draws

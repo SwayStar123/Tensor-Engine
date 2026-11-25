@@ -1318,7 +1318,7 @@ def test_two_maps_over_a_fixed_fan_in_share_its_input_s_norm():
     tokens = 512 * 8        # `_measured_rms`'s draws of table rows: a row drawn m times counts m^2 in the variance
     rows = tokens / (1 + (tokens - 1) / VOCAB)
     error = (measured["mul"][0] / model.predicted_rms(8)["mul"][0]) ** 2 - 1
-    assert abs(error) <= bands.second_moment_rel(round(rows) * 256, 9)     # mean of (u v)^2, entries of rows iid
+    assert abs(error) <= bands.second_moment_rel(round(rows) * 256, 9, sixth=225)    # mean of (u v)^2, rows' entries iid
 
 
 def test_two_uses_of_a_matrix_over_a_fixed_side_on_inputs_of_odd_product_are_one_source():

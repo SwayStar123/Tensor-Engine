@@ -206,8 +206,13 @@ def test_executed_output_converges_along_a_coupled_sequence_of_widths():
     dev = outs - fstar
     z = np.sqrt(widths) * dev / sigma
     print(f"f* {fstar:.5f} (MC se {se:.1e}), sigma {sigma:.3f}, kurtosis {kurt:.2f}, mean z^2 {np.mean(z ** 2):.3f}")
-    band_z2 = bands.second_moment_rel(len(z), kurt, tests=2)
-    assert abs(np.mean(z ** 2) - 1) < band_z2, (np.mean(z ** 2), band_z2)                       # (1)
+    # null of (1): the 33 scaled deviations and the 300 pilot draws behind sigma, both resampled from the pilot's z-scores
+    boot = np.random.default_rng(2)
+    null_z2 = np.concatenate([(boot.choice(z_pilot, (10_000, len(widths))) ** 2).mean(1)
+                              / boot.choice(z_pilot, (10_000, len(z_pilot))).var(1, ddof=1) for _ in range(10)])
+    tail = (1 - bands.LEVEL) / 4                                            # two banded checks
+    low_z2, high_z2 = np.quantile(null_z2, [tail, 1 - tail])
+    assert low_z2 < np.mean(z ** 2) < high_z2, (np.mean(z ** 2), low_z2, high_z2)              # (1)
 
     def scaled_tail_sup(d):
         """√n0 max_(n >= n0) |d_n| / σ for every n0 of the sequence."""

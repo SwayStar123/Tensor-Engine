@@ -104,15 +104,19 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
 @pytest.mark.parametrize("kind", ["independent_equal", "independent_unequal", "equicorrelated", "random_mixing"])
 @pytest.mark.parametrize("n", [64, 256])
 def test_sign_second_moment_matches_exact_formula(kind, n):
-    ratios = []
+    """Every seed and row, and the three seeds pooled (rows share a trial's draws: one replicate per trial)."""
+    A, gs, q = model(kind)
+    want = np.array([sign_second_moment(A, g, q, n) for g in gs])
+    tests = len(SEEDS) * len(gs) + 1
+    pooled = []
     for seed in SEEDS:
-        A, gs, q = model(kind)
         acts, _ = run_actions(A, gs, q, n, trials=2000, eps=1e-13, seed=seed)
-        want = np.array([sign_second_moment(A, g, q, n) for g in gs])
-        ratios.append((acts ** 2).mean(0) / want)
-    ratios = np.array(ratios)                                 # (seeds, rows)
-    assert np.abs(ratios.mean() - 1) < 0.04, ratios.mean()    # three seeds pooled
-    assert np.abs(ratios - 1).max() < 0.15, ratios            # every seed and row (the noise is ~ sqrt(2/trials) = 3%)
+        ratios = acts ** 2 / want                                 # (trials, rows)
+        for row in ratios.T:
+            assert abs(row.mean() - 1) < bands.mean(row, tests), (seed, row.mean())
+        pooled.append(ratios.mean(1))
+    pooled = np.concatenate(pooled)
+    assert abs(pooled.mean() - 1) < bands.mean(pooled, tests), pooled.mean()
 
 
 @pytest.mark.parametrize("kind", ["independent_equal", "equicorrelated"])
@@ -310,9 +314,10 @@ def test_tested_use_action_can_cancel_despite_positive_adam_pairing():
 
 
 def test_gaussian_joint_law_retains_a_quantitative_tested_use_action():
-    """The independent-Gaussian action follows n + n^2/P, including its fluctuation floor."""
+    """The independent-Gaussian action follows n + n^2/P, including its fluctuation floor; the probe's ratio squared,
+    times the draw's |tested|^2 / n, has the mean theoretical / (n + n^2/P) against that factor's mean 1 (Fieller)."""
     configs = ((8, 512), (128, 2048), (2048, 4096))
-    ratios, measured = [], {config: [] for config in configs}
+    measured, scaled, norms = ({config: [] for config in configs} for _ in range(3))
     for seed in range(DRAWS):                       # the tested vector is shared by a draw's trials: one replicate
         generator = torch.Generator().manual_seed(seed)
         for positions_count, width in configs:
@@ -326,12 +331,18 @@ def test_gaussian_joint_law_retains_a_quantitative_tested_use_action():
             theoretical = (width * (1 - 2 / (math.pi * positions_count))
                            + (2 / math.pi) * width**2 / positions_count)
             measured[positions_count, width].append(float(actions.square().mean()) / theoretical)
-            if seed in SEEDS:
-                ratios.append(float(action_noncancellation(update, tested, positions_count)))
-    for config, values in measured.items():
-        assert abs(np.mean(values) - 1) < bands.mean(values, tests=len(configs)), config
-    assert min(ratios) > 0.55
-    assert max(ratios) < 1.15
+            norm = float(tested.square().mean())
+            ratio = float(action_noncancellation(update, tested, positions_count))
+            scaled[positions_count, width].append(ratio ** 2 * norm)
+            norms[positions_count, width].append(norm)
+    tests = 2 * len(configs)
+    for (positions_count, width), values in measured.items():
+        assert abs(np.mean(values) - 1) < bands.mean(values, tests), (positions_count, width)
+        theoretical = width * (1 - 2 / (math.pi * positions_count)) + (2 / math.pi) * width**2 / positions_count
+        expected = theoretical / (width + width**2 / positions_count)
+        num, den = scaled[positions_count, width], norms[positions_count, width]
+        band = bands.ratio(num, den, expected, tests)
+        assert abs(np.mean(num) / np.mean(den) - expected) < band, (positions_count, width, expected)
 
 
 def test_tested_use_probe_rejects_a_zero_gradient():

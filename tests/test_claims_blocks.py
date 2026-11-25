@@ -86,7 +86,7 @@ from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
 from . import bands
-from .slope_null import Mean
+from .slope_null import LEVEL, Mean
 from .gaussian_blocks import randn_blocks
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -152,8 +152,11 @@ def test_ratio_limit_and_chebyshev(d):
     ms, avg = np.array(ms), np.array(avg)
     # E (ms - 1)^2 = 2/(d m): the Lean statement `Limits.layer_concentration`, rectangular
     var = np.mean((ms - 1) ** 2)
-    # ms - 1 is chi^2_(d m) / (d m) - 1: kurtosis 3 + 12 / (d m); avg = d ms exactly, ms the mean of d m iid chi^2_1
-    assert var == pytest.approx(2 / (d * m), rel=bands.second_moment_rel(trials, 3 + 12 / (d * m), tests=4))
+    # ms - 1 is chi^2_k / k - 1, k = d m: kurtosis 3 + 12 / k, sixth moment ratio 15 + 260 / k + 480 / k^2 (chi^2's
+    # cumulants); avg = d ms exactly, ms the mean of d m iid chi^2_1
+    k = d * m
+    band = bands.second_moment_rel(trials, 3 + 12 / k, tests=4, sixth=15 + 260 / k + 480 / k ** 2)
+    assert var == pytest.approx(2 / k, rel=band)
     assert avg.mean() == pytest.approx(d, rel=bands.second_moment_rel(trials * d * m, 3, tests=4))  # not 0 (independent)
     for eps in (0.5, 1.0):
         bound = 2 * d / (eps ** 2 * m)                         # proved: P(|avg - d| >= eps) <= 2 d / (eps^2 m)
@@ -344,7 +347,9 @@ def test_rect_mixed_input_stays_under_the_coherent_gain(d_out, d_in):
     bound = kappa ** 2 * n_in * (n_in / n_out) * np.mean(built)
     # y_j = s_j kappa u_j, u_j ~ N(0, half) independent: the relative variance of mean(y^2) is 2 mean(s^4) / mean(s^2)^2 / n
     kurtosis = 1 + 2 * (scale ** 4).mean().item() / (scale ** 2).mean().item() ** 2
-    assert bound == pytest.approx(5 * ms_v, rel=bands.second_moment_rel(trials * n_in, kurtosis, tests=2))
+    # its third cumulant 8 mean(s^6) / mean(s^2)^3 (chi^2_1's, per entry), as a sixth moment ratio
+    sixth = 8 * (scale ** 6).mean().item() / (scale ** 2).mean().item() ** 3 + 3 * kurtosis - 2
+    assert bound == pytest.approx(5 * ms_v, rel=bands.second_moment_rel(trials * n_in, kurtosis, tests=2, sixth=sixth))
     assert np.mean(zdot) == pytest.approx(4 * ms_v, rel=bands.mean_rel(np.array(zdot), 4 * ms_v, tests=2))
     assert np.mean(zdot) < 0.9 * bound
 
@@ -391,11 +396,16 @@ def _difference_band(a, b, tests):
     return bands.t(diff.df, tests) * diff.se
 
 
-def _variance_band(x, tests):
-    """Half-width of np.var(x) over n iid draws: the relative SE sqrt((kurtosis - 1) / n) of a sample variance, the
-    kurtosis estimated from the draws (`bands.second_moment_rel`)."""
-    d = np.asarray(x) - np.mean(x)
-    return np.var(x) * bands.second_moment_rel(len(d), float(np.mean(d ** 4) / np.mean(d ** 2) ** 2), tests)
+def _variance_ratio_reach(pool, groups: int, n: int, m: int, tests: int, replicates: int = 100000) -> tuple:
+    """Two-sided null quantiles (``tests`` bands at LEVEL) of log(groups var(a) / var(b)): a holds n means of ``groups``
+    iid draws, b m iid draws, all from ``pool`` (independent draws of their common law), simulated at the test's own n,
+    m and law."""
+    rng = np.random.default_rng([20261125, groups, n, m])
+    draws = np.concatenate([np.log(groups * rng.choice(pool, (chunk, n, groups)).mean(2).var(1, ddof=1)
+                                    / rng.choice(pool, (chunk, m)).var(1, ddof=1))
+                             for chunk in [replicates // 10] * 10])
+    tail = (1 - LEVEL) / (2 * tests)
+    return tuple(np.quantile(draws, [tail, 1 - tail]))
 
 
 def _head_weights(q, k, tau):
@@ -746,9 +756,12 @@ def test_mqa_key_groups_random_limit(groups):
     ratio = np.var(avgs) / spread.mean()
     assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, spread, 1.0, tests=2), ratio
     single = np.array([_mqa_conditional_limit(torch.randn(2, dh, generator=g, dtype=D), tau, 20000, g) for _ in range(120)])
-    # Var(h) / G: two independent samples' variances
-    spread = math.hypot(_variance_band(limits, tests=2), _variance_band(single, tests=2) / groups)
-    assert abs(np.var(limits) - np.var(single) / groups) < spread, (np.var(limits), np.var(single) / groups, spread)
+    # Var(h) / G: two independent samples' variances, their log ratio within its null quantiles drawn from 2000 further
+    # independent draws of h
+    pool = np.array([_mqa_conditional_limit(torch.randn(2, dh, generator=g, dtype=D), tau, 20000, g) for _ in range(2000)])
+    low, high = _variance_ratio_reach(pool, groups, len(limits), len(single), tests=2)
+    measured = math.log(groups * np.var(limits, ddof=1) / np.var(single, ddof=1))
+    assert low < measured < high, (measured, low, high)
 
 
 @pytest.mark.parametrize("opt_name, lr", [("sgd", 0.5), ("adam", 0.02)])

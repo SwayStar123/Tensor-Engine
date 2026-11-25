@@ -5,7 +5,7 @@ import math
 from functools import cache
 
 import numpy as np
-from scipy import optimize, stats
+from scipy import integrate, optimize, special, stats
 from scipy.special import gammaln
 
 from tests.slope_null import LEVEL, Mean
@@ -67,6 +67,22 @@ def ratio(num, den, r0: float, tests: int = 1, level: float = LEVEL) -> float:
     return mean(x - r0 * y, tests, level) / abs(y.mean())
 
 
+def ratio_bootstrap(num, den, r0: float, tests: int = 1, level: float = LEVEL) -> tuple[float, float]:
+    """(lo, hi) for mean(num) / mean(den) about r0 by the bootstrap-t of the contrast num - r0 den: its studentised
+    mean's quantiles over row resamples (fixed seed, 100 beyond each quantile). For skewed rows, where `ratio`'s t quantile is
+    liberal (a contrast of skewness 2.4 rejects at ~4x the level at n = 64); it needs n >= 32 rows."""
+    x, y = _draws(num, 32, "num"), _draws(den, 32, "den")
+    assert len(x) == len(y), f"paired draws differ in length: num {len(x)}, den {len(y)}"
+    assert y.mean() != 0, "ratio of means with a zero denominator mean"
+    c = x - r0 * y
+    se = c.std(ddof=1) / math.sqrt(len(c))
+    tail = _tail(tests, level)
+    rows = np.random.default_rng(len(c)).integers(0, len(c), (round(100 / tail), len(c)))
+    t_star = (c[rows].mean(1) - c.mean()) / (c[rows].std(1, ddof=1) / math.sqrt(len(c)))
+    low, high = np.quantile(t_star, [tail, 1 - tail]) * se / y.mean()
+    return float(r0 + min(low, high)), float(r0 + max(low, high))
+
+
 def ratio_rel(num, den, r0: float, tests: int = 1, level: float = LEVEL) -> float:
     """`ratio` relative to |r0|."""
     assert r0 != 0, "a relative band needs a nonzero hypothesised ratio"
@@ -82,17 +98,45 @@ def _symmetric(sf, cdf, tail: float) -> float:
     return float(optimize.brentq(lambda h: cdf(1 - h) + sf(1 + h) - 2 * tail, 0.0, 1e3))
 
 
-def second_moment_rel(n: int, kurtosis: float, tests: int = 1, level: float = LEVEL) -> float:
-    """Relative half-width for mean(x**2) over n iid draws with E x^4 / (E x^2)^2 = kurtosis (3 for a Gaussian): the
-    symmetric band of the moment-matched Gamma law chi^2_nu / nu, nu = 2 n / (kurtosis - 1) (exact for Gaussian draws at
-    every n; otherwise its two-sided error is the third cumulant's, O(1/n): Laplace draws reject at ~1.6x the level
-    at n = 256, uniform ones at ~0.7x at n = 40)."""
+def second_moment_rel(n: int, kurtosis: float, tests: int = 1, level: float = LEVEL, *,
+                      sixth: float | None = None) -> float:
+    """Relative half-width for mean(x**2) over n iid draws with E x^4 / (E x^2)^2 = kurtosis and E x^6 / (E x^2)^3 =
+    ``sixth`` (default: a Gamma's, 15 for a Gaussian): the symmetric band of the Pearson III law matching mean(x^2)'s
+    first three cumulants (exact for Gaussian draws at every n). A bounded law at small n needs its exact law
+    (`uniform_mean_square`): uniform draws at n = 32 reject at ~0.6x the level."""
     _count(n)
     assert kurtosis >= 1, f"kurtosis E x^4 / (E x^2)^2 is at least 1, got {kurtosis}"
     if kurtosis == 1:
         return 0.0      # |x| is constant: mean(x^2) is exact
-    law = stats.gamma(n / (kurtosis - 1), scale=(kurtosis - 1) / n)
+    k2 = kurtosis - 1
+    k3 = 2 * k2 ** 2 if sixth is None else sixth - 3 * kurtosis + 2       # x^2's cumulants over (E x^2)^r
+    law = stats.pearson3(k3 / k2 ** 1.5 / math.sqrt(n), loc=1, scale=math.sqrt(k2 / n))
     return _symmetric(law.sf, law.cdf, _tail(tests, level))
+
+
+def _uniform_square_cf(t):
+    """E exp(i t x^2 / E x^2) of a uniform x: the Fresnel integral int_0^1 exp(3 i t u^2) du."""
+    root = np.sqrt(-3j * t)
+    return math.sqrt(math.pi) / 2 * special.erf(root) / root
+
+
+@cache
+def uniform_mean_square(n: int, tests: int = 1, level: float = LEVEL) -> tuple[float, float]:
+    """(lo, hi) for mean(x**2) / E x^2 over n iid uniform draws: the exact law's quantiles, its CDF by Gil-Pelaez
+    inversion of the characteristic function."""
+    _count(n)
+    sd = math.sqrt(0.8 / n)
+    reach = 1 / sd
+    while abs(_uniform_square_cf(reach / n)) ** n > 1e-13:         # the characteristic function's support, numerically
+        reach *= 2
+
+    def cdf(m):     # Gil-Pelaez
+        def part(t):        # centred at the mean 1: the phase stays slow
+            return (np.exp(-1j * t * (m - 1)) * (np.exp(-1j * t / n) * _uniform_square_cf(t / n)) ** n).imag / t
+        return 0.5 - integrate.quad(part, 1e-12, reach, limit=5000, epsabs=1e-10)[0] / math.pi
+    tail = _tail(tests, level)
+    return (float(optimize.brentq(lambda m: cdf(m) - tail, max(1e-9, 1 - 12 * sd), 1 + sd)),
+            float(optimize.brentq(lambda m: cdf(m) - 1 + tail, 1 - sd, 1 + 12 * sd)))
 
 
 def _abs_moment(q: float) -> float:

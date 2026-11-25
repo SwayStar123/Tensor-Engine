@@ -178,8 +178,10 @@ def test_first_layer_mse_numeric():
             mse = np.mean((sims - q[0]) ** 2)
             bound = _constants(sigma, act, lip, q, width)[0][0] / width
             assert mse <= bound, (act, width, mse / bound)
-            # the exact value 2 q²/n; ms is q chi²_n / n, so (ms - q)² has kurtosis 3 + 12 / n over the seeds
-            band = bands.second_moment_rel(seeds, 3 + 12 / width, tests=len(_ACTS) * len(widths))
+            # the exact value 2 q²/n; ms is q chi²_n / n, so ms - q has kurtosis 3 + 12 / n and sixth moment ratio
+            # 15 + 260 / n + 480 / n² over the seeds (chi²'s cumulants)
+            band = bands.second_moment_rel(seeds, 3 + 12 / width, tests=len(_ACTS) * len(widths),
+                                           sixth=15 + 260 / width + 480 / width ** 2)
             assert abs(mse / (2 * q[0] ** 2 / width) - 1) < band, (act, width)
 
 

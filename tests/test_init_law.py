@@ -12,7 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
 from tests import bands
-from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
+from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants
@@ -258,7 +258,8 @@ def test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law():
     mu = {k: (3 ** 0.5 * std) ** k / (k + 1) for k in (2, 4, 6, 8)}
     assert mu[2] == pytest.approx(std ** 2)
     assert abs(w.mean().item()) < bands.gaussian_mean(n, std, tests=3)
-    assert abs(w.pow(2).mean().item() - mu[2]) < mu[2] * bands.second_moment_rel(n, mu[4] / mu[2] ** 2, tests=3)
+    low, high = bands.uniform_mean_square(n, tests=3)
+    assert low <= w.pow(2).mean().item() / mu[2] <= high
     var_kurtosis = ((mu[8] - mu[4] ** 2) / mu[2] ** 4 + 4 * mu[4] ** 2 * (mu[4] - mu[2] ** 2) / mu[2] ** 6
                     - 4 * mu[4] * (mu[6] - mu[4] * mu[2]) / mu[2] ** 5) / n
     kurtosis = (w.pow(4).mean() / w.pow(2).mean() ** 2).item()
@@ -285,8 +286,8 @@ def test_traced_init_draws_uniform_on_every_random_parameter(convolutions):
             assert not p.any(), name
             continue
         assert p.abs().max().item() <= 3 ** 0.5 * std * (1 + 1e-6), name
-        rms = bands.second_moment_rel(p.numel(), ENTRY_KURTOSIS[InitLaw.UNIFORM], tests) / 2   # rms of iid entries
-        assert p.pow(2).mean().sqrt().item() == pytest.approx(std, rel=rms), name
+        low, high = bands.uniform_mean_square(p.numel(), tests)       # the mean square of iid entries: its exact law
+        assert low <= p.pow(2).mean().item() / std ** 2 <= high, name
         assert (kind, std) == ("uniform", gaussian[name][1]), name
 
 

@@ -747,7 +747,9 @@ def test_residual_stack_second_moment():
     out = x0 + a * b.sum(1)
     var = L * a * a * s * s                                 # out ~ N(x0, var): E out^4 = x0^4 + 6 x0^2 var + 3 var^2
     kurtosis = (x0 ** 4 + 6 * x0 ** 2 * var + 3 * var ** 2) / (x0 ** 2 + var) ** 2
-    assert out.pow(2).mean().item() == pytest.approx(x0 ** 2 + var, rel=bands.second_moment_rel(out.numel(), kurtosis))
+    sixth = (x0 ** 6 + 15 * x0 ** 4 * var + 45 * x0 ** 2 * var ** 2 + 15 * var ** 3) / (x0 ** 2 + var) ** 3
+    assert out.pow(2).mean().item() == pytest.approx(x0 ** 2 + var,
+                                                     rel=bands.second_moment_rel(out.numel(), kurtosis, sixth=sixth))
 
 
 def test_normalized_residual_unit_rms():
@@ -999,7 +1001,8 @@ def test_exp_subgaussian_claims_hold_on_gaussian_samples():
     mean = x.mean().item()
     assert mean >= -w
     forward = torch_ops.act(x, "exp").pow(2).mean().item()
-    assert forward == pytest.approx(math.exp(2 * mu + 2 * v), rel=bands.second_moment_rel(n, math.exp(4 * v), tests=2))
+    assert forward == pytest.approx(math.exp(2 * mu + 2 * v), rel=bands.second_moment_rel(n, math.exp(4 * v), tests=2,
+                                                                             sixth=math.exp(12 * v)))
     assert math.exp(2 * mean) <= forward <= math.exp(2 * w)
     change = (torch_ops.act(x + d, "exp") - torch_ops.act(x, "exp")).pow(2).mean().item()
     change_in = d.pow(2).mean().item()

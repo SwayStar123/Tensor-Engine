@@ -13,7 +13,6 @@ from experiments.release import arms
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
 from tests import bands
 from tests.test_init_law import Convolutions
 
@@ -125,7 +124,6 @@ def test_the_nested_marginal_is_the_independent_draw_at_every_width(setup, law, 
     nested, plan = _init(setup, width, law)
     default, _ = _init(setup, width, law, nested=None, manual_seed=3)
     kind = "normal" if law == "gaussian" else "uniform"
-    kurtosis = ENTRY_KURTOSIS[InitLaw(law)]
     names = _random(plan, kind)
     assert names
     tests = 2 * len(names)
@@ -133,7 +131,9 @@ def test_the_nested_marginal_is_the_independent_draw_at_every_width(setup, law, 
         std, w = plan[name][1], nested.get_parameter(name).detach().double().flatten()
         n = w.numel()
         assert abs(w.mean()) <= bands.gaussian_mean(n, std, tests), name
-        assert abs(w.var() / std ** 2 - 1) <= bands.second_moment_rel(n, kurtosis, tests), name
+        # the mean square about the law's known mean 0: exact (chi^2_n / n for a Gaussian)
+        low, high = bands.uniform_mean_square(n, tests) if law == "uniform" else bands.variance_ratio(n + 1, tests)
+        assert low <= w.pow(2).mean() / std ** 2 <= high, name
         assert ks_2samp(w.numpy(), default.get_parameter(name).detach().double().flatten().numpy()).pvalue > LEVEL, name
 
 

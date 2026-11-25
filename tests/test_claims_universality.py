@@ -186,7 +186,8 @@ def test_the_engine_draws_have_the_declared_moments():
         w = init_law.uniform_(torch.empty(n, n), std)
         assert float(w.abs().max()) <= math.sqrt(3) * std
         assert abs(float(w.mean())) < bands.gaussian_mean(n * n, std, tests=4)
-        assert abs(float(w.pow(2).mean()) / std ** 2 - 1) < bands.second_moment_rel(n * n, 9 / 5, tests=4)  # E x^4 / std^4
+        low, high = bands.uniform_mean_square(n * n, tests=4)
+        assert low <= float(w.pow(2).mean()) / std ** 2 <= high
     # sub-Gaussian: the mgf of U(-a, a), sinh(a s) / (a s), is at most exp(s^2 / 2) when a = sqrt(3) (variance 1)
     a = math.sqrt(3)
     for s in torch.linspace(0.01, 12.0, 400).tolist():

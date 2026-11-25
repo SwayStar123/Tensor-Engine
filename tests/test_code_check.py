@@ -490,7 +490,7 @@ CASES = [
      "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
      "    assert abs(draw() - 1) < 3 * bands.mean(xs)\n",
      "import math\nfrom tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, ys, n):\n"
-     "    assert abs(draw() - 1) < 0.5 * bands.ratio_rel(xs, ys) + math.sqrt((math.pi / 2 - 1.5) / n)\n"),
+     "    assert abs(draw() - 1) < 0.5 * bands.ratio_rel(xs, ys, 1.0) + math.sqrt((math.pi / 2 - 1.5) / n)\n"),
     ("bare-tolerance", "tests/test_a.py",             # an engine-stated allowance and a unit roundoff are not hand-set
      "from tensor_engine.sampling import draw\ndef test_x(se):\n    assert abs(draw() - 1) < 0.3 + 2 * se\n",
      "from mpmath import mp\nfrom tensor_engine.depth_read import ALLOWANCE\nfrom tensor_engine.sampling import draw\n"

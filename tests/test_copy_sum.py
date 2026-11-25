@@ -59,6 +59,7 @@ def _grads(trainable: bool, optimizer, **assumptions):
 
 
 SEPARATIONS = ("readout", "readout_tanh", "readout_norm")
+GROWTH_SEEDS = 32       # `bands.ratio_bootstrap`'s least: the t band misses the skewed contrasts' rate at 8
 
 
 def _identical_copies(growing: bool = True, shared: str | None = None, separated: str | None = None) -> Graph:
@@ -100,7 +101,7 @@ def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: b
                      ratios: tuple[int, int] = (4, 64)) -> tuple[float, list[list[float]]]:
     """The width slope of the gradient RMS of ``of`` and its band (E: at its output; a broadcast parameter: its own;
     GraphModel float64; loss |y - t|^2 / 2 summed over the loss inputs, t a fixed Gaussian target over y's last dim, alike in
-    every copy, or zero; a dense input "d" standard Gaussian) between ``ratios``, the RMS over eight seeds at each;
+    every copy, or zero; a dense input "d" standard Gaussian) between ``ratios``, the RMS over GROWTH_SEEDS at each;
     run at the derivation under ``at``, or with ``rules`` and no derivation; with each ratio's per-seed mean squares."""
     d = None if rules is not None else derive_for(graph, SGD, at)
     rules = rules if rules is not None else parameterize(d, SGD)
@@ -108,7 +109,7 @@ def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: b
     rms = []
     for ratio in ratios:
         runs = []
-        for seed in range(8):
+        for seed in range(GROWTH_SEEDS):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, Shape(base, {"width": ratio}, {})).double()
             data = {"d": torch.randn(1, 1, *(base[k.name] * ratio ** int(k.size.get("width")) for k in
@@ -126,10 +127,11 @@ def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: b
 
 def _at_slope(growth, slope: float, ratios: tuple[int, int] = (4, 64), tests: int = 1) -> None:
     """The executed ``growth`` (`_executed_growth` between ``ratios``) is width^``slope``: its mean squares' ratio, the
-    seeds as paired rows, against (ratios[1] / ratios[0])^(2 slope) (``tests``: the bands the calling test asserts)."""
+    seeds as paired rows, against (ratios[1] / ratios[0])^(2 slope) by the bootstrap-t (the seeds' contrasts are skewed:
+    up to -2.4 over 160 seeds) (``tests``: the bands the calling test asserts)."""
     measured, (small, large) = growth
-    r0 = (ratios[1] / ratios[0]) ** (2 * slope)
-    assert abs(np.mean(large) / np.mean(small) - r0) <= bands.ratio(large, small, r0, tests), (measured, slope)
+    low, high = bands.ratio_bootstrap(large, small, (ratios[1] / ratios[0]) ** (2 * slope), tests)
+    assert low <= np.mean(large) / np.mean(small) <= high, (measured, slope)
 
 
 @pytest.mark.parametrize("separated", [None, *SEPARATIONS])

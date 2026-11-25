@@ -12,6 +12,7 @@ import math
 
 import pytest
 import torch
+from scipy import integrate
 from scipy.special import gamma, roots_genlaguerre
 
 from tensor_engine import ADAM, derive_for, torch_ops
@@ -26,6 +27,7 @@ D64 = torch.float64
 SEEDS = range(3)
 GROWTH_SEEDS = range(16)     # the seed spread of ln(max / mean) is estimated from them (a t band needs several)
 CF_NODES, INVERSION_NODES = 200, 8192     # Gauss-Laguerre nodes of the one-head law, midpoints of the inversion
+CHANGE_ANGLES = 512     # midpoints over the polar angle of `_change_moment`
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
@@ -157,21 +159,55 @@ def _changes(H, seed):
     return ((_scores(q.detach() - q.grad, k) - _scores(q.detach(), k))[0] * causal).pow(2).sum((0, 1))
 
 
+@functools.cache
+def _change_moment(k):
+    """E (D^h)^k exactly. At d = 1 the step moves q_1 by -b P_0 P_1 (k_1 - k_0)(v_1 - v_0) and s_1j by that times
+    k_j, so D = (b P_0 P_1 (k_1 - k_0)(v_1 - v_0))^2 (k_0^2 + k_1^2), P_0 P_1 = sigma'(q_1 (k_1 - k_0)). With u, w =
+    (k_1 -+ k_0) / sqrt(2): E D^k = ((2k - 1)!!)^2 2^k E sigma'(sqrt(2) q u)^2k (2 u^2)^k E_w (u^2 + w^2)^k over q, u
+    iid N(0, 1); in polar coordinates (q, u) = sqrt(rho) (sin, cos) of theta, quadrature over rho ~ Exp(1/2) and a
+    midpoint rule over theta (halving its nodes moves E D^3 by < 1e-4 relative)."""
+    def sigma_prime(x):
+        e = math.exp(-abs(x))
+        return e / (1 + e) ** 2
+
+    def double_factorial(m):
+        return math.prod(range(m, 0, -2))
+
+    total = 0.0
+    for theta in (torch.arange(CHANGE_ANGLES, dtype=D64) + 0.5) * 2 * math.pi / CHANGE_ANGLES:
+        s, c2 = math.sin(2 * theta) / math.sqrt(2), math.cos(theta) ** 2
+
+        def density(rho):
+            u2 = rho * c2
+            w_moment = sum(math.comb(k, j) * u2 ** (k - j) * double_factorial(2 * j - 1) for j in range(k + 1))
+            return math.exp(-rho / 2) / 2 * sigma_prime(rho * s) ** (2 * k) * (2 * u2) ** k * w_moment
+        total += integrate.quad(density, 0, math.inf, epsabs=0, epsrel=1e-12, limit=400)[0]
+    return double_factorial(2 * k - 1) ** 2 * 2 ** k * total / CHANGE_ANGLES
+
+
 def test_changes_only_head_shares_grow_with_heads():
     """Removing the init part and keeping the change linear in the backward signal does not bound the max / mean share
-    (Theta_P(ln^4 H) at S = 2: it grows with H), while the mean change converges to its positive limit mu_1 (a 10^6-head
-    reference within its band, itself above 0 by its band). The growth is
-    tested on ln(max / mean) over seeds: the large-H mean exceeds the small-H one by the band of the difference."""
-    reference = _changes(10 ** 6, 100)
-    mu, se = reference.mean().item(), reference.std().item() / 10 ** 3
-    tests = len(GROWTH_SEEDS) + 2
-    assert mu > bands.z(tests) * se
+    (Theta_P(ln^4 H) at S = 2: it grows with H), while the mean change converges to its positive limit mu_1 = E D
+    (`_change_moment`): the means of blocks of 10^5 iid heads (a 10^6-head reference's ten, one per growth seed) are
+    its replicates. D's skewness (~104) leaves the block means skewed, so their studentised mean is read against t's
+    quantiles shifted by its one-term Edgeworth correction, from D's exact moments. The growth is tested on
+    ln(max / mean) over seeds: the large-H mean exceeds the small-H one by the band of the difference."""
+    block = 10 ** 5
+    blocks = list(_changes(10 ** 6, 100).split(block))
+    tests = 2
     logs = {H: [] for H in (10 ** 3, 10 ** 5)}
     for seed in GROWTH_SEEDS:
-        small, large = _changes(10 ** 3, seed), _changes(10 ** 5, seed)
-        for H, c in ((10 ** 3, small), (10 ** 5, large)):
+        small, large = _changes(10 ** 3, seed), _changes(block, seed)
+        for H, c in ((10 ** 3, small), (block, large)):
             logs[H].append(math.log((c.max() / c.mean()).item()))
-        assert abs(large.mean().item() - mu) <= bands.z(tests) * math.hypot(se, large.std().item() / math.sqrt(10 ** 5))
+        blocks.append(large)
+    means = torch.stack([c.mean() for c in blocks])
+    m1, m2, m3 = (_change_moment(k) for k in (1, 2, 3))
+    skew = (m3 - 3 * m1 * m2 + 2 * m1 ** 3) / (m2 - m1 ** 2) ** 1.5 / math.sqrt(block)    # of one block mean
+    n = len(means)
+    t, quantile = (means.mean().item() - m1) / (means.std().item() / math.sqrt(n)), bands.t(n - 1, tests)
+    # P(T <= x) = G(x) + skew (2 x^2 + 1) phi(x) / (6 sqrt(n)) + O(1 / n): both quantiles sit that shift below t's
+    assert m1 > 0 and abs(t + skew * (2 * quantile ** 2 + 1) / (6 * math.sqrt(n))) <= quantile, (t, m1)
     low, high = (torch.tensor(logs[H]) for H in (10 ** 3, 10 ** 5))
     assert (high.mean() - low.mean()).item() > bands.mean((high - low).numpy(), tests)     # seeds are the replicates
 

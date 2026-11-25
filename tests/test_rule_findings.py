@@ -145,10 +145,13 @@ def test_sharp_attention_breaks_inverse_keys():
 
 def _quadratic_form_rel(p: torch.Tensor, samples: int, tests: int) -> float:
     """Relative half-width of the mean over ``samples`` i.i.d. N(0, I) draws v of |J v|^2, J = diag(p) - p p^T: a
-    quadratic form v^T J^2 v of mean tr J^2 and variance 2 tr J^4."""
+    quadratic form v^T J^2 v of mean tr J^2, variance 2 tr J^4 and third cumulant 8 tr J^6."""
     jac = torch.diag(p) - torch.outer(p, p)
     square = jac @ jac
-    return bands.second_moment_rel(samples, 1 + 2 * float(square.pow(2).sum() / jac.pow(2).sum() ** 2), tests)
+    trace = float(jac.pow(2).sum())
+    kurtosis = 1 + 2 * float(square.pow(2).sum()) / trace ** 2
+    sixth = 8 * float(torch.trace(square @ square @ square)) / trace ** 3 + 3 * kurtosis - 2
+    return bands.second_moment_rel(samples, kurtosis, tests, sixth=sixth)
 
 
 def test_softmax_derivative_gain_is_set_by_effective_keys():

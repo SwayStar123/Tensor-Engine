@@ -183,9 +183,9 @@ def gaussian_mean_cases() -> list[Case]:
 @cache
 def second_moment_rel_cases() -> list[Case]:
     """Gaussian draws at n = 40 (the repo's smallest), 256 and 1024, null and shift (n mean(x^2) is chi^2_n: the band
-    and the shifted power are exact); uniform draws (kurtosis 9/5) at n = 256 and Laplace draws (kurtosis 6) at
-    n = 1024, null (below them the Gamma's third cumulant misses the law's: uniform ~0.7x the level at n = 40, Laplace
-    ~1.6x at n = 256)."""
+    and the shifted power are exact); uniform draws (kurtosis 9/5, sixth moment ratio 27/7) at n = 320 and Laplace
+    draws (6, 90) at n = 256, null (the Pearson III law from the third cumulant; a Gamma's misses Laplace's, ~1.6x the
+    level at n = 256)."""
     cases = []
     for k, n in enumerate((40, 256, 1024)):
         deviation = (rng(60 + k).standard_normal((NULL, n)) ** 2).mean(1) - 1
@@ -194,10 +194,28 @@ def second_moment_rel_cases() -> list[Case]:
         power = float(stats.chi2.cdf(n * (1 - half - shift), n) + stats.chi2.sf(n * (1 + half - shift), n))
         cases += [symmetric(f"gaussian n={n}", deviation, half, ALPHA),
                   symmetric(f"gaussian n={n} shifted", deviation + shift, half, power)]
-    x = rng(63).uniform(-math.sqrt(3), math.sqrt(3), (NULL, 256))
-    y = rng(64).laplace(0.0, math.sqrt(0.5), (NULL, 1024))
-    return cases + [symmetric("uniform n=256", (x ** 2).mean(1) - 1, bands.second_moment_rel(256, 9 / 5), ALPHA),
-                    symmetric("laplace n=1024", (y ** 2).mean(1) - 1, bands.second_moment_rel(1024, 6.0), ALPHA)]
+    x = rng(63).uniform(-math.sqrt(3), math.sqrt(3), (NULL, 320))
+    y = rng(64).laplace(0.0, math.sqrt(0.5), (NULL, 256))
+    return cases + [symmetric("uniform n=320", (x ** 2).mean(1) - 1, bands.second_moment_rel(320, 9 / 5, sixth=27 / 7),
+                              ALPHA),
+                    symmetric("laplace n=256", (y ** 2).mean(1) - 1, bands.second_moment_rel(256, 6.0, sixth=90.0),
+                              ALPHA)]
+
+
+@cache
+def uniform_mean_square_cases() -> list[Case]:
+    """Uniform draws at n = 10 (the repo's smallest) and 32, over 8 bands: null, and at a planted scale 1.5 whose
+    power is the exact law's at the band's edges over the scale, read from 2 * 10^6 further draws."""
+    cases = []
+    for k, n in enumerate((10, 32)):
+        lo, hi = bands.uniform_mean_square(n, 8)
+        draw = rng(65 + k).uniform(-math.sqrt(3), math.sqrt(3), (2 * NULL, n))
+        null, planted = (draw[:NULL] ** 2).mean(1), 1.5 * (draw[NULL:] ** 2).mean(1)
+        law = (rng(67 + k).uniform(-math.sqrt(3), math.sqrt(3), (2_000_000, n)) ** 2).mean(1)
+        power = float(np.mean((law < lo / 1.5) | (law > hi / 1.5)))
+        cases += [around(f"n={n}", null, 1.0, (lo, hi), ALPHA / 8),
+                  around(f"n={n} scaled", planted, 1.0, (lo, hi), power)]
+    return cases
 
 
 @cache
@@ -289,6 +307,7 @@ def test_proportion_is_the_narrowest_symmetric_band_at_the_level(n, p, tests):
 
 FAMILIES = {"mean": mean_cases, "mean_rel": mean_rel_cases, "ratio": ratio_cases, "ratio_rel": ratio_rel_cases,
             "gaussian_mean": gaussian_mean_cases, "second_moment_rel": second_moment_rel_cases,
+            "uniform_mean_square": uniform_mean_square_cases,
             "moment_rel": moment_rel_cases, "std_and_variance_ratio": scale_cases, "correlation": correlation_cases,
             "proportion": proportion_cases}
 
@@ -308,6 +327,21 @@ def test_a_band_scaled_by_1_5_misses_its_power(family, scale):
         if case.rate > ALPHA:
             with pytest.raises(AssertionError, match="fired"):
                 at_rate(case.fires(scale), case.rate, 1)
+
+
+@pytest.mark.parametrize("law", ["gaussian", "skewed"])
+def test_ratio_bootstrap_rejects_at_its_level_on_skewed_rows(law):
+    """`bands.ratio_bootstrap` at n = 32 rows (its least), level 0.97 (resolvable from 4000 replicates): a Gaussian
+    pair and a contrast of skewness -2.4 (minus a Gamma(0.69)), where the t band rejects at ~3x the level, reject
+    at the level within the exact binomial interval."""
+    n, replicates, level = 32, 4000, 0.97
+    g = rng(130 + (law == "skewed"))
+    den = 1 + 0.25 * g.standard_normal((replicates, n))
+    noise = g.standard_normal((replicates, n)) if law == "gaussian" else 0.69 - g.gamma(0.69, 1.0, (replicates, n))
+    num = 2 * den + noise
+    fires = np.array([not lo <= x.mean() / y.mean() <= hi
+                      for x, y in zip(num, den) for lo, hi in [bands.ratio_bootstrap(x, y, 2.0, level=level)]])
+    at_rate(fires, 1 - level, 1)
 
 
 def mean_band(tests: int):
