@@ -1,23 +1,28 @@
 """Every check has a planted fault it fires on and a clean case it stays silent on (`tests/plants`).
 
-A check is a function, method or property of `CHECK_MODULES` that returns a verdict (`VERDICT`; a bool verdict names
-its polarity, `tensor_engine.checks`), takes `validate.Check`s to judge, or is named ``check...``; in `RENDERERS` also
-every public function that raises (a rendering guard). Both runs must enter the check's own code (`sys.monitoring`), so
-a plant that never reaches it fails; a fired reading must be a real bool (a NaN or a None is no fire); and the faults
-of a check together leave it from every `raise` and `assert` of its own body. A module of `tensor_engine` or
-`experiments` outside `CHECK_MODULES` defining a check must say why (`UNSCANNED`)."""
+The checks are found in the source of every module of `SOURCES` (`ast`, at any depth, private ones included): a def
+or a lambda named ``check...``; a def whose return annotation names a verdict (`VERDICT`; a bool verdict names its
+polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to judge; in `LAYER`, where
+every def states its return type, also every def returning ``bool``; in `RENDERERS`, every public function that raises.
+A case passes only through the watched call: its verdict must be what the check's own outermost call returned and its
+exception what unwound from it; a raise or assert of the check's body is credited only to an exception its own frame
+raised there. A clean reading must be silent (a `CheckReading` confirmed) and a fired reading a real bool; a verdict
+check needs a fault that fires by its verdict, and its faults together must leave it from every raise and assert of its
+own body."""
 from __future__ import annotations
 
-import __future__
 import ast
+import dis
 import importlib
 import inspect
-import pathlib
 import pkgutil
 import re
 import sys
-import textwrap
+from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
 
 import pytest
 
@@ -26,98 +31,194 @@ from experiments.fuzz.mutants import Recovery
 from tensor_engine.validate import CheckReading
 from tests.plants import Plant, merged
 
-CHECK_MODULES = (
-    "tensor_engine.validate", "tensor_engine.verification", "tensor_engine.frontend", "tensor_engine.parameterization",
-    "tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data", "experiments.verdicts",
-    "experiments.fuzz.gate", "experiments.fuzz.understate", "experiments.fuzz.mutants", "experiments.fuzz.controls",
-    "experiments.fuzz.clocks", "experiments.release.coord", "experiments.release.collect", "tests.branch_coverage",
-    "tests.primcheck_audit",
-)
+ROOT = Path(__file__).resolve().parents[1]
+SOURCES = ("tensor_engine", "experiments", "tests/branch_coverage.py", "tests/primcheck_audit.py")
+LAYER = ("tensor_engine.validate", "tensor_engine.verification", "experiments.verdicts", "experiments.fuzz.gate",
+         "experiments.fuzz.understate", "experiments.fuzz.mutants", "experiments.fuzz.controls",
+         "experiments.fuzz.clocks", "experiments.release.coord", "experiments.release.collect",
+         "tests.branch_coverage", "tests.primcheck_audit")
 RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data",
              "tensor_engine.parameterization")
-VERDICT = re.compile(r"\b(Fired|Passed|CheckReading|Check|ModuleConformance|Recovery|Finding|Verdict|Verification)\b"
-                     r"|^(str|Exception) \| None$")
+VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Recovery|Finding|Verdict|"
+                     r"Verification)\b|^(str|Exception) \| None$")
 NAMED = re.compile(r"^_?check")
 GUARDS = (ast.Raise, ast.Assert)
-# modules defining checks this registry does not reach: why
-DERIVATION_GUARD = "the engine refusing its own derivation, tested where it derives; not registered yet (todo)"
-ADVICE = "lint findings: advice to the user, not a check"
-NAME = "its str | None is a name, not a failure"
-SCRIPT = "an experiment script's own preflight or report; not yet registered (todo)"
-UNSCANNED: dict[str, str] = {
-    **dict.fromkeys(("tensor_engine.along", "tensor_engine.backward_scale", "tensor_engine.calculus",
-                     "tensor_engine.compounding", "tensor_engine.fixpoint", "tensor_engine.onset",
-                     "tensor_engine.parts",
-                     "tensor_engine.primitives.__init__", "tensor_engine.primitives.base",
-                     "tensor_engine.primitives.position_reduce", "tensor_engine.provenance", "tensor_engine.roles",
-                     "tensor_engine.solve", "tensor_engine.structural", "tensor_engine.tangent",
-                     "tensor_engine.tp.compare", "tensor_engine.tp.program", "tensor_engine.tp.tape"),
-                    DERIVATION_GUARD),
-    **dict.fromkeys(("tensor_engine.linting", "tensor_engine.precision.lint"), ADVICE),
-    **dict.fromkeys(("tensor_engine.fused_reference", "tensor_engine.fx_ops"), NAME),
-    **dict.fromkeys(("experiments.coord_check_axes", "experiments.coupled_optimum", "experiments.coupled_widths",
-                     "experiments.demos.kappa_check", "experiments.frontier_check", "experiments.frontier_mhc_depth",
-                     "experiments.fuzz.graphs", "experiments.fuzz.optimum", "experiments.fuzz.run",
-                     "experiments.hdit_jupiter.pin", "experiments.hdit_jupiter.stage", "experiments.hdit_transfer",
-                     "experiments.hf_pergroup", "experiments.hf_transfer", "experiments.p37_checks",
-                     "experiments.precision_lint", "experiments.precision_stagnation", "experiments.tp_engine_check",
-                     "experiments.xarch_coord_check"), SCRIPT),
-}
 
-# found by the rules above but deciding nothing: why
+# found by the rules above but deciding nothing: why (an area module adds its own `NOT_CHECKS`)
 NOT_CHECKS: dict[str, str] = {
     "tensor_engine.frontend:stack_block": "the stack block a path belongs to, or None",
     "tensor_engine.frontend:_Builder.stack_of": "the stack a node belongs to, or None",
     "tensor_engine.frontend:_Builder.shared_source": "the layout tensor whose gradient several consumers sum, or None",
     "tensor_engine.frontend:_Builder.added_table": "the fixed table added on the way to a tensor, or None",
-    "tensor_engine.parameterization:Gauge.multiplier": "abstract: its only raise is NotImplementedError",
     "tensor_engine.validate:n_tests": "counts a gate's tests",
     "tensor_engine.validate:measured": "the measured (quantity, name) pairs; `ConformanceCase.measure` decides",
     "tensor_engine.validate:Check.side": "the side a gate is open on, a label of the check",
     "tensor_engine.validate:ShippedModel.surrogate": "None by construction: a shipped model's loss is the user's",
 }
 
-PLANTS: dict[str, Plant] = merged(*(importlib.import_module(f"tests.plants.{info.name}").PLANTS
-                                    for info in pkgutil.iter_modules(tests.plants.__path__)))
+AREAS = [importlib.import_module(f"tests.plants.{info.name}") for info in pkgutil.iter_modules(tests.plants.__path__)]
+PLANTS: dict[str, tuple[Plant, ...]] = merged(*(area.PLANTS for area in AREAS))
+NOT_CHECKS |= {key: why for area in AREAS for key, why in getattr(area, "NOT_CHECKS", {}).items()}
 
 
-def _annotation(f, name: str | None = None) -> str:
-    signature = inspect.signature(f)
-    found = signature.return_annotation if name is None else signature.parameters[name].annotation
-    return found if isinstance(found, str) else getattr(found, "__name__", "")
+@dataclass(frozen=True)
+class Found:
+    """A def or lambda in ``module``'s source: ``qualname`` as its key reads it, ``code_name`` its code object's
+    qualname, ``first`` its code's first line (a decorator's, if any)."""
+    module: str
+    path: Path
+    qualname: str
+    code_name: str
+    first: int
+    node: ast.AST = field(compare=False)
+
+    @property
+    def key(self) -> str:
+        return f"{self.module}:{self.qualname}"
+
+    @property
+    def annotation(self) -> str:
+        returns = getattr(self.node, "returns", None)
+        return "" if returns is None else ast.unparse(returns)
+
+    def judges(self) -> bool:
+        """Whether a parameter takes `validate.Check`s."""
+        args = getattr(self.node, "args", None)
+        return args is not None and any(arg.annotation is not None and re.search(r"\bCheck\b", ast.unparse(
+            arg.annotation)) for arg in args.args + args.kwonlyargs)
+
+    def sites(self) -> dict[int, int]:
+        """Every line of a raise or assert of its own body: the line it starts on."""
+        return {line: node.lineno for node in ast.walk(self.node) if isinstance(node, GUARDS)
+                for line in range(node.lineno, node.end_lineno + 1)}
 
 
-def _raises(f) -> bool:
-    return any(isinstance(node, GUARDS) for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(f)))))
+def _module(path: Path) -> str:
+    parts = path.relative_to(ROOT).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
-def _is_check(module: str, qualname: str, f) -> bool:
-    name = qualname.rpartition(".")[2]
-    if NAMED.match(name):
-        return True
-    if name.startswith("_"):
-        return False
-    return (bool(VERDICT.search(_annotation(f))) or any(re.search(r"\bCheck\b", _annotation(f, p))
-                                                         for p in inspect.signature(f).parameters)
-            or module in RENDERERS and _raises(f))
+def _defs(path: Path) -> Iterator[Found]:
+    """Every def of ``path``, and every lambda assigned to a ``check...`` name, at any depth."""
+    module = _module(path)
+
+    def walk(node, prefix: str):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                yield from walk(child, f"{prefix}{child.name}.")
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                first = child.decorator_list[0].lineno if child.decorator_list else child.lineno
+                yield Found(module, path, prefix + child.name, prefix + child.name, first, child)
+                yield from walk(child, f"{prefix}{child.name}.<locals>.")
+            elif isinstance(child, ast.Assign) and isinstance(child.value, ast.Lambda):
+                for name in (t.id for t in child.targets if isinstance(t, ast.Name) and NAMED.match(t.id)):
+                    yield Found(module, path, prefix + name, prefix + "<lambda>", child.value.lineno, child.value)
+            else:
+                yield from walk(child, prefix)
+    yield from walk(ast.parse(path.read_text(encoding="utf-8")), "")
 
 
-def _members(module: str):
-    """(qualname, function) of every function and method defined in ``module``."""
-    for name, obj in vars(importlib.import_module(module)).items():
-        if getattr(obj, "__module__", None) != module:
-            continue
-        if inspect.isclass(obj):
-            yield from ((f"{name}.{attr}", f) for attr, member in vars(obj).items()
-                        if inspect.isfunction(f := inspect.unwrap(getattr(member, "fget", None)
-                                                                  or getattr(member, "__func__", member))))
-        elif inspect.isfunction(inspect.unwrap(obj)):
-            yield name, inspect.unwrap(obj)
+def _paths() -> list[Path]:
+    return sorted(path for source in SOURCES
+                  for path in ((ROOT / source).rglob("*.py") if (ROOT / source).is_dir() else [ROOT / source]))
 
 
-def discovered() -> dict[str, object]:
-    return {f"{module}:{qualname}": f for module in CHECK_MODULES for qualname, f in _members(module)
-            if _is_check(module, qualname, f)}
+def _is_check(found: Found) -> bool:
+    name = found.qualname.rpartition(".")[2]
+    return bool(NAMED.match(name) or VERDICT.search(found.annotation) or found.judges()
+                or found.module in LAYER and found.annotation == "bool"
+                or found.module in RENDERERS and "." not in found.qualname and not name.startswith("_")
+                and any(isinstance(node, GUARDS) for node in ast.walk(found.node)))
+
+
+@cache
+def defs() -> tuple[Found, ...]:
+    return tuple(found for path in _paths() for found in _defs(path))
+
+
+@cache
+def discovered() -> dict[str, Found]:
+    return {found.key: found for found in defs() if _is_check(found)}
+
+
+def _codes(obj, seen: set) -> Iterator:
+    """Every code object reachable from ``obj`` (a module, class, function or code), nested ones included."""
+    if id(obj) in seen:
+        return
+    seen.add(id(obj))
+    if inspect.iscode(obj):
+        yield obj
+        for const in obj.co_consts:
+            yield from _codes(const, seen)
+    elif inspect.ismodule(obj) or inspect.isclass(obj):
+        for value in vars(obj).values():
+            if not inspect.ismodule(value):
+                yield from _codes(value, seen)
+    else:
+        for name in ("__wrapped__", "__func__", "fget", "fset", "func", "__code__"):
+            if (inner := getattr(obj, name, None)) is not None and not inspect.ismodule(inner):
+                yield from _codes(inner, seen)
+
+
+def code_of(found: Found):
+    """The code object ``found`` compiles to in its imported module."""
+    for code in _codes(importlib.import_module(found.module), set()):
+        if (code.co_qualname, code.co_firstlineno) == (found.code_name, found.first) \
+                and Path(code.co_filename).resolve() == found.path.resolve():
+            return code
+    raise LookupError(f"{found.key}: no code object at line {found.first}")
+
+
+class Watch:
+    """The outermost calls of one code object: each one's outcome, ("return", value) or ("unwind", exception), and the
+    line of each raise instruction of its own frame by the exception it raised."""
+
+    def __init__(self, code):
+        self.code, self.depth, self.outcomes, self.raised = code, 0, [], []
+        self.lines = {i.offset: (i.opname, i.positions.lineno) for i in dis.get_instructions(code)}
+
+    def start(self, code, offset):
+        if code is self.code:
+            self.depth += 1
+
+    def end(self, kind: str):
+        def ended(code, offset, value):
+            if code is self.code:
+                self.depth -= 1
+                if self.depth == 0:
+                    self.outcomes.append((kind, value))
+        return ended
+
+    def raised_at(self, code, offset, exception):
+        if code is self.code and self.lines.get(offset, ("",))[0] == "RAISE_VARARGS":
+            self.raised.append((exception, self.lines[offset][1]))
+
+    def site(self, exception) -> int | None:
+        """The line of the check's own raise instruction ``exception`` left from first (None: from a callee)."""
+        return next((line for raised, line in self.raised if raised is exception), None)
+
+
+@contextmanager
+def watched(code) -> Iterator[Watch]:
+    mon, watch = sys.monitoring, Watch(code)
+    events = mon.events
+    tool = next(t for t in range(6) if mon.get_tool(t) is None)
+    callbacks = {events.PY_START: watch.start, events.PY_RETURN: watch.end("return"),
+                 events.PY_UNWIND: watch.end("unwind"), events.RAISE: watch.raised_at,
+                 events.RERAISE: watch.raised_at}
+    mon.use_tool_id(tool, "plants")
+    try:
+        for event, callback in callbacks.items():
+            mon.register_callback(tool, event, callback)
+        mon.set_local_events(tool, code, events.PY_START | events.PY_RETURN)
+        mon.set_events(tool, events.PY_UNWIND | events.RAISE | events.RERAISE)
+        yield watch
+    finally:
+        mon.set_events(tool, 0)
+        mon.set_local_events(tool, code, 0)
+        for event in callbacks:
+            mon.register_callback(tool, event, None)
+        mon.free_tool_id(tool)
 
 
 def reading(verdict, annotation: str) -> bool:
@@ -126,6 +227,8 @@ def reading(verdict, annotation: str) -> bool:
         if type(verdict) is not bool:
             raise TypeError(f"a {annotation} verdict is a {type(verdict).__name__}, not a bool")
         return verdict is (annotation == "Fired")
+    if annotation == "bool":
+        raise TypeError("a bool verdict names its polarity: annotate it Fired or Passed")
     match verdict:
         case CheckReading():
             return bool(verdict.refuted)
@@ -142,95 +245,75 @@ def reading(verdict, annotation: str) -> bool:
     raise TypeError(f"no reading for a {type(verdict).__name__} verdict: give its plant a `fired`")
 
 
-@contextmanager
-def entered(code):
-    """A list that gains an entry each time ``code`` starts running."""
-    mon, calls = sys.monitoring, []
-    tool = next(t for t in range(6) if mon.get_tool(t) is None)
-    mon.use_tool_id(tool, "plants")
-    try:
-        mon.register_callback(tool, mon.events.PY_START, lambda c, offset: calls.append(offset) if c is code else None)
-        mon.set_local_events(tool, code, mon.events.PY_START)
-        yield calls
-    finally:
-        mon.set_local_events(tool, code, 0)
-        mon.register_callback(tool, mon.events.PY_START, None)
-        mon.free_tool_id(tool)
+def _read(plant: Plant, verdict, annotation: str, fire: bool) -> bool:
+    """The fault's reading is whether it fired; the clean case's whether it is silent."""
+    if fire:
+        return plant.fired(verdict) if plant.fired else reading(verdict, annotation)
+    if plant.silent:
+        return plant.silent(verdict)
+    if isinstance(verdict, CheckReading):
+        return verdict.confirmed
+    fired = plant.fired(verdict) if plant.fired else reading(verdict, annotation)
+    return fired if type(fired) is not bool else not fired
 
 
-def raise_sites(check) -> dict[int, int]:
-    """Every source line of a `raise` or `assert` in ``check``'s own body: the line it starts on."""
-    lines, first = inspect.getsourcelines(check)
-    return {line: node.lineno + first - 1 for node in ast.walk(ast.parse(textwrap.dedent("".join(lines))))
-            if isinstance(node, GUARDS) for line in range(node.lineno + first - 1, node.end_lineno + first)}
-
-
-def _site(check, error: BaseException) -> int | None:
-    """The raise of ``check``'s own that ``error`` left it from (None: from a callee)."""
-    tb, line = error.__traceback__, None
-    while tb is not None:
-        if tb.tb_frame.f_code is check.__code__:
-            line = tb.tb_lineno
-        tb = tb.tb_next
-    return raise_sites(check).get(line)
-
-
-def _run(check, case) -> tuple[object, BaseException | None]:
-    with entered(check.__code__) as calls:
-        try:
-            verdict, error = case(), None
-        except BaseException as exc:   # judged by `problems`
-            verdict, error = None, exc
-    if not calls:
-        raise AssertionError(f"{case.__name__} never entered the check")
-    return verdict, error
-
-
-def problems(check, plant: Plant) -> tuple[list[str], int | None]:
-    """What is wrong with ``plant`` as ``check``'s plant (empty when its fault fires and its clean case is silent), and
-    the raise of ``check``'s own its fault left from."""
-    found, site = [], None
+def problems(found: Found, code, plant: Plant) -> tuple[list[str], int | None]:
+    """What is wrong with ``plant`` (empty when its fault fires and its clean case is silent, both through the watched
+    call), and the raise or assert of the check's own body its fault left from."""
+    wrong, site = [], None
     for case, fire in ((plant.fault, True), (plant.clean, False)):
-        try:
-            verdict, error = _run(check, case)
-        except AssertionError as exc:
-            found.append(str(exc))
+        role = "fault" if fire else "clean case"
+        with watched(code) as watch:
+            try:
+                verdict, error = case(), None
+            except Exception as exc:   # judged below
+                verdict, error = None, exc
+        if not watch.outcomes:
+            wrong.append(f"{role} never called the check")
             continue
-        if plant.raises is not None:
-            if fire and not isinstance(error, plant.raises):
-                found.append(f"fault did not raise {plant.raises.__name__} (raised {error!r})")
-            elif fire:
-                site = _site(check, error)
-            if not fire and error is not None:
-                found.append(f"clean case raised {error!r}")
-            continue
+        kind, value = watch.outcomes[-1]
         if error is not None:
-            found.append(f"{'fault' if fire else 'clean case'} raised {error!r}")
+            if kind != "unwind" or value is not error:
+                wrong.append(f"{role} raised {error!r}, which did not unwind from the check's last call")
+            elif not (fire and plant.raises):
+                wrong.append(f"{role} raised {error!r}")
+            elif not isinstance(error, plant.raises):
+                wrong.append(f"fault raised {error!r}, not {plant.raises.__name__}")
+            else:
+                site = watch.site(error)
             continue
-        fired = plant.fired(verdict) if plant.fired else reading(verdict, _annotation(check))
-        if type(fired) is not bool:
-            found.append(f"fired reading is a {type(fired).__name__}, not a bool")
-        elif fired is not fire:
-            found.append(f"{'fault stayed silent' if fire else 'clean case fired'}: {verdict!r}"[:500])
-        elif not fire and isinstance(verdict, CheckReading) and not verdict.confirmed:
-            found.append(f"clean reading not confirmed: {verdict!r}"[:500])
-    return found, site
+        if kind != "return":
+            wrong.append(f"{role} swallowed the check's exception {value!r}")
+        elif fire and plant.raises:
+            wrong.append(f"fault did not raise {plant.raises.__name__}")
+        elif plant.raises is None and value is not verdict:
+            wrong.append(f"{role}'s verdict {verdict!r} is not the check's return {value!r}"[:500])
+        elif plant.raises is None:
+            try:
+                good = _read(plant, verdict, found.annotation, fire)
+            except TypeError as exc:
+                wrong.append(f"{role}: {exc}")
+                continue
+            if type(good) is not bool:
+                wrong.append(f"{role}'s reading is a {type(good).__name__}, not a bool")
+            elif not good:
+                wrong.append(f"{'fault stayed silent' if fire else 'clean case is not silent'}: {verdict!r}"[:500])
+    return wrong, site
 
 
-def plants_of(key: str) -> tuple[Plant, ...]:
-    return PLANTS[key] if isinstance(PLANTS[key], tuple) else (PLANTS[key],)
-
-
-def check_problems(check, plants: tuple[Plant, ...]) -> list[str]:
-    """Every plant's problems, and the raises and asserts of ``check``'s own body no fault leaves it from."""
-    found, reached = [], set()
+def check_problems(found: Found, plants: tuple[Plant, ...]) -> list[str]:
+    """Every plant's problems; a verdict check without a fault that fires by its verdict; the raises and asserts of the
+    check's own body no fault left from."""
+    code, wrong, reached = code_of(found), [], set()
     for plant in plants:
-        wrong, site = problems(check, plant)
-        found += wrong
+        plant_wrong, site = problems(found, code, plant)
+        wrong += plant_wrong
         reached.add(site)
-    if unplanted := sorted(set(raise_sites(check).values()) - reached):
-        found.append(f"raises and asserts at lines {unplanted} of {inspect.getsourcefile(check)} have no planted fault")
-    return found
+    if VERDICT.search(found.annotation) and all(plant.raises for plant in plants):
+        wrong.append("a verdict check without a fault that fires by its verdict")
+    if unplanted := sorted(set(found.sites().values()) - reached):
+        wrong.append(f"raises and asserts at lines {unplanted} of {found.path} have no planted fault")
+    return wrong
 
 
 def test_every_check_has_a_plant_and_every_plant_a_check():
@@ -243,63 +326,67 @@ def test_every_exclusion_is_a_found_check_without_a_plant():
     assert NOT_CHECKS.keys() <= discovered().keys() and not NOT_CHECKS.keys() & PLANTS.keys()
 
 
-def test_every_check_module_has_a_check_and_reads_annotations_as_written():
-    """A module without postponed annotations reads `Fired` as bool, and its bool verdicts would escape."""
-    assert {key.partition(":")[0] for key in discovered()} == set(CHECK_MODULES)
-    assert all(importlib.import_module(module).annotations is __future__.annotations for module in CHECK_MODULES)
+def test_every_def_of_the_layer_states_its_return_type():
+    """There a decision cannot hide in an unannotated bool or record."""
+    bare = sorted(found.key for found in defs() if found.module in LAYER and isinstance(found.node, ast.FunctionDef)
+                  and found.node.returns is None and found.qualname.rpartition(".")[2] != "__init__")
+    assert not bare, f"{len(bare)} defs without a return annotation: {bare}"
 
 
-def _defines_a_check(path) -> bool:
-    """Whether the module source at ``path`` defines, at module or class level, a function `_is_check` would find."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    defs = [node for top in tree.body for node in (top.body if isinstance(top, ast.ClassDef) else [top])
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-
-    def judges(node) -> bool:
-        return any(arg.annotation is not None and re.search(r"\bCheck\b", ast.unparse(arg.annotation))
-                   for arg in node.args.args + node.args.kwonlyargs)
-    return any(NAMED.match(node.name) or not node.name.startswith("_") and (
-        node.returns is not None and VERDICT.search(ast.unparse(node.returns)) or judges(node)) for node in defs)
-
-
-def test_every_module_defining_a_check_is_scanned_or_says_why():
-    root = pathlib.Path(__file__).resolve().parents[1]
-    found = {".".join(path.relative_to(root).with_suffix("").parts) for package in ("tensor_engine", "experiments")
-             for path in (root / package).rglob("*.py") if _defines_a_check(path)}
-    assert not (unlisted := sorted(found - set(CHECK_MODULES) - UNSCANNED.keys())), unlisted
-    assert UNSCANNED.keys() <= found - set(CHECK_MODULES)
-
-
-@pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants_of(key)))
-                                 for key in sorted(PLANTS)])
+@pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                 for key, plants in sorted(PLANTS.items())])
 def test_the_plants_fire_and_the_clean_cases_are_silent(key):
-    assert not (found := check_problems(discovered()[key], plants_of(key))), found
+    assert not (found := check_problems(discovered()[key], PLANTS[key])), found
 
 
+# negative controls of the harness, on checks by the rules above
 def _sign(x: float) -> str | None:
     return "negative" if not x >= 0 else None
+
+
+def _boom() -> str:
+    raise KeyError("a callee's")
 
 
 def _guard(x: float) -> None:
     if x < 0:
         raise ValueError("negative")
     if x > 1:
-        raise ValueError("above one")
+        raise ValueError(f"above one {_boom() if x > 2 else ''}")
 
 
-def test_the_harness_fails_a_plant_that_never_reaches_its_check_or_never_fires():
-    """Negative controls of `check_problems`: each broken plant is reported, a working one is not."""
-    assert check_problems(_sign, (Plant(lambda: _sign(-1.0), lambda: _sign(1.0)),)) == []
-    assert check_problems(_sign, (Plant(lambda: _sign(float("nan")), lambda: _sign(0.0)),)) == []
-    for broken in (Plant(lambda: "negative", lambda: _sign(1.0)),        # never reaches the check
-                   Plant(lambda: _sign(1.0), lambda: _sign(1.0)),         # fault silent
-                   Plant(lambda: _sign(-1.0), lambda: _sign(-1.0)),       # clean case fires
+def _here(function) -> Found:
+    return next(found for found in _defs(Path(__file__)) if found.qualname == function.__name__)
+
+
+def _guard_plant(x: float, raises=ValueError) -> Plant:
+    return Plant(lambda: _guard(x), lambda: _guard(0.5), raises=raises)
+
+
+def _raised_elsewhere():
+    _guard(0.5)
+    raise ValueError("raised by the plant, not the guard")
+
+
+def test_the_harness_fails_a_plant_whose_verdict_is_not_the_check_s():
+    sign = _here(_sign)
+    assert check_problems(sign, (Plant(lambda: _sign(-1.0), lambda: _sign(1.0)),)) == []
+    assert check_problems(sign, (Plant(lambda: _sign(float("nan")), lambda: _sign(0.0)),)) == []
+    for broken in (Plant(lambda: "negative", lambda: _sign(1.0)),                     # never calls the check
+                   Plant(lambda: (_sign(1.0), "negative")[1], lambda: _sign(1.0)),     # a fabricated verdict
+                   Plant(lambda: _sign(1.0), lambda: _sign(1.0)),                     # fault silent
+                   Plant(lambda: _sign(-1.0), lambda: _sign(-1.0)),                   # clean case fires
                    Plant(lambda: _sign(-1.0), lambda: _sign(1.0), fired=lambda v: float("nan")),
                    Plant(lambda: _sign(-1.0), lambda: _sign(1.0), raises=ValueError)):
-        assert check_problems(_sign, (broken,)), broken
+        assert check_problems(sign, (broken,)), broken
 
 
-def test_the_harness_fails_a_guard_whose_faults_miss_one_of_its_raises():
-    below, above = (Plant(lambda x=x: _guard(x), lambda: _guard(0.5), raises=ValueError) for x in (-1.0, 2.0))
-    assert check_problems(_guard, (below, above)) == []
-    assert "have no planted fault" in check_problems(_guard, (below,))[0]
+def test_the_harness_credits_only_the_guard_s_own_raise_instruction():
+    guard = _here(_guard)
+    assert check_problems(guard, (_guard_plant(-1.0), _guard_plant(2.0))) == []
+    assert "have no planted fault" in check_problems(guard, (_guard_plant(-1.0),))[0]
+    callee = check_problems(guard, (_guard_plant(-1.0), _guard_plant(3.0, raises=KeyError)))   # the message's callee
+    assert len(callee) == 1 and "have no planted fault" in callee[0], callee
+    elsewhere = Plant(_raised_elsewhere, lambda: _guard(0.5), raises=ValueError)
+    found = check_problems(guard, (elsewhere, _guard_plant(-1.0), _guard_plant(2.0)))
+    assert len(found) == 1 and "did not unwind from the check" in found[0], found
