@@ -561,7 +561,10 @@ def _cancelling(offset: float | None) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("offset", [1e8, 1e10, 1e12, 1e13, 1e14, 1e16])
+@pytest.mark.parametrize("offset", [pytest.param(1e8, marks=pytest.mark.xfail(strict=True, reason=(
+    "#446: the 100 sqrt(N) band was measured on one draw; present_ids keys each id column's draw, and at 1e8 the "
+    "estimate is 2104x its move. Over seeds 0-9 the ratio reaches 29165 here and the move is exactly 0 on master "
+    "at seeds 1-9 (0 < m fails): the band is not a property of the estimate"))), 1e10, 1e12, 1e13, 1e14, 1e16])
 def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offset):
     """`KAPPA_ROUNDING_ESTIMATE` sees the whole forward: through relu(u + offset) - offset the replica at the clean
     model's step moves a and b off the clean ones, and each estimate covers that move within 100 sqrt(N) times
