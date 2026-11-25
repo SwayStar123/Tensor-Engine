@@ -1028,8 +1028,8 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
     cotangent, which the identity path carries alike to every write: identical copies, coherent (L). s multiplies each
     layer's own projection, odd in W_l: mean zero at init, a CLT sum (sqrt L), and at the training scale too unless W_l
     trains, whose update, built from the cotangent the layers share, gives them a common part (coherent); a zero-init
-    W_l likewise, its value being that update. The gain is the shared gradient's over one layer's (the untied
-    graph's)."""
+    W_l likewise, its value being that update; that coherent reading is an upper bound, stated on the shared parameter.
+    The gain is the shared gradient's over one layer's (the untied graph's)."""
     from tensor_engine import provenance
     from tensor_engine.exponents import mono_max
     identical, common = SHARED_CASES[kind, frozen, zero]
@@ -1038,9 +1038,12 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
     (c, updates), = provenance.depth_copy_sums(tied)
     assert (c.site, c.identical, c.common, c.bound, updates) == (SHARED[kind], identical, common, None, ("res",))
     for scale in GradientScale:
-        how = "aligned" if identical or common and scale == GradientScale.TRAINING else "independent"
+        bounded = common and scale == GradientScale.TRAINING      # coherent, an upper bound on the common part
+        how = "aligned" if identical or bounded else "independent"
         d, u = _at_scale(tied, scale), _at_scale(untied, scale)
         assert _shared_gain(kind, frozen, zero, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
+        own = {s.name for s in d.param_stated.get(SHARED[kind], ())}
+        assert (f"common part of depth copies at {SHARED[kind]}" in own) == bounded
         assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
 
 

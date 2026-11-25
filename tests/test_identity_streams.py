@@ -1,6 +1,7 @@
 """Which streams carry their start's change to every view (`roles.identity_streams`), and the non-lazy rows reading it
 (`solve._carry`): archfuzz seed 430's gainless pre-norm stacks."""
 import itertools
+from dataclasses import replace
 
 import pytest
 import torch
@@ -268,3 +269,12 @@ def test_a_transform_before_the_stream_passes_the_start_change_on(before):
     derivation = derive_for(graph, ADAM)
     assert derivation.params["embed.weight"].sigma.get("depth") == 0 and derivation.met == {}
     assert set(derivation.carried_reads) == {op.output.name for op in graph.ops if op.kind == "norm"}
+
+
+def test_a_meeting_is_unresolved_whether_or_not_its_row_binds():
+    """A slack met row could bind where the copies do not cancel: every trained parameter upstream of it is named,
+    with no non_lazy-bound parameter at all."""
+    derivation = derive_for(stack("difference"), ADAM)
+    slack = replace(derivation, bound={**derivation.bound, "non_lazy": ()})
+    named = {p for issue in solve._unresolved_meetings(slack) for p in issue.params}
+    assert named == {"embed.weight"} and derivation.met
