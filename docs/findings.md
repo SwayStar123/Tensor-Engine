@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Real-text κ at the trained batch: dense 3.35, GDN and KDA 2.69 (κ_out); the hybrids' common mode is located](findings_log.md#2026-11-25--real-text-κ-at-the-trained-batch-dense-335-gdn-and-kda-269-κ_out-the-hybrids-common-mode-is-located)
 - [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)
 - [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)
 - [A shared target mean sets the collision P_eff at real batch sizes](findings_log.md#2026-11-24--a-shared-target-mean-sets-the-collision-p_eff-at-real-batch-sizes)

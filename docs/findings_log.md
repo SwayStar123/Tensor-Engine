@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-25 — Real-text κ at the trained batch: dense 3.35, GDN and KDA 2.69 (κ_out); the hybrids' common mode is located
+
+Limit-direct κ of arm (d)'s forward roles at 256 × 32 on FineWeb-Edu windows (targets the inputs shifted, held targets
+the actual next tokens), eps 1e-8, wd 0.1, b_⊥ at (K−1)/K, three seed blocks per model
+(`results/pro_answers/kappa_trained_batch.md` §7–7b). Stratum weights are exact: the (n_bg, n_in) law under window
+sampling is enumerated from the stream (`tp.strata`, L1 radius 1.6e-14); the i.i.d.-bigram model was off by up to
+5.8e-3 per cell. κ_out / κ_norm: dense 3.347 ± 0.025 / 3.639 ± 0.036, GDN 2.693 ± 0.013 / 3.358 ± 0.029, KDA
+2.693 ± 0.013 / 3.352 ± 0.027; paired dense / hybrid 1.242 ± 0.004 and 1.07 ± 0.003. The i.i.d. `DataLaw` gives 1.6–2.8×
+larger κ: the held target's link to its input (bigrams seen in the step batch) carries most of a. The hybrids' extra a
+sits in the no-coincidence stratum (a_out per token 6.0 dense against 19.2), their common mode.
+
 ## 2026-11-24 — #426's zoo Llama rope-path and BERT attention-gradient misses were the training reading
 
 At the init reading (#429's `module_conformance` default) they conform at the same seeds (Llama wq -2.11 vs -2, BERT
