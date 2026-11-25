@@ -956,16 +956,41 @@ def _limit_run(virtual: int):
 
 
 def test_a_saturated_limit_basis_is_reported_with_the_virtual_count_that_clears_it():
-    """At 1 particle per base unit W_h1's bases (16 particles) fill within the run; the stated `virtual` clears it,
-    which executes the fix."""
+    """At 1 particle per base unit W_h1's bases (16 particles) fill within the run; the record's clearing `virtual`
+    (`RankSaturation.clearing_virtual`) clears them, which executes the fix."""
     g, d, run = _limit_run(1)
     found = [f for f in lint(g, derivation=d, limit=run) if f.kind == "rank_saturation"]
     assert found and {f.params for f in found} == {("W_h1",)}
-    assert {(s.rank, s.particles, s.base) for s in run.rank_saturated.values()} == {(16, 16, 16)}
-    need = max(s.offered // s.base + 1 for s in run.rank_saturated.values())
-    assert {f"virtual >= {s.offered // s.base + 1}" for s in run.rank_saturated.values()} == {
-        f.fix.split(" (")[0].split("rerun the limit with ")[1] for f in found}
+    assert {(s.rank, s.particles, s.base, s.grow) for s in run.rank_saturated.values()} == {(16, 16, 16, 1)}
+    need = max(s.clearing_virtual() for s in run.rank_saturated.values())
+    for s in run.rank_saturated.values():
+        (f,) = [f for f in found if f"{s.basis} basis of {s.matrix} ({s.side})" in f.reason]
+        assert f"virtual >= {s.clearing_virtual()}" in f.fix
     g, d, cleared = _limit_run(need)
     assert not cleared.rank_saturated
     assert not [f for f in lint(g, derivation=d, limit=cleared) if f.kind == "rank_saturation"]
     assert not [f for f in lint(g, derivation=d) if f.kind == "rank_saturation"]
+
+
+def test_the_clearing_virtual_count_is_the_smallest_whose_particles_exceed_the_columns_offered():
+    """A side with two growing dims has base x virtual^2 particles."""
+    from tensor_engine.tp.program import RankSaturation
+    for grow, base, offered in [(1, 16, 36), (2, 4, 36), (2, 4, 16), (3, 2, 54), (2, 4, 1)]:
+        record = RankSaturation("W", "W__0", "W x", "regression", 1, 0, 0, base, grow, offered)
+        virtual = record.clearing_virtual()
+        assert base * virtual ** grow > offered
+        assert virtual == 1 or base * (virtual - 1) ** grow <= offered
+
+
+def test_a_limit_run_of_another_graph_is_refused():
+    g, d, run = _limit_run(1)
+    with pytest.raises(ValueError, match="limit run is of another graph"):
+        lint(mlp(2, "relu"), limit=run)
+
+
+@pytest.mark.xfail(strict=True, reason="owner lint-v2 lead: `solve._derive` reads only `Param.zero_init` for the "
+                   "attained-gradient zero set, not `init={name: 'zero'}` (cf. `solve.derive_for`'s zero set)")
+def test_an_init_override_to_zero_is_read_like_a_zero_init_weight():
+    g = _readout(False)
+    assert derive_for(g, ADAM, init={"W_out": "zero"}).unattained_grads[0] == derive_for(
+        _readout(True), ADAM).unattained_grads[0] == {"W"}

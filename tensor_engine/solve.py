@@ -348,6 +348,9 @@ class Derivation(DesiderataReport):
     attained_own: dict[str, Mono | None] = field(default_factory=dict)     # `attained_delta`'s own channels' part
     # the parameters and tensors whose gradient is only an upper bound (`_attained_by_order`)
     unattained_grads: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
+    # the (op output name, input index) edges whose backward is cut by an unattained claim, a coherent copy sum or a
+    # weight zero at init (`unattained_paths`)
+    unattained_cuts: frozenset[tuple[str, int]] = frozenset()
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # (quantity, name) -> the violations of forward and change rules (`Violation.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
@@ -1135,13 +1138,13 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
     update (`Param.mu`) is not attained at its scale: no attained path reaches them (`unattained_paths`). The solve
     reads this; an evaluation also refines it by order (`_attained_by_order`: an attained path below the bound's order
     does not attain it)."""
-    weak, unattained, _, _ = unattained_paths(graph, a, zero)
+    weak, unattained, *_ = unattained_paths(graph, a, zero)
     return set(weak), set(unattained)
 
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     """(parameters and tensors no attained path reaches, the unattained edges (id(op), input index), the unattained
-    uses by output name). An edge (consumer, input) is unattained where the consumer's backward result for that input
+    uses by output name, the edges a weight zero at init cuts). An edge (consumer, input) is unattained where the consumer's backward result for that input
     reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies read coherent as a
     bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a
     broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it
@@ -1160,6 +1163,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
     edges: set[tuple[int, int]] = set()
+    zeroed: set[tuple[int, int]] = set()
     uses: set[str] = set()
     bounded = {c.site for c in coherent_copy_sums(graph, a)}    # a coherent sum over copies not identical: a bound
     for op in reversed(graph.ops):
@@ -1173,6 +1177,8 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
                                                       else frozenset())
         edges |= {(id(op), i) for i in cut}
+        if op.param is not None and op.param.name in zero:
+            zeroed |= {(id(op), i) for i, gx in enumerate(gxs) if gx is None}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
                         if op.output in attained and i not in cut and gx is not None)
         if p is not None:
@@ -1183,7 +1189,14 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
             elif op.output in attained:
                 strong.add(op.param.name)
     return (frozenset(graph.params) - strong, frozenset(t for t in graph.tensors.values() if t not in attained),
-            frozenset(edges), frozenset(uses))
+            frozenset(edges), frozenset(uses), frozenset(zeroed))
+
+
+def _cut_edges(graph: Graph, a: Assumptions, zero: set[str]) -> frozenset[tuple[str, int]]:
+    """`unattained_paths`' unattained and zero-cut edges by (op output name, input index)."""
+    _, _, edges, _, zeroed = unattained_paths(graph, a, zero)
+    names = {id(op): op.output.name for op in graph.ops}
+    return frozenset((names[o], i) for o, i in edges | zeroed)
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
@@ -1193,7 +1206,7 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
     upper bound. Incomparable envelopes read unattained (the conservative side)."""
     weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
-    _, _, edges, cut = unattained_paths(graph, ctx.assumptions, zero)
+    _, _, edges, cut, _ = unattained_paths(graph, ctx.assumptions, zero)
     if not edges and not cut:           # every path attained: nothing to refine
         return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
@@ -6752,8 +6765,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     crossovers.update(_param_crossovers(graph, ctx))
-    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry,
-                              {n for n, p in graph.params.items() if p.zero_init}, seen)
+    zero = {n for n, p in graph.params.items() if p.zero_init}
+    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
@@ -6786,6 +6799,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    attained_own=ctx.attained_own,
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
+                   unattained_cuts=_cut_edges(graph, assumptions, zero),
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,

@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
-from tensor_engine import ADAM, derive_for, lint
+from tensor_engine import ADAM, derive_for, lint, solve
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
@@ -60,11 +60,6 @@ TIMM_GAUGES = [
     ("gauge", ("model.blocks.0.attn.qkv.weight", "model.blocks.0.norm1.bias", "model.blocks.0.norm1.weight")),
     ("gauge", ("model.blocks.0.mlp.fc1.weight", "model.blocks.0.norm2.bias", "model.blocks.0.norm2.weight")),
     ("gauge", ("model.head.weight", "model.norm.bias", "model.norm.weight"))]
-# timm's JAX init zeroes the head: the gradient of every parameter upstream of it is an upper bound at init
-TIMM_ZERO_HEAD = ("one_sided", tuple(sorted(
-    {p for g in TIMM_GAUGES for p in g[1]} - {"model.head.weight"}
-    | {"model.blocks.0.attn.qkv.bias", "model.blocks.0.mlp.fc1.bias"})),
-                  "(cut at linear 'model.head.weight'): the gradient is an upper bound and their eps are read from it")
 MOE, MOE_LAYER = "model.model.", "model.model.layers.0."
 MOE_GAUGES = [
     ("gauge", ("model.lm_head.weight", MOE + "norm.weight")),
@@ -107,7 +102,6 @@ EXPECTED = {
                            *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
                                "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2]],
     "timm_vit": [TIMM_DEAD, *TIMM_GAUGES],
-    "timm_vit_zero_head": [TIMM_DEAD, TIMM_ZERO_HEAD, *TIMM_GAUGES],
     # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
     "timm_vit_fixed_heads": [TIMM_DEAD, ("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
@@ -133,6 +127,23 @@ PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
 def _llama_case():
     model = traced("hf_llama")
     return model, derive_for(model.graph, ADAM)
+
+
+@pytest.mark.slow
+def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
+    """timm's JAX init zeroes the head: the parameters upstream of its input (structure of the traced graph) have
+    one-sided gradients, cut at the head; the other findings are the plain ViT's."""
+    require_pinned("timm")
+    model = traced("timm_vit_zero_head")
+    graph = model.graph
+    (head,) = [op for op in graph.ops if op.param is not None and op.param.zero_init and op.kind == "linear"]
+    upstream = sorted(solve.upstream_params([head.inputs[0]]))
+    found = lint(model)
+    assert [(f.kind, f.params) for f in found if f.kind != "one_sided"] == [e[:2] for e in [TIMM_DEAD, *TIMM_GAUGES]]
+    (one_sided,) = [f for f in found if f.kind == "one_sided"]
+    assert one_sided.params == tuple(upstream)
+    assert f"(cut at linear {head.output.name!r}): the gradient is an upper bound and their eps are read from it" in (
+        one_sided.reason)
 
 
 @pytest.mark.slow
