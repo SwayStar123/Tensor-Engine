@@ -64,7 +64,7 @@ def _closed_form(filt) -> float:
     return head + sum(abs(c) * abs(r) ** L * (L * (1 - abs(r)) + abs(r)) / (1 - abs(r)) ** 2 for c, r in filt.tails)
 
 
-def _ledger(constants, *, filt, start=None) -> float:
+def _ledger(constants, *, filt, start=None) -> float:  # boundary: float — numeric bound of a float filter
     """The constant for ``filt`` (`linear_filter.Filter`, L = len(taps), rho_i = |r_i|), sum_{k < L} k |h_k| +
     sum_i |c_i| rho_i^L (L (1 - rho_i) + rho_i) / (1 - rho_i)^2 (sum_k k |h_k| when the tails' terms past the taps
     share a sign, an upper bound otherwise), plus the same closed form of ``start`` (e: the filtered gradient minus

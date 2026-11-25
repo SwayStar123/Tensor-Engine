@@ -5,9 +5,9 @@ secondary rule. Nothing here reads the live engine.
 
 A pair's export: ``A``, ``B``; ``replicas`` (the estimates' production R); ``engine_arm`` {variant: refusal or None};
 ``stepped`` {variant: stepped groups in graph order}; ``groups`` {B group: {"matches": [{"name", "exposure" (e_h/e_g),
-"ratio", "ratio_se" (κ_g/κ_h as a finite-2V estimate and its Monte Carlo standard error, `tp.kappa.estimate`: not
-certified), "ratio_why" (None, or why the ratio is undetermined)}], "share", "gates", "unmatched", ...}}. Log2 lrs are
-absolute: a group's base lr times its multiplier.
+"ratio", "ratio_se", "ratio_rounding" (κ_g/κ_h as a finite-2V estimate, its Monte Carlo standard error and its
+estimated rounding component, `tp.kappa.estimate`: not certified), "ratio_why" (None, or why it is undetermined)}],
+"share", "gates", "unmatched", ...}}. Log2 lrs are absolute: a group's base lr times its multiplier.
 """
 from __future__ import annotations
 
@@ -28,10 +28,11 @@ INPUTS = Path(__file__).with_name("arm_d_inputs.json")
 FAVOURABLE_R = 0.05
 SES = 2    # the release rule's band: 2 standard errors
 TOLERANCE_STATED = (
-    "κ estimated, not certified: each ratio is a finite-2V estimate and its band is the value ± SES Monte Carlo "
-    "standard errors (approximate, normal); the width limit's particle bias, the step term and the delta method's "
-    "second-order bias are neither bounded nor included, and each side's κ is screened only by its Monte Carlo term, "
-    "so the band can miss the width-limit ratio by more than its width",
+    "κ estimated, not certified: each ratio is a finite-2V estimate and its band is the value ± (SES Monte Carlo "
+    "standard errors (approximate, normal) + its estimated rounding), both estimated components, not bounds; the "
+    "width limit's particle bias, the step term and the delta method's second-order bias are neither bounded nor "
+    "included, and each side's κ is screened only by its Monte Carlo and rounding terms, so the band can miss the "
+    "width-limit ratio by more than its width",
     "budget Δ = κ_lcb h²/8 (`verdicts.tolerance`) and Σ_C k_h ≤ κ_ucb, B's global-lr curvature bounds "
     "(`plan.curvature_interval`, each one-sided at `verdicts.LEVEL`, jointly at 1 − 2 LEVEL under its seed model: "
     "per-seed second differences i.i.d. normal): τ = (h/2)√(κ_lcb/κ_ucb); "
@@ -132,21 +133,24 @@ def power(pair, seeds, alpha=None, r=FAVOURABLE_R):
 
 
 def log_error(match):
-    """The estimated band's farthest endpoint from the applied ratio r in octaves, −log₂(1 − SES se / r) (the lower
-    one; inf where the band reaches 0)."""
-    reach = SES * match["ratio_se"] / match["ratio"]
+    """The estimated band's farthest endpoint from the applied ratio r in octaves, −log₂(1 − (SES se + rounding) / r)
+    (the lower one; inf where the band reaches 0): both components estimated, not a bound."""
+    reach = (SES * match["ratio_se"] + match["ratio_rounding"]) / match["ratio"]
     return -math.log2(1 - reach) if reach < 1 else math.inf
 
 
 def replicas(match, runs, tau):
-    """The replica count at which `log_error` fits τ, the se scaled as 1/√R from its ``runs`` replicas: R ≥
-    runs (SES se / (r (1 − 2^−τ)))². A plug-in design from the export, not a guarantee."""
-    return math.ceil(runs * (SES * match["ratio_se"] / (match["ratio"] * (1 - 2.0 ** -tau))) ** 2)
+    """The replica count at which `log_error` fits τ, the se scaled as 1/√R from its ``runs`` replicas (the estimated
+    rounding held): R ≥ runs (SES se / (r (1 − 2^−τ) − rounding))², inf where the rounding alone reaches it. A plug-in
+    design from the export, not a guarantee."""
+    room = match["ratio"] * (1 - 2.0 ** -tau) - match["ratio_rounding"]
+    return math.ceil(runs * (SES * match["ratio_se"] / room) ** 2) if room > 0 else math.inf
 
 
 def tolerance(pair, tau=RADIUS):
     """Per converted group: its widest match's `log_error` (octaves), within iff ≤ ``tau`` (with only Σ_C k_h bounded,
-    the worst case puts the whole regret on the widest), and where not, the `replicas` that would fit it. ``tau``:
+    the worst case puts the whole regret on the widest), and where not, the most `replicas` any of its matches needs to
+    fit it (inf where one's rounding alone exceeds τ). ``tau``:
     `RADIUS` from the export alone (an upper limit), `plan.arm_d_blockers` from the runs. On estimated κ
     (`TOLERANCE_STATED`)."""
     groups = {}
@@ -155,7 +159,7 @@ def tolerance(pair, tau=RADIUS):
         width = log_error(widest)
         groups[h] = {"log_error": width, "within": width <= tau}
         if width > tau:
-            groups[h]["replicas"] = replicas(widest, pair["replicas"], tau)
+            groups[h]["replicas"] = max(replicas(m, pair["replicas"], tau) for m in pair["groups"][h]["matches"])
     return groups
 
 
@@ -167,7 +171,9 @@ def _wide(pair, tau):
         return []
     return [f"κ ratio estimate wider than the loss budget: τ = {tau:.3g} octave{limit} at {pair['replicas']} replicas "
             "(estimated, not certified: `arm_d.TOLERANCE_STATED`); " + "; ".join(
-                f"{h} off by up to {found['log_error']:.3g} octave, ~{found['replicas']} replicas would fit it (plug-in)"
+                f"{h} off by up to {found['log_error']:.3g} octave, " + (
+                    f"~{found['replicas']} replicas would fit it (plug-in)" if math.isfinite(found['replicas'])
+                    else "no replica count fits it (its estimated rounding alone exceeds τ)")
                 for h, found in wide.items())]
 
 
