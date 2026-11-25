@@ -13,6 +13,8 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import cache
 
+import numpy as np
+
 from . import certified
 from .assumptions import Stated
 from .errors import DerivationError
