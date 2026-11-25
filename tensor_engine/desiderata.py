@@ -6,12 +6,12 @@ from fractions import Fraction
 
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
 from .errors import CaseSplitLimitError
-from .lp import Inexact, Polyhedron, dot, merged, rational_point
+from . import lp
 
 
 def desideratum_level(alternatives, point):
     """Largest residual of a desideratum's alternatives (exact rows) at a certified point (nonnegative: it holds)."""
-    return max(bound - dot(form, point) for form, bound in alternatives)
+    return max(bound - lp.dot(form, point) for form, bound in alternatives)
 
 
 @dataclass(frozen=True)
@@ -221,7 +221,7 @@ class SearchRows:
     def groups_left(self, alternatives):
         # The first split sees every choice. Children remove whole equivalence classes in the original order.
         if self._groups is None:
-            self._groups = merged([[row for _, row in entries] for entries in alternatives.values()])
+            self._groups = lp.merged([[row for _, row in entries] for entries in alternatives.values()])
         return [group for group in self._groups if group[0] in alternatives]
 
     def unbounded_group(self, remaining, ray):
@@ -260,12 +260,12 @@ class SearchRows:
         exact = [row for _, row in base + selected]
         fixed = {self.index[v]: x for v, x in solution.items() if v in self.index and (v in order or v in pinned)}
         floats = [(form, bound) for (_, _, form, bound), _ in base + selected]
-        feasibility = Polyhedron(exact, len(self.index), floats).maximize({}, fixed)
+        feasibility = lp.Polyhedron(exact, len(self.index), floats).maximize({}, fixed)
         if not feasibility.optimal:
             return None
         try:
-            return rational_point(exact, fixed, feasibility.x)
-        except Inexact:
+            return lp.rational_point(exact, fixed, feasibility.x)
+        except lp.Inexact:
             return None
 
 
