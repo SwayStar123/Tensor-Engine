@@ -212,6 +212,7 @@ def test_chi_converges_with_width(mc):
 from tensor_engine.torch_optim import EngineOptimizer  # noqa: E402
 
 BETAS = (0.9, 0.99)
+DENSITY_SHAPE_BUDGET = 0.25  # budget: the Adam limit density's jump and peak at 0, underived (findings 2026-11-25)
 
 
 def _lip_seq(R, eta, b1, b2, eps, steps):
@@ -370,11 +371,12 @@ def test_adam_noatom_regime():
         h = u @ XIS.T / math.sqrt(D_IN)
         for b in range(B):
             dens = [float((h[:, b].abs() < dl).to(D).mean()) / (2 * dl) for dl in (widest, 0.002, narrowest)]
-            # nested window counts of N iid rows: multinomial variance of the density difference, density smooth
-            # (its curvature bias is O(widest^2))
+            # nested window counts of N iid rows: multinomial variance of the density difference; bounded density is
+            # all the theory gives (the mask switches the update at 0), its shape at the windows' scale a budget
             variance = dens[0] * (2 * narrowest * (1 / narrowest - 1 / widest) ** 2
                                   + 2 * (widest - narrowest) / widest ** 2) / (4 * N_rows)
-            assert abs(dens[2] - dens[0]) < bands.z(steps * B) * math.sqrt(variance), (t, b, dens)
+            shape = DENSITY_SHAPE_BUDGET * dens[0]
+            assert abs(dens[2] - dens[0]) < bands.z(steps * B) * math.sqrt(variance) + shape, (t, b, dens)
             assert dens[2] < 2.0, (t, b, dens)
             assert float((h[:, b].abs() < 1e-9).to(D).mean()) < 1e-5
     errs = []

@@ -339,7 +339,7 @@ def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
     limit_var = np.array([row.var() / samples for row in rows] + [0.0])
     a, b = np.mean(np.tanh(z[3]) ** 2), np.mean((z[2] * (1 - np.tanh(z[3]) ** 2)) ** 2)
     stats, scaled = {}, {}
-    for n, seeds in ((256, 60), (1024, 40), (1536, 30)):
+    for n, seeds in ((256, 240), (1024, 160), (1536, 120)):
         gen = torch.Generator().manual_seed(700 + n)
         rows, pivots = [], []
         for _ in range(seeds):

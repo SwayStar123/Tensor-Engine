@@ -25,6 +25,7 @@ from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_ops import rope_angles
 from tests import bands
 from tests.cached import cache
 from tests.known_misses import listed
@@ -1429,7 +1430,8 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     exponent = (derivation.forward["summed"] - derivation.forward["W"]).get("width")
     assert exponent == (count if coherent else count * Fraction(1, 2))
     noise = math.pi - 1 if coherent and source == "shared_mean" else 0.0     # Var relu(z) / E[relu(z)]^2
-    _grows_as(8 ** float(exponent), g, derivation, "summed", "W", {"a": 4, "b": 32}, noise=noise)
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "W", {"a": 4, "b": 32},
+              excess=lambda count: 1 + noise / count)
 
 
 def _growth_squares(g, derivation, out: str, ref: str, sizes: dict, const: dict | None, draws: int,
@@ -1458,23 +1460,30 @@ def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None =
     return math.sqrt(large.mean() / small.mean())
 
 
-def _gram_noise(positions: int, d: int) -> float:
-    """k in (1 + k / C) for E S^2 of the position Gram S_pq = sum_c (w_c . x_p)(w_c . x_q) of C Gaussian columns w_c over
-    iid Gaussian rows x_p in R^d (an odd scale leaves its square alone): the diagonal has E|x|^4 (1 + 2 / C) C^2 sigma^4,
-    a pair E(x_p . x_q)^2 C^2 + (E|x_p|^2 |x_q|^2 + E(x_p . x_q)^2) C, so k is the 1 / C coefficient over the constant."""
-    return ((positions + 1) + (positions + 3) / d) / (1 + (positions + 1) / d)
+def _gram_square(c: int, positions: int, d: int, rotated: bool) -> float:
+    """E S_pq^2 over the (p, q) of the position Gram S_pq = sum_c k_pc k_qc, k = W x for C unit Gaussian columns of W
+    over iid unit Gaussian rows x_p in R^d, each c-pair rotated by RoPE's angles when ``rotated``: a pair adds
+    u^T R v ((u, v) its rows of k at p, q) of mean tr(R) rho and variance 2 |x_p|^2 |x_q|^2 + tr(R^2) rho^2
+    (rho = x_p . x_q), so off the diagonal E S^2 = d (sum 2 cos th)^2 + C d^2 + 2 d sum cos 2 th; on it
+    (C^2 + 2 C)(d^2 + 2 d)."""
+    angles = rope_angles(positions, c) if rotated else torch.zeros(positions, c // 2, dtype=torch.float64)
+    turn = angles[None] - angles[:, None]
+    square = d * (2 * turn.cos().sum(-1)) ** 2 + c * d * d + 2 * d * (2 * turn).cos().sum(-1)
+    square.diagonal().fill_((c * c + 2 * c) * (d * d + 2 * d))
+    return square.mean().item()
 
 
 def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None,
-              draws: int = SEEDS, ratios: tuple = (2, 16), noise: float = 0.0) -> None:
+              draws: int = SEEDS, ratios: tuple = (2, 16), excess=lambda count: 1.0) -> None:
     """The executed growth of rms(out) / rms(ref) is ``expected`` within its band (a ratio of mean squares over
-    the draws, halved for the root) plus the round-off of a ratio of float64 sums over up to 2^20 terms. ``noise``: a
-    coherent sum of C = 16 x ratio terms of mean mu and variance k mu^2 has mean square C^2 mu^2 (1 + k / C), so its
-    growth is ``expected`` times sqrt((1 + k / C) at the last ratio over the first)."""
+    the draws, halved for the root) plus the round-off of a ratio of float64 sums over up to 2^20 terms. ``excess``:
+    the mean square of ``out`` over its large-size form, as a function of C = 16 x ratio (a coherent sum of N terms of
+    mean mu and variance k mu^2 has N^2 mu^2 (1 + k / N)); the growth is ``expected`` times sqrt(excess) at the last
+    ratio over the first."""
     small, large = _growth_squares(g, derivation, out, ref, sizes, const, draws, ratios)
     growth = math.sqrt(large.mean() / small.mean())
     first, last = (16 * ratio for ratio in (ratios[0], ratios[-1]))
-    expected *= math.sqrt((1 + noise / last) / (1 + noise / first))
+    expected *= math.sqrt(excess(last) / excess(first))
     rounding = 20 * torch.finfo(torch.float64).eps
     assert abs(growth - expected) <= growth * (bands.ratio_rel(large, small) / 2 + rounding), growth
 
@@ -1734,9 +1743,12 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     g.loss(g.linear(summed, vocab, "head"))
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
-    noise = _gram_noise(POSITIONS, EMBED_DIM) if build in (_scaled_self, _repeated_self) else 0.0
+    # a self Gram's finite-C excess (an odd scale leaves its square alone), rotated or not
+    gram = build in (_scaled_self, _repeated_self, _rotated_self)
+    excess = (lambda count: _gram_square(count, POSITIONS, EMBED_DIM, build is _rotated_self) / count ** 2) if gram \
+        else (lambda count: 1.0)
     _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"a": 16, "b": 16, "e": 16, "h": 4, "one": 1},
-              noise=noise)
+              excess=excess)
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
     assert verdict.coherent == (verdict.over if coherent else ())
 
@@ -1804,8 +1816,10 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
     derivation = derive_for(g, ADAM)
     assert dict((t.name, dims) for t, dims in derivation.assumptions.init_coherent).get("summed", ()) == tuple(coherent)
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
+    # a relu's shared mean over C B = C^2 terms: Var / mean^2 is pi - 1 for relu(z), pi^2 - 1 for relu(z) relu(z')
+    noise = {"feature_reduce": math.pi - 1, "contract": math.pi ** 2 - 1}.get(op, 0.0) * (source == "shared_mean")
     _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16},
-              draws=GROWTH_SEEDS)
+              draws=GROWTH_SEEDS, excess=lambda count: 1 + noise / count ** 2)
 
 
 
@@ -2134,7 +2148,8 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
     const = {"B": 1.0} if case == "const_bias" else None
     # the mean's variance over its squared mean for unit Gaussian data: relu(z) of any scale, x^2, x + 1
     noise = {"relu": math.pi - 1, "shifted_relu": math.pi - 1, "square": 2.0, "const_bias": 1.0}.get(case, 0.0)
-    _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"b": 4, "o": 4}, const, noise=noise)
+    _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"b": 4, "o": 4}, const,
+              excess=lambda count: 1 + noise / count)
 
 
 def test_a_constant_read_as_zero_mean_is_refuted_by_execution(monkeypatch):

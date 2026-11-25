@@ -7,8 +7,10 @@ EngineOptimizer) are compared with them at several widths and depths; `experimen
 """
 import functools
 import importlib
+import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
@@ -518,6 +520,7 @@ def test_traced_dropout_changes_no_rule():
 # (sqrt K) and the weights' scale (1/K).
 
 PROBS_DRAWS = 64
+PROBS_SEEDS = 4     # independent sets of rows pooled by the noise check
 
 
 def probs_noise(T: int, score_scale: float, p: float = 0.2, rows: int = 256, draws: int = PROBS_DRAWS, seed: int = 0):
@@ -543,12 +546,14 @@ def probs_noise(T: int, score_scale: float, p: float = 0.2, rows: int = 256, dra
 def test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights(score_scale):
     tests = 6       # noise and signal at each key count
     for T in (16, 64, 256):
-        noise, predicted, signal, variance_error, mean_error = probs_noise(T, score_scale)
+        runs = [probs_noise(T, score_scale, seed=seed) for seed in range(PROBS_SEEDS)]
+        noise, predicted, signal = (math.sqrt(np.mean([run[i] ** 2 for run in runs])) for i in range(3))
+        variance_error, mean_error = (np.concatenate([run[i] for run in runs]) for i in (3, 4))
         # RMS of the rows' unbiased variances: half the relative band of their mean about the exact variance
         assert noise == pytest.approx(predicted, rel=bands.mean(variance_error, tests) / (2 * predicted ** 2))
         # (the mean of the draws) the mask's mean passes: sum_k p_k v_k = |v|; the RMS of the rows' means adds the
         # variance of a mean of PROBS_DRAWS draws, half of it on the RMS
-        assert signal == pytest.approx(1.0, rel=bands.mean(mean_error, tests) + predicted ** 2 / (2 * PROBS_DRAWS))
+        assert signal == pytest.approx(1 + predicted ** 2 / (2 * PROBS_DRAWS), abs=bands.mean(mean_error, tests))
 
 
 def _probs_noise_slopes(score_scale: float, seed: int, lengths=(16, 64, 256, 1024)) -> tuple[float, float]:

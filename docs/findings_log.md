@@ -26,10 +26,19 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
     (`test_first_step_softmaxes`) states it as a budget.
   - The mean-field accumulation (`accumulation_path`) misses the noisy-gradient sum by -1.1e-4 (sd 0.3) and -2.2e-3
     (sd 1.0), 1.4 and 2.2 bands: `MEAN_FIELD_BUDGET` (`test_compounding_bias`) states the old 1% until it is derived.
-  - Finite-size biases beyond the seed band, failing honestly: `test_rule_findings` logit-gain second/first
-    (0.0038 vs band 0.0020) and lerp gap (0.4924 vs 0.5, band 0.0019); `test_lineage` `_rotated_self` (rope phase,
-    no derived deficit). `test_update_norms`' full-rank entry slope sits 0.0196 off (band 0.0052), within the 40-seed
-    null's measured offset `FINITE_SIZE_OFFSET` (0.024), now a stated budget.
+  - Finite-size biases beyond the seed band (every seed off-centre): `test_rule_findings` logit-gain second/first
+    slope +0.003 to +0.004 at d_model 32..256 (band 0.002; +0.0013 at 256..2048, band 0.0008: it decays slower than
+    the band), the budget `LOGIT_FINITE_WIDTH` (0.005; old literal 0.05); the lerp gap (0.4924 vs 0.5, band 0.0019)
+    is -0.001 at hidden 256..2048 (band 0.0036), now measured there. `test_update_norms`' full-rank entry slope sits
+    0.0196 off (band 0.0052), within the 40-seed null's measured offset `FINITE_SIZE_OFFSET` (0.024), now a budget.
+  - Derived finite-C excesses: `_rotated_self`'s RoPE Gram (the coherent part shrinks by the mean cos of the pair
+    angles; growth 2.624 predicted, 2.593 measured, the old prediction 2.828) and a relu shared mean over C B terms
+    (excess (pi - 1) / (C B), pi^2 - 1 for a product of two: 63.93 predicted and measured vs 64).
+  - `test_claims_training_noatom`'s Adam limit density is bounded but not smooth at 0 (one-sided densities 0.51 vs
+    0.75 at step 2, a peak 0.55 -> 0.66 as the window shrinks 0.004 -> 0.0005, 3M rows): the nested-window check
+    sits +2.7 bands off over 7 held-out row sets. `DENSITY_SHAPE_BUDGET` (0.25 dens; old literal 0.25 dens + 0.08).
+  - `test_claims_trained_rules`' Adam witness ran a fixed eps = 1e-3 against W_in's ~1/N gradient: the dh1 slope
+    sat at -0.40 (-0.01 at eps = 1e-9; the old |slope| < 0.6 hid it). Its eps now tracks each gradient's rms.
 - Open: `gamma_root`'s approximation (-0.45%), the softmax rules' 20000-draw tables (`softmax.SAMPLES`) as an
   engine-side sampling error, and `test_tp_limit`'s participation slope (finite-size bias +0.065 at the rank-8 null).
 

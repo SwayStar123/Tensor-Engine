@@ -360,7 +360,9 @@ def test_witness_closed_form_gradient_is_the_backprop_gradient():
 
 def _witness_adam_curves(widths, first_seed, c, eps, betas):
     """One seed set's curves over ``widths`` (the means over its seeds) of the changes of the hidden activations and output
-    after one Adam step on the frozen gradient; every seed's steps are bounded by eta and nonzero."""
+    after one Adam step on the frozen gradient, its epsilon ``eps`` times the gradient's rms (epsilon tracks the quantity
+    it is added to: a fixed one passes W_in's ~1/N gradient near N = 1 / eps and shrinks the step); every seed's steps
+    are bounded by eta and nonzero."""
     d1, d2, df = [], [], []
     for N in widths:
         a, b, e = [], [], []
@@ -368,7 +370,8 @@ def _witness_adam_curves(widths, first_seed, c, eps, betas):
             w = _Witness.random(N, seed)
             grads = w.closed_form_grads()
             etas = (c, c / N, c / N)
-            W1 = [W - eta * Elementwise().execute(g_, {}, 1, betas, eps) for W, eta, g_ in zip(w.W, etas, grads)]
+            W1 = [W - eta * Elementwise().execute(g_, {}, 1, betas, eps * _ms(g_) ** 0.5)
+                  for W, eta, g_ in zip(w.W, etas, grads)]
             f0, _, h1_0, _, h2_0 = w.forward(w.W)
             f1, _, h1_1, _, h2_1 = w.forward(W1)
             a.append(_ms(h1_1 - h1_0))
