@@ -715,6 +715,14 @@ KAPPA_LIMIT_READOUT = Stated(
     "z moving in the step refuses. Dropped at finite n: the coherent part's own diagonal (b_coh / n) and the readout "
     "step's finite-n excess, both closing with width.")
 
+KAPPA_GAUSSIAN_ENTRIES = Stated(
+    "kappa gaussian entries",
+    "`tp.kappa`'s limit draws every random parameter Gaussian at its traced base std (`frontend.Traced.base_values`); "
+    "the limits of its vector-like parameters (`init_law.vector_like`: fan-in or fan-out fixed, e.g. lookup tables, "
+    "the readout, input maps, random biases) read their entries' full law, not only their variance. It is the trained "
+    "run's law only where that run redraws them Gaussian (`Traced.init_`, the default law): a module keeping its own "
+    "uniform entries (kurtosis 1.8, not 3) runs another kappa.")
+
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
     "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
