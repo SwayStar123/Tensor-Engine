@@ -46,9 +46,10 @@ class Bound:
 
 
 def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
-    """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
-    gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
-    update compared is the first (None: a later one)."""
+    """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` (at a
+    first step its step-1 reading, `validate.first_step_reading`) and gradients of ``grads`` (``d`` at the gradient
+    scale compared). ``first_step``: the executed optimizer where the update compared is the first (None: a later
+    one)."""
     found: dict[tuple[str, str], Bound] = {}
     for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):

@@ -1180,17 +1180,21 @@ def fit(x, seeds, power: int, *, varying: bool) -> Fit:
     return Fit(float(slopes.mean()), se, effective_share(seeds, power, varying=varying))
 
 
-def held_reading(d: Derivation) -> Derivation:
+def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     """``d`` with every top-k selection held over the step (`Assumptions.held_selection`), as the measured step
     executes them (`HeldSelection`): the held evaluation's change rows (exponent, attainment, unsoundness, crossovers,
     streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
-    the measured one re-select freely."""
+    the measured one re-select freely. ``scales``: the change rows evaluated at them (`reading`'s re-derived
+    propagation and grown starts), as a first step's are (`first_step_reading`)."""
     # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
-    if d.assumptions.held_selection or not any(map(reselects, d.graph.ops)):
+    holds = d.assumptions.held_selection or any(map(reselects, d.graph.ops))
+    if scales is None and (d.assumptions.held_selection or not holds):
         return d
-    assumptions = replace(d.assumptions, held_selection=True)
+    assumptions = replace(d.assumptions, held_selection=holds)
     with scoped(zero_set(d)):
-        held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
+        held = (evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors) if scales is None else
+                evaluate(d.graph, scales, replace(assumptions, propagation=None, grown_starts=None),
+                         d.evaluated_factors))
         free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
     dropped = set(free.stated) - set(held.stated)
 
@@ -1235,14 +1239,18 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale)
     derived, d = d, held_reading(d)
-    # a first step's changes: every update at its step-1 order (`first_updates`), selections held as `held_reading`'s
-    changes = d if executed.first_step is None else reading(derived, first_updates(derived, executed.first_step))
+    changes, unread = d, None
+    if executed.first_step is not None:
+        try:
+            changes = first_step_reading(derived, executed.first_step)[1]
+        except UNSOLVED as error:
+            unread = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
-    unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
+    unsound = {k: v for source, kinds in ((d, ("forward",)), (changes, ("delta",)), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
-    crossed = {key: found for source, kinds in ((d, ("forward", "delta")), (grads, ("param",)))
+    crossed = {key: found for source, kinds in ((d, ("forward",)), (changes, ("delta",)), (grads, ("param",)))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
     one_sided = bounds(changes, grads, axis, executed.first_step)
@@ -1269,6 +1277,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise UnsupportedMeasurementError(f"{quantity} {name}: one seed alone is nonzero at a ratio, so the "
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
+        if unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+                                undetermined=unread))
+            continue
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
@@ -1365,21 +1377,33 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
 def first_updates(d: Derivation, optimizer) -> dict:
     """``d``'s scales with every update at its step-1 order (`onset.orders`): a step linear in the gradient is sized by
     its init-scale gradient, which can sit below its training-scale one; a scale-invariant step's is its steady one (a
-    no-op). A parameter that never steps keeps its scales; one whose first update comes later does not step."""
+    no-op). A parameter that never steps keeps its scales; one whose first update comes later does not step. Each
+    grown part stays ``d``'s: what reads a weight's trained size reads it as trained, an upper bound at a first step
+    (its weights at init)."""
     first = orders(d, optimizer).update[0]
     return {name: replace(s, mu=first[name]) if s.mu is not None and name in first else s
             for name, s in d.scales.items()}
+
+
+def first_step_reading(d: Derivation, optimizer) -> tuple[dict, Derivation]:
+    """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
+    key = ("first step", optimizer)
+    if key not in d.orders_memo:
+        scales = first_updates(d, optimizer)
+        d.orders_memo[key] = scales, held_reading(d, scales)
+    return d.orders_memo[key]
 
 
 def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tuple:
     """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): none where a use leading it over
     ``ratios`` is two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's
     rank-one lift and activation alignment) merged; opposite sides or an undetermined bound refuse. At a first step
-    (``first_step``) ``name`` steps by its step-1 update (`first_updates`); one whose first update comes later refuses."""
+    (``first_step``) ``name`` steps by its step-1 update (`first_step_reading`); one whose first update comes later
+    refuses."""
     if first_step is None:
         e = _own_reading(d, name, axis)
     else:
-        scales = first_updates(d, first_step)
+        scales = first_step_reading(d, first_step)[0]
         if scales[name].mu is None and d.scales[name].mu is not None:
             raise DerivationError(f"{name}: no update at step 1 (`onset`), so no first-step own change")
         e = _own_reading(d, name, axis, scales)
