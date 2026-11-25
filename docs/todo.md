@@ -389,7 +389,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - the graph check's budget does not bound a recurrence's roundoff (full Kimi K3 KDA, 2e-10 relative on some
       draws: the deeper build is seeded);
     - unshrunk single-module candidates (seeds 204, 430);
-    - archfuzz seed 10: a block with an eval-time dropout and a post-norm layer is refused by the deeper-build graph
+    - archfuzz seed 10: a block with a dropout and a post-norm layer is refused by the deeper-build graph
       check (output 0.012 off at depth 2; either part alone traces): likely the dropout draws' alignment, unverified.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
