@@ -7060,15 +7060,24 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
 COPY_COMMON_PREFIX = "common part of copy sum at "
 
 
+COMMON_COPY_PART = Check("common_copy_part")      # `_copy_stated`'s premise check
+
+
 def _copy_stated(site: str) -> Stated:
-    """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum."""
-    return Stated(f"{COPY_COMMON_PREFIX}{site}",
+    """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum: its
+    first steps' part checked, the rest stated."""
+    rest = Stated(f"{COPY_COMMON_PREFIX}{site} after the first steps",
                   "the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is "
                   "taken nonzero once a trainable weight on or after their consumers has moved (its update, built "
                   "from the copies' values, gives the downstream gradient a part common to them; measured in "
                   "experiments/copy_gradient.py), so "
-                  "the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's "
-                  f"size is not derived{UPPER_BOUND_MEAN}", unverifiable=Unverifiable.TRAINING)
+                  "the sum is read as coherent at the training gradient scale, at every later step and size; "
+                  f"necessary, not sufficient: the mean's size is not derived{UPPER_BOUND_MEAN}",
+                  unverifiable=Unverifiable.TRAINING)
+    return Stated(f"{COPY_COMMON_PREFIX}{site}",
+                  f"on the base build after the check's first steps at the user's stepping, the copies' gradients at "
+                  f"{site} share a common part: ||sum_k g_k||^2 / sum_k ||g_k||^2 above its sign-flip null",
+                  check=COMMON_COPY_PART, remainder=rest)
 
 
 def _copies_stated(a: Assumptions) -> tuple:

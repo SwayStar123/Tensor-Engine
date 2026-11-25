@@ -19,6 +19,7 @@ from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, DENSE_GRADIENT_SUPP
 from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, CAPPED_RANK_GRADIENT, DAMPING_ABOVE_ROUNDOFF,
                                     FULL_RANK_GRADIENT, RANK_ONE_GRADIENT)
 from tensor_engine.formats import BF16, E4M3
+from tensor_engine.graph import Graph
 from tensor_engine.liveness import LOSS_READS_ALL
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION
@@ -32,13 +33,15 @@ from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.residual import UNCORRELATED_WRITES
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
+from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN
 from tensor_engine.primitives.sinkhorn import BOUNDED_LOGITS
 from tensor_engine.provenance import UNCORRELATED_COORDINATES
 from tensor_engine.sde import TrainingScale
-from tensor_engine.solve import upstream_params
+from tensor_engine.solve import COPY_COMMON_PREFIX, upstream_params
+from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.update_norms import DENSE_RANK_ONE_FACTOR
-from tensor_engine.validate import Outcome, ShippedModel, Stepped, Stepping
+from tensor_engine.validate import BATCH, SEQ, Outcome, ShippedModel, Stepped, Stepping
 from tensor_engine.premise_checks import (block_second_moment, bounded_radial_share, buffers_coincide,
                                           capped_rank_gradient, damping_above_roundoff, dense_gradient_support,
                                           dense_rank_one_factor, fixed_norm_group_entries, full_rank_gradient,
@@ -285,8 +288,48 @@ def _sinkhorn_gates(scale):
         shipped(M.multi_stream(), MULTI_STREAM, inputs_are_data=True, edit=edit)), {"B0", "B1", "B2"})
 
 
+
+def _zero_stream_rows(planted):
+    """The transformer, with ``planted`` half the vocabulary's embedding columns and every block's output map zeroed:
+    those tokens' stream rows sit at the zero atom at every norm reading its statistic at its mean."""
+    def edit(model):
+        for name, p in model.params.items():
+            if name.startswith(("W_o", "W_down")):
+                p.zero_()
+        embed = model.params["embed__0"]
+        embed[:, : embed.shape[1] // 2] = 0
+    return lambda monkeypatch: (premise_checks.norm_statistic_at_mean(
+        shipped(M.transformer(), BASE, {}, inputs_are_data=True, edit=edit if planted else None)),
+        {"ln_mlp0", "ln_attn1", "ln_mlp1", "ln_f"})
+
+
+def gated_copies() -> Graph:
+    """An embedding copied into n streams, read back through a positive (sigmoid) gate per stream: the copies'
+    gradients share the gate's sign."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    gate = g.act(g.bias(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="gate")
+    g.loss(g.linear(g.norm(g.mix(gate, x, n, "read"), "ln"), vocab, "head"))
+    return g
+
+
+GATED_COPIES = {"vocab": 8, "d": 16, "n": 4}
+
+
+def _common_copies(planted):
+    """Planted: the zoo mHC stack, whose post-gate copies (C expanded over the features) show no common part over the
+    first steps (their excess stays below zero); clean: `gated_copies`."""
+    if planted:
+        return lambda monkeypatch: (premise_checks.common_copy_part(
+            shipped(M.multi_stream(), MULTI_STREAM, inputs_are_data=True)), {"Cx0", "Cx1", "Cx2"})
+    return lambda monkeypatch: (premise_checks.common_copy_part(
+        shipped(gated_copies(), GATED_COPIES, inputs_are_data=True)), {"copies"})
+
 PLANTED |= {
     premise_checks.bounded_sinkhorn_logits: (_sinkhorn_gates(1.0), _sinkhorn_gates(0.1), True),
+    premise_checks.norm_statistic_at_mean: (_zero_stream_rows(True), _zero_stream_rows(False), True),
+    premise_checks.common_copy_part: (_common_copies(True), _common_copies(False), False),     # not shown: partial
 }
 
 # the checks no build feasible at test size can pass, and why (their clean control is None in `PLANTED`)
@@ -467,10 +510,30 @@ BINDINGS = {
 
 
 # ----- sweep C's bindings -------------------------------------------------------------------------------------------
+
+def _stated_by_first_step(model, name):
+    """The ops whose first-step rules state it (`StepConstants.rules_sites`) at the base build."""
+    constants = step_constants(model.engine_model(SEQ), model.optimizer, betas=model.stepping.base_betas, batch=BATCH,
+                               seq_len=SEQ)
+    return {site for s, sites in constants.rules_sites.items() if s.name == name for site in sites}
+
+
+
+COPIES_COMMON = f"{COPY_COMMON_PREFIX}copies"
+
+
+def _stated_copy_sites(model, name):
+    """The sums over copies the derivation states it at: the site its name carries."""
+    return {s.name[len(COPY_COMMON_PREFIX):] for s in model.derivation.stated if s.name == name}
+
 BINDINGS |= {
     BOUNDED_LOGITS: (premise_checks.bounded_sinkhorn_logits,
                      lambda: shipped(M.multi_stream(), MULTI_STREAM, inputs_are_data=True), _stated_by_rules),
+    NORM_STATISTIC_AT_MEAN: (premise_checks.norm_statistic_at_mean, TRANSFORMER, _stated_by_first_step),
+    COPIES_COMMON: (premise_checks.common_copy_part,
+                    lambda: shipped(gated_copies(), GATED_COPIES, inputs_are_data=True), _stated_copy_sites),
 }
+
 
 def _name(premise) -> str:
     return premise if isinstance(premise, str) else premise.name
@@ -486,11 +549,11 @@ def _checked_statements() -> set[str]:
     constants = {value.name for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
                  for value in vars(importlib.import_module(info.name)).values()
                  if isinstance(value, Stated) and value.check is not None}
-    return constants | {"per-layer buffers coincide", "regular map of a constant parameter"}
+    return constants | {"per-layer buffers coincide", "regular map of a constant parameter", COPIES_COMMON}
 
 
 def test_every_checked_statement_has_a_binding():
-    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 34
+    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 36
 
 
 @pytest.mark.parametrize("premise", BINDINGS, ids=_name)
