@@ -138,7 +138,8 @@ def test_conformance_reports_a_parameter_row_resting_on_a_violation_undetermined
     d = evaluate(g, scales)
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
     (check,) = _checks(g, d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data,
-                       d.assumptions.gradient_scale, Executed(tuple(np.log([1.0, 2.0, 4.0])), None), step=1)
+                       d.assumptions.gradient_scale, Executed(tuple(np.log([1.0, 2.0, 4.0])), None), step=1,
+                       forward_step=1)
     assert check.name == "W1" and check.undetermined.startswith("its derived exponent rests on rule requirements "
                                                                 "violated along depth")
 

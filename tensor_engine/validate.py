@@ -47,7 +47,7 @@ from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import gradient_tracked, invariant_layers, null_blocks, onset, orders, zero_init_params
+from .onset import gradient_tracked, init_forward, invariant_layers, null_blocks, onset, orders, zero_init_params
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -1099,7 +1099,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
-    return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
+    return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step, forward_step=step)
 
 
 # A parameter gradient's seeds hold mean squares; every other quantity's an RMS.
@@ -1225,19 +1225,28 @@ def gradient_reading(d: Derivation, gradient_scale) -> tuple:
                 backward_regimes_at(d.graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat)
 
 
-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
+def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
+            forward_step: int) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors); each check carries the side on which the derivation's exponent is only a bound (`bounds`).
     ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
     the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading` (a
     first step's at its step-1 updates, `first_updates`); the gradient and parameter rows read ``d`` itself (the steps
-    before re-select freely, the gradient pass is the first draw)."""
+    before re-select freely, the gradient pass is the first draw). ``forward_step``: the step whose pass recorded the
+    forward rows: at 1 (init) the rows downstream of a zero-init parameter are compared with `onset.init_forward` (it
+    zero), not with `Derivation.forward` (its grown size)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale)
+    at_init = None
+    if forward_step == 1 and any(quantity == "forward" for quantity, _ in keys):    # zero-init parameters are zero
+        try:
+            at_init = init_forward(d)
+        except DerivationError as error:
+            at_init = error
     derived, d = d, held_reading(d)
     changes, unread = d, None
     if executed.first_step is not None:
@@ -1285,7 +1294,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
                 continue        # by convention the engine reports a zero-init parameter's grown size
-            m = d.forward.get(name)
+            if isinstance(at_init, DerivationError):
+                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+                                    undetermined=f"the forward at init does not evaluate: {at_init}"))
+                continue
+            m = d.forward.get(name) if at_init is None else at_init.get(name)
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
@@ -2178,7 +2191,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                        "its outputs cancel under that sum, so no slope of it is measured")
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
-                               executed, step=steps)
+                               executed, step=steps, forward_step=1)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
@@ -2314,7 +2327,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
     executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, varying=frozenset(varying))
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
-                   step=step)
+                   step=step, forward_step=step)
 
 
 def _structural_zeros(graph):

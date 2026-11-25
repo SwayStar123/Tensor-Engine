@@ -35,7 +35,7 @@ from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
-from tensor_engine.onset import orders
+from tensor_engine.onset import init_forward, orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
@@ -899,6 +899,41 @@ def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_cr
     margin = check.margin(validate.ERROR_RATE / 2)
     assert abs(check.measured - weight) < margin, (check, weight, margin)
     assert abs(check.measured - check.engine) > margin, (check, margin)
+
+
+class _ReluResidual(nn.Module):
+    """A series stem, then x + down(relu(up x + b) + c) at a hidden width of its own, then a readout; biases zero."""
+
+    def __init__(self, width, hidden):
+        super().__init__()
+        self.stem = nn.Conv1d(12, width, 3, padding=1, bias=False)
+        self.up, self.down = nn.Linear(width, hidden), nn.Linear(hidden, width)
+        self.head = nn.Linear(width, 32, bias=False)
+        nn.init.zeros_(self.up.bias)
+        nn.init.zeros_(self.down.bias)
+
+    def forward(self, x):
+        x = self.stem(x).transpose(1, 2)
+        return self.head(x + self.down(torch.relu(self.up(x))))
+
+
+def test_forward_at_init_reads_zero_init_biases_at_zero():
+    """At a fixed hidden width ``up`` is readout-like along width (init n^-1), so relu(up x + b) is n^-1/2 at init with
+    b zero (PR #464's fixture: -0.54 / -0.47); the derivation's forward reads b at its grown size (n^0). The init rows
+    are compared with `onset.init_forward`, which zeroes it, and pass; against the grown size relu would miss."""
+    traced = trace(_ReluResidual, lambda model: (torch.randn(4, 12, 8),), None, {"x": "BCT"},
+                   axes={"width": (8, 16), "hidden": (16, 32)})
+    d = derive_for(traced.graph, ADAM)
+    ratios = (2, 4, 8)
+    assert validate.engine_slope(d.forward["relu"], "width", ratios) == 0
+    assert str(init_forward(d)["relu"]) == "min(1, hidden^(1/2) n^(-1/2))"
+    checks = validate.module_conformance(_ReluResidual, lambda model: (torch.randn(4, 12, 8),), traced, d,
+                                         parameterize(d, ADAM), ADAM, ratios={"width": ratios}, seeds=6, device="cpu",
+                                         gradient_scale="init", axes=["width"])
+    forward = {c.name: c for c in checks["width"] if c.quantity == "forward"}
+    assert forward["relu"].engine == forward["down.weight"].engine == pytest.approx(-0.5)
+    assert off(list(forward.values()), MLP_SIZES) == []
+    assert replace(forward["relu"], engine=0.0).failure(MLP_SIZES, validate.ERROR_RATE) is not None
 
 
 def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
