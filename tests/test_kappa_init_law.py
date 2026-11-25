@@ -137,10 +137,10 @@ def test_graph_model_and_limit_init_are_the_trained_proxys(proxy, monkeypatch):
 
 
 def test_limit_eps_and_decay_are_the_trained_proxys(proxy, monkeypatch):
-    """In the limit the shipped κ path builds for a group stepping alone (one group per distinct lr, eps and decay
-    rule), its Adam eps is the proxy's group's at width ratio 1 (base 1e-8 times the rule's), and along the line it
-    decays the group by c lr wd, AdamW's decoupled decay there at base lr 1 (wd 0.1 times the rule's): Theta(1) in the
-    width on every rule here."""
+    """Rule-level: in the limit the shipped κ path builds for a group stepping alone (one group per distinct lr, eps
+    and decay rule), its Adam eps is the proxy's group's at width ratio 1 (base 1e-8 times the rule's), and along
+    the line it decays the group by c lr wd, AdamW's decoupled decay there at base lr 1 (wd 0.1 times the rule's):
+    Theta(1) in the width on every rule here."""
     cfg, traced, _, _, groups = proxy
     model = architecture_part.graph_model(cfg)
     assert (cfg.eps, cfg.weight_decay) == (1e-8, 0.1)

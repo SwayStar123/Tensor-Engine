@@ -718,10 +718,10 @@ KAPPA_LIMIT_READOUT = Stated(
 KAPPA_GAUSSIAN_ENTRIES = Stated(
     "kappa gaussian entries",
     "`tp.kappa`'s limit draws every random parameter Gaussian at its traced base std (`frontend.Traced.base_values`); "
-    "its lookup tables and readout are vector-like (`init_law.vector_like`), whose limits read their entries' full "
-    "law, not only their variance. It is the trained run's law only where that run redraws them Gaussian "
-    "(`Traced.init_`, the default law): a module keeping its own uniform entries (kurtosis 1.8, not 3) runs another "
-    "kappa.")
+    "the limits of its vector-like parameters (`init_law.vector_like`: fan-in or fan-out fixed, e.g. lookup tables, "
+    "the readout, input maps, random biases) read their entries' full law, not only their variance. It is the trained "
+    "run's law only where that run redraws them Gaussian (`Traced.init_`, the default law): a module keeping its own "
+    "uniform entries (kurtosis 1.8, not 3) runs another kappa.")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",

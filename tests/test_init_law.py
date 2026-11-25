@@ -394,9 +394,10 @@ class _Shifted(nn.Module):
 
 @pytest.mark.parametrize("after_sigmoid", [False, True])
 def test_a_traced_constant_bias_is_predicted_on_a_zero_mean_input_and_refused_otherwise(after_sigmoid):
-    """x - 4 on a zero-mean x: predict reads RMS sqrt(E x^2 + 16), the executed RMS over 64 seeds' draws (band 4 se),
-    and the first-step rule, which reads a bias as an independent zero-mean draw, refuses the constant; on sigmoid(x)
-    (mean 1/2) E (x - 4)^2 reads E x, which the moments do not carry: predict refuses it."""
+    """x - 4 on a zero-mean x at two positions: predict reads RMS sqrt(E x^2 + 16) and cross-position correlation
+    16 / (E x^2 + 16) (x's positions independent, the constant shared), each the executed one over 64 seeds' draws
+    (band 4 se), and the first-step rule, which reads a bias as an independent zero-mean draw, refuses the constant; on
+    sigmoid(x) (mean 1/2) E (x - 4)^2 reads E x, which the moments do not carry: predict refuses it."""
     from tensor_engine.errors import DerivationError, FirstStepRefused
     from tensor_engine.step_constants import step_constants
     traced = trace(lambda w: _Shifted(w, after_sigmoid), lambda m: (torch.randn(4, 8),), widths=(16, 32),
@@ -407,16 +408,19 @@ def test_a_traced_constant_bias_is_predicted_on_a_zero_mean_input_and_refused_ot
     (bias,) = [op for op in traced.graph.ops if op.param is not None and op.param.name == "shift"]
     if after_sigmoid:
         with pytest.raises(DerivationError, match="not certified zero-mean"):
-            model.predicted_rms(1)
+            model.predicted_rms(2)
         return
     with pytest.raises(FirstStepRefused, match="read as an independent zero-mean draw"):
-        step_constants(model, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1)
-    (predicted,) = model.predicted_rms(1)[bias.output.name]
-    rms = []
+        step_constants(model, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=2)
+    ((predicted, rho),) = model.predicted_rms(2, with_rho=True)[bias.output.name]
+    rms, corr = [], []
     for seed in range(64):
         torch.manual_seed(seed)
         net = traced.engine_model(dict(traced.bases), rules, derivation)
-        _, recorded = net(None, record=True, inputs={"x": torch.randn(256, 1, 8, dtype=torch.float64)})
-        rms.append(float(recorded[bias.output.name][0].pow(2).mean().sqrt()))
-    rms = torch.tensor(rms, dtype=torch.float64)
+        _, recorded = net(None, record=True, inputs={"x": torch.randn(256, 2, 8, dtype=torch.float64)})
+        y = recorded[bias.output.name][0]
+        rms.append(float(y.pow(2).mean().sqrt()))
+        corr.append(float((y[:, 0] * y[:, 1]).mean() / y.pow(2).mean()))
+    rms, corr = torch.tensor(rms, dtype=torch.float64), torch.tensor(corr, dtype=torch.float64)
+    assert abs(corr.mean() - rho) <= 4 * corr.std() / 8, (rho, corr.mean())
     assert abs(rms.mean() - predicted) <= 4 * rms.std() / 8, (predicted, rms.mean())

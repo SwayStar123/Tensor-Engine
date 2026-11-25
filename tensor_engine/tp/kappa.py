@@ -45,11 +45,10 @@ import torch
 from scipy import optimize, stats
 
 from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_GAUSSIAN_ENTRIES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS,
-                           KAPPA_SAMPLING_NORMAL,
-                           KAPPA_STEP_EXPANSION, DataLaw, Stated)
+                           KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Op
-from ..init_law import InitLaw
+from ..init_law import InitLaw, vector_like
 from ..parameterization import Status
 from ..sde import Undetermined
 from ..torch_ops import ENCODINGS
@@ -786,6 +785,11 @@ def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[floa
     return value, _se(psi), z * _se(psi) + particle + _step_bound(abs(step) + z * _se(psi_step), reach)
 
 
+def _entries_stated(model) -> tuple[Stated, ...]:
+    """`KAPPA_GAUSSIAN_ENTRIES` where ``model`` has vector-like parameters, whose limits read their full entry law."""
+    return (KAPPA_GAUSSIAN_ENTRIES,) if vector_like(model.graph) else ()
+
+
 def _alone(model, group: str) -> dict:
     """``model``'s rules with every group but ``group`` frozen (lr None): the group steps alone."""
     return {name: rule if name == group else replace(rule, lr=None) for name, rule in model.rules.items()}
@@ -835,7 +839,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas,
     bias, _ = _particle(y, at, z)
     step_error = _delta(lambda m: _step(m[8:]), y)[0]
     stated = tuple(dict.fromkeys((*stated, KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS,
-                                  KAPPA_SAMPLING_NORMAL, KAPPA_GAUSSIAN_ENTRIES)))
+                                  KAPPA_SAMPLING_NORMAL, *_entries_stated(model))))
     error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
     doubling = _doubling(x) if FIXED_EPS_PARTICLES in stated else None
     found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, bias, step_error, error, stated, reach, seeds,
@@ -1020,7 +1024,7 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
         return Undetermined(f"the ratio estimate {value:.4g} is not positive")
     return Estimate(value, _se(psi), len(kept),
                     tuple(dict.fromkeys((*stated, *more, KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL,
-                                         KAPPA_GAUSSIAN_ENTRIES))))
+                                         *_entries_stated(source), *_entries_stated(target)))))
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,

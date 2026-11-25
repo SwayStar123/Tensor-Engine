@@ -253,8 +253,8 @@ certified κ is out of reach for the release).
 - **Law:** the limit runs the trained proxy's init: the trace's base values (`Traced.base_values`: each draw's
   recorded sample std from one traced build, about nn.Linear's 1/sqrt(3 fan_in), redrawn Gaussian at that std as
   training redraws it; decay_bias the constant -4), Adam eps 1e-8 and decoupled weight decay 0.1
-  (`architecture_part.run`). The limit reads the vector-like tables' full entry law: Gaussian, as redrawn
-  (`KAPPA_GAUSSIAN_ENTRIES`).
+  (`architecture_part.run`). The limit reads the vector-like parameters' full entry law:
+  Gaussian, as redrawn (`KAPPA_GAUSSIAN_ENTRIES`).
 - **Operating point:** κ's probe batches are `architecture_part.KAPPA_BATCH` = 1 sequence × `predictions.TRACE_SEQ` = 32
   positions, not the proxy's 256-sequence batch.
   - At 256 the limit refuses whatever the compute: rank saturation at `blocks.0.mixer.wq` (P410).

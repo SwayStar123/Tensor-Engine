@@ -268,12 +268,13 @@ class Bias(Primitive):
         return inner() if op.param.zero_init and op.param.pretrained is None else None
 
     def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`). A traced
-        constant c adds c^2 and its full correlation exactly where x is zero-mean (`Context.zero_mean`); refused
-        otherwise (E (x + c)^2 reads E x)."""
+        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`). A known
+        deterministic b (a traced constant or kept tensor, of RMS sigma) gives the same moments exactly where x is
+        zero-mean over the draw (`Context.zero_mean`: E (x + b)^2 = E x^2 + b^2); refused otherwise, and for a
+        pretrained b, whose values the rules do not carry."""
         std = _init_std(op, ctx)[1]
         if std and not sign_symmetric_draw(op):
-            _refuse_shift(op, ctx, DerivationError)
+            _refuse_shift(op, ctx)
         return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
     def init(self, op, shape, scale, ctx):
@@ -334,12 +335,15 @@ def _init_std(op, ctx) -> tuple[float, float]:
     return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))
 
 
-def _refuse_shift(op, ctx, error) -> None:
-    """Raise ``error`` unless the bias is a traced constant added to a zero-mean input (`Context.zero_mean`), where
-    x + c's RMS and correlation are `mix`'s with c's power exactly."""
-    if op.param.init_law != "const" or ctx.zero_mean is None or not ctx.zero_mean(op.inputs[0].name):
-        raise error(f"{op.output.name}: its bias {op.param.name} is a {unknown_value(op) or 'constant'} at init on an "
-                    "input not certified zero-mean: E (x + b)^2 reads E x b")
+def _refuse_shift(op, ctx) -> None:
+    """Refuse a deterministic bias's moments unless its values are known (not pretrained) and its input is zero-mean
+    over the draw (`Context.zero_mean`): then x + b's RMS and correlation are `mix`'s with b's power exactly."""
+    if op.param.pretrained is not None:
+        raise DerivationError(f"{op.output.name}: its bias {op.param.name} is a pretrained value, whose RMS the rules "
+                              "do not carry")
+    if ctx.zero_mean is None or not ctx.zero_mean(op.inputs[0].name):
+        raise DerivationError(f"{op.output.name}: its bias {op.param.name} is a {unknown_value(op)} at init on an "
+                              "input not certified zero-mean: E (x + b)^2 reads E x b")
 
 
 def _shifts(op, sweep) -> bool:

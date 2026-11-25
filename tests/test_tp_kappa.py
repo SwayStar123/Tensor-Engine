@@ -11,8 +11,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_GAUSSIAN_ENTRIES, KAPPA_LIMIT_READOUT,
-                                       KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
-                                      KAPPA_STEP_EXPANSION, DataLaw)
+                                       KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.primitives import norm as norm_module
