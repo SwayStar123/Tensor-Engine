@@ -3,12 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-25 — Random-architecture fuzzing on master: 14 listed misses; counts are coverage, not a defect rate
+## 2026-11-25 — Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate
 
 `experiments/archfuzz` synthesizes plain-PyTorch modules, takes the library path (`trace`, `derive_for`,
 `parameterize`) and referees each optimizer by `module_conformance`; separately, two writings of one function must
 get equal rules. Master 36fae2e plus this PR's recorder fix; nothing else in the engine is changed. Outputs are in
-gitignored `results/`; the confirmed buckets are in `tests/known_misses.py` ("architecture fuzzer").
+gitignored `results/`; the confirmed buckets' minimal modules are fixtures (`experiments/archfuzz/fixtures.py`)
+for the fix leads, who land each as a passing test with its fix. Nothing is added to `tests/known_misses.py`.
 
 **Null** (`null.py`). 120 distinct architectures drawn from the zoo's MLP, GPT and CNN families (45 / 52 / 23), own
 seeds each. The unit is one architecture under every optimizer, judged by the deployed procedure at each candidate
@@ -28,7 +29,7 @@ rows, 2 timeouts with 11 runs skipped after them. A judged run leaves a median 1
 defect rate: they fall in 54 signatures, 24 of which gave the same signature again on fresh seeds; several share a
 cause, and the unjudged runs hide their own.
 
-**Listed** (minimal module each, `tests/test_archfuzz.py::REPROS`):
+**Fixtures** (one minimal module each):
 - post-norm stack, update along depth: +0.8 to +0.9 under Muon (17 modules);
 - one un-normed SDPA block, scores' update along width: −0.9 / −0.7 under SGD (27; the size varies with the seeds);
 - GLU at a fixed hidden width: gate and up −0.5, product and down −1.0 (15);
@@ -45,12 +46,12 @@ first established as one function (every traced size, three inputs, outputs and 
 mapped) and traced at one init law (the original's, carried over); none fails. A rule difference counts only where
 the optimizer's executed step commutes with the rewrite.
 - nn.MultiheadAttention vs hand-written, 9 of the 20 pairs compared: `in_proj_weight` eps n^-3/4 vs the fused `qkv` n^-5/4 under Adam
-  (blind wave 7's bug; listed with its field and parameter).
-- fused vs separate qkv, 5 of the 21 compared: the output projection's init, lr, eps and decay differ under Adam and SGD (listed);
+  (blind wave 7's bug; its own fixture).
+- fused vs separate qkv, 5 of the 21 compared: the output projection's init, lr, eps and decay differ under Adam and SGD (a fixture);
   under Muon and Shampoo the steps do not commute, so nothing is required.
 - Linear as a kernel-1 Conv1d on tokens: 59 of 61 traced originals fail the graph check (cannot run the op, or output off by O(1));
-  listed apart, a layout defect.
-- concat-then-linear as a sum: one failed solver certificate on the sum only (listed).
+  two fixtures of their own, a layout defect.
+- concat-then-linear as a sum: one failed solver certificate on the sum only (a fixture).
 No difference in the pairs compared: functional norms (154), nn.Sequential (170), `x @ W.T` (73), swapped products
 (91), reshape + permute heads (38), einsum scores (16), chunk vs split (17), a 1×1 conv as a Linear (5).
 

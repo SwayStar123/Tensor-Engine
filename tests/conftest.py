@@ -78,7 +78,6 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # An entry is `file::test` (every parametrisation) or a full node id with parameters (that case only), the other
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
-    "test_archfuzz.py::test_a_listed_miss_still_reproduces_on_its_minimal_module",
     "test_archfuzz.py::test_a_module_compared_with_itself_has_equal_rules",
     "test_archfuzz.py::test_a_planted_rule_difference_fires_the_rewrite_comparison",
     "test_archfuzz.py::test_a_rewrite_that_leaves_parameters_untransferred_is_the_generators_bug_not_a_finding",

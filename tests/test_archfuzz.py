@@ -10,79 +10,13 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from experiments.archfuzz import gate, metamorphic, null, report, run, shrink, synth
+from experiments.archfuzz import fixtures, gate, metamorphic, null, report, run, shrink, synth
 from tensor_engine import Mono, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.validate import Check
-from tests.known_misses import listed
 
 # quick modules of the calibration run that pass under every judged optimizer and whose rewrites all agree
 SUBSET = (6, 13, 29, 76, 80, 112, 144, 146, 173, 182, 195, 210)
-GROUP = "architecture fuzzer"    # its listed misses (tests/known_misses.py), each pinned on a minimal module below
-
-
-def _piece(kind: str, **options) -> synth.Piece:
-    """The plainest piece of its kind, but for ``options``."""
-    plainest = synth.OPTIONS[kind][1]
-    return synth.Piece(kind, tuple((key, options.get(key, values[0])) for key, values in plainest.items()))
-
-
-def _norm(kind: str, affine: bool = False, groups: int = 1) -> synth.Piece:
-    return synth.Piece("norm", (("kind", kind), ("affine", affine), ("groups", groups)))
-
-
-def _module(stem: str, *block: synth.Layer, axes=("width",), width=8, mid=None, final_norm=None, pool=None,
-            head_bias=False, **stem_options) -> str:
-    """A spec's JSON: a stem, the block's layers and a readout, nothing else."""
-    options = {"positions": False, "segments": False, "bias": False} | stem_options
-    head = synth.Piece("head", (("pool", pool), ("bias", head_bias), ("tied", False)))
-    return synth.to_json(synth.Spec(
-        stem=synth.Piece("stem", (("kind", stem), *options.items())), pre=(), mid=mid, block=block, post=(),
-        final_norm=final_norm, head=head, stacked="depth" in axes, axes=axes, width=width, head_mode="count",
-        head_size=2, bias_init="zero"))
-
-
-def _residual(*pieces: synth.Piece, style: str = "res", norm=None) -> synth.Layer:
-    return synth.Layer(style, norm, pieces)
-
-
-DEEP = ("width", "depth")
-# key -> (spec, optimizer, rewrite class): the modules `experiments.archfuzz.shrink` reduced the buckets to
-REPROS: dict[str, tuple[str, str | None, str | None]] = {
-    "post-norm stack, update along depth": (
-        _module("series", _residual(_piece("linear"), style="post", norm=_norm("layer", True, 2)), axes=DEEP, width=16),
-        "muon", None),
-    "attention scores, update along width": (_module("tokens", _residual(_piece("attn"))), "sgd", None),
-    "GLU at a fixed hidden width, update along width": (
-        _module("image", _residual(_piece("glu")), axes=("width", "hidden"), mid="pool", bias=True), "muon", None),
-    "ReLU MLP on an un-normed residual, forward along width": (
-        _module("series", _residual(_piece("mlp", bias=True)), axes=("width", "hidden")), "adam", None),
-    "normalised-stream stack": (
-        _module("tokens", _residual(_piece("linear"), style="sphere"), axes=DEEP, width=16, pool="last",
-                head_bias=True, positions=True), "adam", None),
-    "normalised-stream layer before a residual MLP": (
-        _module("patches", _residual(_piece("linear"), style="sphere"), _residual(_piece("mlp", zero=True))),
-        "adam", None),
-    "conv before BatchNorm, zero first step": (
-        _module("image", final_norm=_norm("batch2d"), pool="gap"), "sgd", None),
-    "zero-init gate before BatchNorm, zero first step": (
-        _module("vector", _residual(_piece("gate", zero=True)), final_norm=_norm("batch1d", True)), "adafactor", None),
-    "nn.MultiheadAttention in a stack": (
-        _module("image", _residual(_piece("attn", form="mha")), axes=DEEP, mid="tokens"), None, None),
-    "nn.MultiheadAttention in_proj eps": (
-        _module("tokens", _residual(_piece("attn", form="mha"))), "adam", "attn:mha->handwritten"),
-    "fused qkv, output projection": (
-        _module("tokens", _residual(_piece("attn", fused=True))), "adam", "qkv:fused->separate"),
-    "Linear as a kernel-1 Conv1d, graph check cannot run": (
-        _module("tokens", _residual(_piece("linear")), width=16), None, "linear->conv1d"),
-    "Linear as a kernel-1 Conv1d, graph check output differs": (
-        _module("patches", _residual(_piece("linear")), width=16), None, "linear->conv1d"),
-    "concat-then-linear as a sum, solver certificate": (
-        _module("patches", _residual(_piece("concat")), axes=DEEP, pool="mean", bias=True), "adam",
-        "concat+linear->sum"),
-}
-
-
 def _checks(error: float, se: float = 0.01, seeds: int = gate.CONFIRM, name: str = "h") -> gate.Look:
     return gate.Look({("width", "forward", name): Check("forward", name, 0.0, error, se, seeds),
                       ("width", "forward", "quiet"): Check("forward", "quiet", -1.0, -1.0, se, seeds)})
@@ -395,14 +329,10 @@ def test_shrink_keeps_only_what_the_failure_needs():
     assert not any(_still_fails_without(small, key, fails) for key in synth.removable(small))
 
 
-def _outcomes(spec: str, optimizer, rewrite) -> list[dict]:
-    return shrink.outcomes(synth.from_json(spec), optimizer, rewrite)
-
-
 @pytest.mark.parametrize("seed", SUBSET)
 def test_the_fixed_seed_subset_passes(seed):
     """These modules passed under every judged optimizer, and their rewrites agreed: a miss, crash or mismatch here
-    is a regression (or a new finding: list it in tests/known_misses.py with its repro)."""
+    is a regression or a new finding."""
     found = run.trial(seed)
     kinds = {name: found["optimizers"][name]["kind"] for name in gate.CALIBRATED_OPTIMIZERS}
     assert found["model"]["kind"] == "ok" and set(kinds.values()) == {"pass"}, kinds
@@ -410,19 +340,14 @@ def test_the_fixed_seed_subset_passes(seed):
         assert report.module_class(record) in ("pass", "refusal"), record
 
 
-def test_the_listed_misses_are_the_repros():
-    assert listed(GROUP).keys() == REPROS.keys()
-
-
-@pytest.mark.parametrize("key", REPROS)
-def test_a_listed_miss_still_reproduces_on_its_minimal_module(key):
-    """The list only shrinks: a module whose outcome no longer starts with the pinned signature (a miss's size is not
-    pinned; a rewrite's differing coefficients are) is closed, and its entry is deleted."""
-    pinned = listed(GROUP)[key]
-    signature, findings = pinned if isinstance(pinned, tuple) else (pinned, None)
-    held = [o for o in _outcomes(*REPROS[key]) if o.get("signature", "").startswith(signature)]
-    assert held, f"closed: remove {key!r} from tests/known_misses.py"
-    assert findings is None or tuple(held[0]["findings"]) == findings, held[0]["findings"]
+@pytest.mark.parametrize("fixture", fixtures.FIXTURES, ids=lambda f: f.name)
+def test_a_fixture_is_a_well_typed_module_of_one_stem_and_readout(fixture):
+    """The fix leads' repros build and run; their outcomes are theirs to pin, with their fixes."""
+    spec = synth.from_json(fixture.spec)
+    case = synth.case(spec)
+    model = case.build(**{axis: low for axis, (low, _) in case.axes.items()})
+    assert torch.isfinite(model(*case.example(model))).all()
+    assert fixture.rewrite is None or fixture.rewrite in {r.name for r in synth.rewrites(spec)}
 
 
 def _half_power_off(rules):

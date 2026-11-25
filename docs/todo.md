@@ -298,10 +298,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
     `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.18); not shrunk.
 - **Architecture fuzzer (`experiments/archfuzz`).** Random plain-PyTorch modules through the library path, refereed
-  per optimizer; equivalent rewrites must get equal rules. Listed misses: `tests/known_misses.py` "architecture
-  fuzzer"; findings 2026-11-25.
-  - Fix leads: 64ef9156 (post-norm depth), 1976ea9b (attention scores, GLU, zero first steps, MHA / fused qkv rules).
-    Unowned: normalised-stream gradients, the `multihead_attention` KeyError, Conv1d layout, the concat certificate.
+  per optimizer; equivalent rewrites must get equal rules. Confirmed buckets: 14 fixtures
+  (`experiments/archfuzz/fixtures.py`); findings 2026-11-25.
+  - Each fixture lands as a passing test with its fix: 64ef9156 (post-norm and normalised-stream stacks along depth),
+    1976ea9b (attention scores, GLU, zero first steps, the MHA KeyError, MHA / fused qkv rules). Unowned: the ReLU MLP
+    forward, the normalised-stream layer before an MLP, Conv1d layout (2), the concat certificate.
   - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
   - Switch `gate.measure` to `validate.verify` when #426 lands.
   - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and

@@ -50,65 +50,7 @@ _TIED_CAUSE = ("undiagnosed: not Adam's eps, the CLT reading or the graph's posi
                "the fixed input dim, as if the sign-like step of a gradient summed over T ~ n positions aligned with "
                "each position's input like T^-1/2 down to an input-dim floor, a crossover the engine does not model")
 
-_FUZZ = "architecture fuzzer"      # tests/test_archfuzz.py pins each on a minimal module (`REPROS`)
-_FUZZ_TODO = "todo 'Architecture fuzzer'; findings 2026-11-25"
-_DEPTH_LEAD = "fix lead 64ef9156 (depth); " + _FUZZ_TODO
-_STEP_LEAD = "fix lead 1976ea9b (attention, GLU, first step); " + _FUZZ_TODO
-_UNDIAGNOSED = "undiagnosed: measured against the derivation by `experiments.archfuzz`"
-
 MISSES: tuple[Miss, ...] = (
-    Miss(_FUZZ, "post-norm stack, update along depth",
-         "Muon, depth 2..8 and 4..16: stream update +0.81 / +0.94 above its exponent, head +0.72 / +0.94",
-         _UNDIAGNOSED, _DEPTH_LEAD, "miss:delta:stream:depth"),
-    Miss(_FUZZ, "attention scores, update along width",
-         "SGD, one un-normed SDPA block: scores -0.86 / -0.67, probs -0.92 / -0.70 against 0", _UNDIAGNOSED,
-         _STEP_LEAD, "miss:delta:contract:width"),
-    Miss(_FUZZ, "GLU at a fixed hidden width, update along width",
-         "Muon: gate and up -0.47 / -0.43, their product and down -1.0 / -0.82 against 0", _UNDIAGNOSED, _STEP_LEAD,
-         "miss:delta:linear:width"),
-    Miss(_FUZZ, "ReLU MLP on an un-normed residual, forward along width", "Adam: relu -0.54 / -0.47 against 0",
-         _UNDIAGNOSED, _STEP_LEAD, "miss:forward:act:width"),
-    Miss(_FUZZ, "normalised-stream stack",
-         "Adam: the stream's forward -0.44 / -0.39 along depth against 0; along width its gradients +0.55 / +0.50 "
-         "above -1 and the branch weight's +1.04 / +1.00 above -3/2", _UNDIAGNOSED, _FUZZ_TODO,
-         "miss:forward:stream:depth"),
-    Miss(_FUZZ, "normalised-stream layer before a residual MLP",
-         "Adam, along width: the residual sum's forward -0.50 against 0 at both sizes, and every gradient up to the "
-         "layer -0.44 / -0.46 below its exponent", _UNDIAGNOSED, _FUZZ_TODO, "miss:forward:add:width"),
-    Miss(_FUZZ, "conv before BatchNorm, zero first step",
-         "SGD: the conv output's first change is exactly zero at every size and seed; `validate._checks` raises a ValueError",
-         _UNDIAGNOSED, _STEP_LEAD, "zero_row:delta:linear:width:mean"),
-    Miss(_FUZZ, "zero-init gate before BatchNorm, zero first step",
-         "Adafactor: the gate's first change is exactly zero at every size and seed; raised as a ValueError", _UNDIAGNOSED,
-         _STEP_LEAD, "zero_row:delta:act:width:mean"),
-    Miss(_FUZZ, "nn.MultiheadAttention in a stack", "trace raises KeyError: 'blocks.stream'",
-         "`frontend.multihead_attention` reads a stream the stack has not registered", _FUZZ_TODO,
-         "crash:trace:KeyError:frontend.py:multihead_attention:<name>"),
-    Miss(_FUZZ, "nn.MultiheadAttention in_proj eps",
-         "Adam, the same function and init: in_proj_weight eps n^-3/4, the hand-written fused qkv weight n^-5/4",
-         "undiagnosed (blind wave 7's timm fused qkv)", _STEP_LEAD,
-         ("mismatch:attn:mha->handwritten",
-          ("eps blocks.0.layers.0.branch.0.attn.in_proj_weight: n^(-3/4) != blocks.0.layers.0.branch.0.qkv.weight "
-           "n^(-5/4)",))),
-    Miss(_FUZZ, "fused qkv, output projection",
-         "Adam (its step commutes with the split): the output projection's init n^-1/4 vs n^-1/2, lr n^-3/4 vs n^-1, "
-         "eps n^-5/4 vs n^-1, decay n^3/4 vs n", _UNDIAGNOSED, _STEP_LEAD,
-         ("mismatch:qkv:fused->separate",
-          ("init_std blocks.0.layers.0.branch.0.out.weight: n^(-1/4) != blocks.0.layers.0.branch.0.out.weight n^(-1/2)",
-           "lr blocks.0.layers.0.branch.0.out.weight: n^(-3/4) != blocks.0.layers.0.branch.0.out.weight n^-1",
-           "eps blocks.0.layers.0.branch.0.out.weight: n^(-5/4) != blocks.0.layers.0.branch.0.out.weight n^-1",
-           "weight_decay blocks.0.layers.0.branch.0.out.weight: n^(3/4) != blocks.0.layers.0.branch.0.out.weight n"))),
-    Miss(_FUZZ, "Linear as a kernel-1 Conv1d, graph check cannot run",
-         "the Linear traces; Conv1d over the transposed tokens: 'graph check could not run an engine op'",
-         "the conv's layout: the engine op is given (B, T, F), not channels first", _FUZZ_TODO,
-         "asymmetry:linear->conv1d:rewritten:refusal:trace:FrontendError:graph check could not run an engine op: "
-         "Given groups=<n>, weight of size"),
-    Miss(_FUZZ, "Linear as a kernel-1 Conv1d, graph check output differs",
-         "after a patch stem: the traced graph's output differs from the module's by O(1)", "the conv's layout",
-         _FUZZ_TODO, "asymmetry:linear->conv1d:rewritten:refusal:trace:FrontendError:graph check output differs"),
-    Miss(_FUZZ, "concat-then-linear as a sum, solver certificate",
-         "the sum only: CertificateValidationError, stem bias mu rendered 0, certified -1/2", _UNDIAGNOSED, _FUZZ_TODO,
-         "asymmetry:concat+linear->sum:rewritten:refusal:derive:CertificateValidationError:[depth] sampled rule mu"),
     Miss("hyper depth tied offsets", "sum", "-0.00034 ± 0.000033 (held-out seed sets SETS .. 2 SETS - 1)",
          "the tied sum's last slope (L = 16 .. 32): " + SUBLEADING, SLOPES, Mean(-0.00034, 0.000033, 7)),
     Miss("muon rank k offsets", "K", "-0.050 ± 0.0070 (held-out seeds SETS .. 2 SETS - 1)",
