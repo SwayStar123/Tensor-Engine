@@ -14,7 +14,7 @@ dependencies = ["numpy", "scipy", "highspy==1.15.1"]  # solver certificates reco
 
 [project.optional-dependencies]
 torch = ["torch"]
-dev = ["build", "filelock", "packaging", "pytest", "pytest-xdist>=3.8", "mpmath"]
+dev = ["build", "filelock", "packaging", "pytest", "pytest-xdist>=3.8", "mpmath", "ruff==0.14.0"]  # ruff: tools/code_check.py
 # plots of experiments/coord_check*.py, plot_lr_transfer.py; packaging for hf_transfer.py's version check
 experiments = ["matplotlib", "packaging"]
 
@@ -27,3 +27,10 @@ pythonpath = ["."]
 
 [tool.setuptools.dynamic]
 version = {attr = "tensor_engine._version.__version__"}
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]  # the codes `tools/code_check.py` reads (each has a rationale in its RULES)
+select = ["F401", "F841"]
+dummy-variable-rgx = "^$"  # no name opts a local out of F841
