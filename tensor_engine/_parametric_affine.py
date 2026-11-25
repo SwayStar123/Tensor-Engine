@@ -161,7 +161,7 @@ def _has_symbolic_bounds(family: "ParametricFamily") -> bool:
 
 @contextmanager
 def _memoised_feasibility() -> Iterator[None]:
-    """Within the block each exact-content feasibility query (`_strict_feasible`) is decided once; a nested block shares
+    """Within the block each exact-content feasibility query (`_strict_witness`) is decided once; a nested block shares
     the outer one's answers."""
     if _feasibility_cache.get() is not None:
         yield
@@ -174,26 +174,28 @@ def _memoised_feasibility() -> Iterator[None]:
 
 
 def _strict_feasible(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
-    """Decide affine feasibility (`_strict_point`)."""
-    return _strict_point(inequalities) is not None
+    """Decide affine feasibility (`_strict_witness`)."""
+    return _strict_witness(inequalities)[0] is not None
 
 
-def _strict_point(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> tuple[Fraction, ...] | None:
-    """An exact point satisfying ``inequalities`` (the strict ones strictly), or None where none does, reusing
-    exact-content queries within `_memoised_feasibility`."""
+def _strict_witness(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]
+                    ) -> tuple[tuple[Fraction, ...] | None, frozenset[int]]:
+    """(an exact point satisfying ``inequalities``, the strict ones strictly, or None where none does; the indices of
+    the inequalities an exact certificate of none uses: every system holding them has none), reusing exact-content
+    queries within `_memoised_feasibility`."""
     key = tuple(inequalities)
     cache = _feasibility_cache.get()
     if cache is not None and key in cache:
         return cache[key]
-    result = _strict_point_uncached(key)
+    result = _strict_witness_uncached(key)
     if cache is not None:
         cache[key] = result
     return result
 
 
-def _strict_point_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]
-                           ) -> tuple[Fraction, ...] | None:
-    """`_strict_point` with an exactly certified maximum strict margin."""
+def _strict_witness_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]
+                             ) -> tuple[tuple[Fraction, ...] | None, frozenset[int]]:
+    """`_strict_witness` with an exactly certified maximum strict margin."""
     _charge_work()
     dimensions = len(inequalities[0][0]) if inequalities else 0
     margin = dimensions
@@ -207,9 +209,8 @@ def _strict_point_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...], Fr
                  ({margin: Fraction(1)}, Fraction(1))))
     polyhedron = Polyhedron(rows, dimensions + 1)
     result = polyhedron.maximize({margin: 1.0}, {})
-    if result.status == "infeasible":
-        infeasibility_witness(rows, dimensions + 1, {})
-        return None
+    if result.status == "infeasible":      # a Farkas witness
+        return None, frozenset(r for r in infeasibility_witness(rows, dimensions + 1, {}) if r < len(inequalities))
     if not result.optimal or result.x is None or result.dual is None:
         raise ValueError("strict-feasibility LP did not have a finite optimum")
     point = rational_point(rows, {}, result.x)
@@ -218,10 +219,10 @@ def _strict_point_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...], Fr
     if point[margin] <= 0 < bound:      # a margin below the rounding's resolution: the exact vertex has it
         point = vertex(rows, {}, result.x)
     if point[margin] > 0:
-        return tuple(point[:dimensions])
+        return tuple(point[:dimensions]), frozenset()
     if bound > 0:
         raise ValueError("strict-feasibility primal and dual certificates disagree")
-    return None
+    return None, frozenset(r for r in dual if r < len(inequalities))        # the margin is at most bound <= 0
 
 
 def _region_failures(region: ParameterRegion) -> list[tuple[tuple[tuple[Fraction, ...], Fraction, bool], ...]]:

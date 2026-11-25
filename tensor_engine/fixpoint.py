@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from . import exponents, rule_memo
-from ._parametric_affine import _memoised_feasibility, _strict_point, mutable_lp_state_active
+from ._parametric_affine import _memoised_feasibility, _strict_witness, mutable_lp_state_active
 from .claims import FIXPOINT_BEKIC, FIXPOINT_LEAST_CANDIDATE
 from .errors import DerivationError, ScaleTooComplex
 from .exponents import ONE, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
@@ -303,7 +303,7 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
     forms += [c if a == 1 else k - c / (1 - a) for k in candidates for g in groups for a, c in g]
     axes = sorted(set().union(*(f.axes for f in forms)))
     cells = _Cells(axes, forms)
-    values = [_least_candidate(cells, sign, candidates, groups) for sign in cells.signs]
+    values = _least_candidates(cells, candidates, groups)
     parameters = sorted(w for w in variables - {v} if w in axes)
     if parameters and (None in values or cells.jump(values)):
         # the map rises with the parameters, so a variable with no pre-fixed point at their least value 0 has none
@@ -348,24 +348,47 @@ def _min(group) -> str:
     return f"min({', '.join(map(str, group))})"
 
 
+def _piece(k: Mono, piece: tuple[Fraction, Mono]) -> tuple[Mono, int]:
+    """(f, side): v = k is in the pre-fixed set of the piece (a, c), c + a v <= v, where f's sign times side is >= 0."""
+    a, c = piece
+    return (c, -1) if a == 1 else (k - c / (1 - a), 1 if a < 1 else -1)
+
+
 def _holds(cells: "_Cells", sign: tuple[int, ...], k: Mono, piece: tuple[Fraction, Mono]) -> bool:
     """Whether v = k >= 0 is in the pre-fixed set of the piece (a, c), c + a v <= v, on the cell ``sign``."""
-    a, c = piece
-    if cells.sign(sign, k) < 0:
-        return False
-    if a == 1:
-        return cells.sign(sign, c) <= 0
-    return cells.sign(sign, k - c / (1 - a)) * (1 if a < 1 else -1) >= 0
+    f, side = _piece(k, piece)
+    return cells.sign(sign, k) >= 0 and cells.sign(sign, f) * side >= 0
 
 
-def _least_candidate(cells: "_Cells", sign: tuple[int, ...], candidates: list[Mono], groups) -> Mono | None:
-    """The least candidate at least 0 in every group's set on the cell ``sign``, or None (+oo): the least fixed point
-    there (Lean `fixpoint_least_candidate`)."""
-    if "least_pre_fixed_candidate" in FIXPOINT_LEAST_CANDIDATE.facts:
-        found = [k for k in candidates if cells.sign(sign, k) >= 0 and all(any(_holds(cells, sign, k, p) for p in g)
-                                                                             for g in groups)]
-        return next((k for k in found if all(cells.sign(sign, k - o) <= 0 for o in found)), None)
-    raise Unsolved("the cell rule rests on `claims.FIXPOINT_LEAST_CANDIDATE`")
+def _least_candidates(cells: "_Cells", candidates: list[Mono], groups) -> list[Mono | None]:
+    """On each cell, the least candidate at least 0 in every group's set, or None (+oo): the least fixed point there
+    (Lean `fixpoint_least_candidate`); every form's place in the arrangement is looked up once, not per cell."""
+    if "least_pre_fixed_candidate" not in FIXPOINT_LEAST_CANDIDATE.facts:
+        raise Unsolved("the cell rule rests on `claims.FIXPOINT_LEAST_CANDIDATE`")
+    tests = [(cells.index(k), [[cells.index(*_piece(k, p)) for p in g] for g in groups]) for k in candidates]
+    above = [[cells.index(k - o) for o in candidates] for k in candidates]     # k - o <= 0: k is at most o
+    values = []
+    for sign in cells.signs:
+        found = [i for i, (k, sets) in enumerate(tests) if cells.signed(sign, k) >= 0 and
+                 all(any(cells.signed(sign, t) >= 0 for t in g) for g in sets)]
+        values.append(next((candidates[i] for i in found if all(cells.signed(sign, above[i][j]) <= 0 for j in found)),
+                           None))
+    return values
+
+
+def _beyond(rows: list, p: tuple[Fraction, ...], q: tuple[Fraction, ...]) -> tuple[Fraction, ...] | None:
+    """A point q + e (q - p) in ``rows`` (p and q are in them, q on a hyperplane p is off: the point is past it), e
+    halving every row's slack at q along the step; None where a row the step leaves has none."""
+    step = [y - x for x, y in zip(p, q)]
+    e = Fraction(1)
+    for form, bound, _ in rows:
+        rise = sum(a * d for a, d in zip(form, step))
+        if rise > 0:
+            slack = bound - sum(a * y for a, y in zip(form, q))
+            if slack <= 0:
+                return None
+            e = min(e, slack / rise / 2)
+    return tuple(y + e * d for y, d in zip(q, step))
 
 
 class _Cells:
@@ -384,6 +407,8 @@ class _Cells:
                     (tuple(Fraction(-1) for _ in axes), Fraction(-1), False)]
         self.signs: list[tuple[int, ...]] = []
         self._rows_of: dict[tuple[int, ...], list] = {}       # each cell's rows
+        self._index: dict[Mono, tuple[int, int]] = {}       # `index` by form
+        self._empty: dict[int, list[frozenset]] = {}       # by key index: row sets with no point (`_point`)
         with _memoised_feasibility():       # the simplex's barycentre is in it
             self._split(list(self.keys), simplex, (), tuple(Fraction(1, len(axes)) for _ in axes))
 
@@ -397,7 +422,7 @@ class _Cells:
 
     @staticmethod
     def _rows(key: tuple[Fraction, ...], sign: int) -> list:
-        """``key`` . r has ``sign`` (as `_strict_point` rows: form . r <= bound, strict or not)."""
+        """``key`` . r has ``sign`` (as `_strict_witness` rows: form . r <= bound, strict or not)."""
         negated = tuple(-x for x in key)
         if sign == 0:
             return [(key, Fraction(0), False), (negated, Fraction(0), False)]
@@ -414,17 +439,42 @@ class _Cells:
         side = (at > 0) - (at < 0)
         found = {side: point}
         for s in ((0, -side) if side else (-1, 1)):
-            found[s] = _strict_point(rows + self._rows(key, s))
+            found[s] = (side and s and _beyond(rows, point, found[0])) or self._point(len(sign), rows + self._rows(key, s))
             if found[s] is None and s == 0:
                 break       # convex, with no point on the key's hyperplane: none on its other side
         for s in (-1, 0, 1):
             if found.get(s) is not None:
                 self._split(keys, rows + self._rows(key, s), sign + (s,), found[s])
 
+    def _point(self, depth: int, rows: list) -> tuple[Fraction, ...] | None:
+        """`_strict_witness`'s point in ``rows`` (they end in the key at ``depth``'s), None without an LP where they
+        hold rows an earlier certificate found empty (a system holding an empty one is empty)."""
+        empty = self._empty.setdefault(depth, [])
+        held = set(rows)
+        if any(e <= held for e in empty):
+            return None
+        point, support = _strict_witness(rows)
+        if point is None:
+            empty.append(frozenset(rows[i] for i in support))
+        return point
+
+    def index(self, f: Mono, side: int = 1) -> tuple[int, int]:
+        """(the index of ``f``'s key, the sign of ``f`` times ``side`` where the key is positive), for `signed`."""
+        if f not in self._index:
+            key, lead = self._key(f)
+            self._index[f] = (0, 0) if key is None else (self.keys[key], lead)
+        index, lead = self._index[f]
+        return index, lead * side
+
+    @staticmethod
+    def signed(sign: tuple[int, ...], indexed: tuple[int, int]) -> int:
+        """The sign on the cell ``sign`` of a form `index`ed."""
+        index, lead = indexed
+        return lead and lead * sign[index]
+
     def sign(self, sign: tuple[int, ...], f: Mono) -> int:
         """The sign of ``f`` on the cell ``sign`` (its key is one of the arrangement's)."""
-        key, lead = self._key(f)
-        return 0 if key is None else lead * sign[self.keys[key]]
+        return self.signed(sign, self.index(f))
 
     def at(self, sign: tuple[int, ...], x: Scale) -> Mono:
         """``x`` (an envelope of the arrangement's candidates) on the cell: the monomial it is there."""
@@ -432,13 +482,32 @@ class _Cells:
         return next(m for m in mins if all(self.sign(sign, m - o) >= 0 for o in mins))
 
     def jump(self, values: list) -> tuple[int, int] | None:
-        """(a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity."""
-        for i, outer in enumerate(self.signs):
-            for j, face in enumerate(self.signs):
-                if (i != j and values[i] != values[j] and all(f in (o, 0) for o, f in zip(outer, face))
-                        and self.sign(face, values[i] - values[j])):
-                    return i, j
-        return None
+        """The first (a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity. Each
+        face is matched only with the cells holding it (a walk of their signs), values by their distinct ones."""
+        distinct: dict[Mono, int] = {}
+        kind = [distinct.setdefault(v, len(distinct)) for v in values]
+        differ = [[self.index(a - b) for b in distinct] for a in distinct]
+        trie: dict = {}
+        for i, sign in enumerate(self.signs):
+            node = trie
+            for s in sign[:-1]:
+                node = node.setdefault(s, {})
+            node[sign[-1] if sign else None] = i
+
+        def outer(node: dict, face: tuple[int, ...], depth: int):
+            """The cells (in order) below ``node`` whose signs from ``depth`` on are ``face``'s or, at its 0s, any."""
+            for s in ((-1, 0, 1) if face[depth] == 0 else (face[depth],)) if face else (None,):
+                if s in node:
+                    yield from (node[s],) if depth >= len(face) - 1 else outer(node[s], face, depth + 1)
+        best = None
+        for j, face in enumerate(self.signs):
+            for i in outer(trie, face, 0):
+                if best is not None and i >= best[0]:
+                    break
+                if kind[i] != kind[j] and self.signed(face, differ[kind[i]][kind[j]]):
+                    best = i, j
+                    break
+        return best
 
     def ray(self, cell: int) -> dict[str, Fraction]:
         """An exact rational ray satisfying every row of the cell."""
@@ -446,7 +515,7 @@ class _Cells:
         n = len(self.axes)
         lp_rows = [({i: c for i, c in enumerate(form) if c} | ({n: Fraction(1)} if strict else {}), bound)
                    for form, bound, strict in rows]
-        lp_rows += [({n: Fraction(-1)}, Fraction(0)), ({n: Fraction(1)}, Fraction(1))]  # as in _strict_point
+        lp_rows += [({n: Fraction(-1)}, Fraction(0)), ({n: Fraction(1)}, Fraction(1))]  # as in _strict_witness
         result = Polyhedron(lp_rows, n + 1).maximize({n: 1.0})
         if result.x is None:
             raise RuntimeError("a feasible cell has no margin LP point")
