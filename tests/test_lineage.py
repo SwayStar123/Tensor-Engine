@@ -1820,8 +1820,11 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
     derivation = derive_for(g, ADAM)
     assert dict((t.name, dims) for t, dims in derivation.assumptions.init_coherent).get("summed", ()) == tuple(coherent)
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
-    # a relu's shared mean over C B = C^2 terms: Var / mean^2 is pi - 1 for relu(z), pi^2 - 1 for relu(z) relu(z')
-    noise = {"feature_reduce": math.pi - 1, "contract": math.pi ** 2 - 1}.get(op, 0.0) * (source == "shared_mean")
+    # a relu's shared mean over C B = C^2 terms: Var / mean^2 is pi - 1 for relu(z), pi^2 - 1 for relu(z) relu(z'),
+    # E[s^2] E[relu^2] / (E[s] E[relu])^2 - 1 = 4 pi E[sigmoid(u)^2] - 1 for sigmoid(u) relu(z) (u, z independent)
+    noise = {"feature_reduce": lambda: math.pi - 1, "contract": lambda: math.pi ** 2 - 1,
+             "mix": lambda: 4 * math.pi * _gaussian(lambda u: 1 / (1 + math.exp(-u)) ** 2, 1.0, ()) - 1}[op]() \
+        if source == "shared_mean" else 0.0
     _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16},
               excess=lambda count: 1 + noise / count ** 2)
 
@@ -2134,6 +2137,34 @@ def _data_map(case: str):
     return g, y.name
 
 
+def _relu_moments(beta: float) -> tuple:
+    """(E relu(x + beta)^j), j = 1..4, x ~ N(0, 1), in closed form."""
+    cdf, pdf = (1 + math.erf(beta / math.sqrt(2))) / 2, math.exp(-beta * beta / 2) / math.sqrt(2 * math.pi)
+    return (beta * cdf + pdf, (1 + beta ** 2) * cdf + beta * pdf, (beta ** 3 + 3 * beta) * cdf + (beta ** 2 + 2) * pdf,
+            (beta ** 4 + 6 * beta ** 2 + 3) * cdf + (beta ** 3 + 5 * beta) * pdf)
+
+
+def _per_draw_excess(cell, samples: int, rows: int):
+    """``excess`` of S = mean_c y over C cells (c, row) of ``samples`` entries each, read per draw as mean S^2 /
+    mean y^2 over the samples and ``rows``: E of that ratio over its limit, to first order in 1/C (delta method on the
+    ratio; a numpy draw of the law matches it within 1e-4 at C = 32). ``cell(beta)``: (E[y^j | beta]), j = 1..4, given
+    a draw beta ~ N(0, 1) a cell's samples share (a random bias), so a cell's sum of y^2 varies by more than its
+    samples' own noise."""
+    def moment(f):
+        return _gaussian(f, 1.0, ())
+    mu1, mu2, mu3, mu4 = (moment(lambda z, j=j: cell(z)[j]) for j in range(4))
+    # per cell: Cov(y_n, sum_n' y_n'^2) and Var(sum_n y_n^2) over samples (their cross-sample parts through beta)
+    lead = mu3 - mu1 * mu2 + (samples - 1) * (moment(lambda z: cell(z)[0] * cell(z)[1]) - mu1 * mu2)
+    spread = mu4 - mu2 ** 2 + (samples - 1) * (moment(lambda z: cell(z)[1] ** 2) - mu2 ** 2)
+
+    def excess(count: int) -> float:
+        square = mu1 ** 2 + (mu2 - mu1 ** 2) / count      # E S^2
+        var = spread / (samples * rows * count * mu2 ** 2)       # Var / E^2 of the denominator
+        cov = (2 * (count - 1) * mu1 * lead + spread) / (samples * rows * count ** 2 * square * mu2)
+        return square / mu1 ** 2 * (1 + var - cov)
+    return excess
+
+
 @pytest.mark.parametrize("case, coherent", [
     ("relu", True), ("square", True), ("shifted_relu", True), ("const_bias", True), ("constant", True),
     ("tanh", False)])
@@ -2149,10 +2180,12 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
     assert exponent == (0 if coherent else Fraction(-1, 2))
     assert (INDEPENDENT_DATA in derivation.stated) == (not coherent)
     const = {"B": 1.0} if case == "const_bias" else None
-    # the mean's variance over its squared mean for unit Gaussian data: relu(z) of any scale, x^2, x + 1
-    noise = {"relu": math.pi - 1, "shifted_relu": math.pi - 1, "square": 2.0, "const_bias": 1.0}.get(case, 0.0)
+    # E[y^j], j = 1..4, given the cell's bias beta for unit Gaussian x: relu(x), x^2, x + 1, relu(x + beta)
+    cell = {"relu": lambda beta: (1 / math.sqrt(2 * math.pi), 0.5, math.sqrt(2 / math.pi), 1.5),
+            "square": lambda beta: (1.0, 3.0, 15.0, 105.0), "const_bias": lambda beta: (1.0, 2.0, 4.0, 10.0),
+            "shifted_relu": _relu_moments}.get(case)
     _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"b": 4, "o": 4}, const,
-              excess=lambda count: 1 + noise / count)
+              **({"excess": _per_draw_excess(cell, 4 * POSITIONS, 4)} if cell else {}))
 
 
 def test_a_constant_read_as_zero_mean_is_refuted_by_execution(monkeypatch):

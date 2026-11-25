@@ -52,7 +52,11 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
   mask now keeps only updated units. `_contracted_copies` sat 3.3 sigma below its exact growth 8 at seeds 0-63 (the
   per-draw ratio's exact finite-a bias is 3e-5, the band calibrated at 0.15% by simulation): every `_grows_as` case now
   reads 256 draws, which resolved `_tied_scaled_heads`' derived finite-C excess 1 + 2 / C (each copy's terms carry
-  variance 2 sum_h V_h^2 against (sum_h V_h)^2 in mean).
+  variance 2 sum_h V_h^2 against (sum_h V_h)^2 in mean). At 256 draws two more derived: `mix`'s shared mean,
+  sigmoid(u) relu(z), excess 1 + (4 pi E[sigmoid(u)^2] - 1) / (C B) (k = 2.687; numpy 2.65 +- 0.15); the dense-data
+  mean's growth is a per-draw ratio mean S^2 / mean y^2, whose denominator, for relu(x + B) with B drawn once per cell
+  and shared by its 32 samples, varies by O(1/C): its delta-method expectation (growth^2 0.9491, not 0.9451) matches
+  a numpy draw of the law within 1 SE.
 - Open (review): `MEAN_FIELD_BUDGET` keeps the old 1% claim while the measured misses are 1.1e-4 and 2.2e-3; the
   mean field's second-order term is underived.
 - Open: `gamma_root`'s approximation (-0.45%), the softmax rules' 20000-draw tables (`softmax.SAMPLES`) as an
