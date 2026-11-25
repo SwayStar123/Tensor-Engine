@@ -23,19 +23,20 @@ def test_all_estimators_have_their_analytic_expectations():
     batch, repetitions = 16, 12_000
     means = {"wide": (7, 0.2), "narrow": (3, -0.35)}
     result = estimate(*_normal_samples(batch, repetitions, means), batch, 64)
+    band = bands.z(4 * len(means))
     for name, (coordinates, mean) in means.items():
         variance = 1 / batch
         force_se = math.sqrt((variance ** 2 + 2 * mean ** 2 * variance) / (repetitions * coordinates))
         noise_se = math.sqrt(2 / (repetitions * coordinates))
         forcing_se = math.sqrt((3 * variance ** 2 + 2 * mean ** 2 * variance) /
                                (repetitions * coordinates))
-        assert abs(result.force[name] - mean ** 2) <= 4 * force_se
-        assert abs(result.noise[name] - 1) <= 4 * noise_se
-        assert abs(result.forcing[name] - (mean ** 2 + variance)) <= 4 * forcing_se
+        assert abs(result.force[name] - mean ** 2) <= band * force_se
+        assert abs(result.noise[name] - 1) <= band * noise_se
+        assert abs(result.forcing[name] - (mean ** 2 + variance)) <= band * forcing_se
         # d^2 (full - independent) has mean 0 for any mean (the mean cancels) and variance
         # E[d^4] Var(full - independent) = 3 variance^2 * 2 variance.
         skew_se = math.sqrt(6 * variance ** 3 / (repetitions * coordinates))
-        assert abs(result.skew_numerator[name]) <= 4 * skew_se
+        assert abs(result.skew_numerator[name]) <= band * skew_se
         # Without the independent term the estimator is biased by mean * variance; it must be detectable.
         assert abs(mean) * variance > 8 * skew_se
 
