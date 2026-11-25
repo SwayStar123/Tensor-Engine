@@ -83,9 +83,10 @@ FILES = {
     "pkg/side.py": "X = 1\n",
     "tests/test_side.py": "import pkg.side\n\n\ndef test_side():\n    pass\n",
     "tests/test_nest_b.py": "from pkg.chk2 import check\n\n\ndef test_b():\n    assert check()\n",
-    "tests/test_nest_z.py": "from pkg import cfg\ncfg.SET['mode'] = 'z'\n",
+    "tests/test_nest_z.py": "from pkg import cfg\ncfg.SET['mode'] = 'z'\n\n\ndef test_z():\n    pass\n",
     "tests/test_lazy_b.py": "import pkg.lazy\n\n\ndef test_b():\n    assert pkg.lazy.thing()\n",
-    "tests/test_lazy_z.py": "import pkg.lazy\nfrom pkg.h3 import helper\npkg.lazy.thing = helper\n",
+    "tests/test_lazy_z.py": "import pkg.lazy\nfrom pkg.h3 import helper\npkg.lazy.thing = helper\n\n\ndef test_z():\n"
+                            "    pass\n",
     "pkg/h.py": "def helper():\n    return True\n",
     "pkg/chk.py": "from pkg import cfg\nfrom pkg.h import helper\n\n\ndef check():\n"
                   "    return (not cfg.FLAG) or helper()\n",
