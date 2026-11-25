@@ -395,7 +395,7 @@ def test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live(case):
     model = build(16).double()
     (x,) = example(model)
     grads = {}
-    for name, loss in (("sum", torch.sum), ("module", lambda y: _returned_loss(y, ("batch", "feat")))):
+    for name, loss in (("sum", torch.sum), ("module", lambda y: _returned_loss(y, ("batch", "feat"), 0))):
         model.zero_grad()
         loss(model(x.double())).backward()
         grads[name] = model.stem.weight.grad.norm().item()

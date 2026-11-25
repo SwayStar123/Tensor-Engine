@@ -653,10 +653,10 @@ MISSES: tuple[Miss, ...] = (
           ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
     # tests/test_conformance_coverage.py's post-norm stack (P420 B1): `x = LN(x + f(x))` twice per block
     *(Miss("post-norm stack class checks", key, measured, _POST_NORM, "todo P0.10.2 'Coverage'")
-      for key, measured in ((("step", "blocks.0.n2.weight"), "+1.02 ± 0.029 over L = 2 .. 8 (bound 0)"),
-                            (("own", "blocks.0.n2.weight"), "+0.84 ± 0.007 over L = 2 .. 8 (engine 0)"),
-                            (("eps", "blocks.0.f1.0.weight"), "-2.30 ± 0.043 (engine -1)"),
-                            (("eps", "blocks.0.f1.2.weight"), "-1.29 ± 0.039 (engine 0)"))),
+      for key, measured in ((("step", "blocks.0.n2.weight"), "+1.10 ± 0.045 over L = 2 .. 8 (bound 0)"),
+                            (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"),
+                            (("eps", "blocks.0.f1.0.weight"), "-2.21 ± 0.079 (engine -1)"),
+                            (("eps", "blocks.0.f1.2.weight"), "-1.27 ± 0.102 (engine 0)"))),
     # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
     Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
          _GQA_SCORE, "todo P0.10.2 'Coverage'"),

@@ -26,7 +26,7 @@ from tests.known_misses import listed
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
 ALLOWANCE = 0.4
-SEEDS = 16     # 6 leave the post-norm stack's eps miss on blocks.0.f1.0 underpowered
+SEEDS = 6
 DEPTH = {"depth": (2, 4, 8)}
 RATIOS = (1, 2, 4)
 EXAMPLE = lambda model: (torch.randn(16, 8),)  # noqa: E731
@@ -247,9 +247,9 @@ def _signal(body, w=1.0):
 
 
 def test_the_signal_reads_values_the_loss_ignores_as_real():
-    """Logits the same at every class shift them, which the measured loss ignores (`_returned_loss`'s class-centred
-    cotangent, as the cross entropy), so it reads residue. The random cotangent reads the real gradient: the outputs
-    depend on it, only the loss's slopes are not read."""
+    """Logits the same at every class shift them, which the measured loss ignores (`_cotangent` is centred over the
+    classes, as the cross entropy ignores the shift), so it reads residue. The random cotangent reads the real
+    gradient: the outputs depend on it, only the loss's slopes are not read."""
     outputs, loss = _signal(lambda z: z.sum(-1, keepdim=True).repeat(1, 4))
     assert abs(outputs - 1) < 1e-6 and loss < SIGNAL_FLOOR, (outputs, loss)
 

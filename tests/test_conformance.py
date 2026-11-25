@@ -1326,15 +1326,33 @@ def poisoned(monkeypatch, value, key=("forward", "h0")):
     monkeypatch.setattr(validate, "measure", measure)
 
 
-@pytest.mark.parametrize("value, error", [(float("nan"), UnsupportedMeasurementError),
-                                          (float("inf"), UnsupportedMeasurementError),
-                                          (-1.0, UnsupportedMeasurementError), (0.0, ValueError)])
-def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value, error):
-    """A NaN, infinite, negative (a typed refusal) or (unpredicted) zero RMS used to drop its check silently, and the
-    tests' ``>= 25`` count let it pass."""
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0])
+def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
+    """A NaN, infinite or negative RMS (a typed refusal) used to drop its check silently, and the tests' ``>= 25``
+    count let it pass."""
     poisoned(monkeypatch, value)
-    with pytest.raises(error, match="forward h0"):
+    with pytest.raises(UnsupportedMeasurementError, match="forward h0"):
         conformance(mlp(), ADAM, "width", **MLP)
+
+
+@pytest.mark.parametrize("zeros, failed", [((2, 8, 32), "exactly zero at every ratio"),
+                                           ((8,), "zero at ratios [8] only")])
+def test_an_unpredicted_zero_is_a_failing_finding(monkeypatch, zeros, failed):
+    """A zero RMS onset does not predict, at every ratio or at some, is a deterministic failure `gate` charges (no
+    statistical test), named for where it is zero."""
+    real = validate.measure
+
+    def measure(*args, **kwargs):
+        d, rules, data, executed = real(*args, **kwargs)
+        for ratio in zeros:
+            data[ratio][("forward", "h0")] = (0.0, 0.0)
+        return d, rules, data, executed
+    monkeypatch.setattr(validate, "measure", measure)
+    checks = conformance(mlp(), ADAM, "width", **MLP)
+    (zero,) = [c for c in checks if (c.quantity, c.name) == ("forward", "h0")]
+    assert isinstance(zero, validate.Finding) and zero.failed.startswith(failed)
+    assert any(line.startswith("forward h0") for line in gate(checks, validate.SMALL_SIZES)[0])
+    assert validate.n_tests([zero]) == 0
 
 
 @pytest.mark.parametrize("ratio", [2, 8, 32])

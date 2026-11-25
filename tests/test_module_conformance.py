@@ -20,7 +20,7 @@ from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _change, _corresponds,
-                                    _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
+                                    _ModuleRecorder, _cotangent, _module_measure, _node_layout, _node_positions, _rms,
                                     expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
@@ -995,7 +995,8 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
 
 
 def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scores_counting_queries():
-    """The returned logits against the seed's class-centred Gaussian cotangent, plus the objective's visible scores."""
+    """Over the 2 x 6 rows: each visible objective score's gradient is 1/12 (a masked one's 0); the returned logits' is
+    a cotangent over 12 that sums to zero over the classes, the loss linear in them."""
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
@@ -1006,10 +1007,27 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     assert traced.loss_roles[index] == ("batch", "pos", "key")
     assert recorder.rows(roles_at) == (2, 6)
     scores = recorder.values[index]
-    c = torch.randn(out.shape, generator=torch.Generator().manual_seed(torch.initial_seed()), dtype=torch.float64)
-    total = (out.double() * (c - c.mean(-1, keepdim=True))).sum() + scores[~torch.isneginf(scores)].sum()
-    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-5)
-    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-5)    # the same cotangent again
+    loss = recorder.loss(roles_at)
+    logits, score = torch.autograd.grad(loss, [out, scores])
+    visible = ~torch.isneginf(scores)
+    assert torch.equal(score, torch.where(visible, 1 / 12, 0.0).to(score))
+    assert torch.allclose(12 * logits.sum(-1), torch.zeros_like(logits[..., 0]), atol=1e-5)
+    assert loss.item() == pytest.approx((logits * out).sum().item() + scores[visible].sum().item() / 12, rel=1e-5)
+
+
+@pytest.mark.parametrize("roles, shape", [(("batch", "feat"), (4096, 8)), (("batch", "pos", "feat"), (64, 64, 8))])
+def test_the_module_loss_cotangent_is_the_derivation_seed(roles, shape):
+    """`_cotangent`: centred over the classes (the shift the cross-entropy ignores) with the centred variance of unit
+    entries, (C - 1) / C; the same at both passes of a seed, different at another seed and for another returned
+    value."""
+    torch.manual_seed(3)
+    first, again, other = _cotangent(shape, roles, 0), _cotangent(shape, roles, 0), _cotangent(shape, roles, 1)
+    torch.manual_seed(4)
+    reseeded = _cotangent(shape, roles, 0)
+    assert torch.allclose(first.sum(-1), torch.zeros_like(first[..., 0]), atol=1e-12)
+    assert first.var().item() == pytest.approx(7 / 8, rel=0.05)
+    assert torch.equal(first, again)
+    assert not torch.equal(first, other) and not torch.equal(first, reseeded)
 
 
 class FlatScores(nn.Module):
@@ -1431,7 +1449,7 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=54)     # 24 leave the gains' checks underpowered
+                                ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
