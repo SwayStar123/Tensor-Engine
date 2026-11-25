@@ -329,8 +329,9 @@ def merge(maps: list[dict]) -> dict:
         found = collections.defaultdict(lambda: collections.defaultdict(set))
         for m in maps:
             for name, record in m[section].items():
+                fields = found[name]        # an empty record is still a measured one
                 for field, values in record.items():
-                    found[name][field].update(values)
+                    fields[field].update(values)
         merged[section] = {name: {field: sorted(values) for field, values in record.items()}
                            for name, record in sorted(found.items())}
     taint = collections.defaultdict(set)
