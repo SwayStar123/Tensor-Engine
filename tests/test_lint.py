@@ -962,17 +962,17 @@ def test_a_sign_read_before_its_coherence_crossover_is_reported_at_the_target():
     (read,) = _finite_width(_mlp_trace(256), scale={"width": 64})
     assert read.params == ("b.weight",)
     assert "from fan-in ~402.1 (50.3x the base width, at most: P_eff <= 256)" in read.reason
-    assert "fan-in 8 at the base and 64 at the target (width 8x the base): the base and the target lie before it" \
+    assert "fan-in 8 at the base and 64 at the target (width 8x the base): the base and the target may lie before it" \
         in read.reason
     assert "the hard count only bounds it" in read.fix
     assert _finite_width(_mlp_trace(256)) == []
     assert _finite_width(_mlp_trace(256), SGD, scale={"width": 64}) == []
 
 
-def test_a_target_past_the_crossover_leaves_only_the_base_before_it_and_a_small_batch_is_silent():
+def test_a_target_past_the_crossover_leaves_only_the_base_possibly_before_it_and_a_small_batch_is_silent():
     assert _finite_width(_mlp_trace(4), scale={"width": 64}) == []
     (read,) = _finite_width(_mlp_trace(256), scale={"width": 8 * 50.3 * 2})
-    assert read.reason.endswith("the base lies before it") and "50.3x" in read.reason
+    assert read.reason.endswith("the base may lie before it") and "50.3x" in read.reason
 
 
 def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
@@ -984,6 +984,7 @@ def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
     assert "a conditional step-one prediction" in found[0].scaling
     assert "first-step sign action law" in {a.name for a in found[0].assumes}
     assert "the hard count only bounds it" not in found[0].fix
+    assert found[0].reason.endswith("(width 8x the base): the base and the target lie before it")      # exact: surely
 
 
 def test_scale_on_a_graph_is_refused():

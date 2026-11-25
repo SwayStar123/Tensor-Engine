@@ -335,7 +335,7 @@ primitives' invariances: a key bias, or the key slice of a fused one), and a tra
 never reads; stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
 whose data exposure vanishes along a ray (routed experts as N grows with k fixed: `starved` without `training=`,
-the rules then missing its factor; informational `exposure` with it, the clocks following it); sign-like reads before
+`exposure` with it); sign-like reads before
 their finite-width coherence crossover at the target (`scale=`, `finite_width`); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,

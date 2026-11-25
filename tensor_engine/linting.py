@@ -18,6 +18,7 @@ precision analyses' findings (`precision.lint`).
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import fields, replace
 
@@ -28,7 +29,7 @@ from .crossover import Crossover
 from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
-from .finite_width import SignAction
+from .finite_width import SignAction, fan_in
 from .graph import Graph
 from .precision.lint import Precision, precision_findings
 from .primitives import of
@@ -49,7 +50,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     blocks per stream); its dead findings hold at those sizes. ``precision``: the run's number formats, checked
     against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses
     (`validate.misses`), charged to the coefficients (`verification.failed`). ``scale``: the target's axis values, as
-    `generate` takes them (a trace only): findings that depend on the target are read at it."""
+    `generate` takes them (a trace only; an axis left out is read at its base): findings that depend on the target are
+    read at it."""
     from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
@@ -373,38 +375,48 @@ def _starved(graph, rules, training) -> list[Finding]:
 
 
 def _finite_width(graph, derivation, ratios) -> list[Finding]:
-    """Sign-like reads whose hard-count coherence crossover (`SignAction`) lies past the base or the target along a
+    """Sign-like reads whose hard-count coherence crossover (`SignAction`) may lie past the base or the target along a
     scaled axis in ``ratios``: before the meeting the derived lr exponent does not hold. Only at a target."""
     found = []
     for c in dict.fromkeys(c for cs in derivation.crossovers.values() for c in cs):
         op = graph.tensors[c.tensor].producer
-        fan_in = None if op is None or op.param is None else next(
-            (n for n in of(op).base_counts(op, graph) if n.input == "fan_in" and n.base is not None), None)
-        rate = None if fan_in is None else fan_in.size.at({c.axis: 1})
-        if (c.claim != SignAction.claim or c.holds != "above" or c.regime == "past step one" or not rate
-                or c.axis not in ratios):
+        count = None if op is None or op.param is None else fan_in(op, graph)
+        rate = None if count is None else count.size.at({c.axis: 1})
+        not_a_sign_read = c.claim != SignAction.claim or c.holds != "above" or c.regime == "past step one"
+        if not_a_sign_read or not rate or c.axis not in ratios:      # rate 0: a fixed fan-in never meets it
             continue
-        before = {"base": 1.0, "target": ratios[c.axis]}
-        before = [which for which, r in before.items() if c.crossover is None or r < c.crossover]
-        if before:
-            found.append(_finite_width_finding(c, op.param.name, fan_in, rate, ratios[c.axis], before))
+        hard = next(b for b in c.base if b.input == SignAction.reads)
+        # the meeting is surely after r below `low`, may be after it up to `high`; a hard count only bounds it above
+        low = 0 if c.crossover is None or c.conservative and c.span is None else c.crossover
+        high = math.inf if c.crossover is None else c.crossover
+        if c.span:
+            low, high = c.span
+        ends = {"base": 1.0, "target": ratios[c.axis]}
+        sure = [end for end, r in ends.items() if r < low]
+        maybe = [end for end, r in ends.items() if low <= r < high]
+        if sure or maybe:
+            found.append(_finite_width_finding(c, op.param.name, count, hard, rate, ratios[c.axis], sure, maybe))
     return found
 
 
-def _finite_width_finding(c: Crossover, param: str, fan_in, rate, ratio: float, before: list[str]) -> Finding:
-    """One read's finding: ``before`` names the ends (base, target) of the transfer that lie before its meeting."""
-    n_t = fan_in.base * ratio ** rate
+def _finite_width_finding(c: Crossover, param: str, count, hard, rate, ratio: float, sure: list[str],
+                          maybe: list[str]) -> Finding:
+    """One read's finding: ``sure`` names the ends (base, target) that lie before the meeting, ``maybe`` those that
+    may."""
+    n_t = count.base * ratio ** rate
+    bound = (f", at most: P_eff <= {hard.base:g}" if c.conservative and c.span is None else
+             f", between {c.span[0]:.3g}x and {c.span[1]:.3g}x" if c.span and c.span[0] < c.span[1] else "")
     meeting = ("from an undetermined fan-in" if c.crossover is None else
-               f"from fan-in ~{fan_in.base * c.crossover ** rate:.4g} ({c.crossover:.3g}x the base {c.axis}"
-               + (f", at most: P_eff <= {c.base[0].base:g}" if c.conservative and c.span is None else
-                  f", between {c.span[0]:.3g}x and {c.span[1]:.3g}x" if c.span and c.span[0] < c.span[1] else "")
+               f"from fan-in ~{count.base * c.crossover ** rate:.4g} ({c.crossover:.3g}x the base {c.axis}{bound}"
                + (", the constants read at 1" if c.unit else "") + ")")
     step_one = "; a conditional step-one prediction: it moves no exponent or coefficient" if c.span else ""
+    where = "" if c.tensor == param else f" ({c.tensor})"
+    verdict = [f"the {' and the '.join(ends)} {'lie' if len(ends) > 1 else 'lies'} before it" for ends in [sure] if ends]
+    verdict += [f"the {' and the '.join(maybe)} may lie before it" for _ in [0] if maybe]
     return Finding(
         "finite_width", (param,),
-        f"{param} lr{'' if c.tensor == param else f' ({c.tensor})'}: its update's coherent term overtakes its own term {meeting}; fan-in "
-        f"{fan_in.base:g} at the base and {n_t:g} at the target ({c.axis} {ratio:g}x the base): "
-        f"the {' and the '.join(before)} {'lie' if len(before) > 1 else 'lies'} before it",
+        f"{param} lr{where}: its update's coherent term overtakes its own term {meeting}; fan-in {count.base:g} at the base "
+        f"and {n_t:g} at the target ({c.axis} {ratio:g}x the base): {' and '.join(verdict)}",
         f"the derived lr exponent in {c.axis} holds from the meeting on; before it the step is a finite-size "
         f"departure from it{step_one}",
         "tune the base at or past the meeting (base fan-in at least the meeting's); or declare the input law "

@@ -119,11 +119,27 @@ CONVNEXT_WIDE = [f"{CNX}{i}.{p}.weight" for i, p in ((0, CNX_STAGE + "mlp.fc1"),
                                                     (1, "downsample.1"), (2, CNX_STAGE + "mlp.fc1"),
                                                     (2, CNX_STAGE + "mlp.fc2"), (2, "downsample.1"),
                                                     (3, CNX_STAGE + "mlp.fc1"))]
-CONVNEXT_REST = ("gauge",)       # the other findings' kind: ConvNeXt's gauge components (not pinned one by one)
+HEAD, STEM = "model.head.", "model.stem."
+
+
+def _cnx_gauges():
+    """ConvNeXt's gauge components: the head, and per stage the norm gain with its fc1, and the stage's residual carry."""
+    out = [("gauge", (HEAD + "fc.weight", HEAD + "norm.bias", HEAD + "norm.weight"))]
+    for i in range(4):
+        block, stage = f"{CNX}{i}.blocks.0.", f"{CNX}{i}."
+        carry = [block + p for p in ("conv_dw.bias", "conv_dw.weight", "gamma", "mlp.fc2.bias", "mlp.fc2.weight")]
+        carry += [STEM + "1.bias", STEM + "1.weight"] if i == 0 else [
+            stage + f"downsample.{j}.{p}" for j in (0, 1) for p in ("bias", "weight")]
+        out += [("gauge", tuple(sorted(carry))), ("gauge", tuple(block + p for p in (
+            "mlp.fc1.weight", "norm.bias", "norm.weight")))]
+    return [*out, ("gauge", (STEM + "0.bias", STEM + "0.weight"))]
+
+
+CONVNEXT_GAUGES = _cnx_gauges()
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_llama_target": [*(("finite_width", (p,)) for p in LLAMA_WIDE), *LLAMA_GAUGES],
-    "timm_convnext_target": [*(("finite_width", (p,)) for p in CONVNEXT_WIDE), *CONVNEXT_REST],
+    "timm_convnext_target": [*(("finite_width", (p,)) for p in CONVNEXT_WIDE), *CONVNEXT_GAUGES],
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],
     # the fixed 1/sqrt(head dim) of a growing head carried by q_proj and k_proj, n^(-1/4) each as by the fused qkv
     # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
@@ -173,13 +189,9 @@ def test_lint_demo(name):
         found = lint(model, derivation=derivation)
     else:
         found = lint(traced(name), **CASES[name].lint)
-    if expected[-1] == CONVNEXT_REST:
-        expected, rest = expected[:-1], {f.kind for f in found if f.kind != "finite_width"}
-        assert rest == set(CONVNEXT_REST)
-        found = [f for f in found if f.kind == "finite_width"]
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":
-        assert any("3.14x the base width" in f.reason for f in found)
+        assert any("3.14x the base width" in f.reason and f.reason.endswith("may lie before it") for f in found)
     for f, e in zip(found, expected):       # a dead finding's whole reason; another's pinned part of reason and scaling
         assert (f.reason == e[2]) if f.kind == "dead" else (len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}"), (f, e)
 
