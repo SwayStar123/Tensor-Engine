@@ -2,11 +2,13 @@
 optimizer's rules by measurement (`gate.referee`); one JSON line per module.
 
     python -m experiments.archfuzz.run --seeds 0:2000 --out results/archfuzz/master --jobs 4
-    python -m experiments.archfuzz.report results/archfuzz/master        # failure rates and bug buckets
+    python -m experiments.archfuzz.report results/archfuzz/master        # coverage by stage and buckets
 
-A module's record holds, for the model (synth, trace) and for each optimizer (derive, rules, measure, gate), an
-outcome: ``kind`` (pass / miss / drifting / finite_size / underpowered / refusal / crash / timeout), the ``stage`` it ended at and
-a root-cause ``signature`` (`signature`, `error_signature`) that `report` buckets by.
+A record holds an outcome for the model (synth, trace) and for each optimizer (derive, rules, measure, gate): its
+``kind``, the ``stage`` it ended at and a root-cause ``signature`` that `report` buckets by. Kinds: the referee's
+(pass / miss / drifting / finite_size / underpowered), uncalibrated (an optimizer the null does not cover),
+zero_row (an exactly zero measured row), refusal, crash, timeout and skipped (after a timeout). Each module runs in a
+child process the parent stops when a stage runs over `LIMIT`.
 """
 from __future__ import annotations
 
@@ -14,11 +16,10 @@ import argparse
 import json
 import multiprocessing
 import re
-import signal
 import time
 import traceback
 from collections.abc import Callable
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import torch
@@ -31,26 +32,42 @@ from . import gate, synth
 
 # What the library raises where it does not reach (`tensor_engine.errors`); any other exception is a crash.
 REFUSALS = (FrontendError, DerivationError, UnsupportedMeasurementError, LimitRefusal)
-MODEL_SECONDS = 180         # synth and trace
-OPTIMIZER_SECONDS = 300     # one optimizer's derivation, rules and referee
+LIMIT = 300         # seconds one stage (trace; an optimizer's derive, rules, measure) may take
 ENGINE = Path(__file__).resolve().parents[2] / "tensor_engine"
+START = "forkserver" if "forkserver" in multiprocessing.get_all_start_methods() else "spawn"
+DONE, STAGE = "done", "stage"
 
 
-class Timeout(Exception):
-    pass
+def _child(connection, target, args) -> None:
+    torch.set_num_threads(1)
+    target(connection.send, *args)
+    connection.send(DONE)
 
 
-@contextmanager
-def time_limit(seconds: int):
-    def expire(signum, frame):
-        raise Timeout(f"over {seconds} s")
-    previous = signal.signal(signal.SIGALRM, expire)
-    signal.alarm(seconds)
-    try:
-        yield
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous)
+def supervised(target: Callable, args: tuple, limit: float = LIMIT) -> tuple[list, str | None]:
+    """The messages ``target(send, *args)`` sends from a child process, and how it ended early: None, "timeout" (no
+    message for ``limit`` seconds: stopped) or "died" (it exited without finishing)."""
+    context = multiprocessing.get_context(START)
+    receiver, sender = context.Pipe(duplex=False)
+    process = context.Process(target=_child, args=(sender, target, args))
+    process.start()
+    sender.close()
+    messages, ended = [], "died"
+    while True:
+        if not receiver.poll(limit):
+            process.terminate()
+            ended = "timeout"
+            break
+        try:
+            message = receiver.recv()
+        except EOFError:
+            break
+        if message == DONE:
+            ended = None
+            break
+        messages.append(message)
+    process.join()
+    return messages, ended
 
 
 def template(message: str) -> str:
@@ -65,8 +82,6 @@ def template(message: str) -> str:
 def error_signature(stage: str, error: BaseException) -> tuple[str, str]:
     """(kind, signature) of an exception at ``stage``: a refusal by its message template, a crash by its type and
     the innermost engine frame."""
-    if isinstance(error, Timeout):
-        return "timeout", f"timeout:{stage}"
     if isinstance(error, REFUSALS):
         return "refusal", f"refusal:{stage}:{type(error).__name__}:{template(str(error))}"
     frames = [f for f in traceback.extract_tb(error.__traceback__) if ENGINE in Path(f.filename).parents]
@@ -86,19 +101,21 @@ def _root(findings, order: dict[str, int]):
     return min(findings, key=rank)
 
 
-def signature(traced, derivation, findings, kind: str = "miss") -> str:
-    """A miss's (or a drift's) root cause: the root finding's quantity, the op kind producing (or using) what it names, whether its
-    axis is a stack's, and its error to the nearest half."""
-    graph = derivation.graph
-    root = _root(findings, {name: i for i, name in enumerate(graph.tensors)})
-    axis, quantity, name = root.key
+def _op(graph, quantity: str, name: str) -> str:
+    """The op kind producing a tensor, or using a parameter."""
     if quantity == "param":
-        op = "+".join(sorted({use.kind for use in param_uses(graph, name)}))
-    else:
-        op = graph.tensors[name].producer.kind
+        return "+".join(sorted({use.kind for use in param_uses(graph, name)}))
+    return graph.tensors[name].producer.kind
+
+
+def signature(traced, derivation, findings, kind: str = "miss") -> str:
+    """A miss's (or a drift's) root cause: the root finding's quantity, the op kind of what it names, whether its axis
+    is a stack's, and its error to the nearest half."""
+    root = _root(findings, {name: i for i, name in enumerate(derivation.graph.tensors)})
+    axis, quantity, name = root.key
     along = "depth" if axis in traced.stacks.values() else axis
     size = "nan" if root.error != root.error else f"{round(2 * root.error) / 2:+.1f}"
-    return f"{kind}:{quantity}:{op}:{along}:{size}"
+    return f"{kind}:{quantity}:{_op(derivation.graph, quantity, name)}:{along}:{size}"
 
 
 def failed(stage: str, error: BaseException) -> dict:
@@ -110,64 +127,97 @@ def model(spec) -> tuple[dict, tuple | None]:
     """The model's outcome and, if it traced, (case, traced)."""
     stage = "synth"
     try:
-        with time_limit(MODEL_SECONDS):
-            case = synth.case(spec)
-            stage = "trace"
-            traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
+        case = synth.case(spec)
+        stage = "trace"
+        traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
     except Exception as error:
         return failed(stage, error), None
     return {"kind": "ok"}, (case, traced)
 
 
-def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None, **referee) -> dict:
+def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None,
+                      mark: Callable[[str], None] = lambda stage: None, **referee) -> dict:
     """One optimizer's outcome on a traced model, the library's path: `derive_for`, `parameterize`, then the referee
-    (``referee``: its options). ``edit`` mutates the rendered rules (a planted control)."""
+    (``referee``: its options). ``edit`` mutates the rendered rules (a planted control); ``mark`` hears each stage
+    as it starts."""
     optimizer, stage = gate.OPTIMIZERS[name], "derive"
     try:
-        with time_limit(OPTIMIZER_SECONDS):
-            derivation = derive_for(traced.graph, optimizer)
-            stage = "rules"
-            rules = parameterize(derivation, optimizer)
-            if edit is not None:
-                rules = edit(dict(rules))
-            stage = "measure"
-            verdict = gate.referee(case, traced, derivation, rules, optimizer, **referee)
-            outcome = {"kind": verdict.kind, "stage": "gate", "checks": verdict.checks, "ungated": verdict.ungated,
-                       "findings": [str(f) for f in verdict.findings]}
-            if verdict.kind in ("miss", "drifting"):
-                outcome["signature"] = signature(traced, derivation, verdict.of(verdict.kind), verdict.kind)
+        mark(stage)
+        derivation = derive_for(traced.graph, optimizer)
+        mark(stage := "rules")
+        rules = parameterize(derivation, optimizer)
+        if edit is not None:
+            rules = edit(dict(rules))
+        mark(stage := "measure")
+        verdict = gate.referee(case, traced, derivation, rules, optimizer, **referee)
+        outcome = {"kind": verdict.kind, "stage": "gate", "checks": verdict.checks, "ungated": verdict.ungated,
+                   "unobservable": verdict.unobservable, "findings": [str(f) for f in verdict.findings]}
+        if verdict.kind in ("miss", "drifting"):
+            outcome["signature"] = signature(traced, derivation, verdict.of(verdict.kind), verdict.kind)
+        if name not in gate.CALIBRATED_OPTIMIZERS:
+            outcome |= {"kind": "uncalibrated", "verdict": verdict.kind}
+    except gate.ZeroRow as zero:
+        along = "depth" if zero.axis in traced.stacks.values() else zero.axis
+        row = f"{zero.quantity}:{_op(derivation.graph, zero.quantity, zero.name)}:{along}"
+        return {"kind": "zero_row", "stage": stage, "detail": str(zero),
+                "signature": f"zero_row:{row}:{'every' if zero.every else 'some'} seed"}
     except Exception as error:
         return failed(stage, error)
     return outcome
 
 
+def stages(send: Callable, spec_json: str, optimizers: tuple[str, ...], referee: dict) -> None:
+    """Send a module's outcomes as they come: (None, the model's), then (optimizer, its outcome) each, with a
+    (`STAGE`, stage) as every stage starts (what `supervised` times, and where a stopped child was)."""
+    send((STAGE, "trace"))
+    outcome, traced = model(synth.from_json(spec_json))
+    send((None, outcome))
+    looks = []      # the looks the module's optimizers share (`gate.referee`)
+    for name in optimizers if traced else ():
+        send((name, optimizer_outcome(*traced, name, earlier=looks, mark=lambda stage: send((STAGE, stage)),
+                                      **referee)))
+
+
+def cut(ended: str, stage: str) -> dict:
+    """The outcome of the stage a child was in when it was stopped or died."""
+    if ended == "timeout":
+        return {"kind": "timeout", "stage": stage, "signature": f"timeout:{stage}", "detail": f"over {LIMIT} s"}
+    return {"kind": "crash", "stage": stage, "signature": f"crash:{stage}:the process died", "detail": "no exception"}
+
+
+def assembled(messages: list[tuple], ended: str | None, optimizers: tuple[str, ...]) -> dict:
+    """{"model", "optimizers"} from a child's messages; the stage it was cut in is a timeout or a crash, and the
+    optimizers after it are skipped."""
+    outcomes = {key: value for key, value in messages if key != STAGE}
+    stage = next((value for key, value in reversed(messages) if key == STAGE), "trace")
+    record = {"model": outcomes.pop(None) if None in outcomes else cut(ended, stage), "optimizers": outcomes}
+    missing = [name for name in optimizers if name not in outcomes] if record["model"]["kind"] == "ok" else []
+    for i, name in enumerate(missing):
+        outcomes[name] = cut(ended, stage) if i == 0 else {"kind": "skipped", "stage": stage,
+                                                            "detail": "an earlier optimizer was cut"}
+    return record
+
+
+def record(spec, optimizers=tuple(gate.OPTIMIZERS), **referee) -> dict:
+    """A spec's outcomes (`assembled`), run in a supervised child."""
+    return assembled(*supervised(stages, (synth.to_json(spec), tuple(optimizers), referee)), tuple(optimizers))
+
+
 def trial(seed: int, optimizers=tuple(gate.OPTIMIZERS)) -> dict:
-    """The record of one synthesized module. After one optimizer times out the rest are not run: they are listed as
-    that timeout, skipped."""
-    torch.set_num_threads(1)
+    """The record of one synthesized module."""
     start = time.time()
     try:
         spec = synth.sample(seed)
     except Exception as error:
         return {"seed": seed, "model": failed("synth", error), "optimizers": {}, "constructs": []}
-    record = {"seed": seed, "spec": synth.to_json(spec), "constructs": sorted(synth.constructs(spec))}
-    record["model"], traced = model(spec)
-    looks, slow = [], None      # the looks the module's optimizers share (`gate.referee`); the first timeout
-    record["optimizers"] = {}
-    for name in optimizers if traced else ():
-        outcome = slow | {"detail": "skipped: an earlier optimizer timed out"} if slow else \
-            optimizer_outcome(*traced, name, earlier=looks)
-        if outcome["kind"] == "timeout":
-            slow = outcome
-        record["optimizers"][name] = outcome
-    record["seconds"] = round(time.time() - start, 1)
-    return record
+    return {"seed": seed, "spec": synth.to_json(spec), "constructs": sorted(synth.constructs(spec)),
+            **record(spec, optimizers), "seconds": round(time.time() - start, 1)}
 
 
 def outcome_of(spec, optimizer: str | None, **referee) -> dict:
     """The model's outcome, or ``optimizer``'s if the model traces (what `shrink` compares)."""
-    outcome, traced = model(spec)
-    return outcome if traced is None or optimizer is None else optimizer_outcome(*traced, optimizer, **referee)
+    found = record(spec, (optimizer,) if optimizer else (), **referee)
+    return found["optimizers"].get(optimizer, found["model"])
 
 
 def read(out: Path) -> list[dict]:
@@ -177,23 +227,22 @@ def read(out: Path) -> list[dict]:
 
 def run(seeds: range, out: Path, jobs: int, each: Callable[[dict], None] = lambda record: None,
         of_seed: Callable[[int], dict | list[dict]] = trial) -> None:
-    """Append ``of_seed``'s records of the ``seeds`` not yet in ``out`` (a rerun resumes). A worker the system kills
-    (memory) stalls the pool: rerun to resume."""
+    """Append ``of_seed``'s records of the ``seeds`` not yet in ``out`` (a rerun resumes); ``jobs`` at a time, each
+    in its own supervised child."""
     out.mkdir(parents=True, exist_ok=True)
     done = {r["seed"] for r in read(out)}
-    todo = [s for s in seeds if s not in done]
-    with multiprocessing.get_context("forkserver").Pool(jobs, maxtasksperchild=25) as pool, \
-            open(out / "records.jsonl", "a") as log:
-        for records in pool.imap_unordered(of_seed, todo):
-            for record in records if isinstance(records, list) else [records]:
-                log.write(json.dumps(record) + "\n")
-                each(record)
+    with ThreadPoolExecutor(jobs) as pool, open(out / "records.jsonl", "a") as log:
+        for future in as_completed([pool.submit(of_seed, seed) for seed in seeds if seed not in done]):
+            records = future.result()
+            for found in records if isinstance(records, list) else [records]:
+                log.write(json.dumps(found) + "\n")
+                each(found)
             log.flush()
 
 
-def progress(record: dict) -> None:
-    kinds = [record["model"]["kind"], *(o["kind"] for o in record["optimizers"].values())]
-    print(f"seed {record['seed']}: {' '.join(kinds)} ({record.get('seconds', 0)} s)", flush=True)
+def progress(found: dict) -> None:
+    kinds = [found["model"]["kind"], *(o["kind"] for o in found["optimizers"].values())]
+    print(f"seed {found['seed']}: {' '.join(kinds)} ({found.get('seconds', 0)} s)", flush=True)
 
 
 if __name__ == "__main__":

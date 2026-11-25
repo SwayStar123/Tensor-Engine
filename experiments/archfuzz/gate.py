@@ -1,41 +1,57 @@
 """The referee of a synthesized module: which measured slopes miss the engine's exponents.
 
-Null: the engine's exponent is the asymptotic slope, so an error is seed noise plus finite-size bias. Three
-measurements of `validate.module_conformance`, each on its own seeds:
-  * pilot (`PILOT` seeds): a check whose point estimate leaves the band on a closed side is a suspect; a run without
-    suspects passes. Only this look reads every check, and it decides nothing but what is tested.
-  * confirmation (`CONFIRM` held-out seeds): each suspect is tested at ``ALPHA / suspects`` (`Check.failure`: beyond the
-    band plus its Student-t margin). Selection and test use disjoint seeds, so the split is over the suspects only.
-  * scale-up (`CONFIRM` further seeds, every size times `SCALE_UP`): a suspect failing the confirmation is a miss only
-    if it fails again, on the same side, at the doubled sizes, without its error shrinking: an error significantly
-    smaller there (one-sided, the same level) is drifting, a bias still decaying or a crossover, not a power law off.
-A suspect that neither fails nor is powered (k se above the band) is underpowered: reported, never a miss.
-The band is calibrated on modules whose conformance the repository's tests assert (`null`), never chosen by hand.
+Null: the engine's exponent is the asymptotic slope, so an error is seed noise plus finite-size bias. Three looks of
+`validate.module_conformance`, each on its own seeds:
+  * pilot (`PILOT` seeds): a check whose point estimate leaves the band on a closed side is a suspect; none: pass.
+  * confirmation (`CONFIRM` held-out seeds): each suspect is tested at ``ALPHA`` over the suspects' tests
+    (`Check.failure`: beyond the band plus its Student-t margin).
+  * scale-up (`CONFIRM` further seeds, every size times `SCALE_UP`): a miss fails again, on the same side, without
+    its error shrinking; a significantly smaller error there is drifting (a decaying bias or a crossover).
+A suspect neither failing nor powered is underpowered. Only axes and optimizers the null covers are judged
+(`CALIBRATED_AXES`, `CALIBRATED_OPTIMIZERS`); `BAND` is `null`'s frozen selection.
 """
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.validate import Check, module_conformance, n_tests, t_isf
 
-ALPHA = 0.05        # family-wise false-positive level of one run (a module under one optimizer, every axis)
+ALPHA = 0.05        # the level of one run's test (a module under one optimizer, every axis)
 PILOT = 4
 CONFIRM = 12
 SCALE_UP = 2
-BAND_STEP = 0.01    # a calibrated band is an excess rounded up to this step
-MAX_BAND = 4.0      # `run_excess` looks no further: no exponent of a supported op is this far off
 # Gradients are measured at init, where their sums are incoherent (CLT): compared with the engine's init-scale ones.
 GRADIENT_SCALE = "init"
-# `null.calibrate` on the calibration half of `null.CASES` (see `python -m experiments.archfuzz.null`)
-BAND = 0.25
 # torch's AdamW is ADAM's descriptor: decoupled decay is a rule field, and no weight decay runs in the measured step
 OPTIMIZERS = {"adam": ADAM, "muon": MUON, "soap": SOAP, "shampoo": SHAMPOO, "lion": LION, "adafactor": ADAFACTOR,
               "sgd": SGD}
+# `null.select`'s frozen selection on master 36fae2e and what its units cover (findings 2026-11-25); a check along
+# another axis is not judged, a run under another optimizer is reported uncalibrated
+BAND = 0.25
+CALIBRATED_AXES = ("width", "depth")
+CALIBRATED_OPTIMIZERS = ("adam", "muon", "lion", "adafactor", "sgd")
 
 Key = tuple[str, str, str]      # axis, quantity, name
+_ZERO = re.compile(r"(\w+) (\S+): (unexpected zero RMS|a seed's RMS is zero).* along (\w+)$", re.DOTALL)
+
+
+class ZeroRow(Exception):
+    """A measured row that is exactly zero where the derivation predicts a size: no slope exists (`validate._checks`
+    raises it as a plain error). ``every``: zero at every size and seed, not at some."""
+
+    def __init__(self, quantity: str, name: str, axis: str, every: bool):
+        super().__init__(f"{quantity} {name}: exactly zero along {axis} ({'every' if every else 'some'} seed)")
+        self.quantity, self.name, self.axis, self.every = quantity, name, axis, every
+
+
+class Look(dict):
+    """One measurement's checks by `Key`, and the (axis, quantity, name) it could not observe."""
+    unobservable: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -51,15 +67,17 @@ class Finding:
 
     def __str__(self) -> str:
         axis, quantity, name = self.key
-        scaled = "" if self.scaled_error is None else f"; x{SCALE_UP} sizes {self.scaled_error:+.2f} se {self.scaled_se:.3f}"
+        scaled = ("" if self.scaled_error is None
+                  else f"; x{SCALE_UP} sizes {self.scaled_error:+.2f} se {self.scaled_se:.3f}")
         return (f"{self.verdict}: {axis} {quantity} {name}: engine {self.engine:+.2f}, error {self.error:+.2f} "
                 f"se {self.se:.3f}{scaled}")
 
 
 @dataclass(frozen=True)
 class Verdict:
-    checks: int                         # gated checks of the pilot
-    ungated: int                        # undetermined or uncalibrated checks: measured, never judged
+    checks: int                         # the pilot's judged checks
+    ungated: int                        # its other checks: undetermined, uncalibrated, or along an uncalibrated axis
+    unobservable: int                   # the quantities the measurement could not observe
     findings: tuple[Finding, ...]       # one per suspect
 
     def of(self, verdict: str) -> tuple[Finding, ...]:
@@ -72,22 +90,30 @@ class Verdict:
 
 
 def gated(checks: Mapping[Key, Check]) -> dict[Key, Check]:
-    return {k: c for k, c in checks.items() if c.undetermined is None and c.uncalibrated is None}
+    return {k: c for k, c in checks.items()
+            if c.undetermined is None and c.uncalibrated is None and k[0] in CALIBRATED_AXES}
 
 
-def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_seed: int,
-            scale: int = 1) -> dict[Key, Check]:
-    """Every check of one `module_conformance` run at ``case.ratios`` times ``scale``."""
+def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_seed: int, scale: int = 1) -> Look:
+    """One `module_conformance` run at ``case.ratios`` times ``scale``; an exactly zero row raises `ZeroRow`."""
     ratios = {axis: tuple(scale * r for r in rs) for axis, rs in case.ratios.items()}
-    result = module_conformance(case.build, case.example, traced, derivation, rules, optimizer, ratios=ratios,
-                                seeds=seeds, first_seed=first_seed, allow_unobservable=True,
-                                gradient_scale=GRADIENT_SCALE)
-    return {(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks}
+    try:
+        result = module_conformance(case.build, case.example, traced, derivation, rules, optimizer, ratios=ratios,
+                                    seeds=seeds, first_seed=first_seed, allow_unobservable=True,
+                                    gradient_scale=GRADIENT_SCALE)
+    except (ValueError, UnsupportedMeasurementError) as error:
+        if (zero := _ZERO.match(str(error))) is None:
+            raise
+        quantity, name, form, axis = zero.groups()
+        raise ZeroRow(quantity, name, axis, form.startswith("unexpected")) from error
+    look = Look({(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks})
+    look.unobservable = tuple((u.axis, u.quantity, u.name) for u in result.unobservable)
+    return look
 
 
 def excess(check: Check) -> float:
-    """How far the error sits beyond its closed sides (the least band it does not leave); a NaN slope is infinitely
-    far, and a slope below its attained floor as far as it is below."""
+    """How far the error sits beyond its closed sides; a NaN slope infinitely far, one below its attained floor as far
+    as it is below."""
     if math.isnan(check.error):
         return math.inf
     low, high = check.band(0.0)
@@ -105,7 +131,7 @@ def _powered(check: Check, band: float, level: float) -> bool:
 
 def _verdict(c: Check | None, s: Check | None, band: float, level: float) -> str:
     """One suspect's verdict from its confirmation and scale-up checks (None: that look does not gate it, so it is
-    not judged). A NaN slope fails (`Check.failure`); one at either size has no side and no shrinkage to read."""
+    not judged). A NaN slope fails (`Check.failure`) and has no side or shrinkage to read."""
     if c is None:
         return "underpowered"
     if c.failure(band, level) is None:
@@ -118,18 +144,19 @@ def _verdict(c: Check | None, s: Check | None, band: float, level: float) -> str
         return "miss"
     if (c.error > 0) != (s.error > 0):
         return "finite_size"
-    shrink = (abs(c.error) - abs(s.error)) / math.hypot(c.se, s.se)
-    return "drifting" if shrink > t_isf(level, min(c.seeds, s.seeds) - 1) else "miss"
+    shrunk = abs(c.error) - abs(s.error) > t_isf(level, min(c.seeds, s.seeds) - 1) * math.hypot(c.se, s.se)
+    return "drifting" if shrunk else "miss"
 
 
-def judge(pilot: Mapping[Key, Check], confirm: Callable[[], Mapping[Key, Check]],
-          scaled: Callable[[], Mapping[Key, Check]], band: float = BAND) -> Verdict:
-    """The sequential procedure on its measurements; ``confirm`` and ``scaled`` are measured only when read. The level
-    splits over the suspects' tests (`n_tests`: a floored check is two)."""
+def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Callable[[], Mapping[Key, Check]],
+          band: float) -> Verdict:
+    """The sequential procedure on its looks; ``confirm`` and ``scaled`` are measured only when read. The level splits
+    over the suspects' tests (`n_tests`: a floored check is two)."""
     live = gated(pilot)
     keys = suspects(pilot, band)
+    counts = len(live), len(pilot) - len(live), len(pilot.unobservable)
     if not keys:
-        return Verdict(len(live), len(pilot) - len(live), ())
+        return Verdict(*counts, ())
     level = ALPHA / n_tests([pilot[k] for k in keys])
     confirmed = gated(confirm())
     failing = any(k in confirmed and confirmed[k].failure(band, level) is not None for k in keys)
@@ -140,15 +167,15 @@ def judge(pilot: Mapping[Key, Check], confirm: Callable[[], Mapping[Key, Check]]
         shown = c or pilot[k]
         findings.append(Finding(k, _verdict(c, s, band, level), shown.engine, shown.error, shown.se,
                                 s and s.error, s and s.se))
-    return Verdict(len(live), len(pilot) - len(live), tuple(findings))
+    return Verdict(*counts, tuple(findings))
 
 
 @dataclass
 class Looks:
     """One referee's measurements; the confirmation and scale-up stay None until read."""
-    pilot: dict[Key, Check]
-    confirm: dict[Key, Check] | None = None
-    scaled: dict[Key, Check] | None = None
+    pilot: Look
+    confirm: Look | None = None
+    scaled: Look | None = None
 
 
 def _donor(pilot: Mapping[Key, Check], keys: list[Key], earlier: list[Looks]) -> Looks | None:
@@ -160,12 +187,12 @@ def _donor(pilot: Mapping[Key, Check], keys: list[Key], earlier: list[Looks]) ->
 
 
 def referee(case, traced, derivation, rules, optimizer, *, band: float = BAND, first_seed: int = 0,
-            earlier: list[Looks] | None = None) -> Verdict:
-    """`judge` a traced case under ``optimizer``'s ``rules``, each look measured on its own seeds. ``earlier``: the
-    looks of the same module's other optimizers (`_donor`); this run's are appended."""
+            earlier: list[Looks] | None = None, look: Callable = measure) -> Verdict:
+    """`judge` a traced case under ``optimizer``'s ``rules``, each look measured (by ``look``) on its own seeds.
+    ``earlier``: the looks of the same module's other optimizers (`_donor`); this run's are appended."""
     def run(seeds: int, offset: int, scale: int = 1):
-        return measure(case, traced, derivation, rules, optimizer, seeds=seeds, first_seed=first_seed + offset,
-                       scale=scale)
+        return look(case, traced, derivation, rules, optimizer, seeds=seeds, first_seed=first_seed + offset,
+                    scale=scale)
 
     looks = Looks(run(PILOT, 0))
     donor = _donor(looks.pilot, suspects(looks.pilot, band), earlier or [])
@@ -182,12 +209,3 @@ def referee(case, traced, derivation, rules, optimizer, *, band: float = BAND, f
     if earlier is not None:
         earlier.append(looks)
     return verdict
-
-
-def run_excess(pilot: Mapping[Key, Check], confirmed: Mapping[Key, Check], grown: Mapping[Key, Check]) -> float:
-    """The least band (a multiple of `BAND_STEP`) at which `judge` finds no miss in these measurements; infinite if
-    none up to `MAX_BAND` does (a NaN slope misses at every band)."""
-    for steps in range(1, round(MAX_BAND / BAND_STEP) + 1):
-        if judge(pilot, lambda: confirmed, lambda: grown, steps * BAND_STEP).kind != "miss":
-            return steps * BAND_STEP
-    return math.inf

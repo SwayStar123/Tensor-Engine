@@ -1242,3 +1242,26 @@ def test_module_conformance_measures_the_change_of_window_and_top_k_masked_score
     # a change that is zero (or NaN) has no finite slope
     assert all(math.isfinite(check.measured) for check in deltas), [str(c) for c in deltas]
     assert off(deltas, MODULE_SIZES) == []
+
+
+class PassThrough(nn.Module):
+    """A branch through nn.Identity and an eval-mode Dropout, beside the tensor they return."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.same, self.drop = nn.Linear(16, width, bias=False), nn.Identity(), nn.Dropout(0.5)
+
+    def forward(self, x):
+        h = self.up(x)
+        return h + 2 * self.same(h) + 4 * self.drop(h)
+
+
+def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns():
+    """nn.Identity and eval-mode dropout return their input: each node's gradient is its own uses', the input's all."""
+    traced = trace(PassThrough, EXAMPLE, (16, 32), {"x": "BF"})
+    model = PassThrough(16).eval()
+    inputs = EXAMPLE(model)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder.run(*inputs).sum().backward()
+    grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
+    assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}

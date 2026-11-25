@@ -1,9 +1,14 @@
-"""Failure rates per construct and the distinct failure buckets of a fuzz run (`run`), as Markdown.
+"""A fuzz run's coverage by stage, per-construct outcome counts and failure buckets (`run`, `metamorphic`), as
+Markdown.
 
     python -m experiments.archfuzz.report results/archfuzz/master
+
+A count of records "with a miss" is the modules with at least one referee miss under this coverage: not a defect
+rate of the engine (several share a cause, some causes are the measurement's, and an unjudged run hides its own).
 """
 from __future__ import annotations
 
+import statistics
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -12,15 +17,70 @@ from experiments.fuzz.gate import clopper_pearson
 
 from . import run
 
-# a record's outcome classes (`run`'s and `metamorphic`'s kinds), worst first; a refusal last: a record is one only if
-# nothing of it was judged (SOAP and Shampoo are refused on nearly every module)
-CLASSES = ("crash", "miss", "mismatch", "asymmetry", "timeout", "drifting", "split", "underpowered", "finite_size",
-           "pass", "refusal")
+# a record's outcome classes (`run`'s and `metamorphic`'s kinds), worst first; the unjudged ones last: a record is
+# one of those only if nothing of it was judged
+CLASSES = ("crash", "miss", "mismatch", "asymmetry", "zero_row", "timeout", "drifting", "noncommuting", "split",
+           "underpowered", "finite_size", "pass", "uncalibrated", "refusal", "skipped")
+JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered")     # the referee's verdicts
+STAGES = ("derive", "rules", "measure", "gate")
+# why a run was not judged: (label, the signature prefix it is recognised by), the first match
+CAUSES = (("frontend graph check fails", "refusal:trace:FrontendError:graph check"),
+          ("frontend refusal", "refusal:trace:"), ("frontend crash", "crash:trace:"),
+          ("solver certificate fails", "refusal:derive:CertificateValidationError"),
+          ("derivation refusal", "refusal:derive:"), ("rules refusal", "refusal:rules:"),
+          ("use counts unsupported", "refusal:measure:UnsupportedMeasurementError:<n>: use-count"),
+          ("measurement refusal", "refusal:measure:"), ("exactly zero row", "zero_row:"), ("timeout", "timeout:"),
+          ("crash", "crash:"))
 
 
 def module_class(record: dict) -> str:
     kinds = {record["model"]["kind"]} | {o["kind"] for o in record["optimizers"].values()}
     return next((c for c in CLASSES if c in kinds), "pass")
+
+
+def coverage(records: list[dict]) -> str:
+    """Per optimizer, the denominators: modules attempted, traced, then the runs reaching each later stage (derived,
+    rules rendered, measured: supported by the measurement), judged by the referee, skipped after a cut, and left
+    uncalibrated."""
+    traced = [r for r in records if r["model"]["kind"] == "ok"]
+    lines = ["| optimizer | attempted | traced | derived | rules | measured | judged | skipped | uncalibrated |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for name in sorted({name for r in traced for name in r["optimizers"]}):
+        outcomes = [r["optimizers"][name] for r in traced if name in r["optimizers"]]
+        ran = [o for o in outcomes if o["kind"] != "skipped"]
+        reached = [sum(STAGES.index(o.get("stage", "gate")) > i for o in ran) for i in range(len(STAGES) - 1)]
+        counts = Counter(o["kind"] for o in outcomes)
+        judged = sum(counts[k] for k in JUDGED)
+        lines.append(f"| {name} | {len(records)} | {len(outcomes)} | " + " | ".join(map(str, reached))
+                     + f" | {judged} | {counts['skipped']} | {counts['uncalibrated']} |")
+    return "\n".join(lines)
+
+
+def causes(records: list[dict]) -> str:
+    """Why modules (the model's own outcome) and runs (an optimizer's) were not judged, by `CAUSES`."""
+    counts = {"modules": Counter(), "runs": Counter()}
+    for record in records:
+        for unit, outcomes in (("modules", [record["model"]]), ("runs", record["optimizers"].values())):
+            for outcome in outcomes:
+                if "signature" in outcome and outcome["kind"] not in ("miss", "drifting", "mismatch", "asymmetry",
+                                                                      "split", "noncommuting", "uncalibrated"):
+                    label = next(label for label, prefix in CAUSES if outcome["signature"].startswith(prefix))
+                    counts[unit][label] += 1
+    lines = ["| not judged because | modules | runs |", "|---|---|---|"]
+    lines += [f"| {label} | {counts['modules'][label]} | {counts['runs'][label]} |" for label, _ in CAUSES
+              if counts["modules"][label] + counts["runs"][label]]
+    return "\n".join(lines)
+
+
+def unobserved(records: list[dict]) -> str:
+    """The measurement's unobservable inventory over the judged runs: the share of a run's quantities it could not
+    observe (internals of a lowered module, a fused op without a reference path)."""
+    shares = [o["unobservable"] / (o["unobservable"] + o["checks"] + o["ungated"])
+              for r in records for o in r["optimizers"].values() if o["kind"] in JUDGED]
+    if not shares:
+        return "No judged run."
+    return (f"{len(shares)} judged runs: a median {100 * statistics.median(shares):.0f}% of a run's quantities are "
+            f"unobservable (largest {100 * max(shares):.0f}%), and none of those is judged.")
 
 
 def buckets(records: list[dict]) -> dict[str, dict]:
@@ -79,8 +139,9 @@ def bucket_table(records: list[dict]) -> str:
 
 def report(records: list[dict]) -> str:
     counts = f"{len(records)} records, {len({r['seed'] for r in records})} modules."
-    return "\n\n".join([counts, "## Per construct", construct_table(records), "## Per optimizer",
-                        optimizer_table(records), "## Buckets", bucket_table(records)])
+    return "\n\n".join([counts, "## Coverage by stage", coverage(records), causes(records), unobserved(records),
+                        "## Per construct", construct_table(records), "## Per optimizer", optimizer_table(records),
+                        "## Buckets", bucket_table(records)])
 
 
 if __name__ == "__main__":

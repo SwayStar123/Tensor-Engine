@@ -1,25 +1,22 @@
 """Shrink the failure buckets of a fuzz run (`run`, `metamorphic`) to minimal modules with the same signature.
 
     python -m experiments.archfuzz.shrink results/archfuzz/master --jobs 4 [--top 20]     # writes buckets.json
-    python -m experiments.archfuzz.shrink --known results/archfuzz/master results/archfuzz/rewrites
     python -m experiments.archfuzz.shrink --repro '<spec json>' --optimizer adam [--rewrite NAME]
 """
 from __future__ import annotations
 
 import argparse
 import json
-import multiprocessing
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-
-import torch
 
 from experiments.fuzz.shrink import ddmin
 
 from . import metamorphic, report, run, synth
 
 CALLS = 60                      # a shrink's budget of evaluations; past it the smallest module found so far stands
-SHRUNK = ("crash", "miss", "mismatch", "asymmetry", "drifting")      # the bucket kinds worth a minimal module
+SHRUNK = ("crash", "miss", "mismatch", "asymmetry", "zero_row", "drifting")    # the kinds worth a minimal module
 
 
 def shrink(spec, fails: Callable) -> object:
@@ -52,11 +49,10 @@ def shrink(spec, fails: Callable) -> object:
 
 def outcomes(spec, optimizer: str | None, rewrite: str | None = None, **referee) -> list[dict]:
     """The outcomes a bucket's signature is looked for in: the module's under ``optimizer`` (`run.outcome_of`), or,
-    with ``rewrite``, those of each rewrite of that class the spec admits (`metamorphic.compare`)."""
+    with ``rewrite``, those of that class's rewrite of the spec (`metamorphic.of_spec`)."""
     if rewrite is None:
         return [run.outcome_of(spec, optimizer, **referee)]
-    original = metamorphic.writing(spec, (optimizer,) if optimizer else ())
-    records = [metamorphic.compare(original, r) for r in synth.rewrites(spec) if r.name == rewrite]
+    records = metamorphic.of_spec(spec, (optimizer,) if optimizer else (), rewrite)
     return [o for record in records for o in (record["model"], *record["optimizers"].values())]
 
 
@@ -89,7 +85,6 @@ def minimal(task: tuple) -> dict:
     bucket's most frequent one among those). A repro is re-run at the end (a miss on fresh seeds): ``reproduces`` says
     whether the signature held, ``now`` what it gave otherwise."""
     signature, bucket, record, shrunk = task
-    torch.set_num_threads(1)
     entry = {"signature": signature, "kind": bucket["kind"], "modules": len(bucket["seeds"]),
              "seeds": sorted(bucket["seeds"])[:10], "optimizers": dict(bucket["optimizers"])}
     if record is None:      # the synthesizer itself failed: no spec
@@ -109,32 +104,11 @@ def minimal(task: tuple) -> dict:
                     "detail": shown.get("detail")} | ({"rewrite": rewrite} if rewrite else {})
 
 
-KNOWN = Path(__file__).with_name("known.json")
-LISTED = ("miss", "crash", "mismatch", "asymmetry")     # the kinds `known.json` lists (tests/test_archfuzz.py)
-
-
-def known(entries: list[dict]) -> list[dict]:
-    """The listed buckets as `known.json` holds them, one per signature: a shrunk one with its minimal spec, the rest
-    by their seeds (`synth.sample` rebuilds them)."""
-    keys = ("signature", "kind", "modules", "seeds", "optimizers", "optimizer", "rewrite", "shrunk", "reproduces")
-    listed, seen = [], set()
-    for entry in sorted(entries, key=lambda e: (-e["modules"], e["signature"])):
-        if entry["kind"] in LISTED and entry["signature"] not in seen:      # a signature both runs met: its larger
-            seen.add(entry["signature"])
-            kept = {k: entry[k] for k in keys if k in entry}
-            if entry.get("shrunk"):
-                kept |= {"spec": entry["spec"], "describe": entry["describe"],
-                         "findings": (entry["findings"] or [entry["detail"]])[:6]}
-            listed.append(kept)
-    return listed
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("out", type=Path, nargs="*")
+    parser.add_argument("out", type=Path, nargs="?")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--top", type=int, default=20, help="shrink this many of the largest buckets; list the rest")
-    parser.add_argument("--known", action="store_true", help="write known.json from the runs' buckets.json")
     parser.add_argument("--repro", help="a spec's JSON: print its outcomes")
     parser.add_argument("--optimizer")
     parser.add_argument("--rewrite")
@@ -143,20 +117,17 @@ if __name__ == "__main__":
         spec = synth.from_json(args.repro)
         print(synth.describe(spec))
         print(json.dumps(outcomes(spec, args.optimizer, args.rewrite), indent=1))
-    elif args.known:
-        entries = [entry for out in args.out for entry in json.loads((out / "buckets.json").read_text())]
-        KNOWN.write_text(json.dumps(known(entries), indent=1) + "\n")
     else:
-        (out,) = args.out
+        out = args.out
         records = run.read(out)
         found = [(signature, bucket) for signature, bucket in report.buckets(records).items()
                  if bucket["kind"] in SHRUNK]
         tasks = [(signature, bucket, _smallest(records, signature), rank < args.top)
                  for rank, (signature, bucket) in enumerate(found)]
-        with multiprocessing.get_context("forkserver").Pool(args.jobs, maxtasksperchild=1) as pool:
+        with ThreadPoolExecutor(args.jobs) as pool:
             entries = []
-            for entry in pool.imap_unordered(minimal, tasks):
-                entries.append(entry)
+            for future in as_completed([pool.submit(minimal, task) for task in tasks]):
+                entries.append(entry := future.result())
                 print(f"{entry['modules']:4d}  {entry['signature']}  reproduces={entry.get('reproduces')}", flush=True)
         entries.sort(key=lambda e: (-e["modules"], e["signature"]))
         (out / "buckets.json").write_text(json.dumps(entries, indent=1))

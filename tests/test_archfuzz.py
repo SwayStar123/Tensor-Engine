@@ -13,14 +13,16 @@ from tensor_engine import Mono, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.validate import Check
 
-KNOWN = json.loads(shrink.KNOWN.read_text())
-# the fixed-seed subset: quick modules of the calibration run, of every outcome kind
-SUBSET = (2, 4, 6, 8, 13, 24, 27, 29, 40, 55, 101, 108, 153, 202)
+# quick modules of the calibration run that pass under every judged optimizer and whose rewrites all agree
+SUBSET = ()
+# the listed misses' repros (tests/known_misses.py, group `GROUP`): key -> (spec, optimizer, rewrite class)
+GROUP = "architecture fuzzer"
+REPROS: dict[str, tuple[str, str | None, str | None]] = {}
 
 
-def _checks(error: float, se: float = 0.01, seeds: int = gate.CONFIRM, name: str = "h") -> dict:
-    return {("width", "forward", name): Check("forward", name, 0.0, error, se, seeds),
-            ("width", "forward", "quiet"): Check("forward", "quiet", -1.0, -1.0, se, seeds)}
+def _checks(error: float, se: float = 0.01, seeds: int = gate.CONFIRM, name: str = "h") -> gate.Look:
+    return gate.Look({("width", "forward", name): Check("forward", name, 0.0, error, se, seeds),
+                      ("width", "forward", "quiet"): Check("forward", "quiet", -1.0, -1.0, se, seeds)})
 
 
 def _never():
@@ -54,10 +56,10 @@ def test_noise_wider_than_the_band_is_underpowered_not_a_miss():
 
 def test_the_confirmation_level_splits_over_the_suspects_only():
     """One suspect among many quiet checks is tested at ALPHA, not ALPHA over every check."""
-    pilot = _checks(0.5, seeds=gate.PILOT) | {("width", "grad", f"g{i}"): Check("grad", f"g{i}", 0.0, 0.0, 0.01, 4)
-                                              for i in range(500)}
+    pilot = _checks(0.5, seeds=gate.PILOT)
+    pilot.update({("width", "grad", f"g{i}"): Check("grad", f"g{i}", 0.0, 0.0, 0.01, 4) for i in range(500)})
     error = 0.25 + 2.5 * 0.01       # beyond the band by 2.5 se: fails at 0.05, not at 0.05 / 502
-    look = lambda: pilot | _checks(error)      # noqa: E731
+    look = lambda: dict(pilot) | _checks(error)      # noqa: E731
     assert gate.judge(pilot, look, look, 0.25).kind == "miss"
 
 
@@ -68,30 +70,37 @@ def test_an_undetermined_check_is_counted_and_never_judged():
     assert (verdict.kind, verdict.checks, verdict.ungated) == ("pass", 2, 1)
 
 
-def test_the_run_excess_is_the_least_band_without_a_miss():
-    looks = _checks(0.5, seeds=gate.PILOT), _checks(0.4), _checks(0.5)
-    excess = gate.run_excess(*looks)
-    assert gate.judge(looks[0], lambda: looks[1], lambda: looks[2], excess).kind != "miss"
-    assert gate.judge(looks[0], lambda: looks[1], lambda: looks[2], excess - gate.BAND_STEP).kind == "miss"
-    assert 0.3 < excess < 0.4       # the confirmation's 0.4 less its margin
+def test_a_check_along_an_axis_the_null_does_not_cover_is_never_judged():
+    pilot = _checks(0.0, seeds=gate.PILOT)
+    pilot["heads", "forward", "h"] = Check("forward", "h", 0.0, 0.9, 0.01, gate.PILOT)
+    assert "heads" not in gate.CALIBRATED_AXES
+    verdict = gate.judge(pilot, _never, _never, 0.25)
+    assert (verdict.kind, verdict.checks, verdict.ungated) == ("pass", 2, 1)
+
+
+def test_deterministic_looks_are_judged_without_dividing_by_their_zero_spread():
+    """Standard errors of exactly zero: an equal error at the doubled sizes is a miss, any smaller one drifting."""
+    pilot = _checks(0.9, seeds=gate.PILOT)
+    assert gate.judge(pilot, lambda: _checks(0.9, se=0.0), lambda: _checks(0.9, se=0.0), 0.25).kind == "miss"
+    assert gate.judge(pilot, lambda: _checks(0.9, se=0.0), lambda: _checks(0.8, se=0.0), 0.25).kind == "drifting"
 
 
 def test_a_suspect_a_later_look_does_not_gate_is_not_judged():
     """Absent from the confirmation or the scale-up, or undetermined there: underpowered, never a crash or a miss."""
     pilot = _checks(0.5, seeds=gate.PILOT)
     quiet = {k: c for k, c in _checks(0.5).items() if k[2] == "quiet"}
-    ungated = _checks(0.5) | {("width", "forward", "h"): Check("forward", "h", float("nan"), 0.5, 0.01, gate.CONFIRM,
+    ungated = dict(_checks(0.5)) | {("width", "forward", "h"): Check("forward", "h", float("nan"), 0.5, 0.01, gate.CONFIRM,
                                                                  undetermined="crossover")}
     assert gate.judge(pilot, lambda: quiet, _never, 0.25).kind == "underpowered"
     assert gate.judge(pilot, lambda: _checks(0.5), lambda: quiet, 0.25).kind == "underpowered"
     assert gate.judge(pilot, lambda: _checks(0.5), lambda: ungated, 0.25).kind == "underpowered"
 
 
-def test_a_slope_that_is_not_a_number_at_both_sizes_is_a_miss_with_no_finite_excess():
+def test_a_slope_that_is_not_a_number_at_both_sizes_is_a_miss_at_any_band():
     nan = float("nan")
     looks = [_checks(nan, seeds=seeds) for seeds in (gate.PILOT, gate.CONFIRM, gate.CONFIRM)]
     assert gate.judge(looks[0], lambda: looks[1], lambda: looks[2], 0.25).kind == "miss"
-    assert gate.run_excess(*looks) == float("inf")
+    assert gate.judge(looks[0], lambda: looks[1], lambda: looks[2], 3.0).kind == "miss"
     assert gate.judge(looks[0], lambda: looks[1], lambda: _checks(0.1), 0.25).kind == "finite_size"
 
 
@@ -129,37 +138,106 @@ def test_the_root_of_a_miss_is_the_earliest_forward_else_the_gradient_nearest_th
     assert run.signature(traced, derivation, forward, "drifting") == "drifting:forward:act:depth:+1.0"
 
 
-def test_after_a_timeout_the_remaining_optimizers_are_listed_skipped(monkeypatch):
-    calls = []
-
-    def outcome(case, traced, name, **options):
-        calls.append(name)
-        return {"kind": "timeout", "stage": "derive", "signature": "timeout:derive"} if name == "muon" else {
-            "kind": "pass", "stage": "gate"}
-    monkeypatch.setattr(run, "model", lambda spec: ({"kind": "ok"}, (None, None)))
-    monkeypatch.setattr(run, "optimizer_outcome", outcome)
-    record = run.trial(0, optimizers=("adam", "muon", "sgd"))
-    assert calls == ["adam", "muon"]
-    assert [o["kind"] for o in record["optimizers"].values()] == ["pass", "timeout", "timeout"]
-    assert record["optimizers"]["sgd"]["detail"].startswith("skipped")
+def _talk(send, pause):
+    send(("stage", "trace"))
+    send((None, {"kind": "ok"}))
+    send(("stage", "derive"))
+    time.sleep(pause)
+    send(("adam", {"kind": "pass", "stage": "gate"}))
 
 
-def test_a_time_limit_interrupts_and_restores_the_alarm():
-    import signal
-    import time
-    with pytest.raises(run.Timeout):
-        with run.time_limit(1):
-            time.sleep(5)
-    assert signal.alarm(0) == 0 and signal.getsignal(signal.SIGALRM) is signal.SIG_DFL
+def _quit(send):
+    send(("stage", "trace"))
+    os._exit(1)
 
 
-def test_the_band_is_the_calibration_halfs_quantile_and_the_held_out_half_counts_its_excesses():
-    rows = [{"half": "calibration", "excess": e} for e in (0.01, 0.02, 0.31)]
-    rows += [{"half": "held_out", "excess": e} for e in (0.05, 0.4, 0.2)] + [{"half": "held_out", "refusal": "x"}]
-    found = null.calibrate(rows)
-    assert (found["band"], found["false_positives"], found["held_out_runs"]) == (0.31, 1, 3)
-    floor = null.calibrate([{"half": "calibration", "excess": 0.01}, {"half": "held_out", "excess": 0.2}])
-    assert (floor["band"], floor["false_positives"]) == (null.SMALL_SIZES, 0)
+def test_a_child_that_runs_over_its_limit_is_stopped_and_one_that_dies_is_told_apart():
+    assert run.supervised(_talk, (0,), 30) == ([("stage", "trace"), (None, {"kind": "ok"}), ("stage", "derive"),
+                                                ("adam", {"kind": "pass", "stage": "gate"})], None)
+    messages, ended = run.supervised(_talk, (30,), 2)
+    assert ended == "timeout" and messages[-1] == ("stage", "derive")
+    assert run.supervised(_quit, (), 30) == ([("stage", "trace")], "died")
+
+
+def test_the_stage_a_child_was_cut_in_is_a_timeout_or_a_crash_and_the_optimizers_after_it_are_skipped():
+    messages = [("stage", "trace"), (None, {"kind": "ok"}), ("stage", "derive"), ("adam", {"kind": "pass"}),
+                ("stage", "derive"), ("stage", "measure")]
+    cut = run.assembled(messages, "timeout", ("adam", "muon", "sgd"))["optimizers"]
+    assert [o["kind"] for o in cut.values()] == ["pass", "timeout", "skipped"]
+    assert cut["muon"]["signature"] == "timeout:measure"
+    died = run.assembled(messages[:1], "died", ("adam",))
+    assert died["model"]["signature"] == "crash:trace:the process died" and died["optimizers"] == {}
+    assert run.assembled(messages[:4], None, ("adam",)) == {"model": {"kind": "ok"}, "optimizers": {"adam": {"kind": "pass"}}}
+
+
+class _ZeroStep(torch.nn.Module):
+    """A weight before training-mode BatchNorm with a zero-init gain after it: its first step is exactly zero."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.norm, self.head = torch.nn.Linear(8, width), torch.nn.BatchNorm1d(width), torch.nn.Linear(width, 4)
+        torch.nn.init.zeros_(self.norm.weight)
+
+    def forward(self, x):
+        return self.head(self.norm(self.up(x)))
+
+
+def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash():
+    """`validate` raises a zero row as a plain error; the referee names its quantity, tensor and axis."""
+    case = synth.Case(_ZeroStep, lambda model: (torch.randn(8, 8),), {"x": "BF"}, {"width": (16, 32)},
+                      {"width": (1, 2, 4)})
+    traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
+    outcome = run.optimizer_outcome(case, traced, "sgd")
+    assert outcome["kind"] == "zero_row" and outcome["signature"].startswith("zero_row:"), outcome
+
+
+def test_a_run_under_an_optimizer_the_null_does_not_cover_is_reported_uncalibrated(monkeypatch):
+    case = null.FAMILIES["mlp"][0](16, 8, 4)
+    traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
+    monkeypatch.setattr(gate, "CALIBRATED_OPTIMIZERS", ("muon",))
+    outcome = run.optimizer_outcome(case, traced, "adam")
+    assert (outcome["kind"], outcome["verdict"]) == ("uncalibrated", "pass")
+
+
+def _row(index: int, miss_at=(), refused=False) -> dict:
+    kinds = {"refusal": "x"} if refused else {str(b): "miss" if b in miss_at else "pass" for b in null.CANDIDATES}
+    return {"unit": index, "family": "mlp", "half": null.HALVES[index % 2], "kinds": {"adam": kinds, "soap": {"refusal": "x"}}}
+
+
+def test_the_band_is_the_least_candidate_from_which_the_selection_half_stays_within_alpha():
+    """No monotone threshold: a unit firing only at a larger band rules out every smaller one."""
+    low, mid = null.CANDIDATES[0], null.CANDIDATES[2]
+    quiet = [_row(i) for i in range(80)]
+    assert null.select(quiet)["band"] == low
+    twice = [_row(0, (low,)), _row(2, (low,)), _row(4, (low,)), *quiet[5:]]       # 3 of 40 at the least band
+    assert null.select(twice)["band"] == null.CANDIDATES[1]
+    late = [_row(0, (mid,)), _row(2, (mid,)), _row(4, (mid,)), *quiet[5:]]        # quiet below, firing at a larger band
+    found = null.select(late)
+    assert found["band"] == null.CANDIDATES[3] and found["selection_fires_by_band"][str(mid)] == 3
+
+
+def test_the_holdout_is_scored_at_the_frozen_band_over_judged_units_only():
+    band = null.CANDIDATES[0]
+    rows = [_row(i) for i in range(80)] + [_row(81, (band,)), _row(83, refused=True)]
+    found = null.select(rows)
+    assert (found["holdout_units"], found["holdout_fires"], found["unjudged_units"]) == (41, 1, 1)
+    assert found["judged_runs_by_optimizer"]["adam"] == 81 and found["judged_runs_by_optimizer"]["soap"] == 0
+    assert 0.09 < found["holdout_upper_95"] < 0.12       # the binomial bound of 1 fire in 41 units
+
+
+def test_the_null_draws_distinct_architectures_and_a_longer_draw_extends_a_shorter():
+    drawn = null.units(60)
+    assert null.units(20) == drawn[:20]
+    assert len({(family, tuple(config.items())) for _, family, config in drawn}) == 60
+    assert {family for _, family, _ in drawn} == set(null.FAMILIES)
+
+
+@pytest.mark.parametrize("task", null.units(6))
+def test_the_first_null_units_do_not_fire_at_the_stored_band(task):
+    """A slice of the calibration, rerun: the deployed procedure at `gate.BAND` on architectures of the null."""
+    row = null.unit(task)
+    assert not null.fires(row, gate.BAND), row
+    assert set(null.judged(row)) >= set(gate.CALIBRATED_OPTIMIZERS)
 
 
 def test_power_counts_judged_controls_only():
