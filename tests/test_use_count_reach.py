@@ -34,6 +34,19 @@ class EmbeddedMLP(nn.Module):
         return self.b(torch.relu(self.e(idx)))
 
 
+class PositionTable(nn.Module):
+    """Token and learned position embeddings: the position ids recorded are the 1-D arange(T)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.tok = nn.Embedding(32, width)
+        self.pos = nn.Embedding(8, width)
+        self.out = nn.Linear(width, 16, bias=False)
+
+    def forward(self, idx):
+        return self.out(self.tok(idx) + self.pos(torch.arange(idx.shape[1])))
+
+
 class Conv1dStem(nn.Module):
     def __init__(self, width):
         super().__init__()
@@ -110,6 +123,7 @@ class MoEStack(nn.Module):
 CASES = {
     "mlp": (BiasedMLP, lambda m: (torch.randn(8, 16),), {"x": "BF"}, "a.weight"),
     "embedding": (EmbeddedMLP, lambda m: (torch.randint(0, 32, (2, 8)),), {"idx": "BT"}, "e.weight"),
+    "position": (PositionTable, lambda m: (torch.randint(0, 32, (2, 8)),), {"idx": "BT"}, "pos.weight"),
     "conv1d": (Conv1dStem, lambda m: (torch.randn(2, 3, 8),), {"x": "BCT"}, "conv.weight"),
     # widths clear of the conv's fan-in 27, so its rank (min of fans and uses) does not cross over in the measured sizes
     "conv2d": (StridedConv2d, lambda m: (torch.randn(2, 3, 8, 8),), {"x": "BCHW"}, "conv.weight", (32, 64)),
@@ -141,7 +155,7 @@ def test_counted_uses_run_without_refusal(case, optimizer):
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
-@pytest.mark.parametrize("case", ["mlp", "embedding", "conv1d", "conv2d", "grouped", "dilated"])
+@pytest.mark.parametrize("case", ["mlp", "embedding", "position", "conv1d", "conv2d", "grouped", "dilated"])
 def test_a_wrong_declared_count_fires(case, optimizer):
     with pytest.raises(ValueError, match="use-count: executed .* declares"):
         _run(case, optimizer, plant=True)
@@ -188,3 +202,16 @@ def test_a_routed_class_in_a_stack_leaves_the_streams_accumulated_change_uncheck
     assert ("delta", "embed.weight") in measured
     assert not measured & update_rows
     assert fired(result["depth"], SMALL_SIZES) == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer", OPTIMIZERS)
+def test_the_zoo_gpt_with_its_position_table_runs(optimizer):
+    from experiments.conformance_coverage import zoo_cases
+    from tensor_engine.validate import STACK_RATIOS
+    case = next(c for c in zoo_cases() if c.name == "zoo_gpt")
+    traced = case.freeze()[0]
+    derivation = derive_for(traced.graph, optimizer)
+    result = module_conformance(case.build, case.example, traced, derivation, parameterize(derivation, optimizer),
+                                optimizer, {"depth": STACK_RATIOS}, seeds=2, allow_unobservable=True)
+    assert result["depth"] and fired(result["depth"], SMALL_SIZES) == []
