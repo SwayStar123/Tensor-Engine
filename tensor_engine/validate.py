@@ -1215,12 +1215,12 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
     ``first_pass``, before any step, `onset.init_reading`), and the backward regimes that reading states; the other
     reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)."""
     scale = GradientScale(gradient_scale)
-    regimes = () if scale == d.assumptions.gradient_scale else backward_regimes_at(
-        d.graph, d.assumptions, d.scales, scale, d.params).flat
+    own = scale == d.assumptions.gradient_scale
+    regimes = () if own else backward_regimes_at(d.graph, d.assumptions, d.scales, scale, d.params).flat
     if scale == GradientScale.INIT and first_pass:
         return init_reading(d), regimes
-    if scale == d.assumptions.gradient_scale:
-        return d, ()
+    if own:
+        return d, regimes
     with scoped(zero_set(d)):
         return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=scale),
                                  d.evaluated_factors), regimes
@@ -1239,9 +1239,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale, executed.first_pass)
-    # the forward rows' reading: before any step zero-init parameters are zero; after, read at their grown size
-    first = (d if not executed.first_pass else grads if GradientScale(gradient_scale) == GradientScale.INIT
-             else init_reading(d))
+    first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
+    if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
+        first = grads if GradientScale(gradient_scale) == GradientScale.INIT else init_reading(d)
     derived, d = d, held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
@@ -1276,9 +1276,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
         if quantity == "forward":
-            producer = graph.tensors[name].producer if name in graph.tensors else None
-            if not executed.first_pass and producer is not None and producer.param is not None and producer.param.zero_init:
-                continue        # by convention the engine reports a zero-init parameter's grown size
             m = first.forward.get(name)
         elif quantity == "grad":
             m = grads.grad.get(name)
@@ -2122,7 +2119,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     result = ModuleConformance()
     result.unstepped = dict(derivation.unstepped)
     result.gradient_scale = GradientScale(gradient_scale)
-    compared = gradient_reading(derivation, gradient_scale, True)[0].params       # the eps checks' reading
+    # the eps checks' reading: `_module_measure` records the gradients before any step, whatever ``steps``
+    compared = gradient_reading(derivation, gradient_scale, True)[0].params
     for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
@@ -2284,17 +2282,18 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
 def _structural_zeros(graph):
     """Whether onset predicts a measurement identically zero at the first step."""
     o = onset(graph, strict=False)
-    loss = [t.name for t in graph.loss_inputs]
+    changed = cache(partial(changed_alone, graph))      # what a first step moving one parameter alone changes
 
-    @cache
-    def reaches(n: str, uses: bool) -> bool:    # a first step moving n alone changes its uses' outputs, or the loss's
-        alone = changed_alone(graph, n)
-        return any(alone[t] for t in ([op.output.name for op in param_uses(graph, n)] if uses else loss))
+    def moves_loss(n: str) -> bool:
+        return any(t.name in changed(n) for t in graph.loss_inputs)
+
+    def moves_uses(n: str) -> bool:
+        return any(op.output.name in changed(n) for op in param_uses(graph, n))
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
              "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1,
-             "step": lambda n: o.update[n] != 1 or not reaches(n, False),
-             "own": lambda n: o.update[n] != 1 or not reaches(n, True),
-             "decay": lambda n: not reaches(n, False),     # a zero weight's is not measured (`_class_changes`)
+             "step": lambda n: o.update[n] != 1 or not moves_loss(n),
+             "own": lambda n: o.update[n] != 1 or not moves_uses(n),
+             "decay": lambda n: not moves_loss(n),     # a zero weight's is not measured (`_class_changes`)
              "init": lambda n: False}   # a zero init is not measured (`_module_measure`)
     return lambda quantity, name: first[quantity](name)
 
