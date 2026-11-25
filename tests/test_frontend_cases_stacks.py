@@ -24,6 +24,11 @@ def residual(skip="plain", enter=None, checked=False):
                    images, IMAGE)
 
 
+def renamed(prefixes):
+    """A parameter name with its prefix in ``prefixes`` replaced."""
+    return lambda name: next((new + name[len(old):] for old, new in prefixes.items() if name.startswith(old)), name)
+
+
 def token_stack(block):
     return derived(lambda width, depth: Tokens(width, depth, block), tokens, TOKEN)
 
@@ -36,11 +41,7 @@ def test_a_stage_after_its_transition_block_is_the_stack_of_its_repeated_blocks(
     inside = trace(lambda width, depth: Stage(width, depth + 1), images, None, IMAGE, axes=AXES)
     assert inside.stack_outside == {"stage": frozenset({"0"})}
     assert inside.stack_members == {"stage": ("1", "2")}
-    names = {"stage.0.": "transition.", "stage.1.": "stage.0."}
-
-    def rename(name):
-        return next((new + name[len(old):] for old, new in names.items() if name.startswith(old)), name)
-
+    rename = renamed({"stage.0.": "transition.", "stage.1.": "stage.0."})
     in_front = derived(lambda width, depth: Stage(width, depth + 1, inside=False), images, IMAGE)
     assert rendered(derive_for(inside.graph, ADAM), rename) == rendered(in_front)
 
@@ -63,11 +64,7 @@ def test_a_base_build_holding_only_the_first_block_is_refused_with_how_the_axis_
 def test_a_run_at_the_end_of_a_list_is_the_stack_of_its_own_container():
     """One list holding the stem and then the repeated blocks keeps every name as it grows: the rules of the blocks in
     their own container."""
-    names = {"input_blocks.0.": "conv_in.", "input_blocks.1.": "blocks.0."}
-
-    def rename(name):
-        return next((new + name[len(old):] for old, new in names.items() if name.startswith(old)), name)
-
+    rename = renamed({"input_blocks.0.": "conv_in.", "input_blocks.1.": "blocks.0."})
     flat = derived(lambda width, depth: FlatList(width, depth, levels=1), images, IMAGE)
     assert rendered(flat, rename) == rendered(residual())
 

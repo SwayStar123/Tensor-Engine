@@ -10,7 +10,6 @@ priority orders. Then the analysis on small synthetic LPs (a gauge, a choice, a 
 violation), the hook that lets `report` re-run a derivation's solves, and the derivation's own report."""
 import dataclasses
 import random
-import re
 from fractions import Fraction
 
 import pytest
@@ -20,6 +19,7 @@ from tensor_engine import primitives, rules
 from tensor_engine.primitives.base import RegimeRead
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
+from tensor_engine.errors import CertificateValidationError
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.cached import cache
@@ -780,10 +780,8 @@ def test_a_witness_skips_a_tied_alternative_that_rounding_breaks(first):
     assert sc.verify_uniqueness(a.certificate) == []
 
 
-def test_a_choice_with_no_exact_piece_at_its_float_point_is_refused_by_name():
-    """At (0, 1), a <= -TINY and b <= 1 - TINY both hold within `HELD` and neither once rounded: the refusal names the
-    choice, the pieces tried and why each failed."""
-    with pytest.raises(solve.DerivationError) as raised:
+def test_a_bound_neither_alternative_decides_once_rounded_is_refused():
+    """At (0, 1), a <= -TINY and b <= 1 - TINY both hold within `HELD` and neither once rounded: no dual bound and no
+    exact point decides b's rise, which is refused (not reported from the float point)."""
+    with pytest.raises(CertificateValidationError, match="made exact neither by a dual bound nor by a point beating it"):
         uq.analyse(_rounding_tie(_alt({A: 1}, -TINY), _alt({B: 1}, 1 - TINY)))
-    assert re.fullmatch(r"no exact witness for the choice at mu\[a\] \(mu\[b\] rising\): 2 of the 2 pieces its float "
-                        r"point holds tried: 2 x rounding breaks a row \(.*\)", str(raised.value)), str(raised.value)

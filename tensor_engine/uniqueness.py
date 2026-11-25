@@ -480,19 +480,23 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
             break
     else:
         raise ValueError(f"{names[p]} is a choice but nothing rises when it is lowered")
-    point = None
+    point, failures = None, []
     for piece in islice(_pieces(_ties(space, outcome.near)), MAX_PIECES):     # small denominators first
         try:
             near = _witness(space, outcome, others, piece)
-        except ValueError:
+            if not (near[p] < x[p] and near[v] > x[v]):
+                raise ValueError("rounded, it does not lower the pivot and raise the partner")
+        except ValueError as error:
+            failures.append(str(error))
             continue
-        if near[p] < x[p] and near[v] > x[v]:
-            point = near
-            break
+        point = near
+        break
     if point is None:
         point = outcome.point
         if not (point[p] < x[p] and point[v] > x[v]):
-            raise ValueError(f"no exact witness for the choice at {names[p]}")
+            raise ValueError(f"no exact witness for the choice at {names[p]} ({names[v]} rising): neither the exact "
+                             f"point nor its float point's pieces ({len(failures)} broken by rounding: "
+                             f"{sorted(set(failures))})")
     piece = [next(row for row in alternatives if dot(row[0], point) <= row[1]) for alternatives in cert.disjunctions]
     change = {names[t]: point[t] - x[t] for t in cert.order}
     pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)
@@ -523,7 +527,7 @@ def _ray(rows: list[Row], n: int, fixed: dict[int, Fraction], v: int) -> list[Fr
         return None
     try:
         return rational_point(cone, held, found.x)
-    except ValueError:
+    except Inexact:
         return None
 
 

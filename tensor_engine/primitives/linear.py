@@ -25,7 +25,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
-                   Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, normalised_over,
+                   Sums, Tail, UnsupportedFirstStepError, derived_factor, gradient_formed, normalised_over,
                    param_along, passes, per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value,
                    weight_gradient, weight_std, use_positions, declared_positions)
 from .route import support_stated
