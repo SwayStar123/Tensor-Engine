@@ -37,6 +37,8 @@ FLOAT_DECISION = '#451: a float comparison choosing an exact branch; decide it e
 FRAMEWORK = "torch calls `add_param_group` (it overrides torch.optim.Optimizer's); the rest are its helpers"
 GRID = '#455: derivative order and zeros measured on a float grid (theory-only rule)'
 GRID_TOL = 'todo: calibrated tolerance bands; a band set by a scan grid spacing, not a statistic'
+GUARD462 = ('#462: a divisor guard written before the checker landed (an attrs default, a dtype probe in a rule, a '
+            'constant default): classify')
 HOOK = '#455: a constant-default hook predating the rule'
 INF = 'an infinity sentinel: compared exactly'
 ITER_TOL = 'todo: calibrated tolerance bands; an iteration convergence band, not a statistic'
@@ -75,8 +77,6 @@ BENIGN: tuple[Site, ...] = (
          OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/graph.py', 'Op.has_copies', "self.attrs.get('bias_dims', self.param.out_dims)",
          1, OPTIONAL_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.entry_tail',
-         "op.attrs.get('bias_dims', op.param.shape)", 1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.invariance',
          "op.attrs.get('bias_dims', op.param.out_dims)", 1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.run', "op.attrs.get('channel_axis', -1)", 1,
@@ -303,14 +303,14 @@ BENIGN: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/calculus.py', 'Elementwise.action_law', '0.0', 1, EXACT_GUARD),
     Site('swallow-except', 'tensor_engine/validate.py', '_checks',
          'except UNSOLVED: checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), shar', 1, PROBE),
+    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.entry_tail',
+         "op.attrs.get('bias_dims', op.param.shape)", 1, OPTIONAL_ATTR),
+    Site('float-equality', 'tensor_engine/primitives/feature_softmax.py', 'FeatureSoftmax.divisor_nonzero',
+         "step.constants[0] != float('-inf')", 1, INF),
 )
 
 
 DEFECTS: tuple[Site, ...] = (
-    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.lineage', "op.attrs.get('param_slice')", 1,
-         NEW_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/linear.py', 'Linear.invariance', "op.attrs.get('spatial')", 1,
-         NEW_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/reshape.py', 'Reshape.axis_links', "op.attrs.get('select')", 1,
          NEW_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/route.py', 'refresh_routed_support',
@@ -1097,7 +1097,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.earliest_gradient', 'return None', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.entry_floor', 'return None', 1, HOOK),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.eps_dominated', 'return False', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.eps_moment', 'return None', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.eps_statistic', 'return None', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.exact_quantities', 'return ()', 1, HOOK),
@@ -1130,7 +1129,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.pair_restriction', 'return None', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.param_is_multiplier', 'return False', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.param_stated', 'return ()', 1, HOOK),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.param_transposed', 'return False', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.parameter_multiplied_inputs', 'return ()', 1,
          HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.parameter_scaled_inputs', 'return ()', 1,
@@ -1661,4 +1659,17 @@ DEFECTS: tuple[Site, ...] = (
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp4b_mu import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp_cor import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp_rmt import *', 1, STAR),
+    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.lineage', "op.attrs.get('param_slice')",
+         1, NEW_ATTR),
+    Site('attrs-default', 'tensor_engine/primitives/linear.py', 'MatrixUse.invariance', "op.attrs.get('spatial')", 1,
+         NEW_ATTR),
+    Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero', "op.attrs.get('eps', 1e-12)", 1,
+         GUARD462),
+    Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero',
+         "op.attrs.get('norm_kind', 'rms')", 1, GUARD462),
+    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.divisor_nonzero', 'return True', 1, GUARD462),
+    Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero', 'import torch', 1,
+         GUARD462),
+    Site('numeric-in-derivation', 'tensor_engine/primitives/route.py', 'Route.divisor_nonzero', 'import torch', 1,
+         GUARD462),
 )
