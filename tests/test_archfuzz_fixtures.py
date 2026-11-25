@@ -40,3 +40,12 @@ def test_a_kernel1_conv1d_branch_of_a_depth_stack_keeps_the_linears_rules(final_
     record = _rewrite_outcomes(fixtures.Fixture("", "", spec, "adam", "linear->conv1d", "", ""), ("adam",))
     assert record["model"] == {"kind": "ok"}, record
     assert record["optimizers"] == {"adam": {"kind": "pass", "findings": []}}, record
+
+
+def test_concat_then_linear_written_as_a_sum_derives_the_concats_rules():
+    """The concat-and-project merge written as two added projections (the fixture's solver-certificate refusal): it
+    derives, and every coefficient under each optimizer equals the concat writing's (a parameterless op's change through
+    grown maps counts toward its non-laziness)."""
+    record = _rewrite_outcomes(_fixture("concat-then-linear as a sum, solver certificate"), OPTIMIZERS)
+    assert record["model"] == {"kind": "ok"}, record
+    assert {name: o["kind"] for name, o in record["optimizers"].items()} == dict.fromkeys(OPTIMIZERS, "pass"), record
