@@ -59,7 +59,8 @@ PREMISE_REFUTED = ("the law's premise (input columns iid N(0, Sigma), cotangents
                    "the kernels on the miss's side (`sign_law.premise_p`: U's move against its inputs' rotation): the "
                    "matrix reads a mix (attention or delta-rule output, mHC's copied streams), so the law does not apply")
 _LAW_UNEXPLAINED = ("undiagnosed: the matrix reads its delta-rule mixer's output, but the law's premise is not refuted "
-                    "on the miss's side (`sign_law.premise_p`, U's move against its inputs' rotation)")
+                    "on the miss's side at 16 seeds (`sign_law.premise_p`, U's move against its inputs' rotation; "
+                    "no evidence that it holds)")
 _KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
              "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
 _SINKHORN_READING = ("an engine misreading, fixed by PR #473 (`HyperResidual.unattained_inputs` reads the mixing "

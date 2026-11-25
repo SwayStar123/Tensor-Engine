@@ -54,7 +54,7 @@ POOLS = 4                       # independent pools per row shape: their spread 
 DESIGN_POOLS = 2                # pools (seeds after the calibration's) whose union the gate's critical is drawn from
 EXPECTED_ALARMS = 20            # the law null's resamples per pool: this many over the gate's level
 CRITICAL_ALARMS = 100           # the critical's resamples: this many beyond it
-POWERED = 0.99                  # a shape is powered where this share of null resamples resolves LAW_POWER
+POWERED = 0.99                  # powered shape: this share of design resamples resolves LAW_POWER (held out: 1 - 2%)
 BATCH = 2 ** 15                 # null resamples per array
 CALIBRATION = 2                 # the declared size tolerance: the gate's false-alarm rate within twice its level
 RESOLUTION = 0.01               # the LAW rows' declared slope resolution: the scale of the observed law gaps
@@ -471,18 +471,12 @@ def _upper(rates) -> float:
 @pytest.mark.slow       # an hour or more: (POOLS + DESIGN_POOLS) x POOL sign steps per width at each LAW row shape
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
-    """The LAW rows' gate (|error| > the null's critical x se, `_law_null`, drawn from the design pools) at the model's
-    own level (`_level` of its first steps), batch and every LAW row shape, held out on POOLS other pools of the law's
-    own model at the checks' data law (token collisions): STEP_SEEDS draws per size resampled, EXPECTED_ALARMS over the
-    level resamples per pool, recentred on the pool's own error as the critical's are (a pool's mean offset, about
-    se x sqrt(STEP_SEEDS / POOL), is its sampling noise, which a fresh run lacks): this certifies the critical's
-    transfer to independent pools, whose tails POOL draws per size bound. Over the pools (`_upper`, the pool's own
-    uncertainty): the false-alarm rate is within
-    CALIBRATION times the level at every shape. A shape the null finds powered (POWERED) fails to resolve LAW_POWER
-    held out in at most CALIBRATION times 1 - POWERED of resamples (its rows' own margins are gated too) and misses a planted RESOLUTION slope jointly at most at CALIBRATION times the level; one
-    it finds underpowered is reported UNDERPOWERED and every row of it reads underpowered or miss (`_missed`), never a
-    pass (`_missed` reads them so). Where the fan grows, the engine's limit reading (each step coherent from the base:
-    the mean square grows like the fan squared) fails in every resample. Not calibrated: a rank-one Gram (P_eff = 1)."""
+    """The LAW gate (`_law_null`'s critical, from the design pools) at the model's level and every LAW row shape, held
+    out on POOLS other pools of the law's own model, resampled and recentred as the design's are (this certifies the
+    critical's transfer to independent pools): false alarms within CALIBRATION times the level; a powered shape
+    unpowered held out in at most CALIBRATION x (1 - POWERED) and missing a planted RESOLUTION slope at most at
+    CALIBRATION times the level; an underpowered shape's rows never pass; where the fan grows, the limit reading (mean
+    square growing like the fan squared) fails in every resample. Not calibrated: a rank-one Gram (P_eff = 1)."""
     checks = _first_steps(model)
     level = _level(checks)
     batch, seq = _release(model).example(None)[0].shape
@@ -518,7 +512,6 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
         if null.power < POWERED:
             rows = [k for k, c in checks.items() if isinstance(c, LawCheck) and c.shapes == shapes]
             underpowered[shapes] = (null, {k: missed.get(k, ("pass",))[0] for k in rows})
-            assert all(category != "pass" for category in underpowered[shapes][1].values()), underpowered[shapes]
     grows = lambda shapes: shapes[-1][0] > shapes[0][0]   # noqa: E731
     bad = {shapes: f for shapes, f in found.items()
            if f["alarms"] > CALIBRATION * level or grows(shapes) and f["limit passed"] > 0
@@ -526,7 +519,8 @@ def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
                                                or f["unpowered"] > CALIBRATION * (1 - POWERED))}
     print(f"level {level:.3g}; UNDERPOWERED shapes at {STEP_SEEDS} seeds:",
           {shapes: f"power {null.power:.3f}, critical {null.critical:.2f}" for shapes, (null, _) in underpowered.items()})
-    assert found and bad == {}, (level, bad)
+    passed = {k for _, rows in underpowered.values() for k, category in rows.items() if category == "pass"}
+    assert found and bad == {} and passed == set(), (level, bad, passed)
 
 
 def _premise_rate(columns, trials: int, level: float, gen) -> float:
