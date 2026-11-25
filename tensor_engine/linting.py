@@ -170,11 +170,13 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         ordered = sorted(cuts[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in ordered))
         effects = [e for e in dict.fromkeys(EFFECTS.values()) if e in {EFFECTS[cut.kind] for cut in ordered}]
-        local = any(cut.kind == "local" for cut in ordered)      # a declared invariance's zero: up to rounding
+        kinds = {cut.kind == "local" for cut in ordered}      # a declared invariance's zero is one up to rounding
+        why = " or ".join(w for w, k in (("an exact zero gradient by structure", False),
+                                         ("a zero gradient by a declared invariance (up to rounding)", True))
+                          if k in kinds)
         found.append(Finding("dead", (name,), f"{' or '.join(effects)} ({locate(name, per_layer)}): "
-                             f"{'; '.join(map(str, ordered))}", ("a zero gradient by a declared invariance (up to rounding)"
-                                                                 if local else "an exact zero gradient by structure")
-                             + " at the executed sizes", fix, (EXACT_CANCELLATION,) if local else ()))
+                             f"{'; '.join(map(str, ordered))}", f"{why} at the executed sizes", fix,
+                             (EXACT_CANCELLATION,) if True in kinds else ()))
     for name, per_layer in redundant_where.items():
         part = " (a slice of a fused parameter: unfuse it and drop that slice)" if alive[name] else ""
         found.append(Finding(
@@ -190,7 +192,7 @@ def _unstepped(derivation, named: set[str], ran: bool) -> list[Finding]:
     """The parameters the derivation does not step that no dead or redundant finding names (`Derivation.unstepped`;
     e.g. a router before normalised top-1 weights: the loss is invariant to it only locally, a finite move
     re-selects). Where liveness did not run (``ran``), one the loss ignores whatever its values is redundant
-    (`onset.invariant_params`, ``finite``), not dead."""
+    (`onset.invariant_params`, ``every``), not dead."""
     from .onset import invariant_params
     finite = frozenset() if ran else invariant_params(derivation.source, finite=True, every=True)
     return [Finding("redundant" if name in finite else "dead", (name,),

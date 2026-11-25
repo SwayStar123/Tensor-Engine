@@ -1152,7 +1152,7 @@ class Primitive:
     def unpremised(self, op: Op, out: frozenset, kinds: list[frozenset]) -> list[frozenset]:
         """Operand invariances ``kinds`` (at ``out``) less the own `SCALE` of a slot whose `rescaling` rests on a premise
         (`Rescaling.stated`: a norm's with eps holds only while its moment dominates eps), kept where the output's
-        `SCALE` is invariant too (a rescaled input then rescales the output positively): those at the op's constants."""
+        `SCALE` is invariant too (a rescaled input then rescales the output positively): those exact at its eps."""
         stated = self.rescaling(op).stated
         return [k - ({SCALE} - passes(out, {SCALE})) if s in stated and ANY not in k else k
                 for s, k in zip(slots(op), kinds)]

@@ -83,7 +83,8 @@ class Liveness:
     reasons: dict[str, tuple[Cut, ...]]             # parameter copy with a dead entry -> why
     # parameter copy with an entry dead by invariance (demanded, a cancellation) -> those entries
     invariant: dict[str, torch.Tensor]
-    # parameter copy with an entry dead only by a `LOCAL` invariance (a finite change of it matters) -> those entries
+    # parameter copy with an entry dead only by a `LOCAL` or positive-rescaling invariance (a finite change of it
+    # matters) -> those entries
     local: dict[str, torch.Tensor]
 
     @property
@@ -114,7 +115,7 @@ def _name(op, layer: int) -> str:
 CHANGES = tuple(sorted(ALL - {ANY}))    # the invariance kinds a tensor's change can have; ANY: liveness's demand
 
 
-MODES = (False, True)    # whether only the invariances under every finite change count (`LOCAL` ones do not)
+MODES = (False, True)    # whether only the invariances under every finite change count (`LOCAL`, `SCALE` ones do not)
 
 
 def _covers(op, finite: bool) -> list[dict[str, frozenset | None]]:
@@ -220,7 +221,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         known = of(op).constants(op, step)
         constants.append(varying(out.shape) if known is None else known)
     demand = [torch.zeros(step.out_shape, dtype=torch.bool) for step in steps]
-    # per mode (finite: only invariances under every finite change, not `LOCAL` ones), tape entry and invariance kind
+    # per mode (finite: only invariances under every finite change, not `LOCAL` or `SCALE`), tape entry and kind
     # K: the entries a K-change must leave unchanged for the loss to stay the same
     fixed = {finite: [{kind: torch.zeros(step.out_shape, dtype=torch.bool) for kind in CHANGES} for step in steps]
              for finite in MODES}

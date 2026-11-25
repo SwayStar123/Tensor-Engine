@@ -233,9 +233,9 @@ def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = No
     reverse sweep of the ops' invariances (`Primitive.operand_invariances`), a parameter being invariant (`ANY`) if every
     use of it is. ``copies``: the axes (positions) along which each tensor's slices are identical (one block's, `_blocks`), at which
     some invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on
-    a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores whatever
-    their values (none of their uses only locally invariant, `LOCAL`, nor through a premised one,
-    `Primitive.unpremised`); ``every``: of those, the ones invariant to every change (no positive rescaling, `signed`)."""
+    a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores at
+    every sign-keeping value, exactly (none of their uses only locally invariant, `LOCAL`, nor through a premised one,
+    `Primitive.unpremised`); ``every``: those it ignores at every value (no positive rescaling either, `signed`)."""
     return frozenset(invariant_reliance(graph, copies, zero, finite, every))
 
 
