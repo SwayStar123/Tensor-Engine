@@ -960,12 +960,17 @@ class Wrapper(Transform):
         return self.inner.filtered(g, state.setdefault("inner", {}), betas)
 
 
+SHARED_DAMPING_ON_EVERY_RAY = Stated(
+    "shared damping tracks the smallest quantity on every ray",
+    "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
+    "sqrt(V) and its inner's) tracks the smallest of them on every ray, so it exceeds none at any size or step and the "
+    "larger quantities' damping vanishes against them.", unverifiable=Unverifiable.LIMIT)
 SHARED_DAMPING = Stated(
     "shared damping tracks the smallest quantity",
-    "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
-    "sqrt(V) and its inner's) tracks the smallest of them on every ray, so it exceeds none and the larger quantities' "
-    "damping vanishes against them. The rules hold for the base constant at which the damping is a guard (a damped "
-    "Newton-Schulz is linear, not orthogonalising).", unverifiable=Unverifiable.LIMIT)
+    "The rules hold for the base constant at which the group's one eps is a guard on every quantity it damps (a damped "
+    "Newton-Schulz is linear, not orthogonalising): on the first executed step from init at the base build, eps is at "
+    "most the RMS of each quantity the step adds it to.", check=Check("damping_guard"),
+    remainder=SHARED_DAMPING_ON_EVERY_RAY)
 
 
 def falling_step_cap(degree: int, power: int, k: float) -> float:

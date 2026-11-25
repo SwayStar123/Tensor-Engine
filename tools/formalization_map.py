@@ -260,7 +260,8 @@ ASSUMPTION_DISPOSITIONS = {
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
-    "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
+    "shared damping tracks the smallest quantity": "checked on the first executed step at the base build (`premise_checks.damping_guard`) — a group eps above a quantity its step adds it to is no guard there",
+    "shared damping tracks the smallest quantity on every ray": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "checked on the first executed step at the base build (`premise_checks.relative_step_scale`) — a step at least the weight's own RMS does not move it slowly",
     "relative step weight scale beyond the sample": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "checked at init on the base build (`premise_checks.block_second_moment`) — a block's coordinates need not all carry gradient",
@@ -615,8 +616,10 @@ ASSUMPTION_DISPOSITIONS = {
                                 "both"),
     "norm statistic limit": ("conditional modelling approximation — a norm on a gate's chain is read at its LLN "
                              "width limit; its O(n0 / n) fluctuation, centring and eps are dropped"),
-    "isotropic gate source": ("conditional modelling assumption — a gate chain's dense source is read isotropic and "
-                              "Gaussian; the dense encoding fixes only its RMS"),
+    "isotropic gate source": ("checked on declared data at the base build (`premise_checks.gaussian_inputs`) — a "
+                              "correlated, anisotropic or heavy-tailed source spreads a gate's channels further"),
+    "isotropic gate source beyond the sample": ("conditional modelling assumption — a gate chain's dense source is read "
+                                                "isotropic and Gaussian; the dense encoding fixes only its RMS"),
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "asserted duration exponent": ("conditional transfer regime — asserted by the user, not checked: the tuned lr "
                                    "scales as D^gamma_D over the transfer range; gamma_D is not graph-determined "
@@ -891,7 +894,8 @@ ASSUMPTION_DISPOSITIONS = {
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
-    "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
+    "dense input law": "checked on declared data at the base build (`premise_checks.gaussian_inputs`) — the user's dense inputs need not have the stated RMS, Gaussian shape or independent positions",
+    "dense input law beyond the sample": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
                          "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
                          "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),

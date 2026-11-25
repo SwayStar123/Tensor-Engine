@@ -749,7 +749,7 @@ def _checked_statements() -> set[str]:
                  for value in vars(importlib.import_module(info.name)).values()
                  if isinstance(value, Stated) and value.check is not None}
     return constants | {"per-layer buffers coincide", "regular map of a constant parameter", COPIES_COMMON,
-                        orthogonal_saturated_branch().name}
+                        orthogonal_saturated_branch().name, "dense input law"}
 
 
 def test_every_checked_statement_has_a_binding():
@@ -847,3 +847,61 @@ def test_the_gradient_free_slice_is_read_on_its_declared_rows():
     carried = [c._replace(grad=torch.ones_like(c.before)) for c in copies]
     margin, why = premise_checks._free_slice_margin(d.graph, name, readers, carried)
     assert margin == 0 and why.endswith("rows of its declared gradient-free slices carry an executed gradient")
+
+
+# ----- leftover B: the group's shared damping and the dense inputs' Gaussian law -------------------------------------
+from tensor_engine.calculus import SHARED_DAMPING, Grafted, Rotated  # noqa: E402
+from tensor_engine.channel_law import ISOTROPIC_SOURCE  # noqa: E402
+from tensor_engine.update_norms import NORMUON  # noqa: E402
+from tests import test_delta_rule_gate_laws as gates  # noqa: E402
+from tests.premise_fixtures import Drawn, anisotropic  # noqa: E402
+
+
+def _normuon(eps):
+    stepping = Stepping() if eps is None else Stepping(base_eps=eps)
+    return lambda monkeypatch: (premise_checks.damping_guard(
+        shipped(dense_mlp(), MLP, optimizer=NORMUON, stepping=stepping)), {"W_in", "W_out"})
+
+
+def _drawn(law):
+    model = shipped(dense_mlp(), MLP)
+    return lambda monkeypatch: (premise_checks.gaussian_inputs(
+        Drawn(model.derivation, ADAM, MLP, inputs_are_data=True, law=law)), {"x"})
+
+
+PLANTED |= {
+    # eps = 1 above NorMuon's sqrt(V) (the row RMS of an orthogonal step, about n^-1/2)
+    premise_checks.damping_guard: (_normuon(1.0), _normuon(None), True),
+    premise_checks.gaussian_inputs: (_drawn(anisotropic), _drawn(lambda name, x: x), True),
+}
+
+
+def _stated_input_laws(model, name):
+    """The dense inputs whose first-step constants state their law under ``name`` (`StepConstants.input_stated`)."""
+    constants = step_constants(model.engine_model(SEQ), model.optimizer, betas=model.stepping.base_betas, batch=BATCH,
+                               seq_len=SEQ)
+    return {site for site, stated in constants.input_stated.items() if stated.name == name}
+
+
+BINDINGS |= {
+    SHARED_DAMPING: (premise_checks.damping_guard, lambda: shipped(dense_mlp(), MLP, optimizer=NORMUON),
+                     _stated_on_params),
+    ISOTROPIC_SOURCE: (premise_checks.gaussian_inputs,
+                       lambda: shipped(gates.graph("head"), gates.BASE, {}, inputs_are_data=True), _stated_by_rules),
+    "dense input law": (premise_checks.gaussian_inputs, lambda: shipped(dense_mlp(), MLP, inputs_are_data=True),
+                        _stated_input_laws),
+}
+
+
+def test_the_damping_guard_reads_what_a_grafts_own_step_adds_eps_to():
+    """Adam#SOAP adds its eps to Adam's sqrt(v) and to SOAP's rotated sqrt(v), L and R (eps I: their diagonals): each
+    read as its step code adds it, never by the optimizer's name."""
+    added = []
+    g = torch.randn(32, 16, dtype=torch.float64)
+    Grafted(Elementwise(), Rotated()).execute(g, {}, 1, (0.9, 0.95), premise_checks.DampingTrace.of(1e-8, added),
+                                              weight=g)
+    assert sorted(tuple(q.shape) for q, _ in added) == [(16, 16), (32, 16), (32, 16), (32, 32)]
+    for quantity, term in added:
+        unit = torch.eye(len(quantity), dtype=term.dtype) if term.dim() else torch.ones((), dtype=term.dtype)
+        expected = 1e-8 * unit
+        assert torch.allclose(term, expected, rtol=1e-6, atol=0) and type(quantity) is torch.Tensor

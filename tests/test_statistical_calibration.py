@@ -11,19 +11,20 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from tensor_engine import premise_checks
+from tensor_engine import ADAM, premise_checks
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.model_zoo import models as M
-from tensor_engine.premise_checks import (ALTERNATIVE, POWER, _op_premises, _param_premises, _term_sites,
-                                          spread_attention, uncorrelated_coordinates, uncorrelated_copy_gradients,
-                                          uncorrelated_writes, uniform_ids, use_sum_noncancellation)
+from tensor_engine.premise_checks import (ALTERNATIVE, POWER, _input_laws, _op_premises, _param_premises,
+                                          _term_sites, gaussian_inputs, spread_attention, uncorrelated_coordinates,
+                                          uncorrelated_copy_gradients, uncorrelated_writes, uniform_ids,
+                                          use_sum_noncancellation)
 from tensor_engine.primitives import of
 from tensor_engine.validate import ERROR_RATE, CheckReading, Outcome, ShippedModel
 from tests import test_init_uncorrelated_check as uncorrelated
 from tests import test_uncorrelated_terms_check as terms
 from tests import test_use_sum_noncancellation as use_sum
 from tests.derivation_grid import BASE, STACK
-from tests.premise_fixtures import shipped, trial_refuted
+from tests.premise_fixtures import MLP, Drawn, anisotropic, dense_mlp, shipped, trial_refuted
 
 NULL_TRIALS, POWER_TRIALS = 60, 20
 
@@ -48,12 +49,20 @@ def _transformer(data=None) -> ShippedModel:
     return shipped(M.transformer(), BASE, {}, data=data, inputs_are_data=True)
 
 
+def _drawn(law) -> ShippedModel:
+    """The dense MLP on declared data of ``law`` (`Drawn`): the drawn inputs, or the check's alternative."""
+    return Drawn(shipped(dense_mlp(), MLP).derivation, ADAM, MLP, inputs_are_data=True, law=law)
+
+
 def _deep_modern() -> ShippedModel:
     return shipped(M.deep_transformer(modern=True), BASE, STACK, inputs_are_data=True)
 
 
-def _sites(check, d) -> set[str]:
-    """The sites ``check`` binds on derivation ``d``, as the engine states them."""
+def _sites(check, model) -> set[str]:
+    """The sites ``check`` binds on ``model``, as the engine states them."""
+    d = model.derivation
+    if check is gaussian_inputs:
+        return set(_input_laws(model)) | {op.output.name for op in _op_premises(d, check.check)}
     if check in (spread_attention, uniform_ids):
         return {op.output.name for op in _op_premises(d, check.check)}
     if check is use_sum_noncancellation:
@@ -90,6 +99,7 @@ CASES = {
                                         uncorrelated.tied_copies_model),
     "uncorrelated_terms": Case(premise_checks.uncorrelated_terms, lambda mp: terms._shipped("position_reduce"),
                                terms.tied_members_model),
+    "gaussian_inputs": Case(gaussian_inputs, lambda mp: _drawn(lambda name, x: x), lambda mp: _drawn(anisotropic)),
 }
 CONFIDENCE = 1 - ERROR_RATE / (2 * len(CASES))
 
@@ -106,7 +116,7 @@ def _fired(case: Case, reading: CheckReading, sites: set[str]) -> bool:
 
 def _trials(case: Case, model, trials: int) -> int:
     seeds = case.check.__kwdefaults__["seeds"]
-    sites = _sites(case.check, model.derivation)
+    sites = _sites(case.check, model)
     return sum(_fired(case, case.check(model, first_seed=seeds * t), sites) for t in range(trials))
 
 

@@ -2315,19 +2315,26 @@ def bounded_sinkhorn_logits(model: ShippedModel | UserModule, *, seeds: int = 3,
     return CheckReading(BOUNDED_LOGITS.check, _named(premises), margins, unmeasured)
 
 
-def first_step_premises(model: ShippedModel | UserModule, check: Check) -> dict[str, tuple[Stated, ...]] | str:
-    """Per op whose first-step rule states a premise ``check`` checks (`StepConstants.rules_sites`, at the base build,
-    `BATCH` x `SEQ`), by its output's name, those premises; or why the first step states none (its constants refused,
-    no optimizer given)."""
+def first_step_constants(model: ShippedModel | UserModule):
+    """The `step_constants.StepConstants` of ``model``'s first step at the base build, `BATCH` x `SEQ`, or why there
+    are none (its constants refused, no optimizer given)."""
     from .errors import FirstStepRefused
     from .step_constants import step_constants
     if model.optimizer is None:
         return "no optimizer given: the first step is not composed"
     try:
-        constants = step_constants(model.engine_model(SEQ), model.optimizer, betas=model.stepping.base_betas,
-                                   batch=BATCH, seq_len=SEQ)
+        return step_constants(model.engine_model(SEQ), model.optimizer, betas=model.stepping.base_betas, batch=BATCH,
+                              seq_len=SEQ)
     except FirstStepRefused as error:
         return f"the first-step constants are refused: {error}"
+
+
+def first_step_premises(model: ShippedModel | UserModule, check: Check) -> dict[str, tuple[Stated, ...]] | str:
+    """Per op whose first-step rule states a premise ``check`` checks (`StepConstants.rules_sites`), by its output's
+    name, those premises; or why the first step states none (`first_step_constants`)."""
+    constants = first_step_constants(model)
+    if isinstance(constants, str):
+        return constants
     found: dict[str, tuple[Stated, ...]] = {}
     for stated, sites in constants.rules_sites.items():
         if stated.check == check:
@@ -2694,3 +2701,255 @@ def tangent_share(model: ShippedModel | UserModule, *, seeds: int = 3, first_see
     step."""
     return _stepped_reading(model, TANGENT_STEP.check, _param_premises(model.derivation, TANGENT_STEP.check),
                             lambda _, copies: _tangent_margin(copies), seeds=seeds, first_seed=first_seed)
+
+
+# ----- leftover B: optimizer-side and data-law premises split from labelled sites ------------------------------------
+from torch.utils._pytree import tree_flatten  # noqa: E402
+
+from .assumptions import GAUSSIAN_INPUTS  # noqa: E402
+from .calculus import SHARED_DAMPING  # noqa: E402
+
+_ADDS = frozenset({torch.add, torch.Tensor.add, torch.Tensor.add_, torch.Tensor.__add__, torch.Tensor.__radd__,
+                   torch.Tensor.__iadd__})
+_SCALINGS = frozenset({torch.mul, torch.Tensor.mul, torch.Tensor.__mul__, torch.Tensor.__rmul__, torch.div,
+                       torch.Tensor.div, torch.Tensor.__truediv__})
+
+
+class DampingTrace(torch.Tensor):
+    """A group's eps as a step's own code executes it: each (quantity, term) where the code adds the term, eps or a
+    multiple of it, to a quantity is appended to ``added``; a multiple stays traced, anything else is untraced."""
+    added: list
+
+    @staticmethod
+    def of(eps: float, added: list) -> DampingTrace:
+        traced = torch.Tensor._make_subclass(DampingTrace, torch.tensor(float(eps), dtype=torch.float64))
+        traced.added = added
+        return traced
+
+    @classmethod
+    def __torch_function__(cls, func, types, args=(), kwargs=None):
+        added = next(a.added for a in tree_flatten((args, kwargs or {}))[0] if isinstance(a, DampingTrace))
+        if func in _ADDS and len(args) == 2 and all(isinstance(a, torch.Tensor) for a in args):
+            terms = [a for a in args if isinstance(a, DampingTrace)]
+            if len(terms) == 1:        # recorded before an in-place add changes the quantity
+                quantity = next(a for a in args if not isinstance(a, DampingTrace))
+                added.append((quantity.detach().clone(), terms[0].as_subclass(torch.Tensor).detach().clone()))
+        with torch._C.DisableTorchFunctionSubclass():
+            out = func(*args, **(kwargs or {}))
+        if func in _SCALINGS and isinstance(out, torch.Tensor):
+            out = out.as_subclass(DampingTrace)
+            out.added = added
+        return out
+
+
+def _rms(x: torch.Tensor) -> float:
+    return x.double().pow(2).mean().sqrt().item()
+
+
+def _guard_margin(owner, inputs, label):
+    """Margin: the smallest RMS of a quantity the owner's executed step adds eps to (`DampingTrace`) over that of the
+    term added, both where the term is nonzero (eps I: a Gram's diagonal)."""
+    worst = math.inf
+    for g, w, betas, eps in inputs:
+        if not eps:
+            return f"{label}: its group has no eps"
+        added = []
+        owner.execute(g, {}, 1, betas, DampingTrace.of(eps, added), weight=w)
+        if not added:
+            return f"{label}: its step adds eps to nothing"
+        for quantity, term in added:
+            quantity, term = torch.broadcast_tensors(quantity, term)
+            size = _rms(quantity[term != 0])
+            if size == 0:
+                return f"{label}: a quantity its step damps is zero: nothing to guard"
+            worst = min(worst, size / _rms(term[term != 0]))
+    return worst, f"{label}: eps exceeds the RMS of a quantity its step adds it to"
+
+
+@checks(SHARED_DAMPING.check)
+def damping_guard(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`calculus.SHARED_DAMPING` checked on one executed step from init (`_guard_margin`, every quantity the step's own
+    code adds eps to). Exact."""
+    return _first_step_check(model, SHARED_DAMPING, _guard_margin, seeds, first_seed)
+
+
+# a dense input's law against the i.i.d. Gaussian one its premises state (`GAUSSIAN_INPUTS`): a parametric Monte-Carlo
+# test per statistic of a sample (seeds, batch, positions, features) in units of the stated RMS. The stated law's
+# entries are independent, so a null draw is a whole sample, drawn through the statistic's exact sufficient law where
+# it has one (chi^2, Wishart)
+GAUSSIAN_ABS = math.sqrt(2 / math.pi)       # E|x| / RMS of a Gaussian
+SAMPLE_AXES = (1, 2, 3, 4)
+
+
+def _log_size(ratio: np.ndarray) -> np.ndarray:
+    return np.abs(np.log(ratio))
+
+
+def _scale(x: np.ndarray) -> np.ndarray:
+    return _log_size((x * x).mean(axis=SAMPLE_AXES))
+
+
+def _scale_null(rng, n: int, shape) -> np.ndarray:
+    entries = math.prod(shape)
+    return _log_size(rng.chisquare(entries, n) / entries)
+
+
+def _anisotropy_of(gram: np.ndarray) -> np.ndarray:
+    """||p S / tr S - I||_F^2 of second-moment matrices S (n, p, p)."""
+    p = gram.shape[-1]
+    return ((gram * (p / np.trace(gram, axis1=1, axis2=2))[:, None, None] - np.eye(p)) ** 2).sum(axis=(1, 2))
+
+
+def _anisotropy(x: np.ndarray) -> np.ndarray:
+    """`_anisotropy_of` the features' uncentred second moments over the rows."""
+    rows = x.reshape(len(x), -1, x.shape[-1])
+    return _anisotropy_of(np.einsum("nrp,nrq->npq", rows, rows))
+
+
+def _anisotropy_null(rng, n: int, shape) -> np.ndarray:
+    """Over Wishart(I_p, rows) Grams (Bartlett: L L', L lower triangular, chi^2 diagonal, normal below it)."""
+    p, rows = shape[-1], math.prod(shape[:-1])
+    lower = np.tril(rng.standard_normal((n, p, p)), -1)
+    lower[:, np.arange(p), np.arange(p)] = np.sqrt(rng.chisquare(rows - np.arange(p), (n, p)))
+    return _anisotropy_of(lower @ lower.transpose(0, 2, 1))
+
+
+def _abs_ratio(x: np.ndarray) -> np.ndarray:
+    return np.abs(np.abs(x).mean(axis=SAMPLE_AXES) / np.sqrt((x * x).mean(axis=SAMPLE_AXES)) - GAUSSIAN_ABS)
+
+
+def _kurtosis(x: np.ndarray) -> np.ndarray:
+    square = x * x
+    return np.abs((square * square).mean(axis=SAMPLE_AXES) / square.mean(axis=SAMPLE_AXES) ** 2 - 3)
+
+
+def _position_sums(x: np.ndarray) -> np.ndarray:
+    """|log| of a sequence's sum over its positions' second moment over the positions' own (1 for independent ones)."""
+    return _log_size((x.sum(axis=3) ** 2).sum(axis=(1, 2, 3)) / (x * x).sum(axis=SAMPLE_AXES))
+
+
+def _position_sums_null(rng, n: int, shape) -> np.ndarray:
+    """Per sequence and feature, the sum's square is T chi^2_1 and the rest of its positions' squares chi^2_(T-1)."""
+    sums, positions = math.prod(shape) // shape[2], shape[2]
+    along = rng.chisquare(sums, n)
+    return _log_size(positions * along / (along + rng.chisquare(sums * (positions - 1), n)))
+
+
+def _entries_null(measure: Callable) -> Callable:
+    return lambda rng, n, shape: measure(rng.standard_normal((n, *shape)))
+
+
+def _anisotropic(rng, shape) -> np.ndarray:
+    """Half the features (at least one) at `ALTERNATIVE` times the variance."""
+    x = rng.standard_normal(shape)
+    x[..., :max(shape[-1] // 2, 1)] *= math.sqrt(ALTERNATIVE)
+    return x
+
+
+def _mixed(rng, shape) -> np.ndarray:
+    """A Gaussian scale mixture of unit variance whose fourth moment is `ALTERNATIVE` times the Gaussian's."""
+    return rng.standard_normal(shape) * np.sqrt(1 + math.sqrt(ALTERNATIVE - 1) * _signs(rng, *shape))
+
+
+def _position_correlated(rng, shape) -> np.ndarray:
+    """Unit-variance positions, equicorrelated so that a sequence's sum has `ALTERNATIVE` times its independent second
+    moment."""
+    rho = (ALTERNATIVE - 1) / max(shape[3] - 1, 1)
+    shared = rng.standard_normal((*shape[:3], 1, shape[4]))
+    return math.sqrt(1 - rho) * rng.standard_normal(shape) + math.sqrt(rho) * shared
+
+
+class LawTest(NamedTuple):
+    measure: Callable           # samples (n, *shape) -> their statistics
+    null: Callable              # (rng, n, shape) -> n statistics under i.i.d. standard normal entries
+    alternative: Callable       # (rng, (n, *shape)) -> n samples of its alternative
+
+
+def _scaled(rng, shape) -> np.ndarray:
+    return math.sqrt(ALTERNATIVE) * rng.standard_normal(shape)
+
+
+LAW_TESTS = {"scale": LawTest(_scale, _scale_null, _scaled),
+             "anisotropy": LawTest(_anisotropy, _anisotropy_null, _anisotropic),
+             "abs": LawTest(_abs_ratio, _entries_null(_abs_ratio), _mixed),
+             "kurtosis": LawTest(_kurtosis, _entries_null(_kurtosis), _mixed),
+             "positions": LawTest(_position_sums, _position_sums_null, _position_correlated)}
+SCALE_FREE = ("anisotropy", "abs", "kurtosis")      # what `channel_law.ISOTROPIC_SOURCE` states of a source
+
+
+def law_test(data: np.ndarray, statistic: str) -> Randomisation:
+    """The `Randomisation` of ``statistic`` (`LAW_TESTS`) on ``data`` (seeds, batch, positions, features), in units of
+    the stated RMS, against i.i.d. standard normal entries; its power at the statistic's alternative."""
+    test = LAW_TESTS[statistic]
+
+    def draw(rng, n):
+        return test.null(rng, n, data.shape)
+
+    def power(level):
+        found = np.sort(_draws(draw, _null_draws(level), data.size))
+        drawn = test.measure(test.alternative(np.random.default_rng(1), (POWER_DRAWS, *data.shape)))
+        beyond = found.size - np.searchsorted(found, drawn, side="left")
+        return float(((1 + beyond) / (1 + found.size) < level).mean())
+    return Randomisation(float(test.measure(data[None])[0]), draw, data.size, power)
+
+
+def _gate_sources(op) -> list[str]:
+    """The dense inputs whose features a gate's channel law reads (`delta_rule.gate_laws`: the reads stating
+    `ISOTROPIC_SOURCE`)."""
+    from .primitives.delta_rule import gate_laws
+    return sorted({law.origin for law in gate_laws(op).values() if law is not None and (law.fan_ins or law.sphere)})
+
+
+def _input_laws(model: ShippedModel | UserModule) -> dict[str, tuple[Stated, float | str]]:
+    """Per dense input whose first-step constants state its law for `GAUSSIAN_INPUTS` (`StepConstants.input_stated`):
+    (that statement, its RMS, or why its law is no i.i.d. one); none where there are none (`first_step_constants`)."""
+    constants = first_step_constants(model)
+    if isinstance(constants, str):
+        return {}
+    laws = constants.input_laws
+    return {name: (stated, laws[name].rms if laws[name].rho == 0 and not laws[name].rho_across else
+                   f"its stated law correlates uses (rho {laws[name].rho:g}): no i.i.d. null")
+            for name, stated in constants.input_stated.items() if stated.check == GAUSSIAN_INPUTS}
+
+
+def _input_samples(model: ShippedModel | UserModule, names, seeds: int, first_seed: int) -> dict:
+    """Per input of ``names``: its distinct values over the seeds, (seeds, batch, positions, features), as the first op
+    reading it executes it; or why none is read (no evidence about the user's data: `model.undeclared`)."""
+    graph = model.derivation.graph
+    readers = {name: next(op for op in graph.ops if graph.tensors[name] in op.inputs) for name in names}
+    unread = {name: why for name, op in readers.items() if (why := model.undeclared(op)) is not None}
+    samples: dict[str, list] = {name: [] for name in readers if name not in unread}
+    for seed in range(first_seed, first_seed + seeds) if samples else ():
+        executed = _executions(model, [readers[name] for name in samples], seed)
+        for name in samples:
+            op, runs = readers[name], executed[readers[name]]
+            if isinstance(runs, str) or not runs:
+                unread.setdefault(name, runs or "not executed")
+                continue
+            x = runs[0][0][op.inputs.index(graph.tensors[name])].detach().double()
+            if not _repeats(value := x.reshape(*x.shape[:2], -1).numpy(), samples[name]):
+                samples[name].append(value)
+    return unread | {name: np.stack(values) for name, values in samples.items() if name not in unread}
+
+
+@checks(GAUSSIAN_INPUTS)
+def gaussian_inputs(model: ShippedModel | UserModule, *, seeds: int = 4, first_seed: int = 0) -> CheckReading:
+    """`GAUSSIAN_INPUTS` checked on declared data at the base build: per dense input whose first-step constants state
+    it i.i.d. Gaussian at RMS r (`StepConstants.input_stated`) every `LAW_TESTS` statistic in units of r, per op
+    whose gate reads a source isotropic (`channel_law.ISOTROPIC_SOURCE`) the `SCALE_FREE` ones on that source: one
+    family over the distinct (input, statistic) tests, on the seeds' distinct batches pooled (the null's entries are
+    independent)."""
+    laws, gates = _input_laws(model), _op_premises(model.derivation, GAUSSIAN_INPUTS)
+    scales = {name: rms for name, (_, rms) in laws.items() if not isinstance(rms, str)}
+    keys = ({name: [(name, s) for s in LAW_TESTS] for name in scales}
+            | {op.output.name: [(source, s) for source in _gate_sources(op) for s in SCALE_FREE] for op in gates})
+    samples = _input_samples(model, {source for found in keys.values() for source, _ in found}, seeds, first_seed)
+    tests = {(source, s): law_test(samples[source] / scales.get(source, 1.0), s)
+             for found in keys.values() for source, s in found if not isinstance(samples[source], str)}
+    margins, inconclusive = _by_site(*_tested(tests), keys)
+    unmeasured = ({name: rms for name, (_, rms) in laws.items() if isinstance(rms, str)}
+                  | {site: samples[source] for site, found in keys.items() for source, _ in found
+                     if isinstance(samples[source], str)})
+    return CheckReading(GAUSSIAN_INPUTS, _named({name: (stated,) for name, (stated, _) in laws.items()} | gates),
+                        margins, unmeasured, tested=True,
+                        inconclusive={site: cause for site, cause in inconclusive.items() if site not in unmeasured})
