@@ -1475,9 +1475,10 @@ def _gram_square(c: int, positions: int, d: int, rotated: bool) -> float:
 
 
 def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None,
-              draws: int = SEEDS, ratios: tuple = (2, 16), excess=lambda count: 1.0) -> None:
+              draws: int = GROWTH_SEEDS, ratios: tuple = (2, 16), excess=lambda count: 1.0) -> None:
     """The executed growth of rms(out) / rms(ref) is ``expected`` within its band (its square, a ratio of mean squares
-    over the draws, against expected^2) plus the round-off of a ratio of float64 sums over up to 2^20 terms. ``excess``:
+    over the draws, against expected^2, by the bootstrap-t: at 16 draws the t band rejected a normed copy sum at 1.7x
+    its level) plus the round-off of a ratio of float64 sums over up to 2^20 terms. ``excess``:
     the mean square of ``out`` over its large-size form, as a function of C = 16 x ratio (a coherent sum of N terms of
     mean mu and variance k mu^2 has N^2 mu^2 (1 + k / N)); the growth is ``expected`` times sqrt(excess) at the last
     ratio over the first."""
@@ -1486,7 +1487,8 @@ def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, c
     squared = expected ** 2 * excess(last) / excess(first)
     rounding = 40 * torch.finfo(torch.float64).eps      # twice the root's: a square's
     growth = large.mean() / small.mean()
-    assert abs(growth / squared - 1) <= bands.ratio_rel(large, small, squared) + rounding, math.sqrt(growth)
+    low, high = bands.ratio_bootstrap(large, small, squared)
+    assert low / squared - rounding <= growth / squared <= high / squared + rounding, (math.sqrt(growth), low, high)
 
 
 def test_an_axis_one_weight_is_applied_along_is_a_copy_axis_of_it_where_its_input_correlates():
@@ -1820,7 +1822,7 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
     # a relu's shared mean over C B = C^2 terms: Var / mean^2 is pi - 1 for relu(z), pi^2 - 1 for relu(z) relu(z')
     noise = {"feature_reduce": math.pi - 1, "contract": math.pi ** 2 - 1}.get(op, 0.0) * (source == "shared_mean")
     _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16},
-              draws=GROWTH_SEEDS, excess=lambda count: 1 + noise / count ** 2)
+              excess=lambda count: 1 + noise / count ** 2)
 
 
 
@@ -1862,7 +1864,7 @@ def test_a_mix_of_a_map_with_its_product_by_a_copy_along_b_is_coherent_along_b()
     assert [d.name for d in verdict.coherent] == ["b"]
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["v"]).get("width")
-    _grows_as(8 ** float(exponent), g, derivation, "summed", "v", {"c": 16, "b": 16, "h": 2}, draws=GROWTH_SEEDS)
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "v", {"c": 16, "b": 16, "h": 2})
 
 
 def _attention_rereading_its_key(reread: bool):
@@ -1893,7 +1895,7 @@ def test_a_query_read_through_attention_scores_over_the_key_is_a_clt_sum_with_it
     derivation = derive_for(traced.graph, ADAM)
     exponent = (derivation.forward["matmul_2"] - derivation.forward["matmul_1"]).get("width")
     _grows_as(16 ** float(exponent), traced.graph, derivation, "matmul_2", "matmul_1", traced.base_sizes,
-              ratios=(4, 64), draws=GROWTH_SEEDS)
+              ratios=(4, 64))
 
 
 def test_a_score_summed_by_a_feature_reduce_dilutes_its_reads_as_a_contract_does():
@@ -1915,7 +1917,7 @@ def test_a_score_summed_by_a_feature_reduce_dilutes_its_reads_as_a_contract_does
     derivation = derive_for(traced.graph, ADAM)
     exponent = (derivation.forward["matmul"] - derivation.forward["mul_1"]).get("width")
     _grows_as(16 ** float(exponent), traced.graph, derivation, "matmul", "mul_1", traced.base_sizes,
-              ratios=(4, 64), draws=GROWTH_SEEDS)
+              ratios=(4, 64))
 
 
 def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
@@ -1971,8 +1973,7 @@ def test_a_mix_read_clt_only_through_a_diluted_read_states_it():
     derivation = derive_for(g, ADAM)
     assert [s.statement.split(":")[0] for s in derivation.stated if s.name == DILUTED_READS.name] == ["out along d"]
     exponent = (derivation.forward["out"] - derivation.forward["w"]).get("width")
-    _grows_as(16 ** float(exponent), g, derivation, "out", "w", {"h": 2, "logits": 4}, ratios=(4, 64),
-              draws=GROWTH_SEEDS)
+    _grows_as(16 ** float(exponent), g, derivation, "out", "w", {"h": 2, "logits": 4}, ratios=(4, 64))
 
 
 def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():
@@ -2048,7 +2049,7 @@ def test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract(t_bias, s_bi
     assert verdict.coherent == ()
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
-    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2}, draws=GROWTH_SEEDS)
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2})
 
 
 def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c():

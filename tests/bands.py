@@ -77,11 +77,13 @@ def ratio_bootstrap(num, den, r0: float, tests: int = 1, level: float = LEVEL) -
     assert y.mean() != 0, "ratio of means with a zero denominator mean"
     c = x - r0 * y
     se = c.std(ddof=1) / math.sqrt(len(c))
+    rounding = 4 * np.finfo(float).eps * (np.abs(x).mean() + abs(r0) * np.abs(y).mean()) / abs(y.mean())   # of mean(c)
+    if se == 0:
+        return r0 - rounding, r0 + rounding     # a constant contrast: no sampling spread to studentise
     tail = _tail(tests, level)
     rows = np.random.default_rng(len(c)).integers(0, len(c), (round(100 / tail), len(c)))
     t_star = (c[rows].mean(1) - c.mean()) / (c[rows].std(1, ddof=1) / math.sqrt(len(c)))
     low, high = np.quantile(t_star, [tail, 1 - tail]) * se / y.mean()
-    rounding = 4 * np.finfo(float).eps * (np.abs(x).mean() + abs(r0) * np.abs(y).mean()) / abs(y.mean())   # of mean(c)
     return float(r0 + min(low, high) - rounding), float(r0 + max(low, high) + rounding)
 
 
