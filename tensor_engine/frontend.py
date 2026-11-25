@@ -1303,7 +1303,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
         for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
             # the example its stream positions were read on; another draw can fail the full Kimi K3 replica's KDA
-            # gradients by 2e-10 relative, roundoff the check's budget does not bound (todo)
+            # gradients by 2e-10 relative, roundoff the check's budget does not bound (todo P0.10.2)
             with _fixed_rng(3):
                 inputs = example(model)
             _check_stack_edges(model, inputs, stack_members, streams)     # (widths are the base's)

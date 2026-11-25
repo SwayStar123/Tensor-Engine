@@ -488,8 +488,8 @@ class Derivation(DesiderataReport):
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there. A stream member's row is every
-        layer's, so its violation also fails where the stream's depth grows: its layers then differ in scale, and a
-        reading over them mixes the first block's with the others'."""
+        layer's, so its violation also counts where the stream's depth grows (an over-approximation: the layers may then
+        differ in scale, and a reading over them mixes the first block's with the others')."""
         def failing(v: Violation) -> bool:
             if v.excess.at(rates) > 0:
                 return True

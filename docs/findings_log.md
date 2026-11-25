@@ -19,8 +19,9 @@ on cl-train-v44 with #421 restored.
   (entries O(1)) mapped onto the unit sphere (n^-1/2) breaks `stream_map.KEEPS_SCALE`; the derivation reported it, but
   only along width, its excess's ray. Every layer after the first then differs from it, so a depth reading over
   L ≪ n layers falls like L^-1/2 (sqrt((1 + (L - 1)/n) / L)). `Derivation.unsound_along` now counts a stream member's
-  violation where its stream's depth grows: those rows are undetermined, naming the premise. Open: the theory of a map
-  whose scale differs from its start's (nGPT normalises its embedding and is unaffected).
+  violation where its stream's depth grows (an over-approximation for any stream member's violation): those rows are
+  undetermined, naming the premise. Open: the theory of a map whose scale differs from its start's (nGPT normalises
+  its embedding and is unaffected).
 - **A sphere layer before a zero-init MLP** (4, along width): a step-0 crossover the engine's onset orders predict
   (`onset.orders`: n^-1, n^-3/2 at step 0, then the steady init reading); the fuzzer compares with the steady one.
   A referee reading, not a coefficient.

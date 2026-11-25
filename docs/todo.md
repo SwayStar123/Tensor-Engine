@@ -382,11 +382,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its use, eps against the statistic it is added to, decay at its equilibrium radius); a zero-init class's decay (a
     second-step check); `verify` does not run the `UserModule` assumption checks; refused: a declared SOAP spread,
     nGPT's plain-torch trace.
-  - Archfuzz depth / stream (findings 2026-11-25), open: a stream map whose scale differs from its start's
-    (undetermined now); gradient rows upstream of a zero-init weight's grown backward read at step 0 against the steady
-    reading (compare `onset.orders` step 0); the graph check's budget does not bound a recurrence's roundoff (the
-    full Kimi K3 KDA gradients, 2e-10 relative on some draws: its deeper build is seeded); unshrunk single-module
-    candidates (seeds 204, 430).
+  - Archfuzz depth / stream (findings 2026-11-25), open:
+    - a stream map whose scale differs from its start's (undetermined now);
+    - gradient rows behind a zero-init weight's grown backward read at step 0 against the steady reading
+      (`onset.orders` step 0);
+    - the graph check's budget does not bound a recurrence's roundoff (full Kimi K3 KDA, 2e-10 relative on some
+      draws: the deeper build is seeded);
+    - unshrunk single-module candidates (seeds 204, 430).
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
