@@ -285,6 +285,9 @@ class Act(Primitive):
     def value_preserving_inputs(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
 
+    def identity_at_init(self, op):
+        return ACTIVATIONS[op.attrs["fn"]].preserves_values
+
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
