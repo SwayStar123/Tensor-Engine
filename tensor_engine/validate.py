@@ -1225,8 +1225,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     Returns:
         A check for every measured tensor and parameter quantity (at a first step, also every stepped class's
         displacement and own change: `_update_checks`, `own_bounded`); one measured across a crossover of its derived
-        exponent (`Derivation.crossed_along`, at the measured ``step``) is undetermined (`Check.undetermined`), not
-        compared.
+        exponent (`Derivation.crossed_along`, at the measured ``step``; a first-step row also its first step's,
+        `first_step_crossings`) is undetermined (`Check.undetermined`), not compared.
 
     Assumptions:
         Measurements execute :class:`torch_model.GraphModel`; comparison uses the
@@ -1439,6 +1439,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                     # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
                     # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
                     m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step)
+                    if first is not None:
+                        own_crossed += first_step_crossings(derived, name, first, param_geometry(graph), axis, ratios)
             except UNSOLVED as error:
                 unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
                           f"{type(error).__name__}: {error}")
@@ -1990,8 +1992,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 return _recorded_values(stepper, t.name, position, role)
 
                             # traced modules tie no depth (`trace`), so no use's inputs coincide at init
-                            _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values, size,
-                                               first=False)
+                            _verify_use_counts(d.graph, _expected_uses(counted, traced.ratios(scale)), input_values,
+                                               size, first=False)
                         if step == 0:
                             # per engine parameter, its copies' executed stack blocks (None outside)
                             blocks: dict[str, dict] = {}
@@ -2314,6 +2316,17 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     return out, skipped
 
 
+def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, geometry, axis: str, ratios) -> list:
+    """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``: its first step's rank
+    (`step_one_rank`) and its uses' step crossovers (`solve.step_crossovers`); ``geometry``: `param_geometry`'s."""
+    r = d.params[name]
+    one = (step_one_rank(r.geometry) if r.param.is_matrix and reads_rank(optimizer.transform_for(r.param, r.geometry))
+           else None)
+    found = (() if one is None else one.crossovers_at(name)) + tuple(
+        c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
+    return [c for c in found if c.axis == axis and c.applies(1) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
+
+
 def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads: Derivation,
                    executed: Executed) -> list:
     """Each stepped class's first stored displacement, made effective by its multiplier (shared by the lr and multiplier
@@ -2372,11 +2385,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                     offset = offset + rate * (seed_slopes(x, gradient, _POWER["param"],
                                                           varying=("param", name) in executed.varying) - c.engine)
                     stated = c.stated
-        one = step_one_rank(r.geometry) if r.param.is_matrix and reads_rank(transform) else None
-        found = (() if one is None else one.crossovers_at(name)) + tuple(
-            c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
-        if crossed := [c for c in found if c.axis == axis and c.applies(1)
-                       and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]:
+        if crossed := first_step_crossings(d, name, optimizer, geometry, axis, ratios):
             why.append(f"measured across its first step's crossover: {'; '.join(map(str, crossed))}")
         eps = optimizer.eps(r, alpha)
         if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING

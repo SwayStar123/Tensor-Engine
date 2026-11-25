@@ -1,14 +1,15 @@
 """The lr-power harness (`experiments/lr_power.py`): its detection logic reads the plant's sign, and a +-1/2 plant run
-through its own planting and execution yields a well-formed record."""
+through its own planting and execution yields a well-formed record; SOAP's update rows on the zoo's attention output
+projections, a null miss its runs found."""
 from fractions import Fraction
 
 import pytest
 
 from experiments import lr_power as lp
 from experiments.conformance_coverage import zoo_cases
-from tensor_engine import SGD
+from tensor_engine import SGD, SOAP, validate
 from tensor_engine.coverage import Cell
-from tensor_engine.validate import Check
+from tensor_engine.validate import SMALL_SIZES, STACK_RATIOS, Check, gate
 from tensor_engine.verification import Outcome
 
 
@@ -42,3 +43,17 @@ def test_a_planted_run_through_the_harness_is_a_well_formed_record():
     assert {"status", "detected", "excluded", "failing", "misattributed", "failed_lr", "refused", "seeds"} <= set(record)
     assert record["status"] in {o.value for o in Outcome}
     assert not record["detected"] or (record["status"] == "failed" and record["failing"])
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "lr-conformance lead; docs/todo.md 'lr detection': DAMPING_ABOVE_ROUNDOFF fails at step 1: float32 eigh on the "
+    "attention output's steep spectrum (σ2/σ1 ≈ 3e-2); a float64 replay gives exactly √r/n"))
+@pytest.mark.parametrize("case, name", [("zoo_gpt", "h.0.c_proj.weight"), ("zoo_llama", "blocks.0.wo.weight")])
+def test_soap_update_row_of_an_attention_output_conforms(case, name):
+    """Its first displacement along width conforms (gated as `coverage` gates a cell)."""
+    case = next(c for c in zoo_cases() if c.name == case)
+    traced, derivation, rules, optimizer = case.freeze(SOAP)
+    result = validate.module_conformance(case.build, case.example, traced, derivation, rules, optimizer, seeds=4,
+                                         axes=["width"], ratios={"depth": STACK_RATIOS})
+    (row,) = [c for c in result["width"] if (c.quantity, c.name) == ("update", name)]
+    assert gate([row], SMALL_SIZES, result.level) == ([], [])
