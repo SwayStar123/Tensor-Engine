@@ -78,9 +78,10 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # An entry is `file::test` (every parametrisation) or a full node id with parameters (that case only), the other
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
+    "test_coverage_misses.py::test_the_zoo_llama_misses_its_grouped_query_score_change_along_width",
     "test_coverage_misses.py::test_vitmoe_misses_three_classes_own_steps_along_depth",
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
-    "test_conformance_coverage.py::test_the_replica_fails_along_width_only_its_listed_cells",
+    "test_conformance_coverage_replica.py::test_the_replica_fails_along_width_only_its_listed_cells",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",
