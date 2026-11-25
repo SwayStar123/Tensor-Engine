@@ -48,6 +48,7 @@ from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 from tests.conftest import is_slow
 from tests.known_misses import listed
+from tests.rank_counts import first_rank_crossed
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -614,7 +615,10 @@ def test_mlp_width_tangent_step(opt):
     transform's step size)."""
     checks = conformance(mlp(), opt, "width", **{**MLP_KWARGS, "seeds": powered_seeds(9)})   # 9 needed
     assert measured(checks) == expected_quantities(mlp(), first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    # a class whose lone first step refuses its tangent projection (`validate._class_changes`) has no own change
+    unread = [c for c in checks if c.undetermined is not None]
+    assert all(c.quantity == "own" and "its own step alone does not execute" in c.undetermined for c in unread)
+    assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish", "abs", "leaky_relu"])
@@ -1801,8 +1805,14 @@ def _case_checks(kind, axis, opt):
 
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
 def test_primitive_case(kind, axis, opt):
-    """The run conforms: no check fails or is underpowered."""
-    assert gate(_case_checks(kind, axis, opt), _cases()[kind].allowance) == ([], [])
+    """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
+    displacements whose step-one rank reading changes exponent inside the ratios (`tests.rank_counts`)."""
+    checks, d = _case_run(kind, axis, opt)
+    case = _cases()[kind]
+    crossed = first_rank_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS),
+                                 validate.SMALL_SIZES)
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == {("update", n) for n in crossed}
+    assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations is not tuple))
@@ -1849,9 +1859,11 @@ def test_routed_experts_run_in_the_fast_tier():
     deviations resting on an assumption this run states (`Deviation.rests_on`: Muon's) are seen in it."""
     case = _cases()["route"]
     assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
-    checks = _case_checks("route", "experts", "muon")
-    own = [d for d in case.deviations() if d.rests_on in checks[0].stated and d.axis in (None, "experts")]
-    assert own and gate(checks, case.allowance) == ([], [])
+    checks, d = _case_run("route", "experts", "muon")
+    own = [dev for dev in case.deviations() if dev.rests_on in checks[0].stated and dev.axis in (None, "experts")]
+    crossed = first_rank_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"], validate.SMALL_SIZES)
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == {("update", n) for n in crossed}
+    assert own and gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
     assert stale([checks], own, case.allowance) == []
 
 
@@ -2068,7 +2080,9 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
         except DerivationError:
             return True, None
     assert measured(checks) == measured(base_checks)
-    if validate.fired(checks, allowance):
+    # a row without an exponent in the baseline too detects nothing
+    baseline_open = {(c.quantity, c.name) for c in base_checks if c.undetermined is not None}
+    if validate.fired([c for c in checks if (c.quantity, c.name) not in baseline_open], allowance):
         return True, None
     label = f"{kind} {rule} {sign:+d}/2"
     return False, _unexplained(label, base_checks, base_d, checks, d, allowance)

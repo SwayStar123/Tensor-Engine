@@ -238,6 +238,29 @@ def test_a_raw_sphere_step_reaching_its_radius_is_undetermined():
     assert "excess over the step is not bounded" in _raw_sphere(0.3)["update", HIDDEN].undetermined
 
 
+@pytest.mark.parametrize("batch", [8, 1])
+def test_the_first_steps_action_gain_is_the_update_gain_at_its_rank(batch):
+    """The Muon preset's hidden matrix: its first step's gain over its rules' (`_first_gain`) is the flat update's gain
+    at the first step's counted rank (8 rows; rank one, one use, at batch 1) less the full rank's (`rules.update_gains`,
+    read here at those ranks), nonzero; its own row reads it, with no rank-one lift bound on top, and conforms."""
+    from tensor_engine.calculus import ExactRank
+    from tensor_engine.rules import update_gains
+    from tensor_engine.exponents import mono_max
+    graph = validate.at_measurement(mlp(), BASE, {}, batch=batch, seq=1)
+    d = derive_for(graph, MUON, init_independent_of=("depth",))
+    r = d.params[HIDDEN]
+    fi, fo = r.geometry.read_fan_in, r.param.fan_out
+    first = MUON.with_settings_for(r.param, r.geometry, moving=True, rank="auto").first_step_probe()
+    expected = (mono_max(update_gains(fi, fo, first.structure_for(r.param, r.geometry),
+                                      rank=ExactRank(step_one_rank(r.geometry).size)))
+                - mono_max(update_gains(fi, fo, MUON.structure_for(r.param, r.geometry), rank=None)))
+    assert validate._first_gain(d, HIDDEN, MUON, "width") == expected != Mono()
+    checks = {(c.quantity, c.name): c for c in conformance(mlp(), MUON, "width", **{**KWARGS, "batch": batch})}
+    own = checks["own", HIDDEN]
+    assert own.undetermined is None and own.bound is None and validate.FIRST_STEP_ROW_SPACE in own.stated
+    assert own.failure(SMALL_SIZES, _level(checks.values())) is None
+
+
 def test_a_first_step_below_the_full_rank_moves_the_own_action_by_its_gain():
     """The Muon preset's polar rule reads a full rank; its 8-row first step runs rank 8 below the fans: a smaller entry
     (`first_update`) and the flat gain at that rank (`_first_gain`), which the polar step's rank-free change cancels:
@@ -246,7 +269,8 @@ def test_a_first_step_below_the_full_rank_moves_the_own_action_by_its_gain():
     d = derive_for(graph, MUON, init_independent_of=("depth",))
     alpha = parameterize(d, MUON)[HIDDEN].multiplier
     uses = [op.output.name for op in param_uses(d.graph, HIDDEN)]
-    scales = first_scales(d, HIDDEN, MUON, alpha, d.params[HIDDEN].grad)
+    gain = validate._first_gain(d, HIDDEN, MUON, "width")
+    scales = first_scales(d, HIDDEN, MUON, alpha, d.params[HIDDEN].grad, gain)
     assert first_update(d, HIDDEN, MUON, alpha, d.params[HIDDEN].grad) != d.params[HIDDEN].mu
     assert own_change(d, HIDDEN, "width", uses, scales) == own_change(d, HIDDEN, "width", uses)
     checks = _graph_checks("muon")

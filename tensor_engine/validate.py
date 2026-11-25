@@ -41,9 +41,9 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
-                          SMALL_POLAR_RETRACTION, SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION,
-                          GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
+                          FIRST_STEP_ROW_SPACE, NORM_EPS_DOMINANCE, SMALL_POLAR_RETRACTION, SPREAD_ATTENTION,
+                          UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated, Structure)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .calculus import Manifold, Optimizer, Stiefel, reads_rank, step_degree, step_one_rank
 from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
@@ -1010,7 +1010,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         if rules.keys() != rendered:
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
-    out, executed, retraction = {}, {}, {}
+    out, executed, retraction, unread = {}, {}, {}, {}
     earliest = earliest_layer(graph)
     flags, residues, pooled = _null_flags(d, step), {}, {}
     uses = _class_uses(d, rules)
@@ -1081,7 +1081,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             _, found = model(None, record=True, inputs=inputs)
                         return None, {t: found[t] for ts in uses.values() for t in ts}
                     engine = {id(p): key.rsplit("__", 1)[0] for key, p in model.params.items()}
-                    for key, change in _class_changes(model, engine, rules, groups, None, probe, uses)[0].items():
+                    owns, skipped = _class_changes(model, engine, rules, groups, None, probe, uses)
+                    unread.update({key: why for key, why in skipped.items() if key[0] == "own"})
+                    for key, change in owns.items():
                         acc.setdefault(key, []).append(change)
                         if key[0] == "own":     # pooled over its uses' recorded copies
                             pooled.setdefault(key, set()).add((ratio, sum(len(rec[t]) for t in uses[key[1]])))
@@ -1121,7 +1123,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     edit_rules=edit_rules, step=step, seed_offset=seed_offset, init_law=init_law)
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
-    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), _by_ratio(retraction, ratios))
+    out = {ratio: {key: v for key, v in by_key.items() if key not in unread} for ratio, by_key in out.items()}
+    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), _by_ratio(retraction, ratios),
+                                   MappingProxyType(unread))
 
 
 def _by_ratio(found: Mapping[str, Mapping[float, float]], ratios) -> Mapping[str, tuple[float, ...]]:
@@ -1168,6 +1172,8 @@ class Executed:
     # per radially retracted class, at each ratio its largest first step over its radius before that retraction
     # (`_retraction_share`)
     retraction: Mapping[str, tuple[float, ...]] = field(default_factory=lambda: MappingProxyType({}))
+    # the first-step rows a seed's class probe could not read (`_class_changes`), with why: undetermined
+    unread: Mapping[tuple[str, str], str] = field(default_factory=lambda: MappingProxyType({}))
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1388,13 +1394,17 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity in CLASS_QUANTITIES:
             m = mono_max([d.delta[t.name] for t in graph.loss_inputs if d.delta.get(t.name) is not None])
         elif quantity == "own":
-            first = executed.first_step
-            scales = None if first is None else first_scales(derived, name, first, rules[name].multiplier,
-                                                              grads.params[name].grad)
+            first, own_stated = executed.first_step, ()
+            gain = Mono() if first is None else _first_gain(derived, name, first, axis)
+            scales = gain if isinstance(gain, Undetermined) else None if first is None else first_scales(
+                derived, name, first, rules[name].multiplier, grads.params[name].grad, gain)
+            if gain != Mono() and not isinstance(gain, Undetermined):
+                own_stated = (FIRST_STEP_ROW_SPACE,)
             try:
                 unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
-                if unread is None:
-                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, first, scales, step=step)
+                if unread is None:     # its first step's rank, rank-one included, is in its scales: no lift bound
+                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None if scales else first,
+                                                            scales, step=step)
             except UNSOLVED as error:
                 unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
                           f"{type(error).__name__}: {error}")
@@ -1432,9 +1442,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
+        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
+            own_stated if quantity == "own" else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
+    seeds = len(next(iter(data[ratios[0]].values())))
+    checks += [Check(*key, math.nan, math.nan, math.nan, seeds, undetermined=why)
+               for key, why in executed.unread.items()]
     return checks + _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
 
 
@@ -1509,31 +1523,37 @@ def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient
     return r.mu - sized + first
 
 
-def _first_gain(d: Derivation, name: str, optimizer: Optimizer) -> Mono:
-    """The action gain ``name``'s first step adds over its rules' where it runs another rank (`step_one_rank`): the
-    flat step's gain over its counted rank (`rules.update_gains`) at the two ranks; zero where its entry reads none."""
+def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mono | Undetermined:
+    """The action gain ``name``'s first step adds over its rules': the update's gain (`rules.update_gains`, its
+    structure and rank cap) with its rank read off the first step's counts ("auto", `step_one_rank`) less the gain at
+    the rank its rules read; zero where they agree. Undetermined where the counts are not declared, or where a sign
+    step's P_eff grows along ``axis`` (as `bounds.rank_one_lifts` refuses it)."""
     r = d.params[name]
-    if not (r.param.is_matrix and reads_rank(optimizer.transform_for(r.param, r.geometry))):
-        return ONE
-    if (one := step_one_rank(r.geometry)) is None:
-        return ONE
-    first = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank=one.rank).first_step_probe()
+    if not r.param.is_matrix:
+        return Mono()
+    if step_one_rank(r.geometry) is None:
+        return Undetermined("its first step's rank counts are not declared")
+    first = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="auto").first_step_probe()
     positions = mono_max([op.attrs.get("action_positions", op.attrs.get("positions")) or ONE
                           for op in param_uses(d.graph, name)])
+    structures = [opt.structure_for(r.param, r.geometry) for opt in (first, optimizer)]
+    if Structure.SIGN in structures and positions.get(axis) != 0:
+        return Undetermined(f"its sign reading's declared P_eff {positions} grows along {axis}")
 
-    def gain(opt):
-        return mono_max(update_gains(r.geometry.read_fan_in, r.param.fan_out, opt.structure_for(r.param, r.geometry),
-                                     positions=positions, rank=opt.rank_for(r.param, r.geometry)))
-    return gain(first) - gain(optimizer)
+    def gain(opt, structure):
+        return mono_max(update_gains(r.geometry.read_fan_in, r.param.fan_out, structure, positions=positions,
+                                     rank=opt.rank_for(r.param, r.geometry)))
+    return gain(first, structures[0]) - gain(optimizer, structures[1])
 
 
-def first_scales(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient) -> Mapping | Undetermined:
-    """``d.scales`` with ``name``'s update at its first step's (`first_update`) and, where that step runs another rank
-    than its rules read, the action gain that rank adds (`_first_gain`): what its own change reads there."""
+def first_scales(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
+                 gain: Mono = Mono()) -> Mapping | Undetermined:
+    """``d.scales`` with ``name``'s update at its first step's (`first_update`), moved by the action ``gain`` its
+    first step's rank adds (`_first_gain`): what its own change reads there."""
     u = first_update(d, name, optimizer, alpha, gradient)
     if isinstance(u, Undetermined):
         return u
-    return {**d.scales, name: replace(d.scales[name], mu=u + _first_gain(d, name, optimizer))}
+    return {**d.scales, name: replace(d.scales[name], mu=u + gain)}
 
 
 def engine_slope(m, axis, ratios) -> float:
@@ -2020,6 +2040,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
+    # a class probe unread at some seed is unread at all (`_class_changes`)
+    out = {ratio: {key: v for key, v in by_key.items() if key not in unchecked} for ratio, by_key in out.items()}
     if first is None:       # no first-step displacement rows: a later step's, or builds of differing rows
         out = {ratio: {key: v for key, v in by_key.items() if key[0] != "update"} for ratio, by_key in out.items()}
         unchecked.update(dict.fromkeys((("update", name) for name in uses), (
@@ -2169,7 +2191,12 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     before, before_uses = read()
     changes, skipped = {}, {}
     for cls in dict.fromkeys(engine[id(g["params"][0])] for g in groups if g["lr"]):
-        stepped, stepped_uses = change(groups, cls)
+        try:
+            stepped, stepped_uses = change(groups, cls)
+        except UnsupportedMeasurementError as error:     # its lone step refuses (a tangent projection's conditioning)
+            skipped.update(dict.fromkeys(((q, cls) for q in ("step", "own")),
+                                         f"its own step alone does not execute: {error}"))
+            continue
         if before is not None:
             changes["step", cls] = _rms([_change(x, y) for x, y in zip(stepped, before)])
         if cls in uses:     # (an unstepped class's reason: `_unstepped_reasons`)

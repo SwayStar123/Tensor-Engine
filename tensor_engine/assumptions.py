@@ -1887,6 +1887,11 @@ BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
     "orthogonalities the limit is not shown to supply) bounds the share by 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; "
     "a consumer's backward built from its own forward output (a loss on W y) can make it Theta(1), not ~1/n "
     "(measured: tests/test_transpose_bounds.py, width 512)")
+FIRST_STEP_ROW_SPACE = Stated(
+    "first step row space",
+    "a first step running another rank than its rules read acts on the measured inputs with the update's gain at that "
+    "rank (`rules.update_gains`): exact where those inputs lie in the first update's row space, its rank set by the "
+    "rows per step (r = B T uses <= the fans), as the first step's own inputs do; not derived where a fan sets it.")
 SMALL_POLAR_RETRACTION = Stated(
     "small polar retraction",
     "a first step retracted onto a Stiefel manifold (s x polar) moves the weight no farther than the step itself to "
