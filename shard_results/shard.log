@@ -1,0 +1,89 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1966 items]
+
+........................................................................ [  3%]
+.............................x.......................................... [  7%]
+....................................xxxxxxxxxxxxxxx.........x........... [ 10%]
+........................................................................ [ 14%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 25%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 36%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+.....................................................x.................. [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 69%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 80%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+......................                                                   [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_release_train.py: 62 warnings
+tests/test_release_dryrun.py: 24 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py: 24 warnings
+tests/test_release_dryrun.py: 4 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_liveness.py::test_demand_matches_autograd[0-conv1d_same_even_dilated]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:107: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+tests/test_release_train.py::test_sparse_moe_runs_forward_and_backward_under_bf16_autocast
+  /usr/local/lib/python3.13/site-packages/torch/nn/functional.py:3012: UserWarning: Mismatch dtype between input and weight: input dtype = c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/layer_norm.cpp:347.)
+    return torch.rms_norm(input, normalized_shape, weight, eps)
+
+tests/test_tp_exact_zeros.py::test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps[1]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=25230) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+561.12s call     tests/test_primcheck_coverage_b.py::test_checked_replays
+438.29s call     tests/test_fuzz.py::test_full_sweep_on_a_recipe_with_every_axis
+425.50s call     tests/test_primcheck_coverage_a.py::test_checked_replays
+334.88s call     tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+317.81s call     tests/test_primcheck_coverage_controls_witnesses.py::test_witnesses_come_only_from_checked_queries
+288.88s call     tests/test_release_train.py::test_engine_arm_executes_every_lint_fix[deepseek]
+286.36s setup    tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+283.33s call     tests/test_primcheck_coverage_c.py::test_checked_replays
+167.91s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[scaled]
+166.51s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_along_seq[plain]
+163.10s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_along_seq[scaled]
+163.02s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_along_seq[norm_unit]
+162.43s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[norm_unit]
+159.54s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[plain]
+142.89s call     tests/test_precision_accumulation.py::test_conformance[softmax-weighted gradient]
+========= 1948 passed, 18 xfailed, 121 warnings in 3003.49s (0:50:03) ==========
