@@ -1,14 +1,15 @@
-"""`fixpoint._Cells` and `_least_candidates` against their direct definitions on random arrangements: the LP-saving
-split (witness points, points past a hyperplane, reused empty certificates) finds the same cells, in the same order,
-as one exact LP per sign of every key; each cell's least candidate is the per-cell rule's."""
+"""`fixpoint._Cells`, `_least_candidate` and `_by_cells` against their direct definitions on random arrangements: the
+LP-saving split (witness points, points past a hyperplane, reused empty certificates) finds the same cells, in the same
+order, as one exact LP per sign of every key; each cell's least candidate is the per-cell rule's; the first jump is the
+double loop's; stopping at the first +oo cell changes no outcome."""
 import random
 from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Mono, fixpoint
+from tensor_engine import Mono, exponents, fixpoint
 from tensor_engine._parametric_affine import _strict_witness_uncached
-from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.exponents import mono_max, mono_min, ray_label
 from tensor_engine.fixpoint import _Cells, _least_candidate, _piece
 
 AXES = ["a", "b", "c", "d"]
@@ -77,14 +78,17 @@ def test_a_certificate_support_is_itself_empty(seed):
 
 
 def _per_cell(cells: _Cells, sign, candidates, groups):
-    """The least candidate at least 0 in every group's set on one cell, each sign read through the form's key."""
+    """The least candidate at least 0 in every group's set on one cell (each piece (a, c)'s pre-fixed set c + a v <= v),
+    each sign read through the form's key."""
     def signed(f):
         key, lead = cells._key(f)
         return 0 if key is None else lead * sign[cells.keys[key]]
 
     def holds(k, piece):
-        f, side = _piece(k, piece)
-        return signed(f) * side >= 0
+        a, c = piece
+        if signed(k) < 0:
+            return False
+        return signed(c) <= 0 if a == 1 else signed(k - c / (1 - a)) * (1 if a < 1 else -1) >= 0
     found = [k for k in candidates if signed(k) >= 0 and all(any(holds(k, p) for p in g) for g in groups)]
     return next((k for k in found if all(signed(k - o) <= 0 for o in found)), None)
 
@@ -128,50 +132,45 @@ def test_the_first_jump_is_the_double_loops(seed):
     assert _first_jump(cells, random_values) is not None and _first_jump(cells, largest) is None
 
 
-@pytest.mark.parametrize("seed", range(12))
-def test_a_jump_at_the_last_cell_found_is_the_double_loops_on_the_cells_so_far(seed):
-    rng = random.Random(seed)
-    axes = AXES[:rng.randint(2, 4)]
-    picks = _forms(rng, axes, 3)
-    cells = _Cells(axes, picks + [a - b for a in picks for b in picks])
-    values = []
-    while cells.more():
-        values.append(rng.choice(picks))
-        last = len(values) - 1
-        pairs = [(i, last) for i in range(last)] + [(last, j) for j in range(last)]
-        assert cells.jumps_at(values) == any(
-            values[i] != values[j] and all(f in (o, 0) for o, f in zip(cells.signs[i], cells.signs[j]))
-            and cells.sign(cells.signs[j], values[i] - values[j]) for i, j in pairs)
-
-
 def _outcome(run):
+    """(what ``run`` returned or raised, with the text; the search steps it charged)."""
+    taken = exponents._steps()
     try:
-        return "solved", run()
+        found = "solved", str(run())
     except Exception as error:      # noqa: BLE001 -- the outcome compared, whatever it is
-        return type(error).__name__, str(error)
+        found = type(error).__name__, str(error)
+    return found, exponents._steps() - taken
 
 
-@pytest.mark.parametrize("seed", range(20))
-def test_stopping_at_the_cell_that_settles_a_parametric_equation_changes_nothing(seed, monkeypatch):
-    """x = max over groups of min over pieces c + a x with another variable y as a parameter: the outcome (solution or
-    refusal, with its text) is the one every cell's value gives: a +oo runs the check at y = 0, then refuses; a jump
-    refuses; else the cells' solution."""
-    rng = random.Random(seed)
-    groups = [[Mono.from_dict({**{a: rng.randint(-2, 2) for a in AXES[:2]}, "y": rng.randint(0, 1),
-                               "x": Fraction(rng.choice([0, 1, 2, 3])) / 2}) for _ in range(rng.randint(1, 2))]
-              for _ in range(rng.randint(2, 3))]
-    scale = mono_max([mono_min(g) for g in groups])
-    read = []       # the outer call's (cells, value of a cell)
-    real = fixpoint._least_candidate
-    monkeypatch.setattr(fixpoint, "_least_candidate", lambda cells, *rest: read.append((cells, real(cells, *rest)))
-                        or read[-1][1])
-    early = _outcome(lambda: fixpoint._by_cells("x", scale, frozenset({"x", "y"}), []))
-    cells, value = read[0]
-    while cells.more():
-        pass
-    values = [value(sign) for sign in cells.signs]
-    if None in values or cells.jump(values):
-        at_zero = _outcome(lambda: fixpoint._at_zero("x", scale, ["y"], []))
-        assert early[0] == ("_Parametric" if at_zero[0] == "solved" or None not in values else at_zero[0])
-    else:
-        assert early[0] not in ("_Parametric",)
+def test_stopping_at_the_first_infinite_cell_changes_nothing(monkeypatch):
+    """x = max over groups of min over pieces c + a x, with or without another variable y as a parameter: the outcome
+    (solution or refusal with its text, and the search steps charged) is master's rule read on every cell (values by
+    the per-cell rule): a draw with no +oo cell reads every cell; with y, a +oo cell runs the check at y = 0, then
+    refuses; without, the first +oo cell diverges. Some draws stop before the last cell."""
+    stopped = 0
+    for seed in range(40):
+        rng = random.Random(seed)
+        groups = [[Mono.from_dict({**{a: rng.randint(-2, 2) for a in AXES[:2]}, "y": rng.randint(0, 1),
+                                   "x": Fraction(rng.choice([0, 1, 2, 3])) / 2}) for _ in range(rng.randint(1, 2))]
+                  for _ in range(rng.randint(2, 3))]
+        scale = mono_max([mono_min(g) for g in groups])
+        read = []       # the outer call's (cells, candidates, groups)
+        real = fixpoint._least_candidate
+        monkeypatch.setattr(fixpoint, "_least_candidate", lambda *args: read.append(args) or real(*args))
+        early = _outcome(lambda: fixpoint._by_cells("x", scale, frozenset({"x", "y"}), []))
+        monkeypatch.setattr(fixpoint, "_least_candidate", real)
+        cells, candidates, split = read[0]
+        found = len(cells.signs)
+        while cells.more():
+            pass
+        stopped += found < len(cells.signs)
+        values = [_per_cell(cells, sign, candidates, split) for sign in cells.signs]
+        if None not in values:      # read to the last cell: master's rule from there on
+            assert found == len(cells.signs)
+        elif "y" in str(scale):
+            at_zero, steps = _outcome(lambda: fixpoint._at_zero("x", scale, ["y"], []))
+            assert early[1] == steps
+            assert early[0] == at_zero if at_zero[0] not in ("solved", "Jumps") else early[0][0] == "_Parametric"
+        else:
+            assert early[0][0] == "Diverges" and ray_label(cells.ray(values.index(None))) in early[0][1]
+    assert stopped

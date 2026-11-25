@@ -305,19 +305,12 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
     cells = _Cells(axes, forms)
     value = _least_candidate(cells, candidates, groups)
     parameters = sorted(w for w in variables - {v} if w in axes)
-    values, decided = [], None      # the cells in order, up to the first that settles the outcome below
+    values = []     # the cells in order, up to the first +oo: with parameters, it decides; without, it diverges
     while cells.more():
         values.append(value(cells.signs[-1]))
         if values[-1] is None:
-            break       # with parameters, +oo on a cell; without, the first such cell diverges
-        if parameters and decided is None and cells.jumps_at(values):
-            try:        # a jump: the rest's values matter only through a +oo, so only if 0 decides
-                _at_zero(v, scale, parameters, eliminated)
-                decided = True
-                break
-            except Exception:       # noqa: BLE001 -- a +oo on a later cell would raise it: read them all
-                decided = False
-    if parameters and (None in values or decided or cells.jump(values)):
+            break
+    if parameters and (None in values or cells.jump(values)):
         if None in values:
             _at_zero(v, scale, parameters, eliminated)
         with message():
@@ -418,6 +411,7 @@ class _Cells:
             key, _ = self._key(f)
             if key is not None:
                 self.keys.setdefault(key, len(self.keys))
+        self._keys = list(self.keys)
         simplex = [(tuple(-Fraction(i == j) for j in range(len(axes))), Fraction(0), False) for i in range(len(axes))]
         simplex += [(tuple(Fraction(1) for _ in axes), Fraction(1), False),
                     (tuple(Fraction(-1) for _ in axes), Fraction(-1), False)]
@@ -448,10 +442,9 @@ class _Cells:
     def more(self) -> bool:
         """Find the next cell; False once every one is found. A part is split by its next key, its point deciding one
         side: one or two LPs, not three."""
-        keys = list(self.keys)
         while self._pending:
             rows, sign, point = self._pending.pop()
-            if len(sign) == len(keys):
+            if len(sign) == len(self._keys):
                 node = self._trie
                 for s in sign:
                     node = node.setdefault(s, {})
@@ -459,7 +452,7 @@ class _Cells:
                 self.signs.append(sign)
                 self._rows_of[sign] = rows
                 return True
-            key = keys[len(sign)]
+            key = self._keys[len(sign)]
             at = sum(a * x for a, x in zip(key, point))
             side = (at > 0) - (at < 0)
             found = {side: point}
@@ -507,36 +500,25 @@ class _Cells:
         mins = [next(m for m in g if all(self.sign(sign, m - o) <= 0 for o in g)) for g in _groups(x)]
         return next(m for m in mins if all(self.sign(sign, m - o) >= 0 for o in mins))
 
-    def _holding(self, sign: tuple[int, ...], faces: bool):
-        """The cells found (in order) holding ``sign`` as a face, or (``faces``) the faces of it."""
+    def _holding(self, face: tuple[int, ...]):
+        """The cells found (in order) holding ``face`` as a face."""
         def walk(node: dict, depth: int):
-            if depth == len(sign):
+            if depth == len(face):
                 yield from (node[None],) if None in node else ()
                 return
-            s = sign[depth]
-            for t in (((s, 0) if s < 0 else (0, s) if s > 0 else (0,)) if faces else (-1, 0, 1) if s == 0 else (s,)):
-                if t in node:
-                    yield from walk(node[t], depth + 1)
+            for s in (-1, 0, 1) if face[depth] == 0 else (face[depth],):
+                if s in node:
+                    yield from walk(node[s], depth + 1)
         return walk(self._trie, 0)
-
-    def _differ(self, values: list, cell: int, face: int) -> bool:
-        """Whether the cells' ``values`` differ on the face ``face`` of ``cell``."""
-        return values[cell] != values[face] and bool(self.sign(self.signs[face], values[cell] - values[face]))
-
-    def jumps_at(self, values: list) -> bool:
-        """Whether the values (finite) of the cells found differ on a face held by the last found or one of its."""
-        last = len(values) - 1
-        return (any(self._differ(values, i, last) for i in self._holding(self.signs[last], False))
-                or any(self._differ(values, last, j) for j in self._holding(self.signs[last], True)))
 
     def jump(self, values: list) -> tuple[int, int] | None:
         """The first (a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity."""
         best = None
         for j, face in enumerate(self.signs):
-            for i in self._holding(face, False):
+            for i in self._holding(face):
                 if best is not None and i >= best[0]:
                     break
-                if self._differ(values, i, j):
+                if values[i] != values[j] and self.sign(face, values[i] - values[j]):
                     best = i, j
                     break
         return best
