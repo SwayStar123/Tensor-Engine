@@ -27,6 +27,14 @@
  "tests/test_adam_uniform_constants.py": {
   "fast": 0.1
  },
+ "tests/test_archfuzz.py": {
+  "fast": 9.0,
+  "slow": 250.0
+ },
+ "tests/test_archfuzz_synth.py": {
+  "fast": 10.0,
+  "slow": 20.0
+ },
  "tests/test_assumption_reach.py": {
   "fast": 59.3
  },
