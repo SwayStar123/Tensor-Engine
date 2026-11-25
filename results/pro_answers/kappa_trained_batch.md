@@ -21,7 +21,7 @@ from the measured unigram law of 41.4M FineWeb-Edu sample-100BT train-split GPT-
 | Attention kernel E[A C A^T]: joint Gaussian (q, k) over all step rows. Each held row is drawn conditionally on the step draw, which is exact in law: a block (r, r') depends only on rows r and r' | N: 64 draws (one head of a fresh group) per layer and batch |
 | out.weight: X_ac = Λ√(2/π)[(1−r_R)ρ_a(1_S) − (1−r_c)ρ_a(l_c)] (Prop F corrected), a and b closed forms, Adam eps exact by Lemma E (r(t) by quadrature) | P given the Gram |
 | norm.weight a: Stein form E ζ_a F(M) = Σ_j Cov(ζ_a, M_j) E ∂_j F, M = (m_C, M_R) a (D+1)-dim Gaussian (D ≈ 3400) | identity P; E over M is N (4000 draws, unbiased; half-split spread reported per batch) |
-| norm.weight b = b_coh + b_perp, b_perp = ((K−1−D)/K) vn (1 − δ_ε + λ²) K~_aa (`tp.kappa._perp` at the proxy shape) | P, except δ_ε (≤ 4e-4) evaluated at the median draw: H, ≤ 1e-5 relative |
+| norm.weight b = b_coh + b_perp, b_perp = ((K−2)/K) vn (1 − δ_ε + λ²) K~_aa. This is `tp.kappa._perp` at the proxy shape with the CTO's fix: a gain's gradient fixes one residual direction per readout column, not K−1−D. Batches run before the fix were rescaled by (K−2)/(K−1−D) with their own D (`fix_old.py`) | P, except δ_ε (≤ 4e-4) evaluated at the median draw: H, ≤ 1e-5 relative |
 | Stratum weights P(n) of a held token by its id's count n among the 8192 step ids (finite enumeration) | P given the law; the law's sampling error is a delete-one-shard jackknife, se ≤ 4e-4 absolute (`strata.log`) |
 | The average over the full id pattern and step targets (8192 positions) and over held rows | N: Monte Carlo over batches drawn from the law; this is the non-enumerable part |
 
@@ -45,8 +45,8 @@ The measured law gives P(held id absent from 256×32) = **0.31501 ± 2e-4**; Zip
 | contribution to b_out | 1.12 | 0.44 | 0.26 | 0.30 | 0.36 | 0.50 | 1.04 | 1.74 | 4.52 | 19.74 | 69.67 |
 | contribution to a_norm (×1e-3) | 3.01 | 1.08 | 0.58 | 0.62 | 0.61 | 0.68 | 1.10 | 1.41 | 2.15 | 6.75 | 15.14 |
 
-b_norm is the same per stratum (0.3137): it is b_perp-dominated. The 21% of held tokens whose id appears more than
-128 times (the ~20 most frequent ids) carry 66% of a_out and 90% of b_out. The bulk is coincidence, as expected at
+b_norm is the same in every stratum: it is b_perp-dominated. The 21% of held tokens whose id appears more than 128
+times carry 66% of a_out and 90% of b_out. These are the **7** ids with 8192·p > 128 (referee). The bulk is coincidence, as expected at
 the trained batch.
 
 The functional of a held token depends on more than its own count. It also depends on its context's coincidences:
@@ -58,21 +58,26 @@ means stay a batch average.
 
 ## 3. Results at B = 256, P = 32, K = 50304 (dense)
 
-7 batches (seeds 200–206; 57 344 held tokens; `runs/h256/`, `runs/aggregate_h256.log`). ± is the batch-jackknife
-se (N). "plain" is the mean of batch means. "strat." is Σ_n P(n)·(pooled within-stratum mean), with the exact
-weights.
+7 batches (seeds 200–206; 57 344 held tokens; `runs/h256/`, `aggregate.py`). ± is the batch-jackknife se (N).
+"strat." (**primary**) is Σ_n P(n)·(pooled within-stratum mean), with the exact weights. "plain" is the mean of
+batch means. b_norm carries the corrected b_perp.
 
 | | a | b | κ = E[b]/E[a] |
 |---|---|---|---|
-| out.weight, plain | 19.21 ± 0.19 | 102.0 ± 1.4 | **5.31 ± 0.03** |
-| out.weight, strat. | 18.96 ± 0.10 | 99.7 ± 0.6 | 5.26 ± 0.02 |
-| norm.weight, plain | 0.03355 ± 0.00037 | 0.31370 ± 0.00014 (b_coh 1.2e-5) | **9.35 ± 0.10** |
-| norm.weight, strat. | 0.03311 ± 0.00031 | 0.31370 | 9.47 ± 0.09 |
+| out.weight, strat. | 18.96 ± 0.10 | 99.7 ± 0.6 | **5.26 ± 0.02** |
+| out.weight, plain | 19.21 ± 0.19 | 102.0 ± 1.4 | 5.31 ± 0.03 |
+| norm.weight, strat. | 0.03311 ± 0.00031 | 0.33649 (b_coh 1.2e-5) | **10.16 ± 0.09** |
+| norm.weight, plain | 0.03355 ± 0.00037 | 0.33649 | 10.03 ± 0.11 |
 
-The two estimators differ by 1.3% (a_out) and 2.3% (b_out), about 1–2 joint se. Both are consistent. The stratified
-one is a ratio estimator: its pooled stratum means are biased at O(1/batches), and its stratum counts move with the
-step batch, since one step batch fixes every held token's n. With 7 batches I take the plain mean as primary and the
-gap as an unresolved estimator difference of up to 2%. Per batch: the eps factor of the rest classes is r_R = 0.0058–
+The plain − stratified gap is an exact identity, Σ_j (f̂_j − P_j) m̂_j: sampling noise in the held ids' stratum
+frequencies, mostly the top stratum (f̂ = 0.1213 against P = 0.1173). Post-stratification with exact weights removes
+it, as a control variate does. The stratified estimator's own bias is about 1e-4 relative (referee). My earlier
+"ratio bias" explanation was wrong.
+
+κ_norm is a finite-shape quantity. b_perp is 99.996% of b_norm and is ∝ v·n = σ_W²·n ≈ 1/3 at the proxy; it vanishes
+in the width limit. The width-limit-only ratio b_coh/a_norm is 3.6e-4. κ_norm = 10.16 is the engine's convention,
+"limit a, finite-shape b" (`KAPPA_AT_INIT`), with b_perp at (K−2)/K. The uncorrected (K−1−D)/K gave 9.47, so the fix
+adds 7.3%. Per batch: the eps factor of the rest classes is r_R = 0.0058–
 0.0061, a 0.6% effect included exactly; D = 3338–3465. κ_out per batch is 5.19–5.43.
 
 ## 4. Validation against `tp.kappa.first_steps` (same batches, vocabulary 1024, measured law of the top 1024 ids)
@@ -80,31 +85,35 @@ gap as an unresolved estimator difference of up to 2%. Per batch: the eps factor
 The engine's per-replica rows at V/2, V, 2V (V = 16) were compared with the recursion on the engine's own probe
 batches (`validate.py`, `compare_val.py`):
 
-| role, B | engine(V) − recursion | engine(2V) − recursion | recursion mean | replicas |
-|---|---|---|---|---|
-| out a, B=1 | +0.65 ± 0.18 | +0.28 ± 0.16 | 8.42 | 5 |
-| out b, B=1 | +3.7 ± 1.1 | +1.2 ± 0.7 | 53.2 | 5 |
-| out a, B=2 | +0.49 ± 0.12 | +0.43 ± 0.36 | 13.17 | 2 |
-| out b, B=2 | +1.9 ± 0.5 | +2.3 ± 2.2 | 104.7 | 2 |
-| norm a, B=1 | +0.0003 ± 0.0028 | −0.0005 ± 0.0016 | 0.0183 | 5 |
-| norm b, B=1 | −0.00046 ± 0.00011 | +0.00036 ± 0.00010 | 0.3296 | 5 |
-| norm a, B=2 | −0.0042 ± 0.0029 | −0.0004 ± 0.0007 | 0.0225 | 2 |
-| norm b, B=2 | −0.0011 ± 0.0007 | +0.0004 ± 0.0002 | 0.3220 | 2 |
+| role, B | V/2 | V | 2V | engine's 3-point limit (8f(2V) − 6f(V) + f(V/2))/3 | recursion | replicas |
+|---|---|---|---|---|---|---|
+| out a, B=1 | −0.27 ± 0.39 | +0.65 ± 0.18 | +0.28 ± 0.16 | −0.64 ± 0.20 | 8.42 | 5 |
+| out b, B=1 | +0.58 ± 2.0 | +3.7 ± 1.1 | +1.2 ± 0.7 | −4.0 ± 2.2 | 53.2 | 5 |
+| out a, B=2 | +0.33 ± 0.13 | +0.49 ± 0.12 | +0.43 ± 0.36 | +0.28 ± 1.1 | 13.17 | 2 |
+| out b, B=2 | +3.5 ± 1.5 | +1.9 ± 0.5 | +2.3 ± 2.2 | +3.5 ± 5.2 | 104.7 | 2 |
+| norm a, B=1 | −0.0015 ± 0.0028 | +0.0003 ± 0.0028 | −0.0005 ± 0.0016 | −0.0023 ± 0.0060 | 0.0183 | 5 |
+| norm b, B=1 | −0.0003 ± 0.0009 | −0.00046 ± 0.00011 | +0.00036 ± 0.00010 | +0.0018 ± 0.0004 | 0.3296 | 5 |
+| norm a, B=2 | −0.0012 ± 0.0023 | −0.0042 ± 0.0029 | −0.0004 ± 0.0007 | +0.007 ± 0.007 | 0.0225 | 2 |
+| norm b, B=2 | −0.0007 ± 0.0009 | −0.0011 ± 0.0007 | +0.0004 ± 0.0002 | +0.003 ± 0.002 | 0.3220 | 2 |
 
-The engine-minus-recursion gap halves per doubling of V: for B = 1 out.weight a it is +0.65 at V and +0.28 at 2V,
-where a 1/V particle bias predicts +0.32. The 2V-to-∞ extrapolation, 2·(2V) − V, is −0.09 ± 0.3 for a and −1.3 ± 1.5
-for b, consistent with 0. So the recursion reproduces the engine's limit, units Λ = 256 included, within the engine's
-own particle bias. norm.weight b agrees with the engine to 1e-5 at wd = 0. (N)
+Each column is engine − recursion on the same batches (`runs/compare_val.log`). The validation used the engine's
+checkout b_perp, (K−1−D)/K, on both sides. The gap is not monotone in V. The engine's own three-width limit misses the
+recursion by −0.64 ± 0.20 on out a at B = 1 (−7.6%, 3σ), and −4.0 ± 2.2 on b. At V = 16 the engine's particle series
+is not in its asymptotic regime: its own bounded a_error is 45–1249 against a ≈ 6–14. Supported conclusion (N): the
+recursion agrees with the engine within roughly ±5–10% at B ≤ 2, K = 1024. It is not established that the recursion
+reproduces the engine's limit within the engine's particle bias. norm b agrees per replica to 1e-5 at wd 0 and V = 2V.
 
 **Decoupled decay** (P, with N evidence). Decay changes the line to θ0(1 − cλ) + c u. For both roles the logits are
 affine in c: f = W(c)(g(c) ⊙ ζ), only one factor moves, and ζ does not depend on W or g. So fddot ≡ 0 and the
 network-curvature term r0ᵀfddot still vanishes with decay present. Decay adds −λ f0 to fdot. f0 → 0 in the limit
 (σ_W ∝ n⁻¹), so a and b are unchanged in the limit for both roles. The one place decay enters is the engine's
 finite-shape b_perp of norm.weight, through E[(ψ + λ)² ζ²] = E[ψ²ζ²] + λ² (the cross term is 0 by W → −W symmetry).
-That is +λ² = **+1.00% on b_norm, hence on κ_norm**. Evidence from the engine at B = 1, seeds 0 and 1, wd 0 against
-0.1 (`runs/val_b1_v16_r2*.log`): the out.weight rows are bit-identical (a 6.0879 / 6.5092, b 45.046 / 33.922 in both
-runs) and the norm.weight a rows are identical. The norm.weight b ratio is 1.0117 / 1.0105 in the engine and 1.0100
-in the recursion. The engine's excess is the finite-V particle value of 2λE[ψζ²], whose mean is 0. At the finite
+That is +λ² = **+1.00% on b_norm, hence on κ_norm**. Engine evidence at B = 1, seeds 0 and 1, wd 0 against 0.1
+(`runs/val_b1_v16_r2*.log`):
+- The out.weight rows and the norm.weight a rows are bit-identical at all three V. This is a consistency check of the
+  engine's f0 = 0 convention, not independent evidence.
+- The norm.weight b ratios are 1.0092 / 1.0024 (V/2), 1.0093 / 1.0074 (V) and 1.0117 / 1.0105 (2V), mean 1.0084.
+  The recursion gives 1.0100. The spread is finite-V noise in 2λE[ψζ²], whose mean is 0. At the finite
 proxy, which is outside the engine's estimand, out.weight's own decay would add λ²·vn·(K−1)/K ≈ 3.3e-3 to b_out: 3e-5
 relative.
 

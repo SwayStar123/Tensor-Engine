@@ -1,4 +1,5 @@
-"""Paired comparison engine (2V, V, V/2 rows) - recursion on the same batches, per role and batch size.
+"""Paired comparison engine (V/2, V, 2V rows and the engine's own 3-point limit (8 f(2V) - 6 f(V) + f(V/2)) / 3,
+`KAPPA_PARTICLE_BIAS`) - recursion on the same batches, per role and batch size.
 
     python compare_val.py runs/val_*.json
 """
@@ -21,6 +22,8 @@ def main():
                 for i, width in enumerate(("V/2", "V", "2V")):
                     rows.setdefault((g, x, v["batch"], width), []).append(np.array(e[f"{x}_rep"][i]) - mine)
                 rows.setdefault((g, x, v["batch"], "mine"), []).append(mine)
+                v2, v1, v0 = (np.array(e[f"{x}_rep"][i]) for i in (2, 1, 0))
+                rows.setdefault((g, x, v["batch"], "3-point"), []).append((8 * v2 - 6 * v1 + v0) / 3 - mine)
     for (g, x, b, w), d in sorted(rows.items()):
         d = np.concatenate(d)
         if w == "mine":
