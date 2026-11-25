@@ -104,7 +104,7 @@ from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
-from .lp import (FeasibleRows, Inexact, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness,
+from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
                  rational_point, recession, witness_on)
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues

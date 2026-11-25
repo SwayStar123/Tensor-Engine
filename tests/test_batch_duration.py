@@ -870,7 +870,7 @@ def test_innovations_exclude_a_skewed_stationary_response():
 
 
 DAMPED = [Elementwise(), Elementwise(power=2), Elementwise(moment="block"), Elementwise(power=2, moment="factored"),
-          Kronecker(0.25, 0.25), Kronecker(0.5, 0.5), Rotated(True, True), AdEMAMix(), Corrected()]
+          Kronecker("1/4", "1/4"), Kronecker("1/2", "1/2"), Rotated(True, True), AdEMAMix(), Corrected()]
 
 
 def _damped_records(transform):
