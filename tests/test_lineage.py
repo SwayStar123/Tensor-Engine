@@ -1823,8 +1823,8 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
     # a relu's shared mean over C B = C^2 terms: Var / mean^2 is pi - 1 for relu(z), pi^2 - 1 for relu(z) relu(z'),
     # E[s^2] E[relu^2] / (E[s] E[relu])^2 - 1 = 4 pi E[sigmoid(u)^2] - 1 for sigmoid(u) relu(z) (u, z independent)
     noise = {"feature_reduce": lambda: math.pi - 1, "contract": lambda: math.pi ** 2 - 1,
-             "mix": lambda: 4 * math.pi * _gaussian(lambda u: 1 / (1 + math.exp(-u)) ** 2, 1.0, ()) - 1}[op]() \
-        if source == "shared_mean" else 0.0
+             "mix": lambda: 4 * math.pi * _gaussian(lambda u: 1 / (1 + math.exp(-u)) ** 2, 1.0, ()) - 1
+             }.get(op, float)() if source == "shared_mean" else 0.0
     _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16},
               excess=lambda count: 1 + noise / count ** 2)
 
