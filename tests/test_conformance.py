@@ -1778,10 +1778,10 @@ def _case_checks(kind, axis, opt):
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
 def test_primitive_case(kind, axis, opt):
     """The run conforms: no check fails or is underpowered, but the damped rows the engine reports undetermined (an eps
-    sized on a gradient it only bounds above, or across an eps crossover), each saying why."""
+    sized on a gradient it only bounds above, naming the unattained claims, or across an eps crossover, its premise)."""
     checks = _case_checks(kind, axis, opt)
     undetermined = [c for c in checks if c.undetermined is not None]
-    assert all(c.quantity == "damped" and ("only bounds above" in c.undetermined or " under [" in c.undetermined)
+    assert all(c.quantity == "damped" and ("rests on the unattained `" in c.undetermined or " under [" in c.undetermined)
                for c in undetermined)
     assert gate([c for c in checks if c.undetermined is None], _cases()[kind].allowance) == ([], [])
 

@@ -1123,10 +1123,34 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
-    found: set[int] = set()
+    return frozenset(_unattained_claims(graph, op, used))
+
+
+def _unattained_claims(graph: Graph, op, used) -> dict[int, tuple[str, ...]]:
+    """`_unattained_inputs` with the names of the unattained claims each rests on."""
+    found: dict[int, tuple[str, ...]] = {}
     for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
-        found |= primitives.of(op).unattained_inputs(op, claim, graph)
-    return frozenset(found)
+        for i in primitives.of(op).unattained_inputs(op, claim, graph):
+            found[i] = found.get(i, ()) + (claim.name,)
+    return found
+
+
+def unattained_reasons(d: Derivation, name: str) -> tuple[str, ...]:
+    """What leaves parameter ``name``'s gradient only an upper bound (`unattained_paths` under ``d``'s zero-initialised
+    parameters, as `_attained_by_order`): the unattained claims, or coherent copy sums, cutting its own use or an edge
+    downstream of it. Empty where only the order refinement does (`_attained_by_order`)."""
+    graph = d.graph
+    *_, why = unattained_paths(graph, d.assumptions, {n for n, p in graph.params.items() if p.zero_init})
+    ops = {id(op): op for op in graph.ops}
+    own = [op for op in graph.ops if op.param is not None and op.param.name == name]
+    below = {op.output for op in own}
+    for op in graph.ops:        # in order: what the parameter's outputs reach
+        if any(t in below for t in op.inputs):
+            below.add(op.output)
+    found = [reason for op in own for reason in why.get(op.output.name, ())]
+    found += [reason for key, reasons in why.items() if isinstance(key, tuple)
+              and ops[key[0]].inputs[key[1]] in below for reason in reasons]
+    return tuple(dict.fromkeys(found))
 
 
 def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
@@ -1134,13 +1158,13 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
     update (`Param.mu`) is not attained at its scale: no attained path reaches them (`unattained_paths`). The solve
     reads this; an evaluation also refines it by order (`_attained_by_order`: an attained path below the bound's order
     does not attain it)."""
-    weak, unattained, _, _ = unattained_paths(graph, a, zero)
+    weak, unattained, _, _, _ = unattained_paths(graph, a, zero)
     return set(weak), set(unattained)
 
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     """(parameters and tensors no attained path reaches, the unattained edges (id(op), input index), the unattained
-    uses by output name). An edge (consumer, input) is unattained where the consumer's backward result for that input
+    uses by output name, and what cuts each edge or use: its unattained claims' names or a coherent copy sum). An edge (consumer, input) is unattained where the consumer's backward result for that input
     reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies read coherent as a
     bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a
     broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it
@@ -1160,6 +1184,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     strong: set[str] = set()
     edges: set[tuple[int, int]] = set()
     uses: set[str] = set()
+    why: dict = {}
     bounded = {c.site for c in coherent_copy_sums(graph, a)}    # a coherent sum over copies not identical: a bound
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
@@ -1169,20 +1194,24 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
         summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
-        cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
-                                                      else frozenset())
+        claimed = _unattained_claims(graph, op, used)
+        copies = (f"a coherent copy sum at {op.output.name}",) if summed else ()
+        cut = frozenset(claimed) | (frozenset(range(len(op.inputs))) if summed and p is None else frozenset())
         edges |= {(id(op), i) for i in cut}
+        why |= {(id(op), i): claimed.get(i, ()) + (copies if p is None else ()) for i in cut}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
                         if op.output in attained and i not in cut and gx is not None)
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
-            if summed or _unattained_inputs(graph, op, used):
+            claimed = _unattained_claims(graph, op, used)
+            if summed or claimed:
                 uses.add(op.output.name)
+                why[op.output.name] = tuple(dict.fromkeys(name for names in claimed.values() for name in names)) + copies
             elif op.output in attained:
                 strong.add(op.param.name)
     return (frozenset(graph.params) - strong, frozenset(t for t in graph.tensors.values() if t not in attained),
-            frozenset(edges), frozenset(uses))
+            frozenset(edges), frozenset(uses), why)
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
@@ -1192,7 +1221,7 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
     upper bound. Incomparable envelopes read unattained (the conservative side)."""
     weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
-    _, _, edges, cut = unattained_paths(graph, ctx.assumptions, zero)
+    _, _, edges, cut, _ = unattained_paths(graph, ctx.assumptions, zero)
     if not edges and not cut:           # every path attained: nothing to refine
         return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)

@@ -60,7 +60,7 @@ from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined
 from .solve import (Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, executed_eps_readings,
-                    profiled_reads)
+                    profiled_reads, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -820,28 +820,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
         acc: dict[tuple[str, str], list[float]] = {}
+        run = partial(_seeded_run, graph, d, rules, shape, init_law, optimizer, base_lr, base_eps / seq, base_betas)
         for seed in range(seed_offset, seed_offset + seeds):
-            torch.manual_seed(seed)
-            model = GraphModel(graph, d, rules, shape, init_law=init_law)
-            single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
-                                               base_betas=base_betas), record_damping=True)
-            damped = []
-
-            def batch_and_targets():
-                inputs = _inputs(graph, shape, batch, T)
-                targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
-                return inputs, targets
-
-            for _ in range(1, step):
-                inputs, targets = batch_and_targets()
-                opt.zero_grad()
-                logits, _ = model(None, inputs=inputs)
-                mean_loss(graph, logits, targets, batch).backward()
-                opt.step()
-                damped.append(damped_sizes(opt, _layer_name))
-
-            inputs, targets = batch_and_targets()
+            model, opt = run(seed, torch.float32)
+            damped = _train(model, opt, graph, shape, batch, T, step - 1)
+            inputs, targets = _batch(graph, shape, batch, T, torch.float32)
             # the passes before and after the step reuse one top-k selection; the preceding updates do not
             with HeldSelection() as held:
                 opt.zero_grad()
@@ -878,8 +861,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     _, rec2 = model(None, record=True, inputs=inputs)
             sizes, roundoff = smallest_damped(damped, blocks)
             if any(roundoff.values()):          # outside the held selections: its passes select afresh
-                wide = _damped_float64(graph, d, rules, shape, init_law, seed, step, batch, T, single, optimizer,
-                                       base_lr, base_eps / seq, base_betas, blocks)
+                wide = [{name: damped_units(layers, blocks.get(name)) for name, layers in sizes_at.items()}
+                        for sizes_at in _train(*run(seed, torch.float64), graph, shape, batch, T, step)]
                 for name, unit in resolved_roundoff(sizes, roundoff, wide):
                     unread.setdefault(name, set()).add((ratio, unit))
             for name, size in sizes.items():
@@ -964,23 +947,33 @@ def damped_units(layers: list[tuple], blocks) -> list[float | None]:
             for i, size, roundoff in units]
 
 
-def _damped_float64(graph, d, rules, shape, init_law, seed, step, batch, T, single, optimizer, base_lr, eps, base_betas,
-                    blocks):
-    """`measure`'s seed rerun in float64 through ``step``, each step's damped units (`damped_units`): the same draws."""
+def _seeded_run(graph, d, rules, shape, init_law, optimizer, base_lr, eps, base_betas, seed, dtype):
+    """`measure`'s model at ``seed`` in ``dtype`` (drawn in float32, then cast: the same init) and its recording
+    optimizer."""
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, shape, init_law=init_law).double()
-    opt = EngineOptimizer(param_groups(model, base_lr, eps, optimizer=optimizer, base_betas=base_betas),
-                          record_damping=True)
+    model = GraphModel(graph, d, rules, shape, init_law=init_law).to(dtype)
+    return model, EngineOptimizer(param_groups(model, base_lr, eps, optimizer=optimizer, base_betas=base_betas),
+                                  record_damping=True)
+
+
+def _batch(graph, shape, batch, T, dtype) -> tuple[dict, torch.Tensor | None]:
+    """One fresh batch in ``dtype`` and, for a single loss input of one dim, its random targets."""
+    inputs = {name: x.to(dtype) if x.is_floating_point() else x for name, x in _inputs(graph, shape, batch, T).items()}
+    single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
+    return inputs, torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
+
+
+def _train(model, opt, graph, shape, batch, T, steps: int) -> list[dict[str, list[tuple]]]:
+    """``steps`` optimizer steps on fresh batches (`_batch`, in the model's dtype): each step's `damped_sizes`."""
+    dtype = next(model.parameters()).dtype
     damped = []
-    for _ in range(step):
-        inputs = {name: x.double() if x.is_floating_point() else x for name, x in _inputs(graph, shape, batch, T).items()}
-        targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
+    for _ in range(steps):
+        inputs, targets = _batch(graph, shape, batch, T, dtype)
         opt.zero_grad()
         logits, _ = model(None, inputs=inputs)
         mean_loss(graph, logits, targets, batch).backward()
         opt.step()
-        damped.append({name: damped_units(layers, blocks.get(name))
-                       for name, layers in damped_sizes(opt, _layer_name).items()})
+        damped.append(damped_sizes(opt, _layer_name))
     return damped
 
 
@@ -1326,9 +1319,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{[v.issue for v in unsound[key]]}")))
             continue
         if quantity == "damped" and (above := one_sided.get(("param", name))) is not None and above.side == UPPER:
+            reasons = unattained_reasons(grads, name)
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
-                f"its eps is sized on a gradient the derivation only bounds above, so it may damp every step: "
-                f"{above.why}" + (f" [`{above.stated.name}`]" if above.stated else ""))))
+                "its eps is sized on a gradient the derivation only bounds above, so it may damp every step: "
+                + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why))))
             continue
         if key in crossed or eps_crossed.get(name) and quantity == "damped":
             found = crossed[key] if key in crossed else eps_crossed[name]

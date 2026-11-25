@@ -206,6 +206,18 @@ def test_a_unit_at_roundoff_is_read_again_in_float64(wide, size, unmeasured):
     assert sizes == {"w": [1.0, size]}
 
 
+def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
+    """`solve.unattained_reasons`: the parameters only bounded above (`Derivation.unattained_grads`) name unattained
+    claims on their own use or downstream of it, as the damped row's undetermined reason does."""
+    from tensor_engine.claims import CLAIMS
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.solve import unattained_reasons
+    d = derive_for(conformance_graph(), ADAM, init_independent_of=())
+    weak = d.unattained_grads[0]
+    assert weak and all(unattained_reasons(d, name) for name in weak)
+    assert all(CLAIMS[claim].unattained for name in weak for claim in unattained_reasons(d, name))
+
+
 def test_a_unit_at_roundoff_is_reported_in_the_verdict():
     """A damped row whose units its dtype cannot resolve says so on its line and is not passed by `gate`."""
     check = validate.Check("damped", "w", -1.0, -1.0, 0.01, 8, unmeasured="unmeasured (at roundoff): unit 0 at ratio 2")
