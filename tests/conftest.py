@@ -55,7 +55,7 @@ import pytest
 import torch
 from packaging.requirements import Requirement
 
-from tests import cached, disk_cache, prebuild
+from tests import cached, dep_map, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
 from tools import test_select
@@ -416,10 +416,17 @@ def pytest_addoption(parser):
                      help="frontier replicas the replica tests use: full (trains, default) or reduced (task PRs)")
     parser.addoption("--changed-since", metavar="REF",
                      help="collect only the test files a change since the git REF can affect (tools/test_select.py)")
+    parser.addoption("--select-from-map", metavar="MAP",
+                     help="collect only the test files the dependency map MAP selects (tools/test_select.py)")
+    dep_map.addoption(parser)
 
 
 def pytest_report_header(config):
-    return f"frontier replicas: {config.getoption('replicas')} (--replicas)"
+    lines = [f"frontier replicas: {config.getoption('replicas')} (--replicas)"]
+    if config.getoption("select_from_map") is not None:
+        lines.append(f"dependency-map selection: {len(config.stash[CHANGED_SELECTION])} of {len(suite_files())} "
+                     "test files (python tools/test_select.py --map MAP lists them with reasons)")
+    return lines
 
 
 # (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
@@ -427,7 +434,7 @@ def pytest_report_header(config):
 PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
                        ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
                        ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"),
-                       ("--changed-since", "changed_since"))
+                       ("--changed-since", "changed_since"), ("--select-from-map", "select_from_map"))
 
 
 class FileTimes:
@@ -538,6 +545,7 @@ def merged_times(table, seconds, ran):
 
 
 def pytest_configure(config):
+    dep_map.configure(config)
     budget = config.getoption("memory_budget")
     if budget is not None and (not math.isfinite(budget) or budget <= 0):
         raise pytest.UsageError("--memory-budget needs a positive, finite number of GiB")
@@ -576,10 +584,13 @@ def pytest_configure(config):
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
             config.pluginmanager.register(FileTimes(config.getoption("expect_failure"),
                                                     config.getoption("shard") is not None))
-    ref = config.getoption("changed_since")
-    if ref is not None:     # computed once, by the controller; the xdist workers get it in their workerinput
+    ref, map_path = config.getoption("changed_since"), config.getoption("select_from_map")
+    if ref is not None and map_path is not None:
+        raise pytest.UsageError("--changed-since and --select-from-map are two selections: give one")
+    if ref is not None or map_path is not None:     # computed once, by the controller; xdist workers get it as input
         config.stash[CHANGED_SELECTION] = (config.workerinput["changed_selection"] if hasattr(config, "workerinput")
-                                           else changed_selection(ref))
+                                           else changed_selection(ref) if ref is not None
+                                           else map_selection(map_path, config.getoption("replicas")))
 
 
 def changed_selection(ref):
@@ -589,6 +600,17 @@ def changed_selection(ref):
     except subprocess.CalledProcessError as error:
         raise pytest.UsageError(f"--changed-since {ref}: {error.stderr.strip()}") from None
     return test_select.Graph(ROOT).select(changed)
+
+
+def map_selection(path, replicas):
+    """The test files the dependency map at ``path`` selects (a test file named on the command line runs regardless)."""
+    found = json.loads(Path(path).read_text())
+    if found["replicas"] != replicas:
+        raise pytest.UsageError(f"--select-from-map: the map was measured with --replicas {found['replicas']}")
+    try:
+        return list(test_select.map_select(found, ROOT))
+    except subprocess.CalledProcessError as error:
+        raise pytest.UsageError(f"--select-from-map: {error.stderr.strip()}") from None
 
 
 @pytest.hookimpl(wrapper=True)
