@@ -17,6 +17,7 @@ their sources. Each process writes a part; the controller merges the parts into 
 """
 import builtins
 import collections
+import contextlib
 import functools
 import json
 import os
@@ -325,44 +326,61 @@ class Recorder:
     # -- contexts and state --------------------------------------------------------------------------------------------
 
     def push(self, segment):
-        outer = [s for s in self.stack if s.kind == "window"]
-        if segment.kind == "window" and outer:
-            pass                                        # its changes settle with the outermost import's
-        elif segment.kind != "file" and any(s.kind == "file" for s in self.stack):
-            segment.pending = {key: self.state.now(key) for key in self.state.changed()}   # the enclosing file's
-        elif segment.kind == "file" and self.stack[-1].kind == "session":
-            self.state.accept()                         # the session's writes: every file uses the session
+        with self.paused():
+            self.opening(segment)
         self.stack.append(segment)
         self.reroute()
         sys.monitoring.restart_events()
 
     def pop(self) -> Segment:
         segment = self.stack.pop()
-        outer = next((s for s in self.stack if s.kind == "window"), None)
-        if segment.kind == "file":
-            self.clear_caches()
-            self.taint_holders(self.state.restore(), segment.name)
-        elif outer is not None and segment.kind == "window":
-            outer.nested.add(segment.writer)
-        else:
-            writers = {s.writer for s in [*self.stack, segment] if s.writer} | segment.nested
-            file = next((s.name for s in reversed(self.stack) if s.kind == "file"), None)
-            references = {}     # the file's pending writes stay to reset where they can be told apart
-            for key in self.state.changed():
-                then = segment.pending.get(key)
-                if then is not None and self.state.same(key, then):
-                    references[key] = self.state.reference[key]
-                    continue
-                if then is not None and (merged := self.state.merged(key, then)) is not None:
-                    references[key] = merged
-                holders = self.state.holders(key)
-                for writer in writers | ({file} if then is not None and key not in references else set()):
-                    self.taint_holders(holders, writer)
-            self.state.accept(references)
+        with self.paused():
+            self.closing(segment)
         self.reroute()
         if self.stack[-1].kind == "window":
             sys.monitoring.restart_events()     # what the inner import ran, the outer one ran too
         return segment
+
+    @contextlib.contextmanager
+    def paused(self):
+        """State work runs unrecorded (a reset can free objects whose finalizers import)."""
+        outer, self.active = self.active, False
+        try:
+            yield
+        finally:
+            self.active = outer
+
+    def opening(self, segment):
+        if segment.kind == "window" and any(s.kind == "window" for s in self.stack):
+            return                                      # its changes settle with the outermost import's
+        if segment.kind != "file" and any(s.kind == "file" for s in self.stack):
+            segment.pending = {key: self.state.now(key) for key in self.state.changed()}   # the enclosing file's
+        elif segment.kind == "file" and self.stack[-1].kind == "session":
+            self.state.accept()                         # the session's writes: every file uses the session
+
+    def closing(self, segment):
+        outer = next((s for s in self.stack if s.kind == "window"), None)
+        if segment.kind == "file":
+            self.clear_caches()
+            self.taint_holders(self.state.restore(), segment.name)
+            return
+        if outer is not None and segment.kind == "window":
+            outer.nested.add(segment.writer)
+            return
+        writers = {s.writer for s in [*self.stack, segment] if s.writer} | segment.nested
+        file = next((s.name for s in reversed(self.stack) if s.kind == "file"), None)
+        references = {}     # the file's pending writes stay to reset where they can be told apart
+        for key in self.state.changed():
+            then = segment.pending.get(key)
+            if then is not None and self.state.same(key, then):
+                references[key] = self.state.reference[key]
+                continue
+            if then is not None and (merged := self.state.merged(key, then)) is not None:
+                references[key] = merged
+            holders = self.state.holders(key)
+            for writer in writers | ({file} if then is not None and key not in references else set()):
+                self.taint_holders(holders, writer)
+        self.state.accept(references)
 
     def taint_holders(self, holders, writer):
         for holder in holders:
