@@ -67,7 +67,8 @@ def probe(k: int, run: kappa.Run = SIGN) -> dict:
 
 def engine(m: GraphModel, group: str, k: int, replicas: int = REPLICAS, offset: int = 0) -> list[tuple]:
     """Per replica (E[b] Richardson-extrapolated in the step, its b_perp, the step's distinct targets D, the measured
-    d^2/dc^2 (||z||^2 / n) at h and h / 2, the step h), at replica seeds ``offset`` onward."""
+    2 ||zdot||^2 / n at h and h / 2 (d^2/dc^2 (||z||^2 / n) where z is affine in c), the step h), at replica seeds
+    ``offset`` onward."""
     rules = {name: r if name == group else replace(r, lr=None) for name, r in m.rules.items()}
     data, out, step = probe(k)["data"], [], None
     for seed in range(offset, offset + replicas):
@@ -126,17 +127,14 @@ def test_the_calibration_sets_reproduce(k, s):
 @pytest.mark.parametrize("k", [64, 512])
 @pytest.mark.parametrize("group", ["W", "out"])
 def test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp(group, k):
-    """W (z on the norm's sphere) and out (z fixed): b_perp is 0 on every replica, and the measured d^2 (||z||^2 / n)
-    along the line is float64 rounding: a second difference at step c of three evaluations of ||z||^2 / n = 1, each
-    within a few ulps, is at most 16 eps / c^2 (measured: 4 eps / c^2 at most). At K = 64 W's engine E[b]
-    matches the executed one within Z standard errors (at K = 512 its E[b] is within noise of 0, where `executed`
-    refuses some seed sets; out's executed b carries a finite-n excess that closes with width, findings 2026-11-19,
-    so only their zero terms are asserted)."""
+    """W (z on the norm's sphere: its tangent moves, its radius does not, `_radial`) and out (z fixed: no tangent):
+    b_perp is 0 on every replica. At K = 64 W's engine E[b] matches the executed one within Z standard errors (at
+    K = 512 its E[b] is within noise of 0, where `executed` refuses some seed sets; out's executed b carries a finite-n
+    excess that closes with width, findings 2026-11-19, so only their zero terms are asserted)."""
     m = model(k)
     rows = engine(m, group, k)
-    eps = torch.finfo(torch.float64).eps
-    for _, perp, _, radial, h in rows:
-        assert perp == 0 and all(abs(q) <= 16 * eps / c ** 2 for q, c in zip(radial, (h, h / 2))), (radial, h)
+    for _, perp, _, radial, _ in rows:
+        assert perp == 0 and (group == "W" or radial == (0.0, 0.0)), (perp, radial)
     if group == "W" and k == 64:
         found = kappa.executed(m, ADAM, group, **probe(k), seeds=range(SEEDS))
         b, b_se = mean_se([r[0] for r in rows])

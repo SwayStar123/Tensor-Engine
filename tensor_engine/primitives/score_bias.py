@@ -2,19 +2,19 @@
 ``index[q][k]`` of a fixed index table (-1: no added bias): a learned score bias, e.g. T5's
 relative-position buckets.
 
-Theory: `Bias`'s rules. Each score entry adds one table entry, so the output, its change and the gradient to the scores
-are a bias's (claims.ADD_FORWARD / ADD_BOUND / ADD_BACKWARD); a row's gradient sums over the pairs and the batch that
-read it (claims.BROADCAST_BACKWARD_SUM). The rows are a fixed count read at a fixed table, so the pairs per row are
-constants at the traced length (they are not a law over a growing position axis).
+Theory: a bias's rules (`AddedParameter`). Each score entry adds one table entry, so the output, its change and the
+gradient to the scores are a bias's (claims.ADD_FORWARD / ADD_BOUND / ADD_BACKWARD); a row's gradient sums over the
+pairs and the batch that read it (claims.BROADCAST_BACKWARD_SUM). The rows are a fixed count read at a fixed table, so
+the pairs per row are constants at the traced length (they are not a law over a growing position axis).
 """
 from __future__ import annotations
 
 from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
-                   param_axes, same_axes, suffix_axes)
-from .bias import Bias
+from .base import (ALL, KEYS, POSITION, SHIFTS, PositionMap, mix, passes, weight_std, param_axes, same_axes,
+                   suffix_axes)
+from .bias import AddedParameter
 
 
 # finite-size allowance (`validate.off`): d_model 32-512 (ratios to 16) with fixed scores over SEQ positions, whose
@@ -23,10 +23,9 @@ SCORE_BIAS_SIZES = 0.2
 SEQ = 5                                     # the conformance graph's (query, key) extent, fixed by its index table
 
 
-class ScoreBias(Bias):
+class ScoreBias(AddedParameter):
     kind = "score_bias"
     builders = ("score_bias",)
-    claims = ()                             # its rule set's are Bias's
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
@@ -35,8 +34,7 @@ class ScoreBias(Bias):
         return same_axes(op, [0]) + suffix_axes(len(op.inputs[0].dims), dims)
 
     def position_map(self, op):
-        # not Bias's True: a (query, key) table row by relative position
-        return PositionMap(keeps=True)
+        return PositionMap(keeps=True)          # a (query, key) table row by relative position
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],
@@ -70,11 +68,8 @@ class ScoreBias(Bias):
             raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {op.param.out_dims[0]} "
                              "rows")
 
-    def dependence(self, op):
-        return Dependence()     # its input plus a table entry per pair: no operand pair (the table is no lineage source)
-
     def law(self, op, ins, sweep):
-        # Bias's, but a random table read at some pairs only (-1: none) leaves a different variance at the others
+        # a bias's, but a random table read at some pairs only (-1: none) leaves a different variance at the others
         skips = any(row < 0 for keys in op.attrs["index_table"] for row in keys)
         return None if skips and op.param.name not in sweep.out.zero else super().law(op, ins, sweep)
 
@@ -92,8 +87,6 @@ class ScoreBias(Bias):
                      or KEYS in out and all(len(set(keys)) == 1 for keys in index))
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
-    lipschitz_layouts = Primitive.lipschitz_layouts      # its rule reads features on the trailing axes
-
     def lipschitz(self, op, xs, weight, ctx):
         # a slot adds rows of b (none at a -1 entry), each of RMS at most sqrt(R) RMS(b) over the R rows whatever the
         # read counts; RMS(b) is its norm (its stored axes all written: one column, `param_geometry.ParamNorm`)
@@ -104,10 +97,7 @@ class ScoreBias(Bias):
         from .. import torch_ops
         return torch_ops.indexed_bias(xs[0], w, op.attrs["index_table"])
 
-    # `coherence_sign` is Bias's (a score is read by a softmax, a trained matrix only through ``own``); it is not
-    # derived for a table row shared by several pairs, whose update sums over them
-
-    first_step = Primitive.first_step       # excluded (`first_step_excluded`)
+    # `capture_law`, `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
 
     def limit(self, op, model, xs, layer, name):
         from .. import torch_ops

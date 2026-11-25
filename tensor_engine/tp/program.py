@@ -559,7 +559,7 @@ class LimitModel:
         out_dims = group + p.out_dims if stacked else p.out_dims
         grows_out = any(self.layout.grows(d) for d in out_dims)
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
-        if of(op).applies_matrix and grows_out and grows_in and (not group_grows or stacked):
+        if of(op).applies_matrix(op) and grows_out and grows_in and (not group_grows or stacked):
             if init is not None and not sign_symmetric_draw(op):
                 raise LimitRefusal(f"{p.name}: a matrix with two growing sides that is not a zero-mean draw at init "
                                    f"({unknown_value(op) or 'a constant'}): its limit is not the centred Gaussian the "
@@ -996,16 +996,20 @@ class LimitModel:
             self.drawn.add(key)
 
     def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:
-        """An op linear in a tensor whose LLN limit is zero at init carries its fluctuation
-        (`Primitive.limit_fluctuation`)."""
+        """A zero-limit output of inputs with recorded init fluctuations: the one input 0's carries
+        (`Primitive.limit_fluctuation`); the output (and so every reader) refused where there is no rule or another
+        input fluctuates."""
         if not out.value.is_zero:
             return
-        src = f"{op.inputs[0].name}@{self._key(op.inputs[0], layer, self.in_block.get(op))[1]}"
-        if src not in self.fluctuations:
-            return
-        carried = of(op).limit_fluctuation(op, self, layer, *self.fluctuations[src])
+        sources = [f"{t.name}@{self._key(t, layer, self.in_block.get(op))[1]}" for t in op.inputs]
+        fluctuating = [i for i, src in enumerate(sources) if src in self.fluctuations]
+        carried = (of(op).limit_fluctuation(op, self, layer, *self.fluctuations[sources[0]])
+                   if fluctuating == [0] else None)
         if carried is not None:
             self.fluctuations[out.name] = carried
+        elif fluctuating:
+            out.refused = out.refused | self.tape.refusal(
+                f"{out.name}: {op.kind} has no rule for the init fluctuation of inputs {fluctuating}")
 
     def refuse(self, message: str) -> None:
         """Record something the limit could not determine (`Tape.refuse`): `compare` decides no row reading it."""
