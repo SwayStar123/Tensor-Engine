@@ -58,7 +58,7 @@ from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
 from .sde import Undetermined
-from .solve import Derivation, derive_for, evaluate, evaluate_resolved, profiled_reads
+from .solve import Derivation, derive_for, eps_sized_for, evaluate, evaluate_resolved, profiled_reads
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -1396,8 +1396,9 @@ def first_updates(d: Derivation, optimizer) -> dict:
     its init-scale gradient, which can sit below its training-scale one; a scale-invariant step's is its steady one (a
     no-op). A parameter that never steps keeps its scales; one whose first update comes later does not step. Each
     grown part stays ``d``'s: what reads a weight's trained size reads it as trained, an upper bound at a first step
-    (its weights at init)."""
-    first = orders(d, optimizer).update[0]
+    (its weights at init). The steps are damped by the eps the executed rules size (`eps_sized_for`, as `parameterize`
+    does): an unsized eps would read the training gradient, damping a step whose init gradient sits below it."""
+    first = orders(eps_sized_for(d, optimizer), optimizer).update[0]
     return {name: replace(s, mu=first[name]) if s.mu is not None and name in first else s
             for name, s in d.scales.items()}
 

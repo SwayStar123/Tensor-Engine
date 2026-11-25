@@ -11,7 +11,7 @@ from torch import nn
 
 import pytest
 
-from tensor_engine import ADAM, LION, SGD, derive_for, parameterize, trace
+from tensor_engine import ADAFACTOR, ADAM, LION, SGD, derive, derive_for, parameterize, trace
 from tensor_engine.exponents import mono_max
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_step_reading, first_updates,
                                     module_conformance, n_tests)
@@ -79,4 +79,26 @@ def test_a_later_step_reads_the_trained_changes():
 def test_a_scale_invariant_first_step_is_its_trained_step(optimizer):
     """A step that does not read the gradient's scale moves at its trained order from step one."""
     derivation = derive_for(_traced().graph, optimizer)
+    assert first_updates(derivation, optimizer) == derivation.scales
+
+
+class TokenGate(nn.Module):
+    """A per-token gate: its map's gradient at init sits below its trained one (n^-1/2 against 1)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.fc, self.gate = nn.Linear(16, width, bias=False), nn.Linear(width, 1, bias=False)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        h = torch.tanh(self.fc(x))
+        return self.head(h * torch.sigmoid(self.gate(h)))
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, ADAFACTOR], ids=["adam", "adafactor"])
+def test_a_first_step_is_damped_by_the_executed_eps_on_a_derivation_sized_for_none(optimizer):
+    """Derived without an optimizer, the eps are unsized (onset would read the training gradient, damping the gate's
+    step to n^-3/2); the executed rules size them for the optimizer (`parameterize`), below the init gradient, so the
+    scale-invariant first step stays undamped (a no-op)."""
+    derivation = derive(trace(TokenGate, lambda model: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"}).graph)
     assert first_updates(derivation, optimizer) == derivation.scales
