@@ -815,9 +815,9 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas,
             step = runs[0].step
             if v == virtual:
                 controls.append(_controls(model.graph, model.shape.base, data, batches))
-        blocks.append(torch.tensor([run.row for run in runs], dtype=torch.float64))
+        blocks.append(torch.tensor([replica.row for replica in runs], dtype=torch.float64))
         reach = max(reach, *(r.reach for r in runs))
-        stated += [s for run in runs for s in run.stated]
+        stated += [s for replica in runs for s in replica.stated]
     x, c = torch.cat(blocks, 1), torch.stack(controls)
     y = _adjusted(x, c)
     _quadratic(y)

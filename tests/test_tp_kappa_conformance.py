@@ -70,12 +70,11 @@ def _replica_rows(model, group: str, weight_decay: float) -> torch.Tensor:
     return (found.estimate if isinstance(found, Unbounded) else found).replicas
 
 
-def test_decoupled_weight_decay_on_the_line_matches_the_executed_first_step():
+def test_decoupled_weight_decay_is_null_on_the_readout_and_active_on_a_hidden_group():
     """AdamW's decoupled decay on the limit's line theta0 (1 - c lr wd) + c u: an unconstrained readout's own decay
     leaves every replica row unchanged (its init logits vanish in the limit, and with them theta0's share of the
-    logits), a hidden group's moves them (W_in at wd 5), and at wd 0.5 W_h's limit kappa holds the executed one at width
-    ratio 16 within its bound plus Z of its standard errors. The decay's effect on W_h's kappa at wd 0.5 is inside that band: the band
-    checks consistency, not the decay's size."""
+    logits), a hidden group's moves them (W_in at wd 5), and W_h's limit kappa under wd 0.5 still holds the executed
+    one at width ratio 16. The decay's size on a hidden group is not tested: at a testable wd it is inside the band."""
     free = _model(mlp(sphere=False), ADAM, MLP_BASE)     # a readout that decays (a sphere's radius replaces decay)
     assert torch.equal(_replica_rows(free, "W_out", 0.0), _replica_rows(free, "W_out", 5.0))
     model = _model(mlp(), ADAM, MLP_BASE)

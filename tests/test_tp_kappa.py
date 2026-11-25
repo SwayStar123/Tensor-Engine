@@ -1006,8 +1006,8 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     monkeypatch.setattr(kappa, "_doubling", screen)
-    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], kappa.Run(), 6,
-                         8, 3)
+    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"],
+                         kappa.Run(), 6, 8, 3)
     assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
     if doubling_score == 2.0:
         assert isinstance(found, kappa.Unbounded) and "does not halve per doubling" in found.reason, found
@@ -1094,8 +1094,8 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
                                scales=torch.ones(rows, dtype=torch.float64)) if unit else c
             kappa._classes = reduced
             try:
-                lines.append(kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 64, seed, PROBE["data"], *batches,
-                                            kappa.Run()))
+                lines.append(kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 64, seed, PROBE["data"],
+                                            *batches, kappa.Run()))
             finally:
                 kappa._classes = classes
         f_unit, f = ((line.forward(1e-3) - line.forward(-1e-3)) / 2e-3 for line in lines)

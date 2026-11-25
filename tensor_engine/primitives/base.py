@@ -1536,11 +1536,11 @@ def own_sum(inexact: str | None = None) -> OwnGains:
 MOVES_COORDINATES = "its output's coordinates are not its input's, which the own rows' are read at"
 
 
-def start_value(op: Op, ctx, default: float = 1.0) -> float | None:
+def start_value(op: Op, ctx) -> float | None:
     """The effective value (RMS, if drawn) of a constant-start parameter's entries at init before its parameter map:
-    its traced base (`Context.base_init`, else ``default``) x its rule's scale x its multiplier; None at a zero init."""
+    `constant_start`'s stored value x its multiplier; None at a zero init."""
     scale = ctx.init_scale(op)
-    return None if scale is None else ctx.base_init.get(op.param.name, default) * scale * ctx.multiplier(op)
+    return None if scale is None else ctx.base_init.get(op.param.name, 1.0) * scale * ctx.multiplier(op)
 
 
 def init_value(op: Op, ctx) -> float:

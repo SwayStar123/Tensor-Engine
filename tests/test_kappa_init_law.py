@@ -69,6 +69,14 @@ def _limit(model, cfg) -> LimitModel:
                       virtual=2, base_init=model.base_init)
 
 
+def _detectable(kind: str, ratio: float, n: int) -> bool:
+    """Whether the variance test (or a constant's equality) must reject a base off by ``ratio``: a constant at any
+    difference, a draw of n entries when its expected chi^2 shift n |ratio^2 - 1| clears ALPHA's quantile by 12 sd."""
+    if kind == "const":
+        return ratio != 1
+    return n * abs(ratio ** 2 - 1) > stats.chi2.isf(ALPHA / 2, n) - n + 12 * (2 * n) ** 0.5
+
+
 def _misses(stored: dict, plan_: dict) -> set[str]:
     return {name for name, (kind, value) in plan_.items() if kind != "zero" and not _matches(stored[name], kind, value)}
 
@@ -97,9 +105,10 @@ def test_graph_model_and_limit_init_are_the_trained_proxys(proxy):
     assert not misses, misses
     master = GraphModel(model.graph, model.derivation, model.rules, model.shape)
     ops = {op.param.name: op for op in reversed(model.graph.ops) if op.param is not None}
-    differs = {name for name, (kind, value) in plan_.items()
-               if kind != "zero" and abs(base_value(ops[name], master.ctx) / model.base_init[name] - 1) > 0.05}
-    fired = _misses({key.rsplit("__", 1)[0]: p.detach() for key, p in master.params.items()}, plan_)
+    stored = {key.rsplit("__", 1)[0]: p.detach() for key, p in master.params.items()}
+    differs = {name for name, (kind, value) in plan_.items() if kind != "zero" and _detectable(
+        kind, base_value(ops[name], master.ctx) / model.base_init[name], stored[name].numel())}
+    fired = _misses(stored, plan_)
     assert differs and differs <= fired, sorted(differs - fired)
 
 
@@ -110,8 +119,10 @@ def test_limit_eps_and_decay_are_the_trained_proxys(proxy):
     cfg, traced, _, _, groups = proxy
     limit = _limit(architecture_part.graph_model(cfg), cfg)
     assert (cfg.eps, cfg.weight_decay) == (1e-8, 0.1)
-    found = {g["name"]: (g["eps"], limit.hyper[traced.engine_name(g["name"])].eps,
-                         g["lr"] * g["weight_decay"], line_decay(limit, traced.engine_name(g["name"]), cfg.weight_decay))
-             for g in groups}
+    found = {}
+    for g in groups:
+        name = traced.engine_name(g["name"])
+        found[name] = (g["eps"], limit.hyper[name].eps, g["lr"] * g["weight_decay"],
+                       line_decay(limit, name, cfg.weight_decay))
     assert all(abs(eps.coef / trained_eps - 1) < 1e-12 and decay > 0 and abs(lam / decay - 1) < 1e-12
                for trained_eps, eps, decay, lam in found.values()), found
