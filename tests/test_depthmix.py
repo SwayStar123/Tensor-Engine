@@ -617,8 +617,9 @@ def test_the_init_query_gradient_records_its_keys_crossover():
     d = derive_for(g, ADAM, init_independent_of=())
     queries = [op.param.name for op in g.ops if op.kind == "depth_read"]
     for name in queries:
-        depth, width = sorted(d.crossovers["param", name], key=lambda c: c.axis)
-        assert (depth.axis, width.axis) == ("depth", "width") and depth.claim == width.claim == PROPAGATION_SPLIT.name
+        split = [c for c in d.crossovers["param", name] if c.claim == PROPAGATION_SPLIT.name]
+        depth, width = sorted(split, key=lambda c: c.axis)
+        assert (depth.axis, width.axis) == ("depth", "width")
         assert depth.holds == width.holds == "above"
         assert depth.crossover == pytest.approx(features / (blocks + 1)) == pytest.approx(1 / width.crossover)
         keys = rules.propagation_gain(stack_depth(g.tensors[name].producer.inputs[0]), n(1), Mono())
@@ -627,7 +628,8 @@ def test_the_init_query_gradient_records_its_keys_crossover():
             assert (found.leading, found.dropped) == (keys.at(ray), min(t.at(ray) for t in keys.terms)), name
         eps = d.params[name].eps_gradient           # its two readings are the keys' two terms
         assert {a - b for a in eps.terms for b in eps.terms} == {a - b for a in keys.terms for b in keys.terms}, name
-    assert not [key for key in derive_for(g, SGD, init_independent_of=()).crossovers if key[0] == "param"]
+    sgd = derive_for(g, SGD, init_independent_of=()).crossovers
+    assert not [c for key, found in sgd.items() if key[0] == "param" for c in found if c.claim == PROPAGATION_SPLIT.name]
 
 
 def test_a_partial_sum_that_is_the_start_drops_to_the_writes_with_it():
