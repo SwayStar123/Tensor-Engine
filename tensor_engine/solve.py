@@ -1638,7 +1638,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
         if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
-            own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
+            # with no own channels, the op's whole change (as `Derivation.lazy` reads it): the grown stream's included
+            own = (at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]
+                   or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN])
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
             for f in init if own else ():
