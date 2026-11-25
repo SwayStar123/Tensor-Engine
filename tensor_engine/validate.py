@@ -710,8 +710,9 @@ def _cotangent(shape, roles: tuple[str, ...], index: int) -> torch.Tensor:
 
 def _returned_loss(x, roles: tuple[str, ...], index: int):
     """Returned value ``index``'s loss: a value without feature axes is already one (its sum); logits are read against
-    `_cotangent`, not summed: a sum's one cotangent is constant along what a centring cancels (BatchNorm, then a linear
-    readout). A -inf entry carries no loss."""
+    `_cotangent` (a classification loss's gradient at init: class-centred, O(1) per entry), not summed: a sum's one
+    cotangent is constant along what a centring cancels (BatchNorm, then a linear readout). A -inf entry carries no
+    loss."""
     if "feat" not in roles:
         return x.sum()
     return torch.where(torch.isneginf(x), 0, x * _cotangent(x.shape, roles, index).to(x)).sum()

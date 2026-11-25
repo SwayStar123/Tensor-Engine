@@ -754,7 +754,8 @@ def test_the_recorded_roles_are_the_attention_tensors_of_the_engine_graph(cls, s
 
 
 def test_a_fixed_window_mask_of_a_fused_sdpa_is_measured_and_conforms():
-    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
+    # 12: the key_shared gradient's seed SE (0.11 at 10, the loss's random cotangent) needs ~12 for MODULE_SIZES
+    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=12)
     names = [SDPA + part for part in ("scores", "mask", "probs", "key_shared", "value_shared")]
     assert [traced.internal_nodes[name][1] for name in names] == [SCORES, MASKED, PROBS, KEY_SHARED, VALUE_SHARED]
     _assert_internals_measured_and_conform(traced, result, names)
