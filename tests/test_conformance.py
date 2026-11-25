@@ -35,7 +35,7 @@ from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
-from tensor_engine.onset import orders
+from tensor_engine.onset import TRANSIENT_PROPAGATION, orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
@@ -227,8 +227,9 @@ def test_mlp_width(opt, init_law):
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
     # `update_norms.SIGN_RANK_ONE_STEP`) bounds the changes it reaches from below where the lift grows; exactly those
     # are seen
-    lifted = {(c.quantity, c.name) for c in checks if c.bound is not None}
-    assert all(c.bound.side == LOWER for c in checks if c.bound is not None)
+    lifted = {(c.quantity, c.name) for c in checks if c.bound is not None and c.bound.side == LOWER}
+    # every other bound is a change before onset's fixed point from a state not the steady one (`validate._changes`)
+    assert all(c.bound.side == LOWER or c.bound.stated is TRANSIENT_PROPAGATION for c in checks if c.bound is not None)
     assert bool(lifted) == _lifts(graph, opt)
     assert _seen_above(checks, MLP_SIZES) == lifted
 

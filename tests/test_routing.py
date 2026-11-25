@@ -2431,15 +2431,15 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                        assumptions=assumptions)
-    checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step,
+    checks = compare(d.graph, d, optimizer, axis, ratios, data, rules, step=1, first_step=executed.first_step,
                      varying=executed.varying)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
 
-def _row(graph, derivation, axis: str, ratios, data, key):
+def _row(graph, derivation, optimizer, axis: str, ratios, data, key):
     """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
     batch x positions > 1 uses: not a first one-use step; one layer, so no pooled copies vary: the paired reading)."""
-    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
+    (check,) = compare(graph, derivation, optimizer, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
                        first_step=None, varying=frozenset())
     return check
 
@@ -2548,7 +2548,8 @@ def test_granularity_conformance():
     with _aligned_members():
         aligned = derive_for(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, INIT)
     for key in TWO_GAP:
-        for derivation, check in ((d, checks[key]), (aligned, _row(graph, aligned, "granularity", ratios, data, key))):
+        mutant = _row(graph, aligned, ADAM, "granularity", ratios, data, key)
+        for derivation, check in ((d, checks[key]), (aligned, mutant)):
             undetermined, slope, fit = _judged(check, derivation, "granularity", ratios, data)
             assert "several gaps" in undetermined and slope and fit is None, (key, undetermined)
     routed = checks["delta", "routed"]
@@ -2573,8 +2574,8 @@ def test_granularity_conformance_scores_frozen():
                                                                                     data)] == []
     with _aligned_members():
         aligned = derive_for(_scores_frozen(moe_block("sqrt_softplus", shared_act="softplus")), ADAM, INIT)
-    assert not _holds(_row(graph, aligned, "granularity", ratios, data, ("delta", "routed")), aligned, "granularity",
-                      ratios, data)
+    row = _row(graph, aligned, ADAM, "granularity", ratios, data, ("delta", "routed"))
+    assert not _holds(row, aligned, "granularity", ratios, data)
 
 
 def _watch_routes(patch, observe):
@@ -2903,12 +2904,13 @@ def test_granularity_conformance_member_input(inputs, experts):
         assert _holds(routed, d, "granularity", ratios, data), routed
         with _aligned_members():
             aligned = derive_for(copy.deepcopy(d.graph), ADAM, INIT)
-        assert not _holds(_row(graph, aligned, "granularity", ratios, data, key), aligned, "granularity", ratios, data)
+        row = _row(graph, aligned, ADAM, "granularity", ratios, data, key)
+        assert not _holds(row, aligned, "granularity", ratios, data)
         return
     assert routed.measured <= routed.engine + band, routed
     with _private_inputs():
         private = derive_for(copy.deepcopy(d.graph), ADAM, INIT)
-    mutant = _row(graph, private, "granularity", ratios, data, key)
+    mutant = _row(graph, private, ADAM, "granularity", ratios, data, key)
     assert mutant.measured > mutant.engine + band, mutant
 
 
@@ -2925,7 +2927,7 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
     d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
     routed = checks["delta", "routed"]
     training = _router_only_training(ADAM, normalize)
-    aligned = _row(_router_only(normalize), training, "t", ratios, data, ("delta", "routed"))
+    aligned = _row(_router_only(normalize), training, ADAM, "t", ratios, data, ("delta", "routed"))
     assert _holds(routed, d, "t", ratios, data), routed
     assert (aligned.engine != routed.engine) == normalize, aligned
     if normalize:
@@ -3004,7 +3006,8 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
     rise = _rise(d, "t", PAST_FACTORS_BASE, 4)
     for key in (("delta", "routed"), ("delta", "scores")):
         assert _rising(checks[key], rise, seeds), (checks[key], rise)
-    aligned = _row(_router_only(True), _router_only_training(optimizer, True), "t", (1, 2, 4), data, ("delta", "routed"))
+    aligned = _row(_router_only(True), _router_only_training(optimizer, True), optimizer, "t", (1, 2, 4), data,
+                   ("delta", "routed"))
     assert not _rising(aligned, rise, seeds), aligned
     stated = {normalize: {r.stated for r in derive_for(_router_only(normalize), optimizer, INIT).rises}
               for normalize in (True, False)}

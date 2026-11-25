@@ -2,6 +2,7 @@
 import math
 from copy import deepcopy
 from dataclasses import replace
+from fractions import Fraction
 from functools import partial
 from types import MethodType, SimpleNamespace
 
@@ -19,9 +20,11 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
 from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change, _corresponds,
-                                    _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
-                                    expected_quantities, fired, measured, module_conformance, off, powered_seeds)
+from tensor_engine.onset import init_forward, orders
+from tensor_engine.validate import (BASE_EPS, SMALL_SIZES, Check, HeldSelection, ModuleConformance, _change,
+                                    _corresponds, _ModuleRecorder, _module_measure, _node_layout, _node_positions,
+                                    _rms, engine_slope, expected_quantities, fired, gradient_reading, measured,
+                                    module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -1625,3 +1628,49 @@ def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns(
     recorder.run(*inputs).sum().backward()
     grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
     assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}
+
+
+# zero-init parts whose grown size would dominate a sum at init: a residual MLP's down projection after a normalised
+# stream, an un-normed residual MLP's biases
+ZERO_INIT_LED = ("normalised-stream layer before a residual MLP",
+                 "ReLU MLP on an un-normed residual, forward along width")
+
+
+def _zero_init_led_checks(case, traced, derivation, rules) -> tuple[dict, float]:
+    result = module_conformance(case.build, case.example, traced, derivation, rules, ADAM, ratios=case.ratios,
+                                seeds=6, axes=["width"], gradient_scale="init")
+    return {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}, result.level
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ZERO_INIT_LED)
+def test_the_first_step_rows_below_a_dominating_zero_init_part_are_read_at_init(name):
+    """The forward measured at init is the init forward (`onset.init_forward`), not the steady one reading the zero-init
+    parts at their grown size; a gradient where the init state's (onset's step 1) and the steady init reading differ
+    lies between them. They agree, and a head init half a power off still fails."""
+    from experiments.archfuzz import fixtures, synth
+    case = synth.case(synth.from_json(next(f.spec for f in fixtures.FIXTURES if f.name == name)))
+    traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    first, steady = orders(derivation, ADAM), gradient_reading(derivation, "init")[0]
+    claimed = ({("forward", t): (m, derivation.forward[t]) for t, m in init_forward(derivation).items()}
+               | {("grad", t): (m, steady.grad.get(t)) for t, m in first.tensor_grad[0].items()}
+               | {("param", p): (m, steady.params[p].grad) for p, m in first.grad[0].items()})
+    checks, level = _zero_init_led_checks(case, traced, derivation, rules)
+    moved = {key: m for key, (m, was) in claimed.items() if key in checks and m is not None and m != was}
+    assert any(quantity == "forward" for quantity, _ in moved), moved
+    ratios = case.ratios["width"]
+    for key, m in moved.items():
+        check, was = checks[key], claimed[key][1]
+        shift = rules[key[1]].multiplier if key[0] == "param" else Mono()
+        if key[0] == "forward":
+            assert check.engine == pytest.approx(engine_slope(m, "width", ratios)), check
+        else:       # between the init state's gradient and the steady init reading
+            assert check.engine == pytest.approx(engine_slope(m.max(was) + shift, "width", ratios)), check
+            assert check.floor == pytest.approx(engine_slope(m.min(was) + shift, "width", ratios)), check
+        assert check.failure(SMALL_SIZES, level) is None, check
+    head = rules["head.weight"]
+    planted = {**rules, "head.weight": replace(head, init_std=head.init_std + Mono.of(width=Fraction(1, 2)))}
+    checks, level = _zero_init_led_checks(case, traced, derivation, planted)
+    assert checks["forward", "head.weight"].failure(SMALL_SIZES, level) is not None, checks["forward", "head.weight"]

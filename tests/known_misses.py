@@ -269,11 +269,6 @@ MISSES: tuple[Miss, ...] = (
            "the reduced input makes this fixed-output gradient's finite-width slope slow",
            "none (no todo item or findings entry names it)")
       for name in ("W_mean", "W_sum")),
-    *(Miss("primitive deviations", ("hyper_residual", "depth", quantity, name), "not recorded (measured above)",
-           "first order in copy deviation, which the bound keeps",
-           f"{_FRONTIER}; findings 2026-11-06 'mHC depth rules match p21; mixing-only gradients are upper bounds; "
-           "Sinkhorn eps reads at depth scale'")
-      for quantity, name in (("grad", "A"), ("grad", "W_pre"), ("grad", "S_pre"))),
     # ----- test-side deviations ---------------------------------------------------------------------------------------
     Miss("transformer width head", ("delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO),
     Miss("dual crossover caps", ("grouped", "groups", "delta", "W_o"),

@@ -42,12 +42,13 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .calculus import Optimizer
-from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
+from .errors import REFUSALS, DerivationError, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import gradient_tracked, invariant_layers, null_blocks, onset, zero_init_params
+from .onset import (REFUSED_RECURRENCE, TRANSIENT_PROPAGATION, gradient_tracked, init_bounds, init_forward,
+                    invariant_layers, null_blocks, onset, orders, zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -1098,7 +1099,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
-    return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
+    return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, optimizer, first=step, step=step)
 
 
 # A parameter gradient's seeds hold mean squares; every other quantity's an RMS.
@@ -1220,10 +1221,76 @@ def gradient_reading(d: Derivation, gradient_scale) -> tuple:
                 backward_regimes_at(d.graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat)
 
 
-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
+def _changes(run, d: Derivation, first: int, last: int, moved: frozenset[str]) -> tuple[dict, dict]:
+    """Each change over steps ``first`` .. ``last`` of a tensor in ``moved`` (its forward where the steps start is not
+    the steady one) before onset's fixed point (`Orders`), and its `Bound`: the largest of its steady order and its
+    brackets' (aligned or not, `Orders.lower`), only an upper bound (`TRANSIENT_PROPAGATION`). Every other change is
+    the derivation's row."""
+    fixed = run.fixed_point()
+    if fixed is not None and last >= fixed:
+        return {}, {}
+    why = f"a change before onset's fixed point (step {fixed}) from a state not the steady one"
+    rows, found = {}, {}
+    for t in moved:
+        rows["delta", t] = m = mono_max([c for r in (run, run.lower) if r is not None for k in range(first, last + 1)
+                                         if (c := r.at("delta", t, k)) is not None]
+                                        + ([d.delta[t]] if d.delta.get(t) is not None else []))
+        if m is not None:
+            found["delta", t] = Bound(UPPER, why, TRANSIENT_PROPAGATION)
+    return rows, found
+
+
+def _step_reading(d: Derivation, held: Derivation, optimizer, gradient_scale, first: int,
+                  last: int) -> tuple[dict, dict, dict]:
+    """The rows the derivation claims where they are measured (forward and gradients at theta_(``first`` - 1), changes
+    over steps ``first`` .. ``last``), by (quantity, name) where they differ from its steady rows (None: exactly zero),
+    their `Bound`s, and the changes of the first step (a class's, `CLASS_QUANTITIES`). At init: the init forward
+    (`onset.init_forward`; with no zeta limit, `Derivation.forward` bounds `onset.init_bounds`' from above, as
+    `tp.compare`); at the init gradient scale, a gradient between the init state's (onset's step 1) and the steady
+    init reading where they differ; changes `_changes` (steady rows ``held``'s, `held_reading`). A refused recurrence
+    bounds the steady gradient and change rows from above (`REFUSED_RECURRENCE`)."""
+    graph = d.graph
+    rows, found = {}, {}
+    init_grads = first == 1 and GradientScale(gradient_scale) == GradientScale.INIT
+    moved = frozenset()
+    if first == 1:
+        try:
+            at_init = init_forward(d)
+            moved = frozenset(t for t, m in at_init.items() if m != d.forward.get(t))
+            rows |= {("forward", t): m for t, m in at_init.items()}
+        except DerivationError as error:
+            why = f"the init forward has no zeta limit (`onset.init_forward`: {error}): the steady one bounds it"
+            moved = init_bounds(d)
+            found |= {("forward", t): Bound(UPPER, why) for t in moved}
+    try:
+        run = orders(d, optimizer)
+    except DerivationError as error:
+        refused = Bound(UPPER, "onset's recurrence refused: the steady order bounds it", REFUSED_RECURRENCE.refused_by(
+            error))
+        read = [("delta", t) for t in graph.tensors] + ([("grad", t) for t in graph.tensors]
+                                                        + [("param", p) for p in graph.params] if init_grads else [])
+        return rows, found | dict.fromkeys(read, refused), {}
+    if init_grads:      # the init state's gradients (onset's step 1) against the steady init reading
+        steady = gradient_reading(d, GradientScale.INIT)[0]
+        read = {("grad", t): (m, steady.grad.get(t)) for t, m in run.tensor_grad[0].items()} | {
+            ("param", p): (m, steady.params[p].grad) for p, m in run.grad[0].items() if p in steady.params}
+        why = "the init state's gradient (onset's step 1) and the steady init reading disagree: checked between them"
+        for key, (m, was) in read.items():
+            if m is not None and was is not None and m != was:
+                rows[key] = m.max(was)
+                found[key] = Bound(UPPER, why, floor=m.min(was))
+            elif m is not None:
+                rows[key] = m
+    changes, bounded = _changes(run, held, first, last, moved)
+    return rows | changes, found | bounded, _changes(run, held, 1, 1, moved if first == 1 else frozenset())[0]
+
+
+def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, optimizer, *, first: int,
+            step: int) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors); each check carries the side on which the derivation's exponent is only a bound (`bounds`).
-    ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
+    ``first`` .. ``step``: the optimizer steps the measured change covers, the forward and gradients measured before
+    ``first`` (`_step_reading`; ``step`` also selects `Derivation.crossed_along`). The measured passes hold
     the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading`; the
     gradient and parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first
     draw)."""
@@ -1243,6 +1310,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
     one_sided = bounds(d, grads, axis, executed.first_step)
+    at_step, step_bounds, first_changes = _step_reading(derived, d, optimizer, gradient_scale, first, step)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -1266,17 +1334,20 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise UnsupportedMeasurementError(f"{quantity} {name}: one seed alone is nonzero at a ratio, so the "
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
-        if quantity == "forward":
-            producer = graph.tensors[name].producer if name in graph.tensors else None
-            if producer is not None and producer.param is not None and producer.param.zero_init:
-                continue        # by convention the engine reports a zero-init parameter's grown size
+        if quantity == "forward" and (producer := graph.tensors[name].producer if name in graph.tensors else None) \
+                and producer.param is not None and producer.param.zero_init:
+            continue    # a zero-init parameter's own output is not compared (a zero-query depth read misses: open)
+        if key in at_step and quantity != "param":
+            m = at_step[key]
+        elif quantity == "forward":
             m = d.forward.get(name)
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
             m = d.delta.get(name)
         elif quantity in CLASS_QUANTITIES:
-            m = mono_max([d.delta[t.name] for t in graph.loss_inputs if d.delta.get(t.name) is not None])
+            m = mono_max([c for t in graph.loss_inputs
+                          if (c := first_changes.get(("delta", t.name), d.delta.get(t.name))) is not None])
         elif quantity == "own":
             try:
                 m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step)
@@ -1288,8 +1359,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity == "init":
             m = d.scales[name].sigma
         else:
-            r = grads.params.get(name)
-            m = None if r is None else rules[name].multiplier + r.grad
+            g = at_step[key] if key in at_step else None if (r := grads.params.get(name)) is None else r.grad
+            m = None if g is None else rules[name].multiplier + g
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
@@ -1306,16 +1377,19 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{'; '.join(map(str, crossings))}")))
             continue
         engine = engine_slope(m, axis, ratios)
-        bound, floor = own_bound if quantity == "own" else one_sided.get(key), None
+        bound, floor = own_bound if quantity == "own" else step_bounds.get(key, one_sided.get(key)), None
+        if key in step_bounds and key in one_sided and one_sided[key].side == UPPER:     # neither reading attained
+            bound = _merged(key, one_sided[key], replace(step_bounds[key], floor=None))
         if quantity in CLASS_QUANTITIES:
             bound = Bound(UPPER, "one class's own step, or its decay, moves the loss inputs at most as the whole step "
                                  "does (a change's exponent is the largest of its contributions)")
 
         if bound is not None and bound.floor is not None:
-            floor = engine_slope(bound.floor, axis, ratios)
+            floor = engine_slope(bound.floor + (rules[name].multiplier if quantity == "param" else ONE), axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
+        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
+            (bound.stated,) if bound is not None and bound.stated is not None else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
     return checks
@@ -2132,7 +2206,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                        "its outputs cancel under that sum, so no slope of it is measured")
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
-                               executed, step=steps)
+                               executed, optimizer, first=1, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
@@ -2255,20 +2329,21 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks}
 
 
-def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
+def compare(graph, derivation: Derivation, optimizer, axis: str, ratios, data, rules=None, *, step: int,
             first_step: Optimizer | None, varying: frozenset) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
     the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`);
+    ``optimizer``: the one executed (`onset.orders`);
     ``varying``: the rows whose seed value pools a copy count that changes across the ratios (`Executed.varying`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
     executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, varying=frozenset(varying))
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
-                   step=step)
+                   optimizer, first=step, step=step)
 
 
 def _structural_zeros(graph):

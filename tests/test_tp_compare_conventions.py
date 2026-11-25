@@ -11,9 +11,9 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, limit_refere
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.calculus import Assignment
 from tensor_engine.model_zoo.models import readout_into_stack
-from tensor_engine.onset import REFUSED_RECURRENCE, init_forward, untrained
+from tensor_engine.onset import REFUSED_RECURRENCE, init_bounds, init_forward, untrained
 from tensor_engine.param_geometry import both_fans_grow
-from tensor_engine.tp.compare import Row, _bound_rows, init_bounds
+from tensor_engine.tp.compare import Row, _bound_rows
 from tests.tp_checks import assert_decided
 
 

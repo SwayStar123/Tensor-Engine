@@ -29,8 +29,7 @@ from ..calculus import counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..errors import LimitRefusal
 from ..exponents import mono_max
-from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, init_forward, orders, zero_at_init,
-                     zero_init_params)
+from ..onset import TRAINED_ALIGNMENT, Orders, common_parts, init_bounds, init_forward, orders
 from ..primitives import of
 from ..solve import DerivationError
 from . import BASE_EPS
@@ -412,24 +411,6 @@ def _transient(ahead) -> str:
 
 OPEN = "open (limit refused): "        # a refused row's verdict prefix (`_refused`)
 OPEN_KINDS = ("nondegeneracy", "bound", "crossover", "refused")     # rows neither agreement nor a disagreement (module docstring)
-
-
-def init_bounds(derivation) -> frozenset[str]:
-    """The tensors whose init forward `Derivation.forward` reads at a finite upper bound, exponents having no additive
-    zero: an exact zero (`Primitive.forward_zero`), the output of an op reading a zero-init parameter (`rules.forward`:
-    at its grown size) and what is computed from them. A stream start (its input plus the blocks' outputs) only
-    through a block output above its input: one at most its input does not set the start's max."""
-    graph, forward = derivation.graph, derivation.forward
-    zero, exact = zero_at_init(graph, zero_init_params(derivation))
-
-    def rule(op, flags) -> bool:
-        reads_zero = op.param is not None and op.param.name in zero
-        return exact[op.output.name] or reads_zero or any(flags[t.name] for t in op.inputs)
-
-    def combine(x: bool, previous: dict, start, ops) -> bool:
-        stream = forward[start.inputs[0].name]
-        return x or any(previous[r.output.name] and not forward[r.output.name].le(stream) for r in ops)
-    return frozenset(name for name, flag in forward_sweep(graph, rule, lambda name: False, combine).items() if flag)
 
 
 def _bound_rows(rows: list[Row], derivation, refused: str) -> list[Row]:

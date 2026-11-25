@@ -908,6 +908,24 @@ def init_forward(derivation) -> dict[str, Scale | None]:
     return {t: None if exact[t] else v for t, v in forward.items()}
 
 
+def init_bounds(derivation) -> frozenset[str]:
+    """The tensors whose init forward `Derivation.forward` reads at a finite upper bound, exponents having no additive
+    zero: an exact zero (`Primitive.forward_zero`), the output of an op reading a zero-init parameter (`rules.forward`:
+    at its grown size) and what is computed from them. A stream start (its input plus the blocks' outputs) only
+    through a block output above its input: one at most its input does not set the start's max."""
+    graph, forward = derivation.graph, derivation.forward
+    zero, exact = zero_at_init(graph, zero_init_params(derivation))
+
+    def rule(op, flags) -> bool:
+        reads_zero = op.param is not None and op.param.name in zero
+        return exact[op.output.name] or reads_zero or any(flags[t.name] for t in op.inputs)
+
+    def combine(x: bool, previous: dict, start, ops) -> bool:
+        stream = forward[start.inputs[0].name]
+        return x or any(previous[r.output.name] and not forward[r.output.name].le(stream) for r in ops)
+    return frozenset(name for name, flag in forward_sweep(graph, rule, lambda name: False, combine).items() if flag)
+
+
 def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict[str, Scale] | None = None) -> Orders:
     """Stepwise orders through the fixed point; ``damping`` damps each step below its eps size (`_eps_at`); ``peak``:
     the gradient each gradient-linear step is sized at (default `Optimizer.step_gradient`'s, under
