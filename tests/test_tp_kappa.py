@@ -448,7 +448,7 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
     relu = Graph()
     d_in, n, d_out = relu.dim("in"), relu.dim("hidden", width=1), relu.dim("out")
     h = relu.act(relu.linear(relu.input("x", d_in), n, "W_in"), "relu", name="h0")
-    relu.loss(readout(relu, relu.act(relu.linear(h, n, "W_h"), "relu", name="h1"), d_out, "W_out"))
+    relu.loss(readout(relu, relu.act(relu.linear(h, n, "W_h"), "relu", name="h1"), d_out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(relu, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"W_in", "W_h"})
     assert all(_not_crossing(f) for f in found.values()), found
 
@@ -687,7 +687,7 @@ def test_the_held_out_loss_integrates_its_target_exactly():
     assert torch.allclose(expected_loss(g, logits, law, 3), mixture)
     scores = Graph()
     pair = scores.input("s", scores.dim("keys"), encoding="dense")
-    scores.loss(pair)
+    scores.loss(pair, CROSS_ENTROPY)
     y = torch.randn(2, 3, 4, generator=gen, dtype=torch.float64).unsqueeze(-1)
     y[0, 1, 2] = -math.inf
     rows = y.squeeze(-1).reshape(-1, 4)

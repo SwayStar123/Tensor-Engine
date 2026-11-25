@@ -850,7 +850,7 @@ def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
     s = g.contract(h, h, over=d, name="s")
     g.loss(g.keymask(s, "kept", "topk", selector=s, count=2), CROSS_ENTROPY)
-    g.loss(g.linear(g.act(h, "tanh", name="a"), out, "head"))
+    g.loss(g.linear(g.act(h, "tanh", name="a"), out, "head"), CROSS_ENTROPY)
     g.freeze("W")
     der = derive_for(g, SGD)
     x = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)

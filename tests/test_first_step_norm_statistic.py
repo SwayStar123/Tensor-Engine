@@ -483,7 +483,7 @@ def test_floors_masses_and_fan_ins_set_the_forward_atoms():
     assert not wide["W"][0].gated and not wide["W2"][0].gated
     dense = Graph()
     x = dense.input("x", dense.dim("feats"), encoding="dense")
-    dense.loss(dense.linear(dense.linear(x, dense.dim("d", width=1), "W"), dense.dim("out"), "readout"))
+    dense.loss(dense.linear(dense.linear(x, dense.dim("d", width=1), "W"), dense.dim("out"), "readout"), CROSS_ENTROPY)
     assert predict(dense, SGD, BASE, {"width": 1.0}, BATCH, SEQ).forward["W"][0].gated
 
 

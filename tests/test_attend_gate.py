@@ -229,7 +229,7 @@ def test_a_fixed_size_draw_reaches_the_values_gram_only_where_it_survives():
     vocab, d, m = g.dim("vocab"), g.dim("d_model", width=1), g.dim("m")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     h = g.add(h, g.linear(g.linear(g.norm(h, "ln_b"), m, "down"), d, "up"), "res_b")
-    g.loss(g.linear(h, vocab, "unembed"))
+    g.loss(g.linear(h, vocab, "unembed"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM)
     m = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1.0}), {})).double()
     assert m.forward_scale("up").get("width") < 0

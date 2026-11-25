@@ -47,7 +47,7 @@ def gated_mlp() -> Graph:
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     gate = g.feature_softmax(g.linear(h, n, "W_gate"), n, "gate")
-    g.loss(g.linear(g.mul(gate, g.linear(h, n, "W_val"), "gated"), vocab, "out"))
+    g.loss(g.linear(g.mul(gate, g.linear(h, n, "W_val"), "gated"), vocab, "out"), CROSS_ENTROPY)
     return g
 
 

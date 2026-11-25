@@ -1613,7 +1613,8 @@ def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue(same):
     k = grown.norm(grown.linear(x, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
     q = k if same else grown.norm(grown.linear(x, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
     o = grown.delta_rule(q, k, grown.linear(x, (heads, dv), "W_v"), None, None, "o", erase=False)
-    grown.loss(grown.linear(grown.reshape(o, (grown.dim("hv", width=1),), "merge"), grown.dim("out"), "W_out"))
+    grown.loss(grown.linear(grown.reshape(o, (grown.dim("hv", width=1),), "merge"), grown.dim("out"), "W_out"),
+        CROSS_ENTROPY)
     fixed, growing = derive_for(graph, ADAM), derive_for(grown, ADAM)
     assert coherent_average_names(fixed.assumptions) == coherent_average_names(growing.assumptions) == ("o",)
     assert fixed.issues == []

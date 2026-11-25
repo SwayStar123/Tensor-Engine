@@ -50,8 +50,9 @@ RECIPES = {      # (optimizer, the recipe as `Recipe.to_json` pieces)
         'ta_rule","kwargs":{"erase":true},"layout":null},{"args":[{"$ref":6},[{"$dim":"hv6"}],"merge17"],"attrs":'
         '{},"builder":"reshape","kwargs":{},"layout":null},{"args":[{"$ref":7},{"$dim":"d0"},"W18"],"attrs":{},"b'
         'uilder":"linear","kwargs":{},"layout":null},{"args":[{"$ref":8},{"$dim":"classes8"},"W_out32"],"attrs":{'
-        '},"builder":"linear","kwargs":{},"layout":null},{"args":[{"$ref":9}],"attrs":{},"builder":"loss","kwargs'
-        '":{},"layout":null}]}'
+        '},"builder":"linear","kwargs":{},"layout":null},{"args":[{"$ref":9},{"$objective":{"batch":"mean","featu'
+        'res":"sum","law":"cross_entropy","positions":"mean"}}],"attrs":{},"builder":"loss","kwargs":{},"layout":'
+        'null}]}'
     )),
     "fuzz 34": (ADAM, (
         '{"batch":1,"depth":[["stack2",1]],"dims":[{"axes":[["width","1"]],"base":1,"exact":false,"name":"d0","of'
@@ -64,8 +65,9 @@ RECIPES = {      # (optimizer, the recipe as `Recipe.to_json` pieces)
         'f":3},"ln4"],"attrs":{},"builder":"norm","kwargs":{},"layout":null},{"args":[{"$ref":2},{"$ref":4},"push'
         '29"],"attrs":{},"builder":"depth_push","kwargs":{},"layout":null},{"args":[{"$ref":5},"read_out30"],"att'
         'rs":{},"builder":"depth_read","kwargs":{},"layout":null},{"args":[{"$ref":6},{"$dim":"classes10"},"W_out'
-        '32"],"attrs":{},"builder":"linear","kwargs":{},"layout":null},{"args":[{"$ref":7}],"attrs":{},"builder":'
-        '"loss","kwargs":{},"layout":null}]}'
+        '32"],"attrs":{},"builder":"linear","kwargs":{},"layout":null},{"args":[{"$ref":7},{"$objective":{"batch"'
+        ':"mean","features":"sum","law":"cross_entropy","positions":"mean"}}],"attrs":{},"builder":"loss","kwargs'
+        '":{},"layout":null}]}'
     )),
 }
 

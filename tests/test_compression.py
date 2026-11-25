@@ -1070,7 +1070,7 @@ def _selector_boundary_graph(seq=Mono(), window=None, auxiliary=True, *, score_w
         v = g.concat([v, v], v.dims, "joint_values", along="positions")
     probs = g.sink_softmax(logits, "probs", sink="sink", zero_init=sink_zero) if sink else g.softmax(logits, "probs", mask="none")
     output = g.attend(probs, v, "attended")
-    g.loss(output)
+    g.loss(output, CROSS_ENTROPY)
     g.return_inputs.append(output)
     return g, selected
 

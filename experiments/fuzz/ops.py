@@ -11,6 +11,7 @@ import random
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE
 
@@ -380,7 +381,7 @@ def random_ops_recipe(rng: random.Random, *, steps: tuple[int, int] = (2, 8), wi
         heads = heads[-1:]
     for t in rng.sample(heads, min(len(heads), MAX_LOSSES)):
         classes = s.dim("classes", 8, 0, s.fixed)
-        s.w("loss", s.w("linear", t.v, classes, s.w.name("W_out")))
+        s.w("loss", s.w("linear", t.v, classes, s.w.name("W_out")), CROSS_ENTROPY)
     recipe = live(Recipe(tuple(s.w.dims), tuple(s.w.steps), depth=tuple(s.w.depth)))
     return tied(recipe) if s.tie else recipe
 

@@ -184,5 +184,5 @@ def conformance_graph():
     grid = g.linear(h, (width, state), "W_grid")
     over_state = g.scan(grid, "cumsum_state", "sum", 3)
     g.loss(g.linear(g.add(over_positions, decays, "both"), out, "W_out"), CROSS_ENTROPY)
-    g.loss(g.linear(over_state, out, "W_state"))
+    g.loss(g.linear(over_state, out, "W_state"), CROSS_ENTROPY)
     return g

@@ -1244,7 +1244,7 @@ def _two_heads(scaled: bool) -> Graph:
     g, y, d_out = _diluted_concat()
     head = g.linear(y, d_out, "W_out")
     g.loss(g.scale(head, Mono.of(width=-1)) if scaled else head, CROSS_ENTROPY)
-    g.loss(g.linear(y, d_out, "W_out2"))
+    g.loss(g.linear(y, d_out, "W_out2"), CROSS_ENTROPY)
     return g
 
 

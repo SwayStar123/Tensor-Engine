@@ -2191,7 +2191,7 @@ def _head(g):
 def _offset_graph():
     g = Graph()
     vocab, d, h = _head(g)
-    g.loss(g.linear(g.offset(h, "off", value=0.7), vocab, "out"))
+    g.loss(g.linear(g.offset(h, "off", value=0.7), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
@@ -2204,12 +2204,12 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     rms_graph = Graph()
     vocab, d, h = _head(rms_graph)
     rms = rms_graph.norm(h, "layer", kind="rms", eps=0.25)
-    rms_graph.loss(rms_graph.linear(rms, vocab, "out"))
+    rms_graph.loss(rms_graph.linear(rms, vocab, "out"), CROSS_ENTROPY)
     rms_result = predict(rms_graph, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
     no_eps_graph = Graph()
     vocab, d, h = _head(no_eps_graph)
     no_eps = no_eps_graph.norm(h, "layer", kind="layer", eps=0.0)
-    no_eps_graph.loss(no_eps_graph.linear(no_eps, vocab, "out"))
+    no_eps_graph.loss(no_eps_graph.linear(no_eps, vocab, "out"), CROSS_ENTROPY)
     no_eps_result = predict(no_eps_graph, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
     gain = result.params[("layer", 0)].gain
     assert gain != pytest.approx(rms_result.params[("layer", 0)].gain)
@@ -2373,7 +2373,7 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
 def _dropout_graph():
     g = Graph()
     vocab, d, h = _head(g)
-    g.loss(g.linear(g.dropout(h, 0.3, name="drop"), vocab, "out"))
+    g.loss(g.linear(g.dropout(h, 0.3, name="drop"), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
@@ -2381,14 +2381,14 @@ def _expand_graph():
     g = Graph()
     vocab, d, n, c = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("c", width=1)
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
-    g.loss(g.linear(g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex", new=(0,)), vocab, "out"))
+    g.loss(g.linear(g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex", new=(0,)), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
 def _lerp_graph():
     g = Graph()
     vocab, d, h = _head(g)
-    g.loss(g.linear(g.lerp(h, g.linear(h, d, "W_b"), "lp", "w_lerp", dims=(d,)), vocab, "out"))
+    g.loss(g.linear(g.lerp(h, g.linear(h, d, "W_b"), "lp", "w_lerp", dims=(d,)), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
@@ -2399,14 +2399,14 @@ def _mix_graph():
     vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n", width=1), g.dim("m", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     y = g.mix(g.act(g.linear(x, n, "W_w"), "sigmoid", name="weights"), g.linear(x, (n, m), "W_v"), n, "mix")
-    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
 def _shortconv_graph():
     g = Graph()
     vocab, d, h = _head(g)
-    g.loss(g.linear(g.shortconv(h, g.dim("kernel"), "sc"), vocab, "out"))
+    g.loss(g.linear(g.shortconv(h, g.dim("kernel"), "sc"), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
