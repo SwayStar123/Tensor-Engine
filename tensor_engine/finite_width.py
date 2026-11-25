@@ -339,7 +339,7 @@ def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     (low, _), (high, upper) = sorted(((_crossing(end, fan_in, c.axis), end) for end in law.ends), key=lambda p: p[0])
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}", b.size, upper.count) if b.input == law.reads else b
                  for b in c.base)
-    first = replace(c, base=base, crossover=high, constant=upper.constant, conservative=low != high,
+    first = replace(c, base=base, crossover=high, constant=Fraction(upper.constant), conservative=low != high,
                     under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high))
     return first, replace(c, regime="past step one")
 

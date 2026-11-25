@@ -57,7 +57,7 @@ _LAYER = """
     (multivariateGaussian 0 (CLT.layerCovariance mat tr σ φ ψ F))
 """
 
-def _init_mlp_covariance(_constants, *, activation, feature=1.0):
+def _init_mlp_covariance(_constants, *, activation, feature=1.0):  # boundary: float — numeric quadrature evaluator
     """Evaluate initVariance's two Gaussian moment updates using the shared theoretical quadrature."""
     import math
 
@@ -70,7 +70,7 @@ def _init_mlp_covariance(_constants, *, activation, feature=1.0):
     return gaussian_mean(lambda z: activation(rms * z) ** 2, feature=feature / rms)
 
 
-def _layer_statistic(test, sigma, q, v, feature):
+def _layer_statistic(test, sigma, q, v, feature):  # boundary: float — numeric quadrature evaluator
     """psi(sigma sqrt(q) Z): "mean", "fresh" Var, "slope" scaledGaussianSlope E[psi (Z^2-1)]/(2q) and "variance"
     layerStatisticVariance."""
     import math
@@ -84,7 +84,8 @@ def _layer_statistic(test, sigma, q, v, feature):
     return {"mean": mean, "fresh": fresh, "slope": slope, "variance": fresh + slope ** 2 * v}
 
 
-def _layered_energy(_constants, *, activation, layer, q0=1.0, sigma=1.0, feature=1.0):
+def _layered_energy(_constants, *, activation, layer,  # boundary: float — numeric quadrature evaluator
+                    q0=1.0, sigma=1.0, feature=1.0):
     """The energy as a `_layer_statistic` reading: "mean" postKernel P_l, "variance" layerEnergyVariance V_l."""
     reading = {"mean": q0, "fresh": 0.0, "slope": 0.0, "variance": 0.0}
     for _ in range(layer):
@@ -92,13 +93,14 @@ def _layered_energy(_constants, *, activation, layer, q0=1.0, sigma=1.0, feature
     return reading
 
 
-def _layered_statistic(constants, *, activation, test, layer, q0=1.0, sigma=1.0, feature=1.0):
+def _layered_statistic(constants, *, activation, test, layer,  # boundary: float — numeric quadrature evaluator
+                       q0=1.0, sigma=1.0, feature=1.0):
     """The test's `_layer_statistic` reading at hidden layer l+1."""
     energy = _layered_energy(constants, activation=activation, layer=layer, q0=q0, sigma=sigma, feature=feature)
     return _layer_statistic(test, sigma, energy["mean"], energy["variance"], feature)
 
 
-def _gram_step(tests, sigma, kernel, hessians=None):
+def _gram_step(tests, sigma, kernel, hessians=None):  # boundary: float — numeric quadrature evaluator
     """Tests psi_t of rows U ~ N(0, S), S = sigma^2 K, with index pairs (a, b) in row-major order: "mean" E psi_t(U);
     "fresh" gramTestCov; "slope" gramHessSlope sigma^2 ½ E d_a d_b psi_t(U) when the tests' ``hessians`` (callables
     returning (..., k, k)) are given, else gramSlope sigma^2 ½ Cov(psi_t(U), (S^-1 U)_a (S^-1 U)_b)
@@ -134,7 +136,7 @@ def _gram_step(tests, sigma, kernel, hessians=None):
     return reading
 
 
-def _product_hessian(activation, derivatives, a, b, k):
+def _product_hessian(activation, derivatives, a, b, k):  # boundary: float — numeric quadrature evaluator
     """The Hessian of phi(u_a) phi(u_b) over the k coordinates."""
     import numpy as np
 
@@ -148,7 +150,8 @@ def _product_hessian(activation, derivatives, a, b, k):
     return hessian
 
 
-def _layered_gram(_constants, *, activation, inputs, layer, tests, sigma=1.0, derivatives=None, test_hessians=None):
+def _layered_gram(_constants, *, activation, inputs, layer, tests,  # boundary: float — numeric quadrature evaluator
+                  sigma=1.0, derivatives=None, test_hessians=None):
     """gramKernel K_l and the Gram variance V_l of the k inputs (rows of ``inputs``), and the tests' `_gram_step` at
     layer l+1 with "covariance" the joint gramStepCovariance [[V, V Jᵀ], [J V, C + J V Jᵀ]]. With the activation's
     ``derivatives`` (phi', phi'') and the tests' Hessians the slope is gramHessSlope (gramVarianceWith (gramHessSlope
@@ -187,7 +190,7 @@ def _layered_gram(_constants, *, activation, inputs, layer, tests, sigma=1.0, de
     return reading | {"kernel": kernel, "variance": variance, "covariance": joint}
 
 
-def _netsor_cov(_constants, *, sigmas, layers, tests, order=64):
+def _netsor_cov(_constants, *, sigmas, layers, tests, order=64):  # boundary: float — numeric quadrature evaluator
     """netsorVar, gaussIter of the tests, the top netsorFreshCov and netsorCov after k = len(layers) instructions
     (layers[m] reads the last axis of the m previous G-vars; factor sigmas[m]/sqrt(n)). gaussIter is the nested
     conditional average, last variable innermost, by Gauss-Hermite with ``order`` nodes (smooth layers and tests)."""
