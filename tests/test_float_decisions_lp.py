@@ -1,10 +1,10 @@
 """Randomized differential tests of the LP verdicts HiGHS's floats used to decide, against an exact Fourier-Motzkin
-reference over small rational LPs (rows tight at the anchor point, off it by an exact amount float rounding cannot see or
-by 2^-40, inside HiGHS's tolerances; coefficients below HiGHS's 1e-9 matrix tolerance; denominators beyond
-`lp.DENOMINATOR`): `uniqueness.Space` bounds without and with disjunctions, `uniqueness._direction`, and every verdict of
-`solve._solve_axis` (values, Infeasible with its conflict, Unbounded), with desiderata, certifying and not, fresh and
-memoised. A verdict agrees with the reference or is refused (`CertificateValidationError`: HiGHS's answer is not made
-exact); constructed cases pin the regressions."""
+reference over small rational LPs (rows tight at the anchor point, off it by an exact amount float rounding cannot
+see or by 2^-40, inside HiGHS's tolerances; coefficients below HiGHS's 1e-9 matrix tolerance; denominators beyond
+`lp.DENOMINATOR`): `uniqueness.Space` bounds without and with disjunctions, `uniqueness._direction`, and every
+verdict of `solve._solve_axis` (values, Infeasible with its conflict, Unbounded), with desiderata, certifying and
+not, fresh and memoised. A verdict agrees with the reference or is refused (`CertificateValidationError`: HiGHS's
+answer is not made exact); constructed cases pin the regressions."""
 import math
 import random
 from collections import Counter
@@ -416,3 +416,11 @@ def test_carriers_decide_each_alternative_exactly():
     assert sc._carriers(rows, N, {}, [[tie, wide]]) == [wide]
     with pytest.raises(CertificateValidationError, match="is not made exact"):
         sc._carriers(rows, N, {}, [[({0: F(1), 1: -TINY}, F(0)), ({0: F(1)}, F(0))]])
+
+
+def test_carriers_refuse_a_piece_neither_proved_feasible_nor_infeasible():
+    """Review: 1 + 2^-54 <= x <= 1 + 2^-53 is feasible, but HiGHS reads both bounds as 1, its point does not
+    reconstruct exactly and no Farkas witness exists: `_carriers` refuses (loud), it does not guess either way."""
+    rows = [({0: Fraction(-1)}, -(1 + Fraction(1, 2 ** 54))), ({0: Fraction(1)}, 1 + Fraction(1, 2 ** 53))]
+    with pytest.raises(CertificateValidationError, match="not made exact"):
+        sc._carriers(rows, 1, {}, [[({0: Fraction(1)}, Fraction(2))]])

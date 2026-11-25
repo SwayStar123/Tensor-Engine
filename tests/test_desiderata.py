@@ -1629,7 +1629,7 @@ def _random_affine(rng, variables):
 
 
 def test_the_case_split_reads_alternatives_as_the_expressions_do():
-    """`solve._desideratum_level` and `desiderata._held` (exact) equal the values read off the expressions themselves,
+    """`desiderata.desideratum_level` and `desiderata._held` (exact) equal the values read off the expressions themselves,
     as the same Fraction."""
     import random
     from tensor_engine.desiderata import _held
@@ -1641,7 +1641,7 @@ def test_the_case_split_reads_alternatives_as_the_expressions_do():
         for _ in range(300):
             alternatives = tuple(_random_affine(rng, variables) for _ in range(rng.randint(1, 3)))
             exact = [F(rng.randint(-50, 50), rng.choice([1, 4, 1000])) for _ in variables]
-            level = solve._desideratum_level(solve._exact_rows(alternatives, index, weights), exact)
+            level = desideratum_level(solve._exact_rows(alternatives, index, weights), exact)
             expected = max(-alt.const.at(weights) - sum(c * exact[index[v]] for v, c in alt.coeffs)
                            for alt in alternatives)
             assert type(level) is F and level == expected

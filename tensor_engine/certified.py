@@ -7,14 +7,15 @@ formula. A float is returned only once both ends of the value's interval round t
 infinities disagree), or to adjacent floats whose midpoint is decided exactly to be the value; past CAP digits the
 value is refused as undecided, never guessed.
 
-The domain: a product of at most TERMS factors x^g, each x a positive rational of at most OPERAND_BITS bits (numerator
-and denominator), each g a rational whose numerator and denominator are at most 2^EXPONENT_BITS, |log2 of the
-product| at most SPAN_BITS. In it every query is decided: an exact tie (the product equal to 1, or on a float midpoint)
-exactly, over a coprime base of the operands (`product_is_one`), anything else by intervals, whose last pass carries about 17000 bits;
-interval amplification (|g| times the operands' log magnitudes) takes at most about EXPONENT_BITS + 12 + log2 TERMS of
-them, so a value is resolved once its relative distance to the boundary exceeds about 2^-16900. That no value off a
-boundary comes nearer is an assumption, not a proof (published separation bounds are far weaker than the cap).
-SPAN_BITS keeps the logs far inside Decimal's range. Outside the domain a query may be refused as undecided."""
+The domain: a product of at most TERMS factors x^g, each x a positive rational of at most OPERAND_BITS bits
+(numerator and denominator), each g a rational whose numerator and denominator are at most 2^EXPONENT_BITS, |log2 of
+the product| at most SPAN_BITS. In it every query is decided: an exact tie (the product equal to 1, or on a float
+midpoint) exactly, over a coprime base of the operands (`product_is_one`), anything else by intervals, whose last
+pass carries about 17000 bits; interval amplification (|g| times the operands' log magnitudes) takes at most about
+EXPONENT_BITS + 12 + log2 TERMS of them, so a value is resolved once its relative distance to the boundary exceeds
+about 2^-16900. That no value off a boundary comes nearer is an assumption, not a proof (published separation bounds
+are far weaker than the cap). SPAN_BITS keeps the logs far inside Decimal's range. Outside the domain a query may be
+refused as undecided."""
 import functools
 import math
 import sys
