@@ -529,9 +529,10 @@ class Primitive:
         return None
 
     def tangential_fraction(self, op: Op, use) -> tuple | None:
-        """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE`: (per input entry, its statistic's
-        |u orthogonal to the input| / |u|, u the gain times the output gradient, in float64: 1 for a zero input, NaN
-        for a zero u; the entries per statistic); None for an op stating none."""
+        """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE` or `BOUNDED_CENTRED_SHARE`: (per
+        input entry, its statistic's |u orthogonal to the input| / |u| (to the centred input and the constant, centred),
+        u the gain times the output gradient, in float64: 1 for a zero input, NaN for a zero u; the entries per
+        statistic; the sums over them it forms, `premise_checks.radial_floor`'s); None for an op stating none."""
         return None
 
     def floored(self, op: Op) -> bool | None:
