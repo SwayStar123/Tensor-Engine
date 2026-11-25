@@ -489,7 +489,8 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     model = _model(_embedding(False), ADAM, base)
     zero, _ = kappa._seed_row(model, "embed", ADAM, *settings, disjoint, None)
     assert zero.row == [0.0] * 4 and zero.rounding == [0.0] * 4 and zero.step is None, zero
-    decayed, _ = kappa._seed_row(model, "embed", ADAM, *settings[:4], kappa.Run(weight_decay=0.5), 8, disjoint, None)
+    decay = kappa.Run(eps=0.0, weight_decay=0.5)     # the pure sign step: b_perp's guard admits it downstream
+    decayed, _ = kappa._seed_row(model, "embed", ADAM, *settings[:4], decay, 8, disjoint, None)
     assert decayed.step is not None and decayed.row[0] != 0, decayed     # decay moves every row: no zero stratum
     moving, _ = kappa._seed_row(model, "embed", ADAM, *settings, shared, None)
     assert moving.step is not None and moving.row[0] != 0, moving
