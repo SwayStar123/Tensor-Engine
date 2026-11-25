@@ -330,16 +330,19 @@ for finding in lint(traced, ADAM):
 
 Most severe first: parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
-checked against autograd) or whose changes the loss is invariant to (the same pass carries, per tensor entry, the
-primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
-never reads; stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
+checked against autograd; a forward read the backward stops, e.g. `padding_idx`, is named as such), and a traced
+module's parameters its forward never reads, or the derivation does not step; stated desiderata that stability makes
+infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
 whose data exposure vanishes along a ray (routed experts as N grows with k fixed: `starved` without `training=`,
 `exposure` with it); sign-like reads before
 their finite-width coherence crossover at the target (`scale=`, `finite_width`); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
-from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
+from per-primitive rescaling rules checked on the executed ops); undetermined coefficients; then `redundant`
+(harmless to the loss in exact arithmetic; its rounding residue may be stepped): entries whose every change the loss is
+invariant to (the same pass carries, per tensor entry, the primitives' invariances: a key bias, or the key slice of a
+fused one).
 
 `lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
 adds the precision analyses' base-free findings: steps that stall against the weight, stored tensors drifting out of a
@@ -353,17 +356,21 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
 - **HF Llama:** nothing dead, fading, lazy or conflicting; two gauge components (the final norm's gain against
   `lm_head`; the block's with the embedding, six rescalings), each exact at c = 2 on the unrolled model and broken when
   a stream-moving one hits a single layer.
-- **HF ViT, timm ViT:** `k_proj.bias` (timm: the key third of `qkv.bias`) is dead in every layer (softmax over keys is
-  shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
-- **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (modelled
-  unread: todo); gauges as for Llama, the router moving with its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's
-  q and k each cancelled by their norm. The router's top-k margin is `vanishing` against its trained scale (n^-1/2 at
-  init, Θ(1) per step: the first steps re-rank; `docs/findings.md`, routing). With the experts growing at k = 2 the
-  experts' exposure falls as k/N: `starved` without `training=`, informational `exposure` with it (the demo passes it); the router's too under normalised weights, not under the default raw softmax weights (checked on
-  the real models; its routed write, ~k/N of an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's
-  init stays at its per-axis product, below its joint stable bound (`not_maximal`), because the joint-ray derivation's
-  stream sweep does not settle. DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
-  its exact reason.
+- **HF ViT, timm ViT:** `k_proj.bias` (timm: the key third of `qkv.bias`) is redundant in every layer
+  (softmax over keys is shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
+- **HF GPT-2:** the key third of the fused `c_attn.bias` is redundant; the tied head's final norm is a placement gauge.
+- **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (read by pad
+  tokens, its gradient stopped by `nn.Embedding`'s definition: deliberate); gauges as for Llama, the router moving with
+  its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's q and k each cancelled by their norm. The router's top-k
+  margin is `vanishing` against its trained scale (n^-1/2 at init, Θ(1) per step: the first steps re-rank;
+  `docs/findings.md`, routing). With the experts growing at k = 2 the experts'
+  exposure falls as k/N (`starved` without `training=`, `exposure` with it, as the demo passes); the router's too under
+  normalised weights, not under the default raw softmax weights (checked on the real models; its routed write, ~k/N of
+  an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's init stays at its per-axis product, below
+  its joint stable bound (`not_maximal`), because the joint-ray derivation's stream sweep does not settle. DeepSeek-V3,
+  GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with its exact reason.
+- **At a target** (`hf_llama_target`, `scale={"width": 1024}`; `timm_convnext_target`, a ConvNeXt): every linear
+  whose fan-in grows with width is `finite_width`: the base may lie before its sign read's coherence crossover.
 
 ### Geometry
 

@@ -92,6 +92,13 @@ def moe_experts(config_name: str, **options) -> Callable[..., nn.Module]:
     return build
 
 
+def hf_gpt2(width: int, depth: int = 1) -> nn.Module:
+    import transformers
+    return Logits(transformers.GPT2LMHeadModel(transformers.GPT2Config(
+        vocab_size=32, n_positions=8, n_embd=width, n_layer=depth, n_head=growing(width),
+        resid_pdrop=0.0, embd_pdrop=0.0, attn_pdrop=0.0)))
+
+
 def hf_vit(heads: Callable[[int], int]) -> Callable[..., nn.Module]:
     """A ViT classifier of 4x4 patches on 8x8 images with ``heads(width)`` heads."""
     def build(width: int, depth: int = 1) -> nn.Module:
@@ -163,6 +170,7 @@ CASES = {
     "hf_llama_target": Case(causal_lm("LlamaConfig"), token_batch, LM, DECODER, lint=dict(scale={"width": 1024})),
     "timm_convnext_target": Case(timm_convnext, large_image_batch, PIXELS, {"widths": (4, 8)},
                                  lint=dict(scale={"width": 64})),
+    "hf_gpt2": Case(hf_gpt2, token_batch, LM, stack("model.transformer.h")),
     "hf_mixtral": Case(causal_lm("MixtralConfig", BATCHED, num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0),
                        token_batch, LM, DECODER),
     "hf_qwen3_moe": Case(causal_lm("Qwen3MoeConfig", BATCHED, num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),

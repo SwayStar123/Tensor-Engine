@@ -22,6 +22,8 @@ import math
 from collections.abc import Mapping
 from dataclasses import fields, replace
 
+import torch
+
 from . import solve
 from .assumptions import EXACT_CANCELLATION, Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
@@ -64,14 +66,18 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
     found, whole = dead(model, optimizer, rules, sizes, seq)
+    ran = not any(f.kind == "unchecked" for f in found)
+    unstepped = _unstepped(derivation, {p for f in found for p in f.params}, ran)
+    found += unstepped
+    whole |= {p for f in unstepped for p in f.params}     # no step, no drift: nothing to say of them but that
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
               *_not_derived(derivation), *_conformance(rules), *_finite_width(graph, derivation, ratios)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
-    live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
-            for f in found]
+    live = [(f, f if f.kind in ("dead", "redundant") else
+             replace(f, params=tuple(p for p in f.params if p not in whole))) for f in found]
     found = [kept for f, kept in live if kept.params or not f.params]
     if precision is not None:
         found += precision_findings(derivation, optimizer, training, precision)
@@ -85,11 +91,13 @@ FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
     "unread": "read {op}'s output, or remove what only it feeds",
     "detached": "remove the detach at {op}, or freeze the parameter",
     "parameter": "remove what {op} never reads of it (where it reads none: the parameter at that use)",
-    "invariant": "remove it{part}"}     # part: where a live entry remains
-# how a `liveness.Cut.kind` leaves the gradient zero; a blocked or detached value still reaches the loss
+    "zeroed": "check whether {op}'s forward reads them (the interpreter refused it); drop them if it does not",
+    "stops": "deliberate in {op}'s own definition (e.g. an embedding's padding_idx keeps that row at its init): accept "
+             "it, or drop that option to train those entries"}
+# how a `liveness.Cut.kind` leaves the gradient zero; a blocked, stopped or detached value still reaches the loss
 EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss", "parameter": "never reaches the loss",
            "blocks": "gets no gradient from the loss", "detached": "gets no gradient from the loss",
-           "invariant": "cancels in the loss"}
+           "stops": "gets no gradient from the loss", "zeroed": "gets no gradient from the loss"}
 
 
 def _unused(model) -> list[Finding]:
@@ -103,7 +111,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
     """`lint`'s dead findings for ``model`` (``optimizer``, ``rules``: what a cancellation's rounding residue does under
     them; ``sizes``, ``seq``: as for `lint`), and the parameters dead whole in every layer, which `lint` projects out of
     the gauge directions (`rescaling.gauges`, ``ignored``)."""
-    from .liveness import Unexecuted, executed, liveness, ranges
+    from .liveness import CUTS, Unexecuted, executed, liveness, ranges
     from .param_geometry import param_geometry
     graph, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)
     unused = _unused(model)
@@ -121,8 +129,10 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         return [*unused, Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",
                                  "pass sizes= consistent with its reshapes (a trace records them); else the op that "
                                  "follows fails to execute")], set()
-    layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
-    reasons: dict[str, set] = {}
+    dead_where: dict[str, dict[int, str]] = {}      # parameter -> layer -> what of its copy is dead by structure
+    redundant_where: dict[str, dict[int, str]] = {}     # ... and what only a loss invariance zeroes
+    cuts: dict[str, set] = {}                       # parameter -> why, the dead entries' cuts
+    redundant_cuts: dict[str, set] = {}
     relies: dict[str, tuple] = {}                   # parameter -> what its invariance zeros rest on
     copies: dict[str, int] = {}
     alive: dict[str, bool] = {}                     # parameter -> whether some copy has a live entry
@@ -130,29 +140,53 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         name, layer = key.rsplit("__", 1)
         copies[name] = copies.get(name, 0) + 1
         alive[name] = alive.get(name, False) or bool(mask.any())
-        if mask.all():
-            continue
-        slices = "; ".join(f"{dim} {ranges(idx)}" for dim, idx in live.dead_slices(key).items())
-        layers.setdefault(name, {})[int(layer)] = ("all of it" if not mask.any() else
-                                                   slices or f"{int((~mask).sum())} of {mask.numel()} entries")
-        reasons.setdefault(name, set()).update(live.reasons[key])
-        relies[name] = (*relies.get(name, ()), *live.relies.get(key, ()))
+        invariant = live.invariant.get(key, torch.zeros_like(mask))
+        for where, dead_mask, kinds, into in ((dead_where, ~mask & ~invariant, set(CUTS) - {"invariant"}, cuts),
+                                              (redundant_where, invariant, {"invariant"}, redundant_cuts)):
+            if not dead_mask.any():
+                continue
+            slices = "; ".join(f"{dim} {ranges(idx)}" for dim, idx in live.dead_slices(key, dead_mask).items())
+            where.setdefault(name, {})[int(layer)] = ("all of it" if dead_mask.all() else
+                                                      slices or f"{int(dead_mask.sum())} of {mask.numel()} entries")
+            into.setdefault(name, set()).update(c for c in live.reasons[key] if c.kind in kinds)
+        if invariant.any():
+            relies[name] = (*relies.get(name, ()), *live.relies.get(key, ()))
     found, geometry = unused, param_geometry(graph)
-    for name, per_layer in layers.items():
-        where = (next(iter(per_layer.values())) if copies[name] == 1 else
-                 ", ".join(f"layer {layer}: {what}" for layer, what in sorted(per_layer.items())))
-        cuts = sorted(reasons[name], key=str)
+
+    def locate(name: str, per_layer: dict[int, str]) -> str:
+        return (next(iter(per_layer.values())) if copies[name] == 1 else
+                ", ".join(f"layer {layer}: {what}" for layer, what in sorted(per_layer.items())))
+
+    for name, per_layer in dead_where.items():
+        ordered = sorted(cuts[name], key=str)
+        fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in ordered))
+        effects = [e for e in dict.fromkeys(EFFECTS.values()) if e in {EFFECTS[cut.kind] for cut in ordered}]
+        found.append(Finding("dead", (name,), f"{' or '.join(effects)} ({locate(name, per_layer)}): "
+                             f"{'; '.join(map(str, ordered))}", "an exact zero gradient by structure at the executed "
+                             "sizes", fix))
+    for name, per_layer in redundant_where.items():
         part = " (a slice of a fused parameter: unfuse it and drop that slice)" if alive[name] else ""
-        fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op, part=part) for cut in cuts))
-        effects = [e for e in dict.fromkeys(EFFECTS.values()) if e in {EFFECTS[cut.kind] for cut in cuts}]
-        scaling = "; ".join(dict.fromkeys(
-            f"zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, "
-            f"which the update turns into {_residue(name, graph, optimizer, rules, geometry)}" if cut.cancels else
-            "an exact zero gradient by structure at the executed sizes" for cut in cuts))
-        cancels = (EXACT_CANCELLATION,) if any(cut.cancels for cut in cuts) else ()
-        found.append(Finding("dead", (name,), f"{' or '.join(effects)} ({where}): {'; '.join(map(str, cuts))}",
-                             scaling, fix, tuple(dict.fromkeys((*cancels, *relies[name])))))
+        found.append(Finding(
+            "redundant", (name,), f"the loss is invariant to every change of it ({locate(name, per_layer)}): "
+            f"{'; '.join(map(str, sorted(redundant_cuts[name], key=str)))}",
+            "harmless to the loss in exact arithmetic; its rounding residue ~u times its terms becomes "
+            f"{_residue(name, graph, optimizer, rules, geometry)}", f"none needed; remove it to save its memory and "
+            f"step{part}", tuple(dict.fromkeys((EXACT_CANCELLATION, *relies[name])))))
     return found, {name for name, live_entry in alive.items() if not live_entry}
+
+
+def _unstepped(derivation, named: set[str], ran: bool) -> list[Finding]:
+    """The parameters the derivation does not step that no dead or redundant finding names (`Derivation.unstepped`;
+    e.g. a router before normalised top-1 weights: the loss is invariant to it only locally, a finite move
+    re-selects). Where liveness did not run (``ran``), one the loss ignores whatever its values is redundant
+    (`onset.invariant_params`, ``finite``), not dead."""
+    from .onset import invariant_params
+    finite = frozenset() if ran else invariant_params(derivation.source, finite=True)
+    return [Finding("redundant" if name in finite else "dead", (name,),
+                    "the derivation does not step it: " + "; ".join(s.name for s in why),
+                    "no optimizer step: it keeps its init", "remove it" if name in finite else "remove it, or freeze it",
+                    why)
+            for name, why in sorted(derivation.unstepped.items()) if name not in named]
 
 
 def _residue(name, graph, optimizer, rules, geometry) -> str:

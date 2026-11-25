@@ -16,7 +16,7 @@ invariance kind, the entries a change of that kind must leave unchanged, mapped 
 at the output kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`).
 Floats: an index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`). A cancelled
 verdict of one op's definition (`structural`: x / x) is read live, conservatively; a declared invariance is an identity
-of the whole loss, so its entries are dead up to rounding, which `lint` reports as a cancellation (`Cut.cancels`)."""
+of the whole loss, so its entries are dead up to rounding, which `lint` reports as redundant."""
 from __future__ import annotations
 
 import functools
@@ -44,7 +44,7 @@ LOSS_READS_ALL = Stated(
     "returns the last layer's instance only.")
 
 
-CUTS = ("blocks", "drops", "unread", "detached", "parameter", "invariant")    # `Cut.kind`
+CUTS = ("blocks", "drops", "unread", "detached", "parameter", "stops", "zeroed", "invariant")    # `Cut.kind`
 
 
 @dataclass(frozen=True)
@@ -52,20 +52,20 @@ class Cut:
     """Why entries of a parameter are dead: an op that ``blocks`` the gradient to an input whatever its output's demand
     (a stop-gradient, a zero, a selection), an op that ``drops`` entries it reads (``detail``: which it keeps), a tensor
     left ``unread``, a ``detached`` use, an op reading only part (or none) of its ``parameter`` whatever its output's
-    demand, or an op whose output a change of it reaches unchanged, the loss thereby ``invariant`` to it."""
+    demand, an op whose forward reads entries of it that its backward ``stops`` (a custom gradient; ``zeroed`` where
+    the forward's read was not checked), or an op whose output a change of it reaches unchanged, the loss thereby
+    ``invariant`` to it."""
     kind: str               # one of `CUTS`
     op: str = ""            # the op, as "kind 'output'@layer"
     detail: str = ""
-
-    @property
-    def cancels(self) -> bool:
-        """Whether the zero gradient is a cancellation (exact arithmetic only), not an exact zero by structure."""
-        return self.kind == "invariant"
 
     def __str__(self) -> str:
         return {"blocks": f"{self.op} passes no gradient to {self.detail}",
                 "drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
                 "detached": f"{self.op} uses it detached", "parameter": f"{self.op} reads {self.detail} of its parameter",
+                "stops": f"{self.op} reads {self.detail} of its parameter and passes them no gradient",
+                "zeroed": f"{self.op} passes {self.detail} of its parameter no gradient (whether its forward reads "
+                          "them is unchecked)",
                 "invariant": f"{self.op} is invariant to its changes"}[self.kind]
 
 
@@ -91,11 +91,11 @@ class Liveness:
         """Parameter copies none of whose entries is live."""
         return [key for key, live in self.params.items() if not live.any()]
 
-    def dead_slices(self, key: str) -> dict[str, list[int]]:
-        """Per stored axis (by dim name) of a parameter copy, the indices whose whole slice is dead."""
-        live = self.params[key]
-        return {dim: (~kept).nonzero().flatten().tolist() for dim, kept in zip(self.dims[key], _kept(live))
-                if not kept.all()}
+    def dead_slices(self, key: str, entries: torch.Tensor | None = None) -> dict[str, list[int]]:
+        """Per stored axis (by dim name) of a parameter copy, the indices whose whole slice is in ``entries`` (default:
+        the dead ones)."""
+        kept = _kept(self.params[key] if entries is None else ~entries)
+        return {dim: (~k).nonzero().flatten().tolist() for dim, k in zip(self.dims[key], kept) if not k.all()}
 
 
 class Unexecuted(Exception):
@@ -295,6 +295,49 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             found |= narrowed(c, seen)
         return found
 
+    def unreached(i: int, key: str) -> set[Cut]:
+        """Why use ``i`` gives some entries of its parameter no gradient: its forward reads them and its backward
+        stops them (`structural.reads`: per axis of whole-zero slices, split per index only where read), it never reads
+        them, or the interpreter refused the forward (``zeroed``: unchecked)."""
+        zero = ~reads_all(i)[1]
+        if not zero.any():
+            return set()
+        step, name = steps[i], _name(*tape[i][:2])
+
+        def read(entries: torch.Tensor) -> bool | None:
+            try:
+                return structural.reads(step.run, list(zip(step.shapes, step.constants)), step.w_shape, entries)
+            except structural.Refused:
+                return None
+
+        verdict = read(zero)
+        parts = [(f"{int(zero.sum())} entries", verdict)]
+        if verdict:         # some of them may be read and others not: per axis of whole-zero slices, then the rest
+            parts, covered = [], torch.zeros_like(zero)
+            for axis, dim in enumerate(dims[key]):
+                kept = [j for j in range(zero.shape[axis]) if zero.select(axis, j).all()]
+                if not kept:
+                    continue
+                entries = torch.zeros_like(zero).index_fill_(axis, torch.tensor(kept), True)
+                covered |= entries
+                together = read(entries)
+                if together is not True or len(kept) == 1:
+                    parts.append((f"{dim} {ranges(kept)}", together))
+                    continue
+                for j in kept:
+                    row = torch.zeros_like(zero).index_fill_(axis, torch.tensor([j]), True)
+                    parts.append((f"{dim} {ranges([j])}", read(row)))
+            if (zero & ~covered).any():
+                parts.append((f"{int((zero & ~covered).sum())} entries", read(zero & ~covered)))
+        found = set()
+        for flag, kind in ((True, "stops"), (None, "zeroed")):
+            where = ", ".join(label for label, v in parts if v is flag)
+            if where:
+                found.add(Cut(kind, name, where))
+        if any(v is False for _, v in parts):
+            found.add(Cut("parameter", name, "only part" if reads_all(i)[1].any() else "none"))
+        return found
+
     reasons, dims, invariant, relies = {}, {}, {}, {}
     ops = {_name(op, layer): op for op, layer, _, _ in tape}
     for key, demanded in params.items():
@@ -305,8 +348,8 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         if not demanded.all():
             seen: set[int] = set()
             found = set().union(*(narrowed(i, seen) for i in uses[key]))
-            found |= {Cut("parameter", _name(*tape[i][:2]), "only part" if reads_all(i)[1].any() else "none")
-                      for i in uses[key] if not reads_all(i)[1].all()}
+            for i in uses[key]:
+                found |= unreached(i, key)
             found |= {Cut("detached", _name(*tape[i][:2])) for i in uses[key]
                       if tape[i][0].attrs.get("parameter_detached")}
         if not torch.equal(visible[key], demanded):

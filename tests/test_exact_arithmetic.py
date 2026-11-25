@@ -675,13 +675,13 @@ def test_a_linear_filter_under_a_division_is_not_gradient_linear():
 
 
 def _dead_scaling(optimizer, graph=None, sizes=FUSED):
-    """The dead finding's scaling of the cancelled key slice of a fused query / key / value bias (stepped: its other
-    slices are live), or of ``graph``'s one dead parameter."""
+    """The redundant finding's scaling of the cancelled key slice of a fused query / key / value bias (stepped: its
+    other slices are live), or of ``graph``'s one dead parameter."""
     name = "b_qkv" if graph is None else "b_k"
     found = lint(fused_attention_graph() if graph is None else graph, optimizer, sizes=sizes)
-    (dead,) = [f for f in found if f.kind == "dead"]
-    assert dead.params == (name,) and dead.scaling.startswith("zero in exact arithmetic only (a cancellation)")
-    return dead.scaling
+    (redundant,) = [f for f in found if f.kind == "redundant"]
+    assert redundant.params == (name,) and redundant.scaling.startswith("harmless to the loss in exact arithmetic")
+    return redundant.scaling
 
 
 def test_lint_states_the_residues_step_by_the_update_it_goes_through():
@@ -690,7 +690,7 @@ def test_lint_states_the_residues_step_by_the_update_it_goes_through():
     unstepped parameter (a key bias invariant at every block) has no update: under every optimizer, nothing."""
     for optimizer in (SGD, LION, ADAM):
         assert _dead_scaling(optimizer, _attention(rotated=False), {"d_model": 16}).endswith(
-            "which the update turns into nothing: the parameter has no optimizer step (frozen, or not stepped by the "
+            "becomes nothing: the parameter has no optimizer step (frozen, or not stepped by the "
             "derivation)")
     assert "~u lr" in _dead_scaling(SGD) and "full-size" not in _dead_scaling(SGD)
     assert "a full-size step (`exact cancellation`" in _dead_scaling(LION)

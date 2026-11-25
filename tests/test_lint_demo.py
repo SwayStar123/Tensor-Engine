@@ -23,15 +23,15 @@ QKV_BIAS = "model.blocks.0.attn.qkv.bias"
 
 
 def cancelled(where: str, softmax: str) -> str:
-    """A dead finding's reason: a key bias (or slice) cancelled in each layer's softmax over keys."""
-    return f"cancels in the loss ({where}): " + "; ".join(
+    """A redundant finding's reason: a key bias (or slice) the loss ignores in each layer's softmax over keys."""
+    return f"the loss is invariant to every change of it ({where}): " + "; ".join(
         f"softmax '{softmax}'@{layer} is invariant to its changes" for layer in (0, 1))
 
 
-VIT_DEAD = ("dead", (K_BIAS,), cancelled("layer 0: all of it, layer 1: all of it", "attn_output_probs"))
+VIT_REDUNDANT = ("redundant", (K_BIAS,), cancelled("layer 0: all of it, layer 1: all of it", "attn_output_probs"))
 # the key third of n24 (queries, keys, values of width 8), which the real-model test below perturbs
-TIMM_DEAD = ("dead", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]",
-                                            "scaled_dot_product_attention_probs"))
+TIMM_REDUNDANT = ("redundant", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]",
+                                                      "scaled_dot_product_attention_probs"))
 GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
                 "weighted by the top-k values")
 SD3 = ("view: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
@@ -70,10 +70,23 @@ MOE_GAUGES = [
 QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projection's scale cancels in its norm
     ("gauge", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq")),
     *(("gauge", (MOE_LAYER + f"self_attn.{p}_proj.weight",)) for p in "kq")]
-# OLMoE's padding row (pad_token_id 1) gets no gradient: nn.Embedding's padding_idx
+# OLMoE's padding row (pad_token_id 1) is read but gets no gradient: nn.Embedding's padding_idx
 OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",),
-                 f"never reaches the loss (n8 [1]): linear '{MOE}embed_tokens.weight'@0 reads only part of its "
-                 "parameter")
+                 f"gets no gradient from the loss (n8 [1]): linear '{MOE}embed_tokens.weight'@0 reads n8 [1] of its "
+                 "parameter and passes them no gradient")
+# the key third of GPT-2's fused c_attn.bias (n24: queries, keys, values of width 8), in each of the two layers
+GPT2 = "model.transformer."
+GPT2_REDUNDANT = ("redundant", (GPT2 + "h.0.attn.c_attn.bias",),
+                  cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]", "attn_output_probs"))
+GPT2_BLOCK = GPT2 + "h.0."
+GPT2_EXPECTED = [
+    ("gauge", (GPT2_BLOCK + "attn.c_attn.weight", GPT2_BLOCK + "ln_1.bias", GPT2_BLOCK + "ln_1.weight")),
+    ("gauge", tuple(sorted((*(GPT2_BLOCK + p + s for p in ("attn.c_proj.", "mlp.c_proj.") for s in ("bias", "weight")),
+                            GPT2 + "ln_f.bias", GPT2 + "ln_f.weight", GPT2 + "wpe.weight", GPT2 + "wte.weight")))),
+    ("gauge", (GPT2_BLOCK + "ln_2.bias", GPT2_BLOCK + "ln_2.weight", GPT2_BLOCK + "mlp.c_fc.weight")),
+    # the tied head's logits fixed at 1 where the derived one is n^-1, carried by the final norm
+    ("gauge", (GPT2 + "ln_f.bias", GPT2 + "ln_f.weight"), "'logits' = 1 (derived n^-1)"),
+    GPT2_REDUNDANT]
 EXPERTS = tuple(MOE_LAYER + f"mlp.experts.{p}" for p in ("down_proj", "gate_up_proj"))
 ROUTER = MOE_LAYER + "mlp.gate.weight"
 # the router's init n^-1 (its largest stable one at fixed experts) puts its scores, and so the top-k margin, at n^-1/2
@@ -140,17 +153,19 @@ EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_llama_target": [*(("finite_width", (p,)) for p in LLAMA_WIDE), *LLAMA_GAUGES],
     "timm_convnext_target": [*(("finite_width", (p,)) for p in CONVNEXT_WIDE), *CONVNEXT_GAUGES],
-    "hf_vit": [VIT_DEAD, *VIT_GAUGES],
+    "hf_vit": [*VIT_GAUGES, VIT_REDUNDANT],
     # the fixed 1/sqrt(head dim) of a growing head carried by q_proj and k_proj, n^(-1/4) each as by the fused qkv
     # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
-    "hf_vit_fixed_heads": [VIT_DEAD, ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
+    "hf_vit_fixed_heads": [("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
                            *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
-                               "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2]],
-    "timm_vit": [TIMM_DEAD, *TIMM_GAUGES],
+                               "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2], VIT_REDUNDANT],
+    "timm_vit": [*TIMM_GAUGES, TIMM_REDUNDANT],
     # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
-    "timm_vit_fixed_heads": [TIMM_DEAD, ("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
+    "timm_vit_fixed_heads": [("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
-                                                                                  "qkv.weight"))), *TIMM_GAUGES[1:]],
+                                                                                  "qkv.weight"))), *TIMM_GAUGES[1:],
+                             TIMM_REDUNDANT],
+    "hf_gpt2": GPT2_EXPECTED,
     "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
         *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
@@ -192,8 +207,9 @@ def test_lint_demo(name):
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":
         assert any("3.14x the base width" in f.reason and f.reason.endswith("may lie before it") for f in found)
-    for f, e in zip(found, expected):       # a dead finding's whole reason; another's pinned part of reason and scaling
-        assert (f.reason == e[2]) if f.kind == "dead" else (len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}"), (f, e)
+    for f, e in zip(found, expected):       # dead / redundant: the whole reason; another's: a part of reason or scaling
+        whole = f.kind in ("dead", "redundant")
+        assert (f.reason == e[2]) if whole else (len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}"), (f, e)
 
 
 @pytest.mark.slow
