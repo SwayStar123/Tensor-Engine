@@ -211,17 +211,15 @@ class HyperResidual(Primitive):
                             if gradient_formed(op, d, i))
 
     def unattained_inputs(self, op, claim, graph):
-        """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient where the streams are copies of
-        one input: at the start, or up to a deviation (a start derived from copies, `copies.flows`: a stack continuing
-        another's copied streams), whose source-constant part is the copies' (its `unattained`); sound but loose where
-        that deviation reaches the stream's scale. The write's reads the branch, not a copy."""
+        """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient where the streams descend from
+        copies of one input (`copies.descended`: at the start, or continuing copied streams through earlier blocks'
+        per-copy writes), X_j = m + delta_j: an upper bound always (Cauchy-Schwarz over the whole contraction); its
+        source-constant part <g_k, m> is the suppressed one (its `unattained`), <g_k, delta_j> full order once the
+        writes reach the stream's scale. The write's reads the branch, not a copy."""
         from .. import copies
         if claim.name != COEFFICIENT_GRADIENT.name:
             return super().unattained_inputs(op, claim, graph)
-        start, axis = op.attrs["stream"], op.inputs[0].dims[0].name
-        copied = (0 in copies.exact_axes(graph).get(start, frozenset())
-                  or any(start in flow.derived for flow in copies.flows(graph) if flow.axis == axis))
-        return frozenset({1}) if copied else frozenset()
+        return frozenset({1}) if 0 in copies.descended(graph).get(op.attrs["stream"], frozenset()) else frozenset()
 
     def copy_flow(self, op, copies, shared):
         """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing

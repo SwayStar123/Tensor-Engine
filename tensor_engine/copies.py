@@ -9,6 +9,7 @@ from .exponents import Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
+from .primitives.base import linked_slots
 from .rules import Channel, ParamScales
 
 COPY_DEVIATION = Stated(
@@ -42,6 +43,22 @@ def exact_axes(graph: Graph) -> dict[str, frozenset[int]]:
     for op in graph.ops:
         exact[op.output.name] = of(op).copy_flow(op, [exact.get(t.name, frozenset()) for t in op.inputs], shared(op))
     return exact
+
+
+def descended(graph: Graph) -> dict[str, frozenset[int]]:
+    """The axes (positions) along which each tensor descends from copies of one source: its exact copy axes
+    (`exact_axes`), and a stream update's axes linked to its stream input's (input 0) descended ones, whatever its
+    blocks write per copy (the deviation the deviation rules bound). Not by axis name, unlike `flows`."""
+    out: dict[str, frozenset[int]] = {}
+    for op in graph.ops:
+        ins = [out.get(t.name, frozenset()) for t in op.inputs]
+        axes = of(op).copy_flow(op, ins, shared(op))
+        if of(op).stream_role == "update":
+            linked = linked_slots(op, of(op).axis_links(op))
+            axes |= {k for k in range(len(op.output.dims))
+                     if any(s[:2] == ("in", 0) and s[2] in ins[0] for s in linked.get(("out", k), ()))}
+        out[op.output.name] = frozenset(axes)
+    return out
 
 
 def computed(graph: Graph) -> dict[str, frozenset[int]]:

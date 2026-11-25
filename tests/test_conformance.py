@@ -1608,40 +1608,68 @@ def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
         assert ("grad", "C") not in found and ("grad", "A") not in found
 
 
-def _two_stacks(copied: bool) -> Graph:
+def _two_stacks(copied: bool, full_writes: bool = False, unrelated_copies: bool = False) -> Graph:
     """Two multi-stream stacks, the second continuing the first's streams (a per-copy write makes them deviate):
-    from copies of one embedding, or ``copied`` False from a projection to all the streams."""
+    from copies of one embedding, or ``copied`` False from a projection to all the streams. ``full_writes``: the first
+    stack's writes at the stream's scale (no depth, unit multiplier), so the second's deviation is full order;
+    ``unrelated_copies``: the readout adds copies of another embedding along an axis of the streams' name."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
-    X = (g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)) if copied
-         else g.linear(g.input("tokens", vocab), (n, d), "embed"))
+    tokens = g.input("tokens", vocab)
+    X = (g.expand(g.linear(tokens, d, "embed"), (n, d), "copies", new=(0,)) if copied
+         else g.linear(tokens, (n, d), "embed"))
     for stack in ("enc", "dec"):
-        X = g.stream(X, stack, depth=Mono.of(depth=1))
+        full = full_writes and stack == "enc"
+        X = g.stream(X, stack, depth=Mono.of() if full else Mono.of(depth=1))
         xh = g.norm(X, f"{stack}.xh", gain=False)
         A, C = (g.act(g.linear(xh, (n,), f"{stack}.W_{name}"), "sigmoid", name=f"{stack}.{name}")
                 for name in ("A", "C"))
         B = g.sinkhorn(g.linear(xh, (n, n), f"{stack}.W_B"), n, n, f"{stack}.B", eps=0.0)
         branch = g.linear(g.norm(g.mix(A, X, n, f"{stack}.read"), f"{stack}.ln"), d, f"{stack}.W_out")
-        X = g.hyper_residual(X, B, C, branch, f"{stack}.res")
-    g.loss(g.linear(g.norm(g.mix(g.act(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "sigmoid",
-                                       name="head_pre"), X, n, "collapse"), "ln_f"), vocab, "head"))
+        X = g.hyper_residual(X, B, C, branch, f"{stack}.res", scale=Mono.of() if full else None)
+    y = g.mix(g.act(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "sigmoid", name="head_pre"), X, n,
+              "collapse")
+    if unrelated_copies:
+        x = g.linear(tokens, d, "side_embed")
+        weights = g.act(g.linear(x, (n,), "side.W_A"), "sigmoid", name="side.A")
+        y = g.add(y, g.mix(weights, g.expand(x, (n, d), "side", new=(0,)), n, "side.read"))
+    g.loss(g.linear(g.norm(y, "ln_f"), vocab, "head"))
     return g
 
 
-@pytest.mark.parametrize("copied", [True, False])
-def test_a_multi_stream_mixing_s_own_gradient_is_unattained_exactly_over_streams_of_copies(copied):
-    """`COEFFICIENT_GRADIENT` cuts the mixing's gradient (input 1) wherever the streams are copies of one input: at
-    the start, and in a stack continuing copied streams after a per-copy write made them deviate (its source-constant
-    part is the copies'; DeepSeek-V4.1's decoder, measured L^-1/2 along depth); over streams not from copies,
-    nothing."""
+@pytest.mark.parametrize("copied, unrelated", [(True, False), (False, False), (False, True)])
+def test_a_multi_stream_mixing_s_own_gradient_is_unattained_exactly_over_streams_of_copies(copied, unrelated):
+    """`COEFFICIENT_GRADIENT` cuts the mixing's gradient (input 1) wherever the streams descend from copies of one
+    input (`copies.descended`): at the start, and in a stack continuing copied streams after a per-copy write made them
+    deviate (DeepSeek-V4.1's decoder); over streams not from copies nothing, even beside copies along an axis of the
+    same name."""
     from tensor_engine import copies
     from tensor_engine.claims import COEFFICIENT_GRADIENT
-    g = _two_stacks(copied)
+    g = _two_stacks(copied, unrelated_copies=unrelated)
     exact = copies.exact_axes(g)
     cut = {op.attrs["stream"]: of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g)
            for op in g.ops if op.kind == "hyper_residual"}
     assert (0 in exact["enc"], 0 in exact["dec"]) == (copied, False)
     assert cut == dict.fromkeys(("enc", "dec"), frozenset({1}) if copied else frozenset())
+
+
+@pytest.mark.parametrize("variant, axis, side", [
+    ("copies", "depth", UPPER),             # the decoder measured L^-1/2 under the bound (V4.1's miss before the cut)
+    ("full writes", "depth", UPPER),        # a full-order deviation: the bound holds, about attained
+    ("unrelated copies", "width", None)])   # copies elsewhere along the streams' axis name cut nothing
+def test_a_multi_stream_mixing_s_own_gradient_row_holds_in_execution(variant, axis, side):
+    """The emitted gradient row of each stack's mixing (`_two_stacks`) has the side its streams' copy ancestry gives
+    and holds against execution."""
+    g = _two_stacks(variant != "unrelated copies", full_writes=variant == "full writes",
+                    unrelated_copies=variant == "unrelated copies")
+    checks = conformance(g, ADAM, axis, base={"vocab": 64, "d": 32, "n": 4}, ratios=(1, 2, 4, 8),
+                         base_depth={"enc": 2, "dec": 2}, batch=2, seq=4, seeds=powered_seeds(36),
+                         gradient_scale="init", init_independent_of=())
+    by = {(c.quantity, c.name): c for c in checks}
+    for stack in ("enc", "dec"):
+        assert by["grad", f"{stack}.B"].side == side
+        fired = _fired(checks, validate.SMALL_SIZES, f"grad    {stack}.B ")
+        assert not fired, fired
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
