@@ -98,7 +98,7 @@ def test_kronecker_entries_and_eps(g, fans):
     fi, fo = fans
     frob = _scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
     sing = _scalar(FLAT_SINGULAR_VALUE, frob=frob, rank=fi.min(fo))
-    for e_left, e_right in ((F(1, 4), F(1, 4)), (F(1, 2), F(1, 2)), (F(1, 4), F(1, 2))):
+    for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
         e = e_left + e_right
         one = Kronecker(e_left, e_right, rank="one")
         lam = _scalar(GRAM_EIGENVALUE, sing=frob)
@@ -128,7 +128,7 @@ def test_counted_rank_paths_read_their_claims(g, fans, rank, block):
     r = b_in.min(b_out).min(rank)
     sing = _scalar(FLAT_SINGULAR_VALUE, frob=_scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=b_in, fan_out=b_out), rank=r)
     lam = _scalar(GRAM_EIGENVALUE, sing=sing)
-    for e_left, e_right in ((F(1, 4), F(1, 4)), (F(1, 2), F(1, 2)), (F(1, 4), F(1, 2))):
+    for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
         shampoo = Kronecker(e_left, e_right, block=block, rank=rank)
         mapped = _scalar(KRONECKER_SINGULAR_MAP, sing=sing, lam_power=lam * (e_left + e_right))
         assert shampoo.eps(g, fi, fo) == _scalar(KRONECKER_DAMPING, lam=lam)
@@ -148,7 +148,7 @@ def test_counted_rank_one_is_the_rank_one_path(g, fans, block):
     def read(t):
         return t.entry(g, fi, fo), t.eps(g, fi, fo), t.structure, t.assumes
 
-    for e_left, e_right in ((F(1, 4), F(1, 4)), (F(1, 2), F(1, 2)), (F(1, 4), F(1, 2))):
+    for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
         general, one = (Kronecker(e_left, e_right, block=block, rank=rank) for rank in (ONE, "one"))
         assert general.rank == "one" and read(general) == read(one)
     general, one = (Rotated(True, True, block=block, rank=rank) for rank in (ONE, "one"))
@@ -277,7 +277,7 @@ def test_executed_shampoo_root_on_a_rank_one_gradient():
     G = torch.outer(a, b)
     lam = G.pow(2).sum().item()
     for eps in (1e-6, 0.3, 5.0):
-        for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):     # the executed roots' float powers
+        for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
             Q = Kronecker.inverse_root(G @ G.T, e_left, eps) @ G @ Kronecker.inverse_root(G.T @ G, e_right, eps)
             assert torch.allclose(Q, (lam + eps) ** -(e_left + e_right) * G, rtol=1e-8), (eps, e_left, e_right)
             # damping must track lambda (degree 2): (c G, c^2 eps) gives c^(1 - 2e) Q
@@ -495,7 +495,7 @@ def test_orthogonal_comes_from_its_claims(monkeypatch):
 # needs rule integration
 def test_kronecker_comes_from_its_claims(monkeypatch):
     g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
-    shampoo, full = Kronecker("1/4", "1/4", rank="one"), Kronecker("1/4", "1/4", rank="full")
+    shampoo, full = Kronecker(0.25, 0.25, rank="one"), Kronecker(0.25, 0.25, rank="full")
     lam = g * 2 + fi + fo
     _patch(monkeypatch, "KRONECKER_RANK_ONE", KRONECKER_RANK_ONE, entry=1, lam_power=-2)
     assert shampoo.entry(g, fi, fo) == g - lam

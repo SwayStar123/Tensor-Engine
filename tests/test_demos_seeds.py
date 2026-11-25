@@ -4,16 +4,13 @@ from fractions import Fraction
 import hashlib
 import json
 import math
-import shutil
-import subprocess
-import sys
 from unittest import mock
 
 import numpy as np
 import pytest
 
 from experiments import coupled_optimum, verdicts
-from experiments.demos import plan, power, predictions, provenance, seed_design
+from experiments.demos import plan, power, predictions, seed_design
 
 EQUAL = (Fraction(1, 4),) * 4    # equal shares over the four looks, written out (not read from seed_design)
 
@@ -140,19 +137,18 @@ def test_summarise_refuses_a_null_with_no_draw_in_it():
                                (1.0, -plan.TAU): [(True, 8, False)]})
 
 
-def test_fingerprint_hashes_files_with_line_endings_normalised(tmp_path):
-    """A file written with CRLF hashes as with LF (the SHA-256 of its LF bytes), keyed by its path under the root and
-    sorted; a changed file changes it and a missing one is marked."""
+def test_inputs_hash_sources_with_line_endings_normalised(tmp_path, monkeypatch):
+    """A source written with CRLF hashes as with LF (the SHA-256 of its LF bytes); a changed source changes it."""
     source = tmp_path / "source.py"
+    monkeypatch.setattr(seed_design, "SOURCES", (str(source),))
     source.write_bytes(b"a = 1\nb = 2\n")
-    lf = provenance.fingerprint(tmp_path, ["source.py"])
-    assert lf == {"source.py": hashlib.sha256(b"a = 1\nb = 2\n").hexdigest()}
+    lf = seed_design.inputs()
+    assert lf[str(source)] == hashlib.sha256(b"a = 1\nb = 2\n").hexdigest()
+    assert lf.keys() == {str(source), "experiments/demos/predictions.json"}
     source.write_bytes(b"a = 1\r\nb = 2\r\n")
-    assert provenance.fingerprint(tmp_path, ["source.py"]) == lf
+    assert seed_design.inputs() == lf
     source.write_bytes(b"a = 1\nb = 3\n")
-    assert provenance.fingerprint(tmp_path, ["source.py"]) != lf
-    assert list(provenance.fingerprint(tmp_path, ["source.py", "gone.py"])) == ["gone.py", "source.py"]
-    assert provenance.fingerprint(tmp_path, ["gone.py"]) == {"gone.py": "missing"}
+    assert seed_design.inputs()[str(source)] != lf[str(source)]
 
 
 @pytest.mark.parametrize("slope", [0.0, plan.TAU, -plan.TAU])
@@ -196,302 +192,32 @@ def test_render_writes_one_row_per_design_and_its_ranges_between_its_markers():
     other = {"f=0.5": {"power": 1.0, "seeds": 8.0}, "f=1.0": {"power": 0.9, "seeds": 12.0},
              "null": {"size": 0.03, "bound": 0.07, "draws": 290, "untested": 0, "unconditional": 0.02, "seeds": 20.0}}
     first, *rest = power.LAWS
-    data = {"reps": 10, "seed": 3, "environment": {"numpy": {"version": "9.9", "blas": "openblas 1"}},
-            "generated": {"revision": "ab" * 20}, "results": {"fixed": {first: other, **dict.fromkeys(rest, cell)},
+    data = {"reps": 10, "seed": 3, "results": {"fixed": {first: other, **dict.fromkeys(rest, cell)},
                                                "equal": dict.fromkeys(power.LAWS, cell)}}
     lines = seed_design.render(data).split("\n")
     assert lines[0] == seed_design.BLOCK[0] and lines[-1] == seed_design.BLOCK[1] and lines[-2] == ""
-    assert lines[2] == f"Numbers generated on numpy version 9.9, blas openblas 1 from revision {'ab' * 20}."
-    assert lines[4].startswith("10 draws per law and drift, seed 3.")
-    assert lines[6:8] == ["| design | " + " | ".join(power.LAWS) + " |", "|---" * (len(power.LAWS) + 1) + "|"]
+    assert lines[2].startswith("10 draws per law and drift, seed 3.")
+    assert lines[4:6] == ["| design | " + " | ".join(power.LAWS) + " |", "|---" * (len(power.LAWS) + 1) + "|"]
     shown = "0.99 / 9.0 ; 0.50 / 30.0 ; 0.012 [0.046] (0.011; 4) / 40.0"
-    assert lines[8:10] == [f"| fixed | {' | '.join(['1.00 / 8.0 ; 0.90 / 12.0 ; 0.030 [0.070] (0.020; 0) / 20.0',
+    assert lines[6:8] == [f"| fixed | {' | '.join(['1.00 / 8.0 ; 0.90 / 12.0 ; 0.030 [0.070] (0.020; 0) / 20.0',
                                                    *[shown] * len(rest)])} |",
                           f"| equal | {' | '.join([shown] * len(power.LAWS))} |"]
-    assert lines[10:-2] == [
+    assert lines[8:-2] == [
         "", "Ranges over the laws:", "",
         "- fixed: power 0.50–0.90 at f = 1, 0.99–1.00 at f = 0.5; seeds 12.0–30.0 / 8.0–9.0; size ≤ 0.030 [bound ≤ 0.070]",
         "- equal: power 0.50–0.50 at f = 1, 0.99–0.99 at f = 0.5; seeds 30.0–30.0 / 9.0–9.0; size ≤ 0.012 [bound ≤ 0.046]"]
 
 
 def test_seed_designs_block_is_current():
-    """seed_designs.json's code key is the current one (on any machine, whatever its numerics), its manifest is sorted
-    and its generation is recorded against a revision, and PROTOCOL.md's seed-design block renders it."""
+    """seed_designs.json was computed from the current code and predictions (`seed_design.inputs`), and PROTOCOL.md's
+    seed-design block renders it."""
     if not seed_design.RESULTS.exists():
-        raise FileNotFoundError(f"{seed_design.RESULTS} is missing: python -m experiments.demos.seed_design generate")
+        raise FileNotFoundError(f"{seed_design.RESULTS} is missing: python -m experiments.demos.seed_design run")
     data = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
-    assert data["inputs"] == seed_design.key(seed_design.ROOT, data["inputs"]), (
-        "stale code key: python -m experiments.demos.seed_design rekey (neutral change) or generate (reference machine)")
-    assert list(data["inputs"]) == sorted(data["inputs"]) and list(data["generated"]["inputs"]) == sorted(
-        data["generated"]["inputs"])
-    assert len(data["generated"]["revision"]) == 40
+    assert data.get("inputs") == seed_design.inputs(), "stale inputs: python -m experiments.demos.seed_design run"
     text = predictions.PROTOCOL.read_text(encoding="utf-8")
     assert text.count(seed_design.BLOCK[0]) == 1
-    assert seed_design.render(data) in text, "stale block: python -m experiments.demos.seed_design generate"
+    assert seed_design.render(data) in text, "stale: python -m experiments.demos.seed_design run"
     assert data["results"].keys() == set(seed_design.DESIGNS) and all(
         laws.keys() == set(power.LAWS) for laws in data["results"].values())
     assert all(math.isfinite(laws[name]["null"]["bound"]) for laws in data["results"].values() for name in power.LAWS)
-
-
-PROBE = "from experiments import verdicts; print(verdicts.DRIFT_LEVELS['slope'])"
-LATE = """from pathlib import Path
-import fakedep
-import json
-
-
-def read():
-    return json.loads(Path(__file__).with_name("late_data.json").read_text(encoding="utf-8")), fakedep
-"""
-REPS = 2    # the draws the late branch below runs on is the last one
-
-
-def _edit(root, path, old, new):
-    file = root / path
-    text = file.read_text(encoding="utf-8")
-    assert text.count(old) == 1, (path, old)
-    file.write_text(text.replace(old, new), encoding="utf-8")
-
-
-def _copy(root, destination):
-    shutil.copytree(root, destination, ignore=shutil.ignore_patterns("__pycache__"))
-    return destination
-
-
-@pytest.fixture(scope="module")
-def checkout(tmp_path_factory):
-    """A copy of the repo's code whose `simulate` reads a module and a data file only on its last draw, in the workers,
-    and the module imports an installed package from a repo-local .venv; with the generation run on it."""
-    root = tmp_path_factory.mktemp("checkout")
-    for package in ("tensor_engine", "experiments"):
-        shutil.copytree(seed_design.ROOT / package, root / package, ignore=shutil.ignore_patterns("__pycache__"))
-    (root / "experiments/demos/late_dep.py").write_text(LATE, encoding="utf-8")
-    (root / "experiments/demos/late_data.json").write_text("[1]", encoding="utf-8")
-    site = root / ".venv/lib/site-packages"
-    site.mkdir(parents=True)
-    (site / "fakedep.py").write_text("VERSION = 1\n", encoding="utf-8")
-    _edit(root, "experiments/demos/seed_design.py", "    for rep in range(reps):\n",
-          "    for rep in range(reps):\n        if rep == reps - 1:\n"
-          "            from experiments.demos import late_dep\n            late_dep.read()\n")
-    environ = pytest.MonkeyPatch()
-    environ.setenv("PYTHONPATH", str(site))
-    traced = seed_design.execute(root, REPS, 0, 2)
-    yield root, traced
-    environ.undo()
-
-
-def test_the_dependency_set_is_the_whole_generation_and_only_the_projects_files(checkout):
-    """What a worker reads on its last draw (a module, a data file) is in the set, whatever the draws sampled before;
-    an installed package, in a repo-local .venv or not, is not."""
-    root, traced = checkout
-    files = traced["files"]
-    assert {"experiments/demos/late_dep.py", "experiments/demos/late_data.json", "experiments/demos/predictions.json",
-            "experiments/demos/seed_design.py", "tensor_engine/claims/gate_level.py"} <= set(files)
-    assert all(path.startswith(("tensor_engine/", "experiments/")) for path in files)
-    assert not [path for path in files if "fakedep" in path or "site-packages" in path]
-
-
-@pytest.mark.parametrize("path, old, new", [
-    ("experiments/demos/late_dep.py", "def read():", "def read(unused=None):"),
-    ("experiments/demos/late_data.json", "[1]", "[2]")])
-def test_a_change_to_what_only_a_worker_reads_late_makes_the_key_stale(checkout, tmp_path, path, old, new):
-    root, traced = checkout
-    mutated = _copy(root, tmp_path / "mutated")
-    _edit(mutated, path, old, new)
-    assert seed_design.key(mutated, traced["files"]) != seed_design.key(root, traced["files"])
-
-
-def test_the_key_is_the_same_wherever_the_checkout_and_its_environment_are(checkout, tmp_path):
-    root, traced = checkout
-    moved = _copy(root, tmp_path / "elsewhere")
-    _edit(moved, ".venv/lib/site-packages/fakedep.py", "VERSION = 1", "VERSION = 2")
-    assert seed_design.key(moved, traced["files"]) == seed_design.key(root, traced["files"])
-
-
-def test_a_change_to_a_module_the_generator_does_not_import_leaves_the_key(checkout, tmp_path):
-    root, traced = checkout
-    unimported = "experiments/coord_check_axes.py"
-    assert unimported not in traced["files"] and (root / unimported).exists()
-    mutated = _copy(root, tmp_path / "mutated")
-    _edit(mutated, unimported, "from __future__ import annotations", "from __future__ import annotations\nEDITED = 1")
-    assert seed_design.key(mutated, traced["files"]) == seed_design.key(root, traced["files"])
-
-
-@pytest.mark.parametrize("path, old, new", [
-    ("tensor_engine/claims/gate_level.py", '("slope", F(3, 500))', '("slope", F(3, 1000))'),
-    ("tensor_engine/claims/core.py", "return dict(self.constants)[name]", "return dict(self.constants)[name] / 2")])
-def test_a_change_to_gate_2_1s_thresholds_through_the_claims_makes_the_key_stale(checkout, tmp_path, path, old, new):
-    """The claims build `verdicts.DRIFT_LEVELS` at import (the level the gate cuts at); halving a share, in the claim or
-    in what reads it, changes the thresholds (probed) and must change the key."""
-    root, traced = checkout
-    mutated = _copy(root, tmp_path / "mutated")
-    before = Fraction(subprocess.run([sys.executable, "-c", PROBE], cwd=root, check=True, capture_output=True,
-                                     text=True).stdout)
-    _edit(mutated, path, old, new)
-    halved = subprocess.run([sys.executable, "-c", PROBE], cwd=mutated, check=True, capture_output=True, text=True)
-    assert Fraction(halved.stdout) == before / 2
-    stamped = seed_design.key(mutated, traced["files"])
-    assert stamped[path] != seed_design.key(root, traced["files"])[path]
-
-
-@pytest.fixture
-def stamped(checkout, tmp_path, monkeypatch):
-    """`rekey` on a recorded file (REPS draws) whose generating revision is `checkout` and whose current code is a copy
-    of it: (the copy, the file, a `rekey` caller returning the exit or the refusal)."""
-    root, traced = checkout
-    current = _copy(root, tmp_path / "current")
-    first = seed_design.key(root, traced["files"])
-    data = {"reps": REPS, "seed": 0, "generated": {"revision": "0" * 40, "inputs": first}, "inputs": first,
-            "environment": "unrecorded", "results": {}}
-    results = tmp_path / "seed_designs.json"
-    results.write_text(json.dumps(data), encoding="utf-8")
-    monkeypatch.setattr(seed_design, "ROOT", current)
-    monkeypatch.setattr(seed_design, "RESULTS", results)
-    monkeypatch.setattr(provenance, "head", lambda *_: "1" * 40)
-    monkeypatch.setattr(provenance, "checkout", lambda _, revision, destination: shutil.copytree(
-        root, destination, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__")))
-    real = seed_design.execute
-
-    def memoised(where, *args):
-        """`execute`, once per code key: the same code gives the same results."""
-        found = (tuple(seed_design.key(where, traced["files"]).items()), args)
-        if found not in _EXECUTED:
-            _EXECUTED[found] = real(where, *args)
-        return _EXECUTED[found]
-
-    _EXECUTED.setdefault((tuple(first.items()), (REPS, 0, 2)), traced)
-    monkeypatch.setattr(seed_design, "execute", memoised)
-    return current, results, data
-
-
-_EXECUTED = {}
-
-
-def test_rekey_stamps_a_change_that_leaves_the_results_bitwise_unchanged(stamped):
-    current, results, data = stamped
-    _edit(current, "experiments/verdicts.py", "from __future__ import annotations", "from __future__ import annotations\n# neutral")
-    assert data["inputs"] != seed_design.key(current, data["inputs"])
-    assert seed_design.main(["rekey", "--workers", "2"]) == 0
-    found = json.loads(results.read_text(encoding="utf-8"))
-    assert found["inputs"] == seed_design.key(current, found["inputs"]) != data["inputs"]
-    assert found["generated"] == data["generated"] and found["results"] == data["results"]
-
-
-def test_rekey_refuses_a_gate_change_and_the_results_stay_stale(stamped):
-    """Halving the gate's shares (the claim's constants, as probed above) changes what the draws decide: the key is not
-    re-stamped."""
-    current, results, data = stamped
-    _edit(current, "tensor_engine/claims/gate_level.py", '("slope", F(3, 500))', '("slope", F(3, 1000))')
-    with pytest.raises(SystemExit, match="results changed with the code"):
-        seed_design.main(["rekey", "--workers", "2"])
-    assert json.loads(results.read_text(encoding="utf-8")) == data
-    assert data["inputs"] != seed_design.key(current, data["inputs"])
-
-
-@pytest.fixture
-def mini(tmp_path, monkeypatch):
-    """A one-module project and a recorded file for it, `seed_design` pointed at them, the generation stubbed to read
-    that module: (root, recorded data, generation calls)."""
-    root = tmp_path / "project"
-    (root / "experiments/demos").mkdir(parents=True)
-    (root / "experiments/demos/predictions.json").write_text("{}", encoding="utf-8")
-    (root / "experiments/a.py").write_text("A = 1\n", encoding="utf-8")
-    first = seed_design.key(root, ["experiments/a.py"])
-    committed = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
-    data = {**committed, "environment": {"numpy": {"version": "0.0.0"}}, "inputs": first,
-            "generated": {"revision": "0" * 40, "inputs": first}}
-    results, protocol = tmp_path / "seed_designs.json", tmp_path / "PROTOCOL.md"
-    results.write_text(json.dumps(data), encoding="utf-8")
-    protocol.write_text(seed_design.render(data) + "\n", encoding="utf-8")
-    calls = []
-
-    def execute(where, *args):
-        calls.append(where)
-        return {"results": data["results"], "files": ["experiments/a.py"]}
-
-    monkeypatch.setattr(seed_design, "ROOT", root)
-    monkeypatch.setattr(seed_design, "RESULTS", results)
-    monkeypatch.setattr(predictions, "PROTOCOL", protocol)
-    monkeypatch.setattr(seed_design, "execute", execute)
-    monkeypatch.setattr(provenance, "head", lambda *_: "1" * 40)
-    return root, data, calls
-
-
-def test_rekey_runs_the_generating_side_once_per_revision_and_environment(stamped, monkeypatch):
-    current, results, data = stamped
-    ran = []
-
-    def execute(where, *args):
-        ran.append(where)
-        return {"results": {"cell": 1}, "files": list(data["inputs"])}
-
-    monkeypatch.setattr(seed_design, "execute", execute)
-    for _ in range(2):
-        assert seed_design.main(["rekey", "--workers", "2"]) == 0
-    assert ran.count(current) == 2 and len(ran) == 3
-    monkeypatch.setattr(provenance, "environment", lambda: {"numpy": {"version": "0.0.0"}})
-    assert seed_design.main(["rekey", "--workers", "2"]) == 0 and len(ran) == 5
-    stored = json.loads(results.read_text(encoding="utf-8"))
-    stored["generated"]["revision"] = "1" * 40
-    results.write_text(json.dumps(stored), encoding="utf-8")
-    assert seed_design.main(["rekey", "--workers", "2"]) == 0 and len(ran) == 7
-
-
-def test_a_different_environment_does_not_fail_the_freshness_check(mini):
-    """The recorded environment names where the numbers were generated; the check is on the code key only."""
-    assert provenance.environment() != mini[1]["environment"]
-    assert seed_design.main(["check"]) == 0
-
-
-def test_generate_refuses_numbers_from_another_environment_unless_it_is_the_reference(mini):
-    root, data, calls = mini
-    with pytest.raises(SystemExit, match="refusing to write numbers"):
-        seed_design.main(["generate"])
-    assert not calls and json.loads(seed_design.RESULTS.read_text(encoding="utf-8")) == data
-    assert seed_design.main(["generate", "--reference"]) == 0
-    found = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
-    assert found["environment"] == provenance.environment() and found["generated"]["revision"] == "1" * 40
-    assert found["inputs"] == found["generated"]["inputs"] == seed_design.key(root, ["experiments/a.py"])
-    assert seed_design.main(["check"]) == 0
-
-
-def test_generate_on_the_recorded_environment_writes(mini, monkeypatch):
-    root, data, calls = mini
-    monkeypatch.setattr(provenance, "environment", lambda: data["environment"])
-    assert seed_design.main(["generate"]) == 0 and calls == [root]
-
-
-def test_generate_refuses_sources_that_change_while_the_pool_runs(mini, monkeypatch):
-    root, data, calls = mini
-
-    def edits(where, *args):
-        (root / "experiments/a.py").write_text("A = 2\n", encoding="utf-8")
-        return {"results": data["results"], "files": ["experiments/a.py"]}
-
-    monkeypatch.setattr(seed_design, "execute", edits)
-    with pytest.raises(SystemExit, match="sources changed during the generation"):
-        seed_design.main(["generate", "--reference"])
-    assert json.loads(seed_design.RESULTS.read_text(encoding="utf-8")) == data
-
-
-def test_rekey_needs_a_clean_tree_and_an_unchanged_head(stamped, monkeypatch):
-    current, results, data = stamped
-
-    def dirty(*_):
-        raise SystemExit("tracked files are modified")
-
-    monkeypatch.setattr(provenance, "head", dirty)
-    with pytest.raises(SystemExit, match="tracked files are modified"):
-        seed_design.main(["rekey", "--workers", "2"])
-    heads = iter("12")
-    monkeypatch.setattr(provenance, "head", lambda *_: next(heads) * 40)
-    with pytest.raises(SystemExit, match="sources changed during the check"):
-        seed_design.main(["rekey", "--workers", "2"])
-    assert json.loads(results.read_text(encoding="utf-8")) == data
-
-
-def test_rekey_leaves_protocol_alone(stamped, tmp_path, monkeypatch):
-    protocol = tmp_path / "PROTOCOL.md"
-    protocol.write_text("untouched", encoding="utf-8")
-    monkeypatch.setattr(predictions, "PROTOCOL", protocol)
-    assert seed_design.main(["rekey", "--workers", "2"]) == 0
-    assert protocol.read_text(encoding="utf-8") == "untouched"

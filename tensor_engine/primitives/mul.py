@@ -144,9 +144,6 @@ class Mul(Primitive):
     def scalar_function(self, op):
         return ()
 
-    def jet(self, op, xs):
-        return xs[0] * xs[1]
-
     def run(self, op, xs, w, ctx):
         return xs[0] * xs[1]
 
@@ -172,9 +169,9 @@ class Mul(Primitive):
             # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
             # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share exactly, its
             # lost direction y o b (oblique)
+            radial = {"radial": 1.0, "oblique": False} if g.radial == 1.0 else {"radial": g.radial, "oblique": True}
             gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
-            return tuple(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize),
-                                 oblique=g.projected)
+            return tuple(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize), **radial)
                          for to, other in zip(op.inputs, (b, a)))
         # E|ab| = E|a| E|b|
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,

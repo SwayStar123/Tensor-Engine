@@ -26,7 +26,7 @@ def _one_use(graph):
     """``graph`` with one use per step declared on each matrix use (a first step at batch = sequence = 1) and its fans'
     base sizes not, so a declared rank "full" stays full (with every count declared a full-rank premise is read at
     them, `calculus.declared_rank`: rank one already, no lift)."""
-    graph.base_uses = {op.output.name: 1 for op in graph.ops if op.param is not None and of(op).applies_matrix(op)}
+    graph.base_uses = {op.output.name: 1 for op in graph.ops if op.param is not None and of(op).applies_matrix}
     return graph
 
 

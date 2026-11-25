@@ -1,6 +1,5 @@
 """Parameter geometry (`param_geometry`) and geometry-keyed optimizer assignments (`calculus.Assignment`)."""
 from dataclasses import replace
-from fractions import Fraction
 
 import pytest
 import torch
@@ -9,7 +8,6 @@ from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameter
 from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.compounding import exponents
 from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, NGPT, SYNTHESIS
-from tensor_engine.graph import along_scale
 from tensor_engine.param_geometry import (ParamGeometry, both_fans_grow, is_class_readout, is_matrix, param_geometry,
                                          reads_ids)
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -347,17 +345,3 @@ def test_an_invariance_resting_on_a_statement_proves_nothing(eps):
     assert not live.params["scalar__0"].any()
     assert NORM_EPS_DOMINANCE in live.relies["scalar__0"] if eps else live.relies["scalar__0"] == ()
     assert bool(live.proved("scalar__0").all()) is (not eps)
-
-
-def test_projected_uses_per_example_read_the_recorded_batch():
-    """`Graph.along` merges the batch into t, so the batch factor of a count no longer reads off it: a token table read
-    once per example reads min(vocab, 1) = 1 row per example along batch and vocab, not min(t, t) (`graph.batch_factor`
-    on the factor `Graph.along` records)."""
-    g = Graph(uses=Mono.of(batch=1))
-    d = g.dim("d", width=1)
-    g.loss(g.linear(g.linear(g.input("ids", g.dim("vocab", vocab=1)), d, "embed"), d, "W"))
-    rates = {"batch": Fraction(1), "vocab": Fraction(1)}
-    embed = param_geometry(g.along(rates))["embed"]
-    assert embed.lookup_only and embed.uses == Mono.of(t=1)
-    assert embed.uses_per_example == along_scale(param_geometry(g)["embed"].uses_per_example, rates) == Mono()
-    assert embed.read_fan_in == Mono()

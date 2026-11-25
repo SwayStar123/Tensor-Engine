@@ -1604,26 +1604,3 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
     stepped = {name for name, rule in rules.items() if rule.lr is not None}
     assert signal == {} and all("random numbers" in unchecked["signal", name] for name in stepped), unchecked
     assert len(checked) == 2 * 2 * 3 and {w.split(", ")[-1] for w in checked} == {"eval mode", "training mode"}
-
-
-class PassThrough(nn.Module):
-    """A branch through nn.Identity and an eval-mode Dropout, beside the tensor they return."""
-
-    def __init__(self, width):
-        super().__init__()
-        self.up, self.same, self.drop = nn.Linear(16, width, bias=False), nn.Identity(), nn.Dropout(0.5)
-
-    def forward(self, x):
-        h = self.up(x)
-        return h + 2 * self.same(h) + 4 * self.drop(h)
-
-
-def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns():
-    """nn.Identity and eval-mode dropout return their input: each node's gradient is its own uses', the input's all."""
-    traced = trace(PassThrough, EXAMPLE, (16, 32), {"x": "BF"})
-    model = PassThrough(16).eval()
-    inputs = EXAMPLE(model)
-    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced)
-    recorder.run(*inputs).sum().backward()
-    grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
-    assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}

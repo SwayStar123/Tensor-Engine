@@ -558,6 +558,6 @@ def test_onsets_refuse_the_inputs_that_have_no_value(base, level, message):
 def test_an_atom_zero_at_the_base_holds_everywhere_and_leaves_the_others_to_set_the_onset():
     from tensor_engine.compounding import _onset
     width = Mono.of(width=1)
-    alone = _onset(((width, 0.25, 1.0),), "width", 64.0)        # (exponent, value^2, threshold^2)
-    assert _onset(((width, 0.0, 1.0), (width, 0.25, 1.0)), "width", 64.0) == alone == 128.0
+    alone = _onset(((width, 0.5, 1.0),), "width", 64.0)
+    assert _onset(((width, 0.0, 1.0), (width, 0.5, 1.0)), "width", 64.0) == alone == 128.0
     assert _onset(((width, 0.0, 1.0),), "width", 64.0) is None

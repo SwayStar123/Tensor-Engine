@@ -61,7 +61,7 @@ def _uses(model: str, net, opt, recorder) -> tuple[dict, list[str]]:
                 or traced.engine_name(name) != name:
             continue
         uses = [op for op in graph.ops if op.param is not None and op.param.name == name]
-        if len(uses) != 1 or not of(uses[0]).applies_matrix(uses[0]) or of(uses[0]).param_transposed(uses[0]):
+        if len(uses) != 1 or not of(uses[0]).applies_matrix or of(uses[0]).param_transposed(uses[0]):
             skipped.append(f"{name}: not one stored-orientation matrix use")
             continue
         position = positions.get(uses[0].inputs[0].name)

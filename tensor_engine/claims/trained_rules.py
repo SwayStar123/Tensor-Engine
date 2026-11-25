@@ -178,7 +178,7 @@ PROPAGATION_SPLIT = Claim(
     terms_kind="identity",
     identity_under=CANONICAL_BUILT_PART,
     # `transpose_reuse_mixed`: k^2 s^2 ((m^2 / p) ms(b) + m ms(e)), the built part b of relative size share (read at 1)
-    term_constants=(F(1), F(1)),
+    term_constants=(1.0, 1.0),
     lean_identity=PROBABILITY.replace("Type*", "Type") + """
   (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
   (∀ i j, Measurable (Z i j)) →

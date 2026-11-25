@@ -43,9 +43,8 @@ def test_the_sign_law_is_p300_8_and_its_terms_meet_at_h():
         h = a.meeting
         assert h == pytest.approx(math.pi * p / 2 - 1, rel=1e-13)
         assert C0 / p * h ** 2 == pytest.approx(a.own * h, rel=1e-12)
-        static = SIGN_UPDATE_COHERENCE.term_constants      # 2/pi as an exact enclosure (lo, hi)
-        assert all(p * static[1] / float(end) == pytest.approx(h + 1, rel=1e-13)
-                   for end in (static[0].lo, static[0].hi))
+        static = SIGN_UPDATE_COHERENCE.term_constants
+        assert p * static[1] / static[0] == pytest.approx(h + 1, rel=1e-13)
         assert a.constant == pytest.approx(C0 / (1 - C0 / p), rel=1e-13)
         assert (a.side(h * 0.999), a.side(h), a.deficit(h)) == (fw.BEFORE, fw.AFTER, pytest.approx(0.25))
 

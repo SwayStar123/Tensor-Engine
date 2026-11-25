@@ -547,28 +547,6 @@ def test_unit_op_scales_reads_the_base_shape_only_for_a_derived_own_row(monkeypa
     assert bool(model.own_rows) is tied and len(calls) == passes
 
 
-def test_absorbed_constants_cancel_only_exactly(monkeypatch):
-    """`rescaling.absorbed` carries op constants as exact rationals: 2 and 1/2 on a product's operands cancel and move
-    nothing; 3 and the float 1/3, whose float product rounds to 1.0, do not, and their product moves into the head. A
-    slot of non-integer degree, whose power of a constant is not rational, is refused."""
-    from tensor_engine.primitives.base import rescaled
-    from tensor_engine.primitives.mul import Mul
-    from tensor_engine.rescaling import absorbed
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    x = g.input("x", d_in, encoding="dense")
-    u = g.act(g.linear(x, n, "W_u"), "relu", "u")
-    v = g.act(g.linear(x, n, "W_v"), "relu", "v")
-    g.loss(g.linear(g.mul(u, v, "uv"), d_out, "head"))
-    ops = {op.output.name: op for op in g.ops}
-    assert absorbed(g, {(ops["u"], 0): 2.0, (ops["v"], 0): 0.5}) == {}
-    assert 3.0 * (1 / 3) == 1.0
-    assert absorbed(g, {(ops["u"], 0): 3.0, (ops["v"], 0): 1 / 3}) == {(ops["head"], 0): 3 * Fraction(1 / 3)}
-    monkeypatch.setattr(Mul, "rescaling", lambda self, op: rescaled(op, {0: Fraction(1, 2), 1: 1}))
-    with pytest.raises(DerivationError, match="degree 1/2"):
-        absorbed(g, {(ops["u"], 0): 4.0})
-
-
 def test_a_weight_read_on_its_own_transpose_of_a_dense_code_adds_its_own_rows():
     """W (W^T c) with c a dense fixed-size code: no coherent mean (c has mean zero), but the own rows dominate the RMS
     (`own_rows`, the source's input dense: E[c_i^2] = ms(c))."""

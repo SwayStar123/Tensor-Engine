@@ -206,7 +206,7 @@ RESIDUAL_STREAM_FILTRATION = Claim(
            (("factor", F(1)), ("depth", F(1, 2)), ("k", F(1)), ("sigma", F(1)), ("fan_in", F(1, 2)), ("gain", F(1)))),
     counts=("depth", "fan_in"),
     terms_kind="identity",
-    term_constants=(F(1), F(1)),          # (vi): ms(x0) + L a^2 k^2 s^2 n gamma^2 at eps = 0
+    term_constants=(1.0, 1.0),          # (vi): ms(x0) + L a^2 k^2 s^2 n gamma^2 at eps = 0
     lean_identity=PROBABILITY + """
   (n : ℕ) (a k s eps γ : ℝ) (x0 : Fin n → ℝ) (W : ℕ → Ω → Fin n → Fin n → ℝ) (x : ℕ → Ω → Fin n → ℝ),
   0 ≤ eps →

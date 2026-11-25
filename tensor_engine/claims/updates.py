@@ -5,7 +5,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 `formal/TensorEngine/Proofs/Updates.lean`."""
 from __future__ import annotations
 
-from .core import Bounds, Claim, Enclosure, F, PROBABILITY, claim_exports
+import math
+
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Updates"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Updates.lean`) and the shared
@@ -94,9 +96,8 @@ SIGN_UPDATE_COHERENCE = Claim(
     terms=((("fan_in", F(1)), ("positions", F(-1, 2))), (("fan_in", F(1, 2)),)),
     counts=("fan_in", "positions"),
     terms_kind="identity",
-    # n^2 mu^2 = (2/pi) n^2 / P_eff exactly (3.14159265358979323 < pi < 3.14159265358979324); n (1 - mu^2) read as
-    # n, an over- not an under-estimate of that term
-    term_constants=(Enclosure(F(2 * 10 ** 17, 314159265358979324), F(2 * 10 ** 17, 314159265358979323)), F(1)),
+    # n^2 mu^2 = (2/pi) n^2 / P_eff exactly; n (1 - mu^2) read as n, an over- not an under-estimate of that term
+    term_constants=(2 / math.pi, 1.0),
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
   (i : Fin m),

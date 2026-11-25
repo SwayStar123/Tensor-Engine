@@ -4,7 +4,6 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import replace
-from fractions import Fraction
 
 import numpy as np
 
@@ -284,7 +283,7 @@ class Sinkhorn(Primitive):
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
         from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
-        from ..step_constants import UNPROJECTED, StepRule, sign_mean
+        from ..step_constants import StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
         z = xs[0]
@@ -301,8 +300,7 @@ class Sinkhorn(Primitive):
                                             f"cost SAMPLES n^8 > {QUADRATURE_COST} operations")
         sc.state(SINKHORN_QUADRATURE)
         mean = z.along.mean
-        sigma = z.rms * math.sqrt(1.0 - mean ** 2)
-        law = executed_law(n, op.attrs["iters"], sc.ctx.numeric(op, "eps"), sigma)
+        law = executed_law(n, op.attrs["iters"], sc.ctx.numeric(op, "eps"), z.rms * math.sqrt(1.0 - mean ** 2))
         uz = sc.uses_of(z)
         vz = [fluctuation(m, mean) for m in (uz.within, uz.across_matrix)]
         within, across = (_by_value(law.output_correlation, v) for v in vz)
@@ -310,36 +308,29 @@ class Sinkhorn(Primitive):
         kept = (1.0 - law.output_correlation(0.0)) ** 2      # two uses that held one index still do, others not
         spread = None if uz.spread_within is None else kept * uz.spread_within
         rms = math.sqrt(law.ms)
+        exact = np.eye(law.size) - np.kron(np.full((n, n), 1.0 / n), np.eye(n))     # (rows, cols) flattened
 
         def backward(g):
             if g.along is None:
                 raise UnsupportedFirstStepError(self.kind, op, "its cotangent's correlation over the matrix entries "
                                                 "is not derived")
-            cotangent, scale = Along(0.0, g.along.cov).second(law.size), 0
-            if self.fixed_sums(op):
-                # exact column sums: J^T annihilates a cotangent constant along the rows; at uniform logits (the law's
-                # are all 0 at sigma 0) J = D / n, D double-centring (softmax and each normalisation at 1 / n centre
-                # their axis), so also one constant along the columns
-                centred = _centred(cotangent, n, columns=sigma <= 0)
-                if centred is None:     # exactly annihilated
-                    return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, **UNPROJECTED),)
-                cotangent, scale = centred
+            cotangent = Along(0.0, g.along.cov).second(law.size)
+            if self.fixed_sums(op):     # exact column sums: J^T annihilates a cotangent constant along the rows
+                cotangent = exact @ cotangent @ exact
             covariance, root, square = law.backward(cotangent)
             ms = float(np.mean(np.diag(covariance)))
-            rms_out = math.ldexp(g.rms * math.sqrt(max(ms, 0.0)), scale // 2)     # the cotangent's 2^scale read back
-            if ms <= 0 or rms_out <= 0:
-                raise UnsupportedFirstStepError(self.kind, op, "a cotangent its exact column sums do not annihilate "
-                                                "whose gradient's mean square rounds to <= 0: its size is not resolved")
+            if ms == 0.0:                           # annihilated (copies along the rows, exact column sums)
+                return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, radial=1.0, score_rows=None),)
             def transmission(c):
                 return _by_value(lambda value: law.transmission(cotangent, value), c)
             unit = float(transmission(1.0))
             ug = sc.uses_of(g)
             gw, ga = (u * transmission(v) / unit for u, v in zip((ug.within, ug.across_matrix), vz))
             np.fill_diagonal(gw, np.diag(ug.within))
-            return (replace(g, rms=rms_out, abs_mean=math.ldexp(g.rms * sign_mean() * root, scale // 2),
+            return (replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.rms * sign_mean() * root,
                             kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
                             rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
-                            score_rows=None, along=Along(0.0, covariance / ms), **UNPROJECTED),)
+                            score_rows=None, along=Along(0.0, covariance / ms), radial=1.0),)
         return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
                         uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
                         along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),
@@ -476,23 +467,6 @@ def _by_value(f, values) -> np.ndarray:
     values = np.clip(np.asarray(values, dtype=float), -1.0, 1.0)
     distinct, index = np.unique(values, return_inverse=True)
     return np.array([f(float(v)) for v in distinct])[index].reshape(values.shape)
-
-
-def _centred(second: np.ndarray, n: int, columns: bool) -> tuple[np.ndarray, int] | None:
-    """P S P, P removing each column's mean over the rows (``columns``: also each row's over the columns) of an n x n
-    matrix ((rows, cols) flattened, on both sides of S), exactly on the floats' binary values: None where it is exactly
-    0, else (P S P 2^-e as floats, e) for the even e putting its largest entry in (1/2, 4): the moments read from it
-    are ratios, its scale read back exactly, so a residual far below the cotangent's neither underflows nor rounds."""
-    s = np.vectorize(Fraction, otypes=[object])(second).reshape(n, n, n, n)
-    for axis in (0, 2, 1, 3) if columns else (0, 2):
-        s = s - s.sum(axis=axis, keepdims=True) / n
-    peak = max(abs(x) for x in s.flat)
-    if not peak:
-        return None
-    e = peak.numerator.bit_length() - peak.denominator.bit_length()        # 2^(e - 1) < peak < 2^(e + 1)
-    e -= e % 2
-    unit = Fraction(2) ** -e
-    return np.array([float(x * unit) for x in s.flat]).reshape(n * n, n * n), e
 
 
 @functools.lru_cache(maxsize=8)

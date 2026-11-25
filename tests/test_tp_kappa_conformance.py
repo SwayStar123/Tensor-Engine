@@ -14,7 +14,7 @@ from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, R
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
     """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) at width ratio 16 lies within the
-    limit's error estimate plus Z of its own standard errors."""
+    limit's error bound plus Z of its own standard errors."""
     graph = mlp()
     for group in ("W_h", "W_out"):
         found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)

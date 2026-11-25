@@ -176,31 +176,30 @@ def _affine(bound: Bound) -> tuple[Bound, Bound]:
     return out[id(bound)]
 
 
-def _part(bound: Bound, ray: Mapping[str, Fraction], leaf) -> tuple[Fraction | None, Growth | None]:
-    """(c, R) with ``bound`` = c + R along ``ray``: c its part constant along the ray, exactly
-    from the rules' float constants (None: a Theta(1) part of undetermined constant, as a weight norm), R's growth
-    (None: no other part)."""
+def _part(bound: Bound, ray: Mapping[str, Fraction], leaf) -> tuple[float | None, Growth | None]:
+    """(c, R) with ``bound`` = c + R along ``ray``: c its exact part constant along the ray (None: a Theta(1) part of
+    undetermined constant, as a weight norm), R's growth (None: no other part)."""
     gs = _growths(bound, ray, leaf)
     out: dict[int, tuple] = {}
     for node in postorder(bound):
         parts, g = [out[id(a)] for a in node.args], gs[id(node)]
         cs, rests = [c for c, _ in parts], [r for _, r in parts]
         if node.kind == "const" and not isinstance(node.scale, str) and node.scale.at(ray) == 0:
-            part = (Fraction(node.value), None)
+            part = (node.value, None)
         elif node.kind == "sum":
             kept = [r for r in rests if r is not None]
-            part = (None if None in cs else sum(cs, Fraction(0)), _combine("sum", kept) if kept else None)
+            part = (None if None in cs else math.fsum(cs), _combine("sum", kept) if kept else None)
         elif node.kind == "product":
             whole = [gs[id(a)] for a in node.args]
             kept = [_combine("product", [r, *whole[:i], *whole[i + 1:]]) for i, r in enumerate(rests) if r is not None]
-            part = (Fraction(0) if 0 in cs else None if None in cs else math.prod(cs),
+            part = (0.0 if 0.0 in cs else None if None in cs else math.prod(cs),
                     _combine("sum", kept) if kept else None)
         elif node.kind in ("min", "max") and all(r is None for r in rests):
             part = (None if None in cs else (min if node.kind == "min" else max)(cs), None)
         elif (g.kind == "power" and g.exponent == 0) or g.kind == "open":
             part = (None, None if g.kind == "power" else g)      # Theta(1), its constant undetermined
         else:
-            part = (Fraction(0), g)
+            part = (0.0, g)
         out[id(node)] = part
     return out[id(bound)]
 
@@ -223,13 +222,14 @@ def blocks_product(factor: Bound, stack: Stack, ray: Mapping[str, Fraction], lea
     if c is None:
         return Growth("open", why=f"{stack.name}: a block multiplies by a factor of undetermined Theta(1) constant, "
                                   "whose product over the blocks is polynomial only if it is at most 1")
+    # c is a float sum of products of the rules' constants (an identity path's 1.0 exactly): within rounding of 1 it
+    # is 1; the rules build no constant part that differs from 1 by less than 1e-12
     if c == 0:
         return Growth("open", why=f"{stack.name}: a block's factor has no part constant along the ray (no identity "
                                   "path through the block): its product over the blocks is not derived")
-    if c != 1:
-        return Growth("faster", why=f"{stack.name}: every block multiplies by more than {float(c):g}") if c > 1 else \
-            Growth("open", why=f"{stack.name}: the blocks contract (factor {float(c):g} < 1): their decay "
-                               "is not derived")
+    if not math.isclose(c, 1.0, rel_tol=1e-12):
+        return Growth("faster", why=f"{stack.name}: every block multiplies by more than {c:g}") if c > 1 else \
+            Growth("open", why=f"{stack.name}: the blocks contract (factor {c:g} < 1): their decay is not derived")
     if rest is None or rest.kind == "zero":
         return power(0)
     if rest.kind != "power":

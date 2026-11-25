@@ -7,6 +7,7 @@ Both ordinary matrices and broadcast stacks with growing heads are covered.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import pytest
 import torch
@@ -15,7 +16,6 @@ from tensor_engine import Graph, SGD, derive_for, parameterize
 from tensor_engine import torch_ops
 from tensor_engine.claims import AXIOMS_DIR, GENERATED_DIR, AREAS, axioms_lean, generated_lean
 from tensor_engine.claims import vardim
-from tensor_engine.parameterization import MultiplierFree
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.series import Series
@@ -23,8 +23,6 @@ from tests.cached import cache, copied
 
 
 pytestmark = pytest.mark.usefixtures("one_thread")
-
-GAUGE = MultiplierFree()
 
 
 def test_registered_claims_and_generated_statements_are_current():
@@ -99,7 +97,7 @@ def _graph(expansion=None, *, heads=None, head_dim=None):
     out = graph.linear(post, width, "down")
     graph.loss(graph.linear(out, classes, "readout"))
     derivation = derive_for(graph, SGD)
-    return graph, base, derivation, parameterize(derivation, SGD, GAUGE)
+    return graph, base, derivation, parameterize(derivation, SGD)
 
 
 CASES = [pytest.param({"expansion": d}, id=f"mlp-{d}") for d in (1, 2, 4, 7)] + [
@@ -120,10 +118,8 @@ def test_rectangular_graph_fanin_and_dimension_ratios(case):
     for name, expected_ratio in (("up", ratio), ("down", 1 / ratio)):
         matrix = limit.params[f"{name}__0"]
         assert isinstance(matrix, GrownMatrix)
-        result = derivation.params[name]
-        multiplier = GAUGE.multiplier(result)
-        assert rules[name].multiplier == multiplier
-        assert rules[name].init_std == result.sigma - multiplier
+        assert rules[name].init_std.get("width") == Fraction(-1, 2)
+        assert rules[name].multiplier.get("width") == 0
         assert matrix.scale.coef == pytest.approx(1)
         assert matrix.scale.exp == 0
         assert matrix.gauss.rho == pytest.approx(expected_ratio)

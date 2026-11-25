@@ -239,7 +239,7 @@ def test_second_moment_bias_correction_is_the_executed_one(transform):
     assert (beta2 in _betas_corrected(optimizer.state[group["params"][0]])) is transform.second_moment_bias_corrected
 
 
-MIXED_GRAFTS = (Grafted(Elementwise(), Kronecker("1/2", "1/2")), Grafted(Identity(), Elementwise()),
+MIXED_GRAFTS = (Grafted(Elementwise(), Kronecker(0.5, 0.5)), Grafted(Identity(), Elementwise()),
                 Grafted(Elementwise(), PostSecondMoment(Orthogonal())),
                 Grafted(PostSecondMoment(Orthogonal(), beta=None), Elementwise()))
 MOMENT_KEEPERS = tuple(t for t in executed_transforms() + MIXED_GRAFTS if t.keeps_second_moment)

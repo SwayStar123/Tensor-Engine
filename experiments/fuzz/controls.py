@@ -41,16 +41,12 @@ class Control:
 
 @contextmanager
 def _replaced(owner, attr: str, value):
-    """``owner.attr`` replaced while entered; restored as it was (removed again where ``owner`` inherited it)."""
-    own, original = attr in vars(owner), getattr(owner, attr)
+    original = getattr(owner, attr)
     setattr(owner, attr, value)
     try:
         yield
     finally:
-        if own:
-            setattr(owner, attr, original)
-        else:
-            delattr(owner, attr)
+        setattr(owner, attr, original)
 
 
 def _recipe(write) -> Recipe:

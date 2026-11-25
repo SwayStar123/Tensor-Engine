@@ -499,7 +499,7 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     gen = torch.Generator().manual_seed(0)
     replicas = 1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)
     sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 0.1, 2.0, 0.1, 0.1, 0.01, 0.0, 0.5, (), 0.0, tuple(range(16)), 8, x,
-                       torch.zeros(16, 3, dtype=torch.float64), torch.zeros_like(x), {})
+                       torch.zeros(16, 3, dtype=torch.float64))
              for x in (replicas, replicas * (1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)))]
     calls = iter(sides)
     monkeypatch.setattr("tensor_engine.cross_arch.first_steps",

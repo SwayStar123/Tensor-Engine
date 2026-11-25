@@ -121,7 +121,7 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
     weighted coherence misses."""
     from tensor_engine.calculus import Elementwise
     from tensor_engine.step_constants import StepConstants, _Entry
-    from tensor_engine.use_kernels import Block, Template
+    from tensor_engine.use_kernels import Block
     k, size, t, n = 8, 4, 4, 2 * latent_module.GROUP
     rng = np.random.default_rng(0)
     x = Stat(1.0)
@@ -130,8 +130,7 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
     def entry(scale, share):
         a = rng.standard_normal((t, t))
         block = Block(a @ a.T / t + np.eye(t), np.zeros((t, t)), 2)
-        coherence = Coherence(k, rng.uniform(0.05, 0.5), rng.uniform(1.0, 5.0), batch=2,
-                              template=Template(block, block, block.trace()))
+        coherence = Coherence(k, rng.uniform(0.05, 0.5), rng.uniform(1.0, 5.0), batch=2, template=block, sm=block)
         law = GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(scale), k, True, x, coherence=coherence)
         return _Entry(None, law, Elementwise(), DEFAULT_BETAS, 1.0, False, rng.uniform(0.5, 2.0), True, share, 1.0,
                       False)

@@ -163,7 +163,7 @@ VARS: dict[str, Callable] = {
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
     "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
-    "targets_size": lambda env: total_size(env.op.attrs["targets"]),
+    "targets_size": lambda env: total_size(env.op.attrs.get("targets", ())),
     "rows_size": lambda env: env.op.attrs["rows"].size,
     "block_size": lambda env: env.op.attrs["block"].size,
     "kernel_size": lambda env: env.op.attrs["kernel"].size,

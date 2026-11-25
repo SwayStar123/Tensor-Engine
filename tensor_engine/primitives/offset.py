@@ -100,10 +100,6 @@ class Offset(Primitive):
     def scalar_function(self, op):
         return () if "value" in op.attrs else None        # a scalar c, not a table
 
-    def jet(self, op, xs):
-        from ..jets import Jet
-        return xs[0] + Jet.constant(op.attrs["value"])     # the executed float, exactly
-
     def carried(self, op):
         return op.inputs
 

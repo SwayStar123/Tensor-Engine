@@ -84,9 +84,9 @@ def _calculus_dump() -> str:
     transforms = {"id": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False),
                   "adafactor": Clipped(Elementwise(power=2, moment="factored")),
                   "adam_mini": Elementwise(moment="block"), "muon": Orthogonal(), "muon1": Orthogonal("one"),
-                  "sh": Kronecker("1/4", "1/4"), "sh2": Kronecker("1/2", "1/2"), "shfull": Kronecker("1/4", "1/4", rank="full"),
-                  "sh1": Kronecker("1/4", "1/4", rank="one"),
-                  "shblock": Kronecker("1/4", "1/4", block=(Mono.of(block=1), Mono.of(block=1))),
+                  "sh": Kronecker(0.25, 0.25), "sh2": Kronecker(0.5, 0.5), "shfull": Kronecker(0.25, 0.25, rank="full"),
+                  "sh1": Kronecker(0.25, 0.25, rank="one"),
+                  "shblock": Kronecker(0.25, 0.25, block=(Mono.of(block=1), Mono.of(block=1))),
                   "soap": Rotated(True, True), "soapL": Rotated(True, False, rank="one"),
                   "soapfull": Rotated(True, True, rank="full"), "soap1": Rotated(True, True, rank="one"),
                   "soapspread": Rotated(True, True, rank="one", spread=(rules.frac("3/4"), 0)),
@@ -190,7 +190,7 @@ def _optimizers():
     from tensor_engine.update_norms import ADAFACTOR
     return {
         "sgd": SGD, "adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "shampoo2": SHAMPOO2,
-        "shampoo_asym": Chain(Kronecker("1/2", "1/4"), "shampoo_asym"), "soap": SOAP, "adafactor": ADAFACTOR,
+        "shampoo_asym": Chain(Kronecker(0.5, 0.25), "shampoo_asym"), "soap": SOAP, "adafactor": ADAFACTOR,
         "hyperp": Sphere(MUON, edge=ADAM, exclude_input=True),
         "ngpt": Sphere(ADAM, per="row", step="raw"),
         "synthesis": Sphere(MUON, edge=ADAM),
@@ -501,7 +501,7 @@ def optimizer_section() -> list[str]:
     from tensor_engine.calculus import Kronecker, transform_named
     out = []
     transforms = _transforms()
-    directions = {**transforms, "shampoo_asym": Kronecker("1/2", "1/4")}
+    directions = {**transforms, "shampoo_asym": Kronecker(0.5, 0.25)}
     spheres = {
         "free": {"sphere": False, "per": "matrix", "step": "raw"},
         "matrix_norm": {"sphere": True, "per": "matrix", "step": "normalized"},
@@ -530,10 +530,10 @@ def optimizer_section() -> list[str]:
 
     # every kind with default and non-default transform settings on free groups (the matrices the transform, the
     # vector its vector rule). The numbers are those the removed ChainOptimizer produced for the same runs.
-    default_settings = dict(momentum=0.95, e_left="1/4", e_right="1/4", every=10)
+    default_settings = dict(momentum=0.95, e_left=0.25, e_right=0.25, every=10)
     for kind in ("sgd", "adam", "lion", "muon", "shampoo", "soap"):
         for settings, betas in (({}, (0.9, 0.99)),
-                                ({"momentum": 0.5, "e_left": "1/2", "e_right": "1/4", "every": 2},
+                                ({"momentum": 0.5, "e_left": 0.5, "e_right": 0.25, "every": 2},
                                  (0.8, 0.95))):
             torch.manual_seed(0)
             w, w3, b = _params()

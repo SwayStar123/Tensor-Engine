@@ -27,6 +27,7 @@ no edit here).
 from __future__ import annotations
 
 import functools
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 

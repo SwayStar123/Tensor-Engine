@@ -162,10 +162,6 @@ class Scale(Primitive):
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
 
-    def jet(self, op, xs):
-        # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
-        return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
-
     def run(self, op, xs, w, ctx):
         if "buffer" in op.attrs or "table_value" in op.attrs:
             table = _table(op, xs[0], ctx)

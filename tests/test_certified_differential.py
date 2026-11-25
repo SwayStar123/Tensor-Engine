@@ -17,11 +17,10 @@ import pytest
 
 from tensor_engine import ADAM, Coherence, RunCoherence, depth_factors, derive_for
 from tensor_engine import depth_law
-from tensor_engine.certified import OPERAND_BITS, SPAN_BITS
+from tensor_engine.certified import DEPTH_BITS, EXPONENT, OPERAND_BITS, SPAN_BITS
 from tensor_engine.model_zoo.models import deep_transformer
 
 REF_DIGITS, DELTA_DIGITS = 2600, 2000
-DEPTH_BITS, EXPONENT = 64, 4        # the depth law's domain: depths, and exponents' |e| and denominators
 OVER, REFUSED, UNDECIDED = "float range", "> 1", "undecided"
 EXPONENTS = tuple(sorted({Fraction(n, d) for d in range(1, EXPONENT + 1)
                           for n in range(-EXPONENT * d, EXPONENT * d + 1)}))

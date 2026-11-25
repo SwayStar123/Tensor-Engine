@@ -26,7 +26,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 25
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -126,19 +126,6 @@ def _rational(value, field: str) -> Fraction:
 
 def _infinite(value):
     return "inf" if value == math.inf else value    # JSON has no infinity
-
-
-def _rational_data(q: Fraction) -> dict:
-    return {"numerator": q.numerator, "denominator": q.denominator}
-
-
-def _load_rational_data(data, field: str) -> Fraction:
-    try:
-        if any(type(data[part]) is not int for part in ("numerator", "denominator")):
-            raise TypeError("numerator and denominator must be integers")
-        return Fraction(data["numerator"], data["denominator"])
-    except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:
-        raise ValueError(f"{field}: malformed rational ({error!r})") from None
 
 
 def _load_infinite(value, field: str) -> float | None:
@@ -347,8 +334,7 @@ def _crossover(c: Crossover) -> dict:
             "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": _infinite(b.base),
                       "bound": b.bound} for b in c.base],
             "crossover": _infinite(c.crossover),
-            "power": c.power, "constant": None if c.constant is None else _rational_data(c.constant),
-            "unit": list(c.unit),
+            "power": c.power, "constant": c.constant, "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
             "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span]}
 
@@ -363,9 +349,8 @@ def _load_crossover(c) -> Crossover:
         c["tensor"], c["quantity"], c["axis"], c["claim"], c["kind"], _rational(c["leading"], "crossovers.leading"),
         _rational(c["dropped"], "crossovers.dropped"),
         tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
-                       _load_infinite(b["base"], "crossovers.base.base"), b["bound"]) for b in c["base"]),
-        _load_infinite(c["crossover"], "crossovers.crossover"), c["power"],
-        None if c["constant"] is None else _load_rational_data(c["constant"], "crossovers.constant"), tuple(c["unit"]),
+                        _load_infinite(b["base"], "crossovers.base.base"), b["bound"]) for b in c["base"]),
+        _load_infinite(c["crossover"], "crossovers.crossover"), c["power"], c["constant"], tuple(c["unit"]),
         c["conservative"],
         tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"],
         None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]))
@@ -520,7 +505,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "plain_step": rule.plain_step,
             "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
-            "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
+            "exposure": {"scale": _mono_data(rule.exposure.scale),
+                         "constant": {"numerator": rule.exposure.constant.numerator,
+                                      "denominator": rule.exposure.constant.denominator}},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
             "decided": [_decided(item) for item in rule.decided],
@@ -720,7 +707,13 @@ def load_rules(data: Mapping) -> LoadedRules:
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
             provenance[name][coefficient] = tuple(entry["depends_on"])
         exposure_data = parameter["exposure"]
-        constant = _load_rational_data(exposure_data["constant"], f"{name}.exposure.constant")
+        constant_data = exposure_data["constant"]
+        try:
+            if any(type(constant_data[part]) is not int for part in ("numerator", "denominator")):
+                raise TypeError("numerator and denominator must be integers")
+            constant = Fraction(constant_data["numerator"], constant_data["denominator"])
+        except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:
+            raise ValueError(f"{name}.exposure.constant: malformed rational ({error!r})") from None
         if constant <= 0:
             raise ValueError(f"{name}.exposure.constant: expected a positive rational")
         exposure = Exposure(_decode_monomial_expression(exposure_data["scale"], f"{name}.exposure.scale"), constant)

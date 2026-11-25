@@ -399,7 +399,7 @@ def test_spiky_gram_schmidt_direction_has_growing_fourth_moment_while_g_vars_sta
     error over 400 draws, about 6%, is far below the margin to 3). The G-vars stay bounded: h^1, h^2 given the inputs
     are iid N(0, ms), so (1/n) sum h^4 -> 3 with n Var = 96 (rows) + 72 (3 ms^2 fluctuates); g^3, h^4 have the law of
     the frozen program (m = m*, no tent: the limit row map), compared by seed means with their sample standard errors."""
-    medians = {}
+    medians, ratios = {}, []
     for n in (500, 8000):
         rng = np.random.default_rng(n)
         q4, pred = [], []

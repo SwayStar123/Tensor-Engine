@@ -18,7 +18,8 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
+from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
+                   Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -34,10 +35,10 @@ def _positions_kept(before, after) -> bool:
         isinstance(axis, Dim) for layout, start in zip((before, after), starts) for axis in layout[start:])
 
 
-_CHANGED = object()     # an extent `row_major_kept` matches with nothing (a selected axis)
+_CHANGED = object()     # an extent `_row_major_kept` matches with nothing (a selected axis)
 
 
-def row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
+def _row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
     """(input, output) executed axes a row-major regroup of ``before`` into ``after`` keeps: the leading and trailing
     axes of identical extent (the same entry; never "infer", whose extent each side infers), up to the first that
     differs from either end."""
@@ -137,7 +138,7 @@ class Reshape(Gather, Primitive):
         a ``physical_identity`` view relates two row-major views of one storage."""
         x, y = op.inputs[0], op.output
         if op.attrs.get("physical_identity"):
-            return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(x.dims, y.dims)]
+            return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(x.dims, y.dims)]
         if not {"order", "physical_shape", "physical_index"} & set(op.attrs):
             # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major, a selected axis changed
             layout = x.physical_layout
@@ -145,7 +146,7 @@ class Reshape(Gather, Primitive):
                 raise DerivationError(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             selected = set(op.attrs.get("select") or ())
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
-            return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
+            return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(features, y.dims)]
         if x.physical_layout is not None:
             return self._executed_links(op, tuple(x.physical_layout))
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
@@ -171,7 +172,7 @@ class Reshape(Gather, Primitive):
         if "physical_shape" in op.attrs:       # the output's executed layout: its feature entries are its axes
             after = tuple(op.attrs["physical_shape"])
             placed = [[("out", k), ("attr", "physical_shape", q)] for q, k in _features(y, after).items()]
-            return _linked(op, before, after, row_major_kept(before, after)) + placed
+            return _linked(op, before, after, _row_major_kept(before, after)) + placed
         removed = op.attrs["physical_index"][0] % len(before)        # a select
         after = before[:removed] + before[removed + 1:]
         return _linked(op, before, after, [(p if p < removed else p + 1, p) for p in range(len(after))])
@@ -179,22 +180,6 @@ class Reshape(Gather, Primitive):
     builders = ("reshape", "slice")
 
     sums = Sums.NONE  # regroups entries
-
-    def index_map(self, op):
-        # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; a
-        # feature select reads each selected dim's kept fraction (`index_maps.Map` "take")
-        from ..index_maps import Map
-        selected = op.attrs.get("position_index")      # (axis, index), or a slice of every axis
-        axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
-        if axis == 1:       # an integer picks one; any other selector is a slice (an unplaced one reads some)
-            return [Map(("pick", index) if isinstance(index, Integral) else ("slice", index))]
-        select = op.attrs.get("select") if op.attrs.get("slice") else None
-        x = op.inputs[0]
-        if select and len(x.dims) == len(op.output.dims) and all(
-                x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
-            return [Map(features=tuple(("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi))
-                                       for j, (lo, hi) in select.items()))]
-        return super().index_map(op)
 
     def position_map(self, op):
         if _keeps_positions(op):
@@ -338,7 +323,7 @@ class Reshape(Gather, Primitive):
 
     def held_coordinates(self, op, held):
         # the executed index map, positions kept: an axis order moves whole axes (`axis_links`); a regroup is row-major
-        # over the features, keeping its end axes of identical dims (`row_major_kept`); a slice is not mapped
+        # over the features, keeping its end axes of identical dims (`_row_major_kept`); a slice is not mapped
         x, y = op.inputs[0], op.output
         if op.attrs.get("slice") or not _keeps_positions(op):
             return None
@@ -351,7 +336,7 @@ class Reshape(Gather, Primitive):
                 _features(y, op.attrs["physical_shape"])
         except DerivationError:
             return None                     # an executed layout the links cannot read: no exact map
-        pairs = row_major_kept(x.dims, y.dims)
+        pairs = _row_major_kept(x.dims, y.dims)
         lead = next((k for k, pair in enumerate(pairs) if pair != (k, k)), len(pairs))
         tail = len(pairs) - lead
         return coordinates.regrouped(held, lead, tail, y.dims[lead:len(y.dims) - tail])

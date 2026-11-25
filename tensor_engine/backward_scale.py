@@ -111,7 +111,7 @@ def _refusal(p, ops) -> str | None:
     if p.ball is not None:
         return "a norm ball renormalises its columns in place"
     for op in ops:
-        if not of(op).applies_matrix(op):
+        if not of(op).applies_matrix:
             return f"read other than through a product ({op.kind} {op.output.name})"
         if op.attrs.get("parameter_map") is not None:
             return f"its use {op.output.name} reads a mapped view of it"
@@ -188,7 +188,7 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
         if op.param is not None:
             uses.setdefault(op.param.name, []).append(op)
     sources = {name: ops for name, ops in uses.items()
-               if not zero_at_init(ops[0].param) and any(of(op).applies_matrix(op) for op in ops)}
+               if not zero_at_init(ops[0].param) and any(of(op).applies_matrix for op in ops)}
     if not sources:
         return {}
     try:

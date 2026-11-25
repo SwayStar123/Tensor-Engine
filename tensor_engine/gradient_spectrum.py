@@ -111,7 +111,7 @@ def sample_overlaps(lam: np.ndarray, weights: np.ndarray, points: int | None = N
     points = int(np.clip(300 * math.log(top / bottom), 400, 6000)) if points is None else points
     grid = np.geomspace(top, bottom, points)
     kappa = 1.0 + 0j                                    # z -> -infinity: kappa = 1, continued towards 0
-    density = []
+    trace, density = [], []
     weighted_density = []
     for x in grid:
         z = x * (1 + 1j * rel_eta)

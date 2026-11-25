@@ -6,7 +6,7 @@ import weakref
 from typing import NamedTuple
 
 from .exponents import ONE, Mono, is_mono
-from .graph import Dim, Graph
+from .graph import Dim, Graph, count_value
 from .lipschitz import layout_of
 
 

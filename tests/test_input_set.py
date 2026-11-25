@@ -193,7 +193,7 @@ def test_traced_embedding_chain_is_bounded_by_its_vocab():
     assert len(lookups) == 1
     expected = _set(*lookups[0].dims)
     assert expected[1] == vocab                          # the trace records the embedding's table size as the base
-    fc = next(op for op in g.ops if of(op).applies_matrix(op) and not is_lookup_input(op.inputs[0]))
+    fc = next(op for op in g.ops if of(op).applies_matrix and not is_lookup_input(op.inputs[0]))
     bounds = distinct_inputs(g)
     assert use_bound(fc, bounds) == bounds[fc.inputs[0].name] == expected
 
@@ -271,7 +271,7 @@ def test_traced_position_tables_count_their_buffers_rows():
             return self.fc(self.embed(idx) * self.mask + self.shift)
 
     g = trace(Net, lambda m: (torch.randint(0, vocab, (2, positions)),), widths=(8, 16), layouts={"idx": "BT"}).graph
-    fc = next(op for op in g.ops if of(op).applies_matrix(op) and not is_lookup_input(op.inputs[0]))
+    fc = next(op for op in g.ops if of(op).applies_matrix and not is_lookup_input(op.inputs[0]))
     (lookup,) = (t for t in g.tensors.values() if is_lookup_input(t))
     assert use_bound(fc, distinct_inputs(g)) == (lookup.size, vocab * len(set(mask.tolist())) * len(set(shift.tolist())))
 
@@ -374,7 +374,7 @@ def test_traced_position_buffers_count_their_rows(sliced):
     shifted, gated = (op for op in g.ops if op.kind in ("offset", "scale"))
     rows = {"pe": model.pe.shape[1], "gate": len(torch.unique(model.gate.flatten()))}
     assert of(shifted).position_map(shifted).rows == rows["pe"] and of(gated).position_map(gated).rows == rows["gate"]
-    fc = next(op for op in g.ops if of(op).applies_matrix(op) and not is_lookup_input(op.inputs[0]))
+    fc = next(op for op in g.ops if of(op).applies_matrix and not is_lookup_input(op.inputs[0]))
     (lookup,) = (t for t in g.tensors.values() if is_lookup_input(t))
     bounds = distinct_inputs(g)
     assert bounds[shifted.output.name] == (lookup.size, vocab * rows["pe"])

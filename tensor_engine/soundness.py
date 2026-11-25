@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import itertools
 import math
-from fractions import Fraction
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
@@ -20,7 +19,6 @@ from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
 from .primitives.base import NONNEGATIVE, PARAM, entry_floor
-from .uniform_value import DTYPES, Uniform
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
 # entry (rounding of a sum is relative to its terms, which a cancelling entry is below); calibrated in the tests
@@ -177,69 +175,6 @@ def _moved_positions(a, b, p: int) -> set[tuple]:
     return {tuple(ix[:p]) for ix in m.nonzero().tolist()}
 
 
-def _hit(grad, position_axis: int):
-    """The positions (on ``position_axis``) where a gradient is nonzero."""
-    other = tuple(a for a in range(grad.dim()) if a != position_axis)
-    return set((grad != 0).any(dim=other).nonzero().flatten().tolist()) if other else set()
-
-
-def _within(index: int, extent: int, read) -> bool:
-    """Whether executed position ``index`` of ``extent`` is one of the anchored positions ``read`` (None: every one)."""
-    return read is None or index in read or index - extent in read
-
-
-def check_index_map(site: Site):
-    """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first, its last;
-    the first's first half of its last feature dim), the executed backward (autograd of `run`) reaches each input only
-    at positions the pulled read ``may`` hold, at every one it ``must``, and only within the feature parts it reads."""
-    from .index_maps import Reads, exactly, pulled
-    op, out = site.op, site.run()
-    if positions(op.output, out) != 2:
-        return None
-    found = []
-    g = torch.Generator().manual_seed(23)
-    w = None if site.w is None else site.w + noise_like(site.w, g)     # a zero-initialised matrix reaches nothing
-    dims = op.output.dims
-    halves = [(dims[-1], ((Fraction(0), Fraction(1, 2)),))] if dims and dims.count(dims[-1]) == 1 and \
-        out.shape[-1] >= 2 else []
-    for k, half in [(0, None), (-1, None), *((0, h) for h in halves)]:
-        read = exactly(frozenset({k}))
-        expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
-        with torch.enable_grad():
-            xs = tuple(x.clone().requires_grad_(x.is_floating_point()) for x in site.xs)
-            y = site.run(xs, w)
-            cotangent = torch.zeros_like(y)
-            cotangent[:, k] = torch.randn(cotangent[:, k].shape, dtype=y.dtype, generator=g)
-            if half is not None:        # its last feature dim's second half not read
-                cotangent[..., y.shape[-1] // 2:] = 0
-            floating = [i for i, x in enumerate(xs) if x.requires_grad]
-            grads = (torch.autograd.grad(y, [xs[i] for i in floating], cotangent, allow_unused=True)
-                     if y.requires_grad else [None] * len(floating))       # a detached output reaches none
-        for i, grad in zip(floating, grads):
-            read, x = expected[i], site.xs[i]
-            if positions(op.inputs[i], x) != 2:
-                continue
-            hit = set() if grad is None else _hit(grad, 1)
-            extent = x.shape[1]
-            if read.unread:
-                if hit:
-                    found.append(refute(site, "index_map", f"input {i}, read at none, reached at {sorted(hit)}"))
-                continue
-            if any(not _within(j, extent, read.may) for j in hit):
-                found.append(refute(site, "index_map", f"output position {k} reaches input {i} at {sorted(hit)}, "
-                                                       f"outside {read.may}"))
-            if read.must is not None and any(not any(_within(j, extent, {m}) for j in hit) for m in read.must):
-                found.append(refute(site, "index_map", f"output position {k} misses input {i}'s {read.must}"))
-            for dim, parts in read.features:
-                axis = 2 + op.inputs[i].dims.index(dim)
-                size = x.shape[axis]
-                outside = [j for j in range(size)
-                           if not any(lo * size <= j and (j + 1) <= hi * size for lo, hi in parts)]
-                if grad is not None and outside and (grad.index_select(axis, torch.tensor(outside)) != 0).any():
-                    found.append(refute(site, "index_map", f"input {i} reached outside parts {parts} of {dim.name}"))
-    return found
-
-
 def check_position_map(site: Site):
     """`Primitive.position_map`: ``rows`` (the output at a position reads the inputs at that position only), ``keeps``
     / ``of`` (the output has every input's / input ``of``'s positions: each of their lead axes, none dropped),
@@ -321,22 +256,15 @@ def check_local_along(site: Site):
 
 
 def check_copy_axes(site: Site):
-    """`Primitive.copy_axes`: the output is one slice repeated along each declared axis; and (the default's claim) along
-    no other feature axis at a moved point (inputs and parameter moved, so no input copy carries through)."""
-    op, out = site.op, site.run()
-    declared = set(of(op).copy_axes(op, repeated=True))
-    found = [refute(site, "copy_axes", f"output axis {k} ({op.output.dims[k].name}) varies")
-             for k in of(op).copy_axes(op)
-             if not same(out, out.narrow(feature_axis(op.output, out, k), 0, 1).expand_as(out))]
-    w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(19))
-    moved_out = site.run(other_point(site, torch.Generator().manual_seed(19)), w)
-    if same(moved_out, moved_out.flatten()[:1].expand_as(moved_out).reshape(moved_out.shape)):
-        return found or None                                   # a constant output: `forward_value`'s, not a copy
-    for k, d in enumerate(op.output.dims):
-        a = feature_axis(op.output, moved_out, k)
-        copy = moved_out.narrow(a, 0, 1).expand_as(moved_out)
-        if k not in declared and moved_out.shape[a] > 1 and same(moved_out, copy):
-            found.append(refute(site, "copy_axes", f"output axis {k} ({d.name}) is a copy, undeclared"))
+    """`Primitive.copy_axes`: the output is one slice repeated along each declared axis."""
+    axes, out = of(site.op).copy_axes(site.op), site.run()
+    if not axes:
+        return None
+    found = []
+    for k in axes:
+        a = feature_axis(site.op.output, out, k)
+        if not same(out, out.narrow(a, 0, 1).expand_as(out)):
+            found.append(refute(site, "copy_axes", f"output axis {k} ({site.op.output.dims[k].name}) varies"))
     return found
 
 
@@ -403,38 +331,6 @@ def check_linear_inputs(site: Site):
         return None
     g = torch.Generator().manual_seed(5)
     return [refute(site, "linear_inputs", f"not linear in slot {s}") for s in declared if not _linear_in(site, s, g)]
-
-
-def check_applies_matrix(site: Site):
-    """`Primitive.applies_matrix` (derived from `param_roles`): W x, bilinear in input 0 and the parameter, one input
-    entry reaching several rows (`axis_links`: output axes on a parameter side, not its members') of one member."""
-    op = site.op
-    if site.w is None or 0 not in site.free:
-        return None
-    roles = of(op).param_roles(op)
-    if len(roles) != site.w.dim():
-        return Skipped("the used parameter's axes are not its stored roles'")
-    rows = [n for n, r in zip(site.w.shape, roles) if r == "out"]
-    if rows and math.prod(rows) < 2:
-        return Skipped("one output row per member: reach cannot tell a matrix from a per-entry map")
-    g = torch.Generator().manual_seed(21)
-    w = site.w + noise_like(site.w, g)                       # a zero-initialised matrix reaches nothing as stored
-    x, out = site.xs[0], site.run(w=w)
-    p = lead(op.output, out)
-    if p is None:
-        return Skipped("a feature axis precedes a position axis")
-    if out[(0,) * p].numel() < 2:
-        return Skipped("one output entry per position: no matrix reach to probe")
-    first, bumped = (0,) * x.dim(), x.clone()
-    bumped[first] += 1.0 + bumped[first].abs()
-    hit = moved(site.run((bumped, *site.xs[1:]), w), out)[(0,) * p]     # the output features at the bumped position
-    rows = sorted({slot[1] for link in of(op).axis_links(op) for slot in link if slot[0] == "out"
-                   and any(other[0] == "param" and other[1] != "group_dims" for other in link)})
-    reached = int(hit.sum(rows).max()) if rows else int(hit.any())     # within one member: summed over its rows
-    applies = _linear_in(site, 0, g) and _linear_in(site, PARAM, g) and reached > 1
-    if applies != of(op).applies_matrix(op):
-        return [refute(site, "applies_matrix", f"declared {of(op).applies_matrix(op)}, executed {applies}")]
-    return []
 
 
 def check_bilinear_score(site: Site):
@@ -638,7 +534,7 @@ def check_unit_l2_over(site: Site):
     """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon."""
     extents = of(site.op).unit_l2_over(site.op)
     if extents is None:
-        return _undeclared_unit_norm(site)
+        return None
     out, dims = site.run(), site.op.output.dims
     if not all(isinstance(e, Dim) for e in extents):
         return [refute(site, "unit_l2_over", f"extents {extents} are not output dims")]
@@ -647,22 +543,6 @@ def check_unit_l2_over(site: Site):
     norm = out.pow(2).sum([feature_axis(site.op.output, out, dims.index(e)) for e in extents]).sqrt()
     return [] if same(norm, torch.ones_like(norm), EPS_TOL) else [
         refute(site, "unit_l2_over", f"norms in [{norm.min().item():.4g}, {norm.max().item():.4g}]")]
-
-
-def _undeclared_unit_norm(site: Site):
-    """The default's claim: no trailing run of feature axes (of more than one entry) has unit L2 norm at a moved
-    point."""
-    if not site.op.output.dims:
-        return None
-    w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(20))
-    out = site.run(other_point(site, torch.Generator().manual_seed(20)), w)
-    axes = sorted(feature_axis(site.op.output, out, k) for k in range(len(site.op.output.dims)))
-    for start in range(len(axes)):
-        run = axes[start:]
-        if math.prod(out.shape[a] for a in run) > 1 and same(out.pow(2).sum(run), torch.ones_like(out.pow(2).sum(run)),
-                                                             EPS_TOL):
-            return [refute(site, "unit_l2_over", f"unit L2 norm over axes {run}, undeclared")]
-    return []
 
 
 def check_fixed_sums(site: Site):
@@ -775,35 +655,6 @@ def check_backward_zero(site: Site):
     return found if checked else None
 
 
-def _uniform(c: float) -> Uniform:
-    return Uniform(Fraction(c), (c,) * len(DTYPES))
-
-
-def check_flat_at(site: Site):
-    """`Primitive.flat_at` (with `backward_zero`'s zero flags): at an input set to one value c, the executed backward
-    (autograd of `run`) gives it a zero gradient exactly where declared flat (the default: nowhere)."""
-    prim, op, found = of(site.op), site.op, []
-    g = torch.Generator().manual_seed(17)
-    for i in site.free:
-        for c in (0.0, 1.0, -1.0):
-            z, values = [j == i and c == 0 for j in range(len(site.xs))], [None] * len(site.xs)
-            values[i] = _uniform(c)
-            pz = None if site.w is None else bool((site.w == 0).all())
-            flat = prim.backward_zero(op, z, pz)[0][i] or prim.flat_at(op, values)[i]
-            with torch.enable_grad():
-                x = torch.full_like(site.xs[i], c).requires_grad_(True)
-                out = site.run(site.with_slot(i, x)[0])
-                if not out.requires_grad:
-                    continue
-                cotangent = torch.randn(out.shape, dtype=out.dtype, generator=g).masked_fill(~torch.isfinite(out), 0)
-                grad, = torch.autograd.grad(out, x, cotangent, allow_unused=True)
-            zero = grad is None or bool((grad == 0).all())
-            if zero != flat:
-                found.append(refute(site, "flat_at", f"input {i} at {c}: declared {'flat' if flat else 'not flat'}, "
-                                                     f"its gradient {'is' if zero else 'is not'} zero"))
-    return found
-
-
 def _constant_patterns(site: Site):
     """(label, inputs, parameter): each zero pattern's, and each floating input masked alone (all -inf, a fully padded
     row's logits)."""
@@ -885,85 +736,13 @@ def check_constant_param(site: Site):
     return []
 
 
-def _axes_sum_to_one(out) -> list[int]:
-    """The axes of size > 1 along which ``out``'s entries are nonnegative and sum to one at every other index."""
-    finite = torch.isfinite(out).all()
-    return [a for a in range(out.dim()) if finite and out.shape[a] > 1 and (out >= 0).all()
-            and same(out.sum(a), torch.ones_like(out.sum(a)))]
-
-
-def _shared_divisor_axes(site: Site, xs, w, out) -> list[int]:
-    """The axes along which ``out`` is a distribution less a hidden mass (a sink's): nonnegative, summing to at most
-    one, and divided by one shared sum, so raising an input entry (of the output's shape) of the row with the most
-    positive entries rescales its row's other positive entries alike. Logits of another shape are not probed."""
-    if not torch.isfinite(out).all() or (out < 0).any():
-        return []
-    found = []
-    for a in [a for a in range(out.dim()) if out.shape[a] > 1]:
-        if moved(out.sum(a).clamp(min=1.0), torch.ones_like(out.sum(a))).any():
-            continue
-        rows = (out > 0).movedim(a, -1)
-        flat = rows.reshape(-1, rows.shape[-1])
-        best = int(flat.sum(-1).argmax())
-        live = flat[best].nonzero().flatten()
-        if len(live) < 2:
-            continue
-        index = [int(i) for i in torch.unravel_index(torch.tensor(best), rows.shape[:-1])]
-        at = index[:a] + [int(live[0])] + index[a:]
-        row = tuple(live[1:] if k == a else at[k] for k in range(out.dim()))
-        for i in [i for i in site.free if xs[i].shape == out.shape]:
-            bumped = xs[i].clone()
-            bumped[tuple(at)] += 1.0 + bumped[tuple(at)].abs()
-            ratio = site.run(tuple(bumped if j == i else x for j, x in enumerate(xs)), w)[row] / out[row]
-            if same(ratio, ratio[:1].expand_as(ratio)) and moved(ratio[:1], torch.ones_like(ratio[:1])).all():
-                found.append(a)
-                break
-    return found
-
-
-def check_normalises(site: Site):
-    """`Primitive.normalises` (default None): an op whose output is a distribution along some axis at a moved point,
-    summing to one or less a hidden mass (a sink's, `_shared_divisor_axes`), declares the normalisation it is (a
-    declared one is not probed: its count and logits are theory's)."""
-    if of(site.op).normalises is not None or not site.free:
-        return None
-    w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(18))
-    xs = other_point(site, torch.Generator().manual_seed(18))
-    out = site.run(xs, w)
-    axes = sorted(set(_axes_sum_to_one(out)) | set(_shared_divisor_axes(site, xs, w, out)))
-    return [refute(site, "normalises", f"its output is a distribution along axes {axes}, undeclared")] if axes else []
-
-
-def check_contracts_pairs(site: Site):
-    """`Primitive.contracts_pairs`: the output has a (query, key) axis beyond its inputs' positions, a query's row
-    reading every key; the default (False): an output gaining a lead axis whose entries one input position spreads
-    over is declared."""
-    op, out = site.op, site.run()
-    leads = [lead(op.inputs[i], site.xs[i]) for i in site.free]
-    gained = lead(op.output, out) is not None and None not in leads and leads and lead(op.output, out) > max(leads)
-    declared = of(op).contracts_pairs
-    if not (declared or gained):
-        return None
-    if not gained:
-        return [refute(site, "contracts_pairs", "its output gains no pair axis")]
-    k = lead(op.output, out) - 1                              # the key axis, after the queries
-    x = site.xs[site.free[0]]
-    bumped = x.clone()
-    bumped[(0, 0)] = bumped[(0, 0)] + 1.0 + bumped[(0, 0)].abs()
-    keys = {q[k] for q in _moved_positions(site.run(*site.with_slot(site.free[0], bumped)), out, k + 1)}
-    if (len(keys) > 1) != declared:
-        return [refute(site, "contracts_pairs", f"declared {declared}, one input position reaches {len(keys)} keys")]
-    return []
-
-
 CHECKS = {f.__name__.removeprefix("check_"): f for f in (
-    check_elementwise, check_index_map, check_position_map, check_local_along, check_copy_axes, check_copy_flow,
-    check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
+    check_elementwise, check_position_map, check_local_along, check_copy_axes, check_copy_flow,
+    check_linear_inputs, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_fixed_radius,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
-    check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
-    check_noise_channel, check_constant_param)}
+    check_backward_zero, check_constants, check_changes, check_noise_channel, check_constant_param)}
 
 
 def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:

@@ -248,6 +248,7 @@ def test_sequential_looks_ask_for_seeds_until_the_bound_is_precise():
 
 
 def test_sequential_looks_leave_a_flat_curve_undetermined_after_the_last_look():
+    ks = [-19, -18, -17]
     seeds = range(1, 2 + verdicts.LOOKS[-1])
     flat = {(k, s): bowl(-9.0)(k, 1) if s == 1 else 1.0 + 0.01 * math.sin(3 * k + 5 * s) for k in range(-21, -14) for s in seeds}
     design = h.paired_design(flat, flat, -18, P, True)

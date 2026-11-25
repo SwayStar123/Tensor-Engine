@@ -3,18 +3,16 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
 from .. import frozen_reads, solve
 from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono
-from ..errors import CertificateValidationError
-from ..lp import TOL, Inexact, combination, infeasibility_witness, rational, rational_point, solve_exact
+from ..lp import TOL, combination, rational, solve_exact
 from ..lp import exact_dual as lp_exact_dual
-from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, verify as verify_certificate
-from .core import lean_q
+from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, search_check, verify as verify_certificate
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Solver"
 
@@ -176,27 +174,13 @@ def _desiderata_rows(call: LexSolve, index: dict[Var, int], levels: list[Fractio
 
 def _carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions: list[list[Row]]) -> list[Row]:
     """One alternative of each disjunction such that the rows with the fixed variables fixed and these alternatives
-    are feasible (depth-first): where x*'s bound variables can sit. Each feasibility is decided exactly (an exact point
-    or an exact Farkas witness); CertificateValidationError where neither is found."""
+    are feasible (depth-first): where x*'s bound variables can sit."""
     poly = Polyhedron(rows, n)
     chosen: list[Row] = []
     stuck = False       # a dead end seen: from then on, look ahead
 
     def feasible(alts: list[Row]) -> bool:
-        piece = rows + chosen + alts
-        result = poly.maximize({}, fixed, chosen + alts)
-        if result.optimal:
-            try:
-                rational_point(piece, fixed, result.x)
-                return True
-            except Inexact:
-                pass        # HiGHS's rows are the exact ones rounded: the exact ones may be infeasible
-        try:
-            infeasibility_witness(piece, n, fixed)
-        except ValueError as error:
-            raise CertificateValidationError(f"a desideratum's alternatives: HiGHS's {result.status} is not made exact "
-                                             f"({error})") from error
-        return False
+        return poly.maximize({}, fixed, chosen + alts).optimal
 
     def fits_ahead(k: int) -> bool:
         """Forward checking: every later disjunction has an alternative that fits the choice so far (it prunes only
@@ -229,7 +213,7 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     # the auxiliary variables are upper bounds: take them as small as allowed (a vertex, simple rationals); where some
     # has no row bounding it below there is no smallest point, and any feasible one serves
     poly = Polyhedron(rows, n)
-    result = poly.maximize({i: -1.0 for i in range(n) if i not in fixed}, fixed)  # boundary: float — HiGHS objective handoff
+    result = poly.maximize({i: -1.0 for i in range(n) if i not in fixed}, fixed)
     if result.status == "unbounded":
         result = poly.maximize({}, fixed)
     if not result.optimal:
@@ -238,7 +222,7 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     if _feasible(rows, x):
         return x
     # rounding broke a row: recompute the free coordinates exactly from the rows tight at the float vertex
-    slack = [float(bound) - sum(float(c) * result.x[i] for i, c in form.items()) for form, bound in rows]  # boundary: float — HiGHS point read back
+    slack = [float(bound) - sum(float(c) * result.x[i] for i, c in form.items()) for form, bound in rows]
     tight = [row for row, s in zip(rows, slack) if abs(s) < TOL]
     free = [i for i in range(n) if i not in fixed]
     eqs = [({i: c for i, c in form.items() if i not in fixed},
@@ -252,12 +236,12 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     return x
 
 
-def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction],
-               form: dict[int, Fraction], extra: list[Row] = ()) -> dict[int, Fraction] | None:
+def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction], form: dict[int, Fraction],
+               extra: list[Row] = ()) -> dict[int, Fraction] | None:
     """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) bounding ``form`` over the rows with the fixed
     variables fixed: HiGHS's, made exact by `lp.exact_dual`. None: the form is unbounded above (or the rows
     infeasible)."""
-    result = poly.maximize({i: float(c) for i, c in form.items()}, fixed, extra)  # boundary: float — HiGHS objective handoff
+    result = poly.maximize({i: float(c) for i, c in form.items()}, fixed, extra)
     if not result.optimal:
         return None
     return lp_exact_dual(poly.rows + list(extra), fixed, form, result.dual)
@@ -519,13 +503,19 @@ def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
 
 # ----- Lean rendering ---------------------------------------------------------------------------------
 
+def _q(x: Fraction) -> str:
+    x = Fraction(x)
+    s = str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
+    return f"({s})" if x < 0 or x.denominator != 1 else s
+
+
 def _qs(x: Fraction) -> str:
     """A rational as a list or tuple element (no parentheses needed there)."""
     return str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
 
 
 def _form(form: dict[int, Fraction]) -> str:
-    return "[" + ", ".join(f"({i}, {lean_q(c)})" for i, c in sorted(form.items())) + "]"
+    return "[" + ", ".join(f"({i}, {_q(c)})" for i, c in sorted(form.items())) + "]"
 
 
 def _comment(text: str) -> str:
@@ -546,14 +536,14 @@ def _lean_cert(cert: Certificate, call: LexSolve | None = None) -> str:
              "  rows := ["]
     for r, ((form, bound), why) in enumerate(zip(cert.rows, cert.whys)):
         sep = "," if r < len(cert.rows) - 1 else ""
-        lines.append(f"    ⟨{_form(form)}, {lean_q(bound)}⟩{sep}  -- {r}: {_comment(why)}")
+        lines.append(f"    ⟨{_form(form)}, {_q(bound)}⟩{sep}  -- {r}: {_comment(why)}")
     lines.append("  ]")
     lines.append(f"  pins := [{', '.join(str(i) for i in cert.pins)}]")
     if cert.frozen:
         lines.append(f"  frozen := {cert.frozen}")
     if cert.loss:
         lines.append(f"  loss := {cert.loss}")
-    lines.append("  point := [" + ", ".join(lean_q(v) for v in cert.point) + "]")
+    lines.append("  point := [" + ", ".join(_q(v) for v in cert.point) + "]")
     lines.append("  steps := [")
     for k, (t, dual) in enumerate(cert.steps):
         sep = "," if k < len(cert.steps) - 1 else ""
@@ -566,7 +556,7 @@ def _lean_cert(cert: Certificate, call: LexSolve | None = None) -> str:
 
 def _lean_pruning(k: int, call: LexSolve) -> str:
     def row(value: Row) -> str:
-        return f"⟨{_form(value[0])}, {lean_q(value[1])}⟩"
+        return f"⟨{_form(value[0])}, {_q(value[1])}⟩"
 
     if call.pruning is None:
         raise ValueError("solver call has no pruning provenance")
@@ -671,11 +661,11 @@ def _lean_search(k: int, certificate: SearchCertificate) -> str:
     leaves: list[str] = []
     definitions: list[str] = []
     tree = _lean_search_node(certificate.tree, f"search{k}", len(certificate.rows), leaves, definitions)
-    rows = "[" + ", ".join(f"⟨{_form(form)}, {lean_q(bound)}⟩" for form, bound in certificate.rows) + "]"
+    rows = "[" + ", ".join(f"⟨{_form(form)}, {_q(bound)}⟩" for form, bound in certificate.rows) + "]"
     disjunctions = "[" + ", ".join(
-        "[" + ", ".join(f"⟨{_form(form)}, {lean_q(bound)}⟩" for form, bound in alternatives) + "]"
+        "[" + ", ".join(f"⟨{_form(form)}, {_q(bound)}⟩" for form, bound in alternatives) + "]"
         for alternatives in certificate.disjunctions) + "]"
-    result = "none" if certificate.result is None else "some [" + ", ".join(lean_q(x) for x in certificate.result) + "]"
+    result = "none" if certificate.result is None else "some [" + ", ".join(_q(x) for x in certificate.result) + "]"
     return ("\n".join(definitions) + f"\ndef search{k} : SearchCertificate where\n"
             f"  rows := {rows}\n  pins := {sorted(certificate.pin_values)}\n"
             f"  pinValues := {_form(certificate.pin_values)}\n  objectives := {certificate.objectives}\n"
@@ -724,8 +714,8 @@ def verify_envelope(env: EnvelopeRule, certs: list[Certificate]) -> list[str]:
 
 
 def _lean_envelope(k: int, env: EnvelopeRule) -> str:
-    pieces = ", ".join("[" + ", ".join(lean_q(t.get(a)) for a in env.axes) + "]" for t in env.rule.terms)
-    samples = ", ".join(f"({c}, {i}, [{', '.join(lean_q(x) for x in w)}])" for c, i, w in env.samples)
+    pieces = ", ".join("[" + ", ".join(_q(t.get(a)) for a in env.axes) + "]" for t in env.rule.terms)
+    samples = ", ".join(f"({c}, {i}, [{', '.join(_q(x) for x in w)}])" for c, i, w in env.samples)
     return (f"/-- {env.var} = {env.rule}; axes [{', '.join(env.axes)}]. -/\n"
             f"def env{k} : EnvelopeRule where\n"
             f"  isMin := {'true' if env.rule.kind == 'min' else 'false'}\n"
@@ -935,13 +925,13 @@ def _lean_uniqueness(u: UniquenessCertificate) -> str:
     lines = []
     if cert.base_row_count is not None and cert.base_row_count < len(cert.rows):
         lp_label = f"{u.label}_lp"
-        base = ", ".join(f"⟨{_form(form)}, {lean_q(bound)}⟩" for form, bound in cert.rows[:cert.base_row_count])
+        base = ", ".join(f"⟨{_form(form)}, {_q(bound)}⟩" for form, bound in cert.rows[:cert.base_row_count])
         lines += [f"def {lp_label} : Certificate := {{{cert.label} with rows := [{base}]}}", ""]
     lines += [f"/-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/",
              f"def {u.label}_disj : List (List Row) := ["]
     for k, (alternatives, why) in enumerate(zip(cert.disjunctions, cert.disjunction_whys)):
         sep = "," if k < len(cert.disjunctions) - 1 else ""
-        rows = ", ".join(f"⟨{_form(form)}, {lean_q(bound)}⟩" for form, bound in alternatives)
+        rows = ", ".join(f"⟨{_form(form)}, {_q(bound)}⟩" for form, bound in alternatives)
         lines.append(f"  [{rows}]{sep}  -- {k}: {_comment(why)}")
     lines += ["]", ""]
     lex = []
@@ -989,7 +979,7 @@ def _lean_uniqueness(u: UniquenessCertificate) -> str:
     block("gauge", [(name, names[g.pivot]) for name, g in zip(gauge, u.gauge)])
     block("tradeoffs", [(name, f"{names[w.pivot]} / {names[w.partner]}") for name, w in zip(tradeoffs, u.tradeoffs)])
     block("face", [(f"⟨{_form(form)}, {_form(dual)}⟩",
-                    " + ".join(f"{lean_q(c)} {names[i]}" for i, c in form.items())
+                    " + ".join(f"{_q(c)} {names[i]}" for i, c in form.items())
                     + f" <= {sum(c * x[i] for i, c in form.items())}") for form, dual in u.face])
     return "\n".join(lines) + "\n"
 

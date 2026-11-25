@@ -426,6 +426,8 @@ class Balanced(Transform):
     @staticmethod
     def balance(g, tau: float = 1e-3, iterations: int = 11, side: str = "in"):
         """Sinkhorn-balance a matrix, normalising rows last (columns when ``side="out"``)."""
+        import torch
+
         if side == "out":
             return Balanced.balance(g.T, tau, iterations, "in").T
         # Row RMS removes the common sqrt(row length); scale the mean reduction to avoid overflow too.

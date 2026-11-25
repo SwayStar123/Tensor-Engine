@@ -6,9 +6,8 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
-from .dependence import Gather
-from .reshape import _linked
+from .base import Dependence, PositionMap, Primitive, Sums, passes
+from .reshape import Reshape, _linked
 from .spatial_pool import _pair
 
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
@@ -19,35 +18,22 @@ def _require_layouts(op, *layouts, refusal=DerivationError):
         raise refusal(f"{op.output.name}: the unfold's executed layouts are not recorded")
 
 
-class Unfold(Gather, Primitive):
+class Unfold(Reshape):
     limit_masked = False
     kind = "unfold"
     tp_layout_transform = True
     first_step_excluded = "unfold requires first-step gradient statistics"
+    first_step = Primitive.first_step         # not reshape's rule: the declared exclusion
     builders = ("unfold",)
+    claims = ()
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
-    affine = True                           # a gather (padding adds zeros)
-    carries_copies = True                   # its linked channel axis takes identical slices to identical slices
+    lineage = Primitive.lineage             # taps gather channels across positions: spread, not a regrouping
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
-    def carried(self, op):
-        return op.inputs                    # its channel coordinates, regrouped with the taps
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})
-
-    def own_gains(self, op):
-        return own_first(MOVES_COORDINATES)
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
+    def position_map(self, op):
+        # not Reshape's True for a regrouping: windows over positions
+        return PositionMap()
 
     @staticmethod
     def unfold(graph, x, dims, name, config):

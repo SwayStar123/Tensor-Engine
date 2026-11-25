@@ -305,6 +305,11 @@ def _linear_coherence_terms(
     return total, coherence.numel()
 
 
+def _linear_coherence(values: Tensor, signals: Tensor, gradient: Tensor | None = None) -> Tensor:
+    total, count = _linear_coherence_terms(values, signals, gradient)
+    return total / count
+
+
 @dataclass(frozen=True)
 class LinearEffectivePositions:
     """Joint and per-use covariance and gradient-energy diagnostics (covariance P_eff: see `effective_positions`)."""

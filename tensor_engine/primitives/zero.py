@@ -22,10 +22,6 @@ class Zero(Primitive):
     def axis_links(self, op):
         return same_axes(op, [0])
 
-    def index_map(self, op):
-        from ..index_maps import Map
-        return [Map("none")]        # its output reads no entry of its input: no gradient reaches it
-
     sums = Sums.NONE  # a constant
 
     def position_map(self, op):

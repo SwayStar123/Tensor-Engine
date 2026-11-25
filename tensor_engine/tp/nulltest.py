@@ -33,13 +33,10 @@ and a bounded O(1 / N^2) remainder, which two particle counts cannot identify: i
 from __future__ import annotations
 
 import math
-from decimal import Decimal
 from fractions import Fraction
 
 import torch
 from scipy.stats import t as student
-
-from .. import certified
 
 PARTICLE_UNCALIBRATED = "particle_noise_uncalibrated: no remainder bound or established seed law"
 ALPHA = 0.05            # family-wise false-alarm rate of a run: the chance that any zero-mean sum is read as a growing term
@@ -50,12 +47,8 @@ GROWTH = 16             # each epoch's budget over the last's (the overshoot, at
 def threshold(tests: int, alpha: float) -> float:
     """z with ``tests`` * 2 exp(-z^2 / 2) = alpha: the self-normalised statistic of any one of ``tests`` zero-mean sums
     of independent symmetric terms exceeds it with probability at most alpha / tests, so with probability at least
-    1 - alpha none does (union bound). It grows like sqrt(2 ln(tests / alpha)): 5.9 for 1e6 tests at alpha = 0.05, and
-    is rounded up, so the level is an upper bound."""
-    q = 2 * Fraction(max(tests, 1)) / Fraction(alpha)
-    if q <= 1:
-        raise ValueError(f"alpha = {alpha} must be below 2 tests: the union bound is vacuous")
-    return certified.directed(lambda a: a.sqrt(a.mul((Decimal(2),) * 2, a.ln(q))), True)
+    1 - alpha none does (union bound). It grows like sqrt(2 ln(tests / alpha)): 5.9 for 1e6 tests at alpha = 0.05."""
+    return math.sqrt(2 * math.log(2 * max(tests, 1) / alpha))
 
 
 def particle_t(full: list[float], fewer: list[float], lam: float) -> float:

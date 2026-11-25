@@ -238,10 +238,11 @@ def test_an_exact_endpoint_is_decided_from_its_cheaper_side():
     assert time.perf_counter() - start < 1
 
 
-def test_an_exact_endpoint_behind_two_costly_roots_is_decided_exactly():
+def test_an_exact_endpoint_behind_two_costly_roots_is_refused_not_guessed():
     """Outside the domain (a depth of 3^2003): rho_0 = 3^-2001, g = -2001/2003, L / L0 = 3^2003 is rho_T = 1 exactly,
-    both roots past ROOT_BUDGET; the tie is decided over a coprime base (`certified.product_is_one`), no root taken."""
-    assert RunCoherence(Fraction(1, 3 ** 2001), Fraction(-2001, 2003)).at(3 ** 2003, 1) == 1
+    both roots past ROOT_BUDGET, so the interval decides, cannot exclude 1 and refuses at the precision cap."""
+    with pytest.raises(ValueError, match="undecided at precision"):
+        RunCoherence(Fraction(1, 3 ** 2001), Fraction(-2001, 2003)).at(3 ** 2003, 1)
 
 
 @pytest.mark.parametrize("bits", (1100, 10 ** 5))

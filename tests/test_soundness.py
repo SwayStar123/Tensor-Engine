@@ -4,14 +4,12 @@ are calibrated against valid identities and small local violations, and the prob
 from __future__ import annotations
 
 import functools
-from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
-from tensor_engine.index_maps import Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import POSITION_WISE, POSITIVE, PositionMap, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -44,25 +42,6 @@ def _sinkhorn_eps():
     return g
 
 
-def _one_row_members():
-    """A batched grouped map of two members with one output row each: an input entry reaches its own member's row."""
-    g = Graph()
-    d, group = g.dim("d", width=1), g.dim("group")
-    h = g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), (group, d), "W_split")
-    g.loss(g.linear(g.grouped(h, group, g.dim("one"), "W_rows"), g.dim("out"), "head"))
-    return g
-
-
-def _feature_halves():
-    """cat([p, q]) along the features, read through the first half (p's): q's part is read at no feature."""
-    g = Graph()
-    d, e, joint, half = (g.dim(name, width=1) for name in ("d", "e", "joint", "half"))
-    x = g.input("x", d, encoding="dense")
-    joined = g.concat([g.linear(x, d, "W_p"), g.linear(x, e, "W_q")], (joint,), "joined")
-    g.loss(g.linear(g.slice(joined, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))}), g.dim("out"), "head"))
-    return g
-
-
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -74,8 +53,6 @@ def _corpus():
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
-    yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
-    yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
 
 
 @functools.cache
@@ -120,8 +97,8 @@ def test_every_primitive_and_every_probe_is_exercised():
 
 # declared facts the oracle cannot probe at some corpus site, by (kind, fact): reported, so none is skipped silently
 SKIPPED = {
-    ("linear", "local_along"): "hidden names several axes",
-    ("grouped", "local_along"): "experts names several axes",
+    ("linear", "local_along"): "out names several axes",
+    ("grouped", "local_along"): "d_model names several axes",
     ("route", "local_along"): "d_model names several axes",
     ("bias", "local_along"): "n names several axes",
     ("keymask", "local_along"): "heads names several axes",
@@ -129,16 +106,12 @@ SKIPPED = {
     ("spatial_transform", "position_map"): "a feature axis precedes a position axis",
     ("reshape", "position_map"): "a feature axis precedes a position axis",
     ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
-    ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
 }
 
 
 def test_the_skipped_probes_are_the_listed_ones():
-    skipped = {}
-    for site, found in results():
-        for fact, facts in found.items():
-            if _skipped(facts):
-                skipped.setdefault((site.op.kind, fact), facts.why)
+    skipped = {(site.op.kind, fact): facts.why for site, found in results() for fact, facts in found.items()
+               if _skipped(facts)}
     assert skipped == SKIPPED
 
 
@@ -158,8 +131,6 @@ PLANTED = [
     ("copy_axes", "linear", "copy_axes", _plant((0,))),
     ("copy_flow", "softmax", "copy_flow", _plant(lambda op: frozenset(range(len(op.output.dims))))),
     ("linear_inputs", "act", "linear_inputs", _plant((0,))),
-    ("applies_matrix", "gain", "applies_matrix", _plant(True)),
-    ("applies_matrix", "linear", "applies_matrix", _plant(False)),
     ("bilinear_score", "residual", "bilinear_score", True),
     ("odd_slots", "act", "odd_slots", _plant((0,))),
     ("affine", "norm", "affine", True),
@@ -181,24 +152,8 @@ PLANTED = [
     ("forward_zero", "act", "forward_zero", _plant(True)),
     ("backward_zero", "linear", "backward_zero",
      _plant(lambda op: ([True] * len(op.inputs), None if op.param is None else True))),
-    ("flat_at", "act", "flat_at", _plant(lambda op: [False] * len(op.inputs))),          # relu at -1 is flat
-    ("flat_at", "linear", "flat_at", _plant(lambda op: [True] * len(op.inputs))),
-    ("normalises", "softmax", "normalises", None),                                           # the default's claim
-    ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
-    ("contracts_pairs", "contract", "contracts_pairs", False),
-    ("copy_axes", "expand", "copy_axes", _plant(())),                                        # the default's claim
-    ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
-    ("index_map", "stop_gradient", "index_map", _plant(lambda op: [Map()])),           # its gradient reads none
-    ("index_map", "softmax", "index_map", _plant(lambda op: [Map()] * len(op.inputs))),  # a key mixes positions
-    ("index_map", "zero", "index_map", _plant(lambda op: [Map()])),                    # its output reads none
-    ("index_map", "concat", "index_map", _plant(lambda op: [Map(features=(("place", op.output.dims[0], x.dims[0],
-                                                                         Fraction(1, 2) - Fraction(i, 2),
-                                                                         1 - Fraction(i, 2)),), passes=True)
-                                                            for i, x in enumerate(op.inputs)])),     # parts swapped
-    ("index_map", "reshape", "index_map", _plant(lambda op: [Map(features=(("take", op.output.dims[0], op.inputs[0].dims[0],
-                                                                          Fraction(1, 2), Fraction(1)),))])),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
@@ -216,31 +171,6 @@ def test_a_planted_wrong_declaration_is_refuted(monkeypatch, fact, kind, attribu
     assert of_kind
     assert any(isinstance(found := soundness.check(site, (fact,)).get(fact), list) and found for site in of_kind), (
         f"{fact} on {kind} not refuted")
-
-
-def _inheriting(classes) -> list[str]:
-    """Primitive classes subclassing another primitive's class: each would inherit facts written for another op."""
-    return sorted(f"{c.__name__}({b.__name__})" for c in classes for b in classes if c is not b and issubclass(c, b))
-
-
-def test_no_primitive_inherits_another_primitives_facts():
-    classes = [type(p) for p in PRIMITIVES.values()]
-    assert not _inheriting(classes)
-    planted = type("Planted", (type(PRIMITIVES["reshape"]),), {})
-    assert _inheriting(classes + [planted]) == ["Planted(Reshape)"]
-
-
-def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
-    """`Primitive.variant` None reads every `ATTAINS` row of the kind for every op of it: a kind with variant-specific
-    rows (a role prefixed by other than an operand name) must declare the variant that selects them."""
-    import re
-    from tensor_engine.claims.attainment import input_names
-    from tensor_engine.claims.positivity import ATTAINS
-    from tensor_engine.primitives.base import Primitive
-    operands = {(site.op.kind, f"in{name}") for site in _all_sites() for name in input_names(site.op)}  # input roles
-    prefixes = {(kind, m[1]) for kind, *_, role in ATTAINS if (m := re.match(r"(\w+): ", role))}
-    prefixed = {kind for kind, prefix in prefixes - operands}
-    assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
 
 
 def test_controls_cover_every_probe():
@@ -264,19 +194,6 @@ def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):
     refuted = [site.layer for site in _all_sites() if site.op is op
                and soundness.check(site, ("linear_inputs",))["linear_inputs"]]
     assert later.layer in refuted and 0 not in refuted
-
-
-def test_matrix_reach_is_counted_within_one_member(monkeypatch):
-    """A broadcast grouped map made diagonal per member (each input entry reaches one row of every member) applies no
-    matrix: summed across the members its reach would read as one."""
-    broadcast = [site for site in _all_sites() if site.op.kind == "grouped" and not site.op.attrs["batched"]
-                 and "kernel" not in site.op.attrs]
-
-    def diagonal(self, op, xs, w, ctx):
-        n = min(w.shape[1], w.shape[2])
-        return torch.nn.functional.pad(w.diagonal(dim1=1, dim2=2) * xs[0][..., None, :n], (0, w.shape[1] - n))
-    monkeypatch.setattr(type(PRIMITIVES["grouped"]), "run", diagonal)
-    assert broadcast and all(soundness.check(site, ("applies_matrix",))["applies_matrix"] for site in broadcast)
 
 
 # ----- the divisor guard's coverage ------------------------------------------------------------------------------------
@@ -392,7 +309,7 @@ def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refu
 
     def bent(self, op, xs, w, ctx):
         out = run(self, op, xs, w, ctx).clone()
-        out[(0,) * out.dim()] += size * xs[0][(0,) * xs[0].dim()] ** 2
+        out.view(-1)[0] += size * xs[0].reshape(-1)[0] ** 2
         return out
     monkeypatch.setattr(cls, "run", bent)
     site = next(site for site in _all_sites() if site.op.kind == "linear" and site.xs[0].is_floating_point())

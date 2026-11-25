@@ -24,7 +24,7 @@ SUM_OF_MEAN_PLUS_NOISE = Claim(
     terms=((("size", F(1)), ("mean", F(1))), (("size", F(1, 2)), ("noise", F(1)))),
     counts=("size",),
     terms_kind="identity",
-    term_constants=(F(1), F(1)),          # K^2 m^2 + K s^2, exactly
+    term_constants=(1.0, 1.0),          # K^2 m^2 + K s^2, exactly
     lean_identity=PROBABILITY + """
   (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ),
   (∀ j, MemLp (ξ j) 2) →

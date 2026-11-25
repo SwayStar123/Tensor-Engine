@@ -354,7 +354,7 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
     from .roles import blocks
     out = {}
     for stream, block in blocks(graph).items():
-        depth = graph.tensors[stream].producer.attrs["depth"]
+        depth = graph.tensors[stream].producer.attrs.get("depth", ONE)
         if depth.axes:
             out.update({op.param.name: depth for op in block.ops if op.param is not None})
     return out
@@ -415,7 +415,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
         drift = next(k for k in ("order-one", "vanishing", "none") if k in drifts)
         g = geometry[name]
         ranks = _rank(transform.cap, g)
-        if not all(of(op).applies_matrix(op) and not of(op).param_transposed(op) for op in uses):
+        if not all(of(op).applies_matrix and not of(op).param_transposed(op) for op in uses):
             own = population = persistence = Obligation(
                 Outcome.UNDETERMINED, "a transposed or non-matrix use reads the stored matrix from its other side")
         elif ranks is None:

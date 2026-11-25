@@ -10,7 +10,7 @@ from .. import measurable, primitives, provenance, roles, rules
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
-from ..primitives.base import backward_cuts, sign_symmetric_draw
+from ..primitives.base import sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import attributing, unlogged
 from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
@@ -458,14 +458,11 @@ class Symbolic:
                     out = [("", t) for t in rules.delta(op, operand_xs, dxs, params, ctx)]
                     out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
                 elif direction == "backward":
-                    grads = rules.backward(op, xs, g, params, sym("factor"), a)
-                    # a rule lists the leading inputs' gradients; the inputs past them must get none
-                    if len(grads) > len(names) or not all(backward_cuts(op)[0][len(grads):]):
-                        raise ValueError(f"{op.kind}: backward rule lists {len(grads)} of {len(names)} gradients")
-                    out = [(f"in{name}: ", t) for name, t in zip(names, grads)]
+                    out = [(f"in{name}: ", t) for name, t in
+                           zip(names, rules.backward(op, xs, g, params, sym("factor"), a), strict=True)]
                 else:
                     out = [("", rules.param_activation(op, xs, a, sym("factor")))]
-        except DerivationError:
+        except (DerivationError, ValueError):
             return None
         finally:
             self.running = False

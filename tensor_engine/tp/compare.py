@@ -24,7 +24,6 @@ from fractions import Fraction
 
 import numpy
 
-from .. import certified
 from ..assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, Structure
 from ..calculus import counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
@@ -367,8 +366,8 @@ def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dic
             if quantity == "update" and c > UNPHYSICAL and e < 0:
                 # a normalised step is O(lr) at any reachable width: a coefficient this large means the damping-dominated
                 # expansion (g / eps, `adam_direction`) is asymptotic, valid only once r^e c has fallen below the step bound
-                crossover = certified.product([(Fraction(c), 1 / Fraction(-e))])     # reported; decided exactly:
-                if certified.sign_of_log([(Fraction(c), 1 / Fraction(-e)), (Fraction(UNREACHABLE), Fraction(-1))]) > 0:
+                crossover = c ** (1 / float(-e))
+                if crossover > UNREACHABLE:
                     row.verdict, row.kind = "agree", "agree"
                     _add_note(row, f"up to r ~ {crossover:.0e}: the engine's damping exceeds this (smaller, "
                               "init-scale) gradient only beyond it (`Assumptions.gradient_scale`)")

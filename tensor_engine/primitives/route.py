@@ -39,7 +39,7 @@ import sys
 from collections.abc import Iterator
 from fractions import Fraction
 
-from .. import certified, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
@@ -710,7 +710,6 @@ class Route(Primitive):
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
-SELECTION_ATTRS = ROUTED_ATTRS + ("private_input",)      # all `refresh_routed_support` marks a member use with
 
 
 def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
@@ -752,7 +751,7 @@ def refresh_routed_support(graph: Graph) -> None:
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
-            for attr in SELECTION_ATTRS:
+            for attr in ROUTED_ATTRS + ("private_input",):
                 op.attrs.pop(attr, None)
     for over in groups:
         carried = carried_selections(graph, over)
@@ -806,10 +805,9 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
                         "(P k / N)", size, selected),
               BaseCount("positions", "positions per step (P)", uses, base))
     return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "coverage", Fraction(0),
-                           size.get(axis), counts,          # its power and constant are inert
-                           None if selected is None else certified.bound([(Fraction(selected), -1 / size.get(axis))],
-                                                                         False),
-                           1, Fraction(1), (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")
+                           size.get(axis), counts,
+                           None if selected is None else selected ** (-1 / float(size.get(axis))),
+                           1, 1.0, (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")    # power, constant inert
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
@@ -827,7 +825,7 @@ def private_rows(op: Op, over: Dim) -> bool:
     from . import of
     from .linear import summed_side
     p = op.param
-    return (p is not None and of(op).applies_matrix(op) and not p.zero_init and over in p.shape
+    return (p is not None and of(op).applies_matrix and not p.zero_init and over in p.shape
             and over not in summed_side(op) and over in op.output.dims)
 
 

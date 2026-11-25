@@ -36,7 +36,7 @@ from itertools import groupby
 from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated, beside
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
-from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, batch_factor, total_size, use_batch
+from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
 from .unit_ball import UnitBall
 
 
@@ -58,9 +58,15 @@ PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
 def sequence_uses(op) -> Mono:
-    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without its batch factor
-    (`graph.use_batch`)."""
-    return op.attrs.get("uses", ONE) - use_batch(op)
+    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
+    return per_example(op.attrs.get("uses", ONE), op.output.name)
+
+
+def per_example(uses: Mono, where: str) -> Mono:
+    """A hard use count ``uses`` (per step) without its batch factor."""
+    if uses.get("batch") not in (0, 1):
+        raise DerivationError(f"{where}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
+    return uses - Mono.of(batch=uses.get("batch"))
 
 
 def is_lookup_input(t) -> bool:
@@ -295,8 +301,7 @@ class ParamGeometry:
     that rank too; ``input_drifts``: some bounded use's inputs depend on trained parameters (`input_set.drifting`).
     ``routed``: each use's `Share` of the positions selecting a routed member of a stack (None: not routed,
     `member_share`). ``base_*``: those counts at the trace's base build (None: unknown). ``norm``: its `ParamNorm`
-    (None only for a geometry built by hand). ``use_batch``: the batch factor of ``uses`` where `Graph.along` recorded
-    its uses' (`graph.batch_factor`; None: read off ``uses``)."""
+    (None only for a geometry built by hand)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
@@ -313,7 +318,6 @@ class ParamGeometry:
     gradient_support: str | None = None
     lookup_side: str | None = None
     class_readout_side: str | None = None
-    use_batch: Mono | None = None
 
     @property
     def class_readout(self) -> bool:
@@ -331,16 +335,11 @@ class ParamGeometry:
         return self._lookup_rows[1] if self.lookup_only else self.base_fan_in
 
     @property
-    def uses_per_example(self) -> Mono:
-        """``uses`` without its batch factor (`graph.batch_factor`)."""
-        return self.uses - batch_factor(self.uses, self.use_batch, f"parameter {self}")
-
-    @property
     def _lookup_rows(self) -> tuple[Mono, int | None]:
         """Its ids (at most its stored one-hot side) capped by its uses per example. Where the two grow along different
         axes the min is an envelope, which the rules branching on whether a fan grows (`fan_in_grows`, `strictly_below`)
         cannot carry: refused, to be derived ray by ray (`Graph.along`)."""
-        uses = self.uses_per_example
+        uses = per_example(self.uses, f"lookup-only parameter {self}")
         rows = self.fan_in.min(uses)
         if not is_mono(rows):
             raise DerivationError(f"lookup-only parameter {self}: the rows a step reads, min(ids {self.fan_in}, uses "
@@ -473,7 +472,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                     and (t.physical_layout is None or len(t.physical_layout) != 3 + len(t.dims))}
     for op in reversed(graph.ops):
         # through a one-input elementwise tail (a bias, a softcap); a sum of two tensors is not a readout's
-        if op.output in class_logits and len(op.inputs) == 1 and of(op).elementwise and not of(op).applies_matrix(op):
+        if op.output in class_logits and len(op.inputs) == 1 and of(op).elementwise and not of(op).applies_matrix:
             class_logits.update(t for t in op.inputs if t.dims == op.output.dims)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
@@ -482,7 +481,6 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     applied: dict[str, list] = {}         # per parameter: (op using it, whether it reads a one-hot input)
     routed: dict[str, list] = {}          # per parameter: each use's routed share (None: not routed)
     supports: dict[str, list] = {}        # only gradient-contributing applications' primitive declarations
-    examples: dict[str, list] = {}        # per parameter: each projected use's count without its batch factor
     lookup_sides: dict[str, str] = {}
     readout_sides: dict[str, str] = {}
     for op in graph.ops:
@@ -492,7 +490,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         name, primitive = p.name, of(op)
         lookup = any(is_lookup_input(t) for t in op.inputs)
         applied.setdefault(name, []).append((op, lookup))
-        matrix = primitive.applies_matrix(op)
+        matrix = primitive.applies_matrix
         stored = matrix and not primitive.param_transposed(op)
         if matrix:
             if lookup and (stored or name not in lookup_sides):
@@ -516,8 +514,6 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             varies = len(streams) == 1 and id(op) in layer_varying(graph, streams[0])
             count, base, bound = _tied_layers(graph, streams, varies, (count, base), bound)
         counts.setdefault(name, []).append((count, base))
-        if "use_batch" in op.attrs:         # a projected use: its batch factor no longer reads off its count
-            examples.setdefault(name, []).append((count - use_batch(op), None))
         routed.setdefault(name, []).append(member_share(op))
         inputs.setdefault(name, []).append(bound)
         drifts[name] = drifts.get(name, False) or (bound is not None and op.inputs[0].name in moving)
@@ -528,7 +524,6 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             count, base_uses = summed("hard use counts", counts.get(name, [(ONE, None)]))
         except DerivationError as error:
             raise DerivationError(f"parameter {name!r}: {error}") from None
-        batch = count - summed("per-example use counts", examples[name])[0] if name in examples else None
         bounds = inputs.get(name, [None])
         applications = applied.get(name, [])
         lookup_side = lookup_sides.get(name)
@@ -537,7 +532,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                                   _param_norm(p, applications), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
                                   drifts.get(name, False),
-                                  _support(supports.get(name, ())), lookup_side, readout_sides.get(name), batch)
+                                  _support(supports.get(name, ())), lookup_side, readout_sides.get(name))
     return out
 
 

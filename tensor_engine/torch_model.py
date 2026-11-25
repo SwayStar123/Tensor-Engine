@@ -69,7 +69,7 @@ class Shape:
     def size(self, graph: Graph, dim_name: str) -> int:
         d = graph.dims[dim_name]
         d.validate_extent(self.base[dim_name])
-        return max(1, d.size.count(self.ratios, self.base[dim_name]))
+        return max(1, round(self.base[dim_name] * d.size.value(self.ratios)))
 
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
@@ -80,7 +80,7 @@ class Shape:
         ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
         start = graph.tensors[stream].producer
         depth = of(start).stream_depth(start)
-        return max(1, depth.count(self.ratios, self.base_blocks(stream)))
+        return max(1, round(self.base_blocks(stream) * depth.value(self.ratios)))
 
     def base_blocks(self, stream: str) -> int:
         if stream not in self.base_depth:

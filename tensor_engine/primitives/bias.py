@@ -11,7 +11,6 @@ from ..along import Along, checked_entries, fixed_dims, structured, summand_cosi
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
 from ..errors import DerivationError
-from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
@@ -44,8 +43,9 @@ def _random_bias_along(op, x, std: float, ctx):
     return Along(mean, second - mean ** 2)
 
 
-class AddedParameter(Primitive):
-    """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
+class Bias(Primitive):
+    kind = "bias"
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     flip_sum = True             # x + b
     sums = Sums.DECLARED
     elementwise = True
@@ -53,12 +53,70 @@ class AddedParameter(Primitive):
     equivariant = True
     affine = True
 
+    def gradient_support(self, op):
+        # an unsliced bias receives the backward signal at every stored coordinate
+        return None if op.attrs.get("param_slice") is not None else per_entry_support(op, frozenset({"param_slice"}))
+
+    def axis_links(self, op):
+        links = same_axes(op, [0])
+        if op.attrs.get("param_slice") is not None:     # a slice of a larger stored bias: its axis is another space
+            dims = [("attr", "bias_dims", j) for j in range(len(op.attrs["bias_dims"]))]   # x's suffix it adds to
+            return links + suffix_axes(len(op.inputs[0].dims), dims)
+        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
+
+    builders = ("bias",)
+
+    def copy_flow(self, op, copies, shared):
+        keep = super().copy_flow(op, copies, shared)
+        if shared or op.attrs.get("param_slice") is None:
+            return keep
+        rank = len(op.output.dims)              # a sliced bias indexes the axes its bias_dims link, not by a param slot
+        return keep - set(range(rank - len(op.attrs["bias_dims"]), rank))
+
+    def position_map(self, op):
+        return POSITION_WISE
+
     def output_layout(self, op):
         return op.inputs[0].physical_layout
+
+    @staticmethod
+    def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
+             param_name: str | None = None, param_slice: tuple[Fraction, Fraction] | None = None,
+             param_dims: tuple[Dim, ...] | None = None) -> Tensor:
+        """Add a learned vector, optionally backed by a slice of shared storage."""
+        expected = graph._suffix(x, dims)
+        stored = expected if param_dims is None else param_dims
+        if (param_dims is None) != (param_slice is None):
+            raise ValueError(f"bias {name}: param_dims and param_slice must be specified together")
+        if param_slice is not None:
+            start, end = param_slice
+            if (len(expected) != 1 or len(stored) != 1 or expected[0].size != stored[0].size
+                    or not Fraction(0) <= start < end <= Fraction(1)):
+                raise ValueError(f"bias {name}: invalid parameter slice {param_slice} for {stored} -> {expected}")
+        p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
+        attrs = {"bias_dims": expected} if param_slice is not None else {}
+        return graph._op(Bias.kind, (x,), x.dims, name, param=p, param_slice=param_slice,
+                         uses=graph._parameter_uses(x, expected, name=name), **attrs)
+
+    @staticmethod
+    def _slice_bounds(op, stored_size: int, expected_size: int) -> tuple[int, int]:
+        owner = f"bias {op.output.name}: parameter {op.param.name!r} "
+        lo, hi = slice_bounds(op.attrs["param_slice"], stored_size, owner)
+        if hi - lo != expected_size:
+            start, end = op.attrs["param_slice"]
+            raise ValueError(f"{owner}slice {start}:{end} has size {hi - lo}, expected {expected_size}")
+        return lo, hi
+
+    def validate_shape(self, op, ctx) -> None:
+        if op.attrs.get("param_slice") is not None:
+            self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
         return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
+
+    def capture_law(self, op, laws, scales):
+        return shifted(laws[0])
 
     def entry_tail(self, op, tails):
         # x + b: b zero, or independent init entries (sub-Gaussian of O(1) variance) along the dims b varies along,
@@ -78,6 +136,7 @@ class AddedParameter(Primitive):
         backward=(claim("ADD_BACKWARD", g=G),),
         param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_),
                                         (UNCORRELATED_COPY_GRADIENTS,)))
+    claims = rule_set.claims()
 
     def param_roles(self, op):
         return ("out",) * len(op.param.shape)               # added: it indexes the output only
@@ -98,10 +157,23 @@ class AddedParameter(Primitive):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
         return Dependence()
 
+    def coherence_sign(self, op, own):
+        # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
+        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
+
     def own_gains(self, op):
         return own_first()                  # a bias independent of the rows
 
-    # ----- structural zeros: x + b ------------------------------------------------------------------------------------
+    # ----- structural zeros: x + b ---------------------------------------------------------------------------------
+    def invariance(self, op, out, copies):
+        # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
+        implicit_keys = bool(pairwise_contractions(op.inputs[0]))  # seen through pair-keeping ops
+        # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
+        # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
+        key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
+        invisible = POSITION in out or (KEYS in out and key_constant)
+        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
+
     def forward_zero(self, op, z, pz):
         return z[0] and pz
 
@@ -159,107 +231,6 @@ class AddedParameter(Primitive):
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
 
-    # ----- execution --------------------------------------------------------------------------------------------------
-    def netsor(self, op, ctx):
-        if not op.param.zero_init:
-            return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
-        return Identity()
-
-    def channel_law(self, op, inner):
-        """A zero-init bias is the identity at init."""
-        return inner() if op.param.zero_init and op.param.pretrained is None else None
-
-    def init(self, op, shape, scale, ctx):
-        """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
-        import torch
-        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
-
-    limit_masked = True
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent, coef
-
-
-class Bias(AddedParameter):
-    kind = "bias"
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
-
-    def gradient_support(self, op):
-        # an unsliced bias receives the backward signal at every stored coordinate
-        return None if op.attrs.get("param_slice") is not None else per_entry_support(op, frozenset({"param_slice"}))
-
-    def axis_links(self, op):
-        links = same_axes(op, [0])
-        if op.attrs.get("param_slice") is not None:     # a slice of a larger stored bias: its axis is another space
-            dims = [("attr", "bias_dims", j) for j in range(len(op.attrs["bias_dims"]))]   # x's suffix it adds to
-            return links + suffix_axes(len(op.inputs[0].dims), dims)
-        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
-
-    builders = ("bias",)
-
-    def copy_flow(self, op, copies, shared):
-        keep = super().copy_flow(op, copies, shared)
-        if shared or op.attrs.get("param_slice") is None:
-            return keep
-        rank = len(op.output.dims)              # a sliced bias indexes the axes its bias_dims link, not by a param slot
-        return keep - set(range(rank - len(op.attrs["bias_dims"]), rank))
-
-    def position_map(self, op):
-        return POSITION_WISE
-
-    @staticmethod
-    def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
-             param_name: str | None = None, param_slice: tuple[Fraction, Fraction] | None = None,
-             param_dims: tuple[Dim, ...] | None = None, uses: Mono = ONE) -> Tensor:
-        """Add a learned vector, optionally backed by a slice of shared storage. ``uses``: its hard uses per entry of
-        ``x`` outside the broadcast feature dims (a trace's batch x positions; `Graph._parameter_uses` adds those)."""
-        expected = graph._suffix(x, dims)
-        stored = expected if param_dims is None else param_dims
-        if (param_dims is None) != (param_slice is None):
-            raise ValueError(f"bias {name}: param_dims and param_slice must be specified together")
-        if param_slice is not None:
-            start, end = param_slice
-            if (len(expected) != 1 or len(stored) != 1 or expected[0].size != stored[0].size
-                    or not Fraction(0) <= start < end <= Fraction(1)):
-                raise ValueError(f"bias {name}: invalid parameter slice {param_slice} for {stored} -> {expected}")
-        p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
-        attrs = {"bias_dims": expected} if param_slice is not None else {}
-        return graph._op(Bias.kind, (x,), x.dims, name, param=p, param_slice=param_slice,
-                         uses=graph._parameter_uses(x, expected, name=name) + uses, **attrs)
-
-    @staticmethod
-    def _slice_bounds(op, stored_size: int, expected_size: int) -> tuple[int, int]:
-        owner = f"bias {op.output.name}: parameter {op.param.name!r} "
-        lo, hi = slice_bounds(op.attrs["param_slice"], stored_size, owner)
-        if hi - lo != expected_size:
-            start, end = op.attrs["param_slice"]
-            raise ValueError(f"{owner}slice {start}:{end} has size {hi - lo}, expected {expected_size}")
-        return lo, hi
-
-    def validate_shape(self, op, ctx) -> None:
-        if op.attrs.get("param_slice") is not None:
-            self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
-
-    def capture_law(self, op, laws, scales):
-        return shifted(laws[0])
-
-    rule_set = AddedParameter.rule_set      # owned here: its claims are Bias's (`claim_readers`, `rulelang.lean`)
-    claims = rule_set.claims()
-
-    def coherence_sign(self, op, own):
-        # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
-        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
-
-    # ----- structural zeros: x + b ---------------------------------------------------------------------------------
-    def invariance(self, op, out, copies):
-        # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        implicit_keys = bool(pairwise_contractions(op.inputs[0]))  # seen through pair-keeping ops
-        # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
-        # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
-        key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
-        invisible = POSITION in out or (KEYS in out and key_constant)
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
         return True                    # entrywise, or a channel axis it checks
@@ -272,6 +243,11 @@ class Bias(AddedParameter):
             return no_rule(op, "no bound derived: no layout shows the axes it adds along are the feature axes")
         # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
+
+    def netsor(self, op, ctx):
+        if not op.param.zero_init:
+            return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
+        return Identity()
 
     def weight_norm(self, op, w, ctx):
         if op.attrs.get("param_slice") is not None:          # its slice is its block
@@ -287,10 +263,19 @@ class Bias(AddedParameter):
             w = w[lo:hi]
         return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
 
+    def channel_law(self, op, inner):
+        """A zero-init bias is the identity at init."""
+        return inner() if op.param.zero_init and op.param.pretrained is None else None
+
     def predict(self, op, xs, ctx):
         """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
         std = _init_std(op, ctx)[1]
         return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
+
+    def init(self, op, shape, scale, ctx):
+        """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
+        import torch
+        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -320,6 +305,8 @@ class Bias(AddedParameter):
                         structured=True, along=_random_bias_along(op, xs[0], std, ctx),
                         **raised(xs[0], std * std))     # by the init's mean square
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)
         if op.attrs.get("param_slice") is not None:
@@ -329,6 +316,9 @@ class Bias(AddedParameter):
             parameter = model.fixed_map(parameter, lambda value: value[lo:hi],
                                               (op.attrs["bias_dims"][0],), f"{name}.parameter_slice")
         return model.tape.add(xs[0], parameter, name)
+
+    def limit_fluctuation(self, op, model, layer, exponent, coef):
+        return exponent, coef
 
 
 def _init_std(op, ctx) -> tuple[float, float]:

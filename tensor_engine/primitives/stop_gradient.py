@@ -108,13 +108,6 @@ class StopGradient(Primitive):
     def scalar_function(self, op):
         return ()
 
-    def jet(self, op, xs):
-        return xs[0].detached()
-
-    def index_map(self, op):
-        from ..index_maps import Map
-        return [Map("none")]        # no gradient reads its input
-
     def run(self, op, xs, w, ctx):
         return xs[0].detach()
 

@@ -5,7 +5,8 @@ from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
-from .base import Dependence, Primitive, Sums, passes, rescaled, same_axes
+from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
+from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -114,39 +115,26 @@ def _windows(op, shape, out_shape):
                  for i in range(2))
 
 
-class SpatialPool(Primitive):
+class SpatialPool(Reshape):
     limit_masked = False
     kind = "spatial_pool"
     first_step_excluded = "spatial pooling requires first-step gradient statistics"
+    first_step = Primitive.first_step         # not reshape's rule: the declared exclusion
     tp_layout_transform = True
-    carries_copies = True                   # channel by channel: identical channels pool alike
+    affine = False                          # not Reshape's: a max pool is not affine
     builders = ("spatial_pool",)
 
     def axis_links(self, op):
         return same_axes(op, [0])
 
-    def carried(self, op):
-        return op.inputs                    # per channel
-
-    def local_along(self, op, dim, index):
-        return dim in op.inputs[0].dims     # a channel's entries pool into that channel, over a fixed window
-
-    def linear_inputs(self, op):
-        return () if "max" in op.attrs["spatial_pool"]["kind"] else (0,)      # an average is linear, a max is not
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
+    claims = ()                             # no reshape claim: a pool is not a regrouping
+    lineage = Primitive.lineage             # channel by channel over positions (untracked), not a regrouping
 
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
+
+    def position_map(self, op):
+        # not Reshape's True for a regrouping: windows over spatial positions
+        return PositionMap()
 
     def output_layout(self, op):
         shape, config = op.attrs["input_shape"], op.attrs["spatial_pool"]

@@ -325,7 +325,7 @@ def test_a_growing_damped_step_is_continuous_at_its_eps():
     """A step growing with the gradient (Kronecker powers 1/8: degree 1/2) whose eps sits below its sizing gradient
     (`onset._step_order`): at the eps its damped and undamped orders meet; below it the step falls at the below-damping
     degree from there, not from the sizing gradient."""
-    optimizer = Chain(Kronecker("1/8", "1/8"))
+    optimizer = Chain(Kronecker(0.125, 0.125))
     graph = attention_graph(scale_heads=False)
     p, geometry = graph.params["W_q"], param_geometry(graph)["W_q"]
     degree, damped = optimizer.noise_powers(p, geometry)[0], optimizer.below_damping_degree(p, geometry)

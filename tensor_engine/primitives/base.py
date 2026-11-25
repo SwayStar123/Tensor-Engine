@@ -421,7 +421,7 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
     ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
     member's, a silent op's, an attribute not yet read)."""
-    known = {"uses", "use_batch", "parameter_detached", "absorbed"} | declared
+    known = {"uses", "parameter_detached", "absorbed"} | declared
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
@@ -461,14 +461,6 @@ class Primitive:
         """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
         count of a tensor with no recorded layout its count: `validate._lead_entries`). Default: none known (top)."""
         return PositionMap()
-
-    def index_map(self, op: Op) -> list:
-        """Per input, how an output entry reads its positions and features (`index_maps.Map`; `index_maps.reads` pulls the
-        loss's reads back through it). Default: a position-wise op's (`PositionMap.rows`) the same positions (each its
-        own feature coordinate where `elementwise`), any other op's every position."""
-        from ..index_maps import Map
-        rows = self.position_map(op).rows is not None
-        return [Map("identity" if rows else "all", passes=rows and self.elementwise)] * len(op.inputs)
 
     def position_count(self, op: Op, counts: list):
         """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs
@@ -721,6 +713,10 @@ class Primitive:
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
+    # its parameter is a weight matrix applied to its input (W x): a random source at init unless zero-initialised,
+    # whose init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and a Gaussian matrix in the
+    # infinite-width limit when both its sides grow
+    applies_matrix: bool = False
     # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
     affine: bool = False
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
@@ -763,19 +759,9 @@ class Primitive:
         map per index). Only ops with a parameter define it."""
         raise NotImplementedError(f"{self.kind} has no parameter")
 
-    def applies_matrix(self, op: Op) -> bool:
-        """Whether its parameter is a weight matrix applied to its input (W x): summed against it and indexing what it
-        writes (`param_roles` "in" and "out"). Such a parameter is a random source at init unless zero-initialised, its
-        init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and it is a Gaussian matrix in the
-        infinite-width limit when both its sides grow."""
-        return op.param is not None and {"in", "out"} <= set(self.param_roles(op))
-
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
-        tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`).
-        Default: an op applying no matrix has no orientation (False); one applying a matrix declares it, else refused."""
-        if self.applies_matrix(op):
-            raise DerivationError(f"{self.kind} {op.output.name}: its matrix's orientation is not declared")
+        tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`)."""
         return False
 
     def gradient_support(self, op: Op) -> str | None:
@@ -910,11 +896,6 @@ class Primitive:
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
-        return None
-
-    def jet(self, op: Op, xs: list):
-        """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
-        executed pullback included); None where no exact expansion is stated."""
         return None
 
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
@@ -1444,7 +1425,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
         share = share + op.attrs["support"] - over.size
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
-    batch = d.graph.batch
+    batch = Mono.of(batch=1)
     if spans is not None and not spans.le(batch + sequence_uses(op)):
         raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
                          f"than the {spans} batch / position slots its statistic spans; declare the uses")
