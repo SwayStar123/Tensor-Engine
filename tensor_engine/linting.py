@@ -23,7 +23,7 @@ from dataclasses import fields, replace
 
 from . import solve
 from .assumptions import EXACT_CANCELLATION, Assumptions, NotDerived, NotMaximal, beside
-from .calculus import ADAM
+from .calculus import ADAM, read_rank
 from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
@@ -426,14 +426,14 @@ def _gradient_rank(derivation, optimizer) -> list[Finding]:
         if reading is None or r.geometry.centred is None:
             continue
         side, rests = r.geometry.centred
-        uncentred = min(t.base + (t.input == f"fan_{side}") for t in reading.terms)
+        uncentred = read_rank(replace(r.geometry, centred=None), reading.lifted_by).base
         if reading.base >= uncentred:
             continue    # another term binds: the centring does not lower the rank
         terms = ", ".join(f"{t.what} {t.base}" for t in reading.terms)
         found.append(Finding(
             "gradient_rank", (name,),
-            f"the loss reads its output only up to a per-position shift along its {side} side (`ParamGeometry.centred`): "
-            f"every gradient term is orthogonal to the all-ones vector there, so its rank is at most min({terms}) = "
+            f"the loss reads its output only up to a per-position shift along its {side} side: every gradient term is "
+            f"orthogonal to the all-ones vector there, so at the base build its rank is at most min({terms}) = "
             f"{reading.base}, one below the {uncentred} uncentred",
             f"rank {reading.size} ({reading.base} at the base build); {optimizer.name}'s counted rank reads it",
             f"none needed: the rules read it; a full-rank premise on this gradient holds at {reading.base}, not "

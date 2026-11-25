@@ -12,8 +12,8 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums,
-                   every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
+from .base import (CARRIES, FEATURES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive,
+                   Sums, every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
 
 
 class Offset(Primitive):
@@ -110,7 +110,7 @@ class Offset(Primitive):
         return own_first()                  # a fixed table added
 
     def invariance(self, op, out, copies):
-        return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
+        return [passes(out, SHIFTS | {FEATURES})]   # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
 
     def forward_zero(self, op, z, pz):
         return z[0] and every_entry(self.recorded(op), lambda c: c == 0)        # 0 + 0
