@@ -905,7 +905,7 @@ def init_forward(derivation) -> dict[str, Scale | None]:
     """The forward at init (`_forward_at` with every `zero_init_params` one zero); None where a tensor is exactly zero
     there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none. Memoised on the derivation
     (`Derivation.orders_memo`, shared by a `dataclasses.replace` copy: keyed by what it reads, as `orders`)."""
-    read = (derivation.graph, rule_memo.token(derivation.assumptions), derivation.scales, derivation.params,
+    read = (derivation.graph, derivation.assumptions, derivation.scales, derivation.params,
             derivation.evaluated_factors)
     key, memo = ("init forward", *map(id, read)), derivation.orders_memo
     if key not in memo:

@@ -700,7 +700,10 @@ def test_a_forward_requirement_is_read_at_the_state(monkeypatch, excess, tensor,
     d = derive_for(mlp_zero_readout(), ADAM)
     real, unplanted = onset.forward_scales, init_forward(derive_for(mlp_zero_readout(), ADAM))
 
+    calls = []
+
     def planted(*args):
+        calls.append(args)
         return real(*args)[0], [Violation(tensor, "forward", "violated: planted", excess)]
     monkeypatch.setattr(onset, "forward_scales", planted)
     if refused:
@@ -708,6 +711,7 @@ def test_a_forward_requirement_is_read_at_the_state(monkeypatch, excess, tensor,
             init_forward(d)
     else:
         assert init_forward(d) == unplanted
+    assert calls
 
 
 def test_a_planted_lr_fault_is_real_from_its_first_step():
