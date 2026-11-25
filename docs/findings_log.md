@@ -42,6 +42,11 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
     sits +2.7 bands off over 7 held-out row sets. `DENSITY_SHAPE_BUDGET` (0.25 dens; old literal 0.25 dens + 0.08).
   - `test_claims_trained_rules`' Adam witness ran a fixed eps = 1e-3 against W_in's ~1/N gradient: the dh1 slope
     sat at -0.40 (-0.01 at eps = 1e-9; the old |slope| < 0.6 hid it). Its eps now tracks each gradient's rms.
+- Small-n t bands (Codex review): a band is valid only at its own n and dependence. Skewed per-seed values at n <= 32
+  over-rejected 2-5x (`test_depthmix`, whose 32 width coordinates of one model are correlated, 1.43x the iid variance;
+  `test_tp_primitives`, `test_tp_limit`): bootstrap-t over 64 seeds. Over 3000 seeds `test_tp_primitives`' fluctuation
+  mean square sits at 0.1071 +- 0.0013 against the limit's 0.1130 (z -4.6), and depthmix's prediction 1% (2.2 SE over
+  400 seeds) below the executed mean square: open gaps, unresolved at the tests' 64 seeds.
 - Open: `gamma_root`'s approximation (-0.45%), the softmax rules' 20000-draw tables (`softmax.SAMPLES`) as an
   engine-side sampling error, and `test_tp_limit`'s participation slope (finite-size bias +0.065 at the rank-8 null).
 

@@ -226,7 +226,7 @@ def test_tp4_limit_by_monte_carlo_matches_quadrature():
 
 def test_ntk_feature_change_vanishes():
     """Readout 1/√n, lr η: ms(h̄' - h̄) ∝ 1/n (slope -1), while μP keeps it Θ(1) (slope 0)."""
-    seeds = range(20)
+    seeds = range(64)       # the per-seed mean squares are skewed (~0.4 at n = 256): 20 seeds' t band was liberal
     ntk, mup = [], []
     for n in WIDTHS:
         ntk.append(np.array([float(((r["hb1"] - r["hb0"]) ** 2).mean()) for r in

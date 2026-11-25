@@ -2306,7 +2306,8 @@ def test_feature_reduce_gradient_copies_the_true_sums():
         torch.testing.assert_close(series_at(hidden.grad, r), expected)
 
 
-FLUCTUATION_SEEDS = 32      # seeds of the full limit whose fluctuation's mean square is read (its entries are not independent)
+FLUCTUATION_SEEDS = 64      # seeds of the full limit whose fluctuation's mean square is read (its entries are not independent):
+# the squares are skewed (~1.6-2.3), so their band is the bootstrap-t's, which needs 64 rows
 
 
 def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_carries_one_alike():
@@ -2334,8 +2335,8 @@ def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_car
         full = [v[(name, 0)].value for v in fulls]
         assert {value.lead for value in full} == {exponent}
         squares = [value.rms()[exponent] ** 2 for value in full]       # one seed is one replicate (entries share weights)
-        mean = np.mean(squares)
-        assert coef == pytest.approx(math.sqrt(mean), rel=bands.mean_rel(squares, mean, tests=2) / 2)
+        low, high = bands.ratio_bootstrap(squares, np.ones(FLUCTUATION_SEEDS), coef ** 2, tests=2)
+        assert low <= np.mean(squares) <= high, (name, np.mean(squares), coef ** 2)
         op = g.tensors[name].producer
         carried = of(op).limit_fluctuation(op, lln, 0, hidden.lead, hidden.rms()[hidden.lead])
         assert carried[0] == exponent
@@ -2366,9 +2367,8 @@ def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent
     full = [model(True, seed).forward(tokens, inputs=inputs)[("mean", 0)].value for seed in range(FLUCTUATION_SEEDS)]
     assert {value.lead for value in full} == {exponent}
     squares = [value.rms()[exponent] ** 2 for value in full]
-    # an RMS's relative band is half its mean square's
-    mean = np.mean(squares)
-    assert coef == pytest.approx(math.sqrt(mean), rel=bands.mean_rel(squares, mean) / 2)
+    low, high = bands.ratio_bootstrap(squares, np.ones(FLUCTUATION_SEEDS), coef ** 2)
+    assert low <= np.mean(squares) <= high, (np.mean(squares), coef ** 2)
 
 
 def test_feature_reduce_of_a_centred_normalised_tensor_is_exactly_zero():

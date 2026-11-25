@@ -9,9 +9,9 @@
   its gradient sums over the blocks (`solve._repeated_reads`), measured along depth;
 * `roles.blocks`: per-layer ops inside a block that do not read the stream are repeated with the block.
 """
-import math
 import re
 
+import numpy as np
 import pytest
 import torch
 import torch.nn as nn
@@ -32,6 +32,7 @@ from .slope_null import Mean
 
 L = lambda p: Mono.of(depth=p)  # noqa: E731
 n = lambda p: Mono.of(width=p)  # noqa: E731
+READ_SEEDS = 64     # independent models behind a read's band: the bootstrap's least
 
 
 class _Ctx:
@@ -471,30 +472,32 @@ def attnres_adam():
 
 
 def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
-    """The executor grows the stack by one entry per block; at a zero query the measured read RMS matches the
-    prediction (the mean of uncorrelated entries: sqrt(sum of the entries' squares) / entries). The block sums start
-    at L^-1 of the embedding, so the state stays the embedding's and the read falls like 1/entries."""
+    """The executor grows the stack by one entry per block; at a zero query the read's mean square over `READ_SEEDS`
+    models matches the prediction (the mean of uncorrelated entries: its RMS is sqrt(sum of the entries' squares) /
+    entries). The block sums start at L^-1 of the embedding, so the state stays the embedding's and the read falls
+    like 1/entries."""
     from tensor_engine.torch_model import GraphModel, Shape
     g, d = attnres_adam()
     rules_ = parameterize(d, ADAM)
-    reads = {}
-    tests = 3       # each run's read against its prediction, and the two runs' ratio
+    squares, predicted = {}, {}
+    tests = 3       # each depth's read against its prediction, and the two depths' ratio
     for blocks in (2, 8):
-        torch.manual_seed(0)
-        model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), {"width": 1, "depth": blocks / 2}, {"stack": 2}))
-        tokens = torch.randint(0, 64, (4, 16))
-        _, rec = model(tokens, record=True)
-        assert [t.shape[2] for t in rec["push"]] == list(range(2, blocks + 2))
-        predicted = model.predicted_rms(16)
-        read = rec["read_out"][0].detach().double()
-        measured = read.pow(2).mean().sqrt().item()
-        units = read.pow(2).mean(dim=(0, 1)).numpy()        # per width coordinate: the weights are shared over positions
-        rel = bands.mean_rel(units, predicted["read_out"][0] ** 2, tests) / 2      # an RMS's band: half its mean square's
-        assert measured == pytest.approx(predicted["read_out"][0], rel=rel)
-        reads[blocks] = (measured, predicted["read_out"][0], rel)
-    ratio_rel = math.hypot(reads[8][2], reads[2][2])        # independent runs: the shared seed's correlation would only narrow it
-    assert reads[8][0] / reads[2][0] == pytest.approx(reads[8][1] / reads[2][1], rel=ratio_rel)
-    assert reads[8][0] < 0.75 * reads[2][0]
+        squares[blocks] = []
+        for seed in range(READ_SEEDS):
+            torch.manual_seed(seed)
+            model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), {"width": 1, "depth": blocks / 2}, {"stack": 2}))
+            _, rec = model(torch.randint(0, 64, (4, 16)), record=True)
+            assert [t.shape[2] for t in rec["push"]] == list(range(2, blocks + 2))
+            squares[blocks].append(rec["read_out"][0].detach().double().pow(2).mean().item())
+        predicted[blocks] = model.predicted_rms(16)["read_out"][0] ** 2
+        squares[blocks] = np.array(squares[blocks])
+        # one model is one replicate (its width coordinates share the stack and are correlated); a seed's mean square
+        # is skewed (~1 at 2 blocks), where the t band is liberal at this n: the bootstrap-t band
+        low, high = bands.ratio_bootstrap(squares[blocks], np.ones(READ_SEEDS), predicted[blocks], tests)
+        assert low <= squares[blocks].mean() <= high, (blocks, squares[blocks].mean(), predicted[blocks])
+    low, high = bands.ratio_bootstrap(squares[8], squares[2], predicted[8] / predicted[2], tests)     # paired by seed
+    assert low <= squares[8].mean() / squares[2].mean() <= high
+    assert squares[8].mean() < 0.75 ** 2 * squares[2].mean()
 
 
 # ----- the derivation -------------------------------------------------------------------------------------------------

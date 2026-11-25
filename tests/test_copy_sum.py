@@ -120,8 +120,8 @@ def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: b
             grad = rec[of][0].grad if of == "E" else dict(model.named_parameters())[f"params.{of}__0"].grad
             runs.append(float(grad.pow(2).mean()))
         rms.append(runs)
-    span = np.log(ratios[1] / ratios[0])
-    slope = 0.5 * np.log(np.mean(rms[1]) / np.mean(rms[0])) / span
+    span = np.log(ratios[-1] / ratios[0])
+    slope = 0.5 * np.log(np.mean(rms[-1]) / np.mean(rms[0])) / span
     return float(slope), rms
 
 
@@ -132,6 +132,21 @@ def _at_slope(growth, slope: float, ratios: tuple[int, int] = (4, 64), tests: in
     measured, (small, large) = growth
     low, high = bands.ratio_bootstrap(large, small, (ratios[1] / ratios[0]) ** (2 * slope), tests)
     assert low <= np.mean(large) / np.mean(small) <= high, (measured, slope)
+
+
+def _coherent(growth, ratios: tuple[int, int, int], tests: int = 1) -> None:
+    """A coherent sum at finite K: K copies' summed mean square is a K + b K^2 (K the width ratio's multiple), a and b
+    solved per seed from the two smaller ``ratios`` predict the largest, the paired contrast against that prediction by
+    the bootstrap-t; the incoherent law b = 0 (a K from the smallest ratio) must be rejected."""
+    small, middle, large = (np.asarray(m) for m in growth[1])
+    r1, r2, r3 = ratios
+    b = (middle / r2 - small / r1) / (r2 - r1)
+    predicted = (small / r1 - b * r1) * r3 + b * r3 ** 2
+    low, high = bands.ratio_bootstrap(large, predicted, 1.0, tests)
+    assert low <= large.mean() / predicted.mean() <= high, (large.mean() / predicted.mean(), low, high)
+    incoherent = small * r3 / r1
+    low, high = bands.ratio_bootstrap(large, incoherent, 1.0, tests)
+    assert not low <= large.mean() / incoherent.mean() <= high, (large.mean() / incoherent.mean(), low, high)
 
 
 @pytest.mark.parametrize("separated", [None, *SEPARATIONS])
@@ -338,22 +353,22 @@ def test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_e
     too: its Stein term, summed over W_c's growing output, is common to the copies and coherent over them; no readout
     follows: read coherent, a stated upper bound (n^1 for E's gradient), not CLT (n^1/2). Executed with the readout
     control's rules for E and W_c (the same fans) and a zero target (the loss gradient all logit-dependent): E's
-    gradient grows like the coherent sum: its mean square a K + b K^2 reaches slope 1 from below (local slopes 0.88,
-    0.97, 0.99 over ratios 4..256), so it is measured between 16 and 256 (0.98; 0.92 between 4 and 64)."""
+    gradient grows like the coherent sum: its mean square is a K + b K^2 (local slopes 0.88, 0.97, 0.99 over ratios
+    4..256, reaching 1 from below), checked as that two-term law over ratios 4, 16, 64 (`_coherent`)."""
     control = derive_for(_identical_copies(separated="readout"), SGD, Assumptions(gradient_scale="init"))
     rules = parameterize(control, SGD)
     graph = _identical_copies(separated="direct")
     d = derive_for(graph, SGD, Assumptions(gradient_scale="init"))
     assert "coherent copies at x_c" in {s.name for s in d.stated} and d.grad["E"] == Mono.of(width=1)
-    _at_slope(_executed_growth(graph, None, {name: rules[name] for name in ("E", "W_c")}, target=False,
-                               ratios=(16, 256)), 1, ratios=(16, 256))
+    _coherent(_executed_growth(graph, None, {name: rules[name] for name in ("E", "W_c")}, target=False,
+                               ratios=(4, 16, 64)), (4, 16, 64))
 
 
 def test_copies_apart_in_the_forward_are_mean_zero_only_through_a_readout_executed():
     """A gain w over the features of per-copy projections (copies apart in the forward): its gradient sums
     f(W_c x) (W_c x) over the copies, whose Stein term in W_c is common unless a readout reads them. With one: a CLT
     sum under `uncorrelated copy gradients` (engine n^-1/2, measured -0.46); without: its mean is read at init too, a
-    stated upper bound (engine n^1, measured 0.96)."""
+    stated upper bound (engine n^1, measured 0.96), a coherent sum checked as its two-term law (`_coherent`)."""
     at = Assumptions(gradient_scale="init")
     for readout in (True, False):
         graph = _differing_copies(readout)
@@ -363,7 +378,10 @@ def test_copies_apart_in_the_forward_are_mean_zero_only_through_a_readout_execut
         assert ("broadcast gradient mean at w" in stated) is not readout
         expected = float(d.params["w"].grad.get("width"))
         assert expected == (-0.5 if readout else 1)
-        _at_slope(_executed_growth(graph, at, of="w"), expected, tests=2)
+        if readout:
+            _at_slope(_executed_growth(graph, at, of="w"), expected, tests=2)
+        else:
+            _coherent(_executed_growth(graph, at, of="w", ratios=(4, 16, 64)), (4, 16, 64), tests=2)
 
 
 def test_a_sum_no_trained_gradient_reads_is_no_sum():
@@ -564,7 +582,8 @@ def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
     """With a growing slot z = W_c v_rep is r^-1/2 at init (coefficient ~0.96) and its step-1 change r^0 (~0.14), so the
     limit's relu mask is that of the change alone; the init part still dominates until r ~ 50 and relu has no Taylor
     correction to carry it. The limit's step-1 gradient at W_c's output matches the finite network's gradient taken
-    with the change's mask (1{z1 - z0 > 0} dL/dz) within its seed bands (eight seeds each) at r = 16 and 64; the
+    with the change's mask (1{z1 - z0 > 0} dL/dz) within its seed bands (64 seeds each, the bootstrap-t: the t band
+    rejects at 2.3x its level at eight) at r = 16 and 64; the
     finite gradient itself (mask 1{z1 > 0}) is 0.75-0.85 of it there (W_c^T of it, the shared value's gradient,
     follows): a known pre-asymptotic gap, not a rule."""
     graph = M.copy_sum(True, True)
@@ -572,19 +591,20 @@ def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
     rules = parameterize(d, SGD)
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     traces = [LimitModel(graph, d, rules, SGD, BASE, base_lr=0.5, virtual=16, seed=s, base_eps=None)
-              .train(tokens, targets, 2) for s in range(8)]
+              .train(tokens, targets, 2) for s in range(GROWTH_SEEDS)]
     for r in (16, 64):
         assert not any(converged(t.values[1][("W_c", 0)], r) for t in traces)
         limits = [visible_rms(series_at(t.grads[1][("W_c", 0)], r))[0] ** 2 for t in traces]
         limit = np.sqrt(np.mean(limits))
         masked, actual = [], []
-        for s in range(8):
+        for s in range(GROWTH_SEEDS):
             f = finite_trace(graph, d, rules, SGD, BASE, {"width": float(r)}, tokens, targets, 2, base_lr=0.5, seed=s,
                              base_eps=None)
             change = f["values"][1][("W_c", 0)] - f["values"][0][("W_c", 0)]
             masked.append(((change > 0) * f["grads"][1][("z", 0)]).double().pow(2).mean().item())
             actual.append(f["grads"][1][("W_c", 0)].double().pow(2).mean().item())
-        assert np.mean(masked) / limit ** 2 == pytest.approx(1, rel=bands.ratio_rel(masked, limits, 1.0, tests=2))
+        low, high = bands.ratio_bootstrap(masked, limits, 1.0, tests=2)
+        assert low <= np.mean(masked) / limit ** 2 <= high, (np.mean(masked) / limit ** 2, low, high)
         assert 0.75 < np.sqrt(np.mean(actual)) / limit < 0.85
 
 

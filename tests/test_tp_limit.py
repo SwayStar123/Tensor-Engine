@@ -699,13 +699,16 @@ def test_logits_at_init_are_a_fluctuation():
     assert lln.values[0][("W_out", 0)].is_zero
     e, c = lln.fluctuations["W_out@0"]
     assert e == Fraction(-1, 2) and 0.3 < c < 0.8
-    # a sampled Gaussian: its mean square over seeds is the analytic one (calibrated against its null)
+    # a sampled Gaussian: its mean square over seeds is the analytic one; the squares are skewed (~0.9), so the band is
+    # the bootstrap-t's at its least 64 seeds
     squares = []
-    for seed in range(24):
+    for seed in range(64):
         series = LimitModel(g, d, rules, ADAM, MLP_BASE, virtual=256, seed=seed).train(TOKENS, TARGETS, 0).values[0][("W_out", 0)]
         assert series.lead == Fraction(-1, 2)
         squares.append(series.rms()[series.lead] ** 2)
-    assert abs(sum(squares) / len(squares) - c ** 2) < bands.mean(squares)
+    mean = sum(squares) / len(squares)
+    low, high = bands.ratio_bootstrap(squares, [1.0] * len(squares), c ** 2)
+    assert low <= mean <= high, (mean, c ** 2)
 
 
 def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02, virtual=64,
