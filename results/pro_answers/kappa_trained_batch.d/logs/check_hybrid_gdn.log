@@ -1,0 +1,3 @@
+gdn: 4 replicates x 2000 heads each side; ids share 30 held-step coincidences
+  ss off-diag: mean entry 0.0203, diff rms 3.93e-04, mean diff +7.73e-05, mean z^2 1.58, max |z| 10.28 (4560 entries)
+  hs: mean entry 0.0201, diff rms 3.23e-04, mean diff +3.84e-05, mean z^2 1.42, max |z| 10.53 (3072 entries)

@@ -1,6 +1,6 @@
 """a, b of out.weight and norm.weight on batches drawn from the engine's data law (ids and targets i.i.d. from the
 measured FineWeb-Edu unigram law, `DataLaw.from_counts`): B step rows and H held rows of P positions, one limit Gram
-(`gram.DenseRecursion`) per batch, per held token its a, b and its stratum (the count of its id among the step ids).
+(`gram.Recursion`) per batch, per held token its a, b and its stratum (the count of its id among the step ids).
 
     python run_batch.py --batches 4 --seed 0 --rows 256 --held 32 --samples 64 --out runs/b256
 """
@@ -15,7 +15,7 @@ import numpy as np
 import torch
 
 import functionals as fn
-from gram import DenseRecursion, law_from_base
+from gram import Recursion, law_from_base
 
 HERE = Path(__file__).parent
 WIDTH, DEPTH, HIDDEN = 256, 4, 704
@@ -87,6 +87,7 @@ def main():
     p.add_argument("--samples", type=int, default=64)
     p.add_argument("--base", default="base_50304.json")
     p.add_argument("--vocab", type=int, default=50304)
+    p.add_argument("--variant", default="dense", choices=("dense", "gdn", "kda"))
     p.add_argument("--rep", type=int, default=0, help="recursion replicate: its own Monte Carlo seed, same batch")
     p.add_argument("--text", action="store_true", help="real text windows (targets the next tokens), not i.i.d. draws")
     p.add_argument("--top", action="store_true", help="law of the vocab most frequent ids (validation)")
@@ -95,7 +96,13 @@ def main():
     torch.set_num_threads(2)
     law, base = setup(a.base, a.vocab, a.vocab if a.top else None)
     const = constants(base)
-    recursion = DenseRecursion(law_from_base(base["base"], WIDTH, DEPTH, HIDDEN), a.samples)
+    if a.variant == "dense":
+        recursion = Recursion(law_from_base(base["base"], ["attention"] * DEPTH), a.samples)
+    else:       # the hybrids' base init (`architecture_part.graph_model(cfg).base_init`, law_hybrid.json)
+        hybrid = json.loads((HERE / "law_hybrid.json").read_text())[a.variant]
+        base = {**base, "base": hybrid["base_init"]}
+        const = constants(base)
+        recursion = Recursion(law_from_base(base["base"], hybrid["mixers"]), a.samples)
     stream = torch.from_numpy(np.load(HERE / "data" / "stream.npy").astype(np.int64)) if a.text else None
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

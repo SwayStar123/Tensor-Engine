@@ -24,7 +24,7 @@ from tensor_engine.assumptions import DataLaw   # noqa: E402
 from tensor_engine.tp.kappa import first_steps, probe   # noqa: E402
 
 import run_batch   # noqa: E402
-from gram import DenseRecursion, law_from_base   # noqa: E402
+from gram import Recursion, law_from_base   # noqa: E402
 
 GROUPS = ("out.weight", "norm.weight")
 
@@ -56,8 +56,7 @@ def main():
             "weight_decay": run.weight_decay}
     const = run_batch.constants(base)
     law = torch.tensor(data.targets, dtype=torch.float64)
-    recursion = DenseRecursion(law_from_base(base["base"], run_batch.WIDTH, run_batch.DEPTH, run_batch.HIDDEN),
-                               a.samples)
+    recursion = Recursion(law_from_base(base["base"], ["attention"] * run_batch.DEPTH), a.samples)
     mine = []
     t0 = time.time()
     for r in range(a.seed, a.seed + a.replicas):
