@@ -1453,8 +1453,12 @@ def test_call(project: Project, src: Source, node: ast.Call, fn, random: set):
 
 
 def bare(project: Project, src: Source, node, compared: list) -> bool:
-    """A tolerance not derived: a constant above TIGHT (not the rounding of a compared literal), or an expression
-    holding a float literal above TIGHT outside a `tests.bands` call (a hand-picked factor)."""
+    """A tolerance not derived: a constant above TIGHT (not the rounding of a compared literal, nor a cited
+    `# budget:`), or an expression whose own arithmetic sets a number by hand (`hand_picked`)."""
+    found = project.resolve(src, node) if isinstance(node, ast.Name) else None
+    if found and found[1].kind == "assign" and BUDGET.match(found[0].comments.get(found[1].node.lineno, "")) \
+            and parameter(project, found[0], found[1], set()):
+        return False
     value = tolerance(project, src, node)
     if value is UNKNOWN:
         return hand_picked(project, src, node)
