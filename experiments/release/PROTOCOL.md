@@ -744,16 +744,25 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
   slopes, the parity run, P's design, each tuned target grid's registered points, the compared target seeds per
   comparison, the landscapes), evaluated once into a record. Completeness counts terminal runs only (finished or
   diverged; a crash or OOM is none).
-- **Recipe identity.** Every generated config carries its recipe id (`sweep.recipe_id`: a hash of every training and
-  evaluation field, defaults filled as the trainer reads them; how a run executes, its name, micro-batch, compile,
-  activation checkpointing and checkpoint cadence, is outside it, its nodes inside as they set the eval windows).
-  Each registered curve or arm is a set of recipe ids derived from the current evidence (`sweep.phase_configs`: P's
-  optimum, the W SP optima, the role fits, the seed counts). Every reader (P's anchor and lr, gate 2.1's blocks, tuned
-  SP's centre, the exploratory comparisons, every gate) takes a run only by membership; a W / L / D / P curve is a
-  grid config's recipe but for lr and seed (`sweep.curve_rows`) at its registered lrs (`sweep.registered_lrs`).
-  `authorize` admits a config only with a true stamp and a recipe its phases register now. Stale, off-grid, partial,
-  β-control and diagnostic runs enter no decision. The parity run's eval record and the reference must both name the
-  same test split.
+- **Content addressing.** A run's name and directory are its content (`sweep.run_name`: a hash of every config
+  field, the data's identity and the topology included), so its final record, checkpoint and resume belong to exactly
+  that config: a refit that moves a constant is a new run. The data's identity (`data.manifest_identity`) hashes the
+  train, validation and test splits' manifest (their shard files and the hashes preprocessing recorded); every loader
+  drops a run on another manifest than the root's. The trainer refuses a job whose nodes or ranks per node are not its
+  config's (`train.topology`).
+- **Recipe identity.** Readers match runs by recipe (`sweep.recipe_id`: the content less how a run executes, its
+  micro-batch, compile, activation checkpointing and checkpoint cadence, and less the data identity the loaders
+  verify). Each curve or arm is the set of recipes its phases register from the current evidence
+  (`sweep.phase_configs`), lr and seed included: a W / L / D / P curve's seed-1 grid and, once every grid point is
+  terminal, its extension (`sweep.seed_one`); then the seeds phase's points (`sweep.follow_points`, derived only from a
+  complete seed-1 curve) and each look reached. Every reader (P's anchor and lr, gate 2.1's blocks and carried
+  divergence, tuned SP's centre, the exploratory comparisons, every gate, the plots, optima and tuning hours) takes a
+  run only at those points. `authorize` admits a config only as its own content, on the current data, at a recipe its
+  phases register now; a diagnostic stage's run must be one Stage 1 registers (`sweep.DIAGNOSTIC_PHASES`). The parity
+  run's eval record and the reference must both name the same test split.
+- **Persisted prerequisites.** The calibration file, each stage's verdicts and GO_MEDIUM hold the hash of the inputs
+  they were computed from (`sweep.inputs_hash`, `gates.stage_inputs`: the runs' records and the parity reference);
+  every reader recomputes it, and a mismatch is stale: no calibration, no launch, until recollected and reapproved.
 - **Verdicts.** One pure function per gate maps the record to a verdict (status plus components); a gate with an
   incomplete input or component is MISSING whatever its other components say (a FAIL among them included, shown as a
   diagnostic: the verdict waits for its inputs). `collect`'s summary and `analyze`'s gates.md render the verdicts
@@ -974,7 +983,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
    ```bash
-   touch "$RELEASE_ROOT/GO_MEDIUM" && bash experiments/release/slurm/stage3.sh
+   bash experiments/release/slurm/stage3.sh    # prints the printf that approves Stage 2's current verdicts into GO_MEDIUM
    ```
 
    ```bash
@@ -1662,3 +1671,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   Fifth review (CTO, 2026-11-25): readers chose evidence by loose matching (stage, arch, arm, label); every config now
   carries a recipe id and every reader and `authorize` take runs only by membership in the recipe sets the current
   evidence registers ("Recipe identity"); P's and W's later looks are one phase per look.
+  Sixth review (CTO, 2026-11-25): an artifact's identity was its name or a loose key; runs are now content-addressed
+  (data identity and topology included), readers take registered lr and seed points only, follow-ups wait for a complete
+  seed-1 curve, diagnostics must be registered, and the calibration, verdicts and GO_MEDIUM carry their inputs' hash
+  ("Content addressing", "Persisted prerequisites"). The trainer authorizes a config by its experiment's registry
+  (`train.AUTHORIZE`: the release's gates, the demos' plan).

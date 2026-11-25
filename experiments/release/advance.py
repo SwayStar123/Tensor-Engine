@@ -48,7 +48,7 @@ def load_rows(root: Path) -> list[dict]:
             continue
         row["_path"] = str(path)
         rows.append(row)
-    return rows
+    return sweep.current(rows, root)
 
 
 def submitted(root: Path, variant: str, kind: str) -> dict[str, list[str]]:

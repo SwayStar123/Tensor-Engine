@@ -32,12 +32,15 @@ def _resume_records(run):
     ]
 
 
-def _resume_status(runs):
+def _resume_status(runs, root):
     by_name = {row.get("name"): row for row in runs}
+    pairs = {}
+    for config in sweep.diagnostic_phase(root, "gpuresume"):
+        pairs.setdefault((config["arch"], "det" if config["deterministic"] else "bf16"), {})[
+            "stop" if config["stop_at_step"] else "full"] = by_name.get(config["name"])
     for arch in ("llama", "deepseek"):
         for mode in ("det", "bf16"):
-            full = by_name.get(f"gpuresume-{arch}-{mode}-full")
-            stopped = by_name.get(f"gpuresume-{arch}-{mode}-stop")
+            full, stopped = pairs[arch, mode]["full"], pairs[arch, mode]["stop"]
             if full is None or stopped is None:
                 return "MISSING", f"missing {arch} {mode} pair"
             left, right = _resume_records(full), _resume_records(stopped)
@@ -111,8 +114,9 @@ def _resumed_exactly(events, stop_index, steps):
     return bool(trains) and trains[0].get("step") == next_logged(stop, steps)
 
 
-def _requeue(runs):
-    rows = [row for row in runs if row.get("name") == "requeue-llama"]
+def _requeue(runs, root):
+    names = {c["name"] for c in sweep.diagnostic_phase(root, "requeue")}
+    rows = [row for row in runs if row.get("name") in names]
     if not rows:
         return "MISSING"
     if len(rows) != 1 or rows[0].get("finished") is not True:
@@ -133,21 +137,15 @@ def _requeue(runs):
     return "PASS" if stops and consistent and advancing and resumed else "FAIL"
 
 
-BENCH_VARIANTS = ("small", "medium")    # Stage 1b calibrates the pilot's and MEDIUM's shapes in one submission
-
-
-def _bench_calibration(runs):
-    bench = [row for row in runs if row.get("bench") is True]
+def _bench_calibration(runs, root):
+    """(status, {shape: the selected benchmark run}, detail) from the registered benchmark runs only
+    (`sweep.bench_configs`, by content name)."""
+    expected_rows = sweep.bench_configs(root)
+    names = {row["name"] for row in expected_rows}
+    bench = [row for row in runs if row.get("name") in names]
     if not bench:
         return "MISSING", {}, ""
-    expected_rows = list({
-        row["name"]: row
-        for variant in BENCH_VARIANTS
-        for row in sweep.generate(variant, "1b", "bench", Path("/nonexistent"))
-    }.values())
-    expected = {(sweep.shape_key(row), row["micro_seqs"]) for row in expected_rows}
-    actual = {(sweep.shape_key(row), row.get("micro_seqs")) for row in bench}
-    if actual != expected:
+    if {row["name"] for row in bench} != names:
         return "FAIL", {}, ""
     unmeasured = sorted(    # None: a job resumed in its last steps measured none; 1b.2 cannot compare its micro-batch
         row["name"] for row in bench
@@ -191,8 +189,9 @@ def _bench_calibration(runs):
     return "PASS", selected, ""
 
 
-def _data_order(runs):
-    probes = [row for row in runs if row.get("name") == "requeue-llama"]
+def _data_order(runs, root):
+    names = {c["name"] for c in sweep.diagnostic_phase(root, "requeue")}
+    probes = [row for row in runs if row.get("name") in names]
     if len(probes) != 1:
         return "MISSING"
     row = probes[0]
@@ -260,7 +259,7 @@ def _stage2(runs, root, variant):
 
 def _tiny_runs(runs, root):
     """The planned tiny-landscape runs; the gpuresume pairs share their stage and widths but are not landscapes."""
-    planned = {row["name"] for row in sweep.generate("small", "smoke", "tiny", root / "absent")}
+    planned = {row["name"] for row in sweep.diagnostic_phase(root, "tiny")}
     return [row for row in runs if row.get("name") in planned], planned
 
 
@@ -322,7 +321,7 @@ def gate_rows(stage, root, runs, output):
             )
         )
         tiny, planned = _tiny_runs(runs, root)
-        resume_status, resume_detail = _resume_status(runs)
+        resume_status, resume_detail = _resume_status(runs, root)
         # a diverged run is a result (loss = infinity), not a missing one
         present = {
             row["name"] for row in tiny
@@ -371,7 +370,7 @@ def gate_rows(stage, root, runs, output):
         ], failed
     if stage == "1b":
         env = root / "check_env.json"
-        throughput, _, throughput_detail = _bench_calibration(runs)
+        throughput, _, throughput_detail = _bench_calibration(runs, root)
         return [
             (
                 "1b.1 environment",
@@ -383,11 +382,11 @@ def gate_rows(stage, root, runs, output):
                 "all planned W/L/T shapes, 60 steps" + (f"; {throughput_detail}" if throughput_detail else ""),
                 throughput,
             ),
-            ("1b.3 requeue", "checkpoint, requeue, resume", _requeue(runs)),
+            ("1b.3 requeue", "checkpoint, requeue, resume", _requeue(runs, root)),
             (
                 "1b.4 data order",
                 "rank hashes equal global slices",
-                _data_order(runs),
+                _data_order(runs, root),
             ),
         ], failed
     if stage in ("2", "3"):
@@ -401,17 +400,28 @@ def collect(stage, root):
     if output.exists():
         shutil.rmtree(output)
     output.mkdir(parents=True)
-    runs = analyze.load_runs(root)
-    if stage in STAGE_VARIANTS:    # the variants share the runs directory; the parity run is variant-independent
-        runs = [row for row in runs if row["stage"] == "parity" or sweep.in_variant(STAGE_VARIANTS[stage], row)]
-    analyze.plot_landscapes(_tiny_runs(runs, root)[0] if stage == "1a" else runs, output)
+    bench = [c["name"] for c in sweep.bench_configs(root)]
+
+    def recorded():    # what the persisted verdicts or calibration record (`gates.launch`, `sweep.calibration`)
+        if stage in STAGE_VARIANTS:
+            return gates.stage_inputs(root, STAGE_VARIANTS[stage])
+        return sweep.inputs_hash(root, bench) if stage == "1b" else None
+
+    inputs = recorded()    # before reading the runs, and checked after
+    runs = gates.stage_runs(root, STAGE_VARIANTS[stage]) if stage in STAGE_VARIANTS else analyze.load_runs(root)
+    if stage == "1a" or stage in STAGE_VARIANTS:    # registered runs only
+        analyze.plot_landscapes(_tiny_runs(runs, root)[0] if stage == "1a"
+                                else sweep.registered_runs(runs, STAGE_VARIANTS[stage]), output)
     rows, failed = gate_rows(stage, root, runs, output)
+    if inputs != recorded():
+        raise RuntimeError(f"runs changed while collecting Stage {stage}: rerun collect --stage {stage}")
     lines = [f"# Stage {stage}", "", "| gate | criterion | status |", "|---|---|---|"]
     lines.extend(gates.row(gate, criterion, status) for gate, criterion, status in rows)
     if stage in STAGE_VARIANTS:    # what a later stage's launch reads (`gates.launch`), not the summary's text
         (output / gates.VERDICTS).write_text(json.dumps(
-            {gate.split()[0]: {"status": status, "row": gates.row(gate, criterion, status)}
-             for gate, criterion, status in rows}, indent=1) + "\n")
+            {"inputs": inputs,
+             "gates": {gate.split()[0]: {"status": status, "row": gates.row(gate, criterion, status)}
+                       for gate, criterion, status in rows}}, indent=1) + "\n")
     if stage == "1b":
         env = root / "check_env.json"
         traces = json.loads(env.read_text()).get("trace", {}) if env.exists() else {}
@@ -420,18 +430,15 @@ def collect(stage, root):
                           "| arch | seconds | cumulative peak RSS (GiB) | lint findings |", "|---|---:|---:|---:|"))
             lines.extend(f"| {arch} | {item.get('seconds')} | {item.get('cumulative_peak_rss_gib')} | {item.get('lint_findings')} |"
                          for arch, item in sorted(traces.items()))
-        benches = [row for row in runs if row.get("bench") is True]
-        calibration_status, selected, _ = _bench_calibration(benches)
-        if calibration_status == "PASS":
+        benches = [row for row in runs if row.get("name") in bench]
+        calibration_status, selected, _ = _bench_calibration(benches, root)
+        if calibration_status == "PASS":    # with the hash of the benchmark runs it reads (`sweep.calibration`)
             calibration = root / "calibration"
             calibration.mkdir(parents=True, exist_ok=True)
-            (calibration / "micro.json").write_text(
-                json.dumps(
-                    {key: row["micro_seqs"] for key, row in sorted(selected.items())},
-                    indent=2,
-                    sort_keys=True,
-                ) + "\n"
-            )
+            (calibration / "micro.json").write_text(json.dumps(
+                {"inputs": inputs,
+                 "shapes": {key: row["micro_seqs"] for key, row in sorted(selected.items())}},
+                indent=2, sort_keys=True) + "\n")
         if benches:
             lines.extend((
                 "", "## Throughput shapes", "",

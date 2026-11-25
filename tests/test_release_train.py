@@ -69,6 +69,18 @@ def _write_data(root, *, seq=128, windows=40):
     (data / "manifest.json").write_text(json.dumps({"dtype": "uint16", "splits": splits}))
 
 
+TINY = set()    # the names of the configs `_tiny_config` built
+REAL_AUTHORIZE = train.authorize
+
+
+@pytest.fixture(autouse=True)
+def tiny_registry(monkeypatch):
+    """The trainer checks train tiny configs no release phase registers: their own registry admits exactly those
+    (`TINY`), the real one (`train.authorize`) every other config."""
+    monkeypatch.setattr(train, "authorize",
+                        lambda config, root: None if config["name"] in TINY else REAL_AUTHORIZE(config, root))
+
+
 def _tiny_config(root, name, arch="llama", arm="engine", **changes):
     values = dict(
         name=name, stage="smoke", arch=arch, arm=arm, width=64, depth=1,
@@ -83,12 +95,13 @@ def _tiny_config(root, name, arch="llama", arm="engine", **changes):
         reference={"batch_seqs": 4, "tokens": 256}, eval_every=1,
         eval_tokens=128, final_eval_tokens=128, data_dir="data",
         compile=False, act_ckpt=False, parallel="ddp", ckpt_minutes=0,
-        deterministic=True, engine_hold_betas=False, nodes=1,
+        deterministic=True, engine_hold_betas=False, nodes=1, ranks_per_node=1,
     )
     values.update(changes)
     cfg = RunConfig(**values)
     path = root / f"{name}.json"
     cfg.dump(path)
+    TINY.add(name)
     return cfg, path
 
 
@@ -104,8 +117,11 @@ def _distributed_train(rank, world, port, root, config):
         MASTER_PORT=str(port),
         RANK=str(rank),
         LOCAL_RANK=str(rank),
+        LOCAL_WORLD_SIZE=str(world),
         WORLD_SIZE=str(world),
     )
+    name = RunConfig.load(config).name    # a spawned process: the trainer checks' registry admits this config
+    train.authorize = lambda found, _root: None if found["name"] == name else f"{found['name']} is not {name}"
     train_main(config)
     torch.distributed.destroy_process_group()
 
@@ -563,7 +579,7 @@ def distributed_full(tmp_path_factory):
     def run(parallel, arch):
         root = tmp_path_factory.mktemp(f"world2-{parallel}-{arch}")
         _write_data(root, windows=64)
-        cfg, path = _tiny_config(root, "world2-full", arch, arm="sp", parallel=parallel,
+        cfg, path = _tiny_config(root, "world2-full", arch, arm="sp", parallel=parallel, ranks_per_node=2,
                                  tokens=4 * 8 * 128, eval_tokens=2 * 128, final_eval_tokens=2 * 128)
         _train_two_processes(root, path)
         return root, cfg
@@ -576,9 +592,10 @@ def distributed_full(tmp_path_factory):
 def test_two_process_cpu_matches_single_process(distributed_full, monkeypatch, parallel):
     root, full = distributed_full(parallel, "llama")
     monkeypatch.setenv("RELEASE_ROOT", str(root))
-    single_config = replace(full, name=f"single-{parallel}", parallel="ddp")
+    single_config = replace(full, name=f"single-{parallel}", parallel="ddp", ranks_per_node=1)
     single_path = root / f"{single_config.name}.json"
     single_config.dump(single_path)
+    TINY.add(single_config.name)
     assert train_main(single_path) == 0
     assert _records(root, full.name, "start")[0]["parallel_runtime"] == parallel
     single = _records(root, single_config.name, "train")

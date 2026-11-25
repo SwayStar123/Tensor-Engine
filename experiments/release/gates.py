@@ -14,6 +14,8 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import partial
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -26,6 +28,7 @@ from experiments import verdicts
 from . import analyze, sweep
 from .arms import TUNED_ROLES
 from .analyze import Pending
+from .data import manifest_identity
 
 ARCHS = ("llama", "deepseek")
 
@@ -406,41 +409,30 @@ def verdicts_of(variant, runs, root):
 
 # ---- landscapes: gate 2.5's input ----
 
-LANDSCAPES = ("W", "L", "D", "P")    # curves with a registered grid, an extension and seeds 1..3 at best ± 1
-
-
 class Curve(NamedTuple):
-    """A curve gate 2.5 requires."""
+    """A curve gate 2.5 requires, read at its registered points only."""
     label: str
-    select: Any         # its registered rows of a run set
-    coordinate: Any     # a row's coordinate (log2 lr; a role scan's: log2 multiplier)
-    grid: Any           # its registered seed-1 coordinates, or why they are not known yet
-    kind: str           # "W" / "L" / "P" / "D" (best ± 1 at seeds 1..3), "T" (a target-like grid), "X" (a role scan)
-    arch: str
-    arm: str
-    compared: Any = None    # a "T" curve's compared seeds at its best, from the seed count
+    first: Any         # runs -> (its registered seed-1 coordinates, their terminal seed-1 runs)
+    follow: Any        # runs -> its registered follow-up configs (ValueError while seed 1 cannot derive them yet)
+    coordinate: Any    # a run's (or config's) coordinate: log2 lr, a role scan's log2 multiplier
 
 
-def _on(template):
-    """The rows on ``template``'s curve: its recipe but for lr and seed."""
-    key = sweep.recipe_id(template, sweep.CURVE_FREE)
-    return lambda rows: [row for row in rows if sweep.row_recipe(row, sweep.CURVE_FREE) == key]
+def _unknown(why, runs):
+    raise ValueError(why)
 
 
 def _required(runs, variant):
-    """Gate 2.5's required `Curve`s, each selecting its rows by registered recipe."""
-    def derived(compute):
-        try:
-            return compute()
-        except ValueError as error:    # derived from runs not in yet (P's or W's optima, the role fits)
-            return str(error)
-
+    """Gate 2.5's required `Curve`s."""
     lr = lambda row: row["log2_lr"]
     curves = []
     for arch in ARCHS:
         def landscape(label, stage, arm, arch=arch, **coordinates):
-            select = lambda rows: sweep.curve_rows(rows, stage, arch, arm, **coordinates)
-            return Curve(label, select, lr, sweep.stage_grid(stage, arch, arm), stage, arch, arm)
+            def follow(runs):
+                templates = [c for c in sweep.phase_configs(variant, stage, "grid", []) if c["arch"] == arch
+                             and c["arm"] == arm and all(c[k] == v for k, v in coordinates.items())][:1]
+                return [{**t, "log2_lr": x, "seed": seed} for t in templates
+                        for x, seed in sweep.follow_points(runs, stage, arch, arm, **coordinates)]
+            return Curve(label, lambda runs: sweep.seed_one(runs, stage, arch, arm, **coordinates), follow, lr)
 
         for arm in ("sp", "mup", "engine"):
             curves += [landscape(f"W {arch} {arm} d{width}", "W", arm, width=width) for width in sweep.PROTOCOL["widths"]]
@@ -451,82 +443,83 @@ def _required(runs, variant):
             curves += [landscape(f"D {arch} {arm} x{factor:g}", "D", arm, duration_factor=factor)
                        for factor in sweep.DURATION_FACTORS]
         for label in analyze.tuned_grids(variant):
-            grid = derived(lambda label=label: sweep.target_grid(runs, arch, label, variant))
-            template = derived(lambda label=label: next(
-                c for c in sweep.phase_configs(variant, "T", "target", runs, (arch,))
-                if c["seed"] == 1 and analyze.target_arm(c) == analyze.TARGET_GRIDS[label]))
-            curves.append(Curve(f"T {arch} {label}", None if isinstance(template, str) else _on(template), lr,
-                                template if isinstance(template, str) else grid, "T", arch,
-                                sweep.TARGET_GRID_ARMS[label], sweep.confirmation_seeds))
-        fixed = derived(lambda: sweep.fitted_role_lrs(runs, arch))
+            def tuned(phase, arch=arch, label=label):
+                return [c for c in sweep.phase_configs(variant, "T", phase, runs, (arch,))
+                        if analyze.target_arm(c) == analyze.TARGET_GRIDS[label]]
+
+            def grid(runs, tuned=tuned):
+                configs = [c for c in tuned("target") if c["seed"] == 1]
+                return [c["log2_lr"] for c in configs], [r for r in sweep.registered(runs, configs) if analyze.terminal(r)]
+            curves.append(Curve(f"T {arch} {label}", grid,
+                                lambda runs, tuned=tuned: [c for c in tuned("target") + tuned("target-seeds")
+                                                           if c["seed"] != 1], lr))
+        try:
+            fixed = sweep.fitted_role_lrs(runs, arch)
+        except ValueError as error:    # P's lr not known yet
+            fixed = str(error)
         for index, role in enumerate(TUNED_ROLES):
             if isinstance(fixed, str) or index > len(fixed):    # P's lr or an earlier role's multiplier not known yet
-                curves.append(Curve(f"X {arch} {role} scan", None, None, fixed if isinstance(fixed, str) else
-                                    f"the {TUNED_ROLES[len(fixed)]} scan is incomplete", "X", arch, "engine"))
+                why = fixed if isinstance(fixed, str) else f"the {TUNED_ROLES[len(fixed)]} scan is incomplete"
+                curves.append(Curve(f"X {arch} {role} scan", partial(_unknown, why), None, None))
                 continue
             scan = sweep.shared(lambda v, role=role, index=index: sweep.role_scan_configs(
                 v, runs, arch, role, dict(list(fixed.items())[:index])))
-            curves.append(Curve(f"X {arch} {role} scan", lambda rows, scan=scan: sweep.registered(rows, scan),
-                                lambda row, role=role: math.log2(row["role_lr"][role]), list(sweep.ROLE_OCTAVES), "X",
-                                arch, "engine"))
-    transfer = derived(lambda: [c for c in sweep.phase_configs(variant, "X", "xtransfer", runs)
-                                if c["transfer_source"] == "llama-retuned"])
-    curves.append(Curve("X deepseek llama-retuned", None if isinstance(transfer, str) else _on(transfer[0]), lr,
-                        transfer if isinstance(transfer, str) else [c["log2_lr"] for c in transfer], "T", "deepseek",
-                        "engine", sweep.exploratory_seeds))
+            octave = lambda row, role=role: math.log2(row["role_lr"][role])
+            curves.append(Curve(f"X {arch} {role} scan",
+                                lambda runs, scan=scan, octave=octave: (
+                                    sorted({octave(c) for c in scan}),
+                                    [r for r in sweep.registered(runs, scan) if analyze.terminal(r)]),
+                                lambda runs: [], octave))
+
+    def retuned(phase, runs):
+        return [c for c in sweep.phase_configs(variant, "X", phase, runs) if c["transfer_source"] == "llama-retuned"]
+
+    def transfer_grid(runs):
+        grid = retuned("xtransfer", runs)
+        return [c["log2_lr"] for c in grid], [r for r in sweep.registered(runs, grid) if analyze.terminal(r)]
+    curves.append(Curve("X deepseek llama-retuned", transfer_grid, lambda runs: retuned("xtransfer-seeds", runs), lr))
     return curves
 
 
 def landscapes(runs, variant):
-    """Gate 2.5's input as (missing reason or None, stable, whether two read runs share a recipe), on terminal runs (`analyze.terminal`) at registered
-    coordinates only: every required curve (`_required`, by identity: the β control is not the Engine's curve, a role
-    scan's earlier roles at their fits) holds a terminal seed-1 run at each registered point, its extension included
-    where seed 1's best is a grid edge (derived once the grid is complete), and is complete around its seed-1 best
-    where its phases run seeds (W / L / D / P: seeds 1..3 at best ± 1, gate 2.1's arms within seed 1's finite block;
-    T and the retuned transfer: their compared seeds at the best); the single-lr exploratory curves hold their seeds.
-    Stable: every required curve's seed-1 best is interior with finite neighbours, and its seed-averaged curve has a
-    finite interior minimum."""
+    """Gate 2.5's input as (missing reason or None, stable, whether two read runs share a recipe), on terminal runs at
+    registered points only (`_required`): every required curve holds a terminal run at each registered seed-1 point (its
+    extension included once the grid is in) and at each follow-up point its phases register from seed 1 (W / L / D /
+    P: `sweep.follow_points`; T and the retuned transfer: their compared seeds at the best); the single-lr exploratory
+    curves hold their seeds. Stable: every required curve's seed-1 best is interior with finite neighbours, and its
+    seed-averaged curve (over the points read) has a finite interior minimum."""
     terminal = [row for row in runs if analyze.terminal(row)]
     try:
         counts = {arch: analyze.arch_seed_count(terminal, arch) for arch in ARCHS}
     except ValueError as error:    # Pending or undetermined: the seeded curves cannot be complete
         return f"the paired seed counts: {error}", True, False
     stable, read = True, {}
-    for label, select, coordinate, grid, kind, arch, arm, compared in _required(terminal, variant):
-        if isinstance(grid, str):
-            return f"{label}: {grid}", stable, _duplicated(read)
-        rows = select(terminal)
-        first = [row for row in rows if row["seed"] == 1]
+    for label, first_of, follow_of, coordinate in _required(terminal, variant):
+        try:
+            grid, first = first_of(terminal)
+        except ValueError as error:    # not known yet: P's or W's optima, the role fits
+            return f"{label}: {error}", stable, _duplicated(read)
         if not set(grid) <= {coordinate(row) for row in first}:
             return f"{label}: a registered seed-1 point has no terminal run", stable, _duplicated(read)
-        if kind in LANDSCAPES:    # the grid complete: its extension, if any, is registered too
-            grid = sweep.registered_lrs(kind, arch, arm, first)
-            if not set(grid) <= {coordinate(row) for row in first}:
-                return f"{label}: its extension has no terminal seed-1 run", stable, _duplicated(read)
-        by_point, seeds, losses = defaultdict(list), defaultdict(set), {}
-        for row in rows:
-            if coordinate(row) in grid:    # read: at a registered coordinate
-                read[id(row)] = row
-                by_point[coordinate(row)].append(analyze.measured_loss(row))
-                seeds[row["seed"]].add(coordinate(row))
-                if row["seed"] == 1:
-                    losses[coordinate(row)] = analyze.measured_loss(row)
-        xs = sorted(by_point)
+        losses = {coordinate(row): analyze.measured_loss(row) for row in first}
+        xs = sorted(losses)
         try:
             best = analyze.finite_min([losses[x] for x in xs], label)
         except ValueError:    # every seed-1 run diverged: no finite minimum
             stable = False
             continue
-        if kind in LANDSCAPES:    # the seeds phase: seeds 1..3 at best ± 1 (gate 2.1's arms: within seed 1's finite block)
-            needed, around = sweep.PROTOCOL["seeds"], set(xs[max(0, best - 1): best + 2])
-            if kind == "W" and arm in sweep.W_COMPARED_ARMS:
-                around &= set(sweep.finite_block(xs, [losses[x] for x in xs]))
-        elif kind == "T":    # a target-seeds-like phase: the compared seeds at the best
-            needed, around = compared(counts[arch]), {xs[best]}
-        else:    # a role scan: seed 1 only
-            needed, around = (), set()
-        if not all(seeds[seed] >= around for seed in needed):
-            return f"{label}: seeds {list(needed)} not all at its seed-1 best", stable, _duplicated(read)
+        try:
+            follow = follow_of(terminal)
+        except ValueError as error:
+            return f"{label}: {error}", stable, _duplicated(read)
+        rows = sweep.registered(terminal, follow)
+        if {sweep.recipe_id(c) for c in follow} - {sweep.row_recipe(row) for row in rows}:
+            return f"{label}: a registered follow-up point has no terminal run", stable, _duplicated(read)
+        rows += first
+        by_point = defaultdict(list)
+        for row in rows:
+            read[id(row)] = row
+            by_point[coordinate(row)].append(analyze.measured_loss(row))
         ys = [sum(by_point[x]) / len(by_point[x]) for x in xs]
         stable &= best not in (0, len(xs) - 1)
         stable &= all(math.isfinite(ys[index]) for index in range(max(0, best - 1), min(len(ys), best + 2)))
@@ -560,23 +553,43 @@ def row(gate, criterion, status):
     return f"| {gate} | {criterion} | **{status}** |"
 
 
-def _stage_verdicts(root, stage):
-    """({gate: (status, row)} that `collect` persisted for ``stage``, or None; the file it reads)."""
-    path = Path(root) / "collect" / stage / VERDICTS
+def stage_runs(root, variant):
+    """The runs ``variant``'s stage collects: its own and the parity run, on the current data (`analyze.load_runs`)."""
+    return [row for row in analyze.load_runs(root) if row["stage"] == "parity" or sweep.in_variant(variant, row)]
+
+
+def stage_inputs(root, variant):
+    """The hash of everything ``variant``'s verdicts read: its runs' records (`sweep.inputs_hash`) and the parity
+    reference."""
+    reference = Path(root) / "gpt2_reference.json"
+    found = sweep.inputs_hash(root, [row["name"] for row in stage_runs(root, variant)])
+    return sha256(found.encode() + (reference.read_bytes() if reference.exists() else b"-")).hexdigest()
+
+
+def _stage_verdicts(root, variant, inputs):
+    """({gate: (status, row)} that `collect` persisted for ``variant``'s stage, or None while absent; whether its recorded
+    inputs are ``inputs``, the current ones (`stage_inputs`); the file)."""
+    path = Path(root) / "collect" / STAGES[variant].collect / VERDICTS
     if not path.exists():
-        return None, path
-    return {number: (item["status"], item["row"]) for number, item in json.loads(path.read_text()).items()}, path
+        return None, False, path
+    found = json.loads(path.read_text())
+    return ({number: (item["status"], item["row"]) for number, item in found["gates"].items()},
+            found.get("inputs") == inputs, path)
 
 
 def launch(variant, root):
-    """Why ``variant``'s stage cannot launch, or None: a required gate not passed (an accepted FLAG counts), the
-    approval file or Stage 1b's micro-batch calibration absent, or a gate it decides with an input not built."""
+    """Why ``variant``'s stage cannot launch, or None: the earlier stage's verdicts absent or stale, a required gate not
+    passed (an accepted FLAG counts), the approval of those verdicts or a current Stage 1b calibration absent, or a
+    gate it decides with an input not built."""
     stage, root = STAGES[variant], Path(root)
+    inputs = stage_inputs(root, stage.after) if stage.after else None
     if stage.requires:
         source = STAGES[stage.after].collect
-        statuses, path = _stage_verdicts(root, source)
+        statuses, fresh, path = _stage_verdicts(root, stage.after, inputs)
         if statuses is None:
             return f"Stage {stage.collect} requires {path}"
+        if not fresh:
+            return f"{path} is stale (its runs or reference changed since): rerun collect --stage {source}"
         unpassed = []
         for number in stage.requires:
             status, line = statuses.get(number, ("MISSING", None))
@@ -592,11 +605,14 @@ def launch(variant, root):
                            f"{number.replace('.', chr(92) + '.')} ' \"{summary}\" > \"{root / f'ACCEPT_{number}'}\")"
                            for number in accepts)
             return f"Stage {stage.collect} requires every Stage {source} gate to PASS, not {unpassed}{hint}"
-    if stage.approval and not (root / stage.approval).exists():
-        return f"Stage {stage.collect} requires explicit approval: touch {root / stage.approval}"
-    calibration = sweep.calibration(root)[0]
-    if not calibration.exists():
-        return f"no {calibration}: run bash experiments/release/slurm/stage1b.sh, then collect --stage 1b"
+    if stage.approval:    # it approves the verdicts it was given for: their inputs' hash
+        approval = root / stage.approval
+        if not approval.exists() or approval.read_text().strip() != inputs:
+            return (f"Stage {stage.collect} requires explicit approval of Stage {STAGES[stage.after].collect}'s "
+                    f"current verdicts: printf '{inputs}' > {approval}")
+    path, shapes = sweep.calibration(root)
+    if shapes is None:
+        return f"no current {path}: run bash experiments/release/slurm/stage1b.sh, then collect --stage 1b"
     pending = [f"gate {number}: {GATES[number].pending}" for number in stage.decides if GATES[number].pending]
     return f"no launch: {'; '.join(pending)}" if pending else None
 
@@ -616,55 +632,94 @@ def seed_acceptance(root, variant):
             f"accept them with: {accept}, then rerun {STAGES[variant].script} --retry")
 
 
-def _unregistered(config, root, variant):
-    """Why ``config`` is no run ``variant`` registers now, or None: Stage 1b's micro-batch for its shape, its recipe
-    stamp true, and its recipe one the current upstream evidence registers (`sweep.curve_point` for W / L / D / P,
-    `sweep.registered_configs` for T / X / XT: the approved counts, P's and W's optima, the role fits, XT's
-    qualification)."""
-    if config["stage"] in sweep.CALIBRATED_STAGES:
-        path, calibration = sweep.calibration(root)
-        if (calibration or {}).get(sweep.shape_key(config)) != config["micro_seqs"]:
-            return f"{config['name']}: micro_seqs {config['micro_seqs']} is not {path}'s for its shape"
+def _content(config, root):
+    """Why ``config`` is not what it claims, or None: a run config named by its content (`sweep.run_name`), its recipe
+    stamped, its data the shards under ``root`` as they are now."""
     try:
-        recipe = sweep.recipe_id(config)
+        name, recipe = sweep.run_name(config), sweep.recipe_id(config)
     except ValueError as error:
-        return f"{config['name']}: {error}"
-    if config.get("recipe") != recipe:
-        return f"{config['name']}: its recipe stamp is not its recipe's id (edited after `sweep.generate`?)"
-    rows = [row for row in sweep._results(Path(root) / "runs") if sweep.in_variant(variant, row)]
-    if config["stage"] == "parity":
-        registered = recipe in map(sweep.recipe_id, parity_recipes())
-    elif config["stage"] in sweep.REGISTERED_PHASES:
-        registered = recipe in map(sweep.recipe_id, sweep.registered_configs(variant, config["stage"], rows))
-    else:
-        registered = sweep.curve_point(config, rows, variant)    # W / L / D / P
-    return None if registered else f"{config['name']} is no registered {config['stage']} run now"
+        return f"{config.get('name')}: {error}"
+    if config["name"] != name or config.get("recipe") != recipe:
+        return f"{config['name']}: its name or recipe stamp is not its content's (edited after `sweep.generate`?)"
+    if config.get("data_identity", "") != manifest_identity(Path(root) / config["data_dir"]):
+        return f"{config['name']}: its data is not the shards under {Path(root) / config['data_dir']} as their manifest is now"
+    return None
+
+
+def authorizer(root):
+    """`authorize` for the configs of one run set under ``root``: each variant's launch, seed approval and registered
+    recipes are computed once (a phase lists thousands of runs)."""
+    root, known = Path(root), {}
+
+    def once(key, compute):
+        if key not in known:
+            known[key] = compute()
+        return known[key]
+
+    def rows(variant):
+        return once(("rows", variant), lambda: [row for row in sweep.current(sweep._results(root / "runs"), root)
+                                                if sweep.in_variant(variant, row)])
+
+    def recipes(variant, stage):
+        """The recipes ``variant`` registers now for ``stage`` (`sweep.CURVE_PHASES` for W / L / D / P,
+        `sweep.registered_configs` for T / X / XT, `parity_recipes`)."""
+        def compute():
+            if stage == "parity":
+                configs = parity_recipes()
+            elif stage in sweep.REGISTERED_PHASES:
+                configs = sweep.registered_configs(variant, stage, rows(variant))
+            else:
+                configs = [c for phase in sweep.CURVE_PHASES
+                           for c in sweep.derivable(lambda: sweep.phase_configs(variant, stage, phase, rows(variant)))]
+            return {sweep.recipe_id(c) for c in configs}
+        return once(("recipes", variant, stage), compute)
+
+    def prerequisites(variant, stage):
+        def compute():
+            reason = launch(variant, root)
+            if reason is None and stage in SEEDED_STAGES:
+                try:
+                    reason = seed_acceptance(root, variant)
+                except ValueError as error:    # no seed counts yet
+                    reason = f"target: {error}"
+            return reason
+        return once(("prerequisites", variant, stage), compute)
+
+    def check(config):
+        if reason := _content(config, root):
+            return reason
+        stage = config["stage"]
+        if stage in sweep.DIAGNOSTIC_PHASES:
+            names = once(("diagnostic", stage), lambda: {c["name"] for phase in sweep.DIAGNOSTIC_PHASES[stage]
+                                                         for c in sweep.diagnostic_phase(root, phase)})
+            return None if config["name"] in names else f"{config['name']} is no registered {stage} run"
+        if stage not in GATED_STAGES:
+            return f"{config['name']}: the release registers no {stage} run"
+        variants = [v for v in STAGES if (v in PARITY_VARIANTS if stage == "parity" else sweep.in_variant(v, config))]
+        reasons = []
+        for variant in variants:
+            reason = prerequisites(variant, stage)
+            if reason is None and stage in sweep.CALIBRATED_STAGES:
+                path, calibration = once("calibration", lambda: sweep.calibration(root))
+                if (calibration or {}).get(sweep.shape_key(config)) != config["micro_seqs"]:
+                    reason = f"{config['name']}: micro_seqs {config['micro_seqs']} is not {path}'s for its shape"
+            if reason is None and sweep.recipe_id(config) not in recipes(variant, stage):
+                reason = f"{config['name']} is no registered {stage} run now"
+            if reason is None:
+                return None
+            reasons.append(reason)
+        return "; ".join(reasons) or f"{config['name']} belongs to no launchable variant ({sorted(STAGES)})"
+
+    return check
 
 
 def authorize(config, root):
     """Why the run ``config`` (the very config to be executed) may not be listed or trained, or None. Run before any
-    side effect. A `GATED_STAGES` run needs a variant it belongs to (`sweep.in_variant`; the parity run: those that
-    run it; P, D and X runs are shared) that may launch (`launch`), the seed counts' approval for a `SEEDED_STAGES`
-    run, and to be a run that variant registers (`_unregistered`)."""
-    if config["stage"] not in GATED_STAGES:
-        return None
-    if config["stage"] == "parity":
-        variants = [variant for variant in STAGES if variant in PARITY_VARIANTS]
-    else:
-        variants = [variant for variant in STAGES if sweep.in_variant(variant, config)]
-    reasons = []
-    for variant in variants:
-        reason = launch(variant, root)
-        if reason is None and config["stage"] in SEEDED_STAGES:
-            try:
-                reason = seed_acceptance(root, variant)
-            except ValueError as error:    # no seed counts yet
-                reason = f"target: {error}"
-        reason = reason or _unregistered(config, root, variant)
-        if reason is None:
-            return None
-        reasons.append(reason)
-    return "; ".join(reasons) or f"{config['name']} belongs to no launchable variant ({sorted(STAGES)})"
+    side effect. Every run must be its own content (`_content`). A diagnostic one must be a registered diagnostic run
+    (`sweep.DIAGNOSTIC_PHASES`). A `GATED_STAGES` run needs a variant it belongs to (`sweep.in_variant`; the parity run:
+    those that run it; P, D and X runs are shared) that may launch (`launch`), the seed counts' approval for a
+    `SEEDED_STAGES` run, Stage 1b's micro-batch for its shape, and a recipe that variant registers now (`authorizer`)."""
+    return authorizer(root)(config)
 
 
 def main(argv=None):

@@ -20,7 +20,7 @@ from experiments.release import advance, analyze, check_env, gates, sweep
 from experiments.release.pack import commands, outcome
 from tests.release_fixtures import planted_result, write_planted, write_run
 from tests.test_release_tools import _stage2_fixture
-from tests.test_release_train import _records, _tiny_config, _write_data
+from tests.test_release_train import TINY, _records, _tiny_config, _write_data, tiny_registry  # noqa: F401 (autouse)
 
 ROOT = Path(__file__).parents[1]
 SLURM = ROOT / "experiments" / "release" / "slurm"
@@ -160,11 +160,25 @@ def _fake_env_sh(submit_dir, root):
     slurm.mkdir(parents=True)
     for name in ("run.sbatch", "pack.sbatch", "requeue.sh"):
         shutil.copy(SLURM / name, slurm / name)
-    # the interpreter, except that the GPU preflight (no GPU here) is logged and answers with $PREFLIGHT_EXIT
+    # the interpreter, except that the GPU preflight (no GPU here) is logged and answers with $PREFLIGHT_EXIT, and that
+    # the gates and the trainer admit the trainer checks' tiny configs ($TINY_NAMES, `test_release_train.TINY`)
+    registry = submit_dir / "tiny_registry.py"
+    registry.write_text(
+        "import os, sys\nfrom experiments.release import gates, train\n"
+        "names = set(os.environ.get('TINY_NAMES', '').split(':'))\n"
+        "admits = lambda real: lambda config, root: None if config['name'] in names else real(config, root)\n"
+        "gates.authorize, train.authorize = admits(gates.authorize), admits(train.authorize)\n"
+        "module, arguments = sys.argv[1], sys.argv[2:]\n"
+        "sys.exit(gates.main(arguments) if module == 'gates' else train.main(arguments[0]))\n"
+    )
     python = _script(
         submit_dir / "release_python",
         f'#!/bin/bash\nif [[ $* == *experiments.release.check_env* ]]; then echo "$*" >>"$STUB_LOG.preflight"\n'
-        f'    echo "PREFLIGHT FAIL: stub" >&2\n    exit "${{PREFLIGHT_EXIT:-0}}"\nfi\nexec "{Path(sys.executable).as_posix()}" "$@"\n',
+        f'    echo "PREFLIGHT FAIL: stub" >&2\n    exit "${{PREFLIGHT_EXIT:-0}}"\nfi\n'
+        f'if [[ $1 == -m && ( $2 == experiments.release.gates || $2 == experiments.release.train ) ]]; then '
+        f'module=${{2##*.}}; shift 2; '
+        f'exec "{Path(sys.executable).as_posix()}" "{registry.as_posix()}" "$module" "$@"; fi\n'
+        f'exec "{Path(sys.executable).as_posix()}" "$@"\n',
     )
     (slurm / "env.sh").write_text(
         f"REPO={ROOT.as_posix()}\nexport RELEASE_ROOT={root.as_posix()}\nexport PYTHONPATH={ROOT.as_posix()}\n"
@@ -177,8 +191,8 @@ def _run_sbatch(cluster, tmp_path, script, args, **env):
     submit = tmp_path / "submit"
     slurm = _fake_env_sh(submit, tmp_path / "root")
     environment = {
-        **cluster["env"], "SLURM_SUBMIT_DIR": str(submit), "SLURM_JOB_ID": "5", "SLURM_JOB_NUM_NODES": "2",
-        "PYTHONIOENCODING": "utf-8", **env,
+        **cluster["env"], "SLURM_SUBMIT_DIR": str(submit), "SLURM_JOB_ID": "5", "SLURM_JOB_NUM_NODES": "1",
+        "PYTHONIOENCODING": "utf-8", "TINY_NAMES": ":".join(sorted(TINY)), **env,
     }
     return subprocess.run(
         [shutil.which("bash"), str(slurm / script), *map(str, args)],
@@ -226,16 +240,17 @@ def _refused_configs(root, case):
     if case == "uncalibrated":    # a micro-batch Stage 1b did not calibrate for its shape
         _calibrate(root)
         config = sweep.generate("small", "W", "grid", root / "runs")[0]
-        return {**config, "micro_seqs": 2 * config["micro_seqs"]}, "calibration/micro.json's for its shape"
+        return sweep.stamped({**config, "micro_seqs": 2 * config["micro_seqs"]}, root), "calibration/micro.json's for its shape"
     _stage2_fixture(root)    # P's seed counts and the targets, approved; no exploratory transfer qualified
     _calibrate(root)
     counts = sweep.seed_counts("small", root / "runs")
     (root / "ACCEPT_SEEDS").write_text("".join(f"{arch} {count}\n" for arch, count in counts.items()))
     config = sweep.base_config("small", "XT", "deepseek", "engine", *sweep._shape("XT", "deepseek", "small")[0], -8.0,
                                sweep.confirmation_seeds(1)[0])
-    config = {**config, "name": sweep.run_name(config), "recipe": sweep.recipe_id(config)}    # stamped as generated
-    shapes = json.loads((root / "calibration" / "micro.json").read_text())
-    (root / "calibration" / "micro.json").write_text(json.dumps({**shapes, sweep.shape_key(config): config["micro_seqs"]}))
+    config = sweep.stamped(config, root)    # named and stamped as generated
+    calibration = json.loads((root / "calibration" / "micro.json").read_text())
+    calibration["shapes"][sweep.shape_key(config)] = config["micro_seqs"]
+    (root / "calibration" / "micro.json").write_text(json.dumps(calibration))
     return config, "is no registered XT run"
 
 
@@ -370,15 +385,15 @@ def test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes(clu
     task_list = tmp_path / "configs.list"
     task_list.write_text(f"{config.as_posix()}\n")
     run = root / "runs" / cfg.name
-    stub = (
-        f'exec "{Path(sys.executable).as_posix()}" -m torch.distributed.run --nproc_per_node=1 --standalone '
-        f"-m experiments.release.train {config.as_posix()}"
+    stub = (    # the stub interpreter (`_fake_env_sh`): its registry admits the tiny config
+        f'exec "{Path(sys.executable).as_posix()}" -m torch.distributed.run --nproc_per_node=1 --standalone --no-python '
+        f'"{(tmp_path / "submit" / "release_python").as_posix()}" -m experiments.release.train {config.as_posix()}'
     )
 
     def submit(restarts):
         environment = {**cluster["env"], "SLURM_SUBMIT_DIR": str(tmp_path / "submit"), "SLURM_JOB_ID": "5",
                        "SLURM_JOB_NUM_NODES": "1", "SLURM_RESTART_COUNT": restarts, "SRUN_STUB": stub,
-                       "PYTHONIOENCODING": "utf-8"}
+                       "PYTHONIOENCODING": "utf-8", "TINY_NAMES": ":".join(sorted(TINY))}
         slurm = _fake_env_sh(tmp_path / "submit", root) if restarts == "0" else tmp_path / "submit/experiments/release/slurm"
         return subprocess.Popen(
             [shutil.which("bash"), str(slurm / "run.sbatch"), str(task_list)],
@@ -543,7 +558,7 @@ def _with_venv(cluster, tmp_path):
     quiet = tmp_path / "quiet.sh"
     quiet.write_text("module() { :; }\n")
     (tmp_path / "root" / "data").mkdir(parents=True)
-    (tmp_path / "root" / "data" / "manifest.json").write_text("{}")
+    (tmp_path / "root" / "data" / "manifest.json").write_text('{"splits": {}}')    # tokenized, no shards
     cluster["env"].update(
         BASH_ENV=str(quiet), RELEASE_ROOT=str(tmp_path / "root"), RELEASE_VENV=str(venv), ACCOUNT="proj",
         PYTHONIOENCODING="utf-8",
@@ -575,7 +590,8 @@ def _calibrate(root):
         for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))
     }
     (root / "calibration").mkdir()
-    (root / "calibration" / "micro.json").write_text(json.dumps(shapes))
+    (root / "calibration" / "micro.json").write_text(json.dumps(    # current: the benchmark runs as they are now
+        {"inputs": sweep.inputs_hash(root, [c["name"] for c in sweep.bench_configs(root)]), "shapes": shapes}))
 
 
 def _option(call, name, default):
@@ -657,7 +673,7 @@ def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv,
     arrays = [call for call in calls if "--array=" in call]
     nodes = [_option(call, "nodes", "1") for call in arrays]
     assert len(nodes) == len(set(nodes))
-    grid = [c for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))]
+    grid = [c for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", tmp_path / "root" / "runs")]
     assert sorted(set(nodes)) == sorted({str(c["nodes"]) for c in grid})
     listed = [name for call in arrays for name in _listed(call)]
     assert sorted(listed) == sorted(c["name"] for c in grid)    # every run once, in the array of its node count
@@ -751,7 +767,7 @@ def test_advance_while_the_phase_runs_arms_one_follow_up(cluster_with_venv, laun
 def test_advance_retry_clears_stopped_and_resubmits_only_the_missing_runs(cluster_with_venv, launchable, tmp_path):
     root = tmp_path / "root"
     _calibrate(root)
-    grid = [c for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))]
+    grid = [c for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", root / "runs")]
     done = root / "runs" / grid[0]["name"]
     done.mkdir(parents=True)
     (done / "config.json").write_text(json.dumps(grid[0]))
@@ -830,16 +846,22 @@ def _collected(root, flag="FLAG (beats Engine by 0.02)"):
     rows = {number: gates.row(number, "beta control" if number == "2.4" else "a", flag if number == "2.4" else "PASS")
             for number in sorted(statuses)}
     (output / "summary.md").write_text("".join(f"{row}\n" for row in rows.values()))
-    (output / gates.VERDICTS).write_text(json.dumps({number: {"status": statuses[number], "row": row}
-                                                     for number, row in rows.items()}))
+    (output / gates.VERDICTS).write_text(json.dumps({
+        "inputs": gates.stage_inputs(root, "small"),
+        "gates": {number: {"status": statuses[number], "row": row} for number, row in rows.items()}}))
     return output / "summary.md"
+
+
+def _approve(root):
+    """GO_MEDIUM approving Stage 2's current verdicts (their inputs' hash)."""
+    (root / "GO_MEDIUM").write_text(gates.stage_inputs(root, "small"))
 
 
 @pytest.mark.parametrize(("accepted", "passes"), [(None, False), ("current", True), ("stale", False)])
 def test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed(cluster_with_venv, launchable, tmp_path, accepted, passes):
     root = tmp_path / "root"
     summary = _collected(root)
-    (root / "GO_MEDIUM").write_text("")
+    _approve(root)
     command = f"grep '^| 2\\.4 ' \"{summary}\" > \"{root}/ACCEPT_2.4\""
     if accepted:
         subprocess.run([shutil.which("bash"), "-c", command], check=True)
@@ -857,7 +879,9 @@ def test_stage3_refuses_without_explicit_go(cluster_with_venv, tmp_path):
     _collected(tmp_path / "root", "PASS")
     result, submitted = _login(cluster_with_venv, ["stage3.sh"])
     assert result.returncode == 1 and submitted == []
-    assert f"Stage 3 requires explicit approval: touch {tmp_path / 'root' / 'GO_MEDIUM'}" in result.stderr
+    approve = gates.stage_inputs(tmp_path / "root", "small")
+    assert (f"Stage 3 requires explicit approval of Stage 2's current verdicts: printf '{approve}' > "
+            f"{tmp_path / 'root' / 'GO_MEDIUM'}") in result.stderr
 
 
 def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_venv):
@@ -948,7 +972,7 @@ def test_advance_refuses_to_launch_while_a_gate_input_is_pending(cluster_with_ve
     _calibrate(tmp_path / "root")
     if variant == "medium":    # past Stage 3's own checks: every Stage 2 gate passed and approved
         _collected(tmp_path / "root", "PASS")
-        (tmp_path / "root" / "GO_MEDIUM").touch()
+        _approve(tmp_path / "root")
     result, submitted = _login(cluster_with_venv, ["advance.sh", "--variant", variant])
     assert result.returncode != 0 and f"no launch: gate 2.1: {gates.STEP_PENDING}" in result.stderr
     assert submitted == [] and not (tmp_path / "root" / "configs").exists()

@@ -30,14 +30,15 @@ from experiments.release import (
     pack,
     preprocess,
     sweep,
+    train,
 )
 from experiments.release.arms import TUNED_ROLES
 from experiments.release.config import RunConfig
-from experiments.release.data import Order, Shards
+from experiments.release.data import Order, Shards, manifest_identity
 from experiments.release.train import NO_EDITS, digest, main as train_main
 from tests import release_fixtures
-from tests.release_fixtures import due_looks, planted_optimum, write_planted, write_run
-from tests.test_release_train import _tiny_config, _write_data
+from tests.release_fixtures import due_looks, planted_optimum, planted_result, write_planted, write_run
+from tests.test_release_train import REAL_AUTHORIZE, _tiny_config, _write_data, tiny_registry  # noqa: F401 (autouse)
 
 CONFIG_FIELDS = {field.name for field in dataclasses.fields(RunConfig)}
 pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op threads only add contention
@@ -190,13 +191,11 @@ def test_bench_has_three_micro_batches_per_release_shape(tmp_path):
         row["micro_seqs"] for row in rows
         if sweep.shape_key(row) == sweep.shape_key(shape)
     ) == sorted(value for value in (estimate, estimate // 2, estimate // 4) if value >= 1)
-    assert all(row["stage"] == "bench" and f"micro{row['micro_seqs']}" in row["name"] for row in rows)
+    assert all(row["stage"] == "bench" and row["name"] == sweep.run_name(row) for row in rows)
     targets = {(row["arch"], row["width"], row["depth"]) for row in rows if row["planned_stage"] == "T"}
     assert targets == {("llama", 2048, 24), ("deepseek", 1536, 6)}
-    assert (
-        sweep.generate("small", "requeue", "requeue", tmp_path)[0]["name"]
-        == "requeue-llama"
-    )
+    (requeue,) = sweep.generate("small", "requeue", "requeue", tmp_path)
+    assert requeue["name"] == sweep.run_name(requeue)
 
 
 def test_target_center_is_architecture_specific():
@@ -233,20 +232,28 @@ def test_extend_edge_and_w_seeds_on_seed_ones_finite_grid(tmp_path):
         (d / "config.json").write_text(json.dumps(config))
     extended = sweep.generate("small", "W", "extend", tmp_path)
     assert [x["log2_lr"] for x in extended] == [grid[0] - 1, grid[0] - 0.5]
+    with pytest.raises(ValueError, match="seed 1's registered points are not all terminal"):    # extension pending
+        sweep.generate("small", "W", "seeds", tmp_path)
+    for config in extended:    # worse than the grid's edge: seed 1's best stays there
+        (tmp_path / config["name"]).mkdir()
+        (tmp_path / config["name"] / "final.json").write_text(json.dumps(
+            {**config, "config": config, "val_loss": 5.0, "finished": True}))
+        (tmp_path / config["name"] / "config.json").write_text(json.dumps(config))
     seeds = sweep.generate("small", "W", "seeds", tmp_path)    # gate 2.1: the compared seeds on seed 1's finite block
     compared = verdicts.drift_seeds(0)
-    assert len(seeds) == len(compared) * 4 and {(x["seed"], x["log2_lr"]) for x in seeds} == {
-        (seed, lr) for seed in compared for lr in grid[:4]
+    block = [grid[0] - 1, grid[0] - 0.5, *grid[:4]]
+    assert len(seeds) == len(compared) * 6 and {(x["seed"], x["log2_lr"]) for x in seeds} == {
+        (seed, lr) for seed in compared for lr in block
     }
     assert sweep.finite_block([-2.0, -1.5, -1.0, -0.5], [3.0, 1.0, 2.0, 0.5]) == [-2.0, -1.5, -1.0, -0.5]
     assert sweep.finite_block([-2.0, -1.5, -1.0, 0.0], [3.0, 1.0, 2.0, 0.5]) == [0.0]    # a gap ends it too
 
 
 def test_duration_followups_preserve_each_curve_identity(tmp_path):
-    configs = sweep.generate("small", "D", "grid", tmp_path / "runs")
-    for config in configs:
-        optimum = -10.5 + 0.5 * math.log2(config["duration_factor"])
-        _write_run(tmp_path, {**config, "val_loss": (config["log2_lr"] - optimum) ** 2})
+    for phase in ("grid", "extend"):    # follow-ups wait for seed 1's grid and its extension
+        for config in sweep.generate("small", "D", phase, tmp_path / "runs"):
+            optimum = -10.5 + 0.5 * math.log2(config["duration_factor"])
+            _write_run(tmp_path, {**config, "val_loss": (config["log2_lr"] - optimum) ** 2, "finished": True})
     followups = sweep.generate("small", "D", "seeds", tmp_path / "runs")
     llama_sp = [row for row in followups if row["arch"] == "llama" and row["arm"] == "sp"]
     assert sorted({row["duration_factor"] for row in llama_sp}) == [0.25, 1.0, 4.0]
@@ -287,6 +294,8 @@ def test_protocols_compute_table_and_the_stage_totals_it_quotes_are_the_generate
 def test_planned_runs_are_the_grid_and_seeds_phases_without_extensions_or_divergences(tmp_path, variant, stage):
     grid = sweep.generate(variant, stage, "grid", tmp_path / "runs")
     write_planted(tmp_path, grid)    # every seed-1 run finite: a W compared seed runs seed 1's whole grid
+    for config in sweep.generate(variant, stage, "extend", tmp_path / "runs"):    # followed, not planned: it diverges
+        write_run(tmp_path, config, **{**planted_result(config), "val_loss": None, "test_loss": None})
     configs = grid + sweep.generate(variant, stage, "seeds", tmp_path / "runs")
     planned = [pair for arch in sweep.ARCHS for pair in sweep.planned_runs(variant, stage, arch)]
     identity = ("arch", "width", "depth", "tokens")
@@ -527,8 +536,7 @@ def test_p_runs_not_in_yet_are_pending_and_p_data_that_cannot_decide_are_not():
     with pytest.raises(analyze.Pending, match="extension"):
         analyze.arch_tolerance(edge, "llama")
     centre = sweep.PROTOCOL["centres"]["llama"]["engine"]
-    extension = lambda lrs: [{**row, "log2_lr": lr, "val_loss": lr, "name": f"{row['name']}x{lr}"}
-                             for lr in lrs for row in edge if row["seed"] == 1 and row["log2_lr"] == centre - 2]
+    extension = lambda lrs: [_p_row("llama", "engine", lr, 1, lr) for lr in lrs]    # the extension's seed-1 runs
     lrs = sweep.extension_lrs("P", "llama", "engine", [row for row in edge if row["seed"] == 1])
     assert lrs == [centre - 3, centre - 2.5]
     with pytest.raises(analyze.Pending, match="extension"):    # half the extension has run
@@ -793,6 +801,20 @@ def test_gate_1a1_passes_reported_baseline_rows_but_not_a_reported_engine_row(tm
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
+@pytest.fixture
+def stage1_registry(monkeypatch):
+    """The Stage 1 checks train tiny stand-ins of the registered gpuresume and requeue runs under fixed names: the
+    registry the collector reads (`sweep.diagnostic_phase`) lists those, the real one every other phase."""
+    real = sweep.diagnostic_phase
+    stand_ins = {
+        "gpuresume": [{"name": f"gpuresume-{arch}-{mode}-{kind}", "arch": arch, "deterministic": mode == "det",
+                       "stop_at_step": 1 if kind == "stop" else None}
+                      for arch in sweep.ARCHS for mode in ("det", "bf16") for kind in ("full", "stop")],
+        "requeue": [{"name": "requeue-llama"}],
+    }
+    monkeypatch.setattr(sweep, "diagnostic_phase", lambda root, phase: stand_ins.get(phase) or real(root, phase))
+
+
 def _run_trainer(root, name, *, env=None, **changes):
     """One real trainer invocation on the tiny CPU model; returns its exit code."""
     with pytest.MonkeyPatch.context() as patch:
@@ -800,6 +822,7 @@ def _run_trainer(root, name, *, env=None, **changes):
         for key, value in (env or {}).items():
             patch.setenv(key, value)
         _, path = _tiny_config(root, name, **changes)
+        patch.setattr(train, "authorize", lambda config, _root: None if config["name"] == name else "not this check's")
         return train_main(path)
 
 
@@ -837,7 +860,7 @@ def trained_resume_pairs(tmp_path_factory):
 
 
 @pytest.fixture
-def resume_root(trained_resume_pairs, tmp_path):
+def resume_root(trained_resume_pairs, tmp_path, stage1_registry):
     shutil.copytree(trained_resume_pairs, tmp_path / "root", ignore=shutil.ignore_patterns("ckpt", "data"))
     root = tmp_path / "root"
     for mode in ("det", "bf16"):
@@ -914,7 +937,7 @@ def test_gate_1a3_exact_and_bf16_tolerances(resume_root):
     assert _gate_status("1a", resume_root, "1a.3") == "FAIL"    # deterministic pairs must agree exactly
 
 
-def test_gate_1a3_missing_pair(tmp_path):
+def test_gate_1a3_missing_pair(tmp_path, stage1_registry):
     assert _gate_status("1a", tmp_path, "1a.3") == "MISSING"
 
 
@@ -953,7 +976,7 @@ def test_stage1b_summary_reports_the_release_size_engine_trace(tmp_path):
     assert "| llama | 310.5 | 14.2 | 0 |" in summary
     assert "| deepseek | 1.0 | None | None |" in summary    # absent fields show as None
 
-def _write_bench_matrix(root, variants=collect.BENCH_VARIANTS):
+def _write_bench_matrix(root, variants=sweep.BENCH_VARIANTS):
     configs = {c["name"]: c for variant in variants for c in sweep.generate(variant, "1b", "bench", root / "absent")}
     for config in configs.values():
         row = {
@@ -1022,21 +1045,16 @@ def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path):
     collect.collect("1b", tmp_path)
     calibration = json.loads((tmp_path / "calibration" / "micro.json").read_text())
     expected = max(row["micro_seqs"] for _, row in same_shape if row is not largest)
-    assert calibration[sweep.shape_key(victim)] == expected
+    assert calibration["shapes"][sweep.shape_key(victim)] == expected
 
 
 def test_sweep_consumes_calibration_and_rejects_missing_shape(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     config = sweep.base_config("small", "W", "llama", "engine", 256, 8, -8, 1)
-    path = tmp_path / "calibration" / "micro.json"
-    path.parent.mkdir()
-    path.write_text(json.dumps({sweep.shape_key(config): 1}))
+    _calibrate(tmp_path, [{**config, "micro_seqs": 1}])
     with pytest.raises(ValueError, match="lacks shape"):
         sweep.generate("small", "W", "grid", tmp_path / "results")
-    path.write_text(json.dumps({
-        sweep.shape_key(row): 1
-        for row in sweep.generate("small", "1b", "bench", tmp_path / "results")
-    }))
+    _calibrate(tmp_path, [{**row, "micro_seqs": 1} for row in sweep.generate("small", "1b", "bench", tmp_path / "results")])
     rows = sweep.generate("small", "W", "grid", tmp_path / "results")
     assert all(row["micro_seqs"] == 1 for row in rows)
 
@@ -1057,7 +1075,7 @@ def trained_requeue(tmp_path_factory):
 
 
 @pytest.fixture
-def requeue_root(trained_requeue, tmp_path):
+def requeue_root(trained_requeue, tmp_path, stage1_registry):
     shutil.copytree(trained_requeue, tmp_path / "root", ignore=shutil.ignore_patterns("ckpt", "data"))
     return tmp_path / "root"
 
@@ -1118,7 +1136,7 @@ def _data_records(seed, windows, batch_seqs, world=8):
     return events
 
 
-def test_gate_1b4_rank_order_pass_fail_and_missing(tmp_path):
+def test_gate_1b4_rank_order_pass_fail_and_missing(tmp_path, stage1_registry):
     assert _gate_status("1b", tmp_path, "1b.4") == "MISSING"
     row = {"name": "requeue-llama", "finished": True, "seed": 5, "batch_seqs": 16, "seq": 128}
     start = {"kind": "start", "world": 8, "hosts": ["node-a", "node-b"], "order_windows": 500}
@@ -1608,7 +1626,7 @@ def test_gate_2_3_counts_a_diverged_seed_as_infinite(tmp_path, planted):
     assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # not MISSING: a diverged seed is a result
     collect.collect("2", tmp_path)
     summary = (tmp_path / "collect" / "2" / "summary.md").read_text()
-    assert "- `T-llama-engine-" in summary.split("## Diverged runs")[1]
+    assert "- `T-" in summary.split("## Diverged runs")[1]
     assert "## Failed runs" not in summary
     seeds = sweep.confirmation_seeds(count)
     assert f"llama Engine vs tuned SP, seeds {seeds[0]}..{seeds[-1]}: FAIL: a diverged seed" in summary
@@ -1940,7 +1958,7 @@ def test_calibration_applies_only_to_planned_stages(tmp_path, monkeypatch):
     row = json.loads(largest.read_text())
     largest.write_text(json.dumps({**row, "max_mem_gb": 89.0}))
     collect.collect("1b", tmp_path)
-    calibrated = json.loads((tmp_path / "calibration" / "micro.json").read_text())[shape]
+    calibrated = json.loads((tmp_path / "calibration" / "micro.json").read_text())["shapes"][shape]
     assert calibrated < row["micro_seqs"]
     assert micros() == before    # tiny, gpuresume, smoke, parity and requeue keep the micro-batch they were sized with
     grid = sweep.generate("small", "W", "grid", tmp_path / "absent")
@@ -2189,17 +2207,18 @@ def collected(root, statuses):
     output.mkdir(parents=True, exist_ok=True)
     rows = {number: gates.row(f"{number} x", "y", status) for number, status in statuses.items()}
     (output / "summary.md").write_text("".join(f"{row}\n" for row in rows.values()))
-    (output / gates.VERDICTS).write_text(json.dumps({number: {"status": statuses[number], "row": row}
-                                                     for number, row in rows.items()}))
+    (output / gates.VERDICTS).write_text(json.dumps({
+        "inputs": gates.stage_inputs(root, "small"),
+        "gates": {number: {"status": statuses[number], "row": row} for number, row in rows.items()}}))
     return rows
 
 
 def test_launch_follows_the_gate_table(tmp_path, monkeypatch):
     """A stage deciding a gate with a pending input does not launch; medium needs every Stage 2 verdict passed (2.4's
     FLAG only once accepted for that very row) and its approval, read from the persisted verdicts, not the summary;
-    every stage needs Stage 1b's calibration."""
+    every stage needs Stage 1b's current calibration."""
     calibration = tmp_path / "calibration" / "micro.json"
-    assert gates.launch("small", tmp_path) == (f"no {calibration}: run bash experiments/release/slurm/stage1b.sh, "
+    assert gates.launch("small", tmp_path) == (f"no current {calibration}: run bash experiments/release/slurm/stage1b.sh, "
                                                "then collect --stage 1b")
     _calibrate(tmp_path, [])
     assert gates.launch("small", tmp_path) == f"no launch: gate 2.1: {gates.STEP_PENDING}"
@@ -2210,8 +2229,10 @@ def test_launch_follows_the_gate_table(tmp_path, monkeypatch):
     rows = collected(tmp_path, {**dict.fromkeys(gates.STAGE_GATES, "PASS"), "2.4": "FLAG"})
     assert "not ['2.4']" in gates.launch("medium", tmp_path)
     (tmp_path / "ACCEPT_2.4").write_text(rows["2.4"] + "\n")
-    assert gates.launch("medium", tmp_path) == f"Stage 3 requires explicit approval: touch {tmp_path / 'GO_MEDIUM'}"
-    (tmp_path / "GO_MEDIUM").touch()
+    approve = gates.stage_inputs(tmp_path, "small")
+    assert gates.launch("medium", tmp_path) == ("Stage 3 requires explicit approval of Stage 2's current verdicts: "
+                                                f"printf '{approve}' > {tmp_path / 'GO_MEDIUM'}")
+    (tmp_path / "GO_MEDIUM").write_text(approve)
     assert gates.launch("medium", tmp_path) is None
     (tmp_path / "collect" / "2" / "summary.md").write_text("")    # the summary is a report: launch does not read it
     assert gates.launch("medium", tmp_path) is None
@@ -2228,8 +2249,7 @@ def test_sweep_and_train_refuse_stage_2_runs_the_gate_table_does_not_allow(tmp_p
         sweep.main(["--variant", "small", "--stage", "W", "--phase", "grid"])
     assert not (tmp_path / "configs").exists()
     sweep.main(["--variant", "small", "--stage", "smoke", "--phase", "tiny"])    # Stage 1a
-    config = sweep.base_config("small", "W", "llama", "engine", 256, 8, -8.0, 2)
-    config["name"] = sweep.run_name(config)
+    config = _named(sweep.base_config("small", "W", "llama", "engine", 256, 8, -8.0, 2))
     path = tmp_path / "w.json"
     path.write_text(json.dumps(config))
     with pytest.raises(SystemExit, match="no training: no launch: gate 2.1"):
@@ -2263,7 +2283,10 @@ def test_the_landscapes_registered_grids_are_the_generated_ones(tmp_path, stage)
     generated = collections.defaultdict(set)
     for config in sweep.generate("small", stage, "grid", tmp_path):
         generated[config["arch"], config["arm"]].add(config["log2_lr"])
-    registered = {(curve.arch, curve.arm): set(curve.grid) for curve in gates._required([], "small") if curve.kind == stage}
+    registered = collections.defaultdict(set)
+    for curve in gates._required([], "small"):
+        if curve.label.startswith(f"{stage} "):
+            registered[tuple(curve.label.split()[1:3])] |= set(curve.first([])[0])
     assert generated and generated == registered
 
 
@@ -2274,7 +2297,7 @@ def test_the_target_landscapes_registered_grid_is_the_generated_one(tmp_path, pl
         generated = {row["log2_lr"] for row in runs if row["stage"] == "T" and row["arch"] == arch
                      and row["arm"] == "sp" and row["seed"] == 1 and not row["transfer_source"]}
         (curve,) = [curve for curve in gates._required(runs, "small") if curve.label == f"T {arch} tuned sp"]
-        assert generated == set(curve.grid)
+        assert generated == set(curve.first(runs)[0])
 
 
 def test_a_rival_finishing_with_c_on_fewer_than_two_seeds_blocks_the_regret(tmp_path, monkeypatch):
@@ -2457,19 +2480,20 @@ def test_unregistered_p_and_w_rows_move_no_anchor_lr_block_or_count(tmp_path, pl
     for row in rows:
         if row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "sp" and row["width"] == 2048:
             shutil.rmtree(row["path"])
-    with pytest.raises(ValueError, match="width 2048: its registered seed-1 points are not all in"):
+    with pytest.raises(ValueError, match="width 2048: .*seed 1's registered points are not all terminal"):
         sweep.target_grid(collect_runs(tmp_path), "llama", "tuned sp", "small")
 
 
 def test_each_later_w_look_is_its_own_phase(tmp_path, planted, monkeypatch):
-    """advance submits look k as phase w-seeds-k: an architecture whose walk is due at another look adds nothing."""
+    """Look k is phase w-seeds-k, registered once an architecture's walk has reached it: with Llama due at look 1 and
+    DeepSeek at look 2, phase 1 holds both (DeepSeek's already run), phase 2 DeepSeek's alone."""
     planted(tmp_path, _stage2_fixture)
     looks = {"llama": 1, "deepseek": 2}
     monkeypatch.setattr(analyze, "regret_walk",
                         lambda rows, arch: analyze.RegretWalk("MISSING", looks[arch], "due", None, None))
     for look in (1, 2):
         due = sweep.generate("small", "W", f"w-seeds-{look}", tmp_path / "runs")
-        assert {c["arch"] for c in due} == {arch for arch, k in looks.items() if k == look}
+        assert {c["arch"] for c in due} == {arch for arch, k in looks.items() if k >= look}
         assert {c["seed"] for c in due} == set(verdicts.drift_seeds(look)[verdicts.DRIFT_LOOKS[look - 1]:])
 
 
@@ -2538,14 +2562,17 @@ def test_a_duplicated_seed_fails_only_the_gate_reading_its_arm(tmp_path, planted
 
 
 def _calibrate(root, configs):
-    """Stage 1b's calibration holding each of ``configs``' micro-batch."""
+    """Stage 1b's calibration holding each of ``configs``' micro-batch, recording the benchmark runs under ``root`` as
+    they are now (`sweep.calibration`)."""
     (root / "calibration").mkdir(exist_ok=True)
-    (root / "calibration" / "micro.json").write_text(json.dumps({sweep.shape_key(c): c["micro_seqs"] for c in configs}))
+    (root / "calibration" / "micro.json").write_text(json.dumps({
+        "inputs": sweep.inputs_hash(root, [c["name"] for c in sweep.bench_configs(root)]),
+        "shapes": {sweep.shape_key(c): c["micro_seqs"] for c in configs}}))
 
 
 def _named(config):
-    """``config`` named and stamped as `sweep.generate` leaves a config."""
-    return {**config, "name": sweep.run_name(config), "recipe": sweep.recipe_id(config)}
+    """``config`` stamped and named by content as `sweep.generate` leaves a config (no data under the test roots)."""
+    return sweep.stamped(config, Path("/nonexistent"))
 
 
 def test_authorize_holds_seeded_runs_to_the_approved_counts_and_their_registered_seeds(tmp_path, planted, monkeypatch):
@@ -2577,14 +2604,152 @@ def test_authorize_holds_seeded_runs_to_the_approved_counts_and_their_registered
     assert "is no registered W run" in gates.authorize(_named({**width, "seed": 30}), tmp_path)    # no phase runs it
 
 
+def test_a_role_refit_is_a_new_run_never_the_old_checkpoint(tmp_path, planted):
+    """A run's name is its content: after a refit moves a role multiplier, the exploratory runs' configs are new runs in
+    new directories, so the old run's final record and checkpoint (left in place) are never resumed or read."""
+    planted(tmp_path, _synthetic_small_run)
+    (old, *_) = sweep.generate("small", "X", "xfinal", tmp_path / "runs")
+    (tmp_path / "runs" / old["name"] / "ckpt" / "step_1").mkdir(parents=True)
+    last = TUNED_ROLES[-1]
+    _set_loss(tmp_path, lambda row: row["stage"] == "X" and row["arch"] == old["arch"] and row.get("scan_role") == last,
+              lambda row: (math.log2(row["role_lr"][last]) - 2) ** 2)    # the last role refits to 4
+    refit = {c["arch"]: c for c in sweep.generate("small", "X", "xfinal", tmp_path / "runs") if c["seed"] == old["seed"]}
+    new = refit[old["arch"]]
+    assert new["role_lr"][last] == 4.0 != old["role_lr"][last]
+    assert new["name"] != old["name"] and not (tmp_path / "runs" / new["name"]).exists()
+    assert new["name"] == sweep.run_name(new) and old["name"] == sweep.run_name(old)
+
+
+def test_a_smoke_label_is_no_registration(tmp_path):
+    """A diagnostic stage admits only its registered runs (`sweep.DIAGNOSTIC_PHASES`): a registered tiny-landscape run
+    is authorized, the same run with another lr (still labelled smoke, named by its content) is not."""
+    tiny = sweep.generate("small", "smoke", "tiny", tmp_path / "runs")[0]
+    assert gates.authorize(tiny, tmp_path) is None
+    assert "is no registered smoke run" in gates.authorize(_named({**tiny, "log2_lr": tiny["log2_lr"] + 0.25}), tmp_path)
+    assert "not its content's" in gates.authorize({**tiny, "log2_lr": tiny["log2_lr"] + 0.25}, tmp_path)
+
+
+def test_a_rebuilt_shard_set_retires_every_run_on_the_old_one(tmp_path):
+    """The data's identity (`data.manifest_identity`: the splits' manifest) is in every run's content: after a shard is
+    rebuilt at the same path, the runs on the old shards are out of every loader (`analyze.load_runs`,
+    `advance.load_rows`, `sweep.generate`), a regenerated config is a new run, and authorize refuses the old configs."""
+    _write_data(tmp_path, windows=8)
+    grid = sweep.generate("small", "P", "grid", tmp_path / "runs")
+    assert {c["data_identity"] for c in grid} == {manifest_identity(tmp_path / "data")} != {""}
+    write_planted(tmp_path, grid)
+    extension = sweep.generate("small", "P", "extend", tmp_path / "runs")
+    write_planted(tmp_path, extension)
+    assert len(analyze.load_runs(tmp_path)) == len(advance.load_rows(tmp_path)) == len(grid) + len(extension)
+    assert sweep.generate("small", "P", "seeds", tmp_path / "runs")    # seed 1's points in: their follow-ups
+    (tmp_path / "data" / "test.bin").write_bytes(b"rebuilt")
+    manifest = json.loads((tmp_path / "data" / "manifest.json").read_text())
+    manifest["splits"]["test"][0]["sha256"] = "rebuilt"
+    (tmp_path / "data" / "manifest.json").write_text(json.dumps(manifest))
+    assert analyze.load_runs(tmp_path) == [] == advance.load_rows(tmp_path)
+    assert sweep.generate("small", "P", "seeds", tmp_path / "runs") == []    # no seed-1 run on these shards
+    assert {c["name"] for c in sweep.generate("small", "P", "grid", tmp_path / "runs")}.isdisjoint(c["name"] for c in grid)
+    assert "its data is not the shards" in gates.authorize(grid[0], tmp_path)
+
+
+def test_the_trainer_refuses_a_config_edited_after_generation(tmp_path, monkeypatch):
+    """The real registry behind the trainer: a registered tiny-landscape config with its lr edited in place (its name
+    still the old content's) is refused before any run directory exists."""
+    monkeypatch.setattr(train, "authorize", REAL_AUTHORIZE)    # not the trainer checks' stand-in
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    config = sweep.generate("small", "smoke", "tiny", tmp_path / "runs")[0]
+    path = tmp_path / "edited.json"
+    path.write_text(json.dumps({**config, "log2_lr": config["log2_lr"] + 1}))
+    with pytest.raises(SystemExit, match="not its content's"):
+        train_main(path)
+    assert not (tmp_path / "runs" / config["name"]).exists()
+
+
+def test_the_trainer_refuses_a_topology_its_config_does_not_name(tmp_path, monkeypatch):
+    """The nodes and ranks per node are part of a run's recipe (they set the eval windows): a job on another node count
+    or ranks per node is refused before training."""
+    _write_data(tmp_path)
+    _, path = _tiny_config(tmp_path, "topology")
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    monkeypatch.setenv("SLURM_JOB_NUM_NODES", "2")
+    with pytest.raises(SystemExit, match="names 1 nodes of 1 ranks; the job has 2 nodes"):
+        train_main(path)
+    assert not (tmp_path / "runs" / "topology").exists()
+    cfg = RunConfig.load(path)
+    monkeypatch.delenv("SLURM_JOB_NUM_NODES")
+    assert train.topology(cfg, 1) is None
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")    # torchrun on one node with two ranks: another eval world
+    assert "2 ranks per node and 2 in all" in train.topology(cfg, 2)
+
+
+def test_stale_prerequisites_are_missing(tmp_path, planted, monkeypatch):
+    """Stage 1b's calibration and Stage 2's verdicts and GO_MEDIUM hold the hash of the runs they were computed from: a
+    corrected benchmark run makes the calibration stale, a corrected Stage 2 run invalidates the verdicts (and the
+    approval of the old ones)."""
+    planted(tmp_path, _stage2_fixture)
+    _clear_pending(monkeypatch)
+    bench = sweep.bench_configs(tmp_path)[0]
+    write_run(tmp_path, bench, finished=True, val_loss=1.0)
+    _calibrate(tmp_path, [])
+    assert sweep.calibration(tmp_path)[1] == {}
+    write_run(tmp_path, bench, finished=True, val_loss=2.0)    # rerun after the calibration was written
+    assert sweep.calibration(tmp_path)[1] is None and "no current" in gates.launch("small", tmp_path)
+    _calibrate(tmp_path, [])
+    collected(tmp_path, dict.fromkeys(gates.STAGE_GATES, "PASS"))
+    (tmp_path / "GO_MEDIUM").write_text(gates.stage_inputs(tmp_path, "small"))
+    assert gates.launch("medium", tmp_path) is None
+    (row, *_) = [row for row in analyze.load_runs(tmp_path) if row["stage"] == "P"]
+    path = row["path"] / "final.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "val_loss": 9.0}))    # a corrected Stage 2 result
+    assert "is stale" in gates.launch("medium", tmp_path)
+    collected(tmp_path, dict.fromkeys(gates.STAGE_GATES, "PASS"))    # re-collected: the old approval is not for these
+    assert "requires explicit approval" in gates.launch("medium", tmp_path)
+
+
+def test_follow_ups_wait_for_every_registered_seed_1_point(tmp_path, monkeypatch):
+    """P's seeds phase derives its winner from seed 1's whole grid (and extension), never from the points in so far:
+    with one seed-1 point finished, generation raises and authorize admits no seeds-phase config."""
+    grid = sweep.generate("small", "P", "grid", tmp_path / "runs")
+    (first, *_) = [c for c in grid if (c["arch"], c["arm"]) == ("llama", "engine")]
+    write_run(tmp_path, first, finished=True, val_loss=0.0)
+    with pytest.raises(ValueError, match="seed 1's registered points are not all terminal"):
+        sweep.generate("small", "P", "seeds", tmp_path / "runs")
+    _clear_pending(monkeypatch)
+    _calibrate(tmp_path, [first])
+    assert gates.authorize(first, tmp_path) is None
+    assert "is no registered P run now" in gates.authorize(_named({**first, "seed": 2}), tmp_path)
+
+
+def test_readers_take_only_registered_points(tmp_path, planted, monkeypatch):
+    """Runs on a curve's recipe at a seed no phase registered (a compared seed past the looks reached, or one past
+    every look) move neither tuned SP's centre, gate 2.5 nor the regret walk, even diverged at the carried lr."""
+    planted(tmp_path, _passing_small_run)
+    _clear_pending(monkeypatch)
+    rows = collect_runs(tmp_path)
+    before = (sweep.target_grid(rows, "llama", "tuned sp", "small"), analyze.regret_walk(rows, "llama"),
+              _statuses(tmp_path)["2.5"][0])
+    carried = analyze.carried_lr(rows, "llama")
+    for row in rows:
+        if row["stage"] == "W" and row["arch"] == "llama" and row["seed"] == 2:
+            late = {**row["config"], "seed": verdicts.drift_seeds(len(verdicts.DRIFT_LOOKS) - 1)[-1] + 5}
+            diverged = row["arm"] == "engine" and row["log2_lr"] == carried
+            write_run(tmp_path, _named(late), finished=not diverged, diverged=7 if diverged else None,
+                      val_loss=None if diverged else 0.0, test_loss=None if diverged else 0.0,
+                      nonembedding_params=row["nonembedding_params"])
+    rows = collect_runs(tmp_path)
+    assert (sweep.target_grid(rows, "llama", "tuned sp", "small"), analyze.regret_walk(rows, "llama"),
+            _statuses(tmp_path)["2.5"][0]) == before
+
+
 def test_recipe_id_reads_a_config_as_the_trainer_does():
-    """How a run executes (name, micro-batch, compile, activation checkpointing, checkpoint cadence, a stop step) and
-    JSON or filled defaults leave the id as it is; an init flag or eval budget changes it; a config with an unknown
-    or missing field is refused."""
+    """How a run executes (name, micro-batch, compile, activation checkpointing, checkpoint cadence) and JSON or filled
+    defaults leave the id as it is; an init flag, eval budget or stop step changes it; a config with an unknown or
+    missing field is refused. Its name hashes all of it."""
     config = sweep.generate("small", "W", "grid", Path("/nonexistent"))[0]
     rid = sweep.recipe_id(config)
-    executed = {"name": "x", "micro_seqs": 1, "compile": False, "act_ckpt": True, "ckpt_minutes": 1, "stop_at_step": 3}
+    executed = {"name": "x", "micro_seqs": 1, "compile": False, "act_ckpt": True, "ckpt_minutes": 1}
     assert sweep.recipe_id({**config, **executed}) == rid == config["recipe"]
+    assert sweep.run_name({**config, **executed}) != config["name"] == sweep.run_name(config)
+    assert sweep.recipe_id({**config, "stop_at_step": 3}) != rid
     assert sweep.recipe_id(json.loads(json.dumps(config))) == rid
     assert sweep.recipe_id({**config, "nested_init": False, "role_lr": None}) == rid
     assert sweep.recipe_id({**config, "nested_init": True}) != rid != sweep.recipe_id({**config, "final_eval_tokens": 4096})

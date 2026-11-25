@@ -24,6 +24,7 @@ from . import arms
 from experiments import verdicts
 from .arms import TUNED_ROLES
 from .config import RunConfig
+from .data import manifest_identity
 
 GPUS_PER_NODE = 4    # JUPITER booster node
 MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
@@ -131,10 +132,51 @@ def array_throttles(jobs):
     return throttles
 
 
+BENCH_VARIANTS = ("small", "medium")    # Stage 1b calibrates the pilot's and MEDIUM's shapes in one submission
+
+
+def bench_configs(root):
+    """Stage 1b's registered benchmark runs under the release ``root`` (`stamped`: named by content)."""
+    configs = {}
+    for variant in BENCH_VARIANTS:
+        for config in phase_configs(variant, "1b", "bench", []):
+            config = stamped(config, root)
+            configs[config["name"]] = config
+    return list(configs.values())
+
+
+DIAGNOSTIC_PHASES = {"smoke": ("tiny", "gpuresume", "smoke"), "bench": ("bench",), "requeue": ("requeue",)}
+"""Stage 1's diagnostic stages and the phases that register their runs."""
+
+
+def diagnostic_phase(root, phase):
+    """The registered runs of a Stage 1 diagnostic ``phase`` (`DIAGNOSTIC_PHASES`) under the release ``root``, named by
+    content (`stamped`)."""
+    if phase == "bench":
+        return bench_configs(root)
+    return [stamped(c, root) for c in phase_configs("small", "smoke", phase, [])]
+
+
+def inputs_hash(root, names):
+    """The SHA-256 of the runs ``names`` under the release ``root`` as recorded now (each final record and log)."""
+    digest = hashlib.sha256()
+    for name in sorted(names):
+        for file in ("final.json", "log.jsonl"):
+            path = Path(root) / "runs" / name / file
+            digest.update(f"{name}/{file}:".encode() + (path.read_bytes() if path.exists() else b"-"))
+    return digest.hexdigest()
+
+
 def calibration(root):
-    """(Stage 1b's micro-batch calibration file under the release ``root``, its {shape: micro_seqs} or None)."""
+    """(Stage 1b's calibration file under the release ``root``, its {shape: micro_seqs}), None for the shapes while the
+    file is absent or stale: it holds the hash of the benchmark runs it was computed from (`inputs_hash`), recomputed
+    here."""
     path = Path(root) / "calibration" / "micro.json"
-    return path, json.loads(path.read_text()) if path.exists() else None
+    if not path.exists():
+        return path, None
+    found = json.loads(path.read_text())
+    fresh = found.get("inputs") == inputs_hash(root, [c["name"] for c in bench_configs(root)])
+    return path, found["shapes"] if fresh else None
 
 
 ROLE_OCTAVES = (-2, -1, 0, 1, 2)    # an exploratory role scan's multipliers, octaves from 1
@@ -164,17 +206,14 @@ def kappa_seeds(look):
     return [seed for seed in verdicts.new_seeds(look) if seed not in PROTOCOL["seeds"]]
 
 
-def w_look_seeds(walks, rows, arch, arm, look):
-    """The seeds gate 2.1's later ``look`` adds: the Engine's while its walk (`analyze.regret_walk`, cached in
-    ``walks``) waits for that look; SP's slope lines read look 0 only."""
-    if arm != "engine":
-        return []
+def w_look_seeds(walks, rows, arch, look):
+    """The seeds gate 2.1's later ``look`` adds to the Engine's W blocks, once its walk (`analyze.regret_walk`, cached in
+    ``walks``) has reached that look (waiting for it or decided at or after it); SP's slope lines read look 0 only."""
     if arch not in walks:
         walks[arch] = analyze.regret_walk(rows, arch)
-    walk = walks[arch]
-    if walk.status != "MISSING" or walk.look != look:
+    if walks[arch].look < look:
         return []
-    return verdicts.drift_seeds(walk.look)[verdicts.DRIFT_LOOKS[walk.look - 1]:]
+    return verdicts.drift_seeds(look)[verdicts.DRIFT_LOOKS[look - 1]:]
 
 
 def target_runs(count, variant):
@@ -202,19 +241,6 @@ def extension_lrs(stage, arch, arm, curve):
     if optimum == grid[0]:
         return [grid[0] - 1, grid[0] - 0.5]
     return [grid[-1] + 0.5, grid[-1] + 1] if optimum == grid[-1] else []
-
-
-def registered_lrs(stage, arch, arm, curve):
-    """A W / L / D / P curve's registered lrs: its grid, plus the extension once seed 1's grid is complete in ``curve``
-    and not all diverged."""
-    grid = stage_grid(stage, arch, arm)
-    first = [r for r in curve if r["seed"] == 1 and analyze.terminal(r)]
-    if not set(grid) <= {r["log2_lr"] for r in first}:
-        return grid
-    try:
-        return [*grid, *extension_lrs(stage, arch, arm, first)]
-    except ValueError:    # every grid point diverged: no extension
-        return grid
 
 
 def finite_block(lrs, losses):
@@ -386,35 +412,13 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         "transfer_source": "",
         "duration_factor": 1.0,
         "nodes": nodes,
+        "ranks_per_node": GPUS_PER_NODE,
     }
 
 
-def run_name(c):
-    suffix = "-beta" if c["engine_hold_betas"] else ""
-    if c.get("duration_factor", 1) != 1:
-        suffix += f"-Dx{c['duration_factor']:g}"
-    if c.get("scan_role"):
-        value = c["role_lr"][c["scan_role"]]
-        suffix += f"-{c['scan_role']}x{value:g}"
-    if c.get("transfer_source"):
-        suffix += f"-{c['transfer_source']}"
-    if c.get("bench"):
-        suffix += (
-            f"-e{c['experts']}-n{c['nodes']}"
-            f"-ckpt{int(c['act_ckpt'])}-micro{c['micro_seqs']}"
-        )
-        if c.get("dense_moe_benchmark"):
-            suffix += "-dense"
-    # variants share the runs directory, and their W and L runs differ only in tokens
-    return (
-        f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}"
-        f"-B{c['batch_seqs']}-tok{c['tokens']}{suffix}"
-    )
-
-
-EXECUTION = ("name", "recipe", "micro_seqs", "compile", "act_ckpt", "ckpt_minutes", "stop_at_step")
-"""Config fields that say how a run executes, not what it trains or evaluates: outside its recipe."""
-CURVE_FREE = ("log2_lr", "seed")    # a W / L / D / P curve's points: its recipe less these
+EXECUTION = ("name", "recipe", "micro_seqs", "compile", "act_ckpt", "ckpt_minutes")
+"""Config fields that say how a run executes, not what it trains or evaluates: outside its evidence recipe."""
+VERIFIED = ("data_identity",)    # outside the evidence recipe too: every reader's loader drops a run of other data
 
 
 _FIELDS = {field.name: field for field in fields(RunConfig)}
@@ -422,37 +426,60 @@ _DEFAULTS = {name: field.default for name, field in _FIELDS.items() if field.def
 _EMPTY_AS = {"role_lr": {}, "group_lr": {}}    # `RunConfig` reads an empty control as {}
 
 
-def recipe_id(config, free=()):
-    """The canonical id of ``config``'s training and evaluation recipe: a hash of every `RunConfig` field (defaults
-    filled as the trainer reads them; values exactly as JSON writes them) but `EXECUTION` and ``free``. ValueError
-    for what is no release run config (a field missing or unknown)."""
+def _content(config, dropped):
+    """``config``'s fields as the trainer reads them (defaults filled; values exactly as JSON writes them) but
+    ``dropped``, hashed. ValueError for what is no run config (a field missing or unknown)."""
     if not set(_FIELDS) - set(_DEFAULTS) <= config.keys() <= _FIELDS.keys():
         raise ValueError(f"not a release run config: fields {sorted(set(_FIELDS) ^ config.keys() - set(_DEFAULTS))}")
     values = {**_DEFAULTS, **config}
     values.update({key: values[key] or empty for key, empty in _EMPTY_AS.items()})
-    kept = {key: value for key, value in values.items() if key not in EXECUTION and key not in free}
+    kept = {key: value for key, value in values.items() if key not in dropped}
     return hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()
 
 
-_ROW_RECIPES = {}    # id(row config) -> (the config, {free: id}): rows are read many times per decision
+def run_name(config):
+    """A run's name and directory: its stage and the hash of its whole content (all but its name and recipe stamp, the
+    data's identity and the topology included), so a completed run, its checkpoint and its resume are bound to exactly
+    this config."""
+    return f"{config['stage']}-{_content(config, ('name', 'recipe'))}"
 
 
-def row_recipe(row, free=()):
-    """`recipe_id` of a result row's embedded config; for a row that is no release run (no valid config, or a top-level
-    lr or seed other than its config's) an id equal to no other."""
+def recipe_id(config):
+    """The canonical id of ``config``'s evidence: `_content` but `EXECUTION` and `VERIFIED`; readers take runs by it."""
+    return _content(config, EXECUTION + VERIFIED)
+
+
+POINT = ("log2_lr", "seed")    # a curve's points differ in these alone
+
+
+def point_id(config):
+    """``config``'s recipe as (its curve's recipe: `recipe_id` less `POINT`, its log2 lr, its seed): equal for two
+    configs exactly when their recipes are, and a curve's points share the first part."""
+    return _content(config, EXECUTION + VERIFIED + POINT), config["log2_lr"], config["seed"]
+
+
+_ROW_RECIPES = {}    # id(row config) -> (the config, (its recipe id, its point id)): rows are read many times
+
+
+def _row_ids(row):
     config = row.get("config") or {}
-    held, ids = _ROW_RECIPES.get(id(config), (None, None))
+    held, found = _ROW_RECIPES.get(id(config), (None, None))
     if held is not config:
         if len(_ROW_RECIPES) > 100_000:
             _ROW_RECIPES.clear()
-        held, ids = _ROW_RECIPES[id(config)] = (config, {})
-    if free not in ids:
         try:
-            valid = all(row.get(key) == config.get(key) for key in CURVE_FREE)
-            ids[free] = recipe_id(config, free) if valid else object()
+            valid = all(row.get(key) == config.get(key) for key in POINT)
+            found = (recipe_id(config), point_id(config)) if valid else (object(), object())
         except ValueError:
-            ids[free] = object()
-    return ids[free]
+            found = (object(), object())
+        _ROW_RECIPES[id(config)] = (config, found)
+    return found
+
+
+def row_recipe(row):
+    """`recipe_id` of a result row's embedded config; for a row that is no release run (no valid config, or a top-level
+    lr or seed other than its config's) an id equal to no other."""
+    return _row_ids(row)[0]
 
 
 def registered(rows, configs):
@@ -461,19 +488,90 @@ def registered(rows, configs):
     return [row for row in rows if row_recipe(row) in ids]
 
 
+def current(rows, root):
+    """The rows of runs on the data under ``root`` as it is now (`data.manifest_identity`): a rebuilt shard set leaves
+    the runs on the old one out of every decision."""
+    identities = {}
+    kept = []
+    for row in rows:
+        directory = (row.get("config") or {}).get("data_dir", "data")
+        if directory not in identities:
+            identities[directory] = manifest_identity(Path(root) / directory)
+        if (row.get("config") or {}).get("data_identity", "") == identities[directory]:
+            kept.append(row)
+    return kept
+
+
 @cache
 def _grid_templates(stage, protocol):
-    """{curve id: a grid config} of every variant's registered W / L / D / P curves (``protocol`` keys the cache)."""
-    return {recipe_id(c, CURVE_FREE): c for variant in PROTOCOL["variants"] for c in phase_configs(variant, stage, "grid", [])}
+    """Every variant's registered grid configs of ``stage``'s W / L / D / P curves (``protocol`` keys the cache)."""
+    return [c for variant in PROTOCOL["variants"] for c in phase_configs(variant, stage, "grid", [])]
 
 
-def curve_rows(rows, stage, arch, arm, **coordinates):
-    """The rows on ``arch``'s ``arm``'s registered ``stage`` curves at ``coordinates`` (width, depth, duration_factor),
-    in any variant: their recipe is a registered grid config's but for lr and seed."""
-    templates = _grid_templates(stage, json.dumps(PROTOCOL, sort_keys=True, default=repr))
-    ids = {key for key, c in templates.items()
-           if c["arch"] == arch and c["arm"] == arm and all(c[k] == v for k, v in coordinates.items())}
-    return [row for row in rows if row_recipe(row, CURVE_FREE) in ids]
+def curve_runs(rows, stage, arch, arm, points, **coordinates):
+    """The rows of ``arch``'s ``arm``'s registered ``stage`` curve at ``coordinates`` (width, depth, duration_factor), in
+    any variant, at the registered ``points`` {(log2 lr, seed)} only: each a grid config's recipe at that lr and seed
+    (`point_id`)."""
+    curves = {point_id(c)[0] for c in _grid_templates(stage, json.dumps(PROTOCOL, sort_keys=True, default=repr))
+              if c["arch"] == arch and c["arm"] == arm and all(c[k] == v for k, v in coordinates.items())}
+    wanted = {(curve, float(lr), seed) for curve in curves for lr, seed in points}
+    index = _by_curve(rows)
+    return [row for curve in curves for point, row in index.get(curve, ()) if point in wanted]
+
+
+_INDEXES = {}    # id(run list) -> (the list, its length, {curve recipe: [(point, row)]}): readers query one list often
+
+
+def _by_curve(rows):
+    held = _INDEXES.get(id(rows))
+    if held is None or held[0] is not rows or held[1] != len(rows):
+        index = {}
+        for row in rows:
+            if isinstance(point := _point(row), tuple):
+                index.setdefault(point[0], []).append((point, row))
+        if len(_INDEXES) > 64:
+            _INDEXES.clear()
+        held = _INDEXES[id(rows)] = (rows, len(rows), index)
+    return held[2]
+
+
+def _point(row):
+    """A row's `point_id`, its lr as a float (the points' lrs are numbers, not JSON spellings); no release run: unique."""
+    found = _row_ids(row)[1]
+    return (found[0], float(found[1]), found[2]) if isinstance(found, tuple) else found
+
+
+def seed_one(rows, stage, arch, arm, **coordinates):
+    """(the curve's registered seed-1 lrs, its terminal seed-1 runs there): the grid, and once every grid point is
+    terminal (and not all diverged) its extension."""
+    lrs = stage_grid(stage, arch, arm)
+    first = [r for r in curve_runs(rows, stage, arch, arm, {(lr, 1) for lr in lrs}, **coordinates) if analyze.terminal(r)]
+    if {r["log2_lr"] for r in first} == set(lrs):
+        try:
+            extension = extension_lrs(stage, arch, arm, first)
+        except ValueError:    # every grid point diverged: no extension
+            extension = []
+        lrs = [*lrs, *extension]
+        first += [r for r in curve_runs(rows, stage, arch, arm, {(lr, 1) for lr in extension}, **coordinates)
+                  if analyze.terminal(r)]
+    return lrs, first
+
+
+def follow_points(rows, stage, arch, arm, **coordinates):
+    """The (log2 lr, seed) points the seeds phase registers on a curve, from its seed-1 runs once every registered seed-1
+    point (grid and extension) is terminal (ValueError before): gate 2.1's arms seed 1's finite block (and the carried
+    lr at the Engine's target widths) at look 0's seeds, the others seed 1's best ± ½ at seeds 2 and 3."""
+    lrs, first = seed_one(rows, stage, arch, arm, **coordinates)
+    if {r["log2_lr"] for r in first} != set(lrs):
+        raise ValueError(f"{stage} {arch} {arm} {coordinates}: seed 1's registered points are not all terminal")
+    first.sort(key=analyze.log2_lr)
+    if stage == "W" and arm in W_COMPARED_ARMS:
+        chosen = finite_block([r["log2_lr"] for r in first], [analyze.measured_loss(r) for r in first])
+        if arm == "engine" and coordinates["width"] in analyze.target_widths(arch):
+            chosen = sorted({*chosen, analyze.carried_lr(rows, arch)})
+        return {(lr, seed) for lr in chosen for seed in verdicts.drift_seeds(0)}
+    optimum = analyze.best_lr(first)
+    return {(lr, seed) for lr in (optimum - 0.5, optimum, optimum + 0.5) for seed in PROTOCOL["seeds"][1:]}
 
 
 def in_variant(variant, row):
@@ -529,14 +627,15 @@ def target_grid(rows, arch, label, variant):
 
 def target_sp_center(rows, arch, target_params):
     """The W SP optima's linear fit of log2 lr* vs log2 non-embedding params, at ``target_params``: every W width's
-    registered SP curve (`curve_rows`), complete at seed 1 on its grid and extension."""
+    registered SP curve at its registered points only (`seed_one`, `follow_points`), complete at seed 1."""
     points = []
     for width in PROTOCOL["widths"]:
-        values = [r for r in curve_rows(rows, "W", arch, "sp", width=width) if analyze.terminal(r)]
-        lrs = registered_lrs("W", arch, "sp", values)
-        values = [r for r in values if r["log2_lr"] in lrs]
-        if not set(lrs) <= {r["log2_lr"] for r in values if r["seed"] == 1}:
-            raise ValueError(f"{arch} W SP curve at width {width}: its registered seed-1 points are not all in")
+        try:
+            follow = follow_points(rows, "W", arch, "sp", width=width)
+        except ValueError as error:
+            raise ValueError(f"{arch} W SP curve at width {width}: {error}") from error
+        values = seed_one(rows, "W", arch, "sp", width=width)[1]
+        values += [r for r in curve_runs(rows, "W", arch, "sp", follow, width=width) if analyze.terminal(r)]
         by_lr = {}
         for row in values:
             by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row))
@@ -596,14 +695,11 @@ def fitted_role_lrs(rows, arch):
 
 
 def proxy_lr(rows, arch, arm="engine"):
-    """The best lr of P's registered seed-1 curve (`curve_rows`), once every registered point (grid, extension) is
-    terminal."""
-    curve = [r for r in curve_rows(rows, "P", arch, arm) if r["seed"] == 1 and analyze.terminal(r)]
-    lrs = registered_lrs("P", arch, arm, curve)
-    curve = [r for r in curve if r["log2_lr"] in lrs]
-    if {r["log2_lr"] for r in curve} != set(lrs):
+    """The best lr of P's registered seed-1 curve (`seed_one`), once every registered seed-1 point is terminal."""
+    lrs, first = seed_one(rows, "P", arch, arm)
+    if {r["log2_lr"] for r in first} != set(lrs):
         raise ValueError(f"missing {arch} {arm} proxy results: P's registered seed-1 points are not all in")
-    return analyze.best_lr(curve)
+    return analyze.best_lr(first)
 
 
 def derivable(build):
@@ -677,13 +773,19 @@ def registered_configs(variant, stage, rows):
     return configs
 
 
-def curve_point(config, rows, variant):
-    """Whether ``config`` is a W / L / D / P run ``variant`` registers now: one of its grid, extend, seeds or due look
-    phases' configs on the current ``rows`` (each phase once derivable)."""
-    phases = ["grid", "extend", "seeds", *(f"w-seeds-{look}" for look in range(1, len(verdicts.DRIFT_LOOKS))),
-              *(f"kappa-seeds-{look}" for look in range(1, len(verdicts.LOOKS) + 1))]
-    return recipe_id(config) in {recipe_id(c) for phase in phases
-                                 for c in derivable(lambda: phase_configs(variant, config["stage"], phase, rows))}
+CURVE_PHASES = ("grid", "extend", "seeds", *(f"w-seeds-{look}" for look in range(1, len(verdicts.DRIFT_LOOKS))),
+                *(f"kappa-seeds-{look}" for look in range(1, len(verdicts.LOOKS) + 1)))    # a W / L / D / P curve's
+
+
+def registered_runs(rows, variant):
+    """The rows of every run ``variant`` registers now: its W / L / D / P curves' phases, T, X, XT and the parity run
+    (each once derivable); the diagnostic tables and plots read these only."""
+    configs = [c for stage in ("W", "L", "D", "P") for phase in CURVE_PHASES
+               for c in derivable(lambda: phase_configs(variant, stage, phase, rows))]
+    configs += [c for stage in REGISTERED_PHASES for c in registered_configs(variant, stage, rows)]
+    if PROTOCOL["variants"][variant]["parity"]:
+        configs.append(parity_config(variant))
+    return registered(rows, configs)
 
 
 def compared_val_mean(point):
@@ -694,7 +796,7 @@ def compared_val_mean(point):
 
 def seed_designs(variant, results):
     """`analyze.arch_design` per architecture, from the variant's P runs (ValueError when one is undetermined)."""
-    rows = [row for row in _results(results) if in_variant(variant, row)]
+    rows = [row for row in current(_results(results), Path(results).parent) if in_variant(variant, row)]
     return {arch: analyze.arch_design(rows, arch) for arch in ("llama", "deepseek")}
 
 
@@ -807,34 +909,38 @@ PHASES = ("tiny", "gpuresume", "grid", "extend", "seeds", *(f"w-seeds-{look}" fo
 
 
 def generate(variant, stage, phase, results):
-    """The configs ``phase`` registers now (`phase_configs` of ``variant``'s runs in ``results``), named, stamped with
-    their recipe and calibrated from the release root ``results`` lives in."""
-    configs = phase_configs(variant, stage, phase, [row for row in _results(results) if in_variant(variant, row)])
-    calibration_path, shapes = calibration(Path(results).parent)
-    for c in configs:
-        if shapes is not None and c["stage"] in CALIBRATED_STAGES:
-            key = shape_key(c)
-            if key not in shapes:
-                raise ValueError(
-                    f"{calibration_path} lacks shape {key} required by {c['stage']} "
-                    f"{c['arch']} d{c['width']} L{c['depth']}"
-                )
-            c["micro_seqs"] = shapes[key]
-        c.setdefault("stop_at_step", None)
-        c.setdefault("role_lr", {})
-        if not c["name"]:
-            c["name"] = run_name(c)
-        if phase == "gpuresume":
-            mode = "det" if c["deterministic"] else "bf16"
-            kind = "stop" if c["stop_at_step"] else "full"
-            c["name"] = f"gpuresume-{c['arch']}-{mode}-{kind}"
-        c["recipe"] = recipe_id(c)
+    """The configs ``phase`` registers now (`phase_configs` of ``variant``'s current runs in ``results``), calibrated
+    from the release root ``results`` lives in (`calibration`), stamped with their data's identity and recipe, and
+    named by their content (`run_name`)."""
+    root = Path(results).parent
+    configs = phase_configs(variant, stage, phase, [row for row in current(_results(results), root)
+                                                    if in_variant(variant, row)])
+    if any(c["stage"] in CALIBRATED_STAGES for c in configs):
+        calibration_path, shapes = calibration(root)
+        if shapes is None and calibration_path.exists():    # absent: the estimates (no launch takes them)
+            raise ValueError(f"{calibration_path} is stale (its benchmark runs changed): rerun collect --stage 1b")
+        for c in configs:
+            if shapes is not None and c["stage"] in CALIBRATED_STAGES:
+                if (key := shape_key(c)) not in shapes:
+                    raise ValueError(f"{calibration_path} lacks shape {key} required by {c['stage']} "
+                                     f"{c['arch']} d{c['width']} L{c['depth']}")
+                c["micro_seqs"] = shapes[key]
     if phase == "xtransfer-seeds" and not configs:    # the source does not qualify, as in xtarget
         print("xtransfer-seeds: no runs, the retuned grid diverged at every point", file=sys.stderr)
-    names = [c["name"] for c in configs]
-    if len(names) != len(set(names)):
-        raise ValueError(f"duplicate run name in {phase}")
+    configs = [stamped(c, root) for c in configs]
+    if len({c["name"] for c in configs}) != len(configs):
+        raise ValueError(f"duplicate run in {phase}")
     return configs
+
+
+def stamped(config, root):
+    """``config`` as it is listed and trained: defaults the generator owns, its data's identity under ``root``, its
+    recipe and its content name (`run_name`)."""
+    config = {"stop_at_step": None, "role_lr": {}, **config}
+    config["data_identity"] = manifest_identity(Path(root) / config["data_dir"])
+    config["recipe"] = recipe_id(config)
+    config["name"] = run_name(config)
+    return config
 
 
 def phase_configs(variant, stage, phase, rows, archs=ARCHS):
@@ -915,41 +1021,35 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
                                 config["duration_factor"] = factor
                                 config["tokens"] = round(config["tokens"] * factor)
                             configs.append(config)
-    elif phase in ("extend", "seeds") or phase.startswith("w-seeds-"):    # w-seeds-k: gate 2.1's look k (`w_look_seeds`)
+    elif phase in ("extend", "seeds") or phase.startswith("w-seeds-"):    # w-seeds-k: gate 2.1's look k, once reached
         walks = {}
-        templates = {recipe_id(c, CURVE_FREE): c for c in phase_configs(variant, stage, "grid", rows)}
-        for key, template in templates.items():
-            arch, arm, width = template["arch"], template["arm"], template["width"]
-            curve = [r for r in rows if r["seed"] == 1 and row_recipe(r, CURVE_FREE) == key]
-            if not curve:    # nothing of this curve has run
+        for template in phase_configs(variant, stage, "grid", rows):
+            if template["log2_lr"] != stage_grid(stage, template["arch"], template["arm"])[0]:
+                continue    # one per curve
+            arch, arm = template["arch"], template["arm"]
+            coordinates = {key: template[key] for key in ("width", "depth", "duration_factor")}
+            grid = stage_grid(stage, arch, arm)
+            first = [r for r in seed_one(rows, stage, arch, arm, **coordinates)[1] if r["log2_lr"] in grid]
+            if not first:    # nothing of this curve has run
                 continue
-            lrs = registered_lrs(stage, arch, arm, curve)
-            curve = [r for r in curve if r["log2_lr"] in lrs]    # off-grid rows are no part of a curve
             if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
-                if not set(stage_grid(stage, arch, arm)) <= {r["log2_lr"] for r in curve if analyze.terminal(r)}:
-                    raise ValueError(f"{template['name']}: seed 1's grid is incomplete")
-                chosen = extension_lrs(stage, arch, arm, curve)
-                run_seeds = [1]
-            elif stage == "W" and arm in W_COMPARED_ARMS:    # gate 2.1's compared seeds: seed 1's finite grid
-                curve.sort(key=analyze.log2_lr)
-                chosen = finite_block([r["log2_lr"] for r in curve], [analyze.measured_loss(r) for r in curve])
-                if arm == "engine" and width in analyze.target_widths(arch):    # gate 2.1's carried lr
-                    chosen = sorted({*chosen, analyze.carried_lr(rows, arch)})
-                if phase == "seeds":
-                    run_seeds = verdicts.drift_seeds(0)
-                else:
-                    run_seeds = w_look_seeds(walks, rows, arch, arm, int(phase.removeprefix("w-seeds-")))
-            elif phase != "seeds":
-                continue
+                if {r["log2_lr"] for r in first} != set(grid):
+                    raise ValueError(f"{stage} {arch} {arm} {coordinates}: seed 1's grid is not all terminal")
+                points = {(lr, 1) for lr in extension_lrs(stage, arch, arm, first)}    # every point diverged: raises
+            elif phase == "seeds":
+                points = follow_points(rows, stage, arch, arm, **coordinates)
+            elif stage == "W" and arm == "engine":
+                look = int(phase.removeprefix("w-seeds-"))
+                block = {lr for lr, _ in follow_points(rows, stage, arch, arm, **coordinates)}
+                points = {(lr, seed) for lr in block for seed in w_look_seeds(walks, rows, arch, look)}
             else:
-                optimum = analyze.best_lr(curve)
-                chosen = [optimum - 0.5, optimum, optimum + 0.5]
-                run_seeds = PROTOCOL["seeds"][1:]
-            configs += [{**template, "log2_lr": lr, "seed": seed, "name": ""} for lr in chosen for seed in run_seeds]
-    elif phase.startswith("kappa-seeds-"):    # P's Engine arm: look k's seeds at the seed-1 anchor, while k is due
+                continue
+            configs += [{**template, "log2_lr": lr, "seed": seed, "name": ""} for lr, seed in sorted(points)]
+    elif phase.startswith("kappa-seeds-"):    # P's Engine arm: look k's seeds at the seed-1 anchor, once k is reached
         look = int(phase.removeprefix("kappa-seeds-"))
         for arch in ("llama", "deepseek"):
-            lrs = analyze.anchor(rows, arch, "engine")[0] if analyze.kappa_walk(rows, arch).due == look else []
+            walked = analyze.kappa_walk(rows, arch)
+            lrs = analyze.anchor(rows, arch, "engine")[0] if max(walked.due or 0, walked.last) >= look else []
             for lr in lrs:
                 for seed in kappa_seeds(look):
                     configs.append(base_config(variant, "P", arch, "engine", *PROTOCOL["proxy"][arch], lr, seed))
@@ -997,7 +1097,7 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
             variant, "requeue", "llama", "engine", 1024, 8, -8, 1,
             nodes=spec["nodes"], tokens=_requeue_tokens(1024),
         )
-        c.update(name="requeue-llama", ckpt_minutes=5)
+        c.update(ckpt_minutes=5)
         configs.append(c)
     elif phase in ("smoke", "bench"):
         for arch in ("llama", "deepseek"):
@@ -1069,6 +1169,7 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
                                         stage="bench",
                                         micro_seqs=micro,
                                         tokens=60 * c["batch_seqs"] * c["seq"],
+                                        reference={"batch_seqs": c["batch_seqs"], "tokens": 60 * c["batch_seqs"] * c["seq"]},
                                         eval_every=0,
                                         final_eval_tokens=c["batch_seqs"] * c["seq"],
                                     )
@@ -1141,7 +1242,7 @@ def main(argv=None):
     calibration_path, shapes = calibration(root)
     for stage in a.stage:
         configs = generate(a.variant, stage, a.phase, root / "runs")
-        if refusal := next(filter(None, (gates.authorize(c, root) for c in configs)), None):
+        if refusal := next(filter(None, map(gates.authorizer(root), configs)), None):
             sys.exit(f"no {stage} {a.phase} task list: {refusal}")
         for c in configs:
             calibrated = shapes is not None and c["stage"] in CALIBRATED_STAGES

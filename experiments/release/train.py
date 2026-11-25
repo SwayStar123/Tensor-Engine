@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+import importlib
 from dataclasses import asdict
 from datetime import timedelta
 import hashlib
@@ -30,7 +31,7 @@ from torch.distributed.checkpoint.state_dict import (
 )
 import torch.nn.functional as F
 
-from . import arms, gates, sweep
+from . import arms, sweep
 from .config import RunConfig
 from .data import Order, Shards
 
@@ -378,9 +379,30 @@ def _final_config(cfg):
     return {"config": cfg.__dict__, **cfg.__dict__}
 
 
+AUTHORIZE = {"release": "experiments.release.gates", "demos": "experiments.demos.plan",
+             "coupled": "experiments.coupled_optimum"}    # each experiment's registry (its `authorize`)
+
+
+def authorize(config, root):
+    """Why ``config`` may not train under ``root``, or None: its experiment's registry decides (`AUTHORIZE`)."""
+    if config["experiment"] not in AUTHORIZE:
+        return f"no registry for experiment {config['experiment']!r}"
+    return importlib.import_module(AUTHORIZE[config["experiment"]]).authorize(config, root)
+
+
+def topology(cfg, world):
+    """Why the running job is not the topology ``cfg`` names (its nodes and ranks per node), or None."""
+    nodes = int(os.environ.get("SLURM_JOB_NUM_NODES", cfg.nodes))
+    local = int(os.environ.get("LOCAL_WORLD_SIZE", "1"))
+    if (nodes, local, world) != (cfg.nodes, cfg.ranks_per_node, cfg.nodes * cfg.ranks_per_node):
+        return (f"{cfg.name} names {cfg.nodes} nodes of {cfg.ranks_per_node} ranks; the job has {nodes} nodes, "
+                f"{local} ranks per node and {world} in all")
+    return None
+
+
 def main(path):
     cfg = RunConfig.load(path)
-    if refusal := gates.authorize(asdict(cfg), _root()):    # the config this run executes, before any side effect
+    if refusal := authorize(asdict(cfg), _root()):    # the config this run executes, before any side effect
         raise SystemExit(f"no training: {refusal}")
     if cfg.deterministic:
         os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
@@ -388,6 +410,8 @@ def main(path):
     local = int(os.environ.get("LOCAL_RANK", "0"))
     device = torch.device(f"cuda:{local}" if torch.cuda.is_available() else "cpu")
     rank, world, local = _distributed(device)
+    if refusal := topology(cfg, world):    # the recipe's topology (its eval windows' world) is the job's
+        raise SystemExit(f"no training: {refusal}")
     if device.type == "cuda":
         torch.cuda.set_device(device)
     if cfg.batch_seqs % (world * cfg.micro_seqs):

@@ -441,13 +441,14 @@ def test_target_sp_center_requires_the_seed_1_best_and_the_seed_averaged_minimum
     falling = {**dict(zip(GRID, (1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6))), -12.5: 0.8, -12.0: 0.9}    # extended, still an edge
     with pytest.raises(ValueError, match="lacks a finite interior optimum"):
         sweep.target_sp_center(_w_sp(falling, {}), "llama", 2**20)
-    with pytest.raises(ValueError, match="registered seed-1 points are not all in"):    # the extension not run
+    with pytest.raises(ValueError, match="seed 1's registered points are not all terminal"):    # the extension not run
         sweep.target_sp_center(_w_sp({lr: loss for lr, loss in falling.items() if lr in GRID}, {}), "llama", 2**20)
     with pytest.raises(ValueError, match="lacks a finite interior optimum"):    # a diverged neighbour of the seed-1 best
         sweep.target_sp_center(_w_sp(seed_1, {-10.5: None, -10.0: 1.0, -9.5: 1.1}), "llama", 2**20)
 
 
 def test_a_config_edit_before_medium_keeps_the_shared_proxy_runs(tmp_path, monkeypatch):
+    """An execution edit (micro-batch, compile) between the variants leaves the shared P runs MEDIUM's evidence."""
     _finish(tmp_path, sweep.generate("small", "P", "grid", tmp_path / "runs"))
     _finish(tmp_path, sweep.generate("small", "W", "grid", tmp_path / "runs"))
     small_seeds = sweep.generate("small", "P", "seeds", tmp_path / "runs")
@@ -461,7 +462,9 @@ def test_a_config_edit_before_medium_keeps_the_shared_proxy_runs(tmp_path, monke
     assert all(sweep.in_variant("medium", row) for row in rows if row["stage"] == "P")
     assert not any(sweep.in_variant("medium", row) for row in rows if row["stage"] == "W")    # the variants' W differ in tokens
     medium_seeds = sweep.generate("medium", "P", "seeds", tmp_path / "runs")
-    assert medium_seeds and [c["name"] for c in medium_seeds] == [c["name"] for c in small_seeds]
+    # the shared P runs stay MEDIUM's evidence: the same follow-up recipes, now named for the edited execution
+    assert medium_seeds and [c["recipe"] for c in medium_seeds] == [c["recipe"] for c in small_seeds]
+    assert {c["name"] for c in medium_seeds}.isdisjoint(c["name"] for c in small_seeds)
 
 
 def test_advance_prints_only_the_plan_that_advance_sh_parses(tmp_path, capsys):
