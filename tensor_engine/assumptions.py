@@ -355,6 +355,10 @@ class NotDerived(ParamIssue):
     """Coefficients the theory does not determine."""
 
 
+class ScopedNotDerived(NotDerived):
+    """Coefficients the theory does not determine, of its parameters' rules alone (`verification.verified`)."""
+
+
 class NotMaximal(ParamIssue):
     """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule);
     ``fix``: the design change that attains them."""

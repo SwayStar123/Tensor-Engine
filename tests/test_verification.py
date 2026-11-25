@@ -166,3 +166,17 @@ def test_the_summary_names_the_parameters_at_each_level(mlp):
     assert lines[0] == verification.counts(undetermined)
     w_h1 = "W_h1 [" + " ".join(c for c in rules["W_h1"].verification if c != "lr") + "]"
     assert lines[1:] == [f"stated: {', '.join(w_h1 if n == 'W_h1' else n for n in rules)}", "undetermined: W_h1 [lr]"]
+
+
+def test_a_parameter_issue_reaches_every_rule_and_a_scoped_one_only_its_own(mlp):
+    """A `NotDerived` naming one parameter still marks every rule (the LP couples them); a `ScopedNotDerived` (a
+    meeting of change copies, `solve._unresolved_meetings`) only the rules it names."""
+    from tensor_engine.assumptions import NotDerived, ScopedNotDerived
+    d, rules = mlp
+    name = next(iter(rules))
+    issues = [NotDerived("unresolved: shared", (name,)), ScopedNotDerived("unresolved: scoped", (name,))]
+    found = verification.statuses(replace(d, issues=[*d.issues, *issues]), rules, ())
+    assert all("unresolved: shared" in v.issues for coefficients in found.values() for v in coefficients.values())
+    assert {rule for rule, coefficients in found.items()
+            if any("unresolved: scoped" in v.issues for v in coefficients.values())} == {name}
+    assert len(rules) > 1

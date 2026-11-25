@@ -87,10 +87,11 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
-                          Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
-                          Verdict, attained_change_uncancelled, attained_divisors, beside, entry_name, held,
-                          joint_rule, name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
+                          Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, ScopedNotDerived,
+                          Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors, beside,
+                          entry_name, held, joint_rule, name_fields, nested_share, non_lazy_tensors,
+                          nondegenerate_reads, one_sided_gradient_coefficients, previous_solve_fixed_point,
+                          readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
@@ -269,7 +270,7 @@ class Build:
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
     # the tensors whose non-lazy row reads their identity stream's start change (`_carry`) -> the streams
     carried_reads: dict = field(compare=False)
-    met: dict = field(compare=False)    # the tensors where two copies of one source's change meet -> the sources
+    met: dict = field(compare=False)    # the tensors whose row meets two copies of one source's change -> the sources
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -466,7 +467,7 @@ class Derivation(DesiderataReport):
     uncertified_exchanges: dict[tuple[str, ...], str] = field(default_factory=dict)    # the others' params -> why
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
-    met: dict[str, str] = field(default_factory=dict)    # `Build.met`, raised unresolved (`_unresolved_meetings`)
+    met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
 
     @property
     def settled(self) -> bool:
@@ -1321,16 +1322,19 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
-def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
-    """Where copies of one change meet (`Derivation.met`) they can cancel: the row reads no lower bound of it, so the
-    rules it binds (upstream of it and bound by non_lazy) are a bound, not derived."""
+def _unresolved_meetings(d: Derivation) -> list[ScopedNotDerived]:
+    """Where copies of one change meet (`Derivation.met`) they can cancel, so that row reads no lower bound of it. The
+    rules it can bind are marked: which rows bound a rule is not recorded, so every non_lazy-bound parameter upstream
+    of it (an over-approximation)."""
     bound = set(d.bound.get("non_lazy", ()))
     found = []
     for name, sources in d.met.items():
         params = sorted(bound & {op.param.name for op in Graph.upstream_ops((d.graph.tensors[name],)) if op.param})
         if params:
-            found.append(NotDerived(f"unresolved: copies of {sources}'s change meet at {name} and may cancel "
-                                    "(premise: change copies not cancelling)", tuple(params)))
+            found.append(ScopedNotDerived(
+                f"unresolved: {', '.join(params)}, bound by {name}'s non-lazy row: copies of the change of "
+                f"{', '.join(sources)} meet there and may cancel (premise: change copies not cancelling)",
+                tuple(params)))
     return found
 
 
@@ -1524,9 +1528,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     non_lazy = "non_lazy" in a.desiderata
     starts = identity_streams(graph) if non_lazy else frozenset()
     seeds = _feeding(starts)
-    carried_of: dict[Tensor, tuple] = {}
+    carried_of: dict[Tensor, _Carried] = {}
     carried_reads: dict[str, str] = {}
-    met: dict[str, str] = {}
+    met: dict[str, tuple[str, ...]] = {}
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
@@ -1707,21 +1711,25 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
             if out in seeds and op.param is not None and whole and None not in exact_inputs:
                 # its own update's change alone: what its inputs' changes build reads their bounds
-                carried_of[out] = (name,), {c: at_exact[c] if c in (Channel.SHARED, Channel.LOCAL) else []
-                                            for c in CHANNELS}
+                carried_of[out] = _Carried((f"parameter {name}",), {
+                    c: at_exact[c] if c in (Channel.SHARED, Channel.LOCAL) else [] for c in CHANNELS}, ())
             at_exact = at_exact if with_desiderata else None
         learns = non_lazy and not _in_stream(op) and attained
-        meeting = ()
-        if learns and op.param is None and id(op) not in maps and any(terms.values()):     # (none: it carries none)
-            meeting = _carry(op, operand_xs, carried_of, ctx, exact)
-        start_terms = [] if op.param is not None or out not in carried_of else [
-            term for terms in carried_of[out][1].values() for term in terms]
+        has_change = any(terms.values())       # (an op that never changes carries none)
+        if learns and whole and op.param is None and id(op) not in maps and has_change:
+            nonzero = {t: None if init_zero[t] else exact[t] for t in op.inputs}    # (a zero input: no scale read)
+            carried = _carry(op, operand_xs, carried_of, ctx, nonzero)
+            if carried is not None:
+                carried_of[out] = carried
+        carried = carried_of.get(out) if op.param is None else None
+        start_terms = [term for terms in carried.change.values() for term in terms] if carried else []
         if with_desiderata and learns:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP] + start_terms
             if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
-                carried_reads[out.name] = ", ".join(t.name for t in starts if t.name in carried_of[out][0])
-            if meeting:
-                met[out.name] = ", ".join(meeting)
+                carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
+                                                    if s.startswith("stream "))
+            if carried and carried.met:
+                met[out.name] = carried.met
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
             for f in init if own else ():
@@ -1739,13 +1747,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             ctx.le(prop, ONE, f"stream {stream}'s init-map change is O(1) per step", RowSource("bound", prop_var))
             ctx.le(grown, ONE, f"stream {stream}'s grown-map change is O(1) per step", RowSource("bound", grown_var))
             if out in starts and claims_ok and op.param is None:
-                feeds = [t for t in rules.operands(op) if t in carried_of]
-                start = _attained_runs(op, operand_xs, {t: carried_of[t][1] for t in feeds}, ctx, exact)
+                start = _carry(op, operand_xs, carried_of, ctx, exact) or _Carried((), {}, ())
                 # every view of the stream carries it as the stream's variables take it: init-map change in Sprop
-                sources = tuple(dict.fromkeys((out.name, *(s for t in feeds for s in carried_of[t][0]))))
-                carried_of[out] = sources, {**{c: [] for c in CHANNELS}, Channel.PROP: start[Channel.PROP],
-                                            Channel.PROP_GROWN: [term for c in CHANNELS if c != Channel.PROP
-                                                                 for term in start[c]]}
+                carried_of[out] = _Carried((f"stream {out.name}", *start.sources), {
+                    **{c: [] for c in CHANNELS}, Channel.PROP: start.change.get(Channel.PROP, []),
+                    Channel.PROP_GROWN: [term for c in CHANNELS if c != Channel.PROP
+                                         for term in start.change.get(c, ())]}, start.met)
             elif Graph.stream_of(out) in carried_of:
                 carried_of[out] = carried_of[Graph.stream_of(out)]
             change[out] = {**NO_CHANGE, Channel.PROP: prop, Channel.PROP_GROWN: grown}
@@ -8086,20 +8093,28 @@ def _feeding(starts) -> set[Tensor]:
     return found
 
 
-def _carry(op: Op, xs: list, carried_of: dict[Tensor, tuple], ctx, exact: dict) -> tuple[str, ...]:
-    """Into ``carried_of`` (a tensor -> the sources of the attained change it carries, that change per channel): a
-    parameter-free op's, by its rule from its operands' at exact scales (`_attained_runs`). Every view of an identity
-    stream is its start plus the blocks' writes, so the start's change reaches it whole. Two operands carrying one
-    source's change can cancel (``h - h``; a product too, ``x * (1 / x)``) unless the op puts them in disjoint slots
-    (`Primitive.joins_operands`): their part is withheld and the sources returned (`Build.met`)."""
-    reads = [(t, *carried_of[t]) for t in rules.operands(op) if t in carried_of]
+class _Carried(NamedTuple):
+    """An attained change a tensor carries (`_carry`)."""
+    sources: tuple[str, ...]    # whose changes: "parameter <name>" (its own update's), "stream <start>" (its start's)
+    change: dict                # their part of its change, per channel (empty where withheld)
+    met: tuple[str, ...]        # the sources two copies of which met here or upstream: no lower bound of them
+
+
+def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dict) -> _Carried | None:
+    """``op``'s attained change from its operands' (`carried_of`), by its rule at exact scales (`_attained_runs`; an
+    exactly zero input has none, so a product with it carries nothing). Every view of an identity stream is its start
+    plus the blocks' writes, so the start's change reaches it whole. Two copies of one source's change can cancel where
+    an op sums them (`Primitive.sums_operands`: ``h - h``) or multiplies them (``x * (1 / x)``), and no other op is
+    shown not to, but one placing its operands in disjoint slots (`Primitive.joins_operands`): withheld, met."""
+    reads = [carried_of[t] for t in rules.operands(op) if t in carried_of]
     if not reads:
-        return ()
-    sources = [s for _, names, _ in reads for s in names]
-    met = () if primitives.of(op).joins_operands else tuple(dict.fromkeys(s for s in sources if sources.count(s) > 1))
-    kept = {t: change for t, names, change in reads if not set(names) & set(met)}
-    carried_of[op.output] = tuple(dict.fromkeys(sources)), _attained_runs(op, xs, kept, ctx, exact) if kept else {}
-    return met
+        return None
+    sources = [s for carried in reads for s in carried.sources]
+    twice = () if primitives.of(op).joins_operands else (s for s in sources if sources.count(s) > 1)
+    met = tuple(dict.fromkeys((*twice, *(s for carried in reads for s in carried.met))))
+    kept = {t: carried_of[t].change for t in rules.operands(op) if t in carried_of
+            and not set(carried_of[t].sources) & set(met)}
+    return _Carried(tuple(dict.fromkeys(sources)), _attained_runs(op, xs, kept, ctx, exact) if kept else {}, met)
 
 
 def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:

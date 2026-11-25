@@ -25,13 +25,11 @@ on cl-train-v44 with #421 restored.
 - **A sphere layer before a zero-init MLP** (4, along width): a step-0 crossover the engine's onset orders predict
   (`onset.orders`: n^-1, n^-3/2 at step 0, then the steady init reading); the fuzzer compares with the steady one.
   A referee reading, not a coefficient.
-- **A gainless pre-norm stack** (seed 430; Adam / Lion / Adafactor): the norm's change along depth +0.6 to +0.8.
-  `non_lazy` read a parameter-free op's own change as the stream's init-map change alone (Sprop), capping the
-  embedding's init at L^-1/2. On an identity stream (`roles.identity_streams`; never behind a map) every view is the
-  start plus the blocks' writes, so the parameters' exact changes now reach such rows through the parameter-free ops'
-  rules (stated: the writes do not cancel them). Where two copies of one change meet (`x - roll(x)`, `x_L - x_0`) they
-  can cancel: no bound is read, and the rules the non-lazy rows bind upstream carry an unresolved issue naming that.
-  Init 1 over the 16-config grid; the plain and the biased pooled stack conform along depth.
+- **A gainless pre-norm stack** (seed 430): the norm's change along depth +0.6 to +0.8. `non_lazy` read a
+  parameter-free op's own change as Sprop alone, capping the embedding's init at L^-1/2. On an identity stream every
+  view is the start plus the blocks' writes, so the parameters' exact changes now reach such rows through the
+  parameter-free ops' rules. Where two copies of one change meet they can cancel: those rows read no bound and the
+  rules they can bind carry an unresolved issue. Init 1 over the 16-config grid; both tested stacks conform.
 - **Full Kimi K3's deeper-build graph check** (KDA gradients 5e-8 relative off on one draw): roundoff, by precision
   scaling (`roundoff`: 8 and 20 bits fewer, growth 0.46 bits off the line within 3.6, the difference 1.7 estimated
   sigmas within 21). Limits: a well-conditioned entry is held to 1e-8 relative (a 5e-9 mismatch passes), an

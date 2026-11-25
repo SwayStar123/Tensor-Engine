@@ -131,12 +131,13 @@ def roll(x):
 
 
 BEFORE = {    # between the embedding and the stream
-    "none": lambda stack, e: e,
-    "scale": lambda stack, e: e * stack.factor,
-    "roll": lambda stack, e: roll(e),
-    "difference": lambda stack, e: e - roll(e),
-    "relu_difference": lambda stack, e: torch.relu(e) - e,
-    "linear": lambda stack, e: stack.pre(torch.relu(e)),
+    "none": lambda stack, e, ids: e,
+    "scale": lambda stack, e, ids: e * stack.factor,
+    "roll": lambda stack, e, ids: roll(e),
+    "difference": lambda stack, e, ids: e - roll(e),
+    "relu_difference": lambda stack, e, ids: torch.relu(e) - e,
+    "linear": lambda stack, e, ids: stack.pre(torch.relu(e)),
+    "tied": lambda stack, e, ids: e - stack.embed(torch.roll(ids, 1, -1)),     # one table read twice
 }
 BODIES = {    # between the stream and the block's write `proj`
     "norm": lambda block, x: block.norm(x),
@@ -147,6 +148,7 @@ BODIES = {    # between the stream and the block's write `proj`
     "difference": lambda block, x: x - roll(x),
     "relu_difference": lambda block, x: torch.relu(x) - x,
     "again": lambda block, x: (x - roll(x)) + roll(x),
+    "square": lambda block, x: x * x,
 }
 HEADS = {"last": lambda x, x0: x, "skip": lambda x, x0: x - x0}    # what the head reads: the stream, or x_L - x_0
 
@@ -173,7 +175,7 @@ def stack(before="none", body="norm", head="last"):
             self.register_buffer("factor", torch.full((6, 1), 2.0))
 
         def forward(self, ids):
-            x0 = x = BEFORE[before](self, self.embed(ids))
+            x0 = x = BEFORE[before](self, self.embed(ids), ids)
             for block in self.blocks:
                 x = block(x)
             return self.head(HEADS[head](x, x0))
@@ -208,27 +210,43 @@ def test_an_op_reading_an_unattained_claim_ends_the_chain(monkeypatch):
     assert carried_kinds("chain") == ([], [])
 
 
-def test_an_op_with_no_change_carries_none():
-    """A zero op's output never changes: it carries no copy, so adding it meets nothing."""
+def zeroed(product):
+    """A gainless block whose write reads the norm plus a zero op of it (``product``: times it, beside another
+    input's map)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
     normed = g.norm(h, "pre", gain=False)
-    written = g.add(normed, g.zero(normed, "z"), "w")
+    zero = g.zero(normed, "z")
+    written = (g.add(g.mul(normed, zero, "m"), g.linear(g.input("aux", g.dim("aux")), d, "side"), "w") if product
+               else g.add(normed, zero, "w"))
     g.loss(g.linear(g.residual(h, g.linear(written, d, "W"), "res"), vocab, "unembed"))
-    derivation = derive_for(g, ADAM)
+    return derive_for(g, ADAM)
+
+
+def test_an_op_that_never_changes_carries_no_copy():
+    """The zero op's output never changes: adding it to the norm meets no second copy of the start's change."""
+    derivation = zeroed(False)
     assert derivation.carried_reads == {"pre": "stream", "w": "stream"} and derivation.met == {}
 
 
-# (before, body, head) -> where copies of one source's change meet (op -> sources), and the rules marked: those the
-# non-lazy rows bound upstream of a meeting (the skip's: the block's write, which its row reads)
+def test_a_product_with_an_exact_zero_carries_nothing():
+    """norm * 0 never changes: its change read at the zero's scale would be an upper bound, so none is carried."""
+    derivation = zeroed(True)
+    assert derivation.carried_reads == {"pre": "stream"} and derivation.met == {}
+
+
+EMBED, STREAM = "parameter embed.weight", "stream blocks.stream"
+# (before, body, head) -> where copies of one source's change meet, at the op and every row below it (op -> sources),
+# and the rules marked: the non_lazy-bound parameters upstream of such a row
 MEETINGS = {
-    ("none", "difference", "last"): ({"sub": "blocks.stream, embed.weight"}, {"embed.weight"}),
-    ("none", "again", "last"): ({"sub": "blocks.stream, embed.weight", "add": "blocks.stream, embed.weight"},
-                                {"embed.weight"}),
-    ("difference", "norm", "last"): ({"sub": "embed.weight"}, {"embed.weight"}),
-    ("relu_difference", "norm", "last"): ({"sub": "embed.weight"}, {"embed.weight"}),
-    ("none", "norm", "skip"): ({"sub": "embed.weight"}, {"blocks.0.proj.weight"}),
+    ("none", "difference", "last"): ({"sub": (STREAM, EMBED)}, {"embed.weight"}),
+    ("none", "again", "last"): ({"sub": (STREAM, EMBED), "add": (STREAM, EMBED)}, {"embed.weight"}),
+    ("none", "square", "last"): ({"mul": (STREAM, EMBED)}, {"embed.weight"}),
+    ("difference", "norm", "last"): ({"sub": (EMBED,), "blocks_0_norm": (EMBED,)}, {"embed.weight"}),
+    ("relu_difference", "norm", "last"): ({"sub": (EMBED,), "blocks_0_norm": (EMBED,)}, {"embed.weight"}),
+    ("tied", "norm", "last"): ({"sub": (EMBED,), "blocks_0_norm": (EMBED,)}, {"embed.weight"}),
+    ("none", "norm", "skip"): ({"sub": (EMBED,)}, {"blocks.0.proj.weight"}),
     ("none", "concat", "last"): ({}, set()),
     ("none", "norm", "last"): ({}, set()),
 }
@@ -236,8 +254,9 @@ MEETINGS = {
 
 @pytest.mark.parametrize("case", MEETINGS)
 def test_where_copies_of_one_change_meet_the_rules_they_bind_are_left_unresolved(case):
-    """Copies can cancel where they meet (before the stream, inside a block, x_L - x_0; a tainted output meets again):
-    the row reads no lower bound, and the rules it can bind carry an issue naming the premise; the head's does not."""
+    """Copies can cancel where they meet (a sum or a product; before the stream, in a block, a tied table, x_L - x_0;
+    a met output meets again): those rows read no lower bound, and the rules they can bind carry an issue naming the
+    premise; the head's never does."""
     derivation = derive_for(stack(*case), ADAM)
     met, marked = MEETINGS[case]
     assert derivation.met == met
