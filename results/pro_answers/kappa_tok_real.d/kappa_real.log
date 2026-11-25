@@ -1,0 +1,8 @@
+seed 0: a_real 0.68674 a_int 0.14393 b 0.0006396  kappa_real 0.0009314 (held-row se nan%)  kappa_int 0.004444  19.7 min 3.20 GB
+seed 1: a_real 0.60185 a_int 0.14171 b 0.00061071  kappa_real 0.001015 (held-row se nan%)  kappa_int 0.00431  19.7 min 3.16 GB
+seed 2: a_real 0.74843 a_int 0.14836 b 0.00064071  kappa_real 0.0008561 (held-row se 8.9%)  kappa_int 0.004319  19.6 min 3.10 GB
+seed 3: a_real 0.56285 a_int 0.14351 b 0.00063499  kappa_real 0.001128 (held-row se 11.2%)  kappa_int 0.004425  19.5 min 3.08 GB
+seed 4: a_real 0.5186 a_int 0.13914 b 0.000599  kappa_real 0.001155 (held-row se 9.8%)  kappa_int 0.004305  19.1 min 3.08 GB
+seed 5: a_real 0.5722 a_int 0.15112 b 0.00067039  kappa_real 0.001172 (held-row se 6.3%)  kappa_int 0.004436  18.8 min 3.09 GB
+kappa_real: pooled 0.001028 +- 5.7e-05 (5.5%, batch jackknife, 6 batches); per-batch sd 12.5%
+kappa_int (hybrid, diagnostic): pooled 0.004374 +- 2.8e-05 (0.6%, batch jackknife, 6 batches); per-batch sd 1.6%

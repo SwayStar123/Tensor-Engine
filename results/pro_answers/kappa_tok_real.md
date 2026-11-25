@@ -1,5 +1,9 @@
 # tok.weight kappa on real tokens at 256 x 32: three Gram passes in place of per-id two-row problems
 
+**kappa_tok (dense proxy, FineWeb-Edu stream, actual next tokens as held targets) = 1.03e-3 +- 5.5% (6 batches).**
+Each 256 x 32 batch with 32 held rows takes 20 min and 3.2 GB on one core; the per-id route took ~4 CPU-days per held
+row.
+
 Builds on `kappa_tok_jvp.md` (its formula, units, hypotheses and the referee's verdict). Scripts and logs:
 `kappa_tok_real.d/` (`joint.py` the method). Labels: P proved, N numerical (error source given), H heuristic.
 
@@ -53,39 +57,48 @@ Gram of the recursion started from the tangent Gram o_v o_v^T (xi on every occur
 
 | check | result | label |
 |---|---|---|
+| **Gold standard** (independent referee, `kappa_tok_real_referee.md`): materialised dense Llama at n = 256..2048, independent per-id tangents, vs joint.ab on a 3-row batch (cross-row, three-row, repeated and single ids) | cross Gram x sqrt(n) flat at 1.00-1.04 (claim 1); a, b within 1.5% / 1.0% and x within 0.7-0.9% at every n, inside seed noise (claim 2); per-id V' within -1.3..+1.6% (claim 3); a shared tangent is off by +200% (a); end to end (actual Adam step on the summed gradient, sampled readout, n = 512, 300 seeds): a +2.3% +- 2.6%, b +0.27% +- 0.5% | N |
 | Small batch (3 step rows: an id in two rows, a within-row repeat, a single), joint vs `limit_tok.ab` (one recursion per id over every row holding it, S = 2048) | a 4.5634e-3 vs 4.5783e-3 (-0.3%), b 8.5689e-5 vs 8.5678e-5 (+0.01%), V' 2.321 / 2.137 / 1.124 vs 2.315 / 2.137 / 1.125, x rel. diff 7.5e-4; S = 64 seeds within 0.2% (`check_small.log`) | N |
 | Several held rows jointly vs one at a time | per row a, b within 0.13% / 0.25% (`check_multi.log`) | N |
 | B = 1 pattern library (64 patterns, one Zipf target draw each, paired) | a +0.08% +- 0.06%, b -0.01% +- 0.04% (per pattern rms 0.9% / 0.4%); kappa 9.173e-3 vs 9.181e-3 (`check_b1.log`) | N |
-| Uniform tokens, B = 256 x 32, 32 held rows, vs the library's B = 256 strata at each row's m | a ratio 1.001 (se 0.12: a's per-row CV is 0.7), b 0.988 +- 0.012, kappa 7.761e-3 vs 7.858e-3 at these m (library law 7.848e-3) (`check_uniform.log`) | N |
+| Uniform tokens, B = 256 x 32, 32 held rows, vs the library's B = 256 strata at each row's m | a ratio 1.001 +- 12% (a's per-row CV is 0.7, so this constrains a only weakly), b 0.988 +- 1.2%, kappa 7.761e-3 vs 7.858e-3 at these m (library law 7.848e-3) (`check_uniform.log`) | N |
 | Same real batch, held row 0 alone (S3 = 1024, float64) vs in 32 held rows (S3 = 256, float32) | a +0.08%, b +0.08% | N |
 
 ## 4. Real tokens (FineWeb-Edu GPT-2 ids, random 33-token windows; 256 step rows, 32 held rows; S = 64, 64, 256)
 
-| batch | coincident held positions / ids / step occurrences | a | b | kappa | a_real | kappa_real |
-|---|---|---|---|---|---|---|
-| seed 0 | 698 / 275 / 3875 | 0.14393 | 6.396e-4 | 4.444e-3 +- 2.6% | 0.6867 | 9.31e-4 |
-| seed 0, MC seed 1 | same | 0.14388 | 6.397e-4 | 4.446e-3 | 0.6869 | 9.31e-4 |
-| seed 1 | 664 / 298 / 3801 | 0.14171 | 6.107e-4 | 4.310e-3 +- 3.6% | 0.6019 | 1.015e-3 |
-| two batches | | 0.1428 | 6.25e-4 | **4.38e-3 +- 2.2%** | 0.644 | **9.7e-4** |
+**Headline: kappa_tok = 1.03e-3 +- 5.5%** (batch jackknife over 6 batches, distinct seeds) under `DataLaw.stream`:
+targets are the inputs shifted, so the held targets are the held rows' actual next tokens (a_real).
 
-(+- : the batch's 32 held rows, delta method; per held row CV a 0.21, b 0.17. The two batches differ by 3%, within that
-error, so the step batch adds little beyond the held rows; two batches cannot resolve it. `summary.log`.) 68% of held
-positions are coincident (15% under uniform tokens), so a is 8.2x and b 4.6x the uniform B = 256 values, and kappa
-is 0.56x the uniform 7.85e-3.
+| batch seed | a_real | b | kappa_real (held-row se) | a_int | kappa_int (hybrid) |
+|---|---|---|---|---|---|
+| 0 | 0.6867 | 6.396e-4 | 9.31e-4 (n/a) | 0.14393 | 4.44e-3 |
+| 1 | 0.6019 | 6.107e-4 | 1.015e-3 (n/a) | 0.14171 | 4.31e-3 |
+| 2 | 0.7484 | 6.407e-4 | 8.56e-4 (8.9%) | 0.14836 | 4.32e-3 |
+| 3 | 0.5629 | 6.350e-4 | 1.128e-3 (11.2%) | 0.14351 | 4.43e-3 |
+| 4 | 0.5186 | 5.990e-4 | 1.155e-3 (9.8%) | 0.13914 | 4.31e-3 |
+| 5 | 0.5722 | 6.704e-4 | 1.172e-3 (6.3%) | 0.15112 | 4.44e-3 |
+| pooled (sum b / sum a) | | | **1.028e-3 +- 5.7e-5** | | 4.374e-3 +- 0.6% |
 
-a integrates the held targets over the unigram law (the probe's convention, `_Classes.gain`); a_real uses each held
-row's actual next tokens, which share bigrams with the step rows, so it is ~4.5x larger and kappa_real ~4.5x smaller.
-Which one the engine's kappa should use is a data-law question, not settled here.
+(`kappa_real.log`; x per batch on disk in `kappa_tok_real.d/x/`, not committed.) The spread is in a_real. Per batch, kappa_real varies by 12.5% (sd). The held-row se is 6-11% per
+batch: per-row a_real was saved from seed 2 on; seeds 0-1 predate it and enter only at batch level. So 32 held rows
+already explain most of the batch spread. b is stable: per held row CV 0.17, per batch sd 4.0%. A second MC seed on
+batch 0 moved every number by <= 0.06%. 68% of held positions coincide with a step id; under uniform tokens it is 15%.
+
+- **kappa_int is a diagnostic, not a kappa.** It is a hybrid: actual next tokens as step targets, held targets
+  integrated over the unigram law. It matches neither `DataLaw.stream` nor an i.i.d. `from_counts` law. It is 4.3x
+  kappa_real because of the bigram correlation: a held position's next token is often a target that follows the same
+  id in the step rows, and this dominates a_real.
+- **The derivation is unchanged.** The readout is untied and independent of the held targets, so Stein's identity and
+  r0 = 1/K - e_y still hold for targets that depend on the input; b does not depend on the held targets.
 
 ## 5. Cost
 
 - Per batch (256 x 32 step, 32 held rows, one core): pass 1 ~7 min, pass 2 ~8 min, pass 3 ~4.5 min; 20 min, 3.2 GB RSS
   (`real_0_h32.log`). Pass 1 and 2 scale as (positions)^2 x S; pass 3 as rows x held rows x S3. The previous route:
   ~4 CPU-days per replica (one held row).
-- Production: kappa to +-1% (sampling of held rows and step batches; MC ~0.1%) needs ~10 batches of 256 x 32 with 32
-  held rows if the between-batch spread stays at the held-row level: ~3.3 CPU-hours, one batch per core (<= 3.2 GB,
-  20 min each, under the 30-min job cap), e.g. `run_real.py <seed> 64 64 256 256 32` for seeds 2..11. More held rows
-  per batch cost pass 3 time (270 s at 32) and pass 1 time (positions^2), not pass 2. Run 8+ batches to measure the
-  between-batch component before trusting the +-1%.
+- Six batches: 19-20 min each, 3.1-3.2 GB, two at a time on one core each.
+- Production price: kappa_real's error falls as 13% / sqrt(batches). +-2% needs ~40 batches, about 13 CPU-hours.
+  +-1% needs ~160 batches (~53 CPU-hours), or proportionally more held rows per batch. Held rows cost pass 3
+  (~8 s each) and pass 1 (positions^2), not pass 2.
 - The first real run (`real_0_64.log`, one held row, S3 = 1024, float64 pass 3 of an earlier draft) took 32 min, 15 of
   them in that pass 3; the shipped pass 3 is float32 and draws all held rows at once.

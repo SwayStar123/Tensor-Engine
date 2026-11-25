@@ -1,7 +1,7 @@
 """tok.weight's limit a, b on one real-token batch (FineWeb-Edu GPT-2 ids, the measured stream): rows step rows (256)
 and held held rows (1), random windows of 33 tokens (inputs w[:-1], targets w[1:]); or, with --uniform, the arm (d)
 probe's law (uniform ids, Zipf targets). S1 S2 S3: draws per layer of joint.ab's passes; --mc: the MC seed (default:
-the batch seed). Usage: run_real.py seed S1 S2 S3 [--uniform] [--mc=SEED] [rows [held]]"""
+the batch seed). Saves per held row (a, b, a_real); x (float32) to x/. Usage: run_real.py seed S1 S2 S3 [--uniform] [--mc=SEED] [rows [held]]"""
 import json, math, resource, sys, time
 import numpy as np
 import torch
@@ -43,3 +43,4 @@ info = {"seed": seed, "mc_seed": mc, "samples": [s1, s2, s3], "law": "uniform id
 print(json.dumps(info), flush=True)
 tag = f"{'uniform' if uniform else 'real'}_{rows}x{held}_{seed}_{mc}_{s1}_{s2}_{s3}"
 torch.save({**info, "per_row": r["per_row"], "detail": r["detail"]}, f"{HERE}/run_{tag}.pt")
+torch.save({"x": r["x"].float(), "labels": r["labels"]}, f"{HERE}/x/x_{tag}.pt")       # ~13 MB, not committed

@@ -317,7 +317,7 @@ def ab(step_ids, step_targets, held_ids, law: torch.Tensor, arch, samples: tuple
        omega=math.sqrt(256 / 3), eta=1.0, eps=1e-8, n_base=256, log=print) -> dict:
     """a, b of one batch in the limit (module docstring): step rows (B, P), held rows (H, P); ``samples`` = (pass 1,
     pass 2, pass 3) draws per layer. a integrates the held targets over ``law`` (given ``held_targets``, a_real uses
-    them); per_row: each held row's (a, b)."""
+    them); per_row: each held row's (a, b, a_real) (a_real nan without ``held_targets``)."""
     K = len(law)
     rows, p = step_ids.shape
     n = rows * p
@@ -350,9 +350,12 @@ def ab(step_ids, step_targets, held_ids, law: torch.Tensor, arch, samples: tuple
     labels = torch.unique(y)
     x = eta * omega * hs @ (y[:, None] == labels[None]).double()
     out["a"], out["b"] = L.gain_curvature(x, law, labels)
-    out["per_row"] = [L.gain_curvature(xr, law, labels) for xr in x.view(len(held_ids), p, -1)]
+    real = torch.full((len(x),), math.nan, dtype=torch.float64)
     if held_targets is not None:
-        real = (held_targets.reshape(-1)[:, None] == labels[None]).double()
-        out["a_real"] = float(((x * real).sum(1) - x.sum(1) / K).mean())
+        hit = (held_targets.reshape(-1)[:, None] == labels[None]).double()
+        real = (x * hit).sum(1) - x.sum(1) / K
+        out["a_real"] = float(real.mean())
+    out["per_row"] = [(*L.gain_curvature(xr, law, labels), float(ar.mean()))
+                      for xr, ar in zip(x.view(len(held_ids), p, -1), real.view(len(held_ids), p))]
     out.update(x=x, labels=labels, detail=detail)
     return out
