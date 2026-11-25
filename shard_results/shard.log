@@ -1,0 +1,109 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1824 items]
+
+........................................................................ [  3%]
+........................................................................ [  7%]
+..............................................................F......... [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 23%]
+............F........................................................... [ 27%]
+........................................................................ [ 31%]
+.......x................................................................ [ 35%]
+........................................................................ [ 39%]
+........................................................................ [ 43%]
+........................................................................ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 55%]
+........................................................................ [ 59%]
+........................................................................ [ 63%]
+........................................................................ [ 67%]
+........................................................................ [ 71%]
+........................................................................ [ 75%]
+..................................................................x..... [ 78%]
+........................................................................ [ 82%]
+........................................................................ [ 86%]
+........................................................................ [ 90%]
+........................................................................ [ 94%]
+........................................................................ [ 98%]
+........................                                                 [100%]--write-file-times: unexpected failures ['tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight', 'tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+___ test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd] ____
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+        """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+        per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+        gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+        d = derive_for(scalar_gate(), optimizer)
+        rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+        found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+>       assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+E       AssertionError: assert {('grad', 'W_... 'scalar', 2)} <= {('grad', 'W_... 'W_gate', 2)}
+E         
+E         Extra items in the left set:
+E         ('grad', 'gate', 2)
+E         ('grad', 'W_gate', 2)
+E         ('grad', 'scalar', 2)
+
+tests/test_tp_reference.py:826: AssertionError
+_____________ test_every_test_file_has_a_positive_recorded_weight ______________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_test_file_has_a_positive_recorded_weight():
+        """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+        times = json.loads(FILE_TIMES.read_text())
+        unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+>       assert unweighed == [], f"no recorded weight: {unweighed}"
+E       AssertionError: no recorded weight: ['tests/test_conformance_coverage_replica.py']
+E       assert ['tests/test_...e_replica.py'] == []
+E         
+E         Left contains one more item: 'tests/test_conformance_coverage_replica.py'
+E         Use -v to get more diff
+
+tests/test_shard.py:135: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+tests/test_tp_compare_conventions.py::test_forward_downstream_of_a_zero_init_bias_is_judged_at_init[sgd]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_claims_schedules.py::test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step
+  /home/user/Tensor-Engine/tests/test_claims_schedules.py:282: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float((w * (-lr * g)).sum()) == pytest.approx(lr * q)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+721.32s call     tests/test_coupled_gate_level_cubics.py::test_gate_pipeline_holds_its_level_at_few_seeds_and_at_the_registered_looks_on_cubics
+261.06s setup    tests/test_release_stage1_coord.py::test_coord_judges_the_rows_in_one_family_with_the_conformance_checks
+171.23s call     tests/test_release_paired.py::test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves[0.125]
+154.67s call     tests/test_release_paired.py::test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves[-0.125]
+148.63s setup    tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+131.52s call     tests/test_frontier_replicas_deepseek_v41_muon_dense.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41-muon]
+97.62s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[moe]
+89.21s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[type-argument]
+88.88s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+86.04s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[hdit]
+85.08s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[deep_normalized_alpha_half]
+81.41s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[local-proof]
+78.19s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[discarded-result]
+77.33s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[uncalled-lambda]
+76.85s call     tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[adam-stability]
+=========================== short test summary info ============================
+FAILED tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]
+FAILED tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight
+====== 2 failed, 1820 passed, 2 xfailed, 3 warnings in 1729.06s (0:28:49) ======
