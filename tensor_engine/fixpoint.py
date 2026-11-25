@@ -397,6 +397,12 @@ def _beyond(rows: list, p: tuple[Fraction, ...], q: tuple[Fraction, ...]) -> tup
     return tuple(y + e * d for y, d in zip(q, step))
 
 
+def _holds_names(node: dict, sign: tuple[int, ...]) -> bool:
+    """Whether the trie ``node`` (key -> its sign -> the rest; None: an end) holds a name set ``sign`` has."""
+    return None in node or any(k is not None and sign[k] in by and _holds_names(by[sign[k]], sign)
+                               for k, by in node.items())
+
+
 class _Cells:
     """The cells of the arrangement of ``forms`` (monomials read as linear forms in the rays over ``axes``) on the
     simplex of nonnegative rays: each a sign per form, nonempty by an exact LP feasibility check, found in order (each
@@ -416,7 +422,7 @@ class _Cells:
         self.signs: list[tuple[int, ...]] = []
         self._rows_of: dict[tuple[int, ...], list] = {}       # each cell's rows
         self._index: dict[Mono, tuple[int, int]] = {}       # `index` by form
-        self._empty: dict[int, list[set]] = {}       # by key index: row names with no point (`_point`)
+        self._empty: dict[int, dict] = {}       # by key index: a trie of row names with no point (`_point`)
         self._trie: dict = {}       # the cells' signs, a cell's index under None at its end
         # the parts still to split: (rows, the signs so far, a point in them), the next last; the barycentre is in all
         self._pending = [(simplex, (), tuple(Fraction(1, len(axes)) for _ in axes))]
@@ -467,13 +473,16 @@ class _Cells:
         """`_strict_witness`'s point in ``rows`` (the simplex's, then each key's with its sign in ``sign``), None
         without an LP where they hold the rows of an earlier certificate of none (a system holding an empty one is
         empty); rows are named by (key, sign)."""
-        empty = self._empty.setdefault(len(sign) - 1, [])
-        if any(all(sign[k] == s for k, s in e) for e in empty):
+        empty = self._empty.setdefault(len(sign) - 1, {})
+        if _holds_names(empty, sign):
             return None
         point, support = _strict_witness(rows)
         if point is None:
             names = [None] * (len(self.axes) + 2) + [(k, s) for k, s in enumerate(sign) for _ in range(2 - abs(s))]
-            empty.append({names[i] for i in support} - {None})
+            node = empty
+            for k, s in sorted({names[i] for i in support} - {None}):
+                node = node.setdefault(k, {}).setdefault(s, {})
+            node[None] = True
         return point
 
     def index(self, f: Mono, side: int = 1) -> tuple[int, int]:
