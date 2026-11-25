@@ -71,8 +71,8 @@ class Record:
 class Segment:
     """A stretch of execution on the stack: a context (``record``), or a module import (``window``)."""
 
-    def __init__(self, name, record, kind, writer=None, pending=frozenset()):
-        self.name, self.record, self.kind, self.writer, self.pending = name, record, kind, writer, pending
+    def __init__(self, name, record, role, writer=None, pending=frozenset()):
+        self.name, self.record, self.kind, self.writer, self.pending = name, record, role, writer, pending
 
 
 class Recorder:
@@ -464,120 +464,116 @@ class State:
         self.recorder = recorder
         self.accept()
 
-    def modules(self):
-        for module in list(sys.modules.values()):
-            if (file := self.recorder.file(getattr(module, "__file__", None))) is not None:
-                yield module, file
-
-    def walk(self) -> dict[int, tuple]:
-        """id -> (object, holder files, depth) of every part of the state."""
+    def walk(self) -> dict[int, list]:
+        """id -> [object, kind, holder files, depth] of every part of the state."""
         found = {}
-
-        def visit(value, holder, depth):
-            entry = found.get(id(value))
-            if entry is None:
-                found[id(value)] = (value, {holder}, depth)
-            else:
-                entry[1].add(holder)
-        for module, file in self.modules():
-            visit(module, file, 0)
-            for value in attributes(module).values():
-                if held(value, module.__name__):
-                    visit(value, file, 1)
-        for value, holders, depth in list(found.values()):
+        for module in list(sys.modules.values()):
+            file = self.recorder.file(getattr(module, "__file__", None))
+            if file is None:
+                continue
+            found[id(module)] = [module, "attrs", {file}, 0]
+            for value in vars(module).values():
+                part = kind(value)
+                if part is not None and (part != "class" or value.__module__ == module.__name__):
+                    entry = found.setdefault(id(value), [value, part, set(), 1])
+                    entry[2].add(file)
+        for value, part, holders, depth in list(found.values()):
             if depth == 1:
-                for inner in values_of(value):
-                    if held(inner, None):
-                        for holder in holders:
-                            visit(inner, holder, 2)
+                for inner in values_of(value, part):
+                    inner_part = kind(inner)
+                    if inner_part is not None and inner_part != "class":
+                        found.setdefault(id(inner), [inner, inner_part, set(), 2])[2].update(holders)
         return found
 
     def accept(self):
-        self.parts = {key: (value, holders, depth, contents(value) if depth < 2 else signature(value))
-                      for key, (value, holders, depth) in self.walk().items()}
+        self.parts = {key: (*entry, copy(entry[0], entry[1]) if entry[3] < 2 else signature(entry[0], entry[1]))
+                      for key, entry in self.walk().items()}
 
     def changed(self) -> dict[int, set]:
-        """The parts that differ from the accepted state (new parts are part of their holder's change)."""
-        return {key: holders for key, (value, holders, depth, kept) in self.parts.items()
-                if not (same(kept, contents(value)) if depth < 2 else kept == signature(value))}
+        """The holders of each part that differs from the accepted state (a new part is its holder's change)."""
+        return {key: holders for key, (value, part, holders, depth, kept) in self.parts.items()
+                if not (same(kept, value, part) if depth < 2 else kept == signature(value, part))}
 
     def restore(self) -> list[set]:
         """Reset the changed parts; the holders of each part that cannot be reset (one level deep, or refusing)."""
         unrestored = []
         for key, holders in self.changed().items():
-            value, _, depth, kept = self.parts[key]
-            if depth == 2 or not reset(value, kept):
+            value, part, _, depth, kept = self.parts[key]
+            if depth == 2 or not reset(value, part, kept):
                 unrestored.append(holders)
         self.accept()
         return unrestored
 
 
-def attributes(value) -> dict:
-    """A module's, class's or instance's attributes, without the modules bound in them (a submodule's binding is the
-    import system's)."""
-    return {key: item for key, item in vars(value).items()
-            if key != "__builtins__" and not isinstance(item, types.ModuleType)}
+@functools.cache
+def kind_of(cls) -> str | None:
+    """How a type's instances hold state: "map", "seq", "set", "attrs" (an instance's attributes), "class", or None."""
+    if issubclass(cls, (dict, weakref.WeakValueDictionary)):
+        return "map"
+    if issubclass(cls, SEQUENCES):
+        return "seq"
+    if issubclass(cls, SETS):
+        return "set"
+    if issubclass(cls, type):
+        return "class"
+    return "attrs" if not issubclass(cls, STATELESS) and cls.__dictoffset__ != 0 else None
 
 
-def held(value, module_name) -> bool:
-    """Whether a value holds state: a container, a class ``module_name`` defines, an instance with attributes."""
-    if isinstance(value, (dict, weakref.WeakValueDictionary, *SETS, *SEQUENCES)):
-        return True
-    if isinstance(value, type):
-        return module_name is not None and value.__module__ == module_name
-    return not isinstance(value, STATELESS) and type(value).__dictoffset__ != 0
+def kind(value) -> str | None:
+    return kind_of(type(value))
 
 
-def values_of(value):
-    if isinstance(value, (dict, weakref.WeakValueDictionary)):
+def values_of(value, part):
+    if part == "map":
         return list(value.values())
-    if isinstance(value, (*SETS, *SEQUENCES)):
+    if part in ("seq", "set"):
         return list(value)
-    return list(attributes(value).values())
+    return list(vars(value).values())
 
 
-def contents(value):
-    if isinstance(value, (dict, weakref.WeakValueDictionary)):
+def copy(value, part):
+    if part == "map":
         return dict(value.items())
-    if isinstance(value, SEQUENCES):
+    if part == "seq":
         return list(value)
-    if isinstance(value, SETS):
+    if part == "set":
         return set(value)
-    return attributes(value)
+    return dict(vars(value))
 
 
-def same(kept, now) -> bool:
-    if isinstance(kept, list):
-        return len(kept) == len(now) and all(a is b for a, b in zip(kept, now))
-    if isinstance(kept, set):
-        return kept == now
-    return kept.keys() == now.keys() and all(now[key] is item for key, item in kept.items())
+def same(kept, value, part) -> bool:
+    if part == "seq":
+        return len(kept) == len(value) and all(a is b for a, b in zip(kept, value))
+    if part == "set":
+        return kept == set(value)
+    now = value if part == "map" else vars(value)
+    return len(kept) == len(now) and all(now.get(key, same) is item for key, item in kept.items())
 
 
-def signature(value) -> tuple:
-    items = values_of(value)
-    keys = list(value) if isinstance(value, (dict, weakref.WeakValueDictionary)) else ()
-    return len(items), hash(tuple(map(id, items))), hash(tuple(map(id, keys)))
+def signature(value, part) -> tuple:
+    items = values_of(value, part)
+    return len(items), hash(tuple(map(id, items))), hash(tuple(value)) if part == "map" else 0
 
 
-def reset(value, kept) -> bool:
-    """Put ``kept`` back into ``value``; False when it refuses."""
+def reset(value, part, kept) -> bool:
+    """Put ``kept`` back into ``value``, keeping the modules bound since (the import system's); False when it refuses."""
     try:
-        if isinstance(value, (dict, weakref.WeakValueDictionary, *SETS, *SEQUENCES)):
+        if part in ("map", "seq", "set"):
             value.clear()
-            if isinstance(value, SEQUENCES):
+            if part == "seq":
                 value.extend(kept)
             else:
                 value.update(kept)
         elif isinstance(value, (type, types.ModuleType)):
-            for key in attributes(value).keys() - kept.keys():
-                delattr(value, key)
+            for key, item in list(vars(value).items()):
+                if key not in kept and not isinstance(item, types.ModuleType):
+                    delattr(value, key)
             for key, item in kept.items():
                 if vars(value).get(key, kept) is not item:
                     setattr(value, key, item)
         else:
             attrs = vars(value)
-            for key in attributes(value).keys() - kept.keys():
+            for key in [key for key, item in attrs.items() if key not in kept and not isinstance(item, types.ModuleType)]:
                 del attrs[key]
             attrs.update(kept)
     except (TypeError, AttributeError):
