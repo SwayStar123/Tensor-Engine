@@ -222,7 +222,8 @@ class Uncopyable:
 @dataclass
 class Outcome:
     """One outermost call: "return" or "unwind", the value it returned or the exception it left with, a deep copy of a
-    returned value taken as it returned, and the raise instructions of its own frame: (exception, line)."""
+    returned value taken as it returned, and the raise instructions its code ran during it (recursive calls included):
+    (exception, line)."""
     kind: str
     value: object
     snapshot: object
@@ -252,7 +253,7 @@ class Watch:
         return ended
 
     def raised_at(self, code, offset, exception):
-        if code is self.code and self.depth == 1 and self.lines.get(offset, ("",))[0] == "RAISE_VARARGS":
+        if code is self.code and self.depth and self.lines.get(offset, ("",))[0] == "RAISE_VARARGS":
             self.raised.append((exception, self.lines[offset][1]))
 
 

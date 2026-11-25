@@ -1125,8 +1125,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                  offset_certificate_status=offset_certificate_status, biased_drift=biased_drift, augmented_state=
                                  "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
 
-    if b is None or (a is None and memory is not MemoryClass.FIXED):
-        raise DerivationError(f"transform {name}: required moment scale was not resolved")
     grade = output.grade
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)
