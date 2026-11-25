@@ -816,7 +816,8 @@ ASSUMPTION_DISPOSITIONS = {
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
-    "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
+    "spread pooling": "checked at init on the base build (`premise_checks.spread_attention`) — the biased logits' within-block variance need not stay at the derived mean square",
+    "spread pooling beyond the sample": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
@@ -939,8 +940,9 @@ ASSUMPTION_DISPOSITIONS = {
     "input law override": "user input — overridden input moments for the first-step constants",
     "norm ball clips at most O(1)": ("derived from the exponents (the column norm is Theta(1) along some axis), so the "
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
-    "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis); whether it clips "
-                           "at the base sizes is not determined"),
+    "norm ball inactive": "checked at init on the base build (`premise_checks.norm_ball_inactive`) — a radius below a column's norm clips it",
+    "norm ball inactive beyond init": ("derived from the exponents (the column norm shrinks along every axis); whether "
+                                       "it clips at the base sizes once trained is not determined"),
     "norm ball on a zero table": "derived from the exponents — the table has no init or update part, so nothing clips",
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "

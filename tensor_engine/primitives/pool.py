@@ -34,8 +34,8 @@ import math
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence,
-                           JointLaw, Stated, Unverifiable)
+from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SPREAD_SCORES, TRAINED_GAIN_READING,
+                           Coherence, JointLaw, Stated, Unverifiable)
 from ..capture import Law, averaged
 from ..counts import broadcast
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
@@ -46,14 +46,20 @@ from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, Unsup
                    backward_coherence, rescaled, stored_std, weight_gradient, weight_std)
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
+SPREAD_POOLING_BEYOND_SAMPLE = Stated(
+    "spread pooling beyond the sample",
+    "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
+    "~ 1/n, sum w^2 ~ 1/n) at every size and in training; sharp pooling (weights on O(1) of the n entries) keeps the "
+    "values' independent part (an output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then "
+    "under-estimate. Only a growing block size makes this an exponent; at a fixed r it is a constant. The derivative "
+    "readings also take the values not concentrated on their weighted mean (their centred part at their own scale)",
+    consequence=("convex_mean_plus_noise", "block_softmax_weights"), unverifiable=Unverifiable.LIMIT)
 SPREAD_POOLING = Stated(
     "spread pooling",
-    "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
-    "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
-    "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
-    "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
-    "not concentrated on their weighted mean (their centred part at their own scale)",
-    consequence=("convex_mean_plus_noise", "block_softmax_weights"), unverifiable=Unverifiable.LIMIT)
+    "at init on the base build, the biased logits' variance over each sampled block's slots, averaged over the "
+    "blocks and channels, is at most the derivation's predicted mean square of the logits plus the bias in "
+    "expectation over the init draw (a one-sided bound over seeds at the check's level), and every logit is finite.",
+    check=SPREAD_SCORES, remainder=SPREAD_POOLING_BEYOND_SAMPLE)
 POOLED_FIRST_STEP = Stated(
     "pooled first-step law",
     "a pool's first step (`Pool.first_step`) reads each output as a softmax row over its block's slots "

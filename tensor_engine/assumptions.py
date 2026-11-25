@@ -186,6 +186,7 @@ class Check:
 
 UNCORRELATED_TERMS = Check("uncorrelated_terms")    # shared by the primitives stating their sums' terms uncorrelated
 GAUSSIAN_INPUTS = Check("gaussian_inputs")     # shared by the premises reading a dense input as i.i.d. Gaussian
+SPREAD_SCORES = Check("spread_attention")   # shared by the premises reading exp-normalised weights as spread
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -1817,7 +1818,7 @@ SPREAD_ATTENTION = Stated(
     "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "
     "is at most the derivation's predicted score mean square in expectation over the init draw (a one-sided bound "
     "over seeds at the check's level), and every unmasked score is finite.",
-    check=Check("spread_attention"),
+    check=SPREAD_SCORES,
     remainder=SPREAD_ATTENTION_BEYOND_SAMPLE)
 
 KEY_COUNT_SCORE_RATE = Stated(
@@ -1871,7 +1872,9 @@ HEAD_AVERAGED_SCORES = Stated(
     "sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens, so no per-head softmax constant is uniform; after t steps it is "
     "at least (p + 1)^-1 exp(-O_P(ln^k_t H)), and in the attaining examples -log P_min = Theta_P(ln^3 H) at t = 1 and "
     "Theta_P(ln^5 H) at t = 2. P43's results hold at fixed positions S, d and T, on frozen tokens of Gram C, under "
-    "canonical-rate SGD with Lipschitz loss derivatives", unverifiable=Unverifiable.LIMIT)
+    "canonical-rate SGD with Lipschitz loss derivatives. The rules read head mean squares; a base build's max over "
+    "its fixed head count is one constant, which no exponent along the growing axis reads",
+    unverifiable=Unverifiable.LIMIT)
 
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",

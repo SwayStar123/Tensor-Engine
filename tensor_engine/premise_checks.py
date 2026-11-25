@@ -17,7 +17,7 @@ from . import provenance, roles
 from .assumptions import (BALANCED_EXPOSURE, BOUNDED_RADIAL_SHARE, DECAY_PRODUCT, DECAY_STEP_STATIONARITY,
                           DENSE_GRADIENT_SUPPORT, EPS_ATTENUATED_ROWS, EXACT_CANCELLATION, EXACT_COPIES,
                           FIXED_NORM_GROUP_ENTRIES, GAUSSIAN_INPUTS, LOSS_INVARIANT_PARAMETER, MULTIPLIER_SCALE_BOUNDS,
-                          NORM_EPS_DOMINANCE, RAW_SPHERE_ON_RADIUS, ROUTER_OWN_DESCENT, SPREAD_ATTENTION,
+                          NORM_EPS_DOMINANCE, RAW_SPHERE_ON_RADIUS, ROUTER_OWN_DESCENT, SPREAD_SCORES,
                           SYMMETRIC_ACT_INPUT, UNCORRELATED_COPY_GRADIENTS, UNCORRELATED_TERMS, UNIFORM_IDS,
                           UNREACHED_PARAMETER, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Check,
                           GradientScale, Stated)
@@ -27,7 +27,7 @@ from .capture import CENTERED_REMAINDER
 from .claims.attainment import InitStructure
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .copies import computed
-from .errors import FirstStepRefused, UnsupportedMeasurementError
+from .errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from .filter_transforms import ADEMAMIX_SLOW_BOUND
 from .frontend import REGULAR_PARAMETER_MAP
 from .graph import AVERAGED, Dim, Graph, Op
@@ -37,15 +37,17 @@ from .liveness import LOSS_READS_ALL, Liveness
 from .newton_schulz import (NEWTON_SCHULZ_LINEAR_GAIN, ORTHOGONAL_LINEAR_BRANCH, ROW_BLOCK_SATURATION,
                             SATURATED_BRANCH, orthogonal_saturated_branch)
 from .nondegeneracy import zero_scale_params
+from .norm_ball import NORM_BALL_INACTIVE, applies_ball
 from .onset import onset, zero_at_init
 from .param_geometry import LOOKUP_ENCODINGS, is_lookup_input, slice_bounds
 from .parts import GRADIENT_FREE_SLICE, LOSS_INVARIANT_SLICE, gradient_free_parts, slices_of
 from .precision.rounding import NORMAL_RANGE, rounding_noise
 from .primitives import of
-from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, mapped_parameter, weights_logits
+from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, mapped_parameter, weight_std, weights_logits
 from .primitives.delta_rule import gate_laws
 from .primitives.hyper_residual import FIXED_MIXING
 from .primitives.norm import NORM_STATISTIC_AT_MEAN, attenuated_rows
+from .primitives.pool import Pool, blocks as pool_blocks
 from .primitives.residual import UNCORRELATED_WRITES
 from .primitives.route import Route, carried_selections, executed_selection
 from .primitives.sinkhorn import BOUNDED_LOGITS
@@ -612,6 +614,42 @@ def bitwise_copies(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckR
         if broken:
             failures[name] = broken[0]
     return CheckReading(EXACT_COPIES.check, dict.fromkeys(found, stated), margins, unmeasured, failures=failures)
+
+
+def _clipped_column(op, stored: torch.Tensor, factor: torch.Tensor) -> str | None:
+    """Why the effective table ``factor * stored`` read by the ball's lookup ``op`` has a column its ball clips (its
+    p-norm above the radius; columns along the axis `norm_ball.renorm` renormalises), or None."""
+    ball, parameter_map = op.param.ball, op.attrs.get("parameter_map")
+    matrix = (factor * stored).double().movedim(-1 if parameter_map is None else parameter_map.axes[-1], -1)
+    norm = float(torch.linalg.vector_norm(matrix.reshape(-1, matrix.shape[-1]), ball.p, dim=0).max())
+    return None if norm <= ball.radius else f"a column's {ball.p:g}-norm {norm:.4g} is above the radius {ball.radius:g}"
+
+
+@checks(NORM_BALL_INACTIVE)
+def norm_ball_inactive(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`norm_ball.NORM_BALL_INACTIVE` read exactly at init on the base build: per table stating it (its statement's
+    site), every stored copy of every lookup applying its ball, times the factor its use multiplies it by, has no
+    column its ball clips (`_clipped_column`). Training and other sizes are its remainder's."""
+    d = model.derivation
+    stated = _of(d.stated, NORM_BALL_INACTIVE)
+    premises = {name: found for name in d.graph.params
+                if (found := tuple(s for s in stated if s.statement.startswith(f"{name}: ")))}
+    lookups = {name: [op for op in d.graph.ops if op.param is not None and op.param.name == name and applies_ball(op)]
+               for name in premises}
+    read = model.parameters([op for ops in lookups.values() for op in ops], seed) if premises else {}
+    margins, unmeasured, failures = {}, {}, {}
+    for name, ops in lookups.items():
+        copies = [read[op] for op in ops]
+        why = "no lookup applies its ball" if not ops else next((c for c in copies if isinstance(c, str)), None)
+        if why is not None:
+            unmeasured[name] = why
+            continue
+        broken = [why for op, found in zip(ops, copies) for stored, factor in found
+                  if (why := _clipped_column(op, stored, factor))]
+        margins[name] = _exact(not broken)
+        if broken:
+            failures[name] = broken[0]
+    return CheckReading(NORM_BALL_INACTIVE, premises, margins, unmeasured, failures=failures)
 
 
 # gradient reads at init: what the loss's backward reaches, witnessed above the rounding of a float32 pass
@@ -2281,7 +2319,9 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 5, first_seed:
 
 def _normaliser(op) -> tuple | None:
     """(the op normalising the logits behind the weights ``op`` states spread for, the logits' input index): ``op``
-    where its logits are one of its inputs, else its weights' producer; None if neither."""
+    where its logits are one of its inputs (a pool's, input 1), else its weights' producer; None if neither."""
+    if isinstance(of(op), Pool):
+        return op, 1
     for o in (op, *(t.producer for t in op.inputs if weights_logits(t) is not None)):
         logits = of(o).logits(o)
         if found := [i for i, t in enumerate(o.inputs) if t is logits]:
@@ -2289,27 +2329,43 @@ def _normaliser(op) -> tuple | None:
     return None
 
 
+def _score_rows(op, i: int, xs, w, ctx) -> tuple[torch.Tensor, torch.Tensor, float] | str:
+    """(the scores of one execution of the normalising ``op`` (logits input ``i``) per weight row along `KEY_AXIS`,
+    the keys it weights, the predicted mean square's bias part), or why they are not formed. A pool's: its biased
+    logits over each block's slots (`pool.blocks`), every slot holding one; else input ``i``, the keys ``op`` weights
+    on all-zero scores, a masked logit (-inf where its keys are restricted upstream) kept."""
+    if op.param is not None and w is None:
+        return f"{op.output.name}: its parameter as used is not recorded"
+    scores = xs[i].double()
+    if isinstance(of(op), Pool):
+        if ctx is None:
+            return f"{op.output.name}: its block size as executed is not recorded"
+        _, z = pool_blocks(xs[0], scores, ctx.size(op.attrs["block"]), None if w is None else w.detach().double(),
+                           op.attrs["overlap"])
+        return z, z != -math.inf, 0.0 if w is None else weight_std(op, ctx) ** 2
+    hidden = (scores == -math.inf) & (not plain_rows(op.inputs[i]))
+    return scores, of(op).run(op, [*xs[:i], torch.where(hidden, -math.inf, 0.0), *xs[i + 1:]], w, ctx) > 0, 0.0
+
+
 def _row_variances(op, i: int, executions, rms) -> np.ndarray | str:
-    """Per sampled row of the normalising ``op``'s executions (logits input ``i``) with two or more unmasked keys, or a
-    non-finite unmasked score: its scores' variance over the unmasked keys (unbiased) over the predicted mean square
-    ``rms`` at that execution's layer (0 / 0 reads 0; NaN for a non-finite score); or why none is read. Unmasked: the
-    keys ``op`` weights on all-zero scores, a masked logit (-inf where its keys are restricted upstream) kept."""
+    """Per weight row of the normalising ``op``'s executions (logits input ``i``, `_score_rows`) with two or more
+    unmasked keys, or a non-finite unmasked score: its scores' variance over the unmasked keys (unbiased) over the
+    predicted mean square (``rms`` at that execution's layer squared, plus a bias's) (0 / 0 reads 0; NaN for a
+    non-finite score); or why none is read."""
     if isinstance(rms, str) or len(rms) not in (1, len(executions)):
         return rms if isinstance(rms, str) else f"{len(executions)} executions of {len(rms)} predicted layers"
-    restricted = not plain_rows(op.inputs[i])
     out = []
     for (xs, w, ctx), layer_rms in zip(executions, rms if len(rms) > 1 else rms * len(executions)):
-        if op.param is not None and w is None:
-            return f"{op.output.name}: its parameter as used is not recorded"
-        scores = xs[i].double()
-        hidden = (scores == -math.inf) & restricted
-        unmasked = of(op).run(op, [*xs[:i], torch.where(hidden, -math.inf, 0.0), *xs[i + 1:]], w, ctx) > 0
+        rows = _score_rows(op, i, xs, w, ctx)
+        if isinstance(rows, str):
+            return rows
+        scores, unmasked, bias = rows
         finite = unmasked & scores.isfinite()
         nonfinite = (unmasked & ~finite).any(KEY_AXIS)
         keys = unmasked.sum(KEY_AXIS)
         mean = torch.where(finite, scores, 0.0).sum(KEY_AXIS, keepdim=True) / keys.clamp(min=1).unsqueeze(KEY_AXIS)
         variance = (torch.where(finite, scores - mean, 0.0) ** 2).sum(KEY_AXIS) / (keys - 1).clamp(min=1)
-        ratio = torch.where(variance == 0, 0.0, variance / layer_rms ** 2)     # one key: weight 1
+        ratio = torch.where(variance == 0, 0.0, variance / (layer_rms ** 2 + bias))     # one key: weight 1
         out.append(torch.where(nonfinite, math.nan, ratio)[(keys >= 2) | nonfinite].cpu().numpy())
     return np.concatenate(out)
 
@@ -2321,23 +2377,24 @@ def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list 
     if shape not in cache:
         try:
             cache[shape] = model.predicted_rms(shape[1], shape[0])
-        except NotImplementedError as error:
+        except (NotImplementedError, DerivationError) as error:
             cache[shape] = f"no predicted score RMS: {error}"
     found = cache[shape]
     return found if isinstance(found, str) else found[name]
 
 
-@checks(SPREAD_ATTENTION.check)
+@checks(SPREAD_SCORES)
 def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
-    """`assumptions.SPREAD_ATTENTION` checked at init: per op stating it, each seed's mean over sampled rows of the
-    scores' within-row variance over their predicted mean square (`_row_variances`; 1 for i.i.d. scores at the
-    predicted RMS, less where rows share a part), against a mean of at most 1 over the seeds, every seed counted
-    (`_mean_margin`; alternative: a mean `ALTERNATIVE`): the seeds are the independent units and their own spread the
-    noise, since the engine predicts no finite-width score law beyond the mean square. A row with a non-finite unmasked
-    score refutes. Read where the logits are evidence about the user's data (`model.undeclared`)."""
+    """`assumptions.SPREAD_ATTENTION` and `pool.SPREAD_POOLING` checked at init: per op stating either, each seed's
+    mean over sampled rows (a pool's: blocks and channels) of the scores' within-row variance over their predicted mean
+    square (`_row_variances`; 1 for i.i.d. scores at the predicted RMS, less where rows share a part), against a mean
+    of at most 1 over the seeds, every seed counted (`_mean_margin`; alternative: a mean `ALTERNATIVE`): the seeds are
+    the independent units and their own spread the noise, since the engine predicts no finite-width score law beyond
+    the mean square. A row with a non-finite unmasked score refutes. Read where the logits are evidence about the
+    user's data (`model.undeclared`)."""
     if seeds < 2:
         raise ValueError(f"spread_attention compares the seeds' spread: at least 2 seeds, not {seeds}")
-    premises = op_premises(model.derivation, SPREAD_ATTENTION.check)
+    premises = op_premises(model.derivation, SPREAD_SCORES)
     stating = list(premises)
     normalising = {op: _normaliser(op) for op in stating}
     unmeasured = {op.output.name: ("it reads no weights normalised from logits" if found is None else
@@ -2373,7 +2430,7 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 8, first_
     failures = {site.output.name: f"{nonfinite[normalising[site]]} sampled rows hold a non-finite unmasked score"
                 for site in sites if nonfinite[normalising[site]]}
     read = {site.output.name: margins[normalising[site]] for site in sites if normalising[site] in margins}
-    return CheckReading(SPREAD_ATTENTION.check, _named(premises), {name: (m,) for name, (m, _) in read.items()},
+    return CheckReading(SPREAD_SCORES, _named(premises), {name: (m,) for name, (m, _) in read.items()},
                         unmeasured, failures=failures, tested=True,
                         inconclusive={name: _underpowered(power, level) for name, (m, power) in read.items()
                                       if m >= 1 and power < POWER})

@@ -1233,7 +1233,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                 assumptions.append(Stated(
                     "transform response degree",
                     f"The executed step's grade {grade} is read as its centred response degree {grade.gradient}: "
-                    "assumed, homogeneity alone does not fix it (`CENTRED_RESPONSE_LAW`).",
+                    "assumed, homogeneity alone does not fix it (`CENTRED_RESPONSE_LAW`). A first step's response "
+                    "to a scaled gradient reads that homogeneity only, not the mean response to a small force at "
+                    "the stationary states the rule reads.",
                     unverifiable=Unverifiable.IDEALISED
                 ))
             gaussian_response = (memory is MemoryClass.FIXED and scope is not None and scale.innovations is not None

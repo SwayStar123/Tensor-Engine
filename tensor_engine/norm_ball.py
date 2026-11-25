@@ -8,12 +8,15 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import NotDerived, Stated, Unverifiable
+from .assumptions import Check, NotDerived, Stated, Unverifiable
 from .exponents import mono_max
 
 if TYPE_CHECKING:
     from .graph import Graph, Op
     from .rules import ParamScales
+
+
+NORM_BALL_INACTIVE = Check("norm_ball_inactive")    # the ball clips nothing at init on the base build
 
 
 @dataclass(frozen=True)
@@ -96,10 +99,14 @@ def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[Not
                                      "updates) can have a sup norm growing like sqrt(log n) along "
                                      f"{', '.join(log_growth)}, so whether the ball binds is not derived", (name,)))
         elif axes and all(norm.get(a) < 0 for a in axes):
-            stated.append(Stated("norm ball inactive", f"{name}: the columns' {ball.p:g}-norm shrinks along every one "
-                                 f"of the graph's scaling axes, so the radius {ball.radius:g} clips nothing at large "
-                                 "sizes; whether it clips at the base sizes (the radius against the tuned base "
-                                 f"constants) is not determined, {untransferred}", unverifiable=Unverifiable.LIMIT))
+            stated.append(Stated(
+                "norm ball inactive", f"{name}: at init on the base build, every column of the effective table has "
+                f"{ball.p:g}-norm at most the radius {ball.radius:g}: the ball clips nothing there",
+                check=NORM_BALL_INACTIVE, remainder=Stated(
+                    "norm ball inactive beyond init", f"{name}: the columns' {ball.p:g}-norm shrinks along every one "
+                    f"of the graph's scaling axes, so the radius {ball.radius:g} clips nothing at large sizes; "
+                    "whether it clips at the base sizes once trained (the radius against the tuned base constants) "
+                    f"is not determined, {untransferred}", unverifiable=Unverifiable.LIMIT)))
         else:
             shrinking = any(norm.get(a) < 0 for a in axes)
             stated.append(Stated("norm ball clips at most O(1)", f"{name}: the columns' {ball.p:g}-norm is Theta(1) "

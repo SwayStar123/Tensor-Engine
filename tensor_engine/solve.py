@@ -6002,7 +6002,7 @@ def _report_balls(graph: Graph, derivation: Derivation) -> None:
     scales, never read by the solver's own evaluations."""
     issues, stated = ball_effects(graph, derivation.scales)
     derivation.issues.extend(issues)
-    derivation.stated += tuple(stated)
+    derivation.stated += beside(stated)
 
 
 class Unsettled(DerivationError):

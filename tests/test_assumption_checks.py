@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, ADAM_MINI, MUON, SHAMPOO, Sphere, derive_for, premise_checks
+from tensor_engine import ADAM, ADAM_MINI, MUON, SHAMPOO, Sphere, derive, derive_for, premise_checks
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, DECAY_STEP_STATIONARITY, ZERO_PRODUCTS, Assumptions,
                                        Check, DataLaw, Propagation)
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Orthogonal, Rotated
@@ -26,6 +26,7 @@ from tensor_engine.liveness import LOSS_READS_ALL
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN
 from tensor_engine.nondegeneracy import zero_scale_params
+from tensor_engine.norm_ball import NormBall
 from tensor_engine.onset import zero_at_init
 from tensor_engine.parts import gradient_free_parts, slices_of
 from tensor_engine.precision.rounding import NORMAL_RANGE, rounding_noise
@@ -171,6 +172,18 @@ def _hyper_copies(broken):
             monkeypatch.setattr(primitive, "run", nudged)
         return premise_checks.bitwise_copies(hyper_streams()), {"stream", "xh"}
     return read
+
+
+def balled_table(radius: float) -> ShippedModel:
+    """A frozen lookup table at init width^-1 (its column 2-norm shrinks: the ball is stated inactive) under a norm
+    ball of ``radius``; its base columns' 2-norm is about 4 (16 entries of RMS 1)."""
+    g = Graph()
+    vocab = g.dim("vocab")
+    h = g.linear(g.input("tokens", vocab), g.dim("d", width=1), "embed")
+    g.limit_columns(h, NormBall(radius))
+    g.loss(g.linear(h, vocab, "head"))
+    g.freeze("embed")
+    return ShippedModel(derive(g, init={"embed": Mono.of(width=-1)}, optimizer=ADAM), ADAM, {"vocab": 8, "d": 16}, {})
 
 
 # gradient reads at init
@@ -382,6 +395,31 @@ def _query_init(factor: float):
     return read
 
 
+def pooled_graph(overlap: bool = False) -> Graph:
+    """Values of one dense input pooled (``overlap``: CSA-style over two blocks) with random logits of another."""
+    g = Graph()
+    d_in, d, block = g.dim("in"), g.dim("d", width=1), g.dim("block", compression=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), d, "W_in")
+    k = g.linear(g.input("y", d_in, encoding="dense"), d, "W_k")
+    dims = g.dim("d2", width=1) if overlap else d
+    y = g.pool(g.linear(h, dims, "W_v"), g.linear(k, dims, "W_z"), block, "pooled", overlap=overlap, out=(d,))
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+POOLED = {"in": 16, "d": 16, "d2": 32, "block": 4, "out": 8}
+
+
+def pooled(monkeypatch, factor: float, overlap: bool = False) -> ShippedModel:
+    """`pooled_graph` with its logits' map drawn ``factor`` times its rule's init (the derivation predicts the rule's)."""
+    model = shipped(pooled_graph(overlap), POOLED, inputs_are_data=True)
+    linear = type(of(next(op for op in model.derivation.graph.ops if op.output.name == "W_z")))
+    init = linear.init
+    monkeypatch.setattr(linear, "init", lambda self, op, shape, scale, ctx:
+                        init(self, op, shape, scale, ctx) * (factor if op.param.name == "W_z" else 1.0))
+    return model
+
+
 def _activation(act):
     return lambda monkeypatch: (use_sum_noncancellation(use_sum._shipped(act)), {"W_in", "W_out"})
 
@@ -488,6 +526,9 @@ PLANTED = {
     premise_checks.bounded_sinkhorn_logits: (_sinkhorn_gates(1.0), _sinkhorn_gates(0.1), True),
     premise_checks.norm_statistic_at_mean: (_zero_stream_rows(True), _zero_stream_rows(False), True),
     premise_checks.bitwise_copies: (_hyper_copies(True), _hyper_copies(False), True),
+    premise_checks.norm_ball_inactive: (
+        lambda monkeypatch: (premise_checks.norm_ball_inactive(balled_table(1.0)), {"embed"}),
+        lambda monkeypatch: (premise_checks.norm_ball_inactive(balled_table(100.0)), {"embed"}), True),
     # gradient reads at init
     dense_gradient_support: (_structural_zero, _dense_support, True),
     block_second_moment: (_dead_block_slice, _dense_blocks, True),
@@ -753,6 +794,7 @@ BINDINGS = {
         (lambda: shipped(M.multi_stream(), MULTI_STREAM, inputs_are_data=True), _by_rules),),
     premise_checks.norm_statistic_at_mean.check: ((_transformer, _by_first_step),),
     premise_checks.bitwise_copies.check: ((hyper_streams, _computed_copies),),
+    premise_checks.norm_ball_inactive.check: ((lambda: balled_table(100.0), _named_in_statement),),
     # gradient reads at init
     dense_gradient_support.check: ((lambda: shipped(dense_mlp(), MLP), _on_params),),
     block_second_moment.check: ((lambda: shipped(dense_mlp(), MLP, optimizer=ADAM_MINI), _on_params),),
@@ -795,7 +837,7 @@ BINDINGS = {
     premise_checks.damping_guard.check: ((lambda: shipped(dense_mlp(), MLP, optimizer=NORMUON), _on_params),),
     # statistical checks
     uniform_ids.check: ((_transformer, _by_rules),),
-    spread_attention.check: ((_transformer, _by_rules),),
+    spread_attention.check: ((_transformer, _by_rules), (lambda: shipped(pooled_graph(), POOLED), _by_rules)),
     use_sum_noncancellation.check: ((lambda: use_sum._shipped("relu"), _on_params),),
     uncorrelated_coordinates.check: ((_deep_modern, _named_in_statement),),
     uncorrelated_writes.check: ((lambda: shipped(M.prenorm_mlp_stack(stream="normalized"), uncorrelated.STACK_BASE,
@@ -1023,6 +1065,16 @@ def test_load_dispersion_is_one_in_mean_for_independent_balanced_selections():
     stuck = premise_checks.load_dispersion(torch.zeros(64, 1, dtype=torch.long), 4)    # c = (64, 0, 0, 0)
     assert stuck == (48 ** 2 + 3 * 16 ** 2) / (16 * 4 * 0.75)
     assert premise_checks.load_dispersion(torch.arange(4).expand(8, 4), 4) == 0.0
+
+
+@pytest.mark.parametrize("overlap", [False, True], ids=["plain", "overlap"])
+def test_spread_attention_reads_a_pools_biased_logits_over_its_blocks(overlap, monkeypatch):
+    """`SPREAD_POOLING`'s checked part: logits drawn at twice their rule's init refute, the rule's are not rejected."""
+    with monkeypatch.context() as patched:
+        wide = spread_attention(pooled(patched, 2.0, overlap))
+    assert {s.name for found in wide.premises.values() for s in found} == {"spread pooling"}
+    assert set(wide.refuted) == {"pooled"}
+    assert spread_attention(pooled(monkeypatch, 1.0, overlap)).outcomes == {"pooled": Outcome.NOT_REJECTED}
 
 
 def test_paired_asymmetry_is_odd_and_reads_a_shift():

@@ -136,6 +136,8 @@ class Case:
 CASES = {
     "spread_attention": Case(spread_attention, lambda mp: _transformer(),
                              lambda mp: _scaled_init(mp, _transformer(), "W_q0", 2.0)),
+    # a pool's random logits at their rule's init; drawn at twice it
+    "spread_pooling": Case(spread_attention, lambda mp: planted.pooled(mp, 1.0), lambda mp: planted.pooled(mp, 2.0)),
     "uniform_ids": Case(uniform_ids, lambda mp: _transformer(), lambda mp: _transformer(_skewed_ids())),
     "use_sum_noncancellation": Case(use_sum_noncancellation, lambda mp: use_sum._shipped("tanh"),
                                     lambda mp: use_sum._shipped("relu"), _shown),
