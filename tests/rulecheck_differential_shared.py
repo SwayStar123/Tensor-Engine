@@ -656,6 +656,7 @@ def _op_fields(op) -> dict:
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
          "over": _m(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
+         "over_sizes": _l([d.size for d in _dims(at["over"])]) if at.get("over") is not None else "-",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)
          "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",

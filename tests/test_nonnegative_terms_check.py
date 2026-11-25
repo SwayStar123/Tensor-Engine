@@ -1,7 +1,8 @@
-"""`premise_checks.nonnegative_terms` checks a fixed-size mix's terms for non-negative cross moments at init: its
-one-sided null fires at most at its level, on negatively correlated terms and not on positive ones; mHC's mixes state
-it in place of orthogonal terms and do not reject it (and have no predicted init RMS); a mix over a growing dim keeps
-orthogonal terms."""
+"""`premise_checks.nonnegative_terms` checks a fixed-size mix's terms for a non-negative sum of raw cross moments at
+init: its one-sided null fires at most at its level, on a negative summed cross moment and not on a positive one, also
+where unequal terms cancel with positive summed correlations; mHC's mixes state it in place of orthogonal terms and do
+not reject it (and have no predicted init RMS); a mix over a growing dim, or over dims whose powers only cancel in
+their product, keeps orthogonal terms."""
 import math
 
 import numpy as np
@@ -13,7 +14,10 @@ from tensor_engine.assumptions import Rung
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.primitives import of
-from tensor_engine.primitives.mix import NONNEGATIVE_TERMS, ORTHOGONAL_TERMS, _conformance_graph
+from tensor_engine.exponents import ONE
+from tensor_engine.primitives.mix import (FIXED_OVER, NONNEGATIVE_TERMS, ORTHOGONAL_TERMS, OVER, TERM_MOMENTS,
+                                          _conformance_graph)
+from tensor_engine.rulelang import semantics
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.premise_checks import CHECKS, negative_term_p_value, nonnegative_terms
 from tensor_engine.validate import ERROR_RATE, ShippedModel
@@ -30,51 +34,56 @@ def test_the_statement_is_checked_and_its_remainder_stated_beside_it():
     assert d.stated[d.stated.index(NONNEGATIVE_TERMS) + 1] == NONNEGATIVE_TERMS.remainder
 
 
-def _correlations(rng, sign=0):
-    """Off-diagonal correlations (8 seeds, 16 blocks of 32 rows, 4 terms) of standard normal terms, the second
+def _moments(rng, sign=0):
+    """Off-diagonal raw cross moments (8 seeds, 16 blocks of 32 rows, 4 terms) of standard normal terms, the second
     ``sign`` times the first plus its own noise."""
     x = rng.standard_normal((8, 16, 32, 4))
     x[..., 1] += sign * 2 * x[..., 0]
-    gram = np.einsum("sbri,sbrj->sbij", x, x)
-    scale = np.sqrt(np.einsum("sbii->sbi", gram))
-    c = gram / (scale[..., :, None] * scale[..., None, :])
-    c[..., range(4), range(4)] = 0
-    return c
+    m = np.einsum("sbri,sbrj->sbij", x, x) / 32
+    m[..., range(4), range(4)] = 0
+    return m
 
 
-def test_the_null_fires_at_most_at_the_level_and_only_on_negative_correlation():
+def test_the_null_fires_at_most_at_the_level_and_only_on_a_negative_cross_moment():
     """Independent terms: refuted at most at the level, three binomial sds over it; a term anti-correlated with another
     refutes every trial, a positively correlated one none."""
     rng = np.random.default_rng(0)
-    refuted = sum(negative_term_p_value(_correlations(rng), 999) < ERROR_RATE for _ in range(TRIALS))
+    refuted = sum(negative_term_p_value(_moments(rng), 999) < ERROR_RATE for _ in range(TRIALS))
     assert refuted / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert all(negative_term_p_value(_correlations(rng, -1), 999) < ERROR_RATE for _ in range(20))
-    assert not any(negative_term_p_value(_correlations(rng, 1), 999) < ERROR_RATE for _ in range(20))
+    assert all(negative_term_p_value(_moments(rng, -1), 999) < ERROR_RATE for _ in range(20))
+    assert not any(negative_term_p_value(_moments(rng, 1), 999) < ERROR_RATE for _ in range(20))
 
 
-def _streams(sign, monkeypatch) -> tuple:
-    """(the check's reading of a mix of two value streams x and ``sign`` x with sigmoid weights, the mix)."""
+def _streams(coefficients, monkeypatch) -> tuple:
+    """(the check's reading of a mix of value streams c_i x, one per coefficient, with sigmoid weights, the mix)."""
     d = derive_for(_conformance_graph(), ADAM)
     linear = type(of(next(op for op in d.graph.ops if op.param is not None and op.param.name == "W_v")))
     init = linear.init
 
-    def paired(self, op, shape, scale, ctx):
+    def scaled(self, op, shape, scale, ctx):
         found = init(self, op, shape, scale, ctx)
-        return torch.stack([found[0], sign * found[0]]) if op.param.name == "W_v" else found
-    monkeypatch.setattr(linear, "init", paired)
-    return nonnegative_terms(ShippedModel(d, ADAM, MIX_BASE, {}, inputs_are_data=True)), {"mix"}
+        return torch.stack([c * found[0] for c in coefficients]) if op.param.name == "W_v" else found
+    monkeypatch.setattr(linear, "init", scaled)
+    base = {**MIX_BASE, "n": len(coefficients)}
+    return nonnegative_terms(ShippedModel(d, ADAM, base, {}, inputs_are_data=True)), {"mix"}
 
 
 def opposed_streams(monkeypatch) -> tuple:
-    return _streams(-1.0, monkeypatch)
+    return _streams((1.0, -1.0), monkeypatch)
+
+
+def cancelling_streams(monkeypatch) -> tuple:
+    """(Z, Z, Z, Z, -4Z): summed correlations 12 - 8 > 0, summed raw cross moments (12 - 32) E[w w] Z^2 < 0."""
+    return _streams((1.0, 1.0, 1.0, 1.0, -4.0), monkeypatch)
 
 
 def copied_streams(monkeypatch) -> tuple:
-    return _streams(1.0, monkeypatch)
+    return _streams((1.0, 1.0), monkeypatch)
 
 
-def test_opposed_streams_refute_and_copies_confirm(monkeypatch):
-    found, sites = opposed_streams(monkeypatch)
+@pytest.mark.parametrize("violation", [opposed_streams, cancelling_streams])
+def test_cancelling_streams_refute_and_copies_confirm(violation, monkeypatch):
+    found, sites = violation(monkeypatch)
     assert set(found.refuted) == sites and not found.unmeasured
     found, sites = copied_streams(monkeypatch)
     assert found.consistent and set(found.margins) == sites
@@ -93,11 +102,11 @@ def test_mhc_mixes_state_nonnegative_terms_and_confirm_on_declared_data():
     assert found.consistent and set(found.margins) == {op.output.name for op in mixes}
 
 
-def _over(fixed: bool, growing: bool) -> Graph:
-    """Sigmoid weights times a fresh map's values, mixed over a fixed h and / or a growing c."""
+def _over(fixed: bool, growing: bool, shrinking: bool = False) -> Graph:
+    """Sigmoid weights times a fresh map's values, mixed over a fixed h and / or a growing c (and a shrinking s)."""
     g = Graph()
     x = g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed")
-    over = (g.dim("h"),) * fixed + (g.dim("c", width=1),) * growing
+    over = (g.dim("h"),) * fixed + (g.dim("c", width=1),) * growing + (g.dim("s", width=-1),) * shrinking
     w = g.act(g.linear(x, over, "W_w"), "sigmoid", name="w")
     g.loss(g.linear(g.mix(w, g.linear(x, (*over, g.dim("m", width=1)), "W_v"), over, "mix"), g.dim("out"), "head"))
     return g
@@ -114,6 +123,16 @@ def test_a_mix_over_a_growing_dim_states_orthogonal_terms(fixed):
         stated = of(op).stated(op, d.assumptions)
         assert premise in stated and other not in stated
         assert premise in d.stated and other not in d.stated
+
+
+def test_summed_dims_whose_powers_cancel_in_their_product_state_orthogonal_terms():
+    """Powers +1 and -1: their product's exponent is 0, but each extent is clamped to at least 1 when executed, so the
+    term count grows with width: not the bounded branch (`primitives.mix.FIXED_OVER`)."""
+    d = derive_for(_over(False, True, shrinking=True), ADAM)
+    (op,) = (op for op in d.graph.ops if op.kind == "mix")
+    assert semantics.quantity(OVER, op) == ONE and not semantics.condition(FIXED_OVER, op)
+    stated = of(op).stated(op, d.assumptions)
+    assert ORTHOGONAL_TERMS in stated and NONNEGATIVE_TERMS not in stated and TERM_MOMENTS not in stated
 
 
 def test_a_fixed_size_mix_of_copies_has_no_predicted_init_rms():

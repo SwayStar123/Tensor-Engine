@@ -8,7 +8,7 @@ from typing import Callable
 from .. import rules
 from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
-from ..exponents import Mono, is_mono, leading, mono_max, mono_min
+from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, sequence_uses
 from ..errors import DerivationError
@@ -210,6 +210,8 @@ FLAGS: dict[str, Callable] = {
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model
     "factor_unknown": lambda env: not is_mono(env.factor()),
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
+    # every summed dim bounded on every axis: the executed term count (each extent at least 1) stays fixed
+    "bounded_over": lambda env: all(d.size.le(ONE) for d in as_dims(env.op.attrs["over"])),
     "coherent_average": lambda env: rules.average_coherence(env.op, env.a, Coherence.INDEPENDENT) == Coherence.ALIGNED,
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),

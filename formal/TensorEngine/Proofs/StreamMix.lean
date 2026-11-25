@@ -93,38 +93,47 @@ theorem weighted_sum_nonnegative_identity_holds : weighted_sum_nonnegative_ident
   have hint : ∀ i j, Integrable (fun ω => u i ω * u j ω) := fun i j => (hL2 i).integrable_mul (hL2 j)
   have hexp : ∀ ω, (s * ∑ i, u i ω) ^ 2 = s ^ 2 * (∑ i, u i ω) ^ 2 := fun ω => by ring
   have hs : 0 ≤ s ^ 2 := sq_nonneg s
-  simp_rw [hexp]
-  rw [integral_const_mul]
-  constructor
-  · -- every cross moment is non-negative, so each row of E[(Σ u)²] = Σ_i Σ_j E[u_i u_j] is at least its diagonal
-    refine mul_le_mul_of_nonneg_left ?_ hs
-    rw [integral_sq_sum u hint]
-    refine Finset.sum_le_sum fun i _ => ?_
-    have hsq : ∫ ω, u i ω ^ 2 = ∫ ω, u i ω * u i ω := by simp_rw [sq]
-    have hrow : ∀ j ∈ Finset.univ, 0 ≤ ∫ ω, u i ω * u j ω := fun j _ => by
-      by_cases hji : j = i
-      · subst hji
-        exact integral_nonneg fun ω => mul_self_nonneg _
-      · exact hnn i j (Ne.symm hji)
-    rw [hsq]
-    exact Finset.single_le_sum (f := fun j => ∫ ω, u i ω * u j ω) hrow (Finset.mem_univ i)
-  · -- Cauchy-Schwarz pointwise, (Σ u)² ≤ n Σ u², then integrate
+  have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
+  -- E[(Σ u)²] = Σ_i E[u_i²] + the summed cross moments, which are non-negative
+  have hlo : ∑ i, ∫ ω, u i ω ^ 2 ≤ ∫ ω, (∑ i, u i ω) ^ 2 := by
+    have hrow : ∀ i, ∑ j, ∫ ω, u i ω * u j ω
+        = ∫ ω, u i ω ^ 2 + ∑ j ∈ Finset.univ.erase i, ∫ ω, u i ω * u j ω := fun i => by
+      have hsq : ∫ ω, u i ω ^ 2 = ∫ ω, u i ω * u i ω := by simp_rw [sq]
+      rw [hsq]
+      exact (Finset.add_sum_erase Finset.univ (fun j => ∫ ω, u i ω * u j ω) (Finset.mem_univ i)).symm
+    rw [integral_sq_sum u hint, Finset.sum_congr rfl fun i _ => hrow i, Finset.sum_add_distrib]
+    exact le_add_of_nonneg_right hnn
+  -- Cauchy-Schwarz pointwise, (Σ u)² ≤ n Σ u², then integrate
+  have hi2 : ∀ i, Integrable (fun ω => u i ω ^ 2) := fun i => by simpa only [sq] using hint i i
+  have hup : ∫ ω, (∑ i, u i ω) ^ 2 ≤ n * ∑ i, ∫ ω, u i ω ^ 2 := by
     have hy : Integrable (fun ω => (∑ i, u i ω) ^ 2) := by
       have e : (fun ω => (∑ i, u i ω) ^ 2) = fun ω => ∑ i, ∑ j, u i ω * u j ω := by
         funext ω
         rw [sq, Finset.sum_mul_sum]
       rw [e]
       exact integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => hint i j
-    have hi2 : ∀ i, Integrable (fun ω => u i ω ^ 2) := fun i => by simpa only [sq] using hint i i
     have hpt : ∀ ω, (∑ i, u i ω) ^ 2 ≤ n * ∑ i, u i ω ^ 2 := fun ω => by
       simpa using (sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := fun i => u i ω))
-    have h : ∫ ω, (∑ i, u i ω) ^ 2 ≤ n * ∑ i, ∫ ω, u i ω ^ 2 := by
-      calc ∫ ω, (∑ i, u i ω) ^ 2 ≤ ∫ ω, (n : ℝ) * ∑ i, u i ω ^ 2 :=
-            integral_mono hy ((integrable_finsetSum _ fun i _ => hi2 i).const_mul _) hpt
-        _ = n * ∑ i, ∫ ω, u i ω ^ 2 := by rw [integral_const_mul, integral_finsetSum _ fun i _ => hi2 i]
-    calc s ^ 2 * ∫ ω, (∑ i, u i ω) ^ 2 ≤ s ^ 2 * ((n : ℝ) * ∑ i, ∫ ω, u i ω ^ 2) :=
-          mul_le_mul_of_nonneg_left h hs
+    calc ∫ ω, (∑ i, u i ω) ^ 2 ≤ ∫ ω, (n : ℝ) * ∑ i, u i ω ^ 2 :=
+          integral_mono hy ((integrable_finsetSum _ fun i _ => hi2 i).const_mul _) hpt
+      _ = n * ∑ i, ∫ ω, u i ω ^ 2 := by rw [integral_const_mul, integral_finsetSum _ fun i _ => hi2 i]
+  -- uniform per-term bounds c ≤ E[u_i²] ≤ C sum to n c ≤ Σ_i E[u_i²] ≤ n C
+  have hconst : ∀ a : ℝ, ∑ _i : Fin n, a = (n : ℝ) * a := fun a => by
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  simp_rw [hexp]
+  rw [integral_const_mul]
+  refine ⟨mul_le_mul_of_nonneg_left hlo hs, ?_, fun c C hcC => ⟨?_, ?_⟩⟩
+  · calc s ^ 2 * ∫ ω, (∑ i, u i ω) ^ 2 ≤ s ^ 2 * ((n : ℝ) * ∑ i, ∫ ω, u i ω ^ 2) :=
+          mul_le_mul_of_nonneg_left hup hs
       _ = (n : ℝ) * (s ^ 2 * ∑ i, ∫ ω, u i ω ^ 2) := by ring
+  · have hc : (n : ℝ) * c ≤ ∑ i, ∫ ω, u i ω ^ 2 :=
+      (hconst c).symm.le.trans (Finset.sum_le_sum fun i _ => (hcC i).1)
+    exact mul_le_mul_of_nonneg_left (hc.trans hlo) hs
+  · have hC : ∑ i, ∫ ω, u i ω ^ 2 ≤ (n : ℝ) * C :=
+      (Finset.sum_le_sum fun i _ => (hcC i).2).trans (hconst C).le
+    calc s ^ 2 * ∫ ω, (∑ i, u i ω) ^ 2 ≤ s ^ 2 * ((n : ℝ) * ((n : ℝ) * C)) :=
+          mul_le_mul_of_nonneg_left (hup.trans (mul_le_mul_of_nonneg_left hC hn)) hs
+      _ = (n : ℝ) * (s ^ 2 * ((n : ℝ) * C)) := by ring
 
 theorem weighted_sum_nonnegative_scaling_holds : weighted_sum_nonnegative_scaling := by
   intro N κ a ξ hN

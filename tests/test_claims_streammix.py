@@ -116,17 +116,27 @@ def test_weighted_sum_orthogonal_monte_carlo():
     assert abs(got - want) < 0.02 * want
 
 
-def test_weighted_sum_nonnegative_monte_carlo():
-    """Terms u_i = c_i Z + noise (c_i >= 0, one shared Z): E[y^2] strictly within [1, n] s^2 sum E[u_i^2]; equal
-    copies reach n, orthogonal terms 1."""
-    g = torch.Generator().manual_seed(3)
-    M, n, s = 400_000, 4, 0.9
-    z = torch.randn(M, 1, generator=g, dtype=DT)
-    for shared, noise, ratio in ((torch.arange(1.0, n + 1, dtype=DT), 1.0, None), (torch.ones(n, dtype=DT), 0.0, n),
-                                 (torch.zeros(n, dtype=DT), 1.0, 1)):
-        u = z * shared + noise * torch.randn(M, n, generator=g, dtype=DT)
-        got = (s * u.sum(1)).pow(2).mean().item() / (s ** 2 * u.pow(2).mean(0).sum().item())
-        assert 1 < got < n if ratio is None else abs(got - ratio) < 0.02 * ratio
+def _moments(u):
+    """(E[y^2] / sum_i E[u_i^2] at s = 1, the summed raw cross moments, the summed correlations) of terms ``u``
+    (outcomes x terms, equiprobable outcomes), exactly."""
+    gram = u.T @ u / u.shape[0]
+    diag = gram.diagonal()
+    cross = gram.sum() - diag.sum()
+    corr = (gram / (diag[:, None] * diag[None, :]).sqrt()).sum() - u.shape[1]
+    return (gram.sum() / diag.sum()).item(), cross.item(), corr.item()
+
+
+def test_weighted_sum_nonnegative_endpoints():
+    """Equal copies reach the upper end n, orthogonal terms the lower end 1 (summed cross moment 0); (Z, Z, Z, Z, -4Z)
+    has positive summed correlations but a negative summed cross moment: outside the hypothesis, the lower side
+    fails (y = 0)."""
+    z = torch.tensor([[1.0], [-1.0]], dtype=DT)
+    copies = z.expand(2, 4)
+    signs = torch.tensor([[1, 1, 1, 1], [1, -1, 1, -1], [1, 1, -1, -1], [1, -1, -1, 1]], dtype=DT)  # orthogonal
+    cancelling = z * torch.tensor([1.0, 1.0, 1.0, 1.0, -4.0], dtype=DT)
+    assert _moments(copies) == (4.0, 12.0, 12.0)
+    assert _moments(signs) == (1.0, 0.0, 0.0)
+    assert _moments(cancelling) == (0.0, -20.0, 4.0)
 
 
 def test_coefficient_gradient_monte_carlo():

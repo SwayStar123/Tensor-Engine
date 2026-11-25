@@ -41,16 +41,19 @@ def weighted_sum_orthogonal_scaling : Prop :=
     (N ^ κ) ^ 2 * (N ^ k * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2))
       = (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * a + (1 : ℝ) * ξ + (1 : ℝ) * κ)) ^ 2
 
-/-- A weighted sum y = s sum_i u_i of n terms (random, in L^2) whose cross moments are non-negative, E[u_i u_j] >= 0 for i != j, satisfies s^2 sum_i E[u_i^2] <= E[y^2] <= n s^2 sum_i E[u_i^2] (the upper side Cauchy-Schwarz, for every joint law). Exponent reading for a fixed n, terms of second moment N^(2 (weight + x)) and s = N^factor: weight + x + factor, two-sided within the constant [1, n]; orthogonal (n^(1/2)) and coherent (n) sums are its two ends.
-    Used by: the mix primitive's forward over fixed-size summed dims (`primitives.mix.NONNEGATIVE_TERMS`).
+/-- A weighted sum y = s sum_i u_i of n terms (random, in L^2) whose raw cross moments are non-negative in sum, sum_{i != j} E[u_i u_j] >= 0 (not each pair: unequal terms can cancel with positive summed correlations), satisfies s^2 sum_i E[u_i^2] <= E[y^2] <= n s^2 sum_i E[u_i^2] (the upper side Cauchy-Schwarz, for every joint law). Exponent reading (the third conjunct): if c <= E[u_i^2] <= C for every i, then n s^2 c <= E[y^2] <= n^2 s^2 C, so for a fixed n, c and C of order N^(2 (weight + x)) (each term's own second moment, `primitives.mix.TERM_MOMENTS`: the operands' scales alone do not give it) and s = N^factor: weight + x + factor, two-sided within constants; orthogonal (n^(1/2)) and coherent (n) sums are its two ends.
+    Used by: the mix primitive's forward over bounded summed dims (`primitives.mix.NONNEGATIVE_TERMS`, `TERM_MOMENTS`).
     Read by (generated): primitives.mix.Mix.rule_set.forward. -/
 def weighted_sum_nonnegative_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
     (∀ i, MemLp (u i) 2) →
-    (∀ i j, i ≠ j → 0 ≤ ∫ ω, u i ω * u j ω) →
+    0 ≤ ∑ i, ∑ j ∈ Finset.univ.erase i, ∫ ω, u i ω * u j ω →
     s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2 ≤ ∫ ω, (s * ∑ i, u i ω) ^ 2 ∧
-      ∫ ω, (s * ∑ i, u i ω) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2)
+      ∫ ω, (s * ∑ i, u i ω) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2) ∧
+      ∀ c C : ℝ, (∀ i, c ≤ ∫ ω, (u i ω) ^ 2 ∧ ∫ ω, (u i ω) ^ 2 ≤ C) →
+        s ^ 2 * ((n : ℝ) * c) ≤ ∫ ω, (s * ∑ i, u i ω) ^ 2 ∧
+          ∫ ω, (s * ∑ i, u i ω) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ((n : ℝ) * C))
 
 /-- Exponent reading of `weighted_sum_nonnegative_identity` (coefficients generated from the engine). -/
 def weighted_sum_nonnegative_scaling : Prop :=

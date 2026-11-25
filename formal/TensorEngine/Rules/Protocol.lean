@@ -61,7 +61,8 @@
      `linear.read_share`, a lookup row's share of the uses), mean_collision (opt: the certified shared lookup's
      mean-square floor), transpose (bool);
      positions, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
-     (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
+     (opt: the attribute's mono); over (opt: total_size(attrs["over"])), over_sizes (list: each
+     attrs["over"] dim's size), rows (opt: attrs["rows"]'s size), block,
      kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
      its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream), norm_kind (`-` none), per
      (`coordinate` or `example`, `-` none), slots (attrs["slots"] joined by `|`, `-` none); normalized, normalize,
@@ -263,6 +264,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", zeroGain := bool f "zero_gain", over := ← opt f "over",
+           overSizes := ← list f "over_sizes",
            keys := ← opt f "keys", queries := ← opt f "queries", size := ← opt f "size", top := ← opt f "top",
            rows := ← opt f "rows", depth := ← opt f "depth", stackDepth := ← opt f "stack_depth",
            block := ← opt f "block", targets := ← opt f "targets",
@@ -306,7 +308,7 @@ def flagOf : String → Except String Flag
   | "normalize" => pure .normalize | "batched" => pure .batched | "copyCommon" => pure .copyCommon
   | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
-  | "subgaussianInput" => pure .subgaussianInput
+  | "subgaussianInput" => pure .subgaussianInput | "boundedOver" => pure .boundedOver
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String

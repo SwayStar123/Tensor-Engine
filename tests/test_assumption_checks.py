@@ -240,7 +240,7 @@ PLANTED = {
     uncorrelated_writes: (uncorrelated.aligned_writes, _random_writes, True),
     uncorrelated_copy_gradients: (uncorrelated.tied_copies, _separated_copies, True),
     premise_checks.uncorrelated_terms: (terms.tied_members, _routed, True),
-    premise_checks.nonnegative_terms: (nonnegative.opposed_streams, nonnegative.copied_streams, True),
+    premise_checks.nonnegative_terms: (nonnegative.cancelling_streams, nonnegative.copied_streams, True),
     fixed_norm_group_entries: (_group(1), _group(2), True),
     buffers_coincide: (_buffers(True), _buffers(False), True),
     unreached_parameter: (_side(True), _side(False), True),

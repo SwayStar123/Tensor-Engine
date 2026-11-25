@@ -696,11 +696,16 @@ ASSUMPTION_DISPOSITIONS = {
                                            "monotone-map certificate covers the quintic"),
     "orthogonal mixed terms beyond the sample": "conditional modelling assumption — rows and inputs the init check does not sample may correlate the terms",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
-    "non-negatively correlated mixed terms beyond the sample": "conditional modelling assumption — rows and inputs the init check does not sample may anti-correlate the terms",
-    "non-negatively correlated mixed terms": ("checked at init on the sampled rows of the base build "
-                                              "(`premise_checks.nonnegative_terms`) — a fixed-size sum's terms may "
-                                              "anti-correlate, and claims.WEIGHTED_SUM_NONNEGATIVE's lower side "
-                                              "then fails"),
+    "non-negative mixed cross moments beyond the sample": ("conditional modelling assumption — rows, inputs and "
+                                                           "widths the init check does not read may turn the "
+                                                           "summed cross moments negative (gates moving with width)"),
+    "non-negative mixed cross moments": ("checked at init on the sampled rows of the base build "
+                                         "(`premise_checks.nonnegative_terms`) — a fixed-size sum's summed raw cross "
+                                         "moments may be negative, and claims.WEIGHTED_SUM_NONNEGATIVE's lower side "
+                                         "then fails"),
+    "mixed term second moments": ("conditional modelling assumption — a product's second moment need not follow "
+                                  "its operands' scales, and claims.WEIGHTED_SUM_NONNEGATIVE's exponent reading "
+                                  "then fails"),
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",

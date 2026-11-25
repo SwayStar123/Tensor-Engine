@@ -33,8 +33,8 @@ from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, feature_axes, least
-from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, ONE_, X, Absent, Attr, Cat, Change,
-                        DeviatingAlong, Deviation, FixedSums, If, Input, Item, Le, Let, OnCopies, Ref, Str, Sub, Sum,
+from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change,
+                        DeviatingAlong, Deviation, FixedSums, Flag, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum,
                         SumGains, Under, Var, activation_gain, aligned_gain, claim, common_part, present, semantics,
                         str_eq)
 from ..rulelang.vocabulary import fixes_sums
@@ -56,16 +56,26 @@ ORTHOGONAL_TERMS = Stated(
     "sign-flip null (`premise_checks.uncorrelated_terms`)", check=UNCORRELATED_TERMS,
     remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
 NONNEGATIVE_TERMS_BEYOND_SAMPLE = Stated(
-    "non-negatively correlated mixed terms beyond the sample",
-    "the rows and inputs the init check does not sample keep a fixed-size weighted sum's terms' cross moments "
-    "non-negative at init", unverifiable=Unverifiable.UNSAMPLED)
+    "non-negative mixed cross moments beyond the sample",
+    "the rows, inputs and widths the init check does not read keep a fixed-size weighted sum's summed cross moments "
+    "non-negative at init. Their sign rests on the weighted products, which can move with width: gates "
+    "(1, -1 + N^-beta) on two copies x have zero cross moment at the base build and give y = N^-beta x beyond it, "
+    "beta below the rule's exponent", unverifiable=Unverifiable.LIMIT)
 NONNEGATIVE_TERMS = Stated(
-    "non-negatively correlated mixed terms",
-    "a weighted sum over fixed-size dims takes its terms' cross moments non-negative at init (E[w_i x_i w_j x_j] >= 0, "
-    "i != j: e.g. copies read with positive weights), so its second moment is within [1, n] of the terms' sum "
-    "(claims.WEIGHTED_SUM_NONNEGATIVE). Checked at init at the base build on the sampled rows: the terms' summed "
-    "correlations across independent seeds are not below their sign-flip null (`premise_checks.nonnegative_terms`)",
+    "non-negative mixed cross moments",
+    "a weighted sum over bounded summed dims takes the raw cross moments of its terms u_i = w_i x_i non-negative in "
+    "sum at init (sum over i != j of E[u_i u_j] >= 0, over the output's entries: e.g. copies read with positive "
+    "weights), so its second moment is at least the terms' sum s^2 sum_i E[u_i^2] (and at most n times it, for every "
+    "joint law: claims.WEIGHTED_SUM_NONNEGATIVE). Checked at init at the base build on the sampled rows: the summed "
+    "raw cross moments across independent seeds are not below their sign-flip null "
+    "(`premise_checks.nonnegative_terms`)",
     check=Check("nonnegative_terms"), remainder=NONNEGATIVE_TERMS_BEYOND_SAMPLE)
+TERM_MOMENTS = Stated(
+    "mixed term second moments",
+    "a weighted sum over bounded summed dims takes each term's second moment E[(w_i x_i)^2] within width-independent "
+    "constants of N^(2 (weight + x)), both sides (claims.WEIGHTED_SUM_NONNEGATIVE's uniform-bounds conjunct): the "
+    "operands' scales alone do not give it, as two O(1)-RMS operands, each small where the other is large, have a "
+    "product of order N^-1", consequence=("weighted_sum_nonnegative",), unverifiable=Unverifiable.LIMIT)
 
 STREAM_MOMENTS = Stated(
     "stream second moments",
@@ -167,7 +177,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
 
 
 VALUES, OVER = Input(1), Var("over_size")
-FIXED_OVER = Le(OVER, ONE_)          # a bounded term count: the constant within [1, n] at the base build
+FIXED_OVER = Flag("bounded_over")   # every summed dim bounded on every axis: a fixed executed term count
 AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
 # the coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values
 REST = Sub(Item("size", "values"), OVER)
@@ -220,9 +230,9 @@ def _uniform(op, ctx) -> bool:
 
 def _terms_stated(op, assumptions) -> tuple[Stated, ...]:
     """The forward sum's premise on its terms, as its rule branches (`Mix.rule_set`'s forward)."""
+    if semantics.condition(FIXED_OVER, op):
+        return NONNEGATIVE_TERMS, TERM_MOMENTS
     size = semantics.quantity(OVER, op)
-    if size.le(ONE):
-        return (NONNEGATIVE_TERMS,)
     coherent = (assumptions is not None and rules.init_coherent(op, assumptions)
                 and rules.coherent_size(op, assumptions) == size)
     return () if coherent else (ORTHOGONAL_TERMS,)
@@ -255,7 +265,8 @@ class Mix(Primitive):
 
     rule_set = rulelang.RuleSet(
         "mix",
-        # fixed summed dims: non-negative cross moments, two-sided within [1, n] (claims.WEIGHTED_SUM_NONNEGATIVE);
+        # every summed dim bounded: non-negative summed cross moments, two-sided within [1, n]
+        # (claims.WEIGHTED_SUM_NONNEGATIVE);
         # else coherent at init along some summed dims (`provenance`): an LLN sum over those
         # (claims.WEIGHTED_SUM_COHERENT) of CLT sums over the rest; otherwise orthogonal terms, CLT
         # (claims.WEIGHTED_SUM_ORTHOGONAL)

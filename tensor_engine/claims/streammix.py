@@ -68,19 +68,26 @@ WEIGHTED_SUM_ORTHOGONAL = Claim(
 WEIGHTED_SUM_NONNEGATIVE = Claim(
     name="weighted_sum_nonnegative",
     bounds=Bounds.EXACT,                # a sandwich within the constant [1, n]
-    used_by="the mix primitive's forward over fixed-size summed dims (`primitives.mix.NONNEGATIVE_TERMS`)",
-    statement=("A weighted sum y = s sum_i u_i of n terms (random, in L^2) whose cross moments are non-negative, "
-               "E[u_i u_j] >= 0 for i != j, satisfies s^2 sum_i E[u_i^2] <= E[y^2] <= n s^2 sum_i E[u_i^2] (the "
-               "upper side Cauchy-Schwarz, for every joint law). Exponent reading for a fixed n, terms of second "
-               "moment N^(2 (weight + x)) and s = N^factor: weight + x + factor, two-sided within the constant "
-               "[1, n]; orthogonal (n^(1/2)) and coherent (n) sums are its two ends."),
+    used_by=("the mix primitive's forward over bounded summed dims (`primitives.mix.NONNEGATIVE_TERMS`, "
+             "`TERM_MOMENTS`)"),
+    statement=("A weighted sum y = s sum_i u_i of n terms (random, in L^2) whose raw cross moments are non-negative "
+               "in sum, sum_{i != j} E[u_i u_j] >= 0 (not each pair: unequal terms can cancel with positive summed "
+               "correlations), satisfies s^2 sum_i E[u_i^2] <= E[y^2] <= n s^2 sum_i E[u_i^2] (the upper side "
+               "Cauchy-Schwarz, for every joint law). Exponent reading (the third conjunct): if c <= E[u_i^2] <= C "
+               "for every i, then n s^2 c <= E[y^2] <= n^2 s^2 C, so for a fixed n, c and C of order N^(2 (weight + "
+               "x)) (each term's own second moment, `primitives.mix.TERM_MOMENTS`: the operands' scales alone do not "
+               "give it) and s = N^factor: weight + x + factor, two-sided within constants; orthogonal (n^(1/2)) and "
+               "coherent (n) sums are its two ends."),
     terms=((("weight", F(1)), ("x", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
   (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
   (∀ i, MemLp (u i) 2) →
-  (∀ i j, i ≠ j → 0 ≤ ∫ ω, u i ω * u j ω) →
+  0 ≤ ∑ i, ∑ j ∈ Finset.univ.erase i, ∫ ω, u i ω * u j ω →
   s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2 ≤ ∫ ω, (s * ∑ i, u i ω) ^ 2 ∧
-    ∫ ω, (s * ∑ i, u i ω) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2)
+    ∫ ω, (s * ∑ i, u i ω) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2) ∧
+    ∀ c C : ℝ, (∀ i, c ≤ ∫ ω, (u i ω) ^ 2 ∧ ∫ ω, (u i ω) ^ 2 ≤ C) →
+      s ^ 2 * ((n : ℝ) * c) ≤ ∫ ω, (s * ∑ i, u i ω) ^ 2 ∧
+        ∫ ω, (s * ∑ i, u i ω) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ((n : ℝ) * C))
 """,
     lean_scaling="""
 ∀ (N κ a ξ : ℝ), 0 < N →
@@ -496,7 +503,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for term in (0, 1)},
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x_values+x_weights"): "exact",
-    # fixed n, non-negative cross moments: E[y^2] within [1, n] of s^2 sum_i E[u_i^2], two-sided
+    # fixed n, non-negative summed cross moments: E[y^2] within [1, n] of s^2 sum_i E[u_i^2], two-sided
     ("mix", "forward", "weighted_sum_nonnegative", 0, "factor+x_values+x_weights"): "exact",
     **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",

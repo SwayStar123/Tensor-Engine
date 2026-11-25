@@ -776,13 +776,17 @@ def _lean(stage: str) -> str:
 
 
 def _stated_lean() -> str:
-    """Each kind's declared stated assumptions (`Primitive.assumes`), by name: what `AbsInt.Node.stated` reads."""
+    """Each kind's declared stated assumptions (`Primitive.assumes`), by name: what `AbsInt.Node.stated` reads. The
+    premises a primitive's `stated` adds per op (mix's on its terms, by forward branch) are not op-independent, so not
+    listed: a certificate of such a kind does not carry them."""
     from ..primitives import PRIMITIVES
     rows = [f"({json.dumps(kind)}, [{', '.join(json.dumps(a.name) for a in p.assumes)}])"
             for kind, p in sorted(PRIMITIVES.items()) if p.assumes]
     return "\n".join([_header("the primitives' declared assumptions (`Primitive.assumes`, by `Stated.name`)"),
                       "namespace TensorEngine.AbsInt", "",
-                      "/-- The stated assumptions each kind's primitive declares (a kind not listed declares none). -/",
+                      "/-- The stated assumptions each kind's primitive declares (a kind not listed declares none).",
+                      "    Not listed: the premises a primitive states per op (`Primitive.stated` beyond `assumes`, e.g.",
+                      "    mix's on its terms, by forward branch); a certificate of such a kind does not carry them. -/",
                       "def statedTable : List (String × List String) :=",
                       *(("  [" if i == 0 else "   ") + row + ("]" if i == len(rows) - 1 else ",")
                         for i, row in enumerate(rows)), "",

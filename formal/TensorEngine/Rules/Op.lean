@@ -61,6 +61,7 @@ structure OpInfo where
   normKind : String := ""            -- attrs.get("norm_kind")
   zeroGain : Bool := false           -- norm: attrs.get("constant_gain", 1) == 0
   over : Option Exp := none          -- total_size(attrs["over"])
+  overSizes : List Exp := []         -- [d.size for d in attrs["over"]]
   keys : Option Exp := none          -- attrs["keys"]
   queries : Option Exp := none       -- attrs["queries"]
   size : Option Exp := none          -- attrs["size"]

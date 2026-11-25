@@ -3,7 +3,9 @@
    (`tests/test_absint_obligations.py` checks freshness). -/
 namespace TensorEngine.AbsInt
 
-/-- The stated assumptions each kind's primitive declares (a kind not listed declares none). -/
+/-- The stated assumptions each kind's primitive declares (a kind not listed declares none).
+    Not listed: the premises a primitive states per op (`Primitive.stated` beyond `assumes`, e.g.
+    mix's on its terms, by forward branch); a certificate of such a kind does not carry them. -/
 def statedTable : List (String × List String) :=
   [("attend", ["spread attention", "product change moments"]),
    ("concat", ["input-proportional consumer update"]),

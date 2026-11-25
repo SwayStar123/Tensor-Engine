@@ -1170,20 +1170,29 @@ def _executed_terms(found: GradientPass, op, use: Use, slot, axes: tuple[int, ..
         return torch.stack(terms)
 
 
-def _term_correlations(terms: torch.Tensor, t) -> tuple[np.ndarray, np.ndarray]:
-    """`_correlations` of ``terms`` ((K, *t's executed shape)) over the sampled rows, one block per entry of executed
-    ``t``'s features."""
+def _cross_moments(x: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
+    """`_correlations` unnormalised: per block of ``x`` (blocks, rows, K), the raw second-moment matrix over its rows
+    of its K coordinates, its diagonal zeroed; per block, which coordinates are nonzero over its rows."""
+    gram = x.transpose(1, 2) @ x / x.shape[1]
+    live = gram.diagonal(dim1=1, dim2=2) > 0
+    gram.diagonal(dim1=1, dim2=2).zero_()
+    return gram.cpu().numpy(), live.cpu().numpy()
+
+
+def _term_blocks(terms: torch.Tensor, t, read: Callable) -> tuple[np.ndarray, np.ndarray]:
+    """``read`` (`_correlations` or `_cross_moments`) of ``terms`` ((K, *t's executed shape)) over the sampled rows,
+    one block per entry of executed ``t``'s features."""
     axes = [terms.dim() + a for a in feature_axes(t)]
     rows = [a for a in range(1, terms.dim()) if a not in axes]
-    return _correlations(terms.double().permute(*axes, *rows, 0).reshape(
+    return read(terms.double().permute(*axes, *rows, 0).reshape(
         math.prod(terms.shape[a] for a in axes), -1, terms.shape[0]))
 
 
 def _term_reading(model: ShippedModel | UserModule, check: Check, seeds: int, first_seed: int, separated: bool,
-                  p_value: Callable, dof: Callable) -> CheckReading:
+                  read: Callable, p_value: Callable, dof: Callable) -> CheckReading:
     """``check`` read on the terms of each sum stating it (`_term_sites`): the terms its primitive locates
-    (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their correlation matrices over
-    the sampled rows per seed, execution and output entry (`_term_correlations`), tested by ``p_value`` at ``dof``
+    (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their matrices ``read`` over the
+    sampled rows per seed, execution and output entry (`_term_blocks`), tested by ``p_value`` at ``dof``
     sign degrees of freedom (`_correlation_tests`); margin p / level, `ERROR_RATE` split over the sums read, an op's
     the least of its sums' (one per term count). ``separated``: the premise is on the part not read coherent at init
     (`rules.coherent_dims`), so an op read coherent along some summed dim is unmeasured. Read where the inputs are
@@ -1221,7 +1230,7 @@ def _term_reading(model: ShippedModel | UserModule, check: Check, seeds: int, fi
                 unmeasured.setdefault(op.output.name, why)
                 continue
             for use in uses:
-                c = _term_correlations(_executed_terms(found, op, use, slot, axes), op.output)
+                c = _term_blocks(_executed_terms(found, op, use, slot, axes), op.output, read)
                 drawn.setdefault((op.output.name, c[0].shape[-1]), []).append(c)
         for key, found_blocks in drawn.items():
             blocks.setdefault(key, []).append(tuple(np.concatenate(part) for part in zip(*found_blocks)))
@@ -1241,15 +1250,15 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
     nothing orthogonal, and along some its orthogonal part is not separated: either is unmeasured."""
     if seeds < 2:
         raise ValueError(f"uncorrelated_terms compares correlations across seeds: at least 2, not {seeds}")
-    return _term_reading(model, UNCORRELATED_TERMS, seeds, first_seed, True, term_p_value,
+    return _term_reading(model, UNCORRELATED_TERMS, seeds, first_seed, True, _correlations, term_p_value,
                          lambda c: (c.shape[0] - 1) * (c.shape[-1] - 1))
 
 
-def negative_term_p_value(correlations, draws: int = NULL_DRAWS) -> float:
-    """The one-sided p-value of -sum_sbij C_sbij over off-diagonal correlation matrices C_sb of K terms (seed s, block
-    b) under independent sign flips of each seed's terms, one per term over all its blocks (`term_p_value`'s null):
-    negatively correlated terms raise it, positively correlated ones lower it."""
-    total = np.asarray(correlations, dtype=np.float64).sum(axis=1)
+def negative_term_p_value(moments, draws: int = NULL_DRAWS) -> float:
+    """The one-sided p-value of -sum_sbij M_sbij over off-diagonal raw cross-moment matrices M_sb of K terms (seed s,
+    block b) under independent sign flips of each seed's terms, one per term over all its blocks (`term_p_value`'s
+    null): a negative summed cross moment raises it, a positive one lowers it."""
+    total = np.asarray(moments, dtype=np.float64).sum(axis=1)
 
     def draw(rng, n):
         signs = rng.choice((-1.0, 1.0), (n, *total.shape[:2]))
@@ -1260,11 +1269,13 @@ def negative_term_p_value(correlations, draws: int = NULL_DRAWS) -> float:
 @checks(NONNEGATIVE_TERMS.check)
 def nonnegative_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
     """`primitives.mix.NONNEGATIVE_TERMS` checked at init (`_term_reading`, coherent or not): refuted where the terms'
-    summed correlations are significantly negative against independent sign-symmetric terms across the seeds
+    summed raw cross moments (`_cross_moments`: what E y^2 - s^2 sum_i E u_i^2 adds, not correlations, which weigh
+    unequal terms alike) are significantly negative against independent sign-symmetric terms across the seeds
     (`negative_term_p_value`; each seed's sign flips but a global one its degrees of freedom)."""
     if seeds < 1:
         raise ValueError(f"nonnegative_terms reads at least 1 seed, not {seeds}")
-    return _term_reading(model, NONNEGATIVE_TERMS.check, seeds, first_seed, False, negative_term_p_value,
+    return _term_reading(model, NONNEGATIVE_TERMS.check, seeds, first_seed, False, _cross_moments,
+                         negative_term_p_value,
                          lambda c: c.shape[0] * (c.shape[-1] - 1))
 
 
