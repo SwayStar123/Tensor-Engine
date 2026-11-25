@@ -8,7 +8,6 @@ import scipy.stats
 import torch
 import torch.nn as nn
 
-from experiments import eps_wave7
 from tensor_engine import Graph, derive_for, parameterize, validate
 from tensor_engine.calculus import (ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
@@ -24,7 +23,8 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import ADAFACTOR, NORMUON, PostSecondMoment
 from tensor_engine.solve import eps_params
-from tensor_engine.validate import ERROR_RATE, conformance, engine_slope, n_tests
+from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, conformance, engine_slope, n_tests
+from tests import wave7_cases
 
 # every executed transform, the duals and a graft composed of two, and the refreshed statistics reused between refreshes
 TRANSFORMS = executed_transforms() + (Dual(kind="spectral"), Dual(kind="rows"), Grafted(Identity(), Elementwise()),
@@ -400,10 +400,13 @@ def test_an_undamped_optimizer_has_no_damped_rows():
     assert not _damped(conformance(mlp(), LION, "width", **{**MLP, "seeds": 2}))
 
 
-@pytest.mark.parametrize("case", [case for case in eps_wave7.WAVE7 if not case.startswith(("N1 ", "N3 class"))])
-def test_wave_7s_fixed_eps_case_and_the_controls_pass(case):
-    """Wave 7's SOAP fused matrix (N2: `Rotated.row_blocks`) and the controls (a single-path loss, Muon, Shampoo and
-    per-slice Adam on the fused matrix, a mean read) fail no damped row; N1 and N3 are the derivation's gradient
-    readings (`experiments.eps_wave7`)."""
-    rows = eps_wave7.damped_rows(case)
-    assert all(rows.values()) and not any(eps_wave7.failing(found) for found in rows.values())
+@pytest.mark.parametrize("case", list(wave7_cases.WAVE7))
+def test_wave_7s_eps_cases_and_their_controls_pass(case):
+    """Wave 7's eps cases, each a blind loss, and their controls: N1 (paths cancelling at init), N2 (SOAP's fused
+    matrix) and N3 (a pre-stack parameter's depth reading) pass, as do the controls (a single-path loss, Muon,
+    Shampoo and per-slice Adam on the fused matrix, a mean read): the production gate, at the run's every test, fails
+    and leaves unresolved no damped row."""
+    for checks in wave7_cases.checks(case).values():
+        damped = [c for c in checks if c.quantity == "damped"]
+        failing, unresolved = validate.gate(damped, SMALL_SIZES, ERROR_RATE / n_tests(checks))
+        assert damped and failing == [] and unresolved == []

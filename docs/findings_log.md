@@ -14,8 +14,7 @@ degree too large or too small fails exactly the parameters it moves. Found:
   reading (W_h1 n^-1, eps n^0): undetermined under `eigenbasis_diagonal_gradient`.
 - AdaMuon: the transformer's matrices (`SIGN_TERM_COUNT`) and the unembedding, whose fans (width, vocab 512) meet at
   16x the base width (`FULL_RANK_GRADIENT`): undetermined over 32-256.
-- N2 (SOAP's fused qkv) was `Rotated` declaring no row blocks: fixed. N1 and N3 are gradient readings the derivation
-  misses (`experiments/eps_wave7.py`).
+- Wave 7's N1, N2 and N3 (with #442's fixes) and their controls pass their damped rows (`tests/wave7_cases.py`).
 - Along depth (1-16x / 32x base): the AttnRes queries' earliest live block falls L^-1 below the representative
   block (L^-2.0 against L^-1.0), the law `QUERY_UPDATE` states; eps is now sized there (`Primitive.layer_spread`).
   hyper_residual's `W_res`, `S_res` settle to L^-2.0 on a gradient the derivation only bounds above: undetermined.

@@ -1,26 +1,17 @@
-"""Wave 7's eps cases (results/blind/W7_summary.md on branch cl-blind-w7) through the damped rows of
-`validate.module_conformance`: their minimal repros (W7_findings/repro_*.py there, Linears unbiased) and controls. N1
-(two backward paths cancelling at init) and N3 (a pre-stack parameter read only through the blocks) are gradient
-readings the derivation misses (todo 'Wave 7 eps classes'); N2 (SOAP's fused matrix) is fixed, and tests/test_damped.py
-holds it and the controls.
-
-    python -m experiments.eps_wave7 [CASE ...]
-"""
+"""Blind wave 7's eps cases (results/blind/W7_summary.md on branch cl-blind-w7): their minimal repros (W7_findings/
+repro_*.py there, Linears unbiased) and controls, measured by `validate.module_conformance` (tests/test_damped.py).
+N1: two backward paths cancelling at init; N2: SOAP's fused matrix; N3: a pre-stack parameter read only through the
+blocks."""
 from __future__ import annotations
-
-import sys
-from pathlib import Path
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
-
 from tensor_engine import ADAM, MUON, SHAMPOO, SOAP, derive_for, parameterize, trace
-from tensor_engine.validate import SMALL_SIZES, ERROR_RATE, module_conformance, n_tests
+from tensor_engine.validate import module_conformance, powered_seeds
 
-SEEDS = 8
+SEEDS = powered_seeds(33)       # 33 needed at 8 seeds (the Shampoo control's damped rows, at the run's every test)
 
 HEADS, BATCH, TOKENS, FEATURES, CLASSES = 2, 4, 5, 8, 10
 
@@ -115,30 +106,12 @@ WAVE7 = {
 RATIOS = {"width": (1, 4, 16), "depth": (2, 8, 32)}
 
 
-def damped_rows(case: str) -> dict[str, list]:
-    """The case's damped rows by axis (`module_conformance`, SEEDS seeds; the LayerNorms' lowering internals are
+def checks(case: str) -> dict[str, list]:
+    """The case's checks by axis (`module_conformance`, SEEDS seeds; the LayerNorms' lowering internals are
     unobservable, no damped row is)."""
     build, example, layout, axes, optimizer = WAVE7[case]
     traced = trace(build, example, None, layout, axes=axes)
     derivation = derive_for(traced.graph, optimizer)
     result = module_conformance(build, example, traced, derivation, parameterize(derivation, optimizer), optimizer,
                                 ratios={axis: RATIOS[axis] for axis in axes}, seeds=SEEDS, allow_unobservable=True)
-    return {axis: [c for c in checks if c.quantity == "damped"] for axis, checks in result.items()}
-
-
-def failing(rows) -> set[str]:
-    """The rows failing at their run's level (`validate.gate`'s, over the damped rows) and `SMALL_SIZES`."""
-    level = ERROR_RATE / n_tests(rows)
-    return {c.name for c in rows if c.failure(SMALL_SIZES, level)}
-
-
-def main(argv=None):
-    for case in (argv if argv is not None else sys.argv[1:]) or WAVE7:
-        for axis, rows in damped_rows(case).items():
-            fired = failing(rows)
-            for c in rows:
-                print(f"{case:28s} {axis:6s} {'FAILED' if c.name in fired else 'passed'} {c}", flush=True)
-
-
-if __name__ == "__main__":
-    main()
+    return dict(result)
