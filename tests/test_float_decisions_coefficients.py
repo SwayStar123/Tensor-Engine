@@ -306,3 +306,14 @@ def test_a_scaled_crossover_is_a_conservative_bound():
                       certified.bound([(Fraction(1, 3), Fraction(1))], True), 1, None, (), False)
     assert above.min_ratio(0.25) > 1 and above._scaled(Fraction(3), Fraction(1)) > 1     # (1/0.25 - 1) = 3
     assert _end(1, True) / _end(3, False) == Fraction(1, 3)
+
+
+def test_the_model_builder_sizes_a_dim_exactly():
+    """Review (the shipped builder, `torch_model.Shape.size`): a dim of size width^(1/3) at the base 1 and the ratio
+    343/8 is 7/2, which rounds half-even to 4; master built round(3.4999999999999996) = 3."""
+    from tensor_engine import Graph
+    from tensor_engine.torch_model import Shape
+    graph = Graph()
+    graph.dim("d", width=Fraction(1, 3), base_size=1)
+    assert Shape({"d": 1}, {"width": Fraction(343, 8)}, {}).size(graph, "d") == 4
+    assert Shape({"d": 1}, {"width": 343 / 8}, {}).size(graph, "d") == 4      # a float ratio, read as its rational
