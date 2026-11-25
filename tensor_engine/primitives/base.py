@@ -1185,7 +1185,7 @@ class Primitive:
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input may leave the output set by a normaliser's eps (`onset.Onset.eps_dominated`). Default:
         wherever an input is zero and the op adds an epsilon (`eps_moment`); one adding none has none to be set by."""
-        return any(z) and self.eps_moment(op, [ONE] * len(op.inputs)) is not None
+        return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
     flip_sum: bool = False      # the output is a sum of one term per slot, each odd in its own slot (copies count)
