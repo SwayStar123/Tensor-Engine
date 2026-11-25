@@ -1,0 +1,78 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2989 items]
+
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+.....................................                                    [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_copy_sum.py::test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train[sgd]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+955.47s call     tests/test_fuzz_understate_pipeline.py::test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs
+528.41s call     tests/test_fuzz_understate_copy_axis_clt.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[copy_axis_clt]
+483.38s call     tests/test_depth_write_gram.py::test_the_null_replicate_is_silent[0]
+398.92s call     tests/test_depth_write_gram.py::test_rho_one_gap_to_the_limit_recursion_falls_with_no_detected_bias[4]
+360.28s call     tests/test_depth_write_gram.py::test_a_linear_unit_is_rejected_by_the_relu_recursion[4]
+260.63s call     tests/test_release_stage1_vanishing.py::test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_fast
+183.72s call     tests/test_depth_write_gram.py::test_the_coherent_end_makeup_does_not_grow[1]
+158.93s call     tests/test_depth_write_gram.py::test_init_rho_is_zero
+158.02s setup    tests/test_primcheck_coverage_controls_context.py::test_real_formula_cannot_replace_primcheck_call
+138.78s call     tests/test_primcheck_coverage_controls_context.py::test_real_formula_cannot_replace_primcheck_call
+123.86s call     tests/test_primcheck_coverage_controls_context.py::test_bundled_hypothesis_cannot_certify_coverage
+110.28s call     tests/test_release_design.py::test_the_registered_llama_design_certifies_and_is_what_the_search_returns
+109.62s setup    tests/test_claims_positivity.py::test_every_returned_term_is_attributed
+105.01s call     tests/test_depth_write_gram.py::test_an_unequal_schedule_breaks_monotone_rho
+79.48s call     tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[section-end]
+================= 2989 passed, 1 warning in 2723.50s (0:45:23) =================
