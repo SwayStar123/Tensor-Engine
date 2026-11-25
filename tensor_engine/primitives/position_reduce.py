@@ -63,7 +63,7 @@ class PositionReduce(Primitive):
     sums = Sums.DECLARED
 
     def position_map(self, op):
-        return PositionMap(changes=True)
+        return PositionMap()
 
     def position_count(self, op, counts):
         # a fixed size keeps the count's scale; a growing size gives None (pairwise keys or positions: not derived)

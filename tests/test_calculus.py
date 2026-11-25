@@ -134,11 +134,11 @@ ONE_BLOCK = (Mono(), Mono())
 MLP_ROLES = {"input": "W_in", "hidden": "W_h1", "output": "W_out"}
 QIU_OPTIMIZERS = {
     "SGD": SGD, "ADAM": ADAM, "MUON": MUON,
-    "SHAMPOO_QUARTER": Chain(Kronecker(0.25, 0.25, rank="one")), "SHAMPOO_HALF": Chain(Kronecker(0.5, 0.5, rank="one")),
+    "SHAMPOO_QUARTER": Chain(Kronecker("1/4", "1/4", rank="one")), "SHAMPOO_HALF": Chain(Kronecker("1/2", "1/2", rank="one")),
     "SOAP_BOTH": Chain(Rotated(True, True, rank="one")),
     "SOAP_LEFT": Chain(Rotated(True, False, rank="one"), "soap_left"),
-    "SHAMPOO_QUARTER_BLOCKED": Chain(Kronecker(0.25, 0.25, block=ONE_BLOCK, rank="one")),
-    "SHAMPOO_HALF_BLOCKED": Chain(Kronecker(0.5, 0.5, block=ONE_BLOCK, rank="one")),
+    "SHAMPOO_QUARTER_BLOCKED": Chain(Kronecker("1/4", "1/4", block=ONE_BLOCK, rank="one")),
+    "SHAMPOO_HALF_BLOCKED": Chain(Kronecker("1/2", "1/2", block=ONE_BLOCK, rank="one")),
     "SOAP_BOTH_BLOCKED": Chain(Rotated(True, True, block=ONE_BLOCK, rank="one")),
 }
 
@@ -190,7 +190,7 @@ def test_full_rank_shampoo_and_soap_are_orthogonalisation():
     width-independent relative step for hidden matrices (rank one they would need n^-1/2)."""
     from tensor_engine import Sphere
     muon = parameterize(derive_for(deep_transformer(), MUON, init_independent_of=("depth",)), MUON)
-    for t in (Kronecker(0.25, 0.25, rank="full"), Rotated(True, True, rank="full")):
+    for t in (Kronecker("1/4", "1/4", rank="full"), Rotated(True, True, rank="full")):
         opt = Chain(t)
         rules = parameterize(derive_for(deep_transformer(), opt, init_independent_of=("depth",)), opt)
         for w in ("embed", "W_q", "W_down", "unembed"):
@@ -205,7 +205,7 @@ def test_grafting_mixed_component_dampings_shares_the_smaller():
     rotated sqrt(v) of the same grade) tracks the smaller on every ray, under the stated `SHARED_DAMPING`; equal
     exponents (Adam's against Adam-mini's rows) state nothing."""
     from tensor_engine.calculus import SHARED_DAMPING, Elementwise, Grafted
-    opt = Chain(Grafted(Elementwise(), Kronecker(0.25, 0.25)))
+    opt = Chain(Grafted(Elementwise(), Kronecker("1/4", "1/4")))
     rules = parameterize(derive_for(mlp(biases=False), opt), opt)
     assert SHARED_DAMPING in opt.transform.assumes and rules["W_h1"].eps is not None
     assert SHARED_DAMPING in Grafted(Elementwise(), Rotated()).assumes
@@ -355,8 +355,8 @@ def test_execution_reads_the_transform_from_the_descriptor():
     geometry = param_geometry(graph)
     assert update_config(Sphere(ADAM), w, geometry["W_h1"])["transform"] == Elementwise()
     assert update_config(ADAM, w, geometry["W_h1"])["transform"] == Elementwise()
-    assert update_config(SHAMPOO2, w, geometry["W_h1"])["transform"] == Kronecker(0.5, 0.5, rank="full")
-    assert update_config(SHAMPOO, w, geometry["W_h1"])["transform"] == Kronecker(0.25, 0.25, rank="full")
+    assert update_config(SHAMPOO2, w, geometry["W_h1"])["transform"] == Kronecker("1/2", "1/2", rank="full")
+    assert update_config(SHAMPOO, w, geometry["W_h1"])["transform"] == Kronecker("1/4", "1/4", rank="full")
     assert update_config(LION, b, geometry["b_h1"])["transform"] == Elementwise(damped=False)
     assert update_config(ADAM, b, geometry["b_h1"])["transform"] == Elementwise()
     assert update_config(SGD, b, geometry["b_h1"])["transform"] == Identity()
@@ -408,7 +408,7 @@ def test_executability_is_the_transforms_own_answer():
     with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):
         Kronecker(block=(one, one)).correlation_map(2, 2)
     assert Kronecker(block=(one, one)).momentum_filter((0.9, 0.99)) == Filter.ema(0.9)     # declared: sde reads it
-    assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
+    assert Kronecker("1/2", "1/4").transposed() == Kronecker("1/4", "1/2")
 
 
 def test_transforms_state_their_assumptions_and_derive_for_reports_them():
@@ -592,7 +592,7 @@ def test_executed_transforms_come_from_the_transform_classes():
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
     assert capped.rank_for(mlp().params["W_h1"], param_geometry(mlp())["W_h1"]) == n(1)
-    assert Grafted(Elementwise(), Kronecker(0.5, 0.25)).transposed() == Grafted(Elementwise(), Kronecker(0.25, 0.5))
+    assert Grafted(Elementwise(), Kronecker("1/2", "1/4")).transposed() == Grafted(Elementwise(), Kronecker("1/4", "1/2"))
 
 
 def test_assumptions_follow_the_rank_regime():
@@ -616,7 +616,7 @@ def test_assumptions_follow_the_rank_regime():
     # E: a U V^T step (SOAP; Shampoo at e_left + e_right = 1/2) reads the spectrum for its eps only
     full, grown = (FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS), (SPECTRUM_SIZED_EPS,)
     assert Kronecker(rank="full").assumes == Kronecker().assumes == (*full, diagonal)
-    assert Kronecker(0.5, 0.5).assumes == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, diagonal)
+    assert Kronecker("1/2", "1/2").assumes == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, diagonal)
     assert not SPECTRUM_SIZED_EPS.gradient_rank and FLAT_GRADIENT_SPECTRUM.gradient_rank
     for unresolved in (Kronecker(rank="auto"), Rotated(rank="auto"), Orthogonal(rank="auto"), Dual(rank="auto")):
         for read in ("assumes", "cap", "structure"):     # an unresolved "auto" claims no regime

@@ -9,7 +9,7 @@ from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pic
 from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
                    Sums, Tail, bounded, constant_start, derived_scale_tail, init_start, init_value, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   sign_symmetric_draw, weight_gradient)
+                   sign_symmetric_draw, weight_gradient, use_positions)
 
 
 def aligned(op, w):
@@ -55,7 +55,7 @@ class Gain(Primitive):
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, self.gradient_positions(op, d.graph)),) if op.param.trainable else ()
+        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return laws[0]

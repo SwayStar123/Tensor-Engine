@@ -66,15 +66,18 @@ def test_the_power_is_high_on_eight_seeds_and_low_on_one_seed_of_two_terms():
 
 def test_the_power_tracks_the_rejection_rate_at_the_alternative():
     """Four equal terms at pairwise correlation -1/9 (E y^2 = sum_i E u_i^2 / 1.5, the alternative), 8 seeds of 2
-    blocks of 4 rows: the rate refuted over 100 trials and the mean computed power over 5 agree within 0.15."""
+    blocks of 4 rows: the rate refuted over 100 trials and the mean computed power over 5 agree within three binomial
+    standard errors of that rate at `POWER`."""
     rng = np.random.default_rng(5)
     mix = np.linalg.cholesky(np.full((4, 4), -1 / 9) + 10 / 9 * np.eye(4))
 
     def moments():
         x = rng.standard_normal((8, 2, 4, 4)) @ mix.T
         return np.einsum("sbri,sbrj->sbij", x, x) / 4
-    rate = np.mean([_refutes(moments()) for _ in range(100)])
-    assert abs(rate - np.mean([negative_term_test(moments()).power(ERROR_RATE) for _ in range(5)])) < 0.15
+    trials = 100
+    rate = np.mean([_refutes(moments()) for _ in range(trials)])
+    band = 3 * math.sqrt(POWER * (1 - POWER) / trials)
+    assert abs(rate - np.mean([negative_term_test(moments()).power(ERROR_RATE) for _ in range(5)])) < band
 
 
 def _streams(coefficients, monkeypatch) -> tuple:

@@ -366,7 +366,7 @@ def test_sinkhorn_fixed_sums_reads_executed_claim(monkeypatch):
     graph = Graph()
     rows, cols = graph.dim("rows", width=1), graph.dim("cols", width=1)
     op = graph.sinkhorn(graph.input("z", (rows, cols), encoding="dense"), rows, cols, "B", eps=0).producer
-    assert of(op).fixed_sums(op) == frozenset({"rows"})
+    assert of(op).fixed_sums(op) == frozenset({op.output.dims.index(rows)})
     patch_claim(monkeypatch, rules, "SINKHORN_EXECUTED", without_facts(SINKHORN_EXECUTED, "eps_zero_column_sums_one"))
     assert of(op).fixed_sums(op) == frozenset()
 

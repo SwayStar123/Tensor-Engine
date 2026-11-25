@@ -20,8 +20,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, Stated, Unverifiable
-from .certified import (Arithmetic, Interval, exact_power, exceeds_one, product_is_one, rounded,
-                        scaled_power)
+from .certified import Arithmetic, Interval, exact_power, product, product_is_one, rounded, sign_of_log
 from .errors import DerivationError
 from .exponents import Envelope, Mono
 from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, parameterize
@@ -79,15 +78,21 @@ class RunCoherence:
 
     def admit(self, depth: float, base_depth: int) -> None:
         """ValueError where rho_T > 1 at ``depth`` (a positive drift below the base depth, a negative one above it),
-        decided without rounding rho_T (`certified.exceeds_one`)."""
-        if (operands := self._operands(depth, base_depth)) and exceeds_one(*operands):
+        decided without rounding rho_T (`certified.sign_of_log`)."""
+        if (operands := self._operands(depth, base_depth)) and sign_of_log(_terms(*operands)) > 0:
             raise ValueError("rho_T > 1 at the target depth under the asserted rho_0 and drift g")
 
     def at(self, depth: float, base_depth: int) -> float:
         """rho_T at ``depth``, admitted (`admit`) and rounded rigorously (`certified`); ValueError where undecided."""
         self.admit(depth, base_depth)
         operands = self._operands(depth, base_depth)
-        return float(self.rho) if operands is None else scaled_power(*operands)
+        return float(self.rho) if operands is None else product(_terms(*operands))
+
+
+
+def _terms(x: Fraction, y: Fraction, g: Fraction) -> list[tuple[Fraction, Fraction]]:
+    """x y^g as `certified` factors."""
+    return [(x, Fraction(1)), (y, g)]
 
 
 @dataclass(frozen=True)
@@ -159,7 +164,7 @@ def _transfer(coherence: RunCoherence, base_depth: int, target_depth: int, e_ind
     irrational)."""
     r = Fraction(target_depth, base_depth)
     if coherence.rho == 0 or e_coh == e_ind:
-        return scaled_power(Fraction(1), r, e_ind)
+        return product([(r, e_ind)])
     shift = Fraction(1) if target_depth == 1 else exact_power(r, -coherence.drift)     # L = 1: S_L = 1
     s = None if shift is None else ((1 + (target_depth - 1) * coherence.rho * shift)
                                     / (1 + (base_depth - 1) * coherence.rho))
@@ -206,7 +211,7 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
                               f"{not_affine}")
     @functools.cache
     def bound(e: Fraction) -> float:
-        return scaled_power(Fraction(1), ratio, e)
+        return product([(ratio, e)])
     out = {}
     for key in sorted(keys - set(undetermined)):
         e_ind, e_coh = independent[key], coherent[key]

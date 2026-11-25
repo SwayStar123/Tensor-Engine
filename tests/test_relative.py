@@ -298,8 +298,8 @@ def test_the_falling_step_cap_is_the_peak_of_a_damped_step_below_the_training_sc
         falling_step_cap(0, power, 0.1)
 
 
-@pytest.mark.parametrize("e_left, e_right, rank", [(0.5, 0.5, 1), (0.5, 0.5, 4), (0.5, 0.5, 16), (1.0, 0.5, 1),
-                                                   (1.0, 0.5, 4)])
+@pytest.mark.parametrize("e_left, e_right, rank", [("1/2", "1/2", 1), ("1/2", "1/2", 4), ("1/2", "1/2", 16),
+                                                   ("1", "1/2", 1), ("1", "1/2", 4)])
 def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch, e_left, e_right, rank):
     """Shampoo2's matrices (degree -1) and Kronecker(1, 0.5)'s (degree -2) state `step falling with the gradient`, their
     vectors (Adam, degree 0) and SGD (degree 1) do not. On a flat rank-r gradient with eps = c ||G||_F^2 the executed
@@ -311,7 +311,7 @@ def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch, e_
     graph = mlp()
     optimizer = Chain(Kronecker(e_left, e_right))
     degree, power = optimizer.noise_powers(graph.params["W_h1"], param_geometry(graph)["W_h1"])
-    assert (degree, power) == (round(1 - 2 * (e_left + e_right)), 2)
+    assert (degree, power) == (round(1 - 2 * (Fraction(e_left) + Fraction(e_right))), 2)
     stated = derive_for(graph, optimizer).param_stated
     matrices = {name for name, p in graph.params.items() if p.is_matrix}
     assert {name for name, s in stated.items() if FALLING_STEP in s} == matrices

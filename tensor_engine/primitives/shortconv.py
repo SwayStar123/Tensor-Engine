@@ -17,8 +17,9 @@ output gradients. The taps' gradient sums g_t x_{t-j} over positions; per positi
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
-from .. import provenance, rulelang
+from .. import certified, provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, UNCORRELATED_TERMS, Stated, Unverifiable
 from ..capture import averaged
 from ..crossover import BaseCount
@@ -29,7 +30,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
 from ..rulelang import semantics
 from . import linear
 from .base import (PARAM, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, rescaled, weight_gradient, weight_std, same_axes)
+                   product_sum, rescaled, weight_gradient, weight_std, same_axes, use_positions)
 
 TAP_GRADIENT_INDEPENDENCE = Stated(
     "tap gradient independence",
@@ -114,7 +115,7 @@ class ShortConv(Primitive):
         if gradient_formed(op, d, 0):
             sums += (backward_sum("window gradient", taps, d),)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
     def local_along(self, op, dim, index):
@@ -236,7 +237,7 @@ class ShortConv(Primitive):
 
     def base_gain(self, op, ctx):
         """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""
-        return 1 / math.sqrt(ctx.base_size(op.attrs["kernel"]))
+        return certified.product([(Fraction(ctx.base_size(op.attrs["kernel"])), Fraction(-1, 2))])
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

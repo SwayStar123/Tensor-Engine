@@ -697,6 +697,26 @@ def test_logits_at_init_are_a_fluctuation():
     assert abs(mean - c ** 2) < 4 * sem + 0.02 * c ** 2
 
 
+def test_a_dropped_fluctuation_refuses_its_tensor_and_readers_only():
+    """A zero-limit output whose input fluctuates at init, through an op with no rule for it (stop_gradient; an add
+    whose fluctuating input is not input 0), is refused with its readers; an independent branch is not."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", "h")
+    logits = g.linear(h, d_out, "W_out")                     # LLN limit exactly zero, an r^-1/2 fluctuation
+    held = g.stop_gradient(logits, "held")
+    summed = g.add(g.zero(logits, "nothing"), logits, "summed")
+    g.loss(g.add(held, summed, "both"))
+    g.loss(g.linear(h, d_out, "W_side"))
+    d = derive_for(g, ADAM)
+    model = LimitModel(g, d, parameterize(d, ADAM), ADAM, MLP_BASE, virtual=64, fluctuations=False)
+    trace = model.train(TOKENS, TARGETS, 0)
+    refused = {key[2][0] for key, reads in trace.refused.items() if key[:2] == ("value", 0) and reads}
+    assert {"held", "summed", "both"} <= refused
+    assert not refused & {"W_out", "W_side", "h"}
+    assert "W_out@0" in trace.fluctuations and "held@0" not in trace.fluctuations
+
+
 def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02, virtual=64,
               seed=0):
     d = derive_for(graph, opt, init_independent_of=("depth",))
