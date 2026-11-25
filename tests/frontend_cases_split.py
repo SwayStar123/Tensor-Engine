@@ -86,7 +86,7 @@ class Residual(nn.Module):
 
 
 class AttentionStack(nn.Module):
-    """A patch embedding, then ``depth`` residual attentions reading the stream itself (archfuzz's shrunk stack)."""
+    """A patch embedding, then ``depth`` residual attentions reading the stream itself, no norm between."""
 
     def __init__(self, width, depth, attention):
         super().__init__()
@@ -106,7 +106,6 @@ class AttentionStack(nn.Module):
 
 
 DIT_LAYOUTS = {"x": "BCHW", "c": "BF"}
-
 
 
 def timm_name(name):

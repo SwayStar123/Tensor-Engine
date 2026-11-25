@@ -65,14 +65,19 @@ class ConvBlock(nn.Module):
 
 
 class Residual(nn.Module):
-    def __init__(self, width=8, depth=1, skip="plain"):
+    """``enter``: a module returning its input between the stem and the stack (timm's ``norm_pre``), or None."""
+
+    def __init__(self, width=8, depth=1, skip="plain", enter=None):
         super().__init__()
         self.conv_in = nn.Conv2d(3, width, 3, padding=1)
+        self.enter = enter
         self.blocks = nn.ModuleList(ConvBlock(width, skip) for _ in range(depth))
         self.out = nn.Conv2d(width, 3, 1)
 
     def forward(self, x):
         h = self.conv_in(x)
+        if self.enter is not None:
+            h = self.enter(h)
         for block in self.blocks:
             h = block(h)
         return self.out(h)
