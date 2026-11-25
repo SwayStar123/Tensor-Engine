@@ -95,10 +95,10 @@ def test_each_reading_is_centred_at_its_level_in_its_regime(entries, scale, vary
     """`seed_slopes`' rule on its two laws (48 seeds, depths 2-8): a row whose pooled copies vary along the axis (one
     Gaussian scalar per block, a gate's gradient) through the seeds' mean square; a row with a seed scale shared across
     the depths (lognormal, log-sd 1 on the mean square) through the paired per-seed slope, which cancels it. Each is
-    centred on the exponent (within 4 of its Monte-Carlo se) and fails the gate at no allowance at ERROR_RATE and at
+    centred on the exponent (`bands.mean`) and fails the gate at no allowance at ERROR_RATE and at
     the split level `SPLIT`; a law one power off fails the gate at SMALL_SIZES in every run."""
     slopes, rates = _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, RUNS, levels=(ERROR_RATE, SPLIT))
-    assert abs(np.mean(slopes) + 2.0) < 4 * np.std(slopes) / math.sqrt(RUNS), np.mean(slopes)
+    assert abs(np.mean(slopes) + 2.0) < bands.mean(slopes, 3), np.mean(slopes)
     assert all(abs(rate - level) < _band(level) for rate, level in zip(rates, (ERROR_RATE, SPLIT))), rates
     off_by_one = _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, 200, -1.0, SMALL_SIZES)[1]
     assert off_by_one.tolist() == [1.0]
@@ -133,7 +133,7 @@ def test_the_paired_slope_leaves_its_regime_when_pooled_copies_vary():
     x = np.log(np.array(DEPTHS, dtype=float))
     bias = np.polyfit(x, [special.digamma(L / 2) - math.log(L / 2) for L in DEPTHS], 1)[0] / 2
     slopes, (rate,) = _read(lambda rng, n, e: _law(rng, n, e, True, 0.0), False, 2000)
-    assert abs(np.mean(slopes) + 2.0 - bias) < 4 * np.std(slopes) / math.sqrt(2000) and rate > 0.5, (bias, rate)
+    assert abs(np.mean(slopes) + 2.0 - bias) < bands.mean(slopes) and rate > 0.5, (bias, rate)
 
 
 def test_se_is_not_estimable_from_one_seed():

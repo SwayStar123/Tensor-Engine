@@ -615,10 +615,10 @@ def test_a_regroup_mixing_examples_is_not_batch_local_and_its_replica_is_no_zero
 
 def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monkeypatch):
     """Over 1000 independent pilot + production draws at R = 12 with controls explaining most of the variance, the mean
-    reported se^2 equals the values' variance within 4 of its Monte Carlo SEs (sqrt(2 / (n - 1)) relative), and the
-    values centre on the true ratio 1/2; the controls shrink the se below an unadjusted run's (controls all 0). Negative
-    control: production rows that reuse the pilot's draws (an in-sample fit) understate the se, and the same check
-    fires."""
+    reported se^2 equals the values' mean square error about the true ratio 1/2 (the paired contrast's bootstrap band,
+    its squared errors being skewed), and the values centre on 1/2; the controls shrink the se below an unadjusted
+    run's (controls all 0). Negative control: production rows that reuse the pilot's draws (an in-sample fit)
+    understate the se, below the same band."""
     def run(offset, live=True, reuse=False):
         rows = _synthetic_rows([], live=live)
         def seed_row(*args):
@@ -630,15 +630,15 @@ def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monke
 
     def calibration(reuse):
         found = [run(24 * i, reuse=reuse) for i in range(draws)]
-        values = np.array([f.value for f in found])
-        return values, np.mean([f.se ** 2 for f in found]) / values.var(ddof=1)
-    values, ratio = calibration(False)
-    band = 4 * math.sqrt(2 / (draws - 1))
-    assert abs(ratio - 1) < band, ratio
-    assert calibration(True)[1] < 1 - band
-    se2 = ratio * values.var(ddof=1)
-    assert abs(values.mean() - 0.5) < 4 * values.std(ddof=1) / math.sqrt(draws)
-    assert np.mean([run(24 * i, live=False).se for i in range(50)]) > 2 * np.sqrt(se2)
+        return np.array([f.value for f in found]), np.array([f.se ** 2 for f in found])
+    values, se2 = calibration(False)
+    squared = (values - 0.5) ** 2
+    lo, hi = bands.ratio_bootstrap(se2, squared, 1.0, 2)
+    assert lo < se2.mean() / squared.mean() < hi, (lo, hi, se2.mean() / squared.mean())
+    reused, reused_se2 = calibration(True)
+    assert reused_se2.mean() / ((reused - 0.5) ** 2).mean() < lo
+    assert abs(values.mean() - 0.5) < bands.mean(values, 2)
+    assert np.mean([run(24 * i, live=False).se for i in range(50)]) > 2 * np.sqrt(se2.mean())
 
 
 def test_the_ratio_estimate_runs_the_limit_and_pairs_a_model_with_itself_to_one():
