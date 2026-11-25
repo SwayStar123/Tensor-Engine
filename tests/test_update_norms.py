@@ -34,7 +34,7 @@ from tensor_engine.update_norms import (ADAMUON, BALANCED_POSITION_SUM, BLOCK_MO
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
                                         clip_factor, score_clip_factors)
 from tests.patching import patch_claim, with_constants, without_facts
-from tests.rank_counts import with_base_counts
+from tests.rank_counts import first_rank_differs, with_base_counts
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -1371,6 +1371,7 @@ def test_deepseek_v41_assignment_conforms_on_the_transformer():
                    DEEPSEEK_V41, init_independent_of=("depth",))
     unread = {("own", n) for n, r in d.params.items() if r.mu is not None
               and _first_rank_unread(d, n, "width", DEEPSEEK_V41)}
+    assert unread and {n for _, n in unread} == first_rank_differs(d, DEEPSEEK_V41)    # an independent rank reading
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == unread
     assert off([c for c in checks if c.undetermined is None], DEEPSEEK_SIZES) == []
 

@@ -410,7 +410,8 @@ def _assert_crossed_undetermined(checks, crossed, graph, *, first_step=True):
                              if op.param is not None and ("delta", op.output.name) in crossed}}
     for c in checks:
         if c.quantity == "update" and c.undetermined is not None:
-            assert ("own", c.name) in crossed and "its first step's crossover" in c.undetermined
+            assert ("own", c.name) in crossed and "its first step's crossover: " in c.undetermined
+            assert "rank reading" in c.undetermined
         elif (c.quantity, c.name) in crossed:
             assert c.undetermined is not None and math.isnan(c.engine) and math.isnan(c.error)
             assert all(str(found) in c.undetermined for found in crossed[c.quantity, c.name])
@@ -1653,22 +1654,33 @@ def test_measure_rejects_invalid_selected_steps(step):
 
 
 def test_measure_runs_updates_through_the_selected_step(monkeypatch):
-    events = []
-    real_optimizer = validate.EngineOptimizer
+    """The measured run's optimizer events; the first step's class probes (`validate._class_changes`) step their own
+    optimizers, which are not recorded."""
+    events, probing = [], [False]
+    real_optimizer, real_changes = validate.EngineOptimizer, validate._class_changes
 
     class RecordingOptimizer:
         def __init__(self, groups):
-            self.optimizer = real_optimizer(groups)
+            self.optimizer, self.recorded = real_optimizer(groups), not probing[0]
 
         def zero_grad(self):
             events.append("zero_grad")
             self.optimizer.zero_grad()
 
         def step(self):
-            events.append("step")
+            if self.recorded:
+                events.append("step")
             self.optimizer.step()
 
+    def probed(*args):
+        probing[0] = True
+        try:
+            return real_changes(*args)
+        finally:
+            probing[0] = False
+
     monkeypatch.setattr(validate, "EngineOptimizer", RecordingOptimizer)
+    monkeypatch.setattr(validate, "_class_changes", probed)
     kwargs = dict(ratios=(2,), base=MLP["base"], batch=1, seq=1, seeds=1, base_depth={})
 
     validate.measure(mlp(), ADAM, "width", **kwargs, step=1)

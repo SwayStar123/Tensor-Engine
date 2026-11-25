@@ -27,6 +27,7 @@ from tensor_engine.unit_ball import UnitBall, operator_norm
 from tensor_engine import validate
 from tensor_engine.validate import (Check, Deviation, _first_rank_unread, at_measurement, conformance, expect,
                                     expected_quantities, measured, off, stale)
+from tests.rank_counts import first_rank_differs
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -672,6 +673,7 @@ def test_tied_transformer_conformance_across_widths():
     d = derive_for(at_measurement(graph, _TIED_BASE, {"stream": 2}, batch=1, seq=4), DUAL,
                    init_independent_of=("depth",))
     unread = {("own", n) for n, r in d.params.items() if r.mu is not None and _first_rank_unread(d, n, "width", DUAL)}
+    assert unread and {n for _, n in unread} == first_rank_differs(d, DUAL)     # an independent reading of the ranks
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == unread
     checks = expect([c for c in checks if (c.quantity, c.name) not in unread], HEAD_CROSSOVER, "width")
     clt = [dataclasses.replace(c, engine=CLT_CLASSES, expected=None) for c in checks if c.expected]

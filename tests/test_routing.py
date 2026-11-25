@@ -80,6 +80,7 @@ from tests import slope_null
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
+from tests.rank_counts import first_rank_differs
 
 F_ = Fraction
 
@@ -2612,8 +2613,17 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
     calls = []
     with monkeypatch.context() as patch:
-        # the measured passes only, not the class probes' (`validate.CLASS_PROBE`)
-        _watch_routes(patch, lambda call: None if validate.CLASS_PROBE.get() else calls.append(_route_snapshot(call)))
+        # the measured passes only: the class probes' (`validate._class_changes`) run while ``probing`` is set
+        probing, real = [False], validate._class_changes
+
+        def probed(*args):
+            probing[0] = True
+            try:
+                return real(*args)
+            finally:
+                probing[0] = False
+        patch.setattr(validate, "_class_changes", probed)
+        _watch_routes(patch, lambda call: None if probing[0] else calls.append(_route_snapshot(call)))
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
                              assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
@@ -3304,6 +3314,7 @@ def test_granularity_conformance_muon():
     # read fan-in) the ratios cross
     unread = {("own", n) for n, r in d.params.items() if r.mu is not None
               and validate._first_rank_unread(d, n, "granularity", MUON)}
+    assert unread and {n for _, n in unread} == first_rank_differs(d, MUON)     # an independent reading of the ranks
     unread |= {("update", n) for n, r in d.params.items() if r.mu is not None and r.param.is_matrix
                and reads_rank(MUON.transform_for(r.param, r.geometry))
                and any(c.axis == "granularity" and c.applies(1) and c.crossed_by(1, 4, SMALL_SIZES)

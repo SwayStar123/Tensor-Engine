@@ -3128,22 +3128,11 @@ def step_degree(transform: Transform, manifold: Constraint | None) -> Fraction:
 
 
 def reads_rank(transform: Transform) -> bool:
-    """Whether a flat step with a rank setting (its entries spread over the counted rank, `_spectral_entry`) runs in
-    it or in a transform it wraps; a sign or aligned step's entry reads no rank."""
-    if getattr(transform, "rank", None) is not None and transform.structure == Structure.FLAT:
-        return True
-    return any(isinstance(value := getattr(transform, f.name), Transform) and reads_rank(value)
-               for f in dataclasses.fields(transform))
-
-
-def at_first_rank(transform: Transform, rank) -> Transform:
-    """``transform`` with each flat step with a rank setting it runs or wraps at ``rank`` (`Transform.at_rank`), the
-    rest kept: what a first step at that rank executes."""
-    if getattr(transform, "rank", None) is not None and transform.structure == Structure.FLAT:
-        return transform.at_rank(rank)
-    changed = {f.name: at_first_rank(value, rank) for f in dataclasses.fields(transform)
-               if isinstance(value := getattr(transform, f.name), Transform) and reads_rank(value)}
-    return dataclasses.replace(transform, **changed) if changed else transform
+    """Whether its entry reads the rank setting it or a transform it wraps carries: its entry at rank one differs from
+    its entry at full rank (`with_settings`, moving), on symbolic gradient and fans."""
+    probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
+    one, full = (with_settings(transform, moving=True, rank=rank) for rank in ("one", "full"))
+    return one is not transform and one.entry(*probe) != full.entry(*probe)
 
 
 def transform_named(name: str, **settings) -> Transform:
@@ -3322,7 +3311,7 @@ class Chain(Optimizer):
         if first and r.param.is_matrix and reads_rank(transform):
             if (one := step_one_rank(r.geometry)) is None:
                 return Undetermined("its first step's rank is not read: the graph does not declare its counts")
-            transform = at_first_rank(transform, one.rank)
+            transform = with_settings(transform, moving=True, rank=one.rank)
         step = transform.entry(*self._stored(r, alpha, gradient))
         if (binds := clip_binds(transform, step)) is not None:
             raise DerivationError(f"{r.param.name}: {binds}")

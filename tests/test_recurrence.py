@@ -44,6 +44,7 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, _
 
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
+from tests.rank_counts import first_rank_differs
 
 from .slope_checks import ratio_check, slope_check
 
@@ -518,8 +519,9 @@ def test_heads_regime_conforms(opt):
     d = derive_for(at_measurement(_kda_graph(head_dim_grows=False), HEADS_KWARGS["base"], {}, batch=1, seq=16), opt,
                    init_independent_of=("depth",))
     unread = {n for n, r in d.params.items() if r.mu is not None and _first_rank_unread(d, n, "width", opt)}
+    assert unread == first_rank_differs(d, opt)     # an independent reading of the ranks
     assert {c.name for c in checks if c.quantity == "own" and c.undetermined is not None} == unread
-    assert all("its first step's crossover" in c.undetermined for c in checks
+    assert all("its first step's crossover: " in c.undetermined and "rank reading" in c.undetermined for c in checks
                if c.quantity == "update" and c.undetermined is not None)
     assert not [c for c in checks if c.undetermined is not None and c.quantity not in ("own", "update")]
     assert bool(unread) == (opt is MUON)

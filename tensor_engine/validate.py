@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import itertools
 import math
-from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -455,6 +454,12 @@ class Miss:
     why: str
 
 
+def first_step_rows(step: int, positions: Mono, axis: str) -> bool:
+    """Whether `measure` records the first-step rows (update, own): the first update, its positions fixed along
+    ``axis`` (the derivation's use counts)."""
+    return step == 1 and positions.get(axis) == 0
+
+
 @dataclass(frozen=True)
 class ConformanceCase:
     """How to measure one primitive (`Primitive.conformance_case`): a small graph using it, measured by `conformance`
@@ -474,8 +479,11 @@ class ConformanceCase:
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
-        checks = conformance(graph, optimizer, axis, **dict(self.kwargs))
-        got, expected = measured(checks), expected_quantities(graph)
+        kwargs = dict(self.kwargs)
+        checks = conformance(graph, optimizer, axis, **kwargs)
+        got = measured(checks)
+        expected = expected_quantities(graph, first_step=first_step_rows(kwargs.get("step", 1),
+                                                                         kwargs.get("positions", ONE), axis))
         if not expected:
             raise ValueError("a conformance case must have at least one expected quantity")
         if got != expected:
@@ -575,7 +583,7 @@ def _retraction_share(group: dict, p: torch.Tensor, before: torch.Tensor) -> flo
     """A radially retracted sphere group's largest step over its radius before its retraction (a row's, per row), at
     the gradient ``p`` holds: the executed lr for a normalised step (lr x radius by construction), else the raw step
     replayed off the sphere. None for any other group (off a sphere, a tangent step, a Stiefel retraction)."""
-    if not group["sphere"] or group["step"] == "tangent" or group["constraint"] is not None:
+    if not group["sphere"] or group["step"] == "tangent" or group.get("constraint") is not None:
         return None
     if group["step"] == "normalized":
         return group["lr"]
@@ -988,7 +996,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
-    first = optimizer if step == 1 and positions.get(axis) == 0 else None
+    first = optimizer if first_step_rows(step, positions, axis) else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
     counted, unverified = counted_uses(d, optimizer, lifted)
     if unverified:
@@ -1074,12 +1082,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         return None, {t: found[t] for ts in uses.values() for t in ts}
                     engine = {id(p): key.rsplit("__", 1)[0] for key, p in model.params.items()}
                     for key, change in _class_changes(model, engine, rules, groups, None, probe, uses)[0].items():
-                        acc.setdefault(key, []).append(change)      # pooled over its uses' recorded copies
-                        pooled.setdefault(key, set()).add((ratio, sum(len(rec[t]) for t in uses[key[1]])))
+                        acc.setdefault(key, []).append(change)
+                        if key[0] == "own":     # pooled over its uses' recorded copies
+                            pooled.setdefault(key, set()).add((ratio, sum(len(rec[t]) for t in uses[key[1]])))
                 opt.step()
                 if first is not None:   # each stepped class's stored displacement, pooled as its gradient
                     steps: dict[str, dict[int, float]] = {}
-                    group = {id(p): g for g in opt.param_groups for p in g["params"]}
+                    group = {id(p): g for g in groups for p in g["params"]}
                     for key, before_step in stored.items():
                         name, layer = key.rsplit("__", 1)
                         if name in uses:
@@ -1968,7 +1977,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                         (ratio, sum(len(recorded[t]) for t in uses[key[1]])))
                         opt.step()
                         if step == 0 and stored:    # each stepped class's stored displacement, pooled as its gradient
-                            group = {id(p): g for g in opt.param_groups for p in g["params"]}
+                            group = {id(p): g for g in groups for p in g["params"]}
                             for name in blocks.keys() & uses.keys():
                                 moved = {n: (b, (params[n].detach() - stored[n]).double().pow(2).mean().item())
                                          for n, b in blocks[name].items()}
@@ -2116,10 +2125,6 @@ def _unstepped_reasons(d: Derivation, rules) -> dict:
     return reasons
 
 
-# True during `_class_changes`' probe passes: what tells them from the measured passes to an observer of the ops run
-CLASS_PROBE: ContextVar[bool] = ContextVar("class_probe", default=False)
-
-
 def _class_uses(d: Derivation, rules) -> dict[str, list[str]]:
     """Each stepped parameter class's use outputs (its "own" change is read on them)."""
     return {name: [op.output.name for op in param_uses(d.graph, name)] for name, rule in rules.items()
@@ -2146,11 +2151,7 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     def read():     # the parameters as stepped, the buffers and random state as before; then all restored
         _set_rng_state(state)
         restore(buffers)
-        marked = CLASS_PROBE.set(True)
-        try:
-            found = probe()
-        finally:
-            CLASS_PROBE.reset(marked)
+        found = probe()
         restore(params + buffers)
         return found
 
