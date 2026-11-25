@@ -1,0 +1,9 @@
+start_utc_epoch=1795589285
+end_utc_epoch=1795590285 (taken after wait loop; /usr/bin/time wall is authoritative)
+elapsed_wall=16:33.53 (993.5 s)
+nproc=4
+ram=15 GB
+exit_code=1
+summary======= 1 failed, 2496 passed, 6 xfailed, 8 warnings in 991.03s (0:16:31) =======
+Maximum resident set size (kbytes): 2648892
+deviation: --write-file-times and --expect-failure removed (write-file-times refuses to run with -m; expect-failure requires it); file_rows.diff empty. apt-get install time needed.
