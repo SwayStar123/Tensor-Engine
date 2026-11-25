@@ -1608,16 +1608,40 @@ def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
         assert ("grad", "C") not in found and ("grad", "A") not in found
 
 
-def test_a_multi_stream_mixing_s_own_gradient_is_attained_off_copies(monkeypatch):
-    """Where the streams do not start as copies, `COEFFICIENT_GRADIENT` cuts no input of the multi-stream residual."""
+def _two_stacks(copied: bool) -> Graph:
+    """Two multi-stream stacks, the second continuing the first's streams (a per-copy write makes them deviate):
+    from copies of one embedding, or ``copied`` False from a projection to all the streams."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    X = (g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)) if copied
+         else g.linear(g.input("tokens", vocab), (n, d), "embed"))
+    for stack in ("enc", "dec"):
+        X = g.stream(X, stack, depth=Mono.of(depth=1))
+        xh = g.norm(X, f"{stack}.xh", gain=False)
+        A, C = (g.act(g.linear(xh, (n,), f"{stack}.W_{name}"), "sigmoid", name=f"{stack}.{name}")
+                for name in ("A", "C"))
+        B = g.sinkhorn(g.linear(xh, (n, n), f"{stack}.W_B"), n, n, f"{stack}.B", eps=0.0)
+        branch = g.linear(g.norm(g.mix(A, X, n, f"{stack}.read"), f"{stack}.ln"), d, f"{stack}.W_out")
+        X = g.hyper_residual(X, B, C, branch, f"{stack}.res")
+    g.loss(g.linear(g.norm(g.mix(g.act(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "sigmoid",
+                                       name="head_pre"), X, n, "collapse"), "ln_f"), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("copied", [True, False])
+def test_a_multi_stream_mixing_s_own_gradient_is_unattained_exactly_over_streams_of_copies(copied):
+    """`COEFFICIENT_GRADIENT` cuts the mixing's gradient (input 1) wherever the streams are copies of one input: at
+    the start, and in a stack continuing copied streams after a per-copy write made them deviate (its source-constant
+    part is the copies'; DeepSeek-V4.1's decoder, measured L^-1/2 along depth); over streams not from copies,
+    nothing."""
     from tensor_engine import copies
     from tensor_engine.claims import COEFFICIENT_GRADIENT
-    from tensor_engine.primitives.hyper_residual import conformance_graph
-    g = conformance_graph()
-    (op,) = (op for op in g.ops if op.kind == "hyper_residual")
-    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset({1})
-    monkeypatch.setattr(copies, "exact_axes", lambda graph: {})
-    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset()
+    g = _two_stacks(copied)
+    exact = copies.exact_axes(g)
+    cut = {op.attrs["stream"]: of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g)
+           for op in g.ops if op.kind == "hyper_residual"}
+    assert (0 in exact["enc"], 0 in exact["dec"]) == (copied, False)
+    assert cut == dict.fromkeys(("enc", "dec"), frozenset({1}) if copied else frozenset())
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
