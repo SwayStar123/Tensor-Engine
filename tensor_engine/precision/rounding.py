@@ -42,7 +42,9 @@ NOISE_ENTRY_SCALE = Stated("batch-noise entry scale", "The step's batch-noise pa
 ROUNDING_POSITION = Stated("rounding position", "The rounding position is frac(|Δ| / ulp) at the stepped value's "
                            "spacing: exact when w and w + Δ share a binade, and uniform in the many-ulp limit of a "
                            "continuous step law otherwise (a constant |Δ| of many ulps has no uniform position across "
-                           "a binade change).", unverifiable=Unverifiable.IDEALISED)
+                           "a binade change). It is a property of the step law the caller states (`StepLaw`, read at "
+                           "RMS values), not of an executed step, so no read of the user's steps establishes it.",
+                           unverifiable=Unverifiable.IDEALISED)
 
 
 def neighbours(fmt: Format, x: Fraction) -> tuple[Fraction, Fraction]:

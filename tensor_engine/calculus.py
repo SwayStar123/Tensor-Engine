@@ -960,12 +960,17 @@ class Wrapper(Transform):
         return self.inner.filtered(g, state.setdefault("inner", {}), betas)
 
 
+SHARED_DAMPING_ON_EVERY_RAY = Stated(
+    "shared damping tracks the smallest quantity on every ray",
+    "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
+    "sqrt(V) and its inner's) tracks the smallest of them on every ray, so it exceeds none at any size or step and the "
+    "larger quantities' damping vanishes against them.", unverifiable=Unverifiable.LIMIT)
 SHARED_DAMPING = Stated(
     "shared damping tracks the smallest quantity",
-    "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
-    "sqrt(V) and its inner's) tracks the smallest of them on every ray, so it exceeds none and the larger quantities' "
-    "damping vanishes against them. The rules hold for the base constant at which the damping is a guard (a damped "
-    "Newton-Schulz is linear, not orthogonalising).", unverifiable=Unverifiable.LIMIT)
+    "The rules hold for the base constant at which the group's one eps is a guard on every quantity it damps (a damped "
+    "Newton-Schulz is linear, not orthogonalising): on the first executed step from init at the base build, eps is at "
+    "most the RMS of each quantity the step adds it to.", check=Check("damping_guard"),
+    remainder=SHARED_DAMPING_ON_EVERY_RAY)
 
 
 def falling_step_cap(degree: int, power: int, k: float) -> float:
@@ -986,7 +991,8 @@ FALLING_STEP = Stated(
     "exponents hold, and the largest step over the training-scale one is the constant `falling_step_cap(d, p, k)` for a "
     "step damped like Shampoo's (x (x^p + eps)^((d - 1) / p) per direction x), k = eps over the damped quantity per "
     "direction at the training scale (c r for eps = c ||G||_F^2 on a flat rank-r gradient: large where c r is small); "
-    "another damping shape is capped without this number", unverifiable=Unverifiable.TRAINING)
+    "another damping shape is capped without this number. The smaller gradients come late in training, past what "
+    "the first steps reach.", unverifiable=Unverifiable.TRAINING)
 
 
 @dataclass(frozen=True)
@@ -1065,7 +1071,8 @@ FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
     "Adafactor's V = R C^T / sum R is G o G for a rank-one gradient (the step: Adam's sign outer product); for several "
     "uses the step D_r G D_c has O(1) entries unless a row or column holds a vanishing share of g^2 (a heuristic), and "
-    "the uses dilute its action as a sign step's.", unverifiable=Unverifiable.LIMIT)
+    "the uses dilute its action as a sign step's. A vanishing share is a rate along widths, which no one build reads.",
+    unverifiable=Unverifiable.LIMIT)
 BLOCK_SECOND_MOMENT_BEYOND_SAMPLE = Stated(
     "second-moment blocks are dense beyond the sample",
     "Adam-mini's step m / sqrt(mean over the block of g^2) has O(1) entries when the gradient is dense on each block, "
@@ -1563,21 +1570,23 @@ FLAT_SPECTRUM = Stated(
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
     "in part (the upper half for any spectrum, the lower half under the saturated branch's hypothesis); nothing is "
-    "proved for calculus.Rotated.",
+    "proved for calculus.Rotated. Comparable is a size-uniform constant: any finite spread at one build is "
+    "consistent with it (reaching r is `full_rank_gradient`'s check).",
     consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"),
     gradient_rank=True, unverifiable=Unverifiable.LIMIT)
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
     "(claims.FLAT_SINGULAR_VALUE), which Shampoo maps (s -> s^p, p != 0); a decaying gradient spectrum breaks it like "
-    "Muon's flat spectrum.",
+    "Muon's flat spectrum. Evenly is a size-uniform constant: any finite spread at one build is consistent with it.",
     consequence=("flat_singular_value",), gradient_rank=True, unverifiable=Unverifiable.LIMIT)
 SPECTRUM_SIZED_EPS = Stated(
     "spectrum_sized_eps",
     "A step mapping every undamped singular value to one (two-sided SOAP, U diag(s / (s + eps)) V^T; Shampoo at "
     "e_left + e_right = 1/2) reads no spectrum, but its eps is sized at the singular value of a gradient block whose "
     "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
-    "which singular values it damps (tests/test_soap_premises.py).",
+    "which singular values it damps (tests/test_soap_premises.py). It reads that flatness along widths, which no one "
+    "build bounds.",
     consequence=("flat_singular_value",), unverifiable=Unverifiable.LIMIT)
 FULL_RANK_GRADIENT_BEYOND_SAMPLE = Stated(
     "full_rank_gradient beyond the sample",
@@ -1639,8 +1648,8 @@ def _checked_rank(owner: str, rank, block=None):
     return rank
 
 
-RANK_READING = Stated(
-    "rank reading",
+RANK_READING_BEYOND_SAMPLE = Stated(
+    "rank reading beyond the sample",
     "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) in the limit: R the parameter's outer-product terms "
     "per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct inputs "
     "they read (a vocab smaller than the width), b_in, b_out its read fans. These counts bound the rank above, read as "
@@ -1651,14 +1660,20 @@ RANK_READING = Stated(
     "crossover (`Derivation.crossovers`) a term of larger exponent is still the smaller: the derived exponents hold "
     "above it, and finite sizes below it follow that term's regime; a shrinking R (a routed share) holds until it "
     "falls below one term per step (`ROUTED_SELECTION`). Read at step one (one lag); past it the momentum history "
-    "lifts R (`LAG_LIFT`).", gradient_rank=True, unverifiable=Unverifiable.LIMIT)
+    "lifts R (`LAG_LIFT`).", unverifiable=Unverifiable.LIMIT)
+RANK_READING = Stated(
+    "rank reading",
+    "at init on the base build, each gradient's singular values above their rounding number min(T, fan_in, fan_out), "
+    "T its distinct input rows per step, a centred side one below its size: the read counts are attained there.",
+    gradient_rank=True, check=CAPPED_RANK_GRADIENT.check, remainder=RANK_READING_BEYOND_SAMPLE)
 
 LAG_LIFT = Stated(
     "lag lift",
     "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
     "(`Transform.lag_response`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`); each "
     "side's crossing is the more conservative end's. Premise: the lags bring fresh directions while L R is below the "
-    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.",
+    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown. The "
+    "fresh directions come from fresh batches along the horizon, which a few steps on one batch do not show.",
     gradient_rank=True, unverifiable=Unverifiable.TRAINING)
 
 INPUT_SET_DRIFT = Stated(
@@ -1666,7 +1681,8 @@ INPUT_SET_DRIFT = Stated(
     "Past step one a distinct-input cap V whose inputs depend on trained parameters is not a bound: their values drift "
     "across the momentum window, so the lags' inputs span more than V directions (measured on tanh(W_in E[tok]): "
     "||O||_F^2 up to x3 over the horizon at a large lr); where it is a term its crossings past step one are unknown, "
-    "like an undetermined lift's. A cap on fixed inputs (a lookup through parameter-free ops) holds at every step.",
+    "like an undetermined lift's. A cap on fixed inputs (a lookup through parameter-free ops) holds at every step. "
+    "The drift builds over the momentum window as the weights train, past what a few steps from init move.",
     gradient_rank=True, unverifiable=Unverifiable.TRAINING)
 
 
@@ -2154,13 +2170,15 @@ UNCERTIFIED_INPUT_CAPTURE = Stated(
     "kappa_in = H_U / tr(C_in) = Theta(1) for the executed update U (scale divided out) and its input second moment "
     "C_in, stated without a certificate: the step is not the one Muon's certified capture describes (a graft's norm "
     "part, a manifold's retraction, the exact polar factor). kappa_in is scale-free: it does not include `attained "
-    "step magnitude`.", unverifiable=Unverifiable.LIMIT)
+    "step magnitude`. Any positive kappa_in at one build is consistent with it: only its trend along widths can "
+    "fail.", unverifiable=Unverifiable.LIMIT)
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes kappa_in = Theta(1) (`uncertified input capture`) for the executed "
     "damped Newton-Schulz update; kappa_in ~ n^-z corrects it by +z/2. Its derived value carries the damping "
     "(`damped normalisation floor`), so it includes `attained step magnitude`. Each parameter's own-input, "
-    "population, persistence and depth obligations are derived or stated in `Derivation.capture` (`capture.py`).",
+    "population, persistence and depth obligations are derived or stated in `Derivation.capture` (`capture.py`). A "
+    "Theta(1) kappa_in is a width trend: any positive value at one build is consistent with it.",
     entails=(ATTAINED_STEP_MAGNITUDE, UNCERTIFIED_INPUT_CAPTURE), unverifiable=Unverifiable.LIMIT)
 
 ORTHOGONAL_MOMENTUM = 0.95      # Muon's fixed Nesterov momentum
@@ -2643,14 +2661,16 @@ DEGENERATE_EIGENBASIS = Stated(
     "non-square first step, the null space) by roundoff, so a gradient reaching it is normalised per coordinate of an "
     "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Another "
     "basis re-mixes O(1) entries within the space, which changes no exponent only while the damping sits above the "
-    "roundoff the gradient leaves there (`DAMPING_ABOVE_ROUNDOFF`).", gradient_rank=True,
+    "roundoff the gradient leaves there (`DAMPING_ABOVE_ROUNDOFF`, whose check is its finite part): the invariance "
+    "is of exponents, which no one build reads.", gradient_rank=True,
     unverifiable=Unverifiable.LIMIT)
 EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "eigenbasis_diagonal_gradient",
     "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
     "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
     "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
-    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True,
+    "noisy regime is not derived (tests/test_soap_premises.py). At the first step the statistics are G's own Grams, "
+    "so G is diagonal in their eigenbases by construction: the noise builds over the window.", gradient_rank=True,
     unverifiable=Unverifiable.TRAINING)
 
 
@@ -3348,8 +3368,8 @@ class ManifoldStep(StrEnum):
     TANGENT = "tangent"
 
 
-TANGENT_STEP = Stated(
-    "tangent step: undamped, unit norm, the transform's step size",
+TANGENT_STEP_BEYOND_SAMPLE = Stated(
+    "tangent step: undamped, unit norm, the transform's step size beyond the sample",
     "The tangent step (`tangent`) is undamped by choice (eps None, noise powers (0, None)), so the gradient's tangent "
     "part is assumed to stay above two floors: the projection's rounding (`tangent.Normal.rounding`, modelled, not "
     "derived; below it the step is zero) and the gradient's own dtype rounding (not covered: below it the step is a "
@@ -3357,6 +3377,12 @@ TANGENT_STEP = Stated(
     "max of uses' norms the governing use's, within max(1, C) / (1 - gap), `max_norm.within_uses`). The rules read its "
     "entry scale and per-use output change as the transform's LMO step's: the normal space removes a bounded fraction "
     "of its directions.", unverifiable=Unverifiable.TRAINING)
+TANGENT_STEP = Stated(
+    "tangent step: undamped, unit norm, the transform's step size",
+    "on the first executed step from init at the base build, the gradient's tangent share ||P_T g||_F / ||g||_F "
+    "exceeds both floors: the projection's modelled rounding (`tangent.Normal.rounding`, below which the step is "
+    "zero) and the gradient's dtype unit roundoff.", check=Check("tangent_share"),
+    remainder=TANGENT_STEP_BEYOND_SAMPLE)
 
 
 def no_unit_ball(transform: Transform) -> str:

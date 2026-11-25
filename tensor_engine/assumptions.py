@@ -185,6 +185,7 @@ class Check:
 
 
 UNCORRELATED_TERMS = Check("uncorrelated_terms")    # shared by the primitives stating their sums' terms uncorrelated
+GAUSSIAN_INPUTS = Check("gaussian_inputs")     # shared by the premises reading a dense input as i.i.d. Gaussian
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 

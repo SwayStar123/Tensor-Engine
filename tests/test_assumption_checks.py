@@ -45,6 +45,10 @@ from tensor_engine.validate import BATCH, SEQ, Outcome, ShippedModel, Stepped, S
 from tensor_engine import MUON
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.filter_transforms import ADEMAMIX, ADEMAMIX_SLOW_BOUND, AdEMAMix
+from tensor_engine.calculus import RANK_READING, TANGENT_STEP, Orthogonal
+from tensor_engine.capture import CENTERED_REMAINDER
+from tensor_engine.exponents import Mono
+from tests.derivation_grid import _rank_graph
 from tensor_engine.newton_schulz import orthogonal_saturated_branch
 from tensor_engine.relative import LAMB, RELATIVE_WEIGHT_SCALE
 from tensor_engine.update_norms import ADAFACTOR, UPDATE_CLIPPING, Clipped
@@ -255,6 +259,20 @@ def _lamb(lr):
         shipped(dense_mlp(), MLP, optimizer=LAMB, stepping=Stepping(base_lr=lr))), {"W_in", "W_out"})
 
 
+def _mean_law(act):
+    return lambda monkeypatch: (premise_checks.centred_remainder(
+        shipped(dense_mlp(act), MLP, optimizer=MUON, inputs_are_data=True)), {"W_out"})
+
+
+TANGENT_SPHERE = Sphere(MUON, per="row", step="tangent")
+
+
+def _tangent(fan_in):
+    return lambda monkeypatch: (premise_checks.tangent_share(
+        shipped(dense_mlp(), {**MLP, "in": fan_in}, optimizer=TANGENT_SPHERE)), {"W_in"} if fan_in == 1 else
+        {"W_in", "W_out"})
+
+
 def _ademamix(memory):
     optimizer = Chain(AdEMAMix(memory=memory), "ademamix")
     return lambda monkeypatch: (premise_checks.ademamix_slow_moment_bound(
@@ -305,6 +323,10 @@ PLANTED = {
     premise_checks.clip_inactive: (_clipped(1.0), _clipped(2.0), True),     # Adafactor's d = 1 binds at step one
     premise_checks.relative_step_scale: (_lamb(2.0), _lamb(1e-3), True),
     premise_checks.ademamix_slow_moment_bound: (_ademamix(1000.0), _ademamix(10.0), True),     # the paper's beta3
+    # GELU's mean is below its spread at init (rule B's remainder dominates); sigmoid's is far above it
+    premise_checks.centred_remainder: (_mean_law("gelu"), _mean_law("sigmoid"), True),
+    # rows of one entry: every gradient of a row-sphere point is radial, W_in has no tangent part
+    premise_checks.tangent_share: (_tangent(1), _tangent(16), True),
 }
 
 
@@ -569,6 +591,10 @@ def _loss_and_returned(model, name):
     return {t.producer.output.name for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None}
 
 
+def _stated_on_captures(model, name):
+    return {p for p, capture in model.derivation.capture.items() if any(s.name == name for s in capture.stated)}
+
+
 def _readout_zero_products():
     _, optimizer, d, _ = premises._coupled_readout(False)
     return ShippedModel(d, optimizer, premises.READOUT, {}, stepping=Stepping(base_weight_decay=0.1))
@@ -651,6 +677,13 @@ BINDINGS = {
                             _stated_on_params),
     ADEMAMIX_SLOW_BOUND: (premise_checks.ademamix_slow_moment_bound,
                           lambda: shipped(dense_mlp(), MLP, optimizer=ADEMAMIX), _stated_on_params),
+    CENTERED_REMAINDER: (premise_checks.centred_remainder,
+                         lambda: shipped(dense_mlp("sigmoid"), MLP, optimizer=MUON, inputs_are_data=True),
+                         _stated_on_captures),
+    TANGENT_STEP: (premise_checks.tangent_share, lambda: shipped(dense_mlp(), MLP, optimizer=TANGENT_SPHERE),
+                   _stated_on_params),
+    RANK_READING: (capped_rank_gradient, lambda: shipped(_rank_graph("dense", 16, Mono()),
+                                                         optimizer=Chain(Orthogonal(rank="auto"))), _stated_on_params),
 }
 
 
@@ -716,7 +749,7 @@ def _checked_statements() -> set[str]:
                  for value in vars(importlib.import_module(info.name)).values()
                  if isinstance(value, Stated) and value.check is not None}
     return constants | {"per-layer buffers coincide", "regular map of a constant parameter", COPIES_COMMON,
-                        orthogonal_saturated_branch().name}
+                        orthogonal_saturated_branch().name, "dense input law"}
 
 
 def test_every_checked_statement_has_a_binding():
@@ -932,3 +965,61 @@ def test_paired_asymmetry_is_odd_and_reads_a_shift():
     runs = [([z - 1], None, None)]
     flipped = [([1 - z], None, None)]
     assert premise_checks.paired_asymmetry(op, runs) == -premise_checks.paired_asymmetry(op, flipped) < -0.5
+
+
+# ----- leftover B: the group's shared damping and the dense inputs' Gaussian law -------------------------------------
+from tensor_engine.calculus import SHARED_DAMPING, Grafted, Rotated  # noqa: E402
+from tensor_engine.channel_law import ISOTROPIC_SOURCE  # noqa: E402
+from tensor_engine.update_norms import NORMUON  # noqa: E402
+from tests import test_delta_rule_gate_laws as gates  # noqa: E402
+from tests.premise_fixtures import Drawn, anisotropic  # noqa: E402
+
+
+def _normuon(eps):
+    stepping = Stepping() if eps is None else Stepping(base_eps=eps)
+    return lambda monkeypatch: (premise_checks.damping_guard(
+        shipped(dense_mlp(), MLP, optimizer=NORMUON, stepping=stepping)), {"W_in", "W_out"})
+
+
+def _drawn(law):
+    model = shipped(dense_mlp(), MLP)
+    return lambda monkeypatch: (premise_checks.gaussian_inputs(
+        Drawn(model.derivation, ADAM, MLP, inputs_are_data=True, law=law)), {"x"})
+
+
+PLANTED |= {
+    # eps = 1 above NorMuon's sqrt(V) (the row RMS of an orthogonal step, about n^-1/2)
+    premise_checks.damping_guard: (_normuon(1.0), _normuon(None), True),
+    premise_checks.gaussian_inputs: (_drawn(anisotropic), _drawn(lambda name, x: x), True),
+}
+
+
+def _stated_input_laws(model, name):
+    """The dense inputs whose first-step constants state their law under ``name`` (`StepConstants.input_stated`)."""
+    constants = step_constants(model.engine_model(SEQ), model.optimizer, betas=model.stepping.base_betas, batch=BATCH,
+                               seq_len=SEQ)
+    return {site for site, stated in constants.input_stated.items() if stated.name == name}
+
+
+BINDINGS |= {
+    SHARED_DAMPING: (premise_checks.damping_guard, lambda: shipped(dense_mlp(), MLP, optimizer=NORMUON),
+                     _stated_on_params),
+    ISOTROPIC_SOURCE: (premise_checks.gaussian_inputs,
+                       lambda: shipped(gates.graph("head"), gates.BASE, {}, inputs_are_data=True), _stated_by_rules),
+    "dense input law": (premise_checks.gaussian_inputs, lambda: shipped(dense_mlp(), MLP, inputs_are_data=True),
+                        _stated_input_laws),
+}
+
+
+def test_the_damping_guard_reads_what_a_grafts_own_step_adds_eps_to():
+    """Adam#SOAP adds its eps to Adam's sqrt(v) and to SOAP's rotated sqrt(v), L and R (eps I: their diagonals): each
+    read as its step code adds it, never by the optimizer's name."""
+    added = []
+    g = torch.randn(32, 16, dtype=torch.float64)
+    Grafted(Elementwise(), Rotated()).execute(g, {}, 1, (0.9, 0.95), premise_checks.DampingTrace.of(1e-8, added),
+                                              weight=g)
+    assert sorted(tuple(q.shape) for q, _ in added) == [(16, 16), (32, 16), (32, 16), (32, 32)]
+    for quantity, term in added:
+        unit = torch.eye(len(quantity), dtype=term.dtype) if term.dim() else torch.ones((), dtype=term.dtype)
+        expected = 1e-8 * unit
+        assert torch.allclose(term, expected, rtol=1e-6, atol=0) and type(quantity) is torch.Tensor

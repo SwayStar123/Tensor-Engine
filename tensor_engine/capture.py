@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .assumptions import Choice, ExactRank, Stated, Unverifiable
+from .assumptions import Check, Choice, ExactRank, Stated, Unverifiable
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
@@ -124,7 +124,8 @@ class Capture:
 
 OWN_FRAME_GAP = Stated(
     "own-frame gap",
-    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.",
+    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below. Any "
+    "positive c at one build is consistent with it: only its trend along widths can fail.",
     consequence=("capture_frame",), unverifiable=Unverifiable.LIMIT)
 NORMALISATION_FLOOR = Stated(
     "damped normalisation floor",
@@ -138,20 +139,28 @@ NORMALISATION_FLOOR = Stated(
     consequence=("capture_frame",), special_cases=("damping_floor_limit",), unverifiable=Unverifiable.LIMIT)
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
-    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.",
+    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input. "
+    "Any positive gap at one build is consistent with it: only its trend along widths can fail.",
     consequence=("capture_frame",), unverifiable=Unverifiable.LIMIT)
 COTANGENT_MEAN_SHARE = Stated(
     "cotangent mean share",
     "For N positions with cotangents y_j, define b = N^-1 sum_j y_j. There is a width-uniform c > 0 such "
-    "that ||b|| >= c (N^-1 sum_j ||y_j||^2)^1/2.", unverifiable=Unverifiable.LIMIT)
-CENTERED_REMAINDER = Stated(
-    "centred-gradient remainder dominance",
+    "that ||b|| >= c (N^-1 sum_j ||y_j||^2)^1/2. Any positive share at one build is consistent with it: only its "
+    "trend along widths can fail.", unverifiable=Unverifiable.LIMIT)
+CENTERED_REMAINDER_BEYOND_SAMPLE = Stated(
+    "centred-gradient remainder dominance beyond the sample",
     "For inputs x_j and cotangents y_j, define mu = N^-1 sum_j x_j, b = N^-1 sum_j y_j, and "
     "R = k sum_j y_j (x_j - mu)^T. There is a width-uniform e < 1 such that "
     "||R||_F <= e |N k| ||b|| ||mu||.", unverifiable=Unverifiable.LIMIT)
+CENTERED_REMAINDER = Stated(
+    "centred-gradient remainder dominance",
+    "at init on the base build, on each sampled batch of N positions with inputs x_j and cotangents y_j, mu = "
+    "N^-1 sum_j x_j and b = N^-1 sum_j y_j: R = k sum_j y_j (x_j - mu)^T has ||R||_F < |N k| ||b|| ||mu||.",
+    check=Check("centred_remainder"), remainder=CENTERED_REMAINDER_BEYOND_SAMPLE)
 KEY_CONTRAST = Stated(
     "key-contrast witness",
-    "The shared mean's projection varies across positions by a Theta(1) relative amount.",
+    "The shared mean's projection varies across positions by a Theta(1) relative amount. Any positive variation at "
+    "one build is consistent with it: only its trend along widths can fail.",
     unverifiable=Unverifiable.LIMIT)
 DIFFUSE_LAW = Stated(
     "diffuse input law",
@@ -173,7 +182,8 @@ ROW_SPACE_SHARE = Stated(
     "per step), and holds about r / s (or more) of a training input, s the directions the inputs span (at most "
     "min(R, fan_in)): all of it once r >= s, the asymptote the rules read (claims.FLAT_UPDATE_ACTION's maximum). Since "
     "s <= min(R, fan_in), r < s means fan_out < s; along an axis growing fan_out from such a base the change rises "
-    "toward the rule by up to sqrt(s / r), which a base tuned there does not see (findings 2026-10-31).",
+    "toward the rule by up to sqrt(s / r), which a base tuned there does not see (findings 2026-10-31). At one build "
+    "the share is that rise's factor, reported, not premised; its positivity is a width trend.",
     rise=_row_space_share, unverifiable=Unverifiable.LIMIT)
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
@@ -188,12 +198,14 @@ MOMENTUM_LEDGER = Stated(
     unverifiable=Unverifiable.TRAINING)
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
-    "The residual direction has a depth-uniform positive share rho* in every block gradient.",
+    "The residual direction has a depth-uniform positive share rho* in every block gradient. Any positive share at "
+    "one depth is consistent with it: only its trend along depth can fail.",
     unverifiable=Unverifiable.LIMIT)
 DEPTH_CONE_GEOMETRY = Stated(
     "depth cone geometry",
     "The positive block maps have condition number <= Q*, comparable size, order-one stripped transport to the "
-    "output, and momentum preserves their common cone.",
+    "output, and momentum preserves their common cone. Its constants bound every depth; any finite values at one "
+    "depth are consistent with them.",
     consequence=("depth_cone",), unverifiable=Unverifiable.LIMIT)
 
 

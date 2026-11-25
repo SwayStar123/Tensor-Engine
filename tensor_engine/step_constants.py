@@ -58,8 +58,8 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated,
-                          Unverifiable, beside)
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, GAUSSIAN_INPUTS, DataLaw,
+                          SpectralProbe, Stated, Unverifiable, beside)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -949,6 +949,10 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     return s / s.mean() if s.mean() > 0 else np.ones(n)
 
 
+DENSE_INPUT_LAW_BEYOND_SAMPLE = Stated(
+    "dense input law beyond the sample",
+    "the dense inputs hold the stated law on the user's whole data, past the batches the check read: a sample "
+    "estimates its moments, it does not establish them", unverifiable=Unverifiable.UNSAMPLED)
 DRAWN_STEP = Stated(
     "drawn first step",
     "a first step without a closed form over its gradient's law (a spectral map's singular values and Stein ratio, "
@@ -1393,10 +1397,9 @@ class StepConstants:
         return {key: step.quadrature_error for key, step in self.params.items() if step.quadrature_error is not None}
 
     @property
-    def stated(self) -> tuple[Stated, ...]:
-        """What the constants were computed under: the data's laws, the first-step rules' assumptions (their remainders
-        beside them), the input laws, the init law, the betas (always stated: any transform's first step may read
-        them)."""
+    def input_stated(self) -> dict[str, Stated]:
+        """Each reported graph input's law, by name: an overridden one's moments as supplied, a dense one's independent
+        zero-mean Gaussian coordinates (checked on declared data, `DENSE_INPUT_LAW_BEYOND_SAMPLE` beyond them)."""
         def summary(value, correlation=False):
             if value is None or np.ndim(value) == 0:
                 return str(value)
@@ -1408,16 +1411,26 @@ class StepConstants:
                     f"min={entries.min():.6f}, max={entries.max():.6f}")
 
         def input_statement(name, law):
-            source = ("overridden moments" if name in self.overridden_inputs else
-                      "independent zero-mean Gaussian coordinates")
             across = law.rho if law.rho_across is None else law.rho_across
             correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
                             f"within={summary(law.uses.within, correlation=True)}, across={summary(law.uses.across)}, "
                             f"spread_within={summary(law.uses.spread_within)}, spread_across={summary(law.uses.spread_across)}")
-            statement = f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}"
-            return Stated("dense input law" if name not in self.overridden_inputs else "input law override", statement,
-                          unverifiable=Unverifiable.UNSAMPLED)
-        inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
+            moments = f"RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}"
+            if name in self.overridden_inputs:
+                return Stated("input law override", f"{name}: overridden moments; {moments}",
+                              unverifiable=Unverifiable.UNSAMPLED)
+            return Stated("dense input law", f"{name}: independent zero-mean Gaussian coordinates; {moments}. On "
+                          "declared data at the base build, its sampled batches are not rejected against it (their "
+                          "RMS, features' second moments, mean absolute value, kurtosis and sums over positions)",
+                          check=GAUSSIAN_INPUTS, remainder=DENSE_INPUT_LAW_BEYOND_SAMPLE)
+        return {name: input_statement(name, law) for name, law in self.input_laws.items()}
+
+    @property
+    def stated(self) -> tuple[Stated, ...]:
+        """What the constants were computed under: the data's laws, the first-step rules' assumptions (their remainders
+        beside them), the input laws, the init law, the betas (always stated: any transform's first step may read
+        them)."""
+        inputs = tuple(self.input_stated.values())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory",
                          unverifiable=Unverifiable.IDEALISED),) if self.validation_probe else ()
         ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()

@@ -14,16 +14,21 @@ from dataclasses import dataclass, replace
 
 import math
 
-from .assumptions import Stated, Unverifiable
+from .assumptions import GAUSSIAN_INPUTS, Stated, Unverifiable
 from .graph import DENSE, Op, Tensor, total_size
 
+ISOTROPIC_SOURCE_BEYOND_SAMPLE = Stated(
+    "isotropic gate source beyond the sample",
+    "a gate's dense source is isotropic Gaussian on the user's whole data, past the batches read and the moments "
+    "tested: a law's form, which finitely many sampled moments do not fix", unverifiable=Unverifiable.IDEALISED)
 ISOTROPIC_SOURCE = Stated(
     "isotropic gate source",
     "a gate's per-channel law (`channel_law`) reads its dense graph input's features as uncorrelated, of one variance "
     "and Gaussian (as `act` reads every pre-activation), the chain's maps drawn i.i.d. Gaussian (the default `InitLaw`; "
     "another refuses the prediction): each channel's variance over positions is then the pooled one times "
-    "prod_j chi^2_{n_j} / n_j over the chain's fan-ins n_j; a correlated or anisotropic source spreads it further",
-    unverifiable=Unverifiable.IDEALISED)
+    "prod_j chi^2_{n_j} / n_j over the chain's fan-ins n_j; a correlated or anisotropic source spreads it further. On "
+    "declared data at the base build, the source's sampled batches are not rejected against it (their features' "
+    "second moments, mean absolute value and kurtosis)", check=GAUSSIAN_INPUTS, remainder=ISOTROPIC_SOURCE_BEYOND_SAMPLE)
 
 NORM_LIMIT = Stated(
     "norm statistic limit",
