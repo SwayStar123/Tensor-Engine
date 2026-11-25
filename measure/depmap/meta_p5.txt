@@ -1,0 +1,11 @@
+start 1795601121
+end 1795603836
+elapsed 2715
+exit 0
+nproc 4
+               total        used        free      shared  buff/cache   available
+Mem:              15           0           9           0           5          14
+--- last 30 lines
+collection pass 148.7 s, import side effects: {'tests/test_activation_readout_bracket.py': ['warnings.filters'], 'tests/test_axis_rule_diff.py': ['os.environ', 'sys.path', 'warnings.filters'], 'tests/test_batch_duration.py': ['globals of tensor_engine/dual.py', 'globals of tensor_engine/relative.py', 'globals of tensor_engine/update_norms.py', 'globals of tensor_engine/filter_transforms.py', 'glob
+recorded 57 test files; not passing (always selected): ['tests/test_tp_reference.py']
+writing repository paths (a concurrent file may read them): ['tests/test_claims_attention_limit.py', 'tests/test_primcheck_coverage_controls_certificates.py']
