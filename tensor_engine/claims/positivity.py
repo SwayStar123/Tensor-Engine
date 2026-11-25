@@ -20,8 +20,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
-                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
+from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
@@ -740,6 +740,13 @@ ALIGNED_MEAN_READINGS = {
                            ('contract_backward_queries', 'in1: factor+g+x0'),
                            ('equicorrelated_sum', 'in1: factor+g+x0'))},
 }
+# the attention mean term read through its overlap (claims.ATTENTION_SCORE_SCALE_MOMENT's score-value covariance) and
+# its two parts: two-sided for the linearised output, the exact output's comparison stated (`ATTAINED_SCORE_SCALE`)
+SCORE_SCALE_READINGS = {
+    ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1+x2'): ATTAINED_SCORE_SCALE,
+    ('attend', 'forward', 'attention_score_scale_moment', 0, 'x0+x1'): ATTAINED_SCORE_SCALE,
+    ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): ATTAINED_SCORE_SCALE,
+}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
@@ -760,10 +767,6 @@ _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the wei
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
 _NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
-# the score-value covariance sd(logits) P^1/2 (claims.ATTENTION_SCORE_SCALE_MOMENT)
-_SCORE_MEAN = ("p36 (results/pro_checks/p36_check.md, verified) bounds E o^2 two-sided by m + lambda P at bounded "
-               "scores; the linearised output's moment is proved (attention_score_scale_moment), the exact output's "
-               "comparison is its regime (SCORE_REMAINDER)")
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
@@ -839,11 +842,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
         'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
-    # the mean term read through attention_score_scale_moment (`Assumptions.across_overlaps`)
-    ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1+x2'): 'upper_only: its mean is ' + _SCORE_MEAN,
-    ('attend', 'forward', 'attention_score_scale_moment', 0, 'x0+x1'):
-        'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
-    ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): 'upper_only: ' + _SCORE_MEAN,
+    # the mean term read through attention_score_scale_moment (`Assumptions.across_overlaps`): attained under its
+    # stated reading (`SCORE_SCALE_READINGS`)
+    **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in SCORE_SCALE_READINGS.items()},
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+x1'):
@@ -1397,7 +1398,7 @@ def tie_readings(entries: dict) -> dict:
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
-            **ALIGNED_MEAN_READINGS}
+            **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
 # flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated

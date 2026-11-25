@@ -513,9 +513,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `EXPOSED` must be empty (strict xfail flips to a pass).
     4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
        entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
-  - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu; relu / silu / gelu / tanh need a
-    change-law statement. Split `act_backward_lower` per function (drops `_PAIRED_FUNCTIONS`).
-  - Fan-in witness 2 (PR #442's entrywise cones) once #442 lands.
+  - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
+    `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
+    function (drops `_PAIRED_FUNCTIONS`).
+  - `attained score scale`, `attained memory sum`, `attained scan gradient` are charged per op kind (`attained score
+    scale` on every attention model, read or not) and have no `check=` (asymptotic constants, not base statistics).
+  - Fan-in witness 2: #442's entrywise cones (now in master) as a consumer-sum witness.
   - Enforcement covers UPPER claims; the meta-test's term half (strict xfail, `EXPOSED`) lists what is untyped.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a

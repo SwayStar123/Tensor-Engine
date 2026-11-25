@@ -726,9 +726,11 @@ def test_a_growing_memory_along_width():
         for name, (_, checks, _, _) in cases.items():
             deviations = [Deviation("param", key[1], UPPER, USE_MEAN, offset=use_mean)
                           for key in checks if key[0] == "param"]
+            # (not on a change the derivation already marks an upper bound: its gate allows the miss)
             changes = [Deviation("delta", key[1], UPPER, TIED_SEQUENCE_CHANGES,
                                  cap=TIED_SEQUENCE_CAPS.get(key[1], TIED_SEQUENCE_CAPS["*"]))
-                       for key in checks if key[0] == "delta" and name == "fixed"]
+                       for key, c in checks.items() if key[0] == "delta" and name == "fixed"
+                       and (c.bound is None or c.bound.side != UPPER)]
             gated += expect([c for key, c in checks.items() if key[0] != "delta" or changes], deviations + changes,
                             "width")
             # seen at seq ~ n; at seq ~ n^1/2 the use mean's -1/4 is the allowance itself, so it cannot be seen there
