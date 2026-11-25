@@ -1,6 +1,6 @@
 # Referee verdict: kappa_tok_jvp.md (tok.weight, backward + JVP width limit, dense proxy)
 
-My scripts and logs are in /tmp/claude-0/ref_tok/: basic.py (h, Stein, Adam, token-law and event probabilities),
+My scripts and logs are in results/pro_answers/kappa_tok_jvp_referee.d/: basic.py (h, Stein, Adam, token-law and event probabilities),
 threerow.py (an id in two step rows, solved exactly), offmean.py, offmean.log, offmean2.log and stats.py (the engine's
 off-event replica over particle seeds). Nothing in /home/user/wt-tok or /home/user/initlaw was edited.
 
