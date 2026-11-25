@@ -728,8 +728,9 @@ KAPPA_ROUNDING_ESTIMATE = Stated(
     "kappa rounding estimate",
     "`tp.kappa`'s float64 rounding is estimated, not bounded: per entry the larger of the final readout's "
     "`tp.series.ROUNDING` share and the stencil logits' noise level near the step (ECnoise, `kappa._noise`: it sees "
-    "every op's rounding that varies across c (1 + j / 100), j <= 4, read pooled and at +c only), over the stencil's "
-    "2c; a window held in one rounding cell refuses. Carried through a and b and the estimator (`kappa._enclosed`); a "
+    "every op's rounding that varies across c (1 + j / 100), j <= 4, read pooled and at +c only), sqrt(2) times over "
+    "the stencil's 2c (two independent ends); entries whose window is held in one rounding cell refuse where they "
+    "carry the stencil's change. Carried through a and b and the estimator (`kappa._enclosed`); a "
     "stencil not resolved to `kappa.RESOLUTION` refuses. A bound needs certified arithmetic (#451).")
 
 KAPPA_SAMPLING_NORMAL = Stated(

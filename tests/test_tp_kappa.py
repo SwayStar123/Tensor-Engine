@@ -420,8 +420,8 @@ def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offse
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
     clean, _ = kappa._seed_row(_model(_cancelling(None), ADAM, MLP_BASE), "W", *probe, None)
     assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
-    if offset >= 1e12:
-        with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
+    if offset >= 1e12:      # the noise against `RESOLUTION`, or from 1e14 the frozen window
+        with pytest.raises(LimitRefusal, match="constant over" if offset >= 1e14 else "estimated rounding"):
             kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
         return
     lossy, _ = kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
