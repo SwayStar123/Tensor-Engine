@@ -217,3 +217,15 @@ def test_a_repeated_dim_is_read_whole_not_by_one_axis():
     y = g.slice(x, (quarter, n), "taken", select={0: (0, 0.25)})
     take = Map(features=(("take", quarter, n, 0, 0.25),))
     assert _features(take, Reads(None, None, True, ((quarter, ((0, 0.5),)),)), x, y) == ()
+
+
+def test_a_lag_drops_the_first_positions_and_another_reader_restores_them():
+    """A causal softmax's first row is constant (`Softmax.index_map`'s lag): its scores are read at every position but
+    the first, and at none where only the first is; a reader of that position restores it."""
+    from tensor_engine.index_maps import _lagged, join
+    every_but_first = _lagged(ALL, 1, None)
+    assert every_but_first.missing == {0} and every_but_first.some and not every_but_first.exact
+    assert _lagged(exactly(frozenset({0})), 1, None).unread
+    assert _lagged(exactly(frozenset({0, 3})), 1, None) == exactly(frozenset({3}))
+    assert join(every_but_first, exactly(frozenset({0}))) == ALL
+    assert join(every_but_first, _lagged(ALL, 2, None)).missing == {0}

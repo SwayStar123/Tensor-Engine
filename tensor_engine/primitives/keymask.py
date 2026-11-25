@@ -241,6 +241,12 @@ class Keymask(Primitive):
     def pair_inputs(self, op):
         return (0,)                         # its scores (a selector is not read through it)
 
+    def index_map(self, op):
+        # a selector sends no gradient (`backward_zero`); a blocks mask hides every key from its first block's queries
+        from ..index_maps import Map
+        scores = Map("top") if op.attrs["mode"] == "blocks" else super().index_map(op)[0]
+        return [scores] + [Map("none")] * (len(op.inputs) - 1)
+
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
 

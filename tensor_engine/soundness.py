@@ -192,8 +192,9 @@ def _within(index: int, extent: int, read) -> bool:
 
 def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first, its last;
-    the first's first half of its last feature dim), the executed backward (autograd of `run`) reaches each input only
-    at positions the pulled read ``may`` hold, at every one it ``must``, and only within the feature parts it reads."""
+    the first's first half of its last feature dim), the executed backward (autograd of `run`, at finite inputs: an
+    upstream mask's -inf is a value no rule sees) reaches each input only at positions the pulled read ``may`` hold, at
+    every one it ``must``, and only within the feature parts it reads."""
     from .index_maps import Reads, exactly, pulled
     op, out = site.op, site.run()
     if positions(op.output, out) != 2:
@@ -208,7 +209,8 @@ def check_index_map(site: Site):
         read = exactly(frozenset({k}))
         expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
         with torch.enable_grad():
-            xs = tuple(x.clone().requires_grad_(x.is_floating_point()) for x in site.xs)
+            xs = tuple(torch.where(x.isfinite(), x, noise_like(x, g)).requires_grad_() if x.is_floating_point() else
+                       x.clone() for x in site.xs)
             y = site.run(xs, w)
             cotangent = torch.zeros_like(y)
             cotangent[:, k] = torch.randn(cotangent[:, k].shape, dtype=y.dtype, generator=g)

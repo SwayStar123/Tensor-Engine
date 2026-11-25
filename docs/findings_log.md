@@ -22,7 +22,12 @@ Stage 2 A1 of P0.14: `index_maps` pulls the loss's reads back through each op's 
 positions and feature parts alike, with an unknown read (`TOP`) distinct from every position (`ALL`). A feature concat
 read through a slice of p's half (`cat([p, q], -1)[..., :w]`) sent q its O(1) part: q's edge is now read at no feature
 and sends none, so q's eps follows its live n^-1 gradient (measured, two-sided). The oracle's `index_map` probe found
-`zero` declared to read its input wherever its output is read; it reads none. Derivation goldens unchanged.
+`zero` declared to read its input wherever its output is read; it reads none. Its corpus pass refuted four more, all
+"every position read" defaults: a causal softmax's first query row is a constant one-hot, so its scores' first position
+is never read (a class token read through causal attention sends W_q, W_k nothing); a delta rule's decay at the first
+position scales a zero state; a top-k selector sends no gradient; a positions concat without a recorded axis is
+placed by parts. A read now carries the positions missing from "every" (`Reads.missing`), so the scores' read count
+keeps its seq scale. Derivation goldens unchanged.
 
 ## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
 

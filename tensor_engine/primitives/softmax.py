@@ -77,6 +77,11 @@ class Softmax(Primitive):
     def position_map(self, op):
         return PositionMap(keeps=True)        # over the keys of each query
 
+    def index_map(self, op):
+        # each query's row reads its own scores; a causal first query sees one key, its row the constant one-hot
+        from ..index_maps import Map
+        return [Map(lag=int(_mask(op) == "causal"))]
+
     def axis_links(self, op):
         return same_axes(op, [0])
 

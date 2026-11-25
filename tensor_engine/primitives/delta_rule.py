@@ -730,6 +730,12 @@ class DeltaRule(Primitive):
         return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def index_map(self, op):
+        # o_t reads q_t, and k, v, beta up to t through the state; a decay scales the state, zero before the first
+        # position, so its first is never read
+        from ..index_maps import Map
+        return [Map() if slot == "q" else Map("prefix", lag=int(slot == "decay")) for slot in op.attrs["slots"]]
+
     def run(self, op, xs, w, ctx):
         from ..torch_ops import delta_rule
         s = dict(zip(op.attrs["slots"], xs))

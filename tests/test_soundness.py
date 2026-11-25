@@ -221,7 +221,9 @@ PLANTED = [
     ("jet", "mul", "jet", lambda self, op, xs: Jet(times(xs[0].value, xs[1].value),
                                                    times(xs[0].pullback, xs[1].value))),   # a product-rule term lost
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: [Map()])),           # its gradient reads none
-    ("index_map", "softmax", "index_map", _plant(lambda op: [Map()] * len(op.inputs))),  # a key mixes positions
+    ("index_map", "softmax", "index_map", _plant(lambda op: [Map()] * len(op.inputs))),  # its causal first row read
+    ("index_map", "delta_rule", "index_map", _plant(lambda op: [Map("prefix")] * len(op.inputs))),  # a first decay
+    ("index_map", "keymask", "index_map", _plant(lambda op: [Map("all")] * len(op.inputs))),   # a top-k selector
     ("index_map", "zero", "index_map", _plant(lambda op: [Map()])),                    # its output reads none
     ("index_map", "concat", "index_map", _plant(lambda op: [Map(features=(("place", op.output.dims[0], x.dims[0],
                                                                          Fraction(1, 2) - Fraction(i, 2),
