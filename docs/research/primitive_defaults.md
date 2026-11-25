@@ -14,8 +14,8 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 | noise_channel | None | — | `solve` noise sweep, `roles`, `measurable`, `tp.program` | default probed (determinism) |
 | constant_param | False | — | `attainment`, `copies.differs_at_init`, `init_law` | default probed (init entries) |
 | variant | None | `role_path` (a variant-free unary op is transparent) | `claims.attainment.role_prefix` | test: variant-specific `ATTAINS` rows only on kinds declaring a variant |
-| normalises | None | — | `count_rate_stated` (KEY_COUNT_SCORE_RATE) | default probed (an undeclared distribution) |
-| applies_matrix | False | — | `init_law._uncertified`, `provenance`, `seeded`, `solve` | derived from `param_roles` ("in" and "out"); probed (bilinear, one entry reaching several) |
+| normalises | None | — | `count_rate_stated` (KEY_COUNT_SCORE_RATE) | default probed (an undeclared distribution, or one less a sink's hidden mass: a shared divisor) |
+| applies_matrix | False | — | `init_law._uncertified`, `provenance`, `seeded`, `solve` | derived from `param_roles` ("in" and "out"); probed (bilinear, one entry reaching several rows of its member; one-row members skipped) |
 | param_transposed | False | readers guarded by `applies_matrix` | — | refused for a matrix use without its own rule; False otherwise |
 | input_composition_depth | None | — | `sinkhorn.numeric_scales` (eps > 0) | open: whether a consumer's effect composes over depth depends on the stream blocks it sits in, not on the op |
 | copy_axes | () | — | `copies`, `provenance.copy_sums`, `absorption` | default probed (an undeclared constant axis at a moved point) |

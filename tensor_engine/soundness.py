@@ -344,11 +344,18 @@ def check_linear_inputs(site: Site):
 
 def check_applies_matrix(site: Site):
     """`Primitive.applies_matrix` (derived from `param_roles`): W x, bilinear in input 0 and the parameter, one input
-    entry reaching several output entries of its position through the parameter (a gain or a per-channel kernel
-    reaches one)."""
+    entry reaching several output entries of its position through one member's matrix (a gain or a per-channel kernel
+    reaches one). Members are the parameter's "diag" axes: a batched group's input entry reaches its own member's rows
+    only, so a member with one row cannot tell a matrix from a per-entry map."""
     op = site.op
     if site.w is None or 0 not in site.free:
         return None
+    roles = of(op).param_roles(op)
+    if len(roles) != site.w.dim():
+        return Skipped("the used parameter's axes are not its stored roles'")
+    rows = [n for n, r in zip(site.w.shape, roles) if r == "out"]
+    if rows and math.prod(rows) < 2:
+        return Skipped("one output row per member: reach cannot tell a matrix from a per-entry map")
     g = torch.Generator().manual_seed(21)
     w = site.w + noise_like(site.w, g)                       # a zero-initialised matrix reaches nothing as stored
     x, out = site.xs[0], site.run(w=w)
@@ -765,14 +772,39 @@ def _axes_sum_to_one(out) -> list[int]:
             and same(out.sum(a), torch.ones_like(out.sum(a)))]
 
 
+def _shared_divisor_axes(site: Site, xs, w, out) -> list[int]:
+    """The axes along which ``out`` is a distribution less a hidden mass (a sink's): nonnegative, summing to at most
+    one, and divided by one shared sum, so raising an input entry of the output's shape rescales the rest of its row
+    alike."""
+    if not torch.isfinite(out).all() or (out < 0).any():
+        return []
+    axes = [a for a in range(out.dim()) if out.shape[a] > 1 and not moved(out.sum(a).clamp(min=1.0),
+                                                                          torch.ones_like(out.sum(a))).any()]
+    found = set()
+    for i in [i for i in site.free if xs[i].shape == out.shape]:
+        bumped = xs[i].clone()
+        bumped[(0,) * out.dim()] += 1.0 + bumped[(0,) * out.dim()].abs()
+        new = site.run(tuple(bumped if j == i else x for j, x in enumerate(xs)), w)
+        for a in axes:
+            row = tuple(slice(1, None) if k == a else 0 for k in range(out.dim()))
+            if (out[row] > 0).all():
+                ratio = new[row] / out[row]
+                if same(ratio, ratio[:1].expand_as(ratio)) and moved(ratio[:1], torch.ones(1, dtype=ratio.dtype)).all():
+                    found.add(a)
+    return sorted(found)
+
+
 def check_normalises(site: Site):
-    """`Primitive.normalises` (default None): an op whose output is a distribution along some axis, at a moved point,
-    declares the normalisation it is (a declared one is not probed: its count and logits are theory's)."""
+    """`Primitive.normalises` (default None): an op whose output is a distribution along some axis at a moved point,
+    summing to one or less a hidden mass (a sink's, `_shared_divisor_axes`), declares the normalisation it is (a
+    declared one is not probed: its count and logits are theory's)."""
     if of(site.op).normalises is not None or not site.free:
         return None
     w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(18))
-    axes = _axes_sum_to_one(site.run(other_point(site, torch.Generator().manual_seed(18)), w))
-    return [refute(site, "normalises", f"its output sums to one along axes {axes}, undeclared")] if axes else []
+    xs = other_point(site, torch.Generator().manual_seed(18))
+    out = site.run(xs, w)
+    axes = sorted(set(_axes_sum_to_one(out)) | set(_shared_divisor_axes(site, xs, w, out)))
+    return [refute(site, "normalises", f"its output is a distribution along axes {axes}, undeclared")] if axes else []
 
 
 def check_contracts_pairs(site: Site):

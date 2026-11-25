@@ -42,6 +42,15 @@ def _sinkhorn_eps():
     return g
 
 
+def _one_row_members():
+    """A batched grouped map of two members with one output row each: an input entry reaches its own member's row."""
+    g = Graph()
+    d, group = g.dim("d", width=1), g.dim("group")
+    h = g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), (group, d), "W_split")
+    g.loss(g.linear(g.grouped(h, group, g.dim("one"), "W_rows"), g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -53,6 +62,7 @@ def _corpus():
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
+    yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
 
 
 @functools.cache
@@ -106,6 +116,7 @@ SKIPPED = {
     ("spatial_transform", "position_map"): "a feature axis precedes a position axis",
     ("reshape", "position_map"): "a feature axis precedes a position axis",
     ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
+    ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
 }
 
 
@@ -157,6 +168,7 @@ PLANTED = [
     ("flat_at", "act", "flat_at", _plant(lambda op: [False] * len(op.inputs))),          # relu at -1 is flat
     ("flat_at", "linear", "flat_at", _plant(lambda op: [True] * len(op.inputs))),
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
+    ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", False),
     ("copy_axes", "expand", "copy_axes", _plant(())),                                        # the default's claim
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
