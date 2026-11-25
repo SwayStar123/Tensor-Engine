@@ -2134,14 +2134,28 @@ def _measure_case_mutation(case, kind, rule, sign, axis, opt):
                              partial(case.measure, axis, _optimizer(opt)))
 
 
+# Mutants whose case's seeds lack power against them: seeds = powered_seeds(Check.seeds_for(departure, POWER, level))
+# at the case's own spread, departure the shifted exponent's 1/2 less the allowance (the slope does not move with it).
+# sink_softmax param -1/2: param sink se 0.064 at 44 seeds, departure 0.25, level 0.05 / 29 tests: 52 needed.
+MUTANT_SEEDS = {("sink_softmax", "param_activation", -1): powered_seeds(52)}
+
+
+def _mutant_case(kind, rule, sign):
+    """A fresh case (so the patch reaches all its derivations), at its mutant's seeds (`MUTANT_SEEDS`) if listed."""
+    case = PRIMITIVES[kind].conformance_case()
+    if (kind, rule, sign) not in MUTANT_SEEDS:
+        return case
+    return replace(case, kwargs=tuple({**dict(case.kwargs), "seeds": MUTANT_SEEDS[kind, rule, sign]}.items()))
+
+
 @cache
 def _case_mutation(kind, rule, sign, axis, opt):
-    """One mutant run's verdict, computed with a fresh case so the patch reaches all its derivations."""
-    return _measure_case_mutation(PRIMITIVES[kind].conformance_case(), kind, rule, sign, axis, opt)
+    """One mutant run's verdict."""
+    return _measure_case_mutation(_mutant_case(kind, rule, sign), kind, rule, sign, axis, opt)
 
 
 def _case_mutations(kind, rule, sign):
-    case = PRIMITIVES[kind].conformance_case()
+    case = _mutant_case(kind, rule, sign)
     for axis, opt in _runs(case):
         # A multi-axis walk can carry deviations derived under an earlier axis's patch.
         if case.deviations is tuple or len(case.axes) == 1:
