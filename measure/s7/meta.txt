@@ -1,0 +1,10 @@
+shard=7/8 commit=36af1ac7d1bd744ac0a50ac4003d46bd2fda91f4
+start_utc_epoch=1795589006
+end_utc_epoch=1795590041
+elapsed_s=1035
+nproc=4
+total_ram=MemTotal:       16473316 kB
+exit_code=0
+summary=3036 passed, 6 xfailed, 3 warnings in 1033.00s (0:17:13)
+max_rss_kb=2720384
+note=--write-file-times rejected with -m ("needs a complete run, not -m") and --expect-failure requires --write-file-times, so both were dropped; file_rows.diff is empty. First two attempts logged as log_first_attempt.txt/log_second_attempt.txt.
