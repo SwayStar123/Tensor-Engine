@@ -308,7 +308,8 @@ UNCORRELATED_OWN_CHANGES = Stated(
     "member-private values (`member_values`): each selected member's own change (its init's CLT action; on a "
     "member-private input its update's and grown map's fluctuations, mean zero given what the members share) and, at "
     "the init reading, the weights' terms off the output gradient are uncorrelated across the members, so each adds "
-    "as sqrt(k)",
+    "as sqrt(k). No finite check: a member's own change (its private step with what the members share held) is no "
+    "executed quantity, since a step moves every parameter at once",
     consequence=("route_forward", "route_weights_split"), unverifiable=Unverifiable.IDEALISED)
 
 ALIGNED_ROUTED_PRODUCT = Stated(
