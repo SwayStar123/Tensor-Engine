@@ -499,14 +499,23 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
-  - Type every claim's upper_only rows, not only UPPER claims' (~390 rows on EXACT claims): held, it moves ~2.9k golden
-    lines because `ACTIVATION_ALIGNMENT` calls "aligned" an upper bound (muP's 1/d logits lose attainment) and cuts
-    every linear's own-update row; needs each "assumed alignment" / training-statement row mapped to the Stated it
-    rests on (`conditional`), as the attention backward mean terms now are.
+  - **Type the 386 upper_only rows of non-UPPER claims (follow-up lead, after #484).** Plan, in order:
+    1. Classify every row (`attains_table()` with `bounds is not UPPER`) by the premise its attainment rests on,
+       as data beside ATTAINS: alignment (`ACTIVATION_ALIGNMENT`, 47), training statement / Pairing (158: the
+       update-action claims, `equicorrelated_sum`'s grown terms), `gradient_scale training` (20), declared P_eff
+       (22), ties (45: `change terms not anticorrelated`), depth coherence (13), lookup (13), built-through-Wᵀ (6),
+       other (49, each read individually). Biggest claims: equicorrelated_sum 159, sign_update_coherence 38,
+       aligned / flat / independent_update_action 24 each, routed_effective_positions 22.
+    2. Each class names an existing Stated whose text covers the attainment, or one new short Stated; the row becomes
+       `conditional: <claim> given <Stated>`. A row whose premise is only an upper bound (ACTIVATION_ALIGNMENT's own
+       text: "aligned" is the upper bound) gets a separate named attainment Stated, never the bound's.
+    3. Drop the bounds filter in `Unattained.upper` so every claim's rows type; the meta-test term half's
+       `EXPOSED` must be empty (strict xfail flips to a pass).
+    4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
+       entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
   - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu; relu / silu / gelu / tanh need a
     change-law statement. Split `act_backward_lower` per function (drops `_PAIRED_FUNCTIONS`).
-  - Fan-in witness 2 (PR #442's entrywise cones) once #442 lands. Mutant sink_softmax param_activation -1 is
-    under-powered (44 seeds, ~55 needed): its known_misses entry was dropped here after a lucky pass.
+  - Fan-in witness 2 (PR #442's entrywise cones) once #442 lands.
   - Enforcement covers UPPER claims; the meta-test's term half (strict xfail, `EXPOSED`) lists what is untyped.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
