@@ -15,7 +15,8 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
   - `test_measurable_controls` (the binomial band ignored the shared router: sd 0.045, not 0.019);
   - fixed z = 3 on standard errors from 24-64 draws (`test_tp_kappa`, `test_routed_product_rho`, routing);
   - looser and kept: `test_batch_duration` first-moment rms, `test_init_law` readout anisotropy, `test_muon_rank`
-    plateau (derived rank-cap bound log 3.17 vs the hand log 1.6), `test_two_moment_protocol` skew slopes.
+    switch (now the per-seed K* = c2 n / (c1 n) over 8 seeds, band 0.05-0.07, rejecting r = 0.5K | 0.9n; the rank-cap
+    bound log 3.17 was 24x weaker than the hand log 1.6), `test_two_moment_protocol` skew slopes.
 - Bugs the bands exposed:
   - `test_transpose_reuse_rectangular` averaged per-draw ratios (biased 2-3% against its own claim): ratio of means;
   - `test_stall_ratio` compared a simulation at r(1 - 1e-3) with the prediction at r (bias ~ its SE).

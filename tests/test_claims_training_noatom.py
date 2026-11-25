@@ -371,10 +371,13 @@ def test_adam_noatom_regime():
         h = u @ XIS.T / math.sqrt(D_IN)
         for b in range(B):
             dens = [float((h[:, b].abs() < dl).to(D).mean()) / (2 * dl) for dl in (widest, 0.002, narrowest)]
-            # nested window counts of N iid rows: multinomial variance of the density difference; bounded density is
-            # all the theory gives (the mask switches the update at 0), its shape at the windows' scale a budget
-            variance = dens[0] * (2 * narrowest * (1 / narrowest - 1 / widest) ** 2
-                                  + 2 * (widest - narrowest) / widest ** 2) / (4 * N_rows)
+            # nested window counts of N iid rows: multinomial variance of the density difference from the two counts
+            # (inner window, and the ring between); bounded density is all the theory gives (the mask switches the
+            # update at 0), its shape at the windows' scale a budget
+            p_in = dens[2] * 2 * narrowest
+            p_ring = dens[0] * 2 * widest - p_in
+            a, c = 1 / (2 * narrowest) - 1 / (2 * widest), -1 / (2 * widest)
+            variance = (a * a * p_in + c * c * p_ring - (a * p_in + c * p_ring) ** 2) / N_rows
             shape = DENSITY_SHAPE_BUDGET * dens[0]
             assert abs(dens[2] - dens[0]) < bands.z(steps * B) * math.sqrt(variance) + shape, (t, b, dens)
             assert dens[2] < 2.0, (t, b, dens)
