@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections import Counter
 
 from .exponents import ONE, Mono
-from .graph import Dim, Graph, Op
+from .graph import Dim, Graph, Op, Tensor
 from .param_geometry import is_lookup_input
 from .primitives import of
 
@@ -134,6 +134,12 @@ def further_uses(op: Op) -> list[Dim] | None:
         return None
     read = Counter(d for d, role in zip(op.param.shape, primitive.param_roles(op)) if role in ("in", "diag"))
     return list((Counter(op.inputs[0].dims) - read).elements())
+
+
+def term_tensor(op: Op) -> Tensor:
+    """The tensor whose entries count a single-input matrix use's outer-product terms per step: its input, one term
+    per entry per further use; a windowed use (`further_uses` None) has one per output position, on its output."""
+    return op.output if further_uses(op) is None else op.inputs[0]
 
 
 def use_bound(op: Op, bounds: dict[str, Bound | None]) -> Bound | None:

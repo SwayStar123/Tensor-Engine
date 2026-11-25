@@ -498,7 +498,7 @@ def test_measure_validates_the_counts_a_polar_rank_is_read_from(batch):
 
     d = derive_for(_copied(None), AUTO_MUON)
     assert rank_one_lifts(d, "width", AUTO_MUON) == {}
-    assert "W" in counted_uses(d, AUTO_MUON, {})
+    assert "W" in counted_uses(d, AUTO_MUON, {})[0]
     base = {name: dim.base_size for name, dim in d.graph.dims.items()}
     run = lambda: measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=batch, seq=1,  # noqa: E731
                           seeds=1, derivation=d)
@@ -1050,17 +1050,19 @@ def test_a_tied_use_reads_every_layers_distinct_inputs():
 
 def test_a_routed_members_count_is_not_verified_from_one_step():
     """A routed expert's rank rests on its routing share of the step's uses (`param_geometry.use_terms`), which no one
-    executed step reproduces: `counted_uses` refuses rather than compare the step's count with the unshared one."""
+    executed step reproduces: `counted_uses` returns it apart with why, and `measure` refuses."""
     from tensor_engine.errors import UnsupportedMeasurementError
     from tensor_engine.primitives.route import moe_block
-    from tensor_engine.validate import counted_uses
+    from tensor_engine.validate import counted_uses, measure
 
     g = moe_block()
-    d = derive_for(at_measurement(g, {name: dim.base_size or 16 for name, dim in g.dims.items()}, {}, batch=2,
-                                  seq=8), AUTO_MUON)
+    base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
+    d = derive_for(at_measurement(g, base, {}, batch=2, seq=8), AUTO_MUON)
     assert d.params["W_up"].geometry.routed != (None,)
+    counted, unverified = counted_uses(d, AUTO_MUON, {})
+    assert "W_up" in unverified and "W_up" not in counted
     with pytest.raises(UnsupportedMeasurementError, match="W_up: use-count: a routed member"):
-        counted_uses(d, AUTO_MUON, {})
+        measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)
 
 
 def _overlapping_streams():

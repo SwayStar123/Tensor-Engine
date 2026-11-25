@@ -804,21 +804,40 @@ def _stored_lead(x, lead: tuple) -> tuple:
     return (None,) * len(lead) if stored is None else tuple(stored[:len(lead)])
 
 
-def counted_uses(d: Derivation, optimizer, lifted) -> dict[str, ParamGeometry]:
+def counted_uses(d: Derivation, optimizer, lifted) -> tuple[dict[str, ParamGeometry], dict[str, str]]:
     """The parameters whose rules rest on their declared use count (`ParamGeometry.uses`): a first-step lift (one use,
     `bounds.rank_one_lifts`) or a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
     full-rank premise's checks only the distinct-input cap). A routed member's count is its routing share, which no
-    one executed step reproduces: refused."""
+    one executed step reproduces: returned apart, with why, as unverifiable."""
     def reads_uses(r) -> bool:
         reading = optimizer.rank_reading(r.param, r.geometry)
         return reading is not None and any(term.input == "uses" for term in reading.terms)
     out = {name: r.geometry for name, r in d.params.items()
            if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
                                  and reads_uses(r))}
-    if routed := sorted(name for name, g in out.items() if any(share is not None for share in g.routed)):
-        raise UnsupportedMeasurementError(f"{', '.join(routed)}: use-count: a routed member's rank rests on its "
-                                          "routing share of the step's uses, which one executed step does not show")
-    return out
+    unverifiable = {name: "a routed member's rank rests on its routing share of the step's uses, which one executed "
+                          "step does not show" for name, g in out.items() if any(share is not None for share in g.routed)}
+    return {name: g for name, g in out.items() if name not in unverifiable}, unverifiable
+
+
+def unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple[str, str], str]:
+    """The rows whose prediction reads an unverified class's update (so its unverified use count): its own and its
+    own step's change, and the change of every tensor downstream of its uses."""
+    consumers: dict[int, list] = {}
+    for op in d.graph.ops:
+        for t in op.inputs:
+            consumers.setdefault(id(t), []).append(op)
+    rows = {}
+    for name, why in unverified.items():
+        reason = f"its update rests on the unverified use count of {name} ({why})"
+        rows["own", name] = rows["step", name] = reason
+        pending = [op.output for op in param_uses(d.graph, name)]
+        while pending:
+            t = pending.pop()
+            if ("delta", t.name) not in rows:
+                rows["delta", t.name] = reason
+                pending.extend(op.output for op in consumers.get(id(t), ()))
+    return rows
 
 
 def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
@@ -863,7 +882,7 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
     compared: at the ``first`` step, a shortfall exactly explained by uses whose layers' inputs coincide at init
     (`roles.init_coincident`: zero writes, equal untied copies), each recording one distinct input where the count
     reads one per execution; any other mismatch raises."""
-    from .input_set import further_uses
+    from .input_set import further_uses, term_tensor
 
     held = roles.containing(graph)
     uncounted = set()
@@ -873,9 +892,11 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
                 continue
             reason = f"{name}: use-count: "
-            if not of(op).applies_matrix or len(op.inputs) != 1 or (further := further_uses(op)) is None:
-                raise UnsupportedMeasurementError(reason + "the executed outer-product count is not derived")
-            x = op.inputs[0]
+            if not of(op).applies_matrix or len(op.inputs) != 1:
+                raise UnsupportedMeasurementError(
+                    reason + f"{op.kind} use {op.output.name} has no derived executed outer-product count "
+                             "(`input_set.term_tensor`), so its rank-read rows cannot be checked")
+            x, further = term_tensor(op), further_uses(op) or []     # the tensor whose entries count the terms
             try:
                 xs = values(x)
                 executions = len(values(op.output))
@@ -891,7 +912,7 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             if not executions or not counts or len(set(counts)) != 1:
                 raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
             tied = name in graph.depth_tied
-            distinct = _distinct_inputs(graph, x, values, executions, reason) if tied else 1
+            distinct = _distinct_inputs(graph, op.inputs[0], values, executions, reason) if tied else 1
             streams = held.get(id(op), [])
             coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
             total += counts[0] * distinct
@@ -938,7 +959,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
     first = optimizer if step == 1 and positions.get(axis) == 0 else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
-    counted = counted_uses(d, optimizer, lifted)
+    counted, unverified = counted_uses(d, optimizer, lifted)
+    if unverified:
+        raise UnsupportedMeasurementError("; ".join(f"{name}: use-count: {why}" for name, why in unverified.items()))
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
@@ -1693,9 +1716,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
             if rule.lr is not None and name not in d.unstepped}
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
-    counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+    counted, unverified = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out, rows, unchecked, signal, unmatched = {}, set(), {}, {}, set()
+    out, rows, signal, unmatched = {}, set(), {}, set()
+    unchecked = unverified_rows(d, unverified)
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     zero = _structural_zeros(d.graph)
     previous_multipliers = dict(_MULTIPLIERS)
@@ -2127,6 +2151,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             unchecked[q, name] = ("its gradient is float rounding residue (its `signal` finding fails)" if name in residue
                                   else "its gradient under the measured loss (the outputs' sum) is rounding residue: "
                                        "its outputs cancel under that sum, so no slope of it is measured")
+        dropped |= unchecked.keys() & {key for by_key in data.values() for key in by_key}   # rows with a reason
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
