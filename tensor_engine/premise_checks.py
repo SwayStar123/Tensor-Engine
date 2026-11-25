@@ -51,6 +51,8 @@ from .validate import (BATCH, ERROR_RATE, NO_COPY, SEQ, CheckReading, GradientPa
 from .calculus import ManifoldStep, scaled_l2
 from .newton_schulz import SATURATED_BRANCH, orthogonal_saturated_branch
 from .filter_transforms import ADEMAMIX_SLOW_BOUND
+from .calculus import TANGENT_STEP
+from .capture import CENTERED_REMAINDER
 from .relative import RELATIVE_WEIGHT_SCALE
 from .update_norms import UPDATE_CLIPPING
 from .validate import (ERROR_RATE, NO_COPY, CheckReading, GradientPass, ShippedModel, Stepped, Use, UserModule,
@@ -1872,8 +1874,9 @@ def full_rank_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 
 @checks(CAPPED_RANK_GRADIENT.check)
 def capped_rank_gradient(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`calculus.CAPPED_RANK_GRADIENT` checked at init (`_rank_reach`): a cap's base value is unspecified, so the
-    reading is the largest counted rank the executed counts allow."""
+    """`calculus.CAPPED_RANK_GRADIENT` and `calculus.RANK_READING` checked at init (`_rank_reach`): a cap's base value
+    is unspecified and a read rank's counts bound it above, so the reading is the largest counted rank the executed
+    counts allow."""
     return _spectrum_check(model, CAPPED_RANK_GRADIENT, seeds, first_seed, _rank_reach(model, False), terms=True)
 
 
@@ -2622,3 +2625,72 @@ def ademamix_slow_moment_bound(model: ShippedModel | UserModule, *, seed: int = 
     return _stepped_reading(model, ADEMAMIX_SLOW_BOUND.check,
                             _param_premises(model.derivation, ADEMAMIX_SLOW_BOUND.check),
                             lambda _, copies: _slow_moment_margin(copies), seeds=1, first_seed=seed)
+
+
+def _remainder_margin(op, use: Use) -> float | str:
+    """N ||b|| ||mu|| / ||R||_F over one execution of the linear ``op`` (positions j its input's lead rows, `_input_rows`;
+    the multiplier k cancels): inf where R = 0 with a nonzero mean part, or why none is read."""
+    if use.grad is None:
+        return "no loss gradient reaches its output"
+    x = _input_rows(op, use.inputs[0]).double()
+    y = use.grad.reshape(-1, math.prod(use.grad.shape[use.grad.dim() - len(op.output.dims):])).double()
+    mu, b = x.mean(0), y.mean(0)
+    mean = len(x) * b.norm().item() * mu.norm().item()
+    rest = torch.linalg.matrix_norm(y.T @ (x - mu)).item()
+    if mean == rest == 0:
+        return "its gradient is zero: no decomposition to read"
+    return math.inf if rest == 0 else mean / rest
+
+
+@checks(CENTERED_REMAINDER.check)
+def centred_remainder(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`capture.CENTERED_REMAINDER` checked at init: per parameter whose capture certificate states it (rule B, one
+    plain linear use), each seed's smallest `_remainder_margin` over its executions. Exact on the sampled batches. The
+    cotangents are the loss's and the inputs the data's: read only where the loss is the user's (`model.surrogate`)
+    and the use's inputs are evidence about the user's data (`model.undeclared`)."""
+    d = model.derivation
+    premises = {name: found for name, c in sorted(d.capture.items()) if (found := _of(c.stated, CENTERED_REMAINDER.check))}
+    uses = {name: param_uses(d.graph, name) for name in premises}
+    unmeasured = {name: why for name, ops in uses.items()
+                  if (why := model.surrogate() or (None if len(ops) == 1 else f"{len(ops)} uses, not rule B's one")
+                      or model.undeclared(ops[0])) is not None}
+    read = {name: ops[0] for name, ops in uses.items() if name not in unmeasured}
+    margins: dict[str, list[float]] = {name: [] for name in read}
+    for seed in range(first_seed, first_seed + seeds) if read else ():
+        found = model.gradients(list(read.values()), [], seed)
+        for name, op in read.items():
+            runs = found.uses[op]
+            readings = [runs] if isinstance(runs, str) else [_remainder_margin(op, use) for use in runs] or ["not executed"]
+            if unread := next((r for r in readings if isinstance(r, str)), None):
+                unmeasured.setdefault(name, unread)
+            else:
+                margins[name].append(min(readings))
+    return CheckReading(CENTERED_REMAINDER.check, premises, margins, unmeasured)
+
+
+def _tangent_margin(copies: list[Stepped]) -> str | tuple[float, str | None]:
+    """The smallest tangent share over its floor, max(the projection's modelled rounding, the gradient's dtype unit
+    roundoff), that the executed tangent steps recorded (`tangent.steepest`; a stacked member's each), or why none is
+    read: a copy with no loss gradient, or one zero (its tangent part is exactly zero: nothing to step)."""
+    worst = (math.inf, "")
+    for copy in copies:
+        if copy.grad is None or not copy.grad.any():
+            return f"{copy.label}: its loss gradient is zero: no tangent part to read"
+        states = copy.state.get("members", [copy.state])
+        if not all("tangent_share" in state for state in states):
+            return f"{copy.label}: its executed step is no tangent step"
+        floor_dtype = torch.finfo(copy.grad.dtype).eps / 2
+        for state in states:
+            floor = max(state["tangent_rounding"], floor_dtype)
+            worst = min(worst, (state["tangent_share"] / floor,
+                                f"{copy.label}: tangent share {state['tangent_share']:.3g} at or below its floor "
+                                f"{floor:.3g}"), key=lambda m: m[0])
+    return worst[0], (worst[1] if not worst[0] > 1 else None)
+
+
+@checks(TANGENT_STEP.check)
+def tangent_share(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`calculus.TANGENT_STEP` checked on one executed step from init (`_tangent_margin`). Exact on the executed
+    step."""
+    return _stepped_reading(model, TANGENT_STEP.check, _param_premises(model.derivation, TANGENT_STEP.check),
+                            lambda _, copies: _tangent_margin(copies), seeds=seeds, first_seed=first_seed)

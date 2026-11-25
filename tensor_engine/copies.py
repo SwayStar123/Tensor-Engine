@@ -16,7 +16,8 @@ COPY_DEVIATION = Stated(
     "Copy-axis deviations propagate through primitive deviation rules; centered gradients use each primitive's "
     "Jacobian rule, and an op without one bounds them by the whole gradient (sound, loose where the copies' symmetry "
     "would make them smaller). Bounds are exact for affine and bilinear ops; activation-kink crossings assume bounded "
-    "input density at each kink.", unverifiable=Unverifiable.IDEALISED)
+    "input density at each kink. A sample shows an atom only by exact hits; the rules read the density's bound, "
+    "which no sample establishes.", unverifiable=Unverifiable.IDEALISED)
 
 
 @dataclass(frozen=True)

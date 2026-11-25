@@ -45,6 +45,10 @@ from tensor_engine.validate import BATCH, SEQ, Outcome, ShippedModel, Stepped, S
 from tensor_engine import MUON
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.filter_transforms import ADEMAMIX, ADEMAMIX_SLOW_BOUND, AdEMAMix
+from tensor_engine.calculus import RANK_READING, TANGENT_STEP, Orthogonal
+from tensor_engine.capture import CENTERED_REMAINDER
+from tensor_engine.exponents import Mono
+from tests.derivation_grid import _rank_graph
 from tensor_engine.newton_schulz import orthogonal_saturated_branch
 from tensor_engine.relative import LAMB, RELATIVE_WEIGHT_SCALE
 from tensor_engine.update_norms import ADAFACTOR, UPDATE_CLIPPING, Clipped
@@ -255,6 +259,20 @@ def _lamb(lr):
         shipped(dense_mlp(), MLP, optimizer=LAMB, stepping=Stepping(base_lr=lr))), {"W_in", "W_out"})
 
 
+def _mean_law(act):
+    return lambda monkeypatch: (premise_checks.centred_remainder(
+        shipped(dense_mlp(act), MLP, optimizer=MUON, inputs_are_data=True)), {"W_out"})
+
+
+TANGENT_SPHERE = Sphere(MUON, per="row", step="tangent")
+
+
+def _tangent(fan_in):
+    return lambda monkeypatch: (premise_checks.tangent_share(
+        shipped(dense_mlp(), {**MLP, "in": fan_in}, optimizer=TANGENT_SPHERE)), {"W_in"} if fan_in == 1 else
+        {"W_in", "W_out"})
+
+
 def _ademamix(memory):
     optimizer = Chain(AdEMAMix(memory=memory), "ademamix")
     return lambda monkeypatch: (premise_checks.ademamix_slow_moment_bound(
@@ -305,6 +323,10 @@ PLANTED = {
     premise_checks.clip_inactive: (_clipped(1.0), _clipped(2.0), True),     # Adafactor's d = 1 binds at step one
     premise_checks.relative_step_scale: (_lamb(2.0), _lamb(1e-3), True),
     premise_checks.ademamix_slow_moment_bound: (_ademamix(1000.0), _ademamix(10.0), True),     # the paper's beta3
+    # GELU's mean is below its spread at init (rule B's remainder dominates); sigmoid's is far above it
+    premise_checks.centred_remainder: (_mean_law("gelu"), _mean_law("sigmoid"), True),
+    # rows of one entry: every gradient of a row-sphere point is radial, W_in has no tangent part
+    premise_checks.tangent_share: (_tangent(1), _tangent(16), True),
 }
 
 
@@ -569,6 +591,10 @@ def _loss_and_returned(model, name):
     return {t.producer.output.name for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None}
 
 
+def _stated_on_captures(model, name):
+    return {p for p, capture in model.derivation.capture.items() if any(s.name == name for s in capture.stated)}
+
+
 def _readout_zero_products():
     _, optimizer, d, _ = premises._coupled_readout(False)
     return ShippedModel(d, optimizer, premises.READOUT, {}, stepping=Stepping(base_weight_decay=0.1))
@@ -651,6 +677,13 @@ BINDINGS = {
                             _stated_on_params),
     ADEMAMIX_SLOW_BOUND: (premise_checks.ademamix_slow_moment_bound,
                           lambda: shipped(dense_mlp(), MLP, optimizer=ADEMAMIX), _stated_on_params),
+    CENTERED_REMAINDER: (premise_checks.centred_remainder,
+                         lambda: shipped(dense_mlp("sigmoid"), MLP, optimizer=MUON, inputs_are_data=True),
+                         _stated_on_captures),
+    TANGENT_STEP: (premise_checks.tangent_share, lambda: shipped(dense_mlp(), MLP, optimizer=TANGENT_SPHERE),
+                   _stated_on_params),
+    RANK_READING: (capped_rank_gradient, lambda: shipped(_rank_graph("dense", 16, Mono()),
+                                                         optimizer=Chain(Orthogonal(rank="auto"))), _stated_on_params),
 }
 
 
