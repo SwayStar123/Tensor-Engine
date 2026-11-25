@@ -410,15 +410,19 @@ def _cancelling(offset: float | None) -> Graph:
     return g
 
 
-def test_the_rounding_estimate_misses_an_upstream_cancellation():
-    """`KAPPA_ROUNDING_ESTIMATE` is an estimate, not a bound: through relu(u + 1e8) - 1e8 the same replica at the same
-    step moves a and b by over 10 times their estimated rounding (the estimate reads the final readout's products
-    only), and the stencil still passes the resolution guard."""
+def test_the_rounding_estimate_sees_an_upstream_cancellation_and_the_guard_refuses_one_it_cannot_resolve():
+    """`KAPPA_ROUNDING_ESTIMATE`'s ECnoise part sees the whole forward: through relu(u + 1e8) - 1e8 the same replica at
+    the same step moves a and b off the clean model's, and each estimate covers that move within 100 times (the final
+    readout's 1e-10 share alone was 70-170 times below it); through 1e12 the stencil no longer resolves the logits'
+    change and refuses. Control: the clean model passes the guard with estimates below 1e-8 of a and b."""
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
     clean, _ = kappa._seed_row(_model(_cancelling(None), ADAM, MLP_BASE), "W", *probe, None)
+    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
     lossy, _ = kappa._seed_row(_model(_cancelling(1e8), ADAM, MLP_BASE), "W", *probe, clean.step)
-    assert all(abs(x - y) > 10 * r for x, y, r in zip(clean.row, lossy.row, lossy.rounding)), (clean, lossy)
-    assert "not bounded" in KAPPA_ROUNDING_ESTIMATE.statement and "#451" in KAPPA_ROUNDING_ESTIMATE.statement
+    moved = [abs(x - y) for x, y in zip(clean.row, lossy.row)]
+    assert all(0 < m <= r <= 100 * m for m, r in zip(moved, lossy.rounding)), (moved, lossy.rounding)
+    with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
+        kappa._seed_row(_model(_cancelling(1e12), ADAM, MLP_BASE), "W", *probe, clean.step)
 
 
 def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():

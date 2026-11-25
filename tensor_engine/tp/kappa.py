@@ -77,6 +77,7 @@ MOVE = 1e-2         # the step h moves the logits by at most this RMS (to first 
 RHO = 0.25          # and reaches at most this rho on the pilot (`_within`): `_step_bound` inflates its h^2 term by 1.1
 PASSES = 8          # `_within`'s rescalings of the step (one suffices where rho is linear in c)
 RESOLUTION = 1e-3   # a stencil's estimated rounding at most this share of its signal (`_replica`)
+NOISE_ORDER, NOISE_STEP = 4, 1e-2   # `_noise`'s difference order and relative spacing of c
 _NO_MOVE = "its first step does not move the logits at leading order (a -> 0 in the limit)"
 REFUSES = "read what the limit refuses: "      # `_logits`' refusal, before the refusals the logits read
 REDUCED = "~classes"   # marks the reduced class dim (`_reclassed`) and its readout's evaluations
@@ -689,11 +690,13 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
     beta, beta_rounding = line.update_part()
+    noise, noise_z = _noise(line, step, radial)
     row, rounding, radials, radial_rounding, reach = [], [], [], [], 0.0
     for c in (step, step / 2):
         (plus, r_plus, e_plus, (z_plus, ez_plus)), (minus, r_minus, e_minus, (z_minus, ez_minus)) = [
             (*_admissible(line, s), line.resolution(), line.held_input() if radial else (0.0, 0.0)) for s in (c, -c)]
-        f, e = (plus - minus) / (2 * c), (e_plus + e_minus) / (2 * c)
+        f = (plus - minus) / (2 * c)       # each end's noise independent: sqrt(2) noise / 2c
+        e = torch.clamp((e_plus + e_minus) / (2 * c), min=math.sqrt(2) * noise / (2 * c))
         _resolved(f, e, c, "logits")
         row += [classes.gain(f.mean(0), beta.mean(0)).item(), classes.curvature(f[0], f[1], beta[0], beta[1]).item()]
         rounding += [  # a is linear in (f, beta), b bilinear in its halves: first order plus b's cross term, exact
@@ -701,7 +704,8 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
             _first_order(lambda f, beta: classes.curvature(f[0], f[1], beta[0], beta[1]), (f, beta), (e, beta_rounding))
             + classes.cross(e[0], e[1], beta_rounding[0], beta_rounding[1]).item()]
         if radial:      # 2 ||zdot + d||^2 - 2 ||zdot||^2 = 4 <zdot, d> + 2 ||d||^2 over |d| <= e: exact, no difference
-            zdot, ez = (z_plus - z_minus) / (2 * c), (ez_plus + ez_minus) / (2 * c)
+            zdot = (z_plus - z_minus) / (2 * c)
+            ez = torch.clamp((ez_plus + ez_minus) / (2 * c), min=math.sqrt(2) * noise_z / (2 * c))
             _resolved(zdot, ez, c, "readout input")
             radials.append(2 * line.squared(zdot * zdot))
             radial_rounding.append(4 * line.squared(zdot.abs() * ez) + 2 * line.squared(ez * ez))
@@ -714,6 +718,26 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
         raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
     return _Replica(row, rounding, tuple(dict.fromkeys(s for _, s in limit.stated)), step, reach, tuple(radials),
                     tuple(radial_rounding))
+
+
+def _noise(line: _Line, c: float, radial: bool) -> tuple[float, float]:
+    """The computed held-out logits' (and, where ``radial``, the readout input's) noise level near c, by ECnoise (Moré
+    and Wild 2011): from the order-k differences of the forward at c (1 + j `NOISE_STEP`), j = 0..k (k = `NOISE_ORDER`),
+    sqrt(gamma_k mean (Delta^k)^2), gamma_k = (k!)^2 / (2k)!; the smooth part's k-th difference, of order
+    (c NOISE_STEP)^k, is negligible. It sees every op's rounding where it varies across those points
+    (`KAPPA_ROUNDING_ESTIMATE`)."""
+    logits, inputs = [], []
+    for j in range(NOISE_ORDER + 1):
+        logits.append(line.forward(c * (1 + j * NOISE_STEP)))
+        if radial:
+            inputs.append(line.held_input()[0])
+
+    def level(values) -> float:
+        d = torch.stack(values)
+        for _ in range(NOISE_ORDER):
+            d = d[1:] - d[:-1]
+        return math.sqrt(math.factorial(NOISE_ORDER) ** 2 / math.factorial(2 * NOISE_ORDER) * d.pow(2).mean().item())
+    return level(logits), level(inputs) if radial else 0.0
 
 
 def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:
