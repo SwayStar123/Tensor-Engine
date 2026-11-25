@@ -707,10 +707,10 @@ def expected_loss(graph, logits, law: torch.Tensor, batch: int):
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
     """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size (a fixed dim's exact
     extent must agree), each route's exposure re-derived at them (`route.rebase_routes`), each stream's ``base_depth``
-    blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
-    its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
+    blocks, each matrix use's outer-product terms per step (its counted tensor's (`input_set.use_terms`) executed lead entries,
+    `_lead_entries`, times its further uses' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
     at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
-    from .input_set import further_uses
+    from .input_set import use_terms
     from .primitives.route import Route, rebase_routes, reference_top
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
@@ -722,9 +722,8 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     g.base_uses = {}
     for op in g.ops:
         if op.param is not None and of(op).applies_matrix and len(op.inputs) == 1:
-            further = further_uses(op)
-            entries = _lead_entries(g, op.inputs[0], batch, seq)
-            if further is not None and entries is not None:
+            x, further = use_terms(op)
+            if (entries := _lead_entries(g, x, batch, seq)) is not None:
                 g.base_uses[op.output.name] = entries * math.prod(d.base_size for d in further)
     return g
 
@@ -820,24 +819,24 @@ def counted_uses(d: Derivation, optimizer, lifted) -> tuple[dict[str, ParamGeome
     return {name: g for name, g in out.items() if name not in unverifiable}, unverifiable
 
 
-def unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple[str, str], str]:
-    """The rows whose prediction reads an unverified class's update (so its unverified use count): its own and its
-    own step's change, and the change of every tensor downstream of its uses."""
-    consumers: dict[int, list] = {}
-    for op in d.graph.ops:
-        for t in op.inputs:
-            consumers.setdefault(id(t), []).append(op)
+def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple[str, str], str]:
+    """The rows whose prediction reads an unverified class's update, so its unverified use count: its own, step and
+    decay rows and the change of every tensor downstream of its uses; where a loss input's change is among them, every
+    stepped class's step and decay rows too (they are bounded by the loss inputs' predicted change)."""
     rows = {}
     for name, why in unverified.items():
-        reason = f"its update rests on the unverified use count of {name} ({why})"
-        rows["own", name] = rows["step", name] = reason
-        pending = [op.output for op in param_uses(d.graph, name)]
-        while pending:
-            t = pending.pop()
-            if ("delta", t.name) not in rows:
-                rows["delta", t.name] = reason
-                pending.extend(op.output for op in consumers.get(id(t), ()))
+        reason = f"the use count of {name}, which its update rests on, is not verified: {why}"
+        reached = d.graph.downstream_tensors([op.output for op in param_uses(d.graph, name)])
+        rows.update({(q, name): reason for q in ("own", "step", "decay")})
+        rows.update({("delta", t.name): reason for t in reached})
+        if any(t in reached for t in d.graph.loss_inputs):
+            rows.update({(q, cls): reason for cls in d.params if cls not in d.unstepped for q in ("step", "decay")})
     return rows
+
+
+def _unverified(d: Derivation, optimizer, lifted) -> dict[tuple[str, str], str]:
+    """The rows of `counted_uses`' unverifiable classes (`_unverified_rows`)."""
+    return _unverified_rows(d, counted_uses(d, optimizer, lifted)[1])
 
 
 def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
@@ -877,12 +876,12 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
 
 def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool) -> frozenset[str]:
     """Check each declared use count (`counted_uses`) against the gradient-contributing inputs and executions, copies
-    included; a depth-tied use counts each distinct input its executions recorded (the same input at every layer sums
-    to one layer's outer products). The count holds at every step (`roles.layer_varying`). Returns the parameters not
+    included (a windowed use counts one per output position, `input_set.use_terms`); a depth-tied use counts each
+    distinct input its executions recorded (the same input at every layer sums to one layer's outer products). The count holds at every step (`roles.layer_varying`). Returns the parameters not
     compared: at the ``first`` step, a shortfall exactly explained by uses whose layers' inputs coincide at init
     (`roles.init_coincident`: zero writes, equal untied copies), each recording one distinct input where the count
     reads one per execution; any other mismatch raises."""
-    from .input_set import further_uses, term_tensor
+    from .input_set import use_terms
 
     held = roles.containing(graph)
     uncounted = set()
@@ -893,10 +892,9 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
                 continue
             reason = f"{name}: use-count: "
             if not of(op).applies_matrix or len(op.inputs) != 1:
-                raise UnsupportedMeasurementError(
-                    reason + f"{op.kind} use {op.output.name} has no derived executed outer-product count "
-                             "(`input_set.term_tensor`), so its rank-read rows cannot be checked")
-            x, further = term_tensor(op), further_uses(op) or []     # the tensor whose entries count the terms
+                raise UnsupportedMeasurementError(reason + f"{op.kind} use {op.output.name} is not a single-input "
+                                                           "matrix use, so its terms are not counted")
+            x, further = use_terms(op)
             try:
                 xs = values(x)
                 executions = len(values(op.output))
@@ -1716,10 +1714,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
             if rule.lr is not None and name not in d.unstepped}
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
-    counted, unverified = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+    lifted = rank_one_lifts(d, axis, optimizer) if steps == 1 else {}
+    counted = counted_uses(d, optimizer, lifted)[0]
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched = {}, set(), {}, set()
-    unchecked = unverified_rows(d, unverified)
+    unchecked = _unverified(d, optimizer, lifted)
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     zero = _structural_zeros(d.graph)
     previous_multipliers = dict(_MULTIPLIERS)
@@ -2137,6 +2136,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
+        lifted = rank_one_lifts(derivation, axis, optimizer) if steps == 1 else {}
+        unverified = _unverified(derivation, optimizer, lifted)
         data, executed, unchecked, result.signal[axis] = _module_measure(
             build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
@@ -2151,7 +2152,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             unchecked[q, name] = ("its gradient is float rounding residue (its `signal` finding fails)" if name in residue
                                   else "its gradient under the measured loss (the outputs' sum) is rounding residue: "
                                        "its outputs cancel under that sum, so no slope of it is measured")
-        dropped |= unchecked.keys() & {key for by_key in data.values() for key in by_key}   # rows with a reason
+        dropped |= unverified.keys()
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)

@@ -136,10 +136,11 @@ def further_uses(op: Op) -> list[Dim] | None:
     return list((Counter(op.inputs[0].dims) - read).elements())
 
 
-def term_tensor(op: Op) -> Tensor:
-    """The tensor whose entries count a single-input matrix use's outer-product terms per step: its input, one term
-    per entry per further use; a windowed use (`further_uses` None) has one per output position, on its output."""
-    return op.output if further_uses(op) is None else op.inputs[0]
+def use_terms(op: Op) -> tuple[Tensor, list[Dim]]:
+    """Where a single-input matrix use's outer-product terms per step are counted: (a tensor with one term per entry
+    per further use, those `further_uses`). A windowed use (further None) has one term per output position."""
+    further = further_uses(op)
+    return (op.output, []) if further is None else (op.inputs[0], further)
 
 
 def use_bound(op: Op, bounds: dict[str, Bound | None]) -> Bound | None:
