@@ -39,7 +39,7 @@ def graph() -> Graph:
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
     z = g.norm(g.linear(h, n, "W"), "norm", eps=0.0)
-    g.loss(g.linear(z, g.dim("out"), "out"))
+    g.loss(g.linear(z, g.dim("out"), "out"), CROSS_ENTROPY)
     return g
 
 

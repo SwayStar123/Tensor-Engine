@@ -1081,7 +1081,7 @@ def test_a_matrix_applied_to_a_refused_vector_conditions_its_later_products_on_i
     u = g.attend(g.add(sel, g.contract(x, x, over=x.dims[0], name="e"), "sc"), g.linear(x, d, "Vv"), "u")
     y1 = g.linear(u, d, "Wt")
     y2 = g.linear(g.linear(x, d, "Vc"), d, "Wt2", shared="Wt")
-    g.loss(g.linear(g.add(y1, y2, "sum"), g.dim("classes"), "head"))
+    g.loss(g.linear(g.add(y1, y2, "sum"), g.dim("classes"), "head"), CROSS_ENTROPY)
     der = derive_for(g, SGD)
     model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "classes": 2}, virtual=64)
     values = model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": _FOUR})
@@ -1112,7 +1112,7 @@ def test_a_top_k_reads_its_selectors_refusals():
     x, d, sel = _scores_refused(g)
     h = g.linear(x, d, "W")
     g.loss(g.keymask(g.contract(h, h, over=d, name="s"), "kept", "topk",
-                     selector=g.add(sel, g.contract(x, x, over=x.dims[0], name="e"), "chosen"), count=2))
+                     selector=g.add(sel, g.contract(x, x, over=x.dims[0], name="e"), "chosen"), count=2), CROSS_ENTROPY)
     der = derive_for(g, SGD)
     model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=64)
     values = model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": _FOUR})
@@ -1482,14 +1482,14 @@ def test_parities_of_many_slices_hash_apart():
 
 _VOCABULARY_SCRIPT = """
 import os, sys, torch
-from tensor_engine import Graph, SGD, derive_for, parameterize
+from tensor_engine import CROSS_ENTROPY, Graph, SGD, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.slices import SliceView
 torch.set_num_threads(1)        # small ops: thread wake-ups dominate
 rows = int(sys.argv[1])
 g = Graph()
 vocab, d, c = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
-g.loss(g.linear(g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h"), c, "head"))
+g.loss(g.linear(g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h"), c, "head"), CROSS_ENTROPY)
 der = derive_for(g, SGD)
 model = LimitModel(g, der, parameterize(der, SGD), SGD, {"vocab": rows, "d": 1, "classes": 2})
 trace = model.train(torch.tensor([[0, rows - 1]]), torch.tensor([[1, 0]]), 1)
@@ -1558,7 +1558,7 @@ def test_a_momentum_no_transform_takes_is_refused():
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.program import LimitModel
     g = Graph()
-    g.loss(g.linear(g.input("x", g.dim("feats"), encoding="dense"), g.dim("out"), "W"))
+    g.loss(g.linear(g.input("x", g.dim("feats"), encoding="dense"), g.dim("out"), "W"), CROSS_ENTROPY)
     der = derive_for(g, SGD)
     with pytest.raises(ValueError, match="no trained parameter's transform takes it"):
         LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 2, "out": 2}, momentum=0.0)

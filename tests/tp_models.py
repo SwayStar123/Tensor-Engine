@@ -37,7 +37,7 @@ def mlp_looped() -> Graph:
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
     h = g.act(g.linear(h, n, "W_h"), "relu", name="h1")
     h = g.act(g.linear(h, n, "W_h2", shared="W_h"), "relu", name="h2")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -48,7 +48,7 @@ def mlp_autoencoder_tied() -> Graph:
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
     z = g.act(g.linear(h, m, "W_enc"), "tanh", name="code_act")
     h2 = g.linear(z, n, "W_dec", shared="W_enc")
-    g.loss(g.linear(g.act(h2, "tanh", name="h2"), d_out, "W_out"))
+    g.loss(g.linear(g.act(h2, "tanh", name="h2"), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -104,7 +104,7 @@ def attention_growing_heads_and_dim() -> Graph:
     q, k, v = (g.linear(a, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
-    g.loss(g.linear(g.norm(g.linear(o, d, "W_o"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.linear(o, d, "W_o"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -124,7 +124,7 @@ def executor_features(mask: str = "none") -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.attend(g.softmax(scores, "probs", mask=mask), v, "attn")
     h = g.residual(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -191,7 +191,7 @@ def grouped_heads() -> Graph:
     q = g.act(g.grouped(g.norm(h, "ln"), heads, head_dim, "W_q"), "silu", "q_act")
     o = g.reshape(g.grouped(q, heads, head_dim, "W_block"), (merged,), "merge")
     h = g.add(h, g.linear(o, d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -203,7 +203,7 @@ def lerp_offset() -> Graph:
     h = g.linear(g.input("tokens", vocab), d, "embed")
     u = g.act(g.linear(g.norm(h, "ln"), d, "W"), "tanh", "u")
     y = g.offset(g.lerp(h, u, "skip", "fac", dims=(d,)), "shifted", value=0.5)
-    g.loss(g.linear(g.norm(y, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(y, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -221,7 +221,7 @@ def shared_kv_attention() -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -259,5 +259,5 @@ def tied_depth_writes(prefix: str = "", writes: int = 1, final_norm: bool = True
         s = g.residual(s, lookup(i) if inside[i] else rows[i], f"{prefix}r{i}", scale=Mono())
     x = g.norm(s, prefix + "ln_f", gain=False) if final_norm else s
     head = {"shared": prefix + "embed", "scale": None} if tied else {}
-    g.loss(g.linear(x, vocab, prefix + "head", **head))
+    g.loss(g.linear(x, vocab, prefix + "head", **head), CROSS_ENTROPY)
     return g

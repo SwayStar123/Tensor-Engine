@@ -1006,7 +1006,7 @@ def test_compare_reports_a_measured_zero_fill():
     """A run without growing matrices still emits its measured zero fill."""
     g = Graph()
     d_in, d_out = g.dim("in"), g.dim("out")
-    g.loss(g.linear(g.input("x", d_in), d_out, "W"))
+    g.loss(g.linear(g.input("x", d_in), d_out, "W"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     rows = compare(g, d, parameterize(d, ADAM), ADAM, {"in": 4, "out": 4}, TOKENS[:2], TARGETS[:2], 0,
                    virtual=8, sample=16, inputs={"x": torch.ones(2, 1, 4)})
@@ -1375,7 +1375,7 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
     y = graph.linear(h, graph.dim("out"), "W_out")
     if variant == "binding":
         y = graph.norm(y, "norm", gain=False, kind="l2", eps=10.0, clamp=True)
-    graph.loss(y)
+    graph.loss(y, CROSS_ENTROPY)
     gen = torch.Generator().manual_seed(8)
     inputs = {"x": torch.randn(3, 4, 4, generator=gen)}
     tokens = torch.zeros(3, 4, dtype=torch.long)
@@ -1409,7 +1409,7 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
     over = Reduction.of(graph, (d, Count(graph.seq)), "ln", ((2, 1), 3), groups=2)
     a = graph.norm(h, "ln", kind="layer", eps=1e-5, over=over)
     h = graph.residual(h, graph.linear(graph.act(graph.linear(a, d_ff, "W_a"), "relu", name="act"), d, "W_b"), "res")
-    graph.loss(graph.linear(graph.norm(h, "ln_f", gain=False), d_out, "W_out"))
+    graph.loss(graph.linear(graph.norm(h, "ln_f", gain=False), d_out, "W_out"), CROSS_ENTROPY)
     graph.tie_depth("ln")
     gen = torch.Generator().manual_seed(8)
     targets = torch.randint(0, 3, (2, 4), generator=gen)

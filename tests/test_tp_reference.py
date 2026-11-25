@@ -619,7 +619,7 @@ def _keys_joined_from_a_zero_part() -> Graph:
     probs = g.softmax(g.concat(parts, (), "scores", along="positions"), "probs", mask="none")
     values = g.concat([g.linear(h, head, f"W_v{i}", zero_init=i == 1) for i in range(2)], (head,), "values",
                       along="positions")
-    g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"))
+    g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"), CROSS_ENTROPY)
     return g
 
 
