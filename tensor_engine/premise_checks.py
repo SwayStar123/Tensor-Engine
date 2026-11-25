@@ -53,6 +53,7 @@ from .newton_schulz import SATURATED_BRANCH, orthogonal_saturated_branch
 from .filter_transforms import ADEMAMIX_SLOW_BOUND
 from .relative import RELATIVE_WEIGHT_SCALE
 from .update_norms import UPDATE_CLIPPING
+from .assumptions import RAW_SPHERE_ON_RADIUS
 from .validate import (ERROR_RATE, NO_COPY, CheckReading, GradientPass, ShippedModel, Stepped, Use, UserModule,
                        _loss_positions, _repeats, t_ppf)
 
@@ -2625,3 +2626,67 @@ def ademamix_slow_moment_bound(model: ShippedModel | UserModule, *, seed: int = 
     return _stepped_reading(model, ADEMAMIX_SLOW_BOUND.check,
                             _param_premises(model.derivation, ADEMAMIX_SLOW_BOUND.check),
                             lambda _, copies: _slow_moment_margin(copies), seeds=1, first_seed=seed)
+
+
+# ----- leftover sweep: finite parts of the remaining labelled premises ----------------------------------------------
+
+def _sphere_norms(leaf: torch.Tensor, group: dict) -> torch.Tensor:
+    """The norms a sphere group retracts ``leaf`` to (`EngineOptimizer._retract`: per member, per matrix or row)."""
+    members, rows = EngineOptimizer.members(group, leaf)
+    view = leaf.detach().double().reshape(members, rows, -1)
+    return torch.stack([EngineOptimizer._norms(m, group["per"], group["side"]).flatten() for m in view])
+
+
+def _radius_margin(init: torch.Tensor, iterates: Sequence[torch.Tensor], group: dict) -> tuple[float, str | None]:
+    """(the rounding floor over the largest |norm / radius - 1| of the ``iterates`` (a radius 0: its norm itself),
+    radius the init's norm as ``group`` retracts it; why it fails where below 1). Floor: the retraction's one rounding
+    per entry and each norm's sum over its entries (n r each, Higham)."""
+    radius = _sphere_norms(init, group)
+    floor = (init.numel() // radius.numel() + 2) * torch.finfo(init.dtype).eps
+    worst, at = 0.0, 0
+    for step, x in enumerate(iterates, 1):
+        norms = _sphere_norms(x, group)
+        off = torch.where(radius > 0, (norms / torch.where(radius > 0, radius, 1) - 1).abs(), norms)
+        if not torch.isfinite(off).all():
+            return 0.0, f"its iterate after step {step} is not finite"
+        if (found := off.max().item()) > worst:
+            worst, at = found, step
+    margin = math.inf if worst == 0 else floor / worst
+    return margin, (f"after step {at} a norm is off its radius by {worst:.3g} (relative), past rounding {floor:.3g}"
+                    if margin < 1 else None)
+
+
+@checks(RAW_SPHERE_ON_RADIUS.check)
+def sphere_iterates_on_radius(model: ShippedModel | UserModule, *, seeds: int = 2, first_seed: int = 0,
+                              steps: int = FIRST_STEPS) -> CheckReading:
+    """`assumptions.RAW_SPHERE_ON_RADIUS` read exactly over ``steps`` steps from init at the user's stepping: per
+    parameter stating it, per stored copy, its iterate after each step against its init norm as its executed sphere
+    group retracts it (`_radius_margin`). Exact to rounding: no statistic. On a module's surrogate loss unmeasured."""
+    premises = _param_premises(model.derivation, RAW_SPHERE_ON_RADIUS.check)
+    if (why := model.surrogate()) is not None:
+        return CheckReading(RAW_SPHERE_ON_RADIUS.check, premises, unmeasured=dict.fromkeys(premises, why))
+    names = list(premises)
+    margins: dict[str, list[float]] = {name: [] for name in names}
+    unmeasured, failures = {}, {}
+    for seed in range(first_seed, first_seed + seeds) if names else ():
+        first = model.step(names, seed)
+        later = [model.gradients([], names, seed, steps=t).stored for t in range(1, steps + 1)]
+        for name in names:
+            copies = first[name]
+            reading = copies if isinstance(copies, str) else NO_COPY if not copies else None
+            for copy in () if reading else copies:
+                if copy.group is None or not copy.group["sphere"]:
+                    reading = f"{copy.label}: not in a sphere group"
+                    break
+                iterates = [None if isinstance(found[name], str) else dict(found[name]).get(copy.label)
+                            for found in later]
+                if any(x is None for x in iterates):
+                    reading = f"{copy.label}: not stored after every step"
+                    break
+                margin, note = _radius_margin(copy.before, iterates, copy.group)
+                margins[name].append(margin)
+                if note is not None:
+                    failures.setdefault(name, f"seed {seed}, {copy.label}: {note}")
+            if reading:
+                unmeasured.setdefault(name, reading)
+    return CheckReading(RAW_SPHERE_ON_RADIUS.check, premises, margins, unmeasured, failures=failures)

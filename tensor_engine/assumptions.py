@@ -1096,10 +1096,17 @@ RETRACTED_UPDATE_OPERATOR = Stated(
     "grown update operator: retraction",
     "A constrained step's executed change adds its retraction's term (a sphere's: a multiple of W), whose RMS operator "
     "is assumed within the transform's tested gain: along a spectrally coherent W it can exceed it by ~sqrt(n). "
-    "A raw sphere also needs its iterates to stay on the fixed-radius set; the executed zero-vector handling does not "
-    "establish this invariant. A raw Stiefel step also needs equal singular values at the previous iterate; "
-    "post-step coordinate scaling can break this invariant even when the stored radius is reset to its new norm.",
+    "A raw sphere also needs its iterates to stay on the fixed-radius set at every later step and size (its first "
+    "steps: `raw sphere iterates on their radius`); the executed zero-vector handling does not establish this "
+    "invariant. A raw Stiefel step also needs equal singular values at the previous iterate; post-step coordinate "
+    "scaling can break this invariant even when the stored radius is reset to its new norm.",
     unverifiable=Unverifiable.LIMIT)
+RAW_SPHERE_ON_RADIUS = Stated(
+    "raw sphere iterates on their radius",
+    "on the base build over the check's first steps at the user's stepping, a raw sphere step's stored iterate keeps "
+    "its init norm (per matrix or per row, as retracted) at each step, to rounding: the fixed-radius set "
+    "`grown update operator: retraction` reads.", check=Check("sphere_iterates_on_radius"),
+    remainder=RETRACTED_UPDATE_OPERATOR)
 
 DECAYED_UPDATE_OPERATOR = Stated(
     "grown update operator: decay",

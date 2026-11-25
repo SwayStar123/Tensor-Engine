@@ -84,7 +84,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
-                          PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
+                          PEAK_STEP_ONSET, RANDOM_READER_CLT, RAW_SPHERE_ON_RADIUS, RETRACTED_UPDATE_OPERATOR,
+                          SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_POSITIONS,
                           USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Check, Checked, Coherence, Decided, Decision,
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
@@ -3439,7 +3440,9 @@ def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
         if bounded_retraction:
             decide(d, RETRACTED_UPDATE_OPERATOR, Decision.DERIVED, f"{op.output.name}: a raw step under the Frobenius "
                    f"ceiling, retracted nonexpansively ({manifold.constraint}: ||P(x) - W||_F <= ||x - W||_F)")
-        parts = ((RETRACTED_UPDATE_OPERATOR,) if manifold is not None and not bounded_retraction else ()) + (
+        sphere = raw and manifold is not None and manifold.fixed_radius and manifold.constraint is None
+        parts = ((RAW_SPHERE_ON_RADIUS if sphere else RETRACTED_UPDATE_OPERATOR,)
+                 if manifold is not None and not bounded_retraction else ()) + (
             (DECAYED_UPDATE_OPERATOR,) if manifold is None or not manifold.fixed_radius else ())
         d.param_stated[p.name] = tuple(dict.fromkeys(d.param_stated.get(p.name, ()) + reading + parts))
     _decide_grown_operators(d, bounded)

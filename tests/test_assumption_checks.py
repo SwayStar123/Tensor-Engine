@@ -814,3 +814,32 @@ def test_the_gradient_free_slice_is_read_on_its_declared_rows():
     carried = [c._replace(grad=torch.ones_like(c.before)) for c in copies]
     margin, why = premise_checks._free_slice_margin(d.graph, name, readers, carried)
     assert margin == 0 and why.endswith("rows of its declared gradient-free slices carry an executed gradient")
+
+
+# ----- leftover sweep: the remaining labelled premises' finite parts ------------------------------------------------
+
+from tensor_engine import Sphere  # noqa: E402
+from tensor_engine.assumptions import RAW_SPHERE_ON_RADIUS  # noqa: E402
+from tensor_engine.torch_optim import EngineOptimizer  # noqa: E402
+
+RAW_ROW_SPHERE = Sphere(ADAM, per="row", step="raw")
+
+
+def _raw_sphere(skip_retraction):
+    """The pre-norm branch on nGPT's raw per-row sphere; planted: the executor's retraction skipped, so its iterates
+    leave their radius."""
+    def run(monkeypatch):
+        if skip_retraction:
+            monkeypatch.setattr(EngineOptimizer, "_retract", lambda self, m, group, state: None)
+        model = shipped(spectrum._branch(), spectrum.BRANCH, {"stream": 1}, optimizer=RAW_ROW_SPHERE)
+        return premise_checks.sphere_iterates_on_radius(model), {"W_a", "W_b"}
+    return run
+
+
+PLANTED |= {premise_checks.sphere_iterates_on_radius: (_raw_sphere(True), _raw_sphere(False), True)}
+
+BINDINGS |= {
+    RAW_SPHERE_ON_RADIUS: (premise_checks.sphere_iterates_on_radius,
+                           lambda: shipped(spectrum._branch(), spectrum.BRANCH, {"stream": 1}, optimizer=RAW_ROW_SPHERE),
+                           _stated_on_params),
+}
