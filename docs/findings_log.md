@@ -8,7 +8,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 The five unowned archfuzz buckets on train v44, over three referee seeds each:
 - Wrong coefficients: the non-lazy row of an op without own change terms read only its init-map change, not the
   grown-map part `Derivation.lazy` counts. Along depth it set the stem init to L^-1/2 (not 1) for a Linear written
-  as a kernel-1 Conv1d in a stacked block, and refused a concat merge written as two summed projections.
+  as a kernel-1 Conv1d in a stacked block, and refused a concat merge written as two summed projections. In
+  embedding rows written per block through a mean-zero gate it had left the default lazy (embed init L^-1/2); now
+  embed init is L^-1 and the derivation non-lazy.
 - Referee artefacts: first-pass rows were read with zero-init parameters at their grown size; a decay reaching the
   loss only through a zero-init weight was not a structural zero. Graph check: dropout masks followed memory order.
 - Open (strict xfails): first-step change rows whose own-update and propagated terms cross at fixed counts, and a
