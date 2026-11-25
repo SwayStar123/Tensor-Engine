@@ -1,0 +1,10 @@
+threads 4 load1 3.830078125
+[    9.8s] {'phase': 'build_graph_model', 'seconds': 8.51, 'cpu_s': 20.6, 'rss_gb': 1.91, 'peak_gb': 5.58, 'load1': 3.64}
+gdn: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=32 group=out.weight; graph ops 137, downstream of the group 1
+[   70.7s] {'phase': 'forward(step=0)', 'seconds': 41.84, 'cpu_s': 85.17, 'rss_gb': 7.17, 'peak_gb': 7.17, 'load1': 2.37, 'down_s': 4.4, 'trunk_s': 37.44}
+[  134.2s] {'phase': 'backward', 'seconds': 63.49, 'cpu_s': 110.56, 'rss_gb': 8.1, 'peak_gb': 8.1, 'load1': 2.05}
+[  134.2s] {'phase': 'step', 'seconds': 0.0, 'cpu_s': 0.0, 'rss_gb': 8.1, 'peak_gb': 8.1, 'load1': 2.05}
+  stepped forward at c = 1
+[  176.1s] {'phase': 'forward(step=1)', 'seconds': 41.9, 'cpu_s': 83.58, 'rss_gb': 8.15, 'peak_gb': 8.5, 'load1': 1.97, 'down_s': 4.26, 'trunk_s': 37.58}
+[  183.1s] {'phase': 'replica_total', 'seconds': 159.05, 'cpu_s': 294.21, 'rss_gb': 8.15, 'peak_gb': 8.5, 'load1': 1.89}
+RESULT {"variant": "gdn", "group": "out.weight", "virtual": 32, "batch": 1, "seq": 32, "graph_ops": 137, "downstream_ops": 1, "peak_rss_gb": 8.5, "maxrss_gb": 8.5, "phase_peak_gb": {"import": 0.37, "build": 5.58, "replica": 8.15, "forward(step=0)": 7.17, "backward": 8.1, "forward(step=1)": 8.5}, "timings": [{"phase": "build_graph_model", "seconds": 8.51, "cpu_s": 20.6, "rss_gb": 1.91, "peak_gb": 5.58, "load1": 3.64}, {"phase": "forward(step=0)", "seconds": 41.84, "cpu_s": 85.17, "rss_gb": 7.17, "peak_gb": 7.17, "load1": 2.37, "down_s": 4.4, "trunk_s": 37.44}, {"phase": "backward", "seconds": 63.49, "cpu_s": 110.56, "rss_gb": 8.1, "peak_gb": 8.1, "load1": 2.05}, {"phase": "step", "seconds": 0.0, "cpu_s": 0.0, "rss_gb": 8.1, "peak_gb": 8.1, "load1": 2.05}, {"phase": "forward(step=1)", "seconds": 41.9, "cpu_s": 83.58, "rss_gb": 8.15, "peak_gb": 8.5, "load1": 1.97, "down_s": 4.26, "trunk_s": 37.58}, {"phase": "replica_total", "seconds": 159.05, "cpu_s": 294.21, "rss_gb": 8.15, "peak_gb": 8.5, "load1": 1.89}], "wall_s": 183.1, "status": "cut after 1 stepped forwards (timing only)"}

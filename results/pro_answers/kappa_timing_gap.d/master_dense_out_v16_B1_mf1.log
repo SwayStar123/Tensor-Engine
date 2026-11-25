@@ -1,0 +1,5 @@
+threads 4 load1 1.392578125
+[    9.9s] {'phase': 'build_graph_model', 'seconds': 8.34, 'cpu_s': 19.26, 'rss_gb': 1.25, 'peak_gb': 6.27, 'load1': 1.55}
+dense: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=16 group=out.weight; graph ops 107, downstream of the group 1
+[   60.6s] {'phase': 'forward(step=0)', 'seconds': 31.77, 'cpu_s': 35.23, 'rss_gb': 3.41, 'peak_gb': 6.27, 'load1': 1.24, 'down_s': 3.53, 'trunk_s': 28.24}
+RSS CAP: 12.14 GB > 12.0 GB in phase backward at 87s; killed

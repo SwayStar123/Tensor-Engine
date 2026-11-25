@@ -1,0 +1,16 @@
+py-spy> Sampling process 20 times a second for 70 seconds. Press Control-C to exit.
+
+threads 4 load1 1.4228515625
+[    8.8s] {'phase': 'build_graph_model', 'seconds': 7.43, 'cpu_s': 16.64, 'rss_gb': 1.25, 'peak_gb': 6.18, 'load1': 1.89}
+dense: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=8 group=out.weight; graph ops 107, downstream of the group 1
+[   23.7s] {'phase': 'forward(step=0)', 'seconds': 0.36, 'cpu_s': 1.31, 'rss_gb': 1.26, 'peak_gb': 6.18, 'load1': 1.69, 'down_s': 0.01, 'trunk_s': 0.35}
+[   24.3s] {'phase': 'backward', 'seconds': 0.63, 'cpu_s': 2.28, 'rss_gb': 1.27, 'peak_gb': 6.18, 'load1': 1.69}
+[   24.3s] {'phase': 'step', 'seconds': 0.0, 'cpu_s': 0.02, 'rss_gb': 1.27, 'peak_gb': 6.18, 'load1': 1.69}
+  stepped forward at c = 1
+[   24.6s] {'phase': 'forward(step=1)', 'seconds': 0.26, 'cpu_s': 0.97, 'rss_gb': 1.28, 'peak_gb': 6.18, 'load1': 1.69, 'down_s': 0.01, 'trunk_s': 0.25}
+[   24.6s] {'phase': 'replica_total', 'seconds': 1.31, 'cpu_s': 4.77, 'rss_gb': 1.28, 'peak_gb': 6.18, 'load1': 1.69}
+RESULT {"variant": "dense", "group": "out.weight", "virtual": 8, "batch": 1, "seq": 32, "graph_ops": 107, "downstream_ops": 1, "peak_rss_gb": 6.18, "maxrss_gb": 6.28, "phase_peak_gb": {"import": 0.37, "build": 6.18, "replica": 1.25, "forward(step=0)": 1.26, "backward": 1.27, "forward(step=1)": 1.28}, "timings": [{"phase": "build_graph_model", "seconds": 7.43, "cpu_s": 16.64, "rss_gb": 1.25, "peak_gb": 6.18, "load1": 1.89}, {"phase": "forward(step=0)", "seconds": 0.36, "cpu_s": 1.31, "rss_gb": 1.26, "peak_gb": 6.18, "load1": 1.69, "down_s": 0.01, "trunk_s": 0.35}, {"phase": "backward", "seconds": 0.63, "cpu_s": 2.28, "rss_gb": 1.27, "peak_gb": 6.18, "load1": 1.69}, {"phase": "step", "seconds": 0.0, "cpu_s": 0.02, "rss_gb": 1.27, "peak_gb": 6.18, "load1": 1.69}, {"phase": "forward(step=1)", "seconds": 0.26, "cpu_s": 0.97, "rss_gb": 1.28, "peak_gb": 6.18, "load1": 1.69, "down_s": 0.01, "trunk_s": 0.25}, {"phase": "replica_total", "seconds": 1.31, "cpu_s": 4.77, "rss_gb": 1.28, "peak_gb": 6.18, "load1": 1.69}], "wall_s": 24.6, "status": "cut after 1 stepped forwards (timing only)"}
+
+py-spy> Stopped sampling because process exited
+py-spy> Wrote raw flamegraph data to 'pyspy_p430_dense_v8.raw'. Samples: 522 Errors: 0
+py-spy> You can use the flamegraph.pl script from https://github.com/brendangregg/flamegraph to generate a SVG

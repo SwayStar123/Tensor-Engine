@@ -1,0 +1,10 @@
+threads 4 load1 1.38671875
+[   10.9s] {'phase': 'build_graph_model', 'seconds': 9.48, 'cpu_s': 23.67, 'rss_gb': 2.05, 'peak_gb': 5.83, 'load1': 1.57}
+gdn: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=32 group=out.weight; graph ops 137, downstream of the group 1
+[  194.3s] {'phase': 'forward(step=0)', 'seconds': 169.15, 'cpu_s': 662.37, 'rss_gb': 4.5, 'peak_gb': 5.83, 'load1': 3.82, 'down_s': 0.13, 'trunk_s': 169.02}
+[  514.5s] {'phase': 'backward', 'seconds': 320.22, 'cpu_s': 1238.47, 'rss_gb': 5.75, 'peak_gb': 5.83, 'load1': 3.75}
+[  514.5s] {'phase': 'step', 'seconds': 0.01, 'cpu_s': 0.05, 'rss_gb': 5.75, 'peak_gb': 5.83, 'load1': 3.75}
+  stepped forward at c = 1
+[  690.5s] {'phase': 'forward(step=1)', 'seconds': 175.98, 'cpu_s': 687.25, 'rss_gb': 5.86, 'peak_gb': 5.99, 'load1': 3.83, 'down_s': 0.07, 'trunk_s': 175.91}
+[  690.6s] {'phase': 'replica_total', 'seconds': 665.56, 'cpu_s': 2588.79, 'rss_gb': 5.86, 'peak_gb': 5.99, 'load1': 3.83}
+RESULT {"variant": "gdn", "group": "out.weight", "virtual": 32, "batch": 1, "seq": 32, "graph_ops": 137, "downstream_ops": 1, "peak_rss_gb": 5.99, "maxrss_gb": 5.99, "phase_peak_gb": {"import": 0.37, "build": 5.83, "forward(step=0)": 4.5, "backward": 5.75, "forward(step=1)": 5.99}, "timings": [{"phase": "build_graph_model", "seconds": 9.48, "cpu_s": 23.67, "rss_gb": 2.05, "peak_gb": 5.83, "load1": 1.57}, {"phase": "forward(step=0)", "seconds": 169.15, "cpu_s": 662.37, "rss_gb": 4.5, "peak_gb": 5.83, "load1": 3.82, "down_s": 0.13, "trunk_s": 169.02}, {"phase": "backward", "seconds": 320.22, "cpu_s": 1238.47, "rss_gb": 5.75, "peak_gb": 5.83, "load1": 3.75}, {"phase": "step", "seconds": 0.01, "cpu_s": 0.05, "rss_gb": 5.75, "peak_gb": 5.83, "load1": 3.75}, {"phase": "forward(step=1)", "seconds": 175.98, "cpu_s": 687.25, "rss_gb": 5.86, "peak_gb": 5.99, "load1": 3.83, "down_s": 0.07, "trunk_s": 175.91}, {"phase": "replica_total", "seconds": 665.56, "cpu_s": 2588.79, "rss_gb": 5.86, "peak_gb": 5.99, "load1": 3.83}], "wall_s": 690.6, "status": "cut after 1 stepped forwards (timing only)"}

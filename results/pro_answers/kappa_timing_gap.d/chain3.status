@@ -1,0 +1,12 @@
+01:49:58 start cur_dense_out_v32_B1_mf1 load1=1.24
+01:51:53 end cur_dense_out_v32_B1_mf1
+01:51:53 start cur_dense_out_v64_B1_mf1 load1=1.25
+01:53:19 end cur_dense_out_v64_B1_mf1
+01:53:19 start p430_dense_out_v32_B1_mf1 load1=1.27
+01:53:47 end p430_dense_out_v32_B1_mf1
+01:53:47 start p430_dense_out_v64_B1_mf1 load1=1.41
+01:54:21 end p430_dense_out_v64_B1_mf1
+01:54:21 start cur_gdn_out_v64_B1_mf1 load1=1.45
+01:55:24 end cur_gdn_out_v64_B1_mf1
+01:55:24 start contended3_cur_gdn_out_v8_B1_mf1 load1=1.37
+02:03:50 end contended3_cur_gdn_out_v8_B1_mf1

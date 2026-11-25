@@ -1,0 +1,160 @@
+{
+ "variant": "dense",
+ "group": "out.weight",
+ "virtual": 4,
+ "batch": 3,
+ "seq": 32,
+ "graph_ops": 107,
+ "downstream_ops": 1,
+ "peak_rss_gb": 7.34,
+ "maxrss_gb": 7.34,
+ "phase_peak_gb": {
+  "import": 0.37,
+  "build": 6.27,
+  "replica": 2.74,
+  "forward(step=0)": 2.2,
+  "backward": 7.34,
+  "step": 4.18,
+  "forward(step=1)": 2.74
+ },
+ "timings": [
+  {
+   "phase": "build_graph_model",
+   "seconds": 7.6,
+   "cpu_s": 17.96,
+   "rss_gb": 1.31,
+   "peak_gb": 6.27,
+   "load1": 1.27
+  },
+  {
+   "phase": "forward(step=0)",
+   "seconds": 28.11,
+   "cpu_s": 30.42,
+   "rss_gb": 2.18,
+   "peak_gb": 6.27,
+   "load1": 1.13,
+   "down_s": 3.43,
+   "trunk_s": 24.68
+  },
+  {
+   "phase": "backward",
+   "seconds": 28.77,
+   "cpu_s": 47.75,
+   "rss_gb": 5.04,
+   "peak_gb": 7.34,
+   "load1": 1.56
+  },
+  {
+   "phase": "step",
+   "seconds": 0.07,
+   "cpu_s": 0.07,
+   "rss_gb": 2.35,
+   "peak_gb": 7.34,
+   "load1": 1.56
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 25.49,
+   "cpu_s": 27.42,
+   "rss_gb": 2.73,
+   "peak_gb": 7.34,
+   "load1": 1.37,
+   "down_s": 3.37,
+   "trunk_s": 22.11
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 22.9,
+   "cpu_s": 24.56,
+   "rss_gb": 2.73,
+   "peak_gb": 7.34,
+   "load1": 1.22,
+   "down_s": 3.56,
+   "trunk_s": 19.33
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 23.71,
+   "cpu_s": 25.38,
+   "rss_gb": 2.74,
+   "peak_gb": 7.34,
+   "load1": 1.13,
+   "down_s": 3.41,
+   "trunk_s": 20.3
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 22.28,
+   "cpu_s": 23.92,
+   "rss_gb": 2.74,
+   "peak_gb": 7.34,
+   "load1": 1.08,
+   "down_s": 3.46,
+   "trunk_s": 18.83
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 24.93,
+   "cpu_s": 26.49,
+   "rss_gb": 2.74,
+   "peak_gb": 7.34,
+   "load1": 1.05,
+   "down_s": 3.49,
+   "trunk_s": 21.43
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 22.66,
+   "cpu_s": 24.16,
+   "rss_gb": 2.74,
+   "peak_gb": 7.34,
+   "load1": 1.03,
+   "down_s": 3.45,
+   "trunk_s": 19.21
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 22.44,
+   "cpu_s": 23.97,
+   "rss_gb": 2.74,
+   "peak_gb": 7.34,
+   "load1": 1.09,
+   "down_s": 3.41,
+   "trunk_s": 19.02
+  },
+  {
+   "phase": "perp",
+   "seconds": 0.0,
+   "cpu_s": 0.0,
+   "rss_gb": 2.74,
+   "peak_gb": 7.34,
+   "load1": 1.08
+  },
+  {
+   "phase": "replica_total",
+   "seconds": 265.17,
+   "cpu_s": 299.09,
+   "rss_gb": 2.74,
+   "peak_gb": 7.34,
+   "load1": 1.08
+  }
+ ],
+ "wall_s": 288.6,
+ "status": "ran",
+ "row": [
+  1.7266280717125069,
+  0.1501710539037922,
+  1.7266280717125069,
+  0.1501710539037922
+ ],
+ "step": 0.001097536967291474,
+ "reach": 0.0,
+ "radial": [
+  0.0,
+  0.0
+ ],
+ "stated": [
+  "joint buffer law",
+  "fixed-eps particles"
+ ]
+}

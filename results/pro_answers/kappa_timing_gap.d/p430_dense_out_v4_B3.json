@@ -1,0 +1,158 @@
+{
+ "variant": "dense",
+ "group": "out.weight",
+ "virtual": 4,
+ "batch": 3,
+ "seq": 32,
+ "graph_ops": 107,
+ "downstream_ops": 1,
+ "peak_rss_gb": 6.29,
+ "maxrss_gb": 6.49,
+ "phase_peak_gb": {
+  "import": 0.37,
+  "build": 6.29,
+  "forward(step=0)": 1.35,
+  "backward": 1.52,
+  "forward(step=1)": 1.59,
+  "replica": 1.57
+ },
+ "timings": [
+  {
+   "phase": "build_graph_model",
+   "seconds": 6.97,
+   "cpu_s": 15.88,
+   "rss_gb": 1.35,
+   "peak_gb": 6.29,
+   "load1": 1.19
+  },
+  {
+   "phase": "forward(step=0)",
+   "seconds": 0.68,
+   "cpu_s": 2.5,
+   "rss_gb": 1.36,
+   "peak_gb": 6.29,
+   "load1": 1.22,
+   "down_s": 0.02,
+   "trunk_s": 0.66
+  },
+  {
+   "phase": "backward",
+   "seconds": 1.1,
+   "cpu_s": 4.14,
+   "rss_gb": 1.52,
+   "peak_gb": 6.29,
+   "load1": 1.22
+  },
+  {
+   "phase": "step",
+   "seconds": 0.0,
+   "cpu_s": 0.02,
+   "rss_gb": 1.52,
+   "peak_gb": 6.29,
+   "load1": 1.22
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 0.45,
+   "cpu_s": 1.69,
+   "rss_gb": 1.57,
+   "peak_gb": 6.29,
+   "load1": 1.22,
+   "down_s": 0.02,
+   "trunk_s": 0.44
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 0.46,
+   "cpu_s": 1.69,
+   "rss_gb": 1.59,
+   "peak_gb": 6.29,
+   "load1": 1.22,
+   "down_s": 0.02,
+   "trunk_s": 0.44
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 0.43,
+   "cpu_s": 1.62,
+   "rss_gb": 1.57,
+   "peak_gb": 6.29,
+   "load1": 1.22,
+   "down_s": 0.01,
+   "trunk_s": 0.42
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 0.45,
+   "cpu_s": 1.66,
+   "rss_gb": 1.57,
+   "peak_gb": 6.29,
+   "load1": 1.22,
+   "down_s": 0.02,
+   "trunk_s": 0.43
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 0.45,
+   "cpu_s": 1.66,
+   "rss_gb": 1.58,
+   "peak_gb": 6.29,
+   "load1": 1.44,
+   "down_s": 0.02,
+   "trunk_s": 0.43
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 0.54,
+   "cpu_s": 1.92,
+   "rss_gb": 1.57,
+   "peak_gb": 6.29,
+   "load1": 1.44,
+   "down_s": 0.02,
+   "trunk_s": 0.52
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 0.44,
+   "cpu_s": 1.64,
+   "rss_gb": 1.57,
+   "peak_gb": 6.29,
+   "load1": 1.44,
+   "down_s": 0.02,
+   "trunk_s": 0.42
+  },
+  {
+   "phase": "perp",
+   "seconds": 0.0,
+   "cpu_s": 0.0,
+   "rss_gb": 1.52,
+   "peak_gb": 6.29,
+   "load1": 1.44
+  },
+  {
+   "phase": "replica_total",
+   "seconds": 5.37,
+   "cpu_s": 19.6,
+   "rss_gb": 1.52,
+   "peak_gb": 6.29,
+   "load1": 1.44
+  }
+ ],
+ "wall_s": 27.8,
+ "status": "ran",
+ "row": [
+  0.3348171996556957,
+  0.06360042054585337,
+  0.3348171996556957,
+  0.06360042054585337
+ ],
+ "step": 0.0011945518041300352,
+ "reach": 0.0,
+ "radial": [
+  0.0,
+  0.0
+ ],
+ "stated": [
+  "joint buffer law"
+ ]
+}

@@ -1,0 +1,75 @@
+{
+ "variant": "dense",
+ "group": "out.weight",
+ "virtual": 32,
+ "batch": 1,
+ "seq": 32,
+ "graph_ops": 107,
+ "downstream_ops": 1,
+ "peak_rss_gb": 6.66,
+ "maxrss_gb": 6.92,
+ "phase_peak_gb": {
+  "import": 0.37,
+  "build": 6.36,
+  "replica": 6.53,
+  "forward(step=0)": 5.72,
+  "backward": 6.54,
+  "forward(step=1)": 6.66
+ },
+ "timings": [
+  {
+   "phase": "build_graph_model",
+   "seconds": 7.82,
+   "cpu_s": 18.41,
+   "rss_gb": 1.21,
+   "peak_gb": 6.36,
+   "load1": 1.45
+  },
+  {
+   "phase": "forward(step=0)",
+   "seconds": 29.72,
+   "cpu_s": 34.87,
+   "rss_gb": 5.72,
+   "peak_gb": 6.36,
+   "load1": 1.35,
+   "down_s": 3.44,
+   "trunk_s": 26.28
+  },
+  {
+   "phase": "backward",
+   "seconds": 23.4,
+   "cpu_s": 30.96,
+   "rss_gb": 6.53,
+   "peak_gb": 6.54,
+   "load1": 1.42
+  },
+  {
+   "phase": "step",
+   "seconds": 0.0,
+   "cpu_s": 0.01,
+   "rss_gb": 6.53,
+   "peak_gb": 6.54,
+   "load1": 1.42
+  },
+  {
+   "phase": "forward(step=1)",
+   "seconds": 24.94,
+   "cpu_s": 28.2,
+   "rss_gb": 6.53,
+   "peak_gb": 6.66,
+   "load1": 1.27,
+   "down_s": 3.54,
+   "trunk_s": 21.39
+  },
+  {
+   "phase": "replica_total",
+   "seconds": 89.25,
+   "cpu_s": 108.19,
+   "rss_gb": 6.53,
+   "peak_gb": 6.66,
+   "load1": 1.25
+  }
+ ],
+ "wall_s": 113.1,
+ "status": "cut after 1 stepped forwards (timing only)"
+}

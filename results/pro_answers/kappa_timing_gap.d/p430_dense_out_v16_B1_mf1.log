@@ -1,0 +1,10 @@
+threads 4 load1 1.6240234375
+[    8.3s] {'phase': 'build_graph_model', 'seconds': 7.02, 'cpu_s': 16.16, 'rss_gb': 1.26, 'peak_gb': 6.3, 'load1': 1.57}
+dense: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=16 group=out.weight; graph ops 107, downstream of the group 1
+[   23.5s] {'phase': 'forward(step=0)', 'seconds': 0.71, 'cpu_s': 2.51, 'rss_gb': 1.45, 'peak_gb': 6.3, 'load1': 1.51, 'down_s': 0.01, 'trunk_s': 0.7}
+[   24.9s] {'phase': 'backward', 'seconds': 1.42, 'cpu_s': 5.24, 'rss_gb': 1.92, 'peak_gb': 6.3, 'load1': 1.71}
+[   24.9s] {'phase': 'step', 'seconds': 0.01, 'cpu_s': 0.02, 'rss_gb': 1.86, 'peak_gb': 6.3, 'load1': 1.71}
+  stepped forward at c = 1
+[   25.4s] {'phase': 'forward(step=1)', 'seconds': 0.48, 'cpu_s': 1.72, 'rss_gb': 1.89, 'peak_gb': 6.3, 'load1': 1.71, 'down_s': 0.02, 'trunk_s': 0.47}
+[   25.4s] {'phase': 'replica_total', 'seconds': 2.7, 'cpu_s': 9.76, 'rss_gb': 1.89, 'peak_gb': 6.3, 'load1': 1.71}
+RESULT {"variant": "dense", "group": "out.weight", "virtual": 16, "batch": 1, "seq": 32, "graph_ops": 107, "downstream_ops": 1, "peak_rss_gb": 6.3, "maxrss_gb": 6.49, "phase_peak_gb": {"import": 0.37, "build": 6.3, "forward(step=0)": 1.36, "backward": 1.86, "forward(step=1)": 1.86, "replica": 1.89}, "timings": [{"phase": "build_graph_model", "seconds": 7.02, "cpu_s": 16.16, "rss_gb": 1.26, "peak_gb": 6.3, "load1": 1.57}, {"phase": "forward(step=0)", "seconds": 0.71, "cpu_s": 2.51, "rss_gb": 1.45, "peak_gb": 6.3, "load1": 1.51, "down_s": 0.01, "trunk_s": 0.7}, {"phase": "backward", "seconds": 1.42, "cpu_s": 5.24, "rss_gb": 1.92, "peak_gb": 6.3, "load1": 1.71}, {"phase": "step", "seconds": 0.01, "cpu_s": 0.02, "rss_gb": 1.86, "peak_gb": 6.3, "load1": 1.71}, {"phase": "forward(step=1)", "seconds": 0.48, "cpu_s": 1.72, "rss_gb": 1.89, "peak_gb": 6.3, "load1": 1.71, "down_s": 0.02, "trunk_s": 0.47}, {"phase": "replica_total", "seconds": 2.7, "cpu_s": 9.76, "rss_gb": 1.89, "peak_gb": 6.3, "load1": 1.71}], "wall_s": 25.4, "status": "cut after 1 stepped forwards (timing only)"}

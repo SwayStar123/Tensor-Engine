@@ -1,0 +1,8 @@
+py-spy> Sampling process 20 times a second for 70 seconds. Press Control-C to exit.
+
+threads 4 load1 1.923828125
+[    9.0s] {'phase': 'build_graph_model', 'seconds': 7.66, 'cpu_s': 17.47, 'rss_gb': 1.19, 'peak_gb': 6.35, 'load1': 2.1}
+dense: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=8 group=out.weight; graph ops 107, downstream of the group 1
+[   52.8s] {'phase': 'forward(step=0)', 'seconds': 27.08, 'cpu_s': 28.73, 'rss_gb': 2.55, 'peak_gb': 6.35, 'load1': 1.54, 'down_s': 3.47, 'trunk_s': 23.61}
+py-spy> Wrote raw flamegraph data to 'pyspy_cur_dense_v8.raw'. Samples: 1400 Errors: 0
+py-spy> You can use the flamegraph.pl script from https://github.com/brendangregg/flamegraph to generate a SVG

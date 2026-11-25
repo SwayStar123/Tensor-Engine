@@ -1,0 +1,10 @@
+threads 4 load1 1.05078125
+[    9.4s] {'phase': 'build_graph_model', 'seconds': 7.96, 'cpu_s': 18.41, 'rss_gb': 1.21, 'peak_gb': 6.36, 'load1': 1.26}
+dense: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=8 group=out.weight; graph ops 107, downstream of the group 1
+[   52.8s] {'phase': 'forward(step=0)', 'seconds': 26.93, 'cpu_s': 28.72, 'rss_gb': 2.55, 'peak_gb': 6.36, 'load1': 1.34, 'down_s': 3.46, 'trunk_s': 23.46}
+[   74.9s] {'phase': 'backward', 'seconds': 22.14, 'cpu_s': 24.98, 'rss_gb': 2.55, 'peak_gb': 6.36, 'load1': 1.22}
+[   74.9s] {'phase': 'step', 'seconds': 0.0, 'cpu_s': 0.0, 'rss_gb': 2.55, 'peak_gb': 6.36, 'load1': 1.22}
+  stepped forward at c = 1
+[  100.7s] {'phase': 'forward(step=1)', 'seconds': 25.76, 'cpu_s': 27.12, 'rss_gb': 2.55, 'peak_gb': 6.36, 'load1': 1.14, 'down_s': 3.47, 'trunk_s': 22.29}
+[  106.5s] {'phase': 'replica_total', 'seconds': 82.78, 'cpu_s': 89.57, 'rss_gb': 2.55, 'peak_gb': 6.36, 'load1': 1.13}
+RESULT {"variant": "dense", "group": "out.weight", "virtual": 8, "batch": 1, "seq": 32, "graph_ops": 107, "downstream_ops": 1, "peak_rss_gb": 6.36, "maxrss_gb": 6.45, "phase_peak_gb": {"import": 0.38, "build": 6.36, "replica": 2.55, "forward(step=0)": 2.57, "backward": 2.55, "forward(step=1)": 2.9}, "timings": [{"phase": "build_graph_model", "seconds": 7.96, "cpu_s": 18.41, "rss_gb": 1.21, "peak_gb": 6.36, "load1": 1.26}, {"phase": "forward(step=0)", "seconds": 26.93, "cpu_s": 28.72, "rss_gb": 2.55, "peak_gb": 6.36, "load1": 1.34, "down_s": 3.46, "trunk_s": 23.46}, {"phase": "backward", "seconds": 22.14, "cpu_s": 24.98, "rss_gb": 2.55, "peak_gb": 6.36, "load1": 1.22}, {"phase": "step", "seconds": 0.0, "cpu_s": 0.0, "rss_gb": 2.55, "peak_gb": 6.36, "load1": 1.22}, {"phase": "forward(step=1)", "seconds": 25.76, "cpu_s": 27.12, "rss_gb": 2.55, "peak_gb": 6.36, "load1": 1.14, "down_s": 3.47, "trunk_s": 22.29}, {"phase": "replica_total", "seconds": 82.78, "cpu_s": 89.57, "rss_gb": 2.55, "peak_gb": 6.36, "load1": 1.13}], "wall_s": 106.5, "status": "cut after 1 stepped forwards (timing only)"}

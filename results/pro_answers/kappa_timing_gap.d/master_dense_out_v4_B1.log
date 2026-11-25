@@ -1,0 +1,23 @@
+threads 4 load1 3.71630859375
+[    9.8s] {'phase': 'build_graph_model', 'seconds': 7.63, 'cpu_s': 17.72, 'rss_gb': 1.24, 'peak_gb': 4.54, 'load1': 3.37}
+dense: batch_seqs=256 cfg.seq=32; run B=1 P=32 virtual=4 group=out.weight; graph ops 107, downstream of the group 1
+[   55.0s] {'phase': 'forward(step=0)', 'seconds': 28.88, 'cpu_s': 30.34, 'rss_gb': 2.19, 'peak_gb': 4.54, 'load1': 2.12, 'down_s': 3.51, 'trunk_s': 25.37}
+[   82.9s] {'phase': 'backward', 'seconds': 27.84, 'cpu_s': 43.97, 'rss_gb': 4.88, 'peak_gb': 6.53, 'load1': 2.14}
+[   82.9s] {'phase': 'step', 'seconds': 0.07, 'cpu_s': 0.07, 'rss_gb': 2.19, 'peak_gb': 6.53, 'load1': 2.14}
+  stepped forward at c = 1
+[  106.9s] {'phase': 'forward(step=1)', 'seconds': 23.98, 'cpu_s': 24.92, 'rss_gb': 2.37, 'peak_gb': 6.53, 'load1': 1.88, 'down_s': 3.38, 'trunk_s': 20.6}
+  stepped forward at c = 0.000872556
+[  136.3s] {'phase': 'forward(step=1)', 'seconds': 23.78, 'cpu_s': 24.73, 'rss_gb': 2.37, 'peak_gb': 6.53, 'load1': 1.53, 'down_s': 3.42, 'trunk_s': 20.36}
+  stepped forward at c = 0
+[  165.6s] {'phase': 'forward(step=1)', 'seconds': 23.45, 'cpu_s': 24.34, 'rss_gb': 2.37, 'peak_gb': 6.53, 'load1': 1.32, 'down_s': 3.49, 'trunk_s': 19.95}
+  stepped forward at c = 0.000872556
+[  196.5s] {'phase': 'forward(step=1)', 'seconds': 23.89, 'cpu_s': 24.95, 'rss_gb': 2.37, 'peak_gb': 6.53, 'load1': 1.19, 'down_s': 3.43, 'trunk_s': 20.45}
+  stepped forward at c = -0.000872556
+[  226.3s] {'phase': 'forward(step=1)', 'seconds': 23.91, 'cpu_s': 24.88, 'rss_gb': 2.38, 'peak_gb': 6.53, 'load1': 1.12, 'down_s': 3.55, 'trunk_s': 20.36}
+  stepped forward at c = 0.000436278
+[  255.9s] {'phase': 'forward(step=1)', 'seconds': 23.69, 'cpu_s': 24.64, 'rss_gb': 2.38, 'peak_gb': 6.53, 'load1': 1.07, 'down_s': 3.54, 'trunk_s': 20.14}
+  stepped forward at c = -0.000436278
+[  285.9s] {'phase': 'forward(step=1)', 'seconds': 24.07, 'cpu_s': 25.02, 'rss_gb': 2.37, 'peak_gb': 6.53, 'load1': 1.04, 'down_s': 3.6, 'trunk_s': 20.47}
+[  292.1s] {'phase': 'perp', 'seconds': 0.0, 'cpu_s': 0.0, 'rss_gb': 2.37, 'peak_gb': 6.53, 'load1': 1.04}
+[  292.1s] {'phase': 'replica_total', 'seconds': 267.84, 'cpu_s': 292.92, 'rss_gb': 2.37, 'peak_gb': 6.53, 'load1': 1.04}
+RESULT {"variant": "dense", "group": "out.weight", "virtual": 4, "batch": 1, "seq": 32, "graph_ops": 107, "downstream_ops": 1, "peak_rss_gb": 6.53, "maxrss_gb": 6.79, "phase_peak_gb": {"import": 0.37, "build": 4.54, "replica": 2.38, "forward(step=0)": 2.2, "backward": 6.53, "forward(step=1)": 2.38}, "timings": [{"phase": "build_graph_model", "seconds": 7.63, "cpu_s": 17.72, "rss_gb": 1.24, "peak_gb": 4.54, "load1": 3.37}, {"phase": "forward(step=0)", "seconds": 28.88, "cpu_s": 30.34, "rss_gb": 2.19, "peak_gb": 4.54, "load1": 2.12, "down_s": 3.51, "trunk_s": 25.37}, {"phase": "backward", "seconds": 27.84, "cpu_s": 43.97, "rss_gb": 4.88, "peak_gb": 6.53, "load1": 2.14}, {"phase": "step", "seconds": 0.07, "cpu_s": 0.07, "rss_gb": 2.19, "peak_gb": 6.53, "load1": 2.14}, {"phase": "forward(step=1)", "seconds": 23.98, "cpu_s": 24.92, "rss_gb": 2.37, "peak_gb": 6.53, "load1": 1.88, "down_s": 3.38, "trunk_s": 20.6}, {"phase": "forward(step=1)", "seconds": 23.78, "cpu_s": 24.73, "rss_gb": 2.37, "peak_gb": 6.53, "load1": 1.53, "down_s": 3.42, "trunk_s": 20.36}, {"phase": "forward(step=1)", "seconds": 23.45, "cpu_s": 24.34, "rss_gb": 2.37, "peak_gb": 6.53, "load1": 1.32, "down_s": 3.49, "trunk_s": 19.95}, {"phase": "forward(step=1)", "seconds": 23.89, "cpu_s": 24.95, "rss_gb": 2.37, "peak_gb": 6.53, "load1": 1.19, "down_s": 3.43, "trunk_s": 20.45}, {"phase": "forward(step=1)", "seconds": 23.91, "cpu_s": 24.88, "rss_gb": 2.38, "peak_gb": 6.53, "load1": 1.12, "down_s": 3.55, "trunk_s": 20.36}, {"phase": "forward(step=1)", "seconds": 23.69, "cpu_s": 24.64, "rss_gb": 2.38, "peak_gb": 6.53, "load1": 1.07, "down_s": 3.54, "trunk_s": 20.14}, {"phase": "forward(step=1)", "seconds": 24.07, "cpu_s": 25.02, "rss_gb": 2.37, "peak_gb": 6.53, "load1": 1.04, "down_s": 3.6, "trunk_s": 20.47}, {"phase": "perp", "seconds": 0.0, "cpu_s": 0.0, "rss_gb": 2.37, "peak_gb": 6.53, "load1": 1.04}, {"phase": "replica_total", "seconds": 267.84, "cpu_s": 292.92, "rss_gb": 2.37, "peak_gb": 6.53, "load1": 1.04}], "wall_s": 292.1, "status": "ran", "row": [5.610966608163698, 0.33462588114323566, 5.610966608163698, 0.33462588114323566], "step": 0.0008725555463612179, "reach": 0.0, "radial": [0.0, 0.0], "stated": ["joint buffer law", "fixed-eps particles"]}
