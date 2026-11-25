@@ -472,8 +472,8 @@ def fingerprint() -> tuple[dict[str, object], dict[str, tuple[str, dict[str, int
     if (numpy := sys.modules.get("numpy")) is not None:
         state = numpy.random.get_state()
         found["numpy rng"] = (hashlib.sha256(state[1].tobytes()).hexdigest(), state[2])
-    repository = {name: file for name, module in list(sys.modules.items())
-                  if (file := repository_file(getattr(module, "__file__", None))) is not None}
+    repository = {name: file for name, module in list(sys.modules.items())     # the recorder is not the state
+                  if (file := repository_file(getattr(module, "__file__", None))) not in (None, OWN)}
 
     def defined(cls) -> bool:
         return getattr(cls, "__module__", None) in repository
@@ -571,7 +571,8 @@ def child(out: str, file: str, basetemp: str):
 
 def weighted_parts(files: list[str], count: int) -> list[list[str]]:
     """``files`` in ``count`` parts of about equal `tests/file_times.json` seconds (longest first, to the lightest)."""
-    times = json.loads((ROOT / "tests/file_times.json").read_text())
+    table = ROOT / "tests/file_times.json"
+    times = json.loads(table.read_text()) if table.exists() else {}
     parts = [[] for _ in range(count)]
     loads = [0.0] * count
     for file in sorted(files, key=lambda f: -sum(times.get(f, {}).values() or [1.0])):

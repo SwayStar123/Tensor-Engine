@@ -174,7 +174,8 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
         "comment-only", "own-change", "new-test", "new-module", "another-files-import-side-effect",
         "nested-side-effect", "lazy-package-monkeypatched"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
-    assert changed(files).keys() == expected | ALWAYS
+    found = changed(files)
+    assert found.keys() == expected | ALWAYS, found
 
 
 @pytest.mark.parametrize("files", [
