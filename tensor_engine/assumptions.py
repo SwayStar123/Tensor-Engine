@@ -170,7 +170,8 @@ class Rung(Choice):
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
-          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",)}
+          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
+          "first_step_alignment": ("first-step alignment",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -1892,6 +1893,16 @@ FIRST_STEP_ROW_SPACE = Stated(
     "a first step running another rank than its rules read acts on the measured inputs with the update's gain at that "
     "rank (`rules.update_gains`): exact where those inputs lie in the first update's row space, its rank set by the "
     "rows per step (r = B T uses <= the fans), as the first step's own inputs do; not derived where a fan sets it.")
+FIRST_STEP_ALIGNMENT = Stated(
+    "first-step alignment",
+    "an aligned or sign-coherent first update of a matrix whose fan-in grows (`Structure.ALIGNED`, `Structure.SIGN`) is "
+    "a sum over the r rows x_p of the step (B T per use), and acts on its own inputs with the gain its rules read "
+    "(`rules.update_gains`, a sum over fan-in: LLN) to within sqrt(1 + nu), nu = sum_{p != q} (<x_p, x_q> - m)^2 / "
+    "sum_q |x_q|^4 the other rows' overlaps over the own terms (m their mean: a mean the rows share acts coherently; "
+    "nu ~ r / fan_in for independent rows). Premise: that factor's exponent along the axis stays within the conformance "
+    "allowance; it fails where B T reaches a growing fan (the overlaps lead and fall, a CLT sum). The rows' weights "
+    "(output gradients) are read as incoherent; one base build reads nu, not its exponent (`nu >= 1`: partial).",
+    check="first_step_alignment")
 SMALL_POLAR_RETRACTION = Stated(
     "small polar retraction",
     "a first step retracted onto a Stiefel manifold (s x polar) moves the weight no farther than the step itself to "
