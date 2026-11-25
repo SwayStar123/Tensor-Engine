@@ -1824,8 +1824,17 @@ def share_owners(graph: Graph, use: str) -> tuple[str, ...]:
     from .solve import upstream_ops
     weight = graph.tensors[use].producer.param.name
     uses = [op for op in graph.ops if op.param is not None and op.param.name == weight]
-    below = [t.producer for t in graph.downstream_tensors([op.output for op in uses]) if t.producer is not None]
-    found = {id(op): op for op in [*uses, *upstream_ops([t for op in uses for t in op.inputs]), *below]}
+    consumers: dict[int, list] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            consumers.setdefault(id(t), []).append(op)
+    found = {id(op): op for op in [*uses, *upstream_ops([t for op in uses for t in op.inputs])]}
+    todo = [op.output for op in uses]
+    while todo:
+        for op in consumers.get(id(todo.pop()), ()):
+            if id(op) not in found:
+                found[id(op)] = op
+                todo.append(op.output)
     free = {id(o) for o in graph.free_scales}
     return tuple(sorted({o.param.name for o in found.values() if o.param is not None}
                         | {o.output.name for o in found.values() if id(o) in free}))

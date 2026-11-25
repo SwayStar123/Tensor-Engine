@@ -537,7 +537,7 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
                                base_betas=(0.9, 0.95), seeds=1, steps=1, device="cpu", stack_sizes={})
 
     if batch == 1:
-        _, executed, _, _ = run()
+        _, executed, *_ = run()
         assert executed.first_step is LIFTED
     else:
         with pytest.raises(ValueError, match=f"use-count: executed {batch} outer-product terms"):

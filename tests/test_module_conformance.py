@@ -1593,7 +1593,7 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
     traced = trace(DroppedMLP, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
-    data, _, unchecked, signal = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
+    data, _, unchecked, signal, _ = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
                                                  ADAM, "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS,
                                                  base_betas=(0.9, 0.99), seeds=2, steps=1, device="cpu",
                                                  stack_sizes={})

@@ -8,7 +8,7 @@ from torch import nn
 
 from tensor_engine import SHAMPOO, SOAP, derive_for, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.validate import SMALL_SIZES, _unverified_rows, counted_uses, fired, module_conformance
+from tensor_engine.validate import SMALL_SIZES, counted_uses, fired, module_conformance
 from tests.test_frontend_moe import TOKENS, _MoE
 
 OPTIMIZERS = [pytest.param(SOAP, id="soap"), pytest.param(SHAMPOO, id="shampoo")]
@@ -147,32 +147,44 @@ def test_a_wrong_declared_count_fires(case, optimizer):
         _run(case, optimizer, plant=True)
 
 
-def _routed(build, example, layouts, axes, ratios):
-    traced = trace(build, example, None, layouts, axes=axes)
+def _routed(build, example, axes, ratios):
+    traced = trace(build, example, None, {"tokens": "BT"}, axes=axes)
     derivation = derive_for(traced.graph, SOAP)
     result = module_conformance(build, example, traced, derivation, parameterize(derivation, SOAP), SOAP, seeds=2,
                                 ratios=ratios)
-    unverified = counted_uses(derivation, SOAP, {})[1]
-    return traced, derivation, result, unverified
+    return counted_uses(derivation, SOAP, {})[1], result
 
 
-@pytest.mark.parametrize("stacked", [False, True])
-def test_a_routed_class_is_left_unchecked_not_refused(stacked):
-    if stacked:
-        args = (MoEStack, TOKENS, {"tokens": "BT"}, {"width": (8, 16), "depth": (1, 2)}, {"depth": (2, 4, 8)})
-    else:
-        args = (lambda width: _MoE(width), TOKENS, {"tokens": "BT"}, {"width": (8, 16)}, (1, 2, 4))
-    traced, derivation, result, unverified = _routed(*args)
-    axis = "depth" if stacked else "width"
-    assert unverified
-    rows = _unverified_rows(derivation, unverified)
-    assert set(result.unchecked[axis]) >= set(rows)
-    measured = {(c.quantity, c.name) for c in result[axis]}
-    assert not measured & set(rows)
-    assert fired(result[axis], SMALL_SIZES) == []
-    quantities = {c.quantity for c in result[axis]}
-    assert {"forward", "grad", "init", "param"} <= quantities
-    assert ("delta", "embed.weight") in measured        # upstream of the experts: no routed update reaches it
-    assert all("not verified" in rows[key] for key in rows)
-    if stacked:         # the stream's change accumulates the blocks': it and what reads it are unchecked
-        assert ("delta", "blocks.stream") in rows and ("step", "head.weight") in rows
+UNVERIFIED_ROW = "is not verified"
+PLAIN_DELTAS = {"silu_1", "getitem_11", "getitem_12", "mul_2", "route", "add", "head.weight"}
+
+
+def test_a_routed_class_is_left_unchecked_not_refused():
+    unverified, result = _routed(lambda width: _MoE(width), TOKENS, {"width": (8, 16)}, (1, 2, 4))
+    assert set(unverified) == {"up", "down"}
+    unchecked = result.unchecked["width"]
+    update_rows = {key for key in unchecked if key[0] in ("own", "delta", "step", "decay")}
+    classes = ("embed.weight", "router.weight", "head.weight", *unverified)     # the loss is downstream: all unchecked
+    assert update_rows == {*(("own", n) for n in unverified), *(("delta", t) for t in (*unverified, *PLAIN_DELTAS)),
+                           *((q, cls) for q in ("step", "decay") for cls in classes)}
+    assert all(UNVERIFIED_ROW in unchecked[key] for key in update_rows)
+    measured = {(c.quantity, c.name) for c in result["width"]}
+    assert not measured & update_rows
+    assert {("delta", "embed.weight"), ("forward", "up"), ("init", "up"), ("param", "up")} <= measured
+    assert fired(result["width"], SMALL_SIZES) == []
+
+
+def test_a_routed_class_in_a_stack_leaves_the_streams_accumulated_change_unchecked():
+    unverified, result = _routed(MoEStack, TOKENS, {"width": (8, 16), "depth": (1, 2)}, {"depth": (2, 4, 8)})
+    assert set(unverified) == {"blocks.0.up", "blocks.0.down"}
+    unchecked = result.unchecked["depth"]
+    # a block's write reaches the stream (its change accumulates every block's), then everything that reads the stream
+    stream = {("delta", t) for t in ("blocks.stream", "sigmoid", "blocks.0.router.weight", *unverified, *PLAIN_DELTAS)}
+    stepped = {(q, cls) for q in ("step", "decay") for cls in ("head.weight", "embed.weight", "blocks.0.router.weight",
+                                                                 *unverified)}
+    update_rows = {key for key in unchecked if key[0] in ("own", "delta", "step", "decay")}
+    assert update_rows == stream | stepped | {("own", n) for n in unverified}
+    measured = {(c.quantity, c.name) for c in result["depth"]}
+    assert ("delta", "embed.weight") in measured
+    assert not measured & update_rows
+    assert fired(result["depth"], SMALL_SIZES) == []

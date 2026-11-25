@@ -707,10 +707,10 @@ def expected_loss(graph, logits, law: torch.Tensor, batch: int):
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
     """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size (a fixed dim's exact
     extent must agree), each route's exposure re-derived at them (`route.rebase_routes`), each stream's ``base_depth``
-    blocks, each matrix use's outer-product terms per step (its counted tensor's (`input_set.use_terms`) executed lead entries,
-    `_lead_entries`, times its further uses' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
+    blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
+    its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
     at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
-    from .input_set import use_terms
+    from .input_set import further_uses
     from .primitives.route import Route, rebase_routes, reference_top
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
@@ -722,8 +722,9 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     g.base_uses = {}
     for op in g.ops:
         if op.param is not None and of(op).applies_matrix and len(op.inputs) == 1:
-            x, further = use_terms(op)
-            if (entries := _lead_entries(g, x, batch, seq)) is not None:
+            further = further_uses(op)
+            entries = _lead_entries(g, op.inputs[0], batch, seq)
+            if further is not None and entries is not None:
                 g.base_uses[op.output.name] = entries * math.prod(d.base_size for d in further)
     return g
 
@@ -815,14 +816,16 @@ def counted_uses(d: Derivation, optimizer, lifted) -> tuple[dict[str, ParamGeome
            if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
                                  and reads_uses(r))}
     unverifiable = {name: "a routed member's rank rests on its routing share of the step's uses, which one executed "
-                          "step does not show" for name, g in out.items() if any(share is not None for share in g.routed)}
+                          "step does not show"
+                    for name, g in out.items() if any(share is not None for share in g.routed)}
     return {name: g for name, g in out.items() if name not in unverifiable}, unverifiable
 
 
 def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple[str, str], str]:
-    """The rows whose prediction reads an unverified class's update, so its unverified use count: its own, step and
-    decay rows and the change of every tensor downstream of its uses; where a loss input's change is among them, every
-    stepped class's step and decay rows too (they are bounded by the loss inputs' predicted change)."""
+    """The rows whose prediction reads an unverified class's update (so its unverified use count), at the first step
+    (later steps' dynamics are not covered): its own, step and decay rows and the change of every tensor downstream of
+    its uses; where a loss input's change is among them, every stepped class's step and decay rows too (they are
+    bounded by the loss inputs' predicted change)."""
     rows = {}
     for name, why in unverified.items():
         reason = f"the use count of {name}, which its update rests on, is not verified: {why}"
@@ -832,11 +835,6 @@ def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple
         if any(t in reached for t in d.graph.loss_inputs):
             rows.update({(q, cls): reason for cls in d.params if cls not in d.unstepped for q in ("step", "decay")})
     return rows
-
-
-def _unverified(d: Derivation, optimizer, lifted) -> dict[tuple[str, str], str]:
-    """The rows of `counted_uses`' unverifiable classes (`_unverified_rows`)."""
-    return _unverified_rows(d, counted_uses(d, optimizer, lifted)[1])
 
 
 def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
@@ -1694,7 +1692,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
-    `measure`'s data and `Executed`."""
+    `measure`'s data and `Executed`, the rows left unchecked, the signal and the unverified rows
+    (`_unverified_rows`)."""
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
 
@@ -1714,11 +1713,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
             if rule.lr is not None and name not in d.unstepped}
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
-    lifted = rank_one_lifts(d, axis, optimizer) if steps == 1 else {}
-    counted = counted_uses(d, optimizer, lifted)[0]
+    counted, unverified = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched = {}, set(), {}, set()
-    unchecked = _unverified(d, optimizer, lifted)
+    unverified = _unverified_rows(d, unverified)
+    unchecked = dict(unverified)
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     zero = _structural_zeros(d.graph)
     previous_multipliers = dict(_MULTIPLIERS)
@@ -1877,7 +1876,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     stack_sizes=stack_sizes, first_seed=first_seed, init_law=init_law, seq_len=seq_len)
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled)), unchecked, signal
+    return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled)), unchecked,
+            signal, unverified)
 
 
 def _rng_state() -> tuple:
@@ -2136,9 +2136,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
-        lifted = rank_one_lifts(derivation, axis, optimizer) if steps == 1 else {}
-        unverified = _unverified(derivation, optimizer, lifted)
-        data, executed, unchecked, result.signal[axis] = _module_measure(
+        data, executed, unchecked, result.signal[axis], unverified = _module_measure(
             build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
             stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len)
