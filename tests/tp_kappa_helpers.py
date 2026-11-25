@@ -13,6 +13,8 @@ from tensor_engine.validate import _ratios_of
 
 BATCH, SEQ = 8, 4
 PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8), "run": kappa.Run()}
+XFAIL = ("#471: the fixed-sphere b_perp zero is derived only under a pure sign step (kappa._perp guard); an SGD / "
+         "damped step behind the final norm refuses")
 Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
 REPLICAS = 64   # the held-out a's scatter needs them for a bound below kappa
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
@@ -38,13 +40,13 @@ def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None) -> GraphM
                       Shape(base, _ratios_of({"width": width, **(ratios or {})}), {}))
 
 
-def finite_kappa(graph, optimizer, base, width: float, group: str, seeds) -> tuple[float, float]:
-    found = executed(_model(graph, optimizer, base, width), optimizer, group, **PROBE, seeds=seeds)
+def finite_kappa(graph, optimizer, base, width: float, group: str, seeds, probe=PROBE) -> tuple[float, float]:
+    found = executed(_model(graph, optimizer, base, width), optimizer, group, **probe, seeds=seeds)
     return found.kappa, found.se
 
 
-def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None) -> FirstStep:
-    (found,) = first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios), optimizer, **PROBE,
+def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None, probe=PROBE) -> FirstStep:
+    (found,) = first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios), optimizer, **probe,
                            replicas=replicas, groups={group}).values()
     assert isinstance(found, FirstStep), found
     return found
@@ -70,7 +72,7 @@ def assert_jacobian_rescale(optimizer):
     target = _zero_branch(s)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
     part = architecture_part(_model(_zero_branch(None), optimizer, base), _model(target, optimizer, base), optimizer,
-                             **PROBE, replicas=REPLICAS)
+                             **SIGN_PROBE, replicas=REPLICAS)
     for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0), ("R", 1.0)):
         (match,) = part.groups[name].matches
         expected = scale ** -(1 + d)
@@ -98,6 +100,7 @@ def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
 
 CONSTANT_BASE = {**MLP_BASE, "one": 1}
 CONSTANT_PROBE = {**PROBE, "batch": 32}
+SIGN_PROBE = {**PROBE, "run": kappa.Run(eps=0.0)}     # the pure sign step: where the fixed-sphere b_perp is derived
 
 
 def refused(found) -> str:

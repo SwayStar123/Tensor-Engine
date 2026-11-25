@@ -10,11 +10,12 @@ from tensor_engine.tp import kappa
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import FirstStep, Run, Unbounded, executed, first_steps
 
-from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, Z,
+from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SIGN_PROBE, XFAIL, Z,
                                _constant_layer_norm, _model, finite_kappa, limit, mlp, readout)
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+@pytest.mark.parametrize("optimizer", [pytest.param(SGD, marks=pytest.mark.xfail(strict=True, reason=XFAIL)), ADAM],
+                         ids=["sgd", "adam"])
 def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
     """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) at width ratio 16 lies within the
     limit's error bound plus Z of its own standard errors."""
@@ -23,6 +24,13 @@ def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
         found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
         kappa, se = finite_kappa(graph, optimizer, MLP_BASE, 16.0, group, range(64))
         assert abs(kappa - found.kappa) - Z * se <= found.error, (group, kappa, se, found)
+
+
+def test_an_sgd_step_behind_the_final_norm_refuses_for_its_b_perp():
+    """A step linear in the gradient reads W_j in the readout's self-terms: the fixed-sphere zero is not derived for it."""
+    (found,) = first_steps(_model(mlp(), SGD, MLP_BASE), SGD, **PROBE, replicas=2, virtual=8, groups={"W_h"}).values()
+    assert found.reason == ("its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one entry "
+                            "of a sign step per coordinate only (here column response 1)"), found
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
@@ -44,13 +52,13 @@ def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
     long per unit constant: kappa x 4 (b ~ m^2, a ~ m); the executed model's kappa, under the true rules, is then far
     outside the planted limit's band."""
     graph = mlp()
-    rules = parameterize(derive_for(graph, SGD), SGD)
+    rules = parameterize(derive_for(graph, ADAM), ADAM)
     planted = {**rules, "W_h": replace(rules["W_h"], lr=rules["W_h"].lr + Mono.of(plant=1))}
-    true = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS)
-    wrong = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS, rules=planted, ratios={"plant": 4.0})
+    true = limit(graph, ADAM, MLP_BASE, "W_h", REPLICAS, probe=SIGN_PROBE)
+    wrong = limit(graph, ADAM, MLP_BASE, "W_h", REPLICAS, rules=planted, ratios={"plant": 4.0}, probe=SIGN_PROBE)
     ratio = wrong.kappa / true.kappa
     assert abs(ratio - 4) <= Z * ratio * math.hypot(wrong.se / wrong.kappa, true.se / true.kappa)
-    kappa, se = finite_kappa(graph, SGD, MLP_BASE, 16.0, "W_h", range(64))
+    kappa, se = finite_kappa(graph, ADAM, MLP_BASE, 16.0, "W_h", range(64), probe=SIGN_PROBE)
     assert abs(kappa - wrong.kappa) > Z * math.hypot(se, wrong.se)
 
 
@@ -67,7 +75,7 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
 
 def _replica_rows(model, group: str, weight_decay: float) -> torch.Tensor:
     """Two replicas' rows of ``group`` stepping alone under decoupled decay ``weight_decay`` (bounded or not)."""
-    found = first_steps(model, ADAM, **{**PROBE, "run": Run(weight_decay=weight_decay)}, replicas=2, virtual=8,
+    found = first_steps(model, ADAM, **{**PROBE, "run": Run(eps=0.0, weight_decay=weight_decay)}, replicas=2, virtual=8,
                         groups={group})[group]
     return (found.estimate if isinstance(found, Unbounded) else found).replicas
 
@@ -81,7 +89,7 @@ def test_decoupled_weight_decay_is_null_on_the_readout_and_active_on_a_hidden_gr
     assert torch.equal(_replica_rows(free, "W_out", 0.0), _replica_rows(free, "W_out", 5.0))
     model = _model(mlp(), ADAM, MLP_BASE)
     assert not torch.equal(_replica_rows(model, "W_in", 0.0), _replica_rows(model, "W_in", 5.0))
-    run = Run(weight_decay=0.5)
+    run = Run(eps=0.0, weight_decay=0.5)
     found = first_steps(model, ADAM, **{**PROBE, "run": run}, replicas=REPLICAS, groups={"W_h"})["W_h"]
     assert isinstance(found, FirstStep), found
     done = executed(_model(mlp(), ADAM, MLP_BASE, 16.0), ADAM, "W_h", **{**PROBE, "run": run}, seeds=range(64))
