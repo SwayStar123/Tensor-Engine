@@ -2065,9 +2065,21 @@ def test_dropout_limit(per):
         assert [i.split(": ", 1)[1] for i in saturated.refusals] == [SATURATED]
 
 
+def test_stream_map_returns_the_mapped_value():
+    """`StreamMap.limit` and `run` return input 1 (the map's value), not input 0 (the stream it continues)."""
+    from tensor_engine.primitives.stream_map import StreamMap, conformance_graph
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+    op = conformance_graph().tensors["map1"].producer
+    stream, value = torch.zeros(3, dtype=torch.float64), torch.arange(1, 4, dtype=torch.float64)
+    nodes = [Node(Series.of(t), op.output.dims, t.shape) for t in (stream, value)]
+    assert StreamMap().limit(op, None, nodes, 0, "map1") is nodes[1]
+    assert StreamMap().run(op, [stream, value], None, None) is value
+
+
 def test_stream_map_limit():
     """A post-norm stack (`stream_map.conformance_graph`, its matrices stepping too): the limit's network against
-    finite width, the norms' maps of the stream included."""
+    finite width at both maps, each row the mapped value's (``b{k}``) and away from the stream it maps (``res{k}``)."""
     from tensor_engine.primitives.stream_map import conformance_graph
     gen = torch.Generator().manual_seed(0)
     x = torch.randn(4, 1, 8, generator=gen)
@@ -2075,6 +2087,13 @@ def test_stream_map_limit():
     cmp = limit_vs_finite(conformance_graph(weights=True), ADAM, {"in": 8, "d_model": 16, "d_ff": 32, "out": 8},
                           tokens, targets, 2, ratios=(32,), inputs={"x": x}, base_depth={"stream": 2})
     assert_matches(cmp, 32, names={"map1", "map2"}, at_least=4, slack=0.05)
+    maps = [(t, key) for t, key in cmp.rows if key[0] in ("map1", "map2")]
+    assert {key[0] for _, key in maps} == {"map1", "map2"}
+    for t, (name, layer) in maps:
+        row, value, stream = (cmp.rows[t, (n, layer)] for n in (name, f"b{name[-1]}", f"res{name[-1]}"))
+        for side in ("lim", "fin"):
+            assert row[side][32] == value[side][32]
+            assert abs(row[side][32] - stream[side][32]) > 0.1 * stream[side][32]
 
 
 # ----- routing (stacks of matrices and routed experts: tests/test_tp_grouped.py) ----------------------------------------
@@ -2509,7 +2528,7 @@ VALUE_CHECKED = {
     "feature_softmax": "test_feature_softmax_limit; test_group_softmax_joint_series_values_and_vjp",
     "scan": "test_scan_limit_values_and_vjps",
     "score_bias": "test_score_bias_limit_training",
-    "stream_map": "test_stream_map_limit",
+    "stream_map": "test_stream_map_limit; test_stream_map_returns_the_mapped_value",
 }
 def test_every_primitive_has_a_limit():
     from tensor_engine.primitives import PRIMITIVES, Primitive
