@@ -9,7 +9,8 @@ Codex review of #446: 1e-10 of the final readout's products bounds nothing upstr
 by 70-170 times that estimate), so `KAPPA_ROUNDING_ESTIMATE` is an empirical estimate (the larger of that share and the
 logits' ECnoise level and their first-order running error through the tape's backward: the 1e8 case covered, 1e12
 refused, and a branch u + (relu(u + 2^48) - 2^48) rounded away at every c the stencil reads, invisible to any
-output-level probe, refused by the running error) with a resolution guard, carried through the estimator by interval
+output-level probe, refused by the running error; and through a straight-through z + stop_gradient(relu(z + 2^60) -
+2^60) once that error passes through detached values) with a resolution guard, carried through the estimator by interval
 enclosure (a second-order expansion missed 0.148148 by 0.0015) and through the leave-one-out adjustment exactly. A
 regroup of (position, batch) storage back to (batch, position) mixes examples while the ids stay disjoint: the zero
 stratum now needs `_batch_local`. An all-zero pilot leaves `estimate` undetermined.
