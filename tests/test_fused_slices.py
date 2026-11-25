@@ -6,6 +6,7 @@ them by shares the slices' gradient spectra set (`calculus.RowBlocks`). Measured
 import copy
 import math
 from dataclasses import fields, replace
+from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
@@ -18,15 +19,17 @@ import numpy as np
 from tests.cached import cache, copied
 from tests.slope_null import Mean, slopes
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
-from tensor_engine import parts, solve
+from tensor_engine import parts, rescaling, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, RowBlocks
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono, mono_max, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
+from tensor_engine.graph import Graph
 from tensor_engine.newton_schulz import Orthogonaliser, ROW_BLOCK_SATURATION
 from tensor_engine.param_geometry import is_matrix, is_vector
+from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.parts import below_maximum, sliced, split
 from tensor_engine.provenance import backward_regimes
 from tensor_engine.update_norms import Balanced, Clipped, SignOrthogonal
@@ -281,37 +284,111 @@ def test_an_infeasible_held_point_is_reported_not_raised(monkeypatch):
 
 
 class Packed(nn.Module):
-    """nn.MultiheadAttention's packed in_proj (one matrix used three times), or a LayerNorm over the fused output."""
+    """Attention added to an un-normed stream, its projections written as nn.MultiheadAttention ("mha": one packed
+    in_proj used three times), one fused Linear ("fused"), three Linears ("separate"), or a fused Linear under a
+    LayerNorm over its output ("normed", no output projection)."""
 
-    def __init__(self, width, packed=True):
+    def __init__(self, width, form="mha"):
         super().__init__()
-        self.packed = packed
+        self.form = form
         self.emb = nn.Embedding(V, width)
-        if packed:
+        if form == "mha":
             self.attn = nn.MultiheadAttention(width, HEADS, bias=False, batch_first=True)
+        elif form == "separate":
+            self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
         else:
-            self.qkv, self.norm = nn.Linear(width, 3 * width, bias=False), nn.LayerNorm(3 * width)
+            self.qkv = nn.Linear(width, 3 * width, bias=False)
+        if form == "normed":
+            self.norm = nn.LayerNorm(3 * width)
+        elif form != "mha":
+            self.out = nn.Linear(width, width, bias=False)
         self.head = nn.Linear(width, V, bias=False)
 
     def forward(self, tokens):
         x = self.emb(tokens)
-        if self.packed:
-            a = self.attn(x, x, x, need_weights=False)[0]
+        if self.form == "mha":
+            return self.head(x + self.attn(x, x, x, need_weights=False)[0])
+        b = x.shape[0]
+        if self.form == "separate":
+            q, k, v = self.q(x), self.k(x), self.v(x)
         else:
-            b = x.shape[0]
-            q, k, v = (t.view(b, T, HEADS, -1).transpose(1, 2) for t in self.norm(self.qkv(x)).chunk(3, -1))
-            a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, T, -1)
-        return self.head(x + a)
+            q, k, v = (self.norm(self.qkv(x)) if self.form == "normed" else self.qkv(x)).chunk(3, -1)
+        q, k, v = (t.view(b, T, HEADS, -1).transpose(1, 2) for t in (q, k, v))
+        a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, T, -1)
+        return self.head(x + (a if self.form == "normed" else self.out(a)))
 
 
-@pytest.mark.parametrize("packed, param, reason", [
-    (True, "attn.in_proj_weight", "shared by 3 uses"),
-    (False, "qkv.weight", "a reader on the way to its slices mixes rows or reads another input")])
-def test_a_sliced_parameter_that_cannot_be_split_is_stated(packed, param, reason):
-    _, d = derived(lambda w: Packed(w, packed))
-    assert (param, reason) in [(s.param, s.reason) for s in sliced(d.graph)]
+def test_a_sliced_parameter_that_cannot_be_split_is_stated():
+    _, d = derived(lambda w: Packed(w, "normed"))
+    reason = "a reader on the way to its slices mixes rows or reads another input"
+    assert ("qkv.weight", reason) in [(s.param, s.reason) for s in sliced(d.graph)]
     (statement,) = [s for s in d.stated if s.name == "slice maximality unchecked"]
-    assert f"{param} ({reason})" in statement.statement
+    assert f"qkv.weight ({reason})" in statement.statement
+
+
+def _coefficients(rule) -> dict:
+    return {c: getattr(rule, c) for c in COEFFICIENTS}
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON, LION], ids=["adam", "sgd", "muon", "lion"])
+def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
+    """nn.MultiheadAttention's in_proj, one parameter used three times, each use read through its own disjoint row
+    slice, is split as the one-use fused projection: the two writings' rules are equal."""
+    _, mha = derived(lambda w: Packed(w), optimizer)
+    _, fused = derived(lambda w: Packed(w, "fused"), optimizer)
+    assert [(s.param, s.reason) for s in sliced(mha.graph)] == [("attn.in_proj_weight", None)]
+    names = {"attn.in_proj_weight": "qkv.weight", "attn.out_proj.weight": "out.weight"}
+    a, b = parameterize(mha, optimizer), parameterize(fused, optimizer)
+    assert {names.get(n, n): _coefficients(rule) for n, rule in a.items()} == {
+        n: _coefficients(rule) for n, rule in b.items()}
+    # its q and k are two uses of one tensor, not two slices of one use: `contract._distinct_sources` keeps their
+    # product law stated
+    assert {s.name for s in mha.stated} - {s.name for s in fused.stated} == {"contraction forward product law"}
+    assert {s.name for s in fused.stated} <= {s.name for s in mha.stated}
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, LION], ids=["adam", "sgd", "lion"])
+def test_a_fused_projections_rules_are_the_separate_ones_moved_along_the_value_gauge(optimizer):
+    """The fused projection's one init is bound by q and k (their scores), so its value slice sits below the separate
+    v, and the output projection makes up the difference: the fused rules are the separate ones moved along the
+    separate graph's v / out gauge (`rescaling.gauges`, `rescaling.moved_rule`) by it, q and k unmoved, all others
+    equal, under an entrywise step; the one eps sits at its smallest slice's."""
+    _, separate = derived(lambda w: Packed(w, "separate"), optimizer)
+    _, fused = derived(lambda w: Packed(w, "fused"), optimizer)
+    a, b = parameterize(separate, optimizer), parameterize(fused, optimizer)
+    (direction,) = [v for g in rescaling.gauges(separate.graph, optimizer) for v in g.basis
+                    if set(v) == {"v.weight", "out.weight"}]
+    unit = (b["qkv.weight"].init_std - a["v.weight"].init_std) * Fraction(1, direction["v.weight"])
+    assert unit != ONE
+    expected = {name: _coefficients(rule) for name, rule in a.items()} | {
+        name: rescaling.moved_rule(a[name], unit * k, optimizer, separate.params[name]) for name, k in direction.items()}
+    qkv = _coefficients(b["qkv.weight"])
+    eps = [expected[f"{p}.weight"].pop("eps") for p in "qkv"]
+    assert qkv.pop("eps") == (None if eps[0] is None else mono_min(eps))
+    assert all(expected[f"{p}.weight"] == qkv for p in "qkv")
+    assert {name: expected[name] for name in b if name != "qkv.weight"} == {
+        name: _coefficients(rule) for name, rule in b.items() if name != "qkv.weight"}
+
+
+@pytest.mark.parametrize("parts_per_use, reason", [(2, "its slices' rows are not known to be disjoint"), (4, None)],
+                         ids=["common-rows", "disjoint-rows"])
+def test_several_uses_are_split_only_where_their_slices_rows_are_disjoint(parts_per_use, reason):
+    """One matrix applied to two inputs, each output cut into ``parts_per_use`` row slices: reading two of them per use,
+    the same two (halves) read every row twice, so it is not split; the first use's two quarters and the second's
+    other two read each row at most once, so it is."""
+    g = Graph()
+    vocab, d, rows, piece, out = (g.dim("vocab"), g.dim("d", width=1), g.dim("rows", width=1),
+                                  g.dim("piece", width=1), g.dim("out"))
+    x = g.linear(g.input("tokens", vocab), d, "W_in")
+    for use, source in enumerate((x, g.norm(x, "h"))):
+        full = g.linear(source, rows, f"W{use}", shared=None if use == 0 else "W0")
+        for i in range(2):
+            at = i + (use * 2 if parts_per_use == 4 else 0)
+            cut = g.slice(full, (piece,), f"s{use}{i}", select={0: (Fraction(at, parts_per_use),
+                                                                     Fraction(at + 1, parts_per_use))})
+            g.loss(g.linear(cut, out, f"R{use}{i}"))
+    (s,) = sliced(g)
+    assert (s.param, s.reason) == ("W0", reason)
 
 
 def measured(build):
@@ -645,8 +722,6 @@ def test_balanced_reports_the_slices_zeroed_in_the_limit(mhc_muon):
 def tied_halves():
     """q and k: disjoint row halves of a depth-tied projection of the normalised stream (`test_lineage`'s CLT case):
     the slices' gradients are max(1, L n^-1) and L, an envelope below a monomial on every ray."""
-    from fractions import Fraction
-    from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("d2", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
@@ -741,10 +816,10 @@ def test_axiswise_reads_plain_exponents_only():
         parts._axiswise(max, ONE, ENVELOPE)
 
 
-def test_a_shared_slices_unchecked_step_is_in_its_rule():
-    _, d = derived(lambda w: Packed(w), MUON)
+def test_an_unsplit_slices_unchecked_step_is_in_its_rule():
+    _, d = derived(lambda w: Packed(w, "normed"), MUON)
     (statement,) = [s for s in d.stated if s.name == "row-block step unchecked"]
-    assert statement in parameterize(d, MUON)["attn.in_proj_weight"].assumes
+    assert statement in parameterize(d, MUON)["qkv.weight"].assumes
 
 
 @pytest.mark.parametrize("optimizer, why", [
@@ -818,12 +893,12 @@ def test_slices_with_different_row_growth_are_reported(monkeypatch, optimizer):
         assert parts.ROW_BLOCK_SPECTRA in steps.param_stated[name]
 
 
-def test_a_slice_shared_by_several_uses_states_its_step_unchecked():
-    """The packed in_proj's slices are not split, so their gradients are unknown: stated for every step whose share
-    reads them, not for sign descent."""
+def test_an_unsplit_slice_states_its_step_unchecked():
+    """A fused projection under a LayerNorm over its rows is not split, so its slices' gradients are unknown: stated
+    for every step whose share reads them, not for sign descent."""
     for optimizer, stated in ((MUON, True), (SGD, True), (ADAM, True), (LION, False)):
-        _, d = derived(lambda w: Packed(w), optimizer)
-        assert any(s.name == "row-block step unchecked" and "attn.in_proj_weight" in s.statement
+        _, d = derived(lambda w: Packed(w, "normed"), optimizer)
+        assert any(s.name == "row-block step unchecked" and "qkv.weight" in s.statement
                    for s in d.stated) == stated, optimizer.name
 
 
@@ -940,8 +1015,6 @@ def bottlenecked_halves():
     """A fused [W_a; W_b] over a fixed-rank code c = f_down h, whose gradient at init is n^-1/2 below its trained
     Theta(1): a's rows reach the loss through a normaliser, b's through a growing layer. b's init-scale gradient is
     n^-1/2 below a's and below the whole matrix's, b's trained one is a's."""
-    from fractions import Fraction
-    from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, rank, half, out = g.dim("vocab"), g.dim("d", width=1), g.dim("rank"), g.dim("half"), g.dim("out")
     h = g.norm(g.linear(g.input("tokens", vocab), d, "W_in"), "h")
