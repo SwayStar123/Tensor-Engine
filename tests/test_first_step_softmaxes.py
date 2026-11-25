@@ -202,7 +202,7 @@ def test_the_attention_layers_open_sgd_gap_at_16_by_8_is_pinned(name):
 @cache
 def _score_energy(sink, count=300):
     """The executed E Sum_k dS_tk^2 (per row) over E dP_tk^2 (per entry) at the attention layer (``sink``; else the
-    plain-softmax control), 4 x 8 uses: (ratio of the means, its relative half-width)."""
+    plain-softmax control), 4 x 8 uses: the per-seed (rows, entries)."""
     graph, base, derivation = _measurement_setup("sink" if sink else "plain", ADAM)
     rows, entries = [], []
     for seed in hashed_seeds(count, SEED_BLOCK + 1):
@@ -212,7 +212,7 @@ def _score_energy(sink, count=300):
         rows.append(float((rec["scores"][0].grad ** 2).sum(2).mean()))
         entries.append(float((rec["probs"][0].grad ** 2).mean()))
         del rec
-    return float(np.mean(rows) / np.mean(entries)), bands.ratio_rel(rows, entries)
+    return rows, entries
 
 
 def _check_score_energy(sink):
@@ -220,9 +220,10 @@ def _check_score_energy(sink):
     energy over the row law) against the executed one, within `SCORE_ENERGY_BUDGET` plus the sampling margin (the plain
     softmax's measured error on this quantity here is 4%, the sink's 6.5%)."""
     sc = predict(sink_attention(sink=sink), ADAM, SINK_BASE, {"width": 1.0}, 4, 8)
-    ratio, error = _score_energy(sink)
+    rows, entries = _score_energy(sink)
     predicted = sc.backward["scores"][0] / sc.backward["probs"][0]
-    assert abs(predicted / ratio - 1) <= SCORE_ENERGY_BUDGET + error, (predicted, ratio, error)
+    ratio, error = np.mean(rows) / np.mean(entries), bands.ratio_rel(rows, entries, predicted)
+    assert abs(ratio / predicted - 1) <= SCORE_ENERGY_BUDGET + error, (predicted, ratio, error)
 
 
 @pytest.mark.slow

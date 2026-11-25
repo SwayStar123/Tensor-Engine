@@ -67,7 +67,7 @@ def test_orthogonal_linear_fraction_matches_simulation(shape, orthogonaliser):
     measured = dots.mean() ** 2 / (a.numel() * norms.mean())
     # delta method: measured / true - 1 is the mean of the influence 2 dot / E dot - norm / E norm (its own mean is 1)
     influence = 2 * dots / dots.mean() - norms / norms.mean()
-    band = measured * bands.mean_rel(influence)
+    band = measured * bands.mean_rel(influence, 1.0)
     assert newton_schulz.orthogonal_linear_fraction(*shape, orthogonaliser) == pytest.approx(measured, abs=band)
 
 

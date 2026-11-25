@@ -26,29 +26,33 @@ def rng(k: int) -> np.random.Generator:
     return np.random.default_rng([SEED, k])
 
 
-def at_rate(fires, rate: float, checks: int) -> None:
-    """The count of ``fires`` lies in its exact binomial interval at ``rate`` (two-sided, LEVEL over ``checks``)."""
+def at_rate(fires, rate: float, checks: int, at_most: bool = False) -> None:
+    """The count of ``fires`` lies in its exact binomial interval at ``rate`` (two-sided, LEVEL over ``checks``), or,
+    ``at_most``, not above it."""
     fires = np.asarray(fires)
     lo, hi = stats.binom.interval(1 - ALPHA / checks, fires.size, rate)
+    lo = 0 if at_most else lo
     assert lo <= fires.sum() <= hi, f"{fires.sum()} of {fires.size} fired, {rate:.4f} expects [{lo:.0f}, {hi:.0f}]"
 
 
 @dataclass(frozen=True)
 class Case:
     """Replicates of a statistic's deviation from its truth, the band's reach below and above the truth, and the rate
-    at which the correctly sized band fires (ALPHA under the null, the law's power under a planted shift)."""
+    at which the correctly sized band fires (ALPHA under the null, the law's power under a planted shift), or at most
+    fires (``at_most``: a t band on a Gaussian scale mixture, conservative at small n, Efron 1969)."""
     label: str
     deviation: np.ndarray
     below: np.ndarray | float
     above: np.ndarray | float
     rate: float
+    at_most: bool = False
 
     def fires(self, scale: float = 1.0) -> np.ndarray:
         return (self.deviation < -scale * self.below) | (self.deviation > scale * self.above)
 
 
-def symmetric(label, deviation, half, rate) -> Case:
-    return Case(label, deviation, half, half, rate)
+def symmetric(label, deviation, half, rate, at_most: bool = False) -> Case:
+    return Case(label, deviation, half, half, rate, at_most)
 
 
 def around(label, values, truth, band, rate) -> Case:
@@ -83,64 +87,81 @@ LAWS = {"gaussian": (lambda g, shape: g.standard_normal(shape), 0.0, 1.0),
 
 @cache
 def mean_cases() -> list[Case]:
-    """Shifts where the noncentral t holds: Gaussian draws, t5 at large n; skewed draws only at n = 1024, null alone
-    (`bands.mean`'s CLT error is O(1/n) in their skewness)."""
+    """At n = 8, the smallest n the repo uses: Gaussian draws (null and shift: the noncentral t is exact) and t5 draws
+    (null, at most the level); t5 at n = 64 (null and shift); skewed draws only at n = 1024, null alone (`bands.mean`'s
+    CLT error is O(1/n) in their skewness)."""
     cases = []
-    for k, (law, n) in enumerate([("gaussian", 8), ("t5", 64), ("t5", 1024), ("exponential", 1024)]):
+    for k, (law, n) in enumerate([("gaussian", 8), ("t5", 8), ("t5", 64), ("exponential", 1024)]):
         draw, mu, sd = LAWS[law]
         x = draw(rng(k), (EMPIRICAL, n))
         half = per_replicate(bands.mean, x)
         label = f"{law} n={n}"
-        cases += ([symmetric(label, x.mean(1) - mu, half, ALPHA)] if law == "exponential"
-                  else shifted(label, x.mean(1) - mu, half, sd / math.sqrt(n), n))
+        if law == "gaussian" or n == 64:
+            cases += shifted(label, x.mean(1) - mu, half, sd / math.sqrt(n), n)
+        else:
+            cases.append(symmetric(label, x.mean(1) - mu, half, ALPHA, at_most=law == "t5"))
     return cases
 
 
 @cache
 def mean_rel_cases() -> list[Case]:
-    """Gaussian draws of mean 4 (null and shift, at n = 64), exponential draws at n = 1024 (null)."""
-    n = 64
-    x = 4 + rng(20).standard_normal((EMPIRICAL, n))
-    cases = shifted("gaussian n=64", x.mean(1) - 4, per_replicate(bands.mean_rel, x) * x.mean(1), 1 / math.sqrt(n), n)
+    """The callers' form |mean - m0| <= mean_rel |m0| at n = 8 with coefficient of variation 0.5 (Gaussian: null, and
+    the shift as a false m0), and exponential draws at n = 1024 (null)."""
+    n, mu = 8, 2.0
+    x = mu + rng(20).standard_normal((EMPIRICAL, n))
+    q, power = t_power(n)
+    false = mu + (q + 1) / math.sqrt(n)
+    cases = [symmetric("gaussian n=8", x.mean(1) - mu, per_replicate(lambda r: bands.mean_rel(r, mu), x) * mu, ALPHA),
+             symmetric("gaussian n=8 false m0", x.mean(1) - false,
+                       per_replicate(lambda r: bands.mean_rel(r, false), x) * false, power)]
     x = rng(21).exponential(1.0, (EMPIRICAL, 1024))
-    return cases + [symmetric("exponential n=1024", x.mean(1) - 1, per_replicate(bands.mean_rel, x) * x.mean(1), ALPHA)]
+    return cases + [symmetric("exponential n=1024", x.mean(1) - 1, per_replicate(lambda r: bands.mean_rel(r, 1.0), x),
+                              ALPHA)]
 
 
-def pair(law: str, g: np.random.Generator, shape) -> tuple[np.ndarray, np.ndarray, float, float]:
-    """Correlated (num, den) draws, their true ratio R of means, and sqrt(n) times the ratio's delta-method SE,
-    sd(num - R den) / mean(den), from exact moments."""
-    if law == "gaussian":     # correlation 0.6, R = 2: num - 2 den = 0.1 g1 + 0.4 g2, of variance 0.17
+def pair(law: str, g: np.random.Generator, shape, cv: float = 1.0) -> tuple[np.ndarray, np.ndarray, float, float]:
+    """(num, den) draws with num = R den + c, the contrast c independent of den (mean 0, sd ``sd``): their ratio R of
+    means and sd. Gaussian: den of mean 1 and coefficient of variation ``cv``, R = 2, sd 0.5 (num, den correlated);
+    exponential: num = e1 + e2, den = e2 + e3 (R = 1, c = e1 - e3 Laplace-like, sd sqrt 2, den skewed, CV 0.71);
+    independent: num and den independent exponentials of means 2 and 1 (R = 2, independent samples of equal length).
+    Both non-Gaussian contrasts are Laplace, a Gaussian scale mixture."""
+    if law == "gaussian":
         g1, g2 = g.standard_normal((2, *shape))
-        return 2 + 0.3 * g1 + 0.4 * g2, 1 + 0.1 * g1, 2.0, math.sqrt(0.17)
-    e1, e2, e3 = g.exponential(1.0, (3, *shape))      # num = e1 + e2, den = e2 + e3: R = 1, var(e1 - e3) = 2
-    return e1 + e2, e2 + e3, 1.0, math.sqrt(2) / 2
+        den = 1 + cv * g1
+        return 2 * den + 0.5 * g2, den, 2.0, 0.5
+    if law == "exponential":
+        e1, e2, e3 = g.exponential(1.0, (3, *shape))
+        return e1 + e2, e2 + e3, 1.0, math.sqrt(2)
+    return g.exponential(2.0, shape), g.exponential(1.0, shape), 2.0, math.sqrt(8)
+
+
+def ratio_family(band, scale, seed: int) -> list[Case]:
+    """``band`` (`bands.ratio` or `bands.ratio_rel` times ``scale(r0)``) at n = 8 pairs, the repo's smallest: nulls for
+    the Gaussian pair at denominator CV 1 (the t-test of the contrast num - r0 den: exact for Gaussian pairs whatever
+    the CV), the exponential pair and independent samples (at most the level); the Gaussian pair at CV 0.25 against a
+    false r0 = R + s, whose contrast num - r0 den = c - s den has mean -s and the noncentral t's exact power at ncp
+    q + 1 (CV 1 cannot reach it at n = 8: Fieller's set is unbounded there)."""
+    n, cases = 8, []
+    for k, law in enumerate(("gaussian", "exponential", "independent")):
+        num, den, r, _ = pair(law, rng(seed + k), (EMPIRICAL, n))
+        half = per_replicate(lambda x, y: band(x, y, r) * scale(r), num, den)
+        cases.append(symmetric(f"{law} n={n}", num.mean(1) / den.mean(1) - r, half, ALPHA, at_most=law != "gaussian"))
+    cv = 0.25
+    num, den, r, sd = pair("gaussian", rng(seed + 3), (EMPIRICAL, n), cv)
+    q, power = t_power(n)
+    s = (q + 1) * sd / math.sqrt(n - (q + 1) ** 2 * cv ** 2)      # s sqrt(n) / sqrt(sd^2 + s^2 cv^2) = q + 1
+    half = per_replicate(lambda x, y: band(x, y, r + s) * scale(r + s), num, den)
+    return cases + [symmetric(f"gaussian n={n} cv={cv} false r0", num.mean(1) / den.mean(1) - r - s, half, power)]
 
 
 @cache
 def ratio_cases() -> list[Case]:
-    """A correlated Gaussian pair at n = 256 (null and shift) and an exponential pair at n = 1024 (null). The band's
-    SE moves with 1 / mean(den) as the estimate does, shifting one-sided power by O(sd(den) / (sqrt(n) mean(den))):
-    the noncentral t's power holds for the Gaussian pair's den, whose coefficient of variation is 0.1."""
-    n = 256
-    num, den, r, sd = pair("gaussian", rng(30), (EMPIRICAL, n))
-    cases = shifted("gaussian n=256", num.mean(1) / den.mean(1) - r, per_replicate(bands.ratio, num, den),
-                    sd / math.sqrt(n), n)
-    num, den, r, sd = pair("exponential", rng(31), (EMPIRICAL, 1024))
-    return cases + [symmetric("exponential n=1024", num.mean(1) / den.mean(1) - r,
-                              per_replicate(bands.ratio, num, den), ALPHA)]
+    return ratio_family(bands.ratio, lambda r0: 1.0, 30)
 
 
 @cache
 def ratio_rel_cases() -> list[Case]:
-    """The Gaussian pair at n = 1024 (null and shift), the exponential pair at n = 1024 (null): as `ratio_cases`."""
-    n, cases = 1024, []
-    for k, law in enumerate(("gaussian", "exponential")):
-        num, den, r, sd = pair(law, rng(40 + k), (EMPIRICAL, n))
-        estimate = num.mean(1) / den.mean(1)
-        deviation, half = estimate - r, per_replicate(bands.ratio_rel, num, den) * estimate
-        cases += (shifted(f"{law} n={n}", deviation, half, sd / math.sqrt(n), n) if law == "gaussian"
-                  else [symmetric(f"{law} n={n}", deviation, half, ALPHA)])
-    return cases
+    return ratio_family(bands.ratio_rel, abs, 40)
 
 
 def normal_shifted(label, deviation, half, se) -> list[Case]:
@@ -161,19 +182,22 @@ def gaussian_mean_cases() -> list[Case]:
 
 @cache
 def second_moment_rel_cases() -> list[Case]:
-    """Gaussian draws at n = 256 and 1024, null and shift (n mean(x^2) is chi^2_n: the shifted power is exact);
-    uniform draws (kurtosis 9/5) at n = 64, null."""
+    """Gaussian draws at n = 40 (the repo's smallest), 256 and 1024, null and shift (n mean(x^2) is chi^2_n: the band
+    and the shifted power are exact); uniform draws (kurtosis 9/5) at n = 256 and Laplace draws (kurtosis 6) at
+    n = 1024, null (below them the Gamma's third cumulant misses the law's: uniform ~0.7x the level at n = 40, Laplace
+    ~1.6x at n = 256)."""
     cases = []
-    for k, n in enumerate((256, 1024)):
+    for k, n in enumerate((40, 256, 1024)):
         deviation = (rng(60 + k).standard_normal((NULL, n)) ** 2).mean(1) - 1
-        se = math.sqrt(2 / n)
-        shift, half = (Q + 1) * se, Q * se
+        half = bands.second_moment_rel(n, 3.0)
+        shift = (Q + 1) * math.sqrt(2 / n)
         power = float(stats.chi2.cdf(n * (1 - half - shift), n) + stats.chi2.sf(n * (1 + half - shift), n))
-        band = bands.second_moment_rel(n, 3.0)
-        cases += [symmetric(f"gaussian n={n}", deviation, band, ALPHA),
-                  symmetric(f"gaussian n={n} shifted", deviation + shift, band, power)]
-    x = rng(62).uniform(-math.sqrt(3), math.sqrt(3), (NULL, 64))
-    return cases + [symmetric("uniform n=64", (x ** 2).mean(1) - 1, bands.second_moment_rel(64, 9 / 5), ALPHA)]
+        cases += [symmetric(f"gaussian n={n}", deviation, half, ALPHA),
+                  symmetric(f"gaussian n={n} shifted", deviation + shift, half, power)]
+    x = rng(63).uniform(-math.sqrt(3), math.sqrt(3), (NULL, 256))
+    y = rng(64).laplace(0.0, math.sqrt(0.5), (NULL, 1024))
+    return cases + [symmetric("uniform n=256", (x ** 2).mean(1) - 1, bands.second_moment_rel(256, 9 / 5), ALPHA),
+                    symmetric("laplace n=1024", (y ** 2).mean(1) - 1, bands.second_moment_rel(1024, 6.0), ALPHA)]
 
 
 @cache
@@ -233,21 +257,34 @@ def correlation_cases() -> list[Case]:
     return cases
 
 
+def binomial_fires(n: int, p: float, half: float, true: float | None = None) -> float:
+    """P(|K / n - p| > half), K ~ Binomial(n, ``true`` or p), summed over the lattice (derived here apart from
+    `bands`)."""
+    k = np.arange(n + 1)
+    return float(stats.binom.pmf(k, n, p if true is None else true)[np.abs(k / n - p) > half].sum())
+
+
 @cache
 def proportion_cases() -> list[Case]:
-    """n p (1 - p) = 2500 and 900, the normal approximation's operating points; the shifted p + (Q + 1) SE has the
-    exact binomial power against the correctly sized band."""
+    """n = 200 at p = 0.05 over 8 bands (the repo's smallest n p (1 - p), 9.5) and n = 10000 at p = 0.5 and 0.1: each
+    band's exact binomial rate, its null and at a planted p + (Q + 1) SE."""
     cases = []
-    for k, p in enumerate((0.5, 0.1)):
-        n, g = 10000, rng(100 + k)
-        se = math.sqrt(p * (1 - p) / n)
-        planted = p + (Q + 1) * se
-        power = float(stats.binom.cdf(math.ceil(n * (p - Q * se)) - 1, n, planted)
-                      + stats.binom.sf(math.floor(n * (p + Q * se)), n, planted))
-        half = bands.proportion(n, p)
-        cases += [symmetric(f"p={p}", g.binomial(n, p, 5 * NULL) / n - p, half, ALPHA),
-                  symmetric(f"p={p} shifted", g.binomial(n, planted, NULL) / n - p, half, power)]
+    for k, (n, p, tests) in enumerate([(200, 0.05, 8), (10000, 0.5, 1), (10000, 0.1, 1)]):
+        g, half = rng(100 + k), bands.proportion(n, p, tests)
+        planted = p + (Q + 1) * math.sqrt(p * (1 - p) / n)
+        cases += [symmetric(f"n={n} p={p}", g.binomial(n, p, 5 * NULL) / n - p, half, binomial_fires(n, p, half)),
+                  symmetric(f"n={n} p={p} shifted", g.binomial(n, planted, NULL) / n - p, half,
+                            binomial_fires(n, p, half, planted))]
     return cases
+
+
+@pytest.mark.parametrize("n, p, tests", [(200, 0.05, 8), (400, 0.05, 5), (10000, 0.5, 1), (10000, 0.1, 1),
+                                         (30, 0.3, 1)])
+def test_proportion_is_the_narrowest_symmetric_band_at_the_level(n, p, tests):
+    """The band's exact rate is at most its share of the level, and the next lattice point inward exceeds it."""
+    half = bands.proportion(n, p, tests)
+    inner = max(abs(k / n - p) for k in range(n + 1) if abs(k / n - p) < half)
+    assert binomial_fires(n, p, half) <= ALPHA / tests < binomial_fires(n, p, inner - 1e-12)
 
 
 FAMILIES = {"mean": mean_cases, "mean_rel": mean_rel_cases, "ratio": ratio_cases, "ratio_rel": ratio_rel_cases,
@@ -259,16 +296,16 @@ FAMILIES = {"mean": mean_cases, "mean_rel": mean_rel_cases, "ratio": ratio_cases
 @pytest.mark.parametrize("family", FAMILIES)
 def test_band_rejects_at_the_level_and_fires_at_its_power(family):
     cases = FAMILIES[family]()
-    assert any(c.rate != ALPHA for c in cases), f"{family} has no shifted case"
+    assert any(c.rate > ALPHA for c in cases), f"{family} has no shifted case"
     for case in cases:
-        at_rate(case.fires(), case.rate, len(cases))
+        at_rate(case.fires(), case.rate, len(cases), case.at_most)
 
 
 @pytest.mark.parametrize("scale", [1.5, 1 / 1.5])
 @pytest.mark.parametrize("family", FAMILIES)
 def test_a_band_scaled_by_1_5_misses_its_power(family, scale):
     for case in FAMILIES[family]():
-        if case.rate != ALPHA:
+        if case.rate > ALPHA:
             with pytest.raises(AssertionError, match="fired"):
                 at_rate(case.fires(scale), case.rate, 1)
 
@@ -301,9 +338,10 @@ def test_bonferroni_keeps_the_family_wise_rate_at_the_level(tests):
     (lambda: bands.mean([[1.0, 2.0], [3.0, 4.0]]), "1-D"),
     (lambda: bands.mean([1.0]), "at least 2"),
     (lambda: bands.mean([1.0, float("nan")]), "non-finite"),
-    (lambda: bands.ratio([1.0, 2.0, 3.0], [1.0, 2.0]), "differ in length"),
-    (lambda: bands.ratio([1.0, 2.0], [1.0, -1.0]), "zero denominator"),
-    (lambda: bands.mean_rel([1.0, -1.0]), "nonzero"),
+    (lambda: bands.ratio([1.0, 2.0, 3.0], [1.0, 2.0], 1.0), "differ in length"),
+    (lambda: bands.ratio([1.0, 2.0], [1.0, -1.0], 1.0), "zero denominator"),
+    (lambda: bands.ratio_rel([1.0, 2.0], [1.0, 2.0], 0.0), "nonzero"),
+    (lambda: bands.mean_rel([1.0, 3.0], 0.0), "nonzero"),
     (lambda: bands.correlation(3), ">= 4"),
     (lambda: bands.correlation(10, 1.0), "|rho| < 1"),
     (lambda: bands.std_ratio(1), ">= 2"),

@@ -112,7 +112,7 @@ def test_transpose_reuse_scaling_in_fan_in():
         ms = (z * z).sum(1).mean()
         exact = m * (m + p + 1) * dy2                           # the claim with mu4 = 3 (Gaussian), k = s = 1
         # the independent draws are the reps; the ratio below is the same statistic, so it shares the band
-        bands_rel.append(bands.mean_rel((z * z).sum(1).numpy(), tests=len(sizes)))
+        bands_rel.append(bands.mean_rel((z * z).sum(1).numpy(), exact, tests=len(sizes)))
         assert abs(ms / exact - 1) < bands_rel[-1]
         # the mean part: E z = m dy (coherent), relative error of the sample mean shrinks like sqrt(p / m)
         assert ((z.mean(0) / m - dy).norm() / dy.norm()) < 2 * math.sqrt(p / m) + 0.05

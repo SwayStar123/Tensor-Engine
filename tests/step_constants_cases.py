@@ -2306,7 +2306,7 @@ def test_norm_prediction_includes_epsilon_and_layer_centring(kind):
     c = (8 - 1) / 8
     assert predicted == pytest.approx((c / (c + 4.0)) ** 0.5, rel=1e-12)
     exact = integrate.quad(lambda u: u / 8 / (u / 8 + 4.0) * stats.chi2.pdf(u, 8 - 1), 0, np.inf)[0]
-    assert rows.mean() == pytest.approx(exact, rel=bands.mean_rel(rows))
+    assert rows.mean() == pytest.approx(exact, rel=bands.mean_rel(rows, exact))
 
 
 def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execution():
@@ -2404,7 +2404,7 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item(), row=GAUSSIAN_ROWS)],
                              (1.0,), sc)
     predicted = rule.backward(Stat(1.0))[0].rms ** 2
-    assert measured == pytest.approx(predicted, rel=bands.ratio_rel(gradients, signals))     # the rows are independent
+    assert measured == pytest.approx(predicted, rel=bands.ratio_rel(gradients, signals, predicted))     # the rows are independent
 
 
 def _dropout_graph():

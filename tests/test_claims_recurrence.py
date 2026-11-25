@@ -323,7 +323,7 @@ def test_window_moment_monte_carlo():
     u = common + 0.3 * torch.randn(N, K, generator=g, dtype=DT)               # strongly correlated taps' inputs
     drawn, conditional = (w * u).sum(1).pow(2), s * s * u.pow(2).sum(1)          # a draw and its second moment given u
     got, want = drawn.mean(), conditional.mean()
-    assert abs(got / want - 1) < bands.ratio_rel(drawn.numpy(), conditional.numpy())
+    assert abs(got / want - 1) < bands.ratio_rel(drawn.numpy(), conditional.numpy(), 1.0)
 
 
 def test_state_bound_on_random_recurrences():

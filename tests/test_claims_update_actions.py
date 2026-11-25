@@ -382,9 +382,9 @@ def test_sign_row_action_against_the_gaussian_sign_model(P):
     x, W = _sign_model(P, n, rows, rng)
     sums = (W * x).sum(1)
     empirical = float((sums ** 2).mean())                       # E (sum_j W_j x_j)^2
-    band = bands.mean_rel(sums ** 2)                            # rows are independent
     mu2 = 2 / math.pi / P                                       # mu^2 = (2/pi) c^2 / (c^2 + v)
     exact = n ** 2 * mu2 + n * (1 - mu2)                        # claims.SIGN_UPDATE_COHERENCE
+    band = bands.mean_rel(sums ** 2, exact)                     # rows are independent
     assert empirical == pytest.approx(exact, rel=band)
     # sign_row_action's hypotheses with b = 1: the coherence per coordinate, measured, and its conclusion
     ex2 = float((x ** 2).mean(0).sum())                         # sum_j E x_j^2
@@ -408,7 +408,8 @@ def test_sign_gaussian_model_is_a_case_of_the_coherence_lemma(c, v):
     P = math.pi / 2 * (c ** 2 + v) / c ** 2
     assert empirical <= (1 + n / P) * n * 1.02                    # sign_gaussian_row_action (b = 1)
     mu2 = 2 / math.pi * c ** 2 / (c ** 2 + v)                     # claims.SIGN_UPDATE_COHERENCE's exact value
-    assert empirical == pytest.approx(n ** 2 * mu2 + n * (1 - mu2), rel=bands.mean_rel(rows_sq))
+    exact = n ** 2 * mu2 + n * (1 - mu2)
+    assert empirical == pytest.approx(exact, rel=bands.mean_rel(rows_sq, exact))
     assert mu2 == pytest.approx(1 / P)                            # (E W x)^2 / E x^2 = 1 / P exactly
 
 

@@ -194,7 +194,7 @@ def test_orthogonal_init_changes_the_executed_readout_anisotropy_as_predicted():
             num.append(512 * gram.square().sum().item())
             den.append(gram.trace().item() ** 2)
         realised[law] = sum(num) / sum(den)
-        half[law] = bands.ratio(num, den)
+        half[law] = bands.ratio(num, den, realised[law])       # the gap of two estimated ratios: each one's delta method
     assert predicted["gaussian"] - predicted["orthogonal"] == pytest.approx(1.0156, abs=1e-3)
     gap = realised["gaussian"] - realised["orthogonal"]
     assert abs(gap - (predicted["gaussian"] - predicted["orthogonal"])) < math.hypot(*half.values())

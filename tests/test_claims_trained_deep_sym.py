@@ -92,7 +92,7 @@ def test_sign_symmetry_gives_orthogonality():
         cross.append([float((o["x"][l] * o["b"][l]).mean()) for l in range(L)])
     agg, diag, cross = np.array(agg), np.array(diag), np.array(cross)
     # kappa_W = 1 in expectation: the ratio of means over the independent init draws
-    assert abs(agg.mean() / diag.mean() - 1) < bands.ratio_rel(agg, diag), (agg.mean(), diag.mean())
+    assert abs(agg.mean() / diag.mean() - 1) < bands.ratio_rel(agg, diag, 1.0), (agg.mean(), diag.mean())
     # HORTH: every block's mean cross term is within sampling error of 0 (relative to its spread)
     z = cross.mean(0) / (cross.std(0) / np.sqrt(draws) + 1e-30)
     assert np.all(np.abs(z) < 4.5), z

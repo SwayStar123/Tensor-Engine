@@ -246,7 +246,7 @@ def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
     output's mean is read at half misses; a gain that derives no along is refused."""
     graph = _gated_read()
     rms = _read_rms(graph)
-    measured, rel = float(np.mean(rms)), bands.mean_rel(rms, tests=2)      # agreement and the offset mutant's miss
+    measured, rel = float(np.mean(rms)), bands.mean_rel(rms, np.mean(rms), tests=2)      # agreement and the offset mutant's miss
     assert _predicted_read(graph) == pytest.approx(measured, rel=rel)
     offset = type(PRIMITIVES["offset"])
     rule = offset.first_step
@@ -349,7 +349,8 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
     predicted = step_constants(GraphModel(graph, derivation, rules, shape), ADAM, batch=BATCH, seq_len=SEQ,
                                betas=DEFAULT_BETAS)
     # an RMS's relative band is half its mean square's
-    assert predicted.forward["B"][0].rms == pytest.approx(np.sqrt(np.mean(measured)), rel=bands.mean_rel(measured) / 2)
+    mean = np.mean(measured)
+    assert predicted.forward["B"][0].rms == pytest.approx(np.sqrt(mean), rel=bands.mean_rel(measured, mean) / 2)
     op = graph.tensors["B"].producer
     with pytest.raises(UnsupportedFirstStepError, match="sinkhorn.*mean not derived"):
         PRIMITIVES["sinkhorn"].first_step(op, [Stat(1.0, along=Along())], None, None)

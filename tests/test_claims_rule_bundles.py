@@ -191,7 +191,7 @@ def test_attend_random_weights_forward(mean, score_sd):
     assert qz - bound_chain <= bands.mean((ms_z - qv * sum_p2).numpy(), tests=2)
     assert bound_chain <= engine * (1 + 1e-12)                      # since T E sum P^2 >= 1
     if mean == 0.0:                                                 # exact for mean-zero independent values
-        band = bands.ratio(ms_z.numpy(), sum_p2.numpy(), tests=2)    # the paired ratio E ms Z / E sum P^2 against sigma^2
+        band = bands.ratio(ms_z.numpy(), sum_p2.numpy(), sd ** 2, tests=2)    # the paired ratio E ms Z / E sum P^2 against sigma^2
         assert qz == pytest.approx(sd ** 2 * e_sum_p2, abs=band * e_sum_p2)
 
 

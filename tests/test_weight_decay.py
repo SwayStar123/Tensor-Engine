@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere,
@@ -26,11 +27,11 @@ from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.step_correlation import decay_correlation_factor
-from tests import bands
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.relative import Relative
 from tests import bands
 from tests.patching import patch_claim
+from tests.slope_null import LEVEL
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -504,33 +505,31 @@ def test_negative_norm_eps_is_refused_so_unfloored_means_eps_free():
 @pytest.mark.parametrize("direction,momentum", [("adam", 0.0), ("adam", 0.9), ("adam", 0.99),
                                                   ("muon", 0.0), ("muon", 0.95)])
 def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction, momentum):
-    """The free-weight equilibrium includes correlations between shipped optimizer steps, not only their norms."""
-    torch.manual_seed(1729)
-    eta, wd, size = 0.01, 1.0, 64
-    weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
-    betas, kwargs = ((momentum, 0.99), {}) if direction == "adam" else ((0.9, 0.99), {"momentum": momentum})
-    opt = EngineOptimizer([{"betas": betas, "params": [weight], "lr": eta, "eps": DEFAULT_EPS, "weight_decay": wd,
-                            "direction": direction, "sphere": False, "out_ndim": 1}], **kwargs)
-    transform = opt.param_groups[0]["transform"]
-    betas = opt.param_groups[0]["betas"]
+    """The free-weight equilibrium includes correlations between shipped optimizer steps, not only their norms. Eight
+    independent runs (seeds 1729, 1730, ...) are the replicates of the paired ratio of their post-burn-in radius and
+    update contribution, tested against K."""
+    eta, wd, size, runs = 0.01, 1.0, 64, 8
     a = 1 - eta * wd
-    K = decay_correlation_factor(transform, betas, a, size, size)
-
-    radii, steps = [], []
-    burn = max(1000, round(10 / (1 - momentum)))
-    blocks = 16         # post-burn-in blocks one burn-in long (ten memories: independent), the replicates of the ratio
-    for t in range(burn * (1 + blocks)):
-        old = weight.detach().clone()
-        weight.grad = torch.randn_like(weight)
-        opt.step()
-        update = (a * old - weight.detach()) / eta
-        if t >= burn:
-            radii.append(float(weight.detach().square().sum()))
-            steps.append(float(update.square().sum()))
-    radius = np.reshape(radii, (blocks, burn)).mean(1)
-    moved = eta ** 2 * np.reshape(steps, (blocks, burn)).mean(1) / (1 - a ** 2)
+    burn = max(1000, round(10 / (1 - momentum)))        # ten memories: the start is forgotten
+    radius, moved = np.zeros(runs), np.zeros(runs)
+    for run in range(runs):
+        torch.manual_seed(1729 + run)
+        weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
+        betas, kwargs = ((momentum, 0.99), {}) if direction == "adam" else ((0.9, 0.99), {"momentum": momentum})
+        opt = EngineOptimizer([{"betas": betas, "params": [weight], "lr": eta, "eps": DEFAULT_EPS,
+                                "weight_decay": wd, "direction": direction, "sphere": False, "out_ndim": 1}], **kwargs)
+        radii, steps = [], []
+        for t in range(3 * burn):
+            old = weight.detach().clone()
+            weight.grad = torch.randn_like(weight)
+            opt.step()
+            if t >= burn:
+                radii.append(float(weight.detach().square().sum()))
+                steps.append(float(((a * old - weight.detach()) / eta).square().sum()))
+        radius[run], moved[run] = np.mean(radii), eta ** 2 * np.mean(steps) / (1 - a ** 2)
+    K = decay_correlation_factor(opt.param_groups[0]["transform"], opt.param_groups[0]["betas"], a, size, size)
     measured = radius.mean() / moved.mean()
-    assert measured == pytest.approx(K, rel=bands.ratio_rel(radius, moved))
+    assert measured == pytest.approx(K, rel=bands.ratio_rel(radius, moved, K))
     if direction == "adam" and momentum == 0.9:
         assert measured > 10
 
@@ -695,18 +694,33 @@ def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size
     assert abs(variance_z) < bands.t(SIGN_GROUPS - 1, tests=2), variance_z
 
 
+def _t_law_rejected(draws, df: int) -> np.ndarray:
+    """One predeclared family over each row of ``draws`` claimed iid Student t(df): their normal scores
+    Phi^-1(F_t(z)) are iid N(0, 1) exactly under that law, so their mean (z band), sd (chi band) and largest |score|
+    (each draw a z band) each get an exact third of the level."""
+    scores = stats.norm.ppf(stats.t.cdf(np.asarray(draws, dtype=float), df))
+    n = scores.shape[-1]
+    low, high = bands.std_ratio(n, tests=3)
+    spread = scores.std(-1, ddof=1)
+    return ((np.abs(scores.mean(-1)) > bands.gaussian_mean(n, 1.0, tests=3)) | (spread < low) | (spread > high)
+            | (np.abs(scores).max(-1) > bands.z(tests=3 * n)))
+
+
+def test_the_t_law_family_rejects_at_the_level():
+    """`_t_law_rejected` on 40 iid t19 draws (the calibration's law and n): over 100000 null replicates it rejects
+    within the exact binomial interval of the level (Bonferroni's union of three thirds, just under it)."""
+    rng = np.random.default_rng([20261125, 707])
+    replicates = 100000
+    fired = _t_law_rejected(rng.standard_t(SIGN_GROUPS - 1, (replicates, 40)), SIGN_GROUPS - 1).sum()
+    lo, hi = stats.binom.interval(LEVEL, replicates, 1 - LEVEL)
+    assert lo <= fired <= hi, (fired, lo, hi)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("size", [16, 64])
 def test_sign_teacher_studentised_variance_is_calibrated_at_the_operating_point(size):
-    """Calibration of the actual statistic, 40 null seeds (1000..1039) at entries = 20000 per size: its z values have
-    mean 0 within its band and sd within the chi band of that of a Student t with 19 degrees of freedom (the group
-    variances are only approximately Gaussian, so this checks the scale and the extremes, not a tail rate), and none
-    reaches the band the test above allows."""
+    """Calibration of the actual statistic, 40 null seeds (1000..1039) at entries = 20000 per size: its z values are
+    iid Student t with 19 degrees of freedom (the studentising spread's), by `_t_law_rejected`'s mean, scale and
+    extremes."""
     draws = [_sign_teacher_studentised(size, 1000 + k)[1] for k in range(40)]
-    zs = torch.tensor(draws, dtype=torch.float64)
-    assert abs(zs.mean().item()) < bands.mean(draws, tests=2), zs.mean().item()
-    df = SIGN_GROUPS - 1
-    spread = math.sqrt(df / (df - 2))
-    low, high = bands.std_ratio(len(draws), tests=2)
-    assert low * spread < zs.std().item() < high * spread, zs.std().item()
-    assert zs.abs().max().item() < bands.t(df, tests=2 * len(draws)), zs.abs().max().item()   # each draw a band
+    assert not _t_law_rejected(draws, SIGN_GROUPS - 1), draws

@@ -146,8 +146,8 @@ def test_stochastic_seed_matches_executed_rounding():
         u = 2.0 ** -bits
         diff = (rounded(x, bits, rng.random(x.shape)) - rounded(x, bits, rng.random(x.shape))) / x
         # the RMS's band is half the mean square's, read from the draws (x is iid)
-        assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(stochastic_rounding_seed(u),
-                                                              rel=bands.mean_rel(diff ** 2, tests=2) / 2)
+        seed = stochastic_rounding_seed(u)
+        assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(seed, rel=bands.mean_rel(diff ** 2, seed ** 2, tests=2) / 2)
 
 
 def _linear_chain(stop: bool = False):
@@ -702,8 +702,8 @@ def test_engine_coupling_exponent_matches_the_shipped_coupling():
     exponent = coupling(d, SGD, "W_1", "W_2")
     assert exponent == Mono()
     x = {width: [shipped.saddle(width, seed).coupling for seed in range(8)] for width in (64, 1024)}
-    assert np.mean(x[1024]) / np.mean(x[64]) == pytest.approx(exponent.value({"width": 16}),
-                                                              rel=bands.ratio_rel(x[1024], x[64]))
+    expected = exponent.value({"width": 16})
+    assert np.mean(x[1024]) / np.mean(x[64]) == pytest.approx(expected, rel=bands.ratio_rel(x[1024], x[64], expected))
 
 
 def test_curved_pair_escape_on_the_shipped_path_is_width_free_and_the_null_never_escapes():

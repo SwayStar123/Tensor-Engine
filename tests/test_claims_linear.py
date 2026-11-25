@@ -214,7 +214,7 @@ def test_coherent_init_identity_on_the_executed_linear():
     mean = k * c * n * s ** 2
     second = k ** 2 * (c ** 2 * (n * 3 * s ** 4 + n * (n - 1) * s ** 4) + s ** 2 * n * sz ** 2)
     assert abs(y.mean().item() - mean) < bands.mean(y.numpy(), tests=2)
-    assert abs((y ** 2).mean().item() / second - 1) < bands.mean_rel((y ** 2).numpy(), tests=2)
+    assert abs((y ** 2).mean().item() / second - 1) < bands.mean_rel((y ** 2).numpy(), second, tests=2)
 
 
 class _CoherentCtx(_Ctx):

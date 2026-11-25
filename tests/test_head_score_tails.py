@@ -3,7 +3,8 @@ fixed head dimension d the engine's exponents read scores and shares as head ave
 uniform over heads holds. Executed through the shipped ops (`torch_ops.contract` at the factor d^-1/2, `causal_softmax`,
 `attend`) on the exact init law of the projected queries / keys / values given the tokens (iid N(0, 1) per head and
 coordinate, independent across positions for orthogonal tokens, equal for identical ones). A maximum over H iid heads
-is checked against its exact law: its CDF value (1 - p(max))^H, p the exact one-head tail, lies in [ALPHA, 1 - ALPHA]."""
+is checked against its exact law: its CDF value (1 - p(max))^H, p the exact one-head tail, lies within the two tails its
+test's family allots it (`_allotted`); the head mean square likewise against its exact law (`_mean_square_cdf`)."""
 from __future__ import annotations
 
 import functools
@@ -11,6 +12,7 @@ import math
 
 import pytest
 import torch
+from scipy.special import gamma, roots_genlaguerre
 
 from tensor_engine import ADAM, derive_for, torch_ops
 from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
@@ -18,11 +20,12 @@ from tensor_engine.model_zoo.models import attention_block
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
 from tests import bands
+from tests.slope_null import LEVEL
 
 D64 = torch.float64
 SEEDS = range(3)
 GROWTH_SEEDS = range(16)     # the seed spread of ln(max / mean) is estimated from them (a t band needs several)
-ALPHA = 1e-3            # two-sided level per check
+CF_NODES, INVERSION_NODES = 200, 8192     # Gauss-Laguerre nodes of the one-head law, midpoints of the inversion
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
@@ -54,6 +57,36 @@ def _tail(t, d, spread=1.0):
     return torch.trapezoid(torch.erfc(t * math.sqrt(d / spread) / (u * math.sqrt(2))) * chi, u).item()
 
 
+def _allotted(tests):
+    """One tail's probability of one of ``tests`` two-sided checks sharing LEVEL (`bands`)."""
+    return (1 - LEVEL) / (2 * tests)
+
+
+@functools.cache
+def _mean_square_cf(H, d):
+    """(t, H log E e^{i (t / H) s^2}, step) on the inversion's midpoints: given |q| the score is N(0, |q|^2 / d), so
+    E e^{i tau s^2} = E (1 - 2 i tau |q|^2 / d)^-1/2 over |q|^2 ~ chi^2_d (generalised Gauss-Laguerre). The grid ends
+    where the mean's |characteristic function| is below e^-50."""
+    x, w = roots_genlaguerre(CF_NODES, d / 2 - 1)
+    c, w = torch.tensor(2 * x / d, dtype=torch.complex128), torch.tensor(w / gamma(d / 2), dtype=torch.complex128)
+
+    def log_cf(tau):
+        return torch.log1p(((1 - 2j * torch.outer(tau.to(torch.complex128), c)) ** -0.5 - 1) @ w)
+    tau = math.sqrt(100 / ((3 * (1 + 2 / d) - 1) * H))      # e^-50 for the Gaussian of the same variance
+    while H * log_cf(torch.tensor([tau], dtype=D64)).real.item() > -50:
+        tau *= 2
+    step = tau * H / INVERSION_NODES
+    t = (torch.arange(INVERSION_NODES, dtype=D64) + 0.5) * step
+    return t, H * log_cf(t / H), step
+
+
+def _mean_square_cdf(x, H, d):
+    """P(mean of s^2 over H iid heads <= x), Gil-Pelaez: 1/2 - (1/pi) int_0^inf Im(e^{-itx} phi(t)) / t dt (midpoint
+    rule; doubling the nodes moves it by < 1e-11 at the H and d used here)."""
+    t, log_phi, step = _mean_square_cf(H, d)
+    return 0.5 - (torch.exp(log_phi - 1j * t * x).imag / t).sum().item() * step / math.pi
+
+
 def _max_cdf(top, H, d, spread=1.0):
     return (1 - _tail(top, d, spread)) ** H
 
@@ -72,25 +105,28 @@ def test_growing_heads_state_the_head_average_reading():
     d = derive_for(attention_block(grow="heads"), ADAM)
     assert HEAD_AVERAGED_SCORES in d.stated
     assert d.forward["scores"].powers == ()
-    for H in (10 ** 3, 10 ** 5):
+    heads = (10 ** 3, 10 ** 5)
+    for H in heads:
         ms = _scores(*_heads(H, 1, 2, 0)[:2])[0, 1, 0].pow(2).mean().item()
-        assert abs(ms - 1) <= bands.second_moment_rel(H, 9, tests=2)     # E s^4 = 9 at d = 1 (product of two N(0, 1))
+        assert _allotted(len(heads)) <= _mean_square_cdf(ms, H, 1) <= 1 - _allotted(len(heads)), (H, ms)
 
 
 @pytest.mark.parametrize("d", [1, 4])
 def test_head_mean_square_converges_while_the_max_follows_the_product_law(d):
     """The quantity the rules read, the head mean square of s_10 = d^-1/2 q_1.k_0, is within its band of
-    E s^2 = 1; its max over heads follows the exact product law (median diverging like ln H / sqrt(d)) and is rejected
-    by a Gaussian of the same mean square (sqrt(2 ln H)) at 10^6 heads."""
-    var = 3 * (1 + 2 / d) - 1                              # Var s^2: E s^4 = 3 E|q|^4 / d^2
+    E s^2 = 1 (its exact law); its max over heads follows the exact product law (median diverging like ln H / sqrt(d))
+    and is rejected by a Gaussian of the same mean square (sqrt(2 ln H)) at 10^6 heads."""
     assert _max_median(10 ** 3, d) < _max_median(10 ** 6, d) < _max_median(10 ** 9, d)
-    for H in (10 ** 3, 10 ** 6):
+    heads = (10 ** 3, 10 ** 6)
+    tail = _allotted(2 * len(heads) * len(SEEDS))       # the mean square's and the max's check per H and seed
+    for H in heads:
         for seed in SEEDS:
             s = _scores(*_heads(H, d, 2, seed)[:2])[0, 1, 0]
-            assert abs(s.pow(2).mean().item() - 1) <= bands.second_moment_rel(H, var + 1, tests=2 * len(SEEDS))
+            ms = s.pow(2).mean().item()
+            assert tail <= _mean_square_cdf(ms, H, d) <= 1 - tail, (H, seed, ms)
             top = s.abs().max().item()
-            assert ALPHA <= _max_cdf(top, H, d) <= 1 - ALPHA, (H, seed, top)
-            assert H < 10 ** 6 or (1 - math.erfc(top / math.sqrt(2))) ** H > 1 - ALPHA, (seed, top)
+            assert tail <= _max_cdf(top, H, d) <= 1 - tail, (H, seed, top)
+            assert H < 10 ** 6 or (1 - math.erfc(top / math.sqrt(2))) ** H > 1 - tail, (seed, top)
 
 
 @pytest.mark.parametrize("d", [1, 4])
@@ -106,7 +142,7 @@ def test_smallest_weight_over_heads_is_a_power_of_heads(d):
     for seed in SEEDS:
         q, k, _, _ = _heads(H, d, 2, seed)
         top = math.log(1 / causal_softmax(_scores(q, k))[0, 1, :2].min().item() - 1)
-        assert ALPHA <= _max_cdf(top, H, d, 2.0) <= 1 - ALPHA, (seed, top)
+        assert _allotted(len(SEEDS)) <= _max_cdf(top, H, d, 2.0) <= 1 - _allotted(len(SEEDS)), (seed, top)
         q, k, _, _ = _heads(H, d, 2, seed, identical=True)
         assert torch.equal(causal_softmax(_scores(q, k))[0, 1], torch.full((2, H), 0.5, dtype=D64))
 

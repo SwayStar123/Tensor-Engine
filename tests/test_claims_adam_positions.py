@@ -28,6 +28,7 @@ from tensor_engine.probes import tested_use_noncancellation as action_noncancell
 from tensor_engine.calculus import Elementwise
 
 from tests import bands
+from tests.slope_null import SETS, log_slope
 
 from .gaussian_blocks import randn_blocks
 
@@ -149,11 +150,13 @@ def test_damped_adam_is_below_the_sign_and_matches_its_exact_form(eps_rel):
         mu = gam / w * coherent_mean(eps, w)
         squares.append(acts[:, 0] ** 2)
         forms.append(n * (n - 1) * mu ** 2 + n * terms[:, 0])   # exact form with the measured E (x s)^2
-        assert (acts ** 2).mean() <= 1.04 * sign_second_moment(A, g, q, n)         # the sign is the most coherent
+        sign = sign_second_moment(A, g, q, n)                                     # the sign is the most coherent
+        assert (acts ** 2).mean() <= sign + bands.mean(acts[:, 0] ** 2, tests=len(SEEDS) + 1)
         assert mu >= 0 and abs(mu) <= math.sqrt(2 / math.pi) * abs(gam) / math.sqrt(w) + 1e-12
         assert coherent_mean(eps, w) >= math.sqrt(2 / math.pi) * math.sqrt(w) - eps - 1e-12
     squares, forms = np.concatenate(squares), np.concatenate(forms)
-    assert abs(squares.mean() / forms.mean() - 1) < bands.ratio(squares, forms), squares.mean() / forms.mean()
+    band = bands.ratio(squares, forms, 1.0, tests=len(SEEDS) + 1)
+    assert abs(squares.mean() / forms.mean() - 1) < band, squares.mean() / forms.mean()
 
 
 @pytest.mark.parametrize("input_scale", [1.0, 3.0])
@@ -233,20 +236,17 @@ def test_shipped_adam_action_matches_summed_outer_product_reference():
 # ----- P_eff of equally correlated positions saturates at 1/rho ---------------------------------------------------
 
 def test_equicorrelated_peff_saturates():
-    rho, n = 0.1, 256
-    measured, formula, rtol = [], [], []
-    for K in (2, 8, 32, 128):
+    rho, n, counts = 0.1, 256, (2, 8, 32, 128)
+    for K in counts:
         A = equicorr(K, rho)
         g = np.ones((1, K))
         actions = np.concatenate([run_actions(A, g, 0, n, trials=1500, eps=1e-13, seed=seed, chunk=100)[0][:, 0]
                                   for seed in SEEDS]) / n
-        mu = actions.mean()
-        measured.append((2 / math.pi) * gram(A)[0, 0] / mu ** 2)      # P_eff = (2/pi) S_qq / mu^2
-        formula.append(K / (1 + (K - 1) * rho))
-        rtol.append((1 - bands.mean_rel(actions, tests=4)) ** -2 - 1)  # mu's relative band h through mu^-2: worst case
-        assert abs(peff(A, g[0], 0) - formula[-1]) < 1e-9
-    assert np.allclose(measured, formula, rtol=rtol, atol=0), (measured, formula)
-    assert formula[-1] < 1 / rho and formula[-1] > 0.9 / rho * (1 - 0.1)       # K = 128 is within ~7% of the cap
+        formula = K / (1 + (K - 1) * rho)
+        assert abs(peff(A, g[0], 0) - formula) < 1e-9
+        mu = math.sqrt((2 / math.pi) * gram(A)[0, 0] / formula)          # P_eff = (2/pi) S_qq / mu^2
+        assert abs(actions.mean() - mu) < bands.mean(actions, tests=len(counts)), (K, actions.mean(), mu)
+    assert formula < 1 / rho and formula > 0.9 / rho * (1 - 0.1)       # K = 128 is within ~7% of the cap
 
 
 # ----- the engine's exponent reading against the measured gain along rays ---------------------------------------
@@ -254,25 +254,25 @@ def test_equicorrelated_peff_saturates():
 @pytest.mark.parametrize("p", [F(0), F(1, 2), F(1)])
 def test_engine_exponent_reading_matches_measured_gain(p):
     """rules.update_gains('sign') = max(fan_in - p/2, fan_in/2) for P_eff = N^p, against the measured RMS gain slope of
-    independent equal positions (K = P_eff = n^p) with n = N."""
+    independent equal positions (K = P_eff = n^p) with n = N. Each seed set is one sweep over the widths on one stream
+    (common random numbers inside it) and gives one slope; the mean over SETS independent sets is t-banded, off the
+    engine's large-width exponent by at most the exact formula's slope gap at these widths."""
     widths = [64, 256, 1024]
     fi = Mono.of(width=1)
-    terms = rules.update_gains(fi, fi, "sign", Mono.of(width=p))
-    engine = max(t.get("width") for t in terms)
-    rms, exact, half = [], [], []
-    for n in widths:
-        K = max(1, round(n ** float(p)))
-        A, gs = np.eye(K), np.ones((2, K))
-        acts, _ = run_actions(A, gs, 0, n, trials=400, eps=1e-13, seed=0, chunk=100)
-        squares = (acts ** 2).mean(1)                                  # per trial (independent), rows averaged
-        rms.append(math.sqrt(squares.mean()))
-        exact.append(math.sqrt(sign_second_moment(A, gs[0], 0, n)))
-        half.append(bands.mean_rel(squares) / 2)                       # of log rms
-    x = np.log(widths)
-    weight = (x - x.mean()) / ((x - x.mean()) ** 2).sum()              # the slope as a combination of the log rms
-    slope = np.polyfit(x, np.log(rms), 1)[0]
-    finite_size = abs(np.polyfit(x, np.log(exact), 1)[0] - float(engine))   # the exact formula's slope at these widths
-    assert abs(slope - float(engine)) < math.hypot(*(weight * half)) + finite_size, (slope, engine)
+    engine = float(max(t.get("width") for t in rules.update_gains(fi, fi, "sign", Mono.of(width=p))))
+    exact, slopes = [], []
+    for seed in range(SETS):
+        rms = []
+        for n in widths:
+            K = max(1, round(n ** float(p)))
+            A, gs = np.eye(K), np.ones((2, K))
+            acts, _ = run_actions(A, gs, 0, n, trials=400, eps=1e-13, seed=seed, chunk=100)
+            rms.append(math.sqrt((acts ** 2).mean()))
+            if seed == 0:
+                exact.append(math.sqrt(sign_second_moment(A, gs[0], 0, n)))
+        slopes.append(log_slope(widths, rms))
+    finite_size = abs(log_slope(widths, exact) - engine)
+    assert abs(np.mean(slopes) - engine) < bands.mean(slopes) + finite_size, (slopes, engine, finite_size)
 
 
 # ----- structure: Cauchy-Schwarz and the size certificate ---------------------------------------------------------

@@ -83,7 +83,8 @@ def _energy_rtol(weights, tests):
     """Per-query rtol of the mean over the independent samples of ``weights`` (samples, queries, keys) of E Sum p^2, against
     the row law's tables (`TABLE_SPREAD`)."""
     rows = (weights ** 2).sum(-1)
-    return TABLE_SPREAD * np.array([bands.mean_rel(column, tests) for column in rows.T]) + _rounding(*weights.shape[::2])
+    spread = [bands.mean_rel(column, column.mean(), tests) for column in rows.T]
+    return TABLE_SPREAD * np.array(spread) + _rounding(*weights.shape[::2])
 
 
 def _overlap_rtol(weights, tests):
@@ -95,7 +96,7 @@ def _overlap_rtol(weights, tests):
     queries = weights.shape[1]
     rtol = np.zeros((queries, queries))
     for t, u in zip(*np.nonzero(~np.eye(queries, dtype=bool))):
-        rtol[t, u] = TABLE_SPREAD * 2 * bands.mean_rel(linear[:, t, u], tests)
+        rtol[t, u] = TABLE_SPREAD * 2 * bands.mean_rel(linear[:, t, u], linear[:, t, u].mean(), tests)
     return rtol + _rounding(*weights.shape[::2])
 
 
@@ -141,7 +142,7 @@ def test_score_rows_with_constant_keys_match_the_softmax_backward(name):
     valued = dataclasses.replace(rows, values=values)
     # the score gradient's row energy at the values' covariance, per unit readout variance
     energies = ((gradient ** 2).sum(-1).numpy() / np.diag(lam)).mean(-1)         # per sample, over the queries
-    assert valued.energy == pytest.approx(energies.mean(), rel=TABLE_SPREAD * bands.mean_rel(energies))
+    assert valued.energy == pytest.approx(energies.mean(), rel=TABLE_SPREAD * bands.mean_rel(energies, energies.mean()))
     predicted = valued.source(lam * query_cov)
     assert np.abs(predicted[np.flatnonzero(constant)]).sum() > 0
     _assert_close(predicted, _gram(dk))

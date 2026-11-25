@@ -147,8 +147,8 @@ def test_a_random_cotangent_attains_the_shipped_first_step_coefficient(width):
         measured.append((dx.pow(2).mean(-1) / u.pow(2).mean(-1)).mean().item())
         shipped.append(first_step_coefficient(graphs["layer"], h))
         rms.append(first_step_coefficient(graphs["rms"], h))
-    assert abs(np.mean(measured) / np.mean(shipped) - 1) < bands.ratio_rel(measured, shipped, tests=2)
-    assert abs(np.mean(measured) / np.mean(rms) - 1) > bands.ratio_rel(measured, rms, tests=2)
+    assert abs(np.mean(measured) / np.mean(shipped) - 1) < bands.ratio_rel(measured, shipped, 1.0, tests=2)
+    assert abs(np.mean(measured) / np.mean(rms) - 1) > bands.ratio_rel(measured, rms, 1.0, tests=2)
 
 
 @pytest.mark.parametrize("width", [64, 256])

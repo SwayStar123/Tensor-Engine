@@ -863,7 +863,7 @@ def test_gelu_layer_reads_through_a_lower_bound_variance():
         want = (v / (2 * torch.pi)) ** 0.5
         for act in (F.gelu, F.silu):
             draws = act(z).abs()
-            assert draws.mean().item() == pytest.approx(want, rel=bands.mean_rel(draws.numpy(), tests=6))
+            assert draws.mean().item() == pytest.approx(want, rel=bands.mean_rel(draws.numpy(), want, tests=6))
 
 
 def test_gelu_mlp_uses_the_mean_abs_reading():

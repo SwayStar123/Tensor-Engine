@@ -688,7 +688,7 @@ def test_cross_term_second_moment(T, H):
             lhs.append(float((ho ** 2).mean()))
             rhs.append(float(((w.h[:, T - 1] ** 2).sum(-1) * (w.Z ** 2).sum(-1)).mean()) / N)
         lhs_m, rhs_m = float(np.mean(lhs)), float(np.mean(rhs))
-        assert abs(lhs_m / rhs_m - 1) <= bands.ratio(lhs, rhs, tests=2), (N, lhs_m, rhs_m)   # the glin identity, seeds as replicates
+        assert abs(lhs_m / rhs_m - 1) <= bands.ratio(lhs, rhs, 1.0, tests=2), (N, lhs_m, rhs_m)   # the glin identity, seeds as replicates
         assert lhs_m <= T * n ** 3 / N ** 2, (N, lhs_m, T * n ** 3 / N ** 2)   # the proved bound
         assert lhs_m >= 0.02 * T * n ** 3 / N ** 2 / T ** 2                    # not vacuous: the bound loses <= ~T^2 (Jensen) and ms(xh) ~ 1/2
 

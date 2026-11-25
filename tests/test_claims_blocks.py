@@ -182,9 +182,9 @@ def test_tp_gaussian_matrix_ratio(rho):
         fs.append((z ** 2).mean().item())
     # y has n_out iid N(0, 1) entries per seed; the other statistics' spread is read off the seeds (independent draws)
     assert np.mean(hidden) == pytest.approx(1.0, rel=bands.second_moment_rel(seeds * n_out, 3, tests=5))
-    assert np.mean(mean) == pytest.approx(rho, rel=bands.mean_rel(np.array(mean), tests=5))        # the Ż coefficient is the ratio
+    assert np.mean(mean) == pytest.approx(rho, rel=bands.mean_rel(np.array(mean), rho, tests=5))        # the Ż coefficient is the ratio
     # Ż part rho, Gaussian part rho (1 + rho) ...
-    assert np.mean(second) == pytest.approx(rho + rho ** 2, rel=bands.mean_rel(np.array(second), tests=5))
+    assert np.mean(second) == pytest.approx(rho + rho ** 2, rel=bands.mean_rel(np.array(second), rho + rho ** 2, tests=5))
     assert np.mean(fm) == pytest.approx(np.mean(mean), abs=bands.mean(np.array(fm) - np.array(mean), tests=5))
     assert np.mean(fs) == pytest.approx(np.mean(second), abs=bands.mean(np.array(fs) - np.array(second), tests=5))
 
@@ -202,8 +202,8 @@ def test_transpose_reuse_rectangular(m, p):
         ms_z.append((z ** 2).mean().item())
         ms_dx.append((dx ** 2).mean().item())
     # the ratio of the expectations: a mean of per-draw ratios carries the O(1/m) Jensen bias of the random ms(dx)
-    ms_z, ms_dx = np.array(ms_z), np.array(ms_dx)
-    assert ms_z.mean() / ms_dx.mean() == pytest.approx(m * m / p + m + m / p, rel=bands.ratio_rel(ms_z, ms_dx))
+    ms_z, ms_dx, expected = np.array(ms_z), np.array(ms_dx), m * m / p + m + m / p
+    assert ms_z.mean() / ms_dx.mean() == pytest.approx(expected, rel=bands.ratio_rel(ms_z, ms_dx, expected))
     # the engine's exponents: the coherent part fan_in - fan_out/2 and the CLT part fan_in/2 (one width axis n; the
     # ratio p/m is a constant and does not enter the exponent)
     n = Mono.of(n=1)
@@ -345,7 +345,7 @@ def test_rect_mixed_input_stays_under_the_coherent_gain(d_out, d_in):
     # y_j = s_j kappa u_j, u_j ~ N(0, half) independent: the relative variance of mean(y^2) is 2 mean(s^4) / mean(s^2)^2 / n
     kurtosis = 1 + 2 * (scale ** 4).mean().item() / (scale ** 2).mean().item() ** 2
     assert bound == pytest.approx(5 * ms_v, rel=bands.second_moment_rel(trials * n_in, kurtosis, tests=2))
-    assert np.mean(zdot) == pytest.approx(4 * ms_v, rel=bands.mean_rel(np.array(zdot), tests=2))
+    assert np.mean(zdot) == pytest.approx(4 * ms_v, rel=bands.mean_rel(np.array(zdot), 4 * ms_v, tests=2))
     assert np.mean(zdot) < 0.9 * bound
 
 
@@ -366,8 +366,9 @@ def test_rect_ray_witness_on_inexact_sizes(ratio):
         means.append(lhs)
     assert max(exact_gap) < 1e-10
     # the trials are iid; n_out / n_in differs from the irrational ratio by the rounding of n_out
-    rel = bands.mean_rel(np.array(means)) + abs(n_out / n_in / ratio - 1)
-    assert np.mean(means) == pytest.approx(ratio * _gauss_expect(lambda x: x * np.tanh(x)), rel=rel)
+    expected = ratio * _gauss_expect(lambda x: x * np.tanh(x))
+    rel = bands.mean_rel(np.array(means), expected) + abs(n_out / n_in / ratio - 1)
+    assert np.mean(means) == pytest.approx(expected, rel=rel)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -658,8 +659,9 @@ def test_tp_limit_with_expansion_matches_finite_width(opt, lr):
     for key in keys:
         lim = np.array([(t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces])
         fin = np.array([rms(f["values"][2][key] - f["values"][0][key]) ** 2 for f in fins])
-        # the mean squares of the independent seeds: their ratio is 1 when the finite model follows the limit
-        assert abs(fin.mean() / lim.mean() - 1) < bands.ratio(fin, lim, tests=len(keys)), (key, fin.mean(), lim.mean())
+        # the mean squares of the independent seeds (two independent samples): their ratio is 1 when the finite model
+        # follows the limit
+        assert abs(fin.mean() / lim.mean() - 1) < bands.ratio(fin, lim, 1.0, tests=len(keys)), (key, fin.mean(), lim.mean())
 
 
 def _mqa_run(dh, m, tau, g):
@@ -702,11 +704,11 @@ def test_mqa_random_limit():
     assert limits.std() > 0.02
     assert avgs.std() > 0.02
     # avgs = limits + a finite-width error independent of the keys: Var avgs = Var limits + Var error (no covariance;
-    # the paired ratio, delta method on the rows' centred squares)
+    # the paired ratio against 1, whose contrast is the rows' 2 (limit - mean)(error - mean))
     error = avgs - limits
     spread = (limits - limits.mean()) ** 2 + (error - error.mean()) ** 2
     ratio = np.var(avgs) / spread.mean()
-    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, spread), ratio
+    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, spread, 1.0), ratio
     # tau = 0: all weights exactly 1/2 whatever the keys
     avg0, _ = _mqa_run(dh, m, 0.0, g)
     assert avg0 < 1e-30
@@ -738,11 +740,11 @@ def test_mqa_key_groups_random_limit(groups):
     assert np.abs(avgs - limits).max() < 0.025                               # the average of the conditional limits
     assert limits.std() > 0.01 and avgs.std() > 0.01                         # still random for a fixed number of key heads
     # avgs = limits + a finite-width error independent of the keys: Var avgs = Var limits + Var error (no covariance;
-    # the paired ratio, delta method on the rows' centred squares)
+    # the paired ratio against 1, whose contrast is the rows' 2 (limit - mean)(error - mean))
     error = avgs - limits
     spread = (limits - limits.mean()) ** 2 + (error - error.mean()) ** 2
     ratio = np.var(avgs) / spread.mean()
-    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, spread, tests=2), ratio
+    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, spread, 1.0, tests=2), ratio
     single = np.array([_mqa_conditional_limit(torch.randn(2, dh, generator=g, dtype=D), tau, 20000, g) for _ in range(120)])
     # Var(h) / G: two independent samples' variances
     spread = math.hypot(_variance_band(limits, tests=2), _variance_band(single, tests=2) / groups)
@@ -1241,8 +1243,8 @@ def test_moe_topk_selection_frequency():
     lim_y = (zgate ** 2).sum(-1).mean().item() * (torch.tanh(w) ** 2).mean().item() / N
     ys = [(_topk_groups(ds, df, N, k, 1500, gen(210 + s))[2][:, 0] ** 2).mean().item() for s in range(10)]
     # the seeds' spread (the groups of one run share ms of the hidden vector), and the limit's two independent means
-    lim_rel = math.hypot(bands.mean_rel((zgate ** 2).sum(-1).numpy(), tests=3),
-                         bands.mean_rel((torch.tanh(w) ** 2).reshape(-1).numpy(), tests=3))
+    gate, hidden = (zgate ** 2).sum(-1).numpy(), (torch.tanh(w) ** 2).reshape(-1).numpy()
+    lim_rel = math.hypot(bands.mean_rel(gate, gate.mean(), tests=3), bands.mean_rel(hidden, hidden.mean(), tests=3))
     assert np.mean(ys) == pytest.approx(lim_y, abs=math.hypot(bands.mean(np.array(ys), tests=3), lim_y * lim_rel))
 
 

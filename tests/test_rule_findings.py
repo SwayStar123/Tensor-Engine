@@ -408,7 +408,7 @@ def test_independent_tables_add_no_excess():
     """The null: values from an independent table; its excess over another null draw (24 seeds each at D = 16,
     T = 128) is within the ratio's seed-spread band."""
     ms, null, _ = _excess_draws(128, 16, 8, False)
-    assert abs(ms.mean() / null.mean() - 1) < bands.ratio(ms, null), ms.mean() / null.mean() - 1
+    assert abs(ms.mean() / null.mean() - 1) < bands.ratio(ms, null, 1.0), ms.mean() / null.mean() - 1
 
 
 def _with_shared_input_term(monkeypatch):
@@ -515,7 +515,7 @@ def test_radial_part_lowers_by_a_constant_only():
         t = t - (t * x).sum(-1, keepdim=True) / x.pow(2).sum(-1, keepdim=True) * x   # exactly tangential
         u = t + 1.0 * x
         exact, bound = _exact_and_bound(u, x)
-        band = bands.ratio(exact, bound, tests=len(sizes)) + 1 / (2 * (2 * n - 3))
+        band = bands.ratio(exact, bound, 0.5, tests=len(sizes)) + 1 / (2 * (2 * n - 3))
         assert abs(float(exact.sum() / bound.sum()) - 0.5) < band
 
 
@@ -843,7 +843,7 @@ def test_use_mean_gradient_noise_is_one_use_over_sqrt_p_noise():
         for name, deviations in noise.items():
             std, one = _noise_rms(deviations), _noise_rms(single[name])
             # the variances are means of the per-draw deviations; the stds agree exactly when their variances do
-            band = math.hypot(bands.mean_rel(deviations.numpy(), tests), bands.mean_rel(single[name].numpy(), tests))
+            band = math.hypot(*(bands.mean_rel(x, x.mean(), tests) for x in (deviations.numpy(), single[name].numpy())))
             assert abs((std * math.sqrt(B * P / r) / one) ** 2 - 1) < band, (B, P, r, name)
             if r == 4:
                 assert abs(std * math.sqrt(B * P) / one - 1) > 0.5, (B, P, r, name)

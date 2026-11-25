@@ -45,6 +45,5 @@ def test_mixed_law_reads_a_shared_sigmoid_gate_scale():
     mixed = mixed_law([law(float(v)) for v in scale for _ in range(group)])
     rng = np.random.default_rng(2)
     sums = np.abs((rng.standard_normal((100000, k)) * rng.standard_normal((100000, k))).sum(1))
-    sampled = float(np.mean(scale) * sums.mean())
     # `scale` is common to both sides: the Monte Carlo spread is that of the iid |sums|
-    assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=bands.mean_rel(sums))
+    assert abs(sums.mean() - mixed.grad_l1() / size ** 2 / np.mean(scale)) <= bands.mean(sums)

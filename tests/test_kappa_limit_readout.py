@@ -343,7 +343,7 @@ def test_p84_limit_readout_has_no_k_over_v_term(k, v):
     q1, q2 = QS.mean(), (QS ** 2).mean()
     within(a, c["a"] / q1, f"a (Q = 1), K={k}, V={v}", 3)
     within(b, c["b"] / q2, f"b (Q = 1), K={k}, V={v}", 3)
-    ratio, band = q2 / q1 * np.mean(b) / np.mean(a), q2 / q1 * bands.ratio(b, a, tests=3)
+    ratio, band = q2 / q1 * np.mean(b) / np.mean(a), q2 / q1 * bands.ratio(b, a, c["kappa"] * q1 / q2, tests=3)
     assert abs(ratio - c["kappa"]) <= band, f"kappa {ratio:.6g} +- {band:.2g} vs {c['kappa']:.6g}"
 
 

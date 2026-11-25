@@ -411,7 +411,7 @@ def test_relu_shift_orthant_formula(v, tau):
     a, w = _gauss(4_000_000, 1, v ** 0.5), _gauss(4_000_000, 2, tau)
     draws = w * torch.minimum(w, a) * (a > 0)
     want = tau ** 2 * (0.25 + math.atan(math.sqrt(v) / tau) / (2 * math.pi))
-    assert draws.mean().item() == pytest.approx(want, rel=bands.mean_rel(draws.numpy()))
+    assert draws.mean().item() == pytest.approx(want, rel=bands.mean_rel(draws.numpy(), want))
 
 
 def test_adam_readout_bound_formula():

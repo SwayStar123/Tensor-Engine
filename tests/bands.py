@@ -5,7 +5,7 @@ import math
 from functools import cache
 
 import numpy as np
-from scipy import stats
+from scipy import optimize, stats
 from scipy.special import gammaln
 
 from tests.slope_null import LEVEL, Mean
@@ -39,54 +39,60 @@ def _draws(draws, least: int, name: str = "draws") -> np.ndarray:
     return x
 
 
-def _relative(half: float, value: float) -> float:
-    assert value != 0, "a relative band needs a nonzero statistic"
-    return half / abs(value)
-
-
 def mean(draws, tests: int = 1, level: float = LEVEL) -> float:
     """Half-width for the mean of ``draws`` (independent replicates): t(n - 1) times std(ddof=1) / sqrt(n). Exact for
-    Gaussian draws; otherwise the CLT's, with a two-sided error O(1/n) driven by the draws' skewness (exponential draws
-    reject at ~3x the level at n = 64, ~1.3x at n = 1024)."""
+    Gaussian draws; at most the level for Gaussian scale mixtures (t5 at n = 8); otherwise the CLT's, with a two-sided
+    error O(1/n) driven by the draws' skewness (exponential draws reject at ~3x the level at n = 64, ~1.3x at n = 1024;
+    chi^2_1 draws ~15x at n = 8)."""
     m = Mean.of(_draws(draws, 2))
     return t(m.df, tests, level) * m.se
 
 
-def mean_rel(draws, tests: int = 1, level: float = LEVEL) -> float:
-    """`mean` relative to |mean(draws)|."""
-    return _relative(mean(draws, tests, level), float(np.mean(draws)))
+def mean_rel(draws, m0: float, tests: int = 1, level: float = LEVEL) -> float:
+    """`mean` relative to |m0|, the hypothesised mean: |mean(draws) - m0| <= mean_rel |m0| is `mean`'s t-test (relative
+    to the sample mean instead, the band moves with the estimate and its rate drifts once the draws' CV / sqrt(n) is
+    not small)."""
+    assert m0 != 0, "a relative band needs a nonzero hypothesised mean"
+    return mean(draws, tests, level) / abs(m0)
 
 
-def ratio(num, den, tests: int = 1, level: float = LEVEL) -> float:
-    """Half-width for mean(num) / mean(den): the delta method's SE std(num - R den) / (sqrt(n) |mean(den)|) (its
-    sample-covariance form), at t(n - 1). The draws are paired rows of one replicate each, or independent samples of
-    equal length (their sample covariance then ~0). An approximation: the estimator has an O(1/n) bias
-    R (s_y^2 / y^2 - s_xy / (x y)) / n, small beside the SE once mean(den) is many of its SEs from zero; the SE moves
-    with the estimate through 1 / mean(den), which shifts the band's one-sided rates (not the two-sided null) by
-    O(sd(den) / (sqrt(n) mean(den)))."""
+def ratio(num, den, r0: float, tests: int = 1, level: float = LEVEL) -> float:
+    """Half-width for mean(num) / mean(den) about the hypothesised ratio r0: t(n - 1) std(num - r0 den) / (sqrt(n)
+    |mean(den)|), so |R - r0| <= ratio iff the t-test of mean(num - r0 den) = 0 accepts (Fieller's test; exact for
+    Gaussian pairs). Rows are independent (num, den) pairs, or independent samples of equal length; mean(den) != 0 is
+    needed only to read the contrast on the ratio scale."""
     x, y = _draws(num, 2, "num"), _draws(den, 2, "den")
     assert len(x) == len(y), f"paired draws differ in length: num {len(x)}, den {len(y)}"
     assert y.mean() != 0, "ratio of means with a zero denominator mean"
-    se = float(np.std(x - x.mean() / y.mean() * y, ddof=1)) / math.sqrt(len(x)) / abs(y.mean())
-    return t(len(x) - 1, tests, level) * se
+    return mean(x - r0 * y, tests, level) / abs(y.mean())
 
 
-def ratio_rel(num, den, tests: int = 1, level: float = LEVEL) -> float:
-    """`ratio` relative to |mean(num) / mean(den)|."""
-    return _relative(ratio(num, den, tests, level), float(np.mean(num) / np.mean(den)))
+def ratio_rel(num, den, r0: float, tests: int = 1, level: float = LEVEL) -> float:
+    """`ratio` relative to |r0|."""
+    assert r0 != 0, "a relative band needs a nonzero hypothesised ratio"
+    return ratio(num, den, r0, tests, level) / abs(r0)
 
 
 def _count(n: int, least: int = 1) -> None:
     assert isinstance(n, (int, np.integer)) and n >= least, f"n must be an int >= {least} for this formula, got {n!r}"
 
 
+def _symmetric(sf, cdf, tail: float) -> float:
+    """The half-width h of a band 1 +- h whose two-sided rate cdf(1 - h) + sf(1 + h) is 2 ``tail``."""
+    return float(optimize.brentq(lambda h: cdf(1 - h) + sf(1 + h) - 2 * tail, 0.0, 1e3))
+
+
 def second_moment_rel(n: int, kurtosis: float, tests: int = 1, level: float = LEVEL) -> float:
-    """Relative half-width for mean(x**2) over n iid draws with E x^4 / (E x^2)^2 = kurtosis (3 for a Gaussian):
-    z sqrt((kurtosis - 1) / n), the CLT's (two-sided error O(1/n): Gaussian draws reject at ~1.5x the level at n = 64,
-    at the level by n = 256)."""
+    """Relative half-width for mean(x**2) over n iid draws with E x^4 / (E x^2)^2 = kurtosis (3 for a Gaussian): the
+    symmetric band of the moment-matched Gamma law chi^2_nu / nu, nu = 2 n / (kurtosis - 1) (exact for Gaussian draws at
+    every n; otherwise its two-sided error is the third cumulant's, O(1/n): Laplace draws reject at ~1.6x the level
+    at n = 256, uniform ones at ~0.7x at n = 40)."""
     _count(n)
     assert kurtosis >= 1, f"kurtosis E x^4 / (E x^2)^2 is at least 1, got {kurtosis}"
-    return z(tests, level) * math.sqrt((kurtosis - 1) / n)
+    if kurtosis == 1:
+        return 0.0      # |x| is constant: mean(x^2) is exact
+    law = stats.gamma(n / (kurtosis - 1), scale=(kurtosis - 1) / n)
+    return _symmetric(law.sf, law.cdf, _tail(tests, level))
 
 
 def _abs_moment(q: float) -> float:
@@ -126,11 +132,24 @@ def correlation(n: int, rho: float = 0.0, tests: int = 1, level: float = LEVEL) 
 
 
 def proportion(n: int, p: float, tests: int = 1, level: float = LEVEL) -> float:
-    """Half-width for an empirical frequency of n Bernoulli(p) draws: z sqrt(p (1 - p) / n), the normal approximation
-    (it holds once n p (1 - p) is large; use the exact binomial quantiles otherwise)."""
+    """Half-width for an empirical frequency of n Bernoulli(p) draws: the narrowest symmetric band whose exact binomial
+    two-sided rate is at most the level, its edge midway between lattice points (no frequency lies on it)."""
     _count(n)
     assert 0 < p < 1, f"Bernoulli p must lie in (0, 1), got {p}"
-    return z(tests, level) * math.sqrt(p * (1 - p) / n)
+    centre, reach = n * p, 2 * z(tests, level) * math.sqrt(n * p * (1 - p)) + 2
+    k = np.arange(max(0, math.floor(centre - reach)), min(n, math.ceil(centre + reach)) + 1)
+    distance = np.unique(np.abs(k - centre))
+    held = _binomial_rate(n, p, distance)[:-1] <= 2 * _tail(tests, level)
+    assert held.any(), f"no band of {n} Bernoulli({p}) draws holds the level"
+    j = int(np.argmax(held))
+    return float((distance[j] + distance[j + 1]) / 2 / n)
+
+
+def _binomial_rate(n: int, p: float, distance) -> np.ndarray:
+    """P(|K - n p| > distance) for K ~ Binomial(n, p), at lattice ``distance``s."""
+    d = np.asarray(distance, dtype=float)
+    lo, hi = np.ceil(n * p - d - 1e-9), np.floor(n * p + d + 1e-9)
+    return stats.binom.cdf(lo - 1, n, p) + stats.binom.sf(hi, n, p)
 
 
 def gaussian_mean(n: int, sigma: float, tests: int = 1, level: float = LEVEL) -> float:

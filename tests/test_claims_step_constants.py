@@ -150,15 +150,17 @@ def test_expected_gains_of_gaussian_backward_signals():
     G = k * torch.einsum("amu,un->amn", sigma * Z, x)
     energy = x.pow(2).sum(0)
     l1_draws, f2_draws = G.abs().sum((1, 2)).numpy(), G.pow(2).sum((1, 2)).numpy()      # one per independent draw
-    l1_rel, f2_rel = bands.mean_rel(l1_draws, tests=4), bands.mean_rel(f2_draws, tests=4)
     l1, f2 = float(l1_draws.mean()), float(f2_draws.mean())
-    assert l1 == pytest.approx(m * abs(k) * sigma * SIGN_MEAN.value * float(energy.sqrt().sum()), rel=l1_rel)
-    assert f2 == pytest.approx(m * k ** 2 * sigma ** 2 * float(energy.sum()), rel=f2_rel)
+    want_l1 = m * abs(k) * sigma * SIGN_MEAN.value * float(energy.sqrt().sum())
+    want_f2 = m * k ** 2 * sigma ** 2 * float(energy.sum())
+    assert l1 == pytest.approx(want_l1, rel=bands.mean_rel(l1_draws, want_l1, tests=4))
+    assert f2 == pytest.approx(want_f2, rel=bands.mean_rel(f2_draws, want_f2, tests=4))
     # the law's own expectation with deterministic lookup columns
     columns = sc.lookup_columns(energy.tolist(), sc.Stat(sigma))      # (one-use roots would differ: the columns here are counts)
     law = sc.GradientLaw(m, tuple(sc.Column(1, c.energy, math.sqrt(c.energy)) for c in columns), k, sc.Stat(sigma), K, True, None)
-    assert sc.expected_l1(law) == pytest.approx(l1, rel=l1_rel)
-    assert sc.expected_f2(law) == pytest.approx(f2, rel=f2_rel)
+    want_l1, want_f2 = sc.expected_l1(law), sc.expected_f2(law)
+    assert l1 == pytest.approx(want_l1, rel=bands.mean_rel(l1_draws, want_l1, tests=4))
+    assert f2 == pytest.approx(want_f2, rel=bands.mean_rel(f2_draws, want_f2, tests=4))
 
 
 def test_the_function_space_step_of_a_sign_update():
@@ -173,11 +175,11 @@ def test_the_function_space_step_of_a_sign_update():
         d_v = (J[:, :, v] * torch.sign(delta)).sum(1).numpy()
         mean, second = sc.sign_function_space(m, sigma, ell, v)
         assert float(d_v.mean()) == pytest.approx(mean, abs=bands.mean(d_v, tests=tests))
-        assert float((d_v ** 2).mean()) == pytest.approx(second, rel=bands.mean_rel(d_v ** 2, tests=tests))
+        assert float((d_v ** 2).mean()) == pytest.approx(second, rel=bands.mean_rel(d_v ** 2, second, tests=tests))
     # the aligned parts' total is the first-order gain: sum_v l_v E D_v = E ||delta||_1
     total = sum(ell[v] * sc.sign_function_space(m, sigma, ell, v)[0] for v in range(V))
     gain = delta.abs().sum(1).numpy()
-    assert total == pytest.approx(float(gain.mean()), rel=bands.mean_rel(gain, tests=tests))
+    assert float(gain.mean()) == pytest.approx(total, rel=bands.mean_rel(gain, total, tests=tests))
 
 
 def test_the_norm_mean():
@@ -191,7 +193,7 @@ def test_the_norm_mean():
     ks = (2, 5, 20)
     for K in ks:
         norms = torch.randn(400_000, K, generator=g, dtype=D).norm(dim=1).numpy()
-        assert float(norms.mean()) == pytest.approx(sc.chi_mean(K), rel=bands.mean_rel(norms, tests=len(ks)))
+        assert float(norms.mean()) == pytest.approx(sc.chi_mean(K), rel=bands.mean_rel(norms, sc.chi_mean(K), tests=len(ks)))
 
 
 def test_the_gamma_matched_root_mean():

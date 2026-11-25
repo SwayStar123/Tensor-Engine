@@ -94,9 +94,8 @@ def _limit_map_torch(kind, theta, xi):
 
 def _zdot_check(kind, tests, samples=2_000_000):
     """For each transposed use t with forward partner s: (b*_t, E[d x~^t / d xi_s] / a*_s,
-    E[Z_s x~^t] and a*_s E[d x~^t / d xi_s] on the same samples), and the bands (``tests`` of them asserted) of the
-    expected derivative and of b*_t's estimator E[Z_s x~^t] / E[x~^s^2] over ``samples`` draws, read from these
-    samples."""
+    E[Z_s x~^t] and a*_s E[d x~^t / d xi_s] on the same samples), the band (``tests`` of them asserted) of the expected
+    derivative, and the per-sample numerator and denominator of b*_t's estimator E[Z_s x~^t] / E[x~^s^2]."""
     mat, tr, sig, inputs = _prog_t(kind)
     theta, _ = _limit_t(kind)
     gen = torch.Generator().manual_seed(11)
@@ -114,8 +113,8 @@ def _zdot_check(kind, tests, samples=2_000_000):
         a_s = theta[s][0]
         num = (z[s] * x_t).detach().numpy()                       # Z_s x~^t(Z)
         den = (sig[s] * inputs(z, s, samples, torch)).detach().numpy() ** 2
-        out.append(dict(t=t, s=s, b=theta[t][1], pred=dfds.mean() / a_s, num=num, stein=a_s * dfds,
-                        pred_band=bands.mean(dfds / a_s, tests), b_band=bands.ratio(num, den, tests)))
+        out.append(dict(t=t, s=s, b=theta[t][1], pred=dfds.mean() / a_s, num=num, den=den, stein=a_s * dfds,
+                        pred_band=bands.mean(dfds / a_s, tests)))
     return out
 
 
@@ -127,9 +126,10 @@ def test_zdot_formula_reuse():
     assert [r["t"] for r in res] == [2, 3]
     r2, r3 = res
     assert abs(r2["pred"] - 0.9) < 1e-12                          # derivative is the constant 0.9 a*_1
-    assert abs(r2["b"] - 0.9) < r2["b_band"]
+    assert abs(r2["b"] - 0.9) < bands.ratio(r2["num"], r2["den"], 0.9, tests=4)
     assert abs(r3["pred"]) > 0.05                                 # nonzero Z-dot for W0^T
-    gap = math.hypot(r3["pred_band"], r3["b_band"])               # two independent estimates of one coefficient
+    # two independent estimates of one coefficient: b*'s band about the other (its delta method) beside pred's
+    gap = math.hypot(r3["pred_band"], bands.ratio(r3["num"], r3["den"], r3["pred"], tests=4))
     assert abs(r3["b"] - r3["pred"]) < gap, (r3["b"], r3["pred"], gap)
     for r in res:                                                 # Stein numerator, same samples
         diff = r["num"] - r["stein"]
@@ -142,7 +142,7 @@ def test_zdot_formula_fresh_gia():
     assert [r["t"] for r in res] == [3, 4]
     for r in res:
         assert abs(r["pred"]) <= r["pred_band"], (r["t"], r["pred"], r["pred_band"])   # band 0: exactly 0 derivative
-        assert abs(r["b"]) < r["b_band"]
+        assert abs(r["b"]) < bands.ratio(r["num"], r["den"], 0.0, tests=6)
         diff = r["num"] - r["stein"]
         assert abs(diff.mean()) < bands.mean(diff, tests=6), (r["t"], diff.mean())
 

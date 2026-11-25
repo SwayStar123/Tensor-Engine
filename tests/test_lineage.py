@@ -1257,7 +1257,8 @@ def test_a_mean_of_entries_sharing_a_mean_over_the_width_is_a_law_of_large_numbe
     small, large = ([_rms_at(traced, derivation, width, seed, batch=16)[0]["mean"][0] ** 2 for seed in range(SEEDS)]
                     for width in (64, 1024))
     k = math.pi - 1     # Var relu(z) / E[relu(z)]^2: a mean over n entries has mean square mu^2 (1 + k / n)
-    assert abs(np.mean(large) / np.mean(small) - (1 + k / 1024) / (1 + k / 64)) <= bands.ratio(large, small)
+    expected = (1 + k / 1024) / (1 + k / 64)
+    assert abs(np.mean(large) / np.mean(small) - expected) <= bands.ratio(large, small, expected)
     model = _rms_at(traced, derivation, 64, batch=1)[1]
     with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
@@ -1475,17 +1476,17 @@ def _gram_square(c: int, positions: int, d: int, rotated: bool) -> float:
 
 def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None,
               draws: int = SEEDS, ratios: tuple = (2, 16), excess=lambda count: 1.0) -> None:
-    """The executed growth of rms(out) / rms(ref) is ``expected`` within its band (a ratio of mean squares over
-    the draws, halved for the root) plus the round-off of a ratio of float64 sums over up to 2^20 terms. ``excess``:
+    """The executed growth of rms(out) / rms(ref) is ``expected`` within its band (its square, a ratio of mean squares
+    over the draws, against expected^2) plus the round-off of a ratio of float64 sums over up to 2^20 terms. ``excess``:
     the mean square of ``out`` over its large-size form, as a function of C = 16 x ratio (a coherent sum of N terms of
     mean mu and variance k mu^2 has N^2 mu^2 (1 + k / N)); the growth is ``expected`` times sqrt(excess) at the last
     ratio over the first."""
     small, large = _growth_squares(g, derivation, out, ref, sizes, const, draws, ratios)
-    growth = math.sqrt(large.mean() / small.mean())
     first, last = (16 * ratio for ratio in (ratios[0], ratios[-1]))
-    expected *= math.sqrt(excess(last) / excess(first))
-    rounding = 20 * torch.finfo(torch.float64).eps
-    assert abs(growth - expected) <= growth * (bands.ratio_rel(large, small) / 2 + rounding), growth
+    squared = expected ** 2 * excess(last) / excess(first)
+    rounding = 40 * torch.finfo(torch.float64).eps      # twice the root's: a square's
+    growth = large.mean() / small.mean()
+    assert abs(growth / squared - 1) <= bands.ratio_rel(large, small, squared) + rounding, math.sqrt(growth)
 
 
 def test_an_axis_one_weight_is_applied_along_is_a_copy_axis_of_it_where_its_input_correlates():
@@ -1553,8 +1554,8 @@ def test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct():
         assert not verdict.coherent, verdict
     exponent = (derived.forward["sum_1"] - derived.forward["u"]).get("width")
     small, large = squares(32), squares(512)
-    growth = math.sqrt(large.mean() / small.mean())
-    assert abs(math.log(growth, 16) - float(exponent)) <= bands.ratio_rel(large, small) / 2 / math.log(16)
+    expected = 16.0 ** (2 * float(exponent))         # the mean squares' ratio at the width ratio 16
+    assert abs(large.mean() / small.mean() - expected) <= bands.ratio(large, small, expected), large.mean() / small.mean()
 
 
 def test_slices_of_a_repeated_axis_read_exactly_their_groups():
@@ -1622,8 +1623,8 @@ def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
     apart_squares = _distinct_gqa_rms(op)
     with pytest.raises(DerivationError):
         model.predicted_rms(8)
-    ratio = math.sqrt(same_squares.mean() / apart_squares.mean())
-    assert abs(ratio / factor - 1) <= bands.ratio_rel(same_squares, apart_squares) / 2
+    ratio = same_squares.mean() / apart_squares.mean()
+    assert abs(ratio / factor ** 2 - 1) <= bands.ratio_rel(same_squares, apart_squares, factor ** 2), ratio
 
 
 def _contracted_copies(g, x, c):
@@ -2205,8 +2206,8 @@ def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
             measured = _measured_rms(model, batch=256)
             squares[-1].append((measured["sum"][0] / measured["embed"][0]) ** 2)
     small, large = map(np.array, squares)
-    growth = math.sqrt(large.mean() / small.mean())
-    assert abs(growth / 16 - 1) <= bands.ratio_rel(large, small) / 2
+    growth = large.mean() / small.mean()
+    assert abs(growth / 256 - 1) <= bands.ratio_rel(large, small, 256.0), growth
 
 
 def _dense_input(body, vocab=False):

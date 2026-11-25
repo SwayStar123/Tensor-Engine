@@ -130,8 +130,8 @@ def test_pretrained_head_witness():
         exact = (n / big_n) ** 2 + n / big_n ** 2
         assert 1.0 <= exact <= 10.0
         # the rows are iid: one draw per sample, and E y^2 = exact, E y_random^2 = n / N^2 hold exactly
-        assert abs(y.pow(2).mean().item() / exact - 1.0) < bands.mean_rel(y.pow(2).numpy(), tests=8)
-        random_rel = bands.mean_rel(y_random.pow(2).numpy(), tests=8)
+        assert abs(y.pow(2).mean().item() / exact - 1.0) < bands.mean_rel(y.pow(2).numpy(), exact, tests=8)
+        random_rel = bands.mean_rel(y_random.pow(2).numpy(), n / big_n ** 2, tests=8)
         assert abs(y_random.pow(2).mean().item() / (n / big_n ** 2) - 1.0) < random_rel
         assert n / big_n ** 2 <= 3.0 / big_n
         assert (y.pow(2).mean().item() - y_random.pow(2).mean().item()) > 0.9    # the grown part carries the Θ(1)

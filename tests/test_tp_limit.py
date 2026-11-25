@@ -46,8 +46,8 @@ SEEDS = 8       # independent seeds of each of the limit and the finite network,
 
 def _rms_ratio_band(finite_squares, limit_squares, tests: int) -> float:
     """Half-width for an RMS ratio sqrt(mean(finite) / mean(limit)) about 1, from the per-seed mean squares of the two
-    independent runs: half the relative band of the ratio of their means."""
-    return math.hypot(bands.mean_rel(finite_squares, tests), bands.mean_rel(limit_squares, tests)) / 2
+    independent runs (equal counts): half the band of the ratio of their means against 1."""
+    return bands.ratio(finite_squares, limit_squares, 1.0, tests) / 2
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 

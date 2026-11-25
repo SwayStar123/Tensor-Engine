@@ -91,8 +91,8 @@ def test_predicted_moments_match_the_executed_probabilities():
     ms, cross, same = np.mean(measured, axis=0)
     seeds_ms, seeds_cross, seeds_same = np.array(measured).T
     rms, rho = model.predicted_rms(32, with_rho=True)["probs"][0]
-    assert ms ** 0.5 == pytest.approx(rms, rel=bands.mean_rel(seeds_ms, tests=2) / 2)      # the square root halves it
-    assert cross / same == pytest.approx(rho, rel=bands.ratio_rel(seeds_cross, seeds_same, tests=2))
+    assert ms ** 0.5 == pytest.approx(rms, rel=bands.mean_rel(seeds_ms, rms ** 2, tests=2) / 2)      # the square root halves it
+    assert cross / same == pytest.approx(rho, rel=bands.ratio_rel(seeds_cross, seeds_same, rho, tests=2))
     assert rho < 0.9                     # the logits' spread is resolved (uniform weights would give 1)
 
 

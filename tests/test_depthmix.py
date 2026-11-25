@@ -489,7 +489,7 @@ def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
         read = rec["read_out"][0].detach().double()
         measured = read.pow(2).mean().sqrt().item()
         units = read.pow(2).mean(dim=(0, 1)).numpy()        # per width coordinate: the weights are shared over positions
-        rel = bands.mean_rel(units, tests) / 2              # an RMS's relative band is half its mean square's
+        rel = bands.mean_rel(units, predicted["read_out"][0] ** 2, tests) / 2      # an RMS's band: half its mean square's
         assert measured == pytest.approx(predicted["read_out"][0], rel=rel)
         reads[blocks] = (measured, predicted["read_out"][0], rel)
     ratio_rel = math.hypot(reads[8][2], reads[2][2])        # independent runs: the shared seed's correlation would only narrow it

@@ -238,7 +238,7 @@ def test_ntk_feature_change_vanishes():
     # the slope is linear in log of the width means: its spread is the weighted spread of their relative bands
     x = np.log(ns)
     weights = (x - x.mean()) / np.sum((x - x.mean()) ** 2)
-    band = math.sqrt(sum((w * bands.mean_rel(d)) ** 2 for w, d in zip(weights, mup)))
+    band = math.sqrt(sum((w * bands.mean_rel(d, d.mean())) ** 2 for w, d in zip(weights, mup)))
     assert abs(_slope(ns, [d.mean() for d in mup])) < band, mup
 
 

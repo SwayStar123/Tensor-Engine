@@ -726,7 +726,7 @@ def test_relu_second_moment_half():
     gen = torch.Generator().manual_seed(1)
     z = torch.randn(1000000, generator=gen, dtype=torch.float64) * 3.0
     relu_sq = torch.relu(z).pow(2)
-    assert (relu_sq.mean() / z.pow(2).mean()).item() == pytest.approx(0.5, abs=bands.ratio(relu_sq, z.pow(2)))
+    assert (relu_sq.mean() / z.pow(2).mean()).item() == pytest.approx(0.5, abs=bands.ratio(relu_sq, z.pow(2), 0.5))
 
 
 def test_mul_second_moment_product_of_second_moments():
