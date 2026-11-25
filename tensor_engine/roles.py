@@ -490,12 +490,15 @@ def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
 
 
 def identity_at_init(op: Op) -> bool:
-    """Whether the one-input ``op`` returns its input unchanged at init: it returns that input's values
-    (`Primitive.value_preserving_inputs`), or adds it a zero-init parameter (`Rescaling.param_summand`, as
-    `solve.unstepped_graph` reads a zero parameter's identity; trained: `stream_map.TRANSPORT`'s stated half)."""
+    """Whether the one-input ``op`` is the identity at init, forward and back: it returns that input's values
+    (`Primitive.value_preserving_inputs`) and passes it its gradient (`Primitive.backward_zero`: no stop-gradient), or
+    adds it a zero-init parameter (`Rescaling.param_summand`, as `solve.unstepped_graph` reads a zero parameter's
+    identity; trained: `stream_map.TRANSPORT`'s stated half)."""
     primitive = of(op)
-    return 0 in primitive.value_preserving_inputs(op) or op.param is not None and op.param.zero_init \
-        and op.inputs[0].dims == op.output.dims and primitive.rescaling(op).param_summand
+    if 0 in primitive.value_preserving_inputs(op):
+        return not primitive.backward_zero(op, [False], None if op.param is None else op.param.zero_init)[0][0]
+    return op.param is not None and op.param.zero_init and op.inputs[0].dims == op.output.dims \
+        and primitive.rescaling(op).param_summand
 
 
 def _normalises_vectors(op: Op, value: Tensor) -> bool:
