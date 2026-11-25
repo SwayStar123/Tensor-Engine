@@ -88,8 +88,8 @@ class Recorder:
         self.prefix = str(root) + os.sep
         self.files: dict[str, str | None] = {}
         self.own = self.file(__file__)
-        self.tops = {path.stem if path.suffix == ".py" else path.name for path in root.iterdir()
-                     if path.suffix == ".py" or (path / "__init__.py").exists()}
+        self.tops = {path.stem if path.suffix == ".py" else path.name  # test-select: names only
+                     for path in root.iterdir() if path.suffix == ".py" or (path / "__init__.py").exists()}
         self.records = collections.defaultdict(Record)
         self.windows = collections.defaultdict(Record)
         self.taint = collections.defaultdict(set)
@@ -160,8 +160,8 @@ class Recorder:
         sys.addaudithook(self.audit)        # audit hooks stay; `uninstall` turns this one off
         self.active = True
         bootstrap = sys.modules["importlib._bootstrap"]
-        self.patches = [(builtins, "__import__", self.import_statement(builtins.__import__)),
-                        (bootstrap, "_gcd_import", self.import_module(bootstrap._gcd_import)),
+        self.patches = [(builtins, "__import__", self.import_statements(builtins.__import__)),
+                        (bootstrap, "_gcd_import", self.importlib_imports(bootstrap._gcd_import)),
                         (bootstrap, "_find_and_load", self.loading(bootstrap._find_and_load)),
                         (os, "stat", self.probing(os.stat)), (os, "lstat", self.probing(os.lstat)),
                         (functools, "lru_cache", self.caching(functools.lru_cache)),
@@ -199,7 +199,7 @@ class Recorder:
         else:
             self.add("imports", top)    # a repository module of that name would shadow it
 
-    def import_statement(self, original):
+    def import_statements(self, original):
         """`builtins.__import__`: every import statement, the modules it finds already loaded included."""
         resolve = sys.modules["importlib._bootstrap"]._resolve_name
 
@@ -211,7 +211,7 @@ class Recorder:
             return module
         return wrapper
 
-    def import_module(self, original):
+    def importlib_imports(self, original):
         """`importlib.import_module`'s import."""
         resolve = sys.modules["importlib._bootstrap"]._resolve_name
 

@@ -46,7 +46,8 @@ MARKER = "# test-select:"
 DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 # a change to these selects every test file under the map rule: the map's recorder and reader, and the pins and
 # pytest configuration the environment digest does not cover
-EVERYTHING = frozenset({"tests/dep_map.py", "tools/test_select.py", "pyproject.toml", "tests/requirements-corpus.txt"})
+EVERYTHING = frozenset({  # test-select: paths compared, not run
+    "tests/dep_map.py", "tools/test_select.py", "pyproject.toml", "tests/requirements-corpus.txt"})
 
 
 def module_name(rel: str) -> str:
