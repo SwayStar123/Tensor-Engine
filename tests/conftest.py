@@ -385,6 +385,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
 HEAVY_SCOPE = "heavy files"
 SPLIT_SECONDS = 300.0   # a file weighing more is split into scheduling units (`split_units`)
 SHARES = pytest.StashKey[dict]()    # the xdist controller's `shares_of` its collection, from its workers
+WRITTEN = "--write-file-times: written"     # the line `shard_run` reads to record that the tables were written
 SHARD_PLAN = pytest.StashKey[dict]()    # a `--shard` run's `select_shard`: its split files
 
 
@@ -490,9 +491,13 @@ class FileTimes:
         suite, here = set(suite_files()), {file_of(nodeid) for nodeid in self.collected}
         # another machine's expected ids: in a suite file this run collected nothing of (a file it skipped wholesale
         # looks the same), or a test of a split file that this run did not collect
-        others = {nodeid for nodeid in self.expected if self.sharded and file_of(nodeid) in suite
-                  and (file_of(nodeid) not in here
-                       or (nodeid not in self.collected and nodeid.split("::", 1)[1] in (split or {}).get(file_of(nodeid), ())))}
+        split = split or {}
+
+        def elsewhere(nodeid):
+            file = file_of(nodeid)
+            return file in suite and (file not in here or (nodeid not in self.collected
+                                                           and nodeid.split("::", 1)[1] in split.get(file, ())))
+        others = {nodeid for nodeid in self.expected if self.sharded and elsewhere(nodeid)}
         passed = sorted(self.expected - others - {nodeid for nodeid, when in self.failed if when == "call"})
         unreported, uncollected = sorted(self.collected - self.reported), sorted(self.reported - self.collected)
         parts = []
@@ -509,13 +514,13 @@ class FileTimes:
     def pytest_sessionfinish(self, session, exitstatus):
         writer = session.config.get_terminal_writer()
         plan = session.config.stash.get(SHARD_PLAN, None) if self.sharded else None
-        refusal = self.refusal(exitstatus, plan["split"] if plan else None)
-        if refusal:
-            writer.line(f"--write-file-times: {refusal}, timing and memory tables not written", yellow=True)
-            return
         if self.sharded and plan is None:
             writer.line("--write-file-times: this --shard run has no shard plan (`select_shard` did not run), timing "
                         "and memory tables not written", yellow=True)
+            return
+        refusal = self.refusal(exitstatus, plan["split"] if plan else None)
+        if refusal:
+            writer.line(f"--write-file-times: {refusal}, timing and memory tables not written", yellow=True)
             return
         table = json.loads(FILE_TIMES.read_text())
         # the files this shard's assignment split, with all their tests: other machines ran some of them
@@ -528,8 +533,7 @@ class FileTimes:
         peaks = {file: peaks[file] for file in suite_files() if file in peaks}
         FILE_TIMES.write_text(json.dumps(times, indent=1) + "\n")
         FILE_MEMORY.write_text(json.dumps(peaks, indent=1, sort_keys=True) + "\n")
-        if self.expected:
-            writer.line(f"--write-file-times: written, expected failures: {sorted(self.expected)}", yellow=True)
+        writer.line(WRITTEN + (f", expected failures: {sorted(self.expected)}" if self.expected else ""), yellow=True)
 
     def pytest_terminal_summary(self, terminalreporter):
         if self.rss_reset_failed:

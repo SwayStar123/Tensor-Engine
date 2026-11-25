@@ -8,7 +8,7 @@
 Merge-train bars: (a) every failure passes on rerun or fails identically on master (`rerun --at BASE_REF`); (b) the
 failed and affected tests pass on rerun (`rerun`: "passed on rerun (flaky in the shard)" or "failed again").
 Results go to the lean-cache bucket (R2_* variables) under `shard-runs/<sha>/<tier>/`, or under `--store DIR`.
-Failure messages are compared after normalising object addresses (` at 0x...`) and the run's basetemp and checkout
+"Same on base" compares the JUnit failure message text. Failure messages are compared after normalising object addresses (` at 0x...`) and the run's basetemp and checkout
 roots only: float noise and other paths are not normalised. The fast tier runs without `--write-file-times` (conftest
 refuses it with `-m`), so it records no table rows. The full tier's collecting checkout must collect the same set as
 the shards (Lean installed: `TE_REQUIRE_LEAN=1` makes a missing `lake` abort the collection).
@@ -27,6 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
+from tests.conftest import WRITTEN, merged_shards, parse_shard  # noqa: E402
 TABLES = ("tests/file_times.json", "tests/file_memory.json")
 EXPECTED = "tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden"
 FAST = ["-m", "not slow and not lean"]
@@ -140,14 +141,15 @@ def changed_rows(before, after):
     return {file: row for file, row in after.items() if before.get(file) != row}
 
 
-def table_rows():
-    """The `--write-file-times` rows this run changed in the two tables (none: nothing was written), tables restored."""
+def table_rows(written):
+    """The `--write-file-times` rows this run changed in the two tables, tables restored; ``written``: conftest said
+    it wrote them."""
     rows = []
     for table in TABLES:
         old = json.loads(git("show", f"HEAD:{table}"))
         rows.append(changed_rows(old, json.loads((ROOT / table).read_text())))
     git("checkout", "--", *TABLES)
-    return {"file_times": rows[0], "file_memory": rows[1], "tables_written": any(rows)}
+    return {"file_times": rows[0], "file_memory": rows[1], "tables_written": written}
 
 
 def machine():
@@ -163,11 +165,6 @@ def stream(argv, env, cwd=ROOT):
         print(line, end="", flush=True)
         lines.append(line)
     return process.wait(), "".join(lines)
-
-
-def parse_shard(text):
-    index, count = (int(part) for part in text.split("/"))
-    return index, count
 
 
 def build_result(sha, tier, shard, argv, started, ended, code, output, ids, junit, basetemp):
@@ -187,7 +184,7 @@ def build_result(sha, tier, shard, argv, started, ended, code, output, ids, juni
             "summary": summary[-1] if summary else None, "lean_skips": skips[-1] if skips else None,
             "failures": [{"id": nodeid, "message": message} for nodeid, message in failures.items()],
             "collected": ids, "ran": sorted(ran), "root": str(ROOT), "basetemp": str(basetemp),
-            **table_rows(), **machine()}
+            **table_rows(WRITTEN in output), **machine()}
 
 
 def format_report(result, key):
@@ -294,8 +291,10 @@ def incomplete(result):
     problems = []
     if missing := sorted(set(result["collected"]) - set(result["ran"])):
         problems.append(f"{len(missing)} collected ids did not run (first: {missing[0]})")
-    if result["exit_code"] and not result["failures"]:
-        problems.append(f"exit code {result['exit_code']} with no failure listed ({result['junit_problem']})")
+    code = result["exit_code"]
+    if code not in (0, 1) or (code and not result["failures"]):
+        problems.append(f"exit code {code} " + ("is neither 0 nor 1" if code > 1 else "with no failure listed")
+                        + f" ({result['junit_problem']})")
     return problems
 
 
@@ -315,19 +314,22 @@ def load_base(store, sha, tier):
     return failure_map(results), {nodeid for result in results for nodeid in result["ran"]}
 
 
-def table_refusal(found, missing, problems):
+def table_refusal(found, missing, problems, unfinished, failures):
     """Why `--write-times` must not write, if anything: the run must be complete and clean, each shard with tables."""
     if missing:
         return f"shards {', '.join(f'{index}/{len(found) + len(missing)}' for index in missing)} are missing"
     if problems:
         return "the partition has problems"
+    if unfinished:
+        return f"shards {', '.join(f'{index}/{len(found)}' for index in sorted(unfinished))} are incomplete"
+    if failures:
+        return f"{len(failures)} unexpected failures"
     unwritten = [f"{index}/{result['count']}" for index, result in sorted(found.items()) if not result["tables_written"]]
     return f"shards {', '.join(unwritten)} wrote no tables" if unwritten else ""
 
 
 def merge_tables(results):
     """Merge the shards' changed rows into the tables (`tests.conftest.merged_shards`)."""
-    from tests.conftest import merged_shards
     times, memory = merged_shards(*(json.loads((ROOT / table).read_text()) for table in TABLES),
                                   [(result["file_times"], result["file_memory"], result["collected"])
                                    for result in results])
@@ -366,7 +368,7 @@ def collect(args):
         label = f" [{classify(nodeid, message, base_failures, base_ids)}]" if args.base else ""
         print(f"  FAILED {nodeid}{label} - {message[:200]}")
     if args.write_times:
-        if refusal := table_refusal(found, missing, problems):
+        if refusal := table_refusal(found, missing, problems, unfinished, failures):
             print(f"--write-times refused: {refusal}")
             return 1
         merge_tables(found.values())
@@ -389,6 +391,8 @@ def pytest_run(tier, ids, cwd, tmp):
 def rerun(args):
     require_checkout(args.sha)
     found, missing = load_results(open_store(args.store), args.sha, args.tier, args.shards)
+    if bad := {f"{index}/{args.shards}": problem for index, result in found.items() if (problem := incomplete(result))}:
+        sys.exit(f"incomplete shards, so their failures are not the full picture: {bad}")
     if missing:
         print(f"MISSING shards: {', '.join(f'{index}/{args.shards}' for index in missing)}")
     failures = failure_map(found.values())
@@ -399,8 +403,11 @@ def rerun(args):
     if args.at:
         git("fetch", "origin", args.at.removeprefix("origin/"))
         worktree = tmp / "worktree"
-        git("worktree", "add", "--detach", str(worktree), args.at)
+        git("worktree", "add", "--detach", str(worktree), "FETCH_HEAD")
         try:
+            if args.tier == "full" and (code := subprocess.run([sys.executable, "tools/lean_cache.py", "build"],
+                                                              cwd=worktree).returncode):
+                sys.exit(f"the base's Lean build failed (exit {code})")
             present = set(collected_ids(args.tier, cwd=worktree))
             there = [nodeid for nodeid in ids if nodeid in present]
             again, ran = pytest_run(args.tier, there, worktree, tmp) if there else ({}, set())
@@ -424,7 +431,7 @@ def shard_prompt(index, args, sha):
     bootstrap = "sh tools/bootstrap.sh" + (" --lean" if args.tier == "full" else "")
     return (f"You are shard {index}/{args.shards} of a {args.tier}-tier test run at commit {sha}. In the Tensor-Engine "
             f"checkout run in the foreground: git fetch origin {args.ref} && git checkout --detach {sha} && "
-            f"{bootstrap}. Then start the run fully detached (a tool timeout must not kill it): setsid nohup python "
+            f"{bootstrap}. Then start the run fully detached (a tool timeout must not kill it): rm -f {MARKER}; setsid nohup python "
             f"tools/shard_run.py run {index}/{args.shards} --tier {args.tier} > {LOG} 2>&1 < /dev/null & "
             f"Then wait with foreground calls of `timeout 240 sh -c 'until [ -f {MARKER} ] || ! pgrep -f \"[s]hard_run.py run\" "
             f">/dev/null; do sleep 10; done'`, repeating until {MARKER} exists (it holds the exit code); if the run process "

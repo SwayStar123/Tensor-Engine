@@ -130,7 +130,7 @@ def test_collect_fails_a_shard_that_did_not_run_everything_or_exited_unexplained
     assert shard_run.main(collect_args(tmp_path, sha, 3)) == 1
     out = capsys.readouterr().out
     assert "INCOMPLETE: 1 collected ids did not run (first: t.py::b)" in out
-    assert "INCOMPLETE: exit code 2 with no failure listed" in out
+    assert "INCOMPLETE: exit code 2 is neither 0 nor 1" in out
     assert out.count("INCOMPLETE") == 2
 
 
@@ -208,7 +208,7 @@ def test_collected_ids_keep_the_test_node_ids_only(project):
     assert not any("outside" in nodeid for nodeid in ids)
 
 
-def test_junit_parse_maps_ids_failures_messages_and_durations_for_special_characters(project, tmp_path):
+def test_junit_parse_maps_ids_failures_and_messages_for_special_characters(project, tmp_path):
     failures, ran = shard_run.pytest_run("fast", ALL, project, tmp_path)
     assert ran == set(ALL)
     assert failures == {B: "AssertionError: bad 2 at 0x?\nassert 2 == 1", C: "ValueError: boom",
@@ -278,13 +278,28 @@ def test_rerun_at_a_base_fetches_it_and_runs_only_the_ids_it_has(tmp_path, monke
                            "--at", "origin/master"])
     assert code == 1
     assert ("fetch", "origin", "master") in calls and [A, B] in calls
+    assert any(call[:2] == ("worktree", "add") and call[-1] == "FETCH_HEAD" for call in calls)
     assert capsys.readouterr().out.split("=== RERUN REPORT ===\n")[1].split("\n")[:3] == [
         f"passes on base: {A}", f"same on base: {B}", f"base not run: {D}"]
 
 
+def test_a_full_tier_rerun_at_a_base_builds_lean_there_first(tmp_path, monkeypatch):
+    sha, store, calls = head(), DirStore(tmp_path / "store"), []
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A], [(A, "x")], tier="full")], tier="full")
+    monkeypatch.setattr(shard_run, "git", lambda *args, cwd=None: os.mkdir(args[3]) if args[:2] == ("worktree", "add")
+                        else sha if args[0] == "rev-parse" else "")
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier, cwd: [A])
+    monkeypatch.setattr(shard_run.subprocess, "run", lambda argv, cwd: calls.append((argv[1:], cwd.name)) or
+                        subprocess.CompletedProcess(argv, 0))
+    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, ids, cwd, tmp: calls.append("pytest") or ({}, {A}))
+    shard_run.main(["rerun", "--sha", sha, "--tier", "full", "--shards", "1", "--store", str(tmp_path / "store"),
+                    "--at", "origin/master"])
+    assert calls == [(["tools/lean_cache.py", "build"], "worktree"), "pytest"]
+
+
 def test_the_result_holds_the_run_the_tables_the_machine_and_the_raw_lines(project, tmp_path, monkeypatch):
     shard_run.pytest_run("fast", ALL, project, tmp_path)
-    monkeypatch.setattr(shard_run, "table_rows", lambda: {"file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0},
+    monkeypatch.setattr(shard_run, "table_rows", lambda written: {"file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0},
                                                            "tables_written": True})
     stamp = datetime.fromisoformat
     output = "noise\n=== 1 failed, 1 passed in 0.12s ===\nlean skips: 3\n"
@@ -303,7 +318,7 @@ def test_the_result_holds_the_run_the_tables_the_machine_and_the_raw_lines(proje
 
 
 def test_a_run_without_usable_junit_still_yields_a_failing_result_with_the_output_tail(tmp_path, monkeypatch):
-    monkeypatch.setattr(shard_run, "table_rows", lambda: {"file_times": {}, "file_memory": {}, "tables_written": False})
+    monkeypatch.setattr(shard_run, "table_rows", lambda written: {"file_times": {}, "file_memory": {}, "tables_written": False})
     stamp = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
     missing = shard_run.build_result("s", "fast", "1/2", [], stamp, stamp, 0, "x" * 5000 + "USAGE ERROR", ALL,
                                      tmp_path / "none.xml", tmp_path)
@@ -321,7 +336,7 @@ def patch_run(monkeypatch, tmp_path, code, output):
     monkeypatch.setattr(shard_run, "MARKER", tmp_path / "done")
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier, shard: ALL)
     monkeypatch.setattr(shard_run, "stream", lambda argv, env: (code, output))
-    monkeypatch.setattr(shard_run, "table_rows", lambda: {"file_times": {}, "file_memory": {}, "tables_written": False})
+    monkeypatch.setattr(shard_run, "table_rows", lambda written: {"file_times": {}, "file_memory": {}, "tables_written": False})
     (tmp_path / "tmp").mkdir()
     monkeypatch.setattr(shard_run.tempfile, "mkdtemp", lambda prefix: str(tmp_path / "tmp"))
 
@@ -367,6 +382,39 @@ def test_run_writes_a_zero_marker_after_a_successful_run(tmp_path, monkeypatch):
     assert shard_run.MARKER.read_text() == "0"
 
 
+def test_an_exit_code_beyond_1_is_incomplete_even_when_only_the_expected_failure_is_listed(tmp_path, monkeypatch, capsys):
+    sha, store = head(), DirStore(tmp_path / "store")
+    golden = fake_result(sha, 1, 1, [shard_run.EXPECTED], [(shard_run.EXPECTED, "golden")], tier="full", exit_code=2)
+    assert "exit code 2 is neither 0 nor 1" in shard_run.incomplete(golden)[0]
+    golden["exit_code"] = 1
+    assert shard_run.incomplete(golden) == []
+    golden["exit_code"], golden["failures"] = 1, []
+    assert "exit code 1 with no failure listed" in shard_run.incomplete(golden)[0]
+    golden.update(exit_code=3, failures=[{"id": shard_run.EXPECTED, "message": "golden"}])
+    store_results(store, "basesha", 1, [golden], tier="full")
+    with pytest.raises(SystemExit, match="base basesha is incomplete"):
+        shard_run.load_base(store, "basesha", "full")
+    store_results(store, sha, 1, [golden], tier="full")
+    args = ["rerun", "--sha", sha, "--tier", "full", "--shards", "1", "--store", str(tmp_path / "store")]
+    with pytest.raises(SystemExit, match="incomplete shards"):
+        shard_run.main(args)
+
+
+def test_write_times_refuses_an_unfinished_shard_or_unexpected_failures(tmp_path, monkeypatch, capsys):
+    sha, store = head(), DirStore(tmp_path / "store")
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a"])
+    monkeypatch.setattr(shard_run, "merge_tables", lambda results: pytest.fail("merged"))
+    result = fake_result(sha, 1, 1, ["t.py::a"], ran=[])
+    result["tables_written"] = True
+    store_results(store, sha, 1, [result])
+    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
+    assert "refused: shards 1/1 are incomplete" in capsys.readouterr().out
+    result.update(ran=["t.py::a"], failures=[{"id": "t.py::a", "message": "x"}], exit_code=1)
+    store_results(store, sha, 1, [result])
+    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
+    assert "refused: 1 unexpected failures" in capsys.readouterr().out
+
+
 def test_write_times_refuses_an_incomplete_or_unclean_run_or_a_shard_without_tables(tmp_path, monkeypatch, capsys):
     sha, store = head(), DirStore(tmp_path / "store")
     one, two = fake_result(sha, 1, 2, ["t.py::a"]), fake_result(sha, 2, 2, ["t.py::b"])
@@ -397,10 +445,10 @@ def test_table_rows_report_the_changed_rows_then_restore_the_tables(tmp_path, mo
     for command in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
         subprocess.run(["git", *command], cwd=tmp_path, check=True)
     monkeypatch.setattr(shard_run, "ROOT", tmp_path)
-    assert shard_run.table_rows() == {"file_times": {}, "file_memory": {}, "tables_written": False}
+    assert shard_run.table_rows(False) == {"file_times": {}, "file_memory": {}, "tables_written": False}
     (tmp_path / shard_run.TABLES[0]).write_text('{"tests/test_a.py": 2.0, "tests/test_b.py": 3.0}')
-    assert shard_run.table_rows() == {"file_times": {"tests/test_a.py": 2.0, "tests/test_b.py": 3.0},
-                                      "file_memory": {}, "tables_written": True}
+    assert shard_run.table_rows(True) == {"file_times": {"tests/test_a.py": 2.0, "tests/test_b.py": 3.0},
+                                          "file_memory": {}, "tables_written": True}
     assert (tmp_path / shard_run.TABLES[0]).read_text() == '{"tests/test_a.py": 1.0}'
 
 

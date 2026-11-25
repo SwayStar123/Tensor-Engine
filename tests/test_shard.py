@@ -318,7 +318,7 @@ def test_the_memory_writer_keeps_all_skipped_files_and_prunes_deleted_files(tmp_
         file_reports[-1].user_properties.append((PEAK_RSS, peak))
         for rep in file_reports:
             plugin.pytest_runtest_logreport(rep)
-    session = SimpleNamespace(config=SimpleNamespace(get_terminal_writer=lambda: None))
+    session = SimpleNamespace(config=SimpleNamespace(get_terminal_writer=lambda: SimpleNamespace(line=lambda *args, **kwargs: None)))
     assert plugin.refusal(pytest.ExitCode.OK) == ""
     plugin.pytest_sessionfinish(session, pytest.ExitCode.OK)
     assert json.loads(memory.read_text()) == {"tests/test_skipped.py": 8.0, "tests/test_ran.py": 4.2}
@@ -340,7 +340,7 @@ def test_a_shard_never_lowers_the_peak_of_a_file_split_across_machines(tmp_path,
         for rep in file_reports:
             plugin.pytest_runtest_logreport(rep)
     stash = {SHARD_PLAN: {"split": {"tests/test_split.py": ["test_a", "test_b"]}}}
-    plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(get_terminal_writer=lambda: None, stash=stash)),
+    plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(get_terminal_writer=lambda: SimpleNamespace(line=lambda *args, **kwargs: None), stash=stash)),
                                 pytest.ExitCode.OK)
     assert json.loads(memory.read_text()) == {"tests/test_split.py": 5.0, "tests/test_whole.py": 1.0}
 
