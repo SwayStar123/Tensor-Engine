@@ -33,6 +33,9 @@ from tests.slope_null import expected_miss
 
 VOCAB = 4096
 SEEDS = 16      # draws of the weights behind an executed statistic: its band is read from their spread
+POSITIONS = 8       # tokens per sequence of an executed forward
+EMBED_DIM = 16      # width of the embedding the growth builds read
+GROWTH_SEEDS = 64   # draws for a growth whose per-draw spread (up to 0.33 relative) needs them to fit a 15% band
 # the executed growths a lineage reading misses, by graph (tests/known_misses.py)
 GROWTH_MISSES = listed("lineage growth")
 
@@ -300,7 +303,7 @@ def _gaussian_pair(f, r: float, rho: float, kinks) -> float:
     return cross / _gaussian(lambda z: f(z) ** 2, r, kinks)
 
 
-def _measured_rms(model, batch: int = 512, positions: int = 8) -> dict[str, list[float]]:
+def _measured_rms(model, batch: int = 512, positions: int = POSITIONS) -> dict[str, list[float]]:
     """The executed module's RMS of every tensor at init (per layer), over a random batch."""
     from tensor_engine.validate import draw_inputs
     model.tape = []
@@ -1433,7 +1436,7 @@ def _growth_squares(g, derivation, out: str, ref: str, sizes: dict, const: dict 
         for seed in range(draws):
             torch.manual_seed(seed)
             model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                               Shape({"vocab": 256, "d": 16, "c": 16, **sizes}, {"width": ratio}, {})).double()
+                               Shape({"vocab": 256, "d": EMBED_DIM, "c": 16, **sizes}, {"width": ratio}, {})).double()
             for name, value in (const or {}).items():
                 model.params[model.key(name, 0)].data.fill_(value)
             measured = _measured_rms(model, batch=4)
@@ -1446,6 +1449,13 @@ def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None =
     """The executed growth of rms(out) / rms(ref) between the width ``ratios``, its square averaged over ``draws``."""
     small, large = _growth_squares(g, derivation, out, ref, sizes, const, draws, ratios)
     return math.sqrt(large.mean() / small.mean())
+
+
+def _gram_noise(positions: int, d: int) -> float:
+    """k in (1 + k / C) for E S^2 of the position Gram S_pq = sum_c (w_c . x_p)(w_c . x_q) of C Gaussian columns w_c over
+    iid Gaussian rows x_p in R^d (an odd scale leaves its square alone): the diagonal has E|x|^4 (1 + 2 / C) C^2 sigma^4,
+    a pair E(x_p . x_q)^2 C^2 + (E|x_p|^2 |x_q|^2 + E(x_p . x_q)^2) C, so k is the 1 / C coefficient over the constant."""
+    return ((positions + 1) + (positions + 3) / d) / (1 + (positions + 1) / d)
 
 
 def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None,
@@ -1717,7 +1727,9 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     g.loss(g.linear(summed, vocab, "head"))
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
-    _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"a": 16, "b": 16, "e": 16, "h": 4, "one": 1})
+    noise = _gram_noise(POSITIONS, EMBED_DIM) if build in (_scaled_self, _repeated_self) else 0.0
+    _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"a": 16, "b": 16, "e": 16, "h": 4, "one": 1},
+              noise=noise)
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
     assert verdict.coherent == (verdict.over if coherent else ())
 
@@ -1785,7 +1797,8 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
     derivation = derive_for(g, ADAM)
     assert dict((t.name, dims) for t, dims in derivation.assumptions.init_coherent).get("summed", ()) == tuple(coherent)
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
-    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16})
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16},
+              draws=GROWTH_SEEDS)
 
 
 
@@ -1827,7 +1840,7 @@ def test_a_mix_of_a_map_with_its_product_by_a_copy_along_b_is_coherent_along_b()
     assert [d.name for d in verdict.coherent] == ["b"]
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["v"]).get("width")
-    _grows_as(8 ** float(exponent), g, derivation, "summed", "v", {"c": 16, "b": 16, "h": 2})
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "v", {"c": 16, "b": 16, "h": 2}, draws=GROWTH_SEEDS)
 
 
 def _attention_rereading_its_key(reread: bool):
@@ -1858,7 +1871,7 @@ def test_a_query_read_through_attention_scores_over_the_key_is_a_clt_sum_with_it
     derivation = derive_for(traced.graph, ADAM)
     exponent = (derivation.forward["matmul_2"] - derivation.forward["matmul_1"]).get("width")
     _grows_as(16 ** float(exponent), traced.graph, derivation, "matmul_2", "matmul_1", traced.base_sizes,
-              ratios=(4, 64))
+              ratios=(4, 64), draws=GROWTH_SEEDS)
 
 
 def test_a_score_summed_by_a_feature_reduce_dilutes_its_reads_as_a_contract_does():
@@ -1880,7 +1893,7 @@ def test_a_score_summed_by_a_feature_reduce_dilutes_its_reads_as_a_contract_does
     derivation = derive_for(traced.graph, ADAM)
     exponent = (derivation.forward["matmul"] - derivation.forward["mul_1"]).get("width")
     _grows_as(16 ** float(exponent), traced.graph, derivation, "matmul", "mul_1", traced.base_sizes,
-              ratios=(4, 64))
+              ratios=(4, 64), draws=GROWTH_SEEDS)
 
 
 def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
@@ -1936,7 +1949,8 @@ def test_a_mix_read_clt_only_through_a_diluted_read_states_it():
     derivation = derive_for(g, ADAM)
     assert [s.statement.split(":")[0] for s in derivation.stated if s.name == DILUTED_READS.name] == ["out along d"]
     exponent = (derivation.forward["out"] - derivation.forward["w"]).get("width")
-    _grows_as(16 ** float(exponent), g, derivation, "out", "w", {"h": 2, "logits": 4}, ratios=(4, 64))
+    _grows_as(16 ** float(exponent), g, derivation, "out", "w", {"h": 2, "logits": 4}, ratios=(4, 64),
+              draws=GROWTH_SEEDS)
 
 
 def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():
@@ -2012,7 +2026,7 @@ def test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract(t_bias, s_bi
     assert verdict.coherent == ()
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
-    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2}, draws=32)
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2}, draws=GROWTH_SEEDS)
 
 
 def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c():
