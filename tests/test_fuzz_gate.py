@@ -59,8 +59,8 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
 
 def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     """`gate.slopes` on a measured graph: each quantity it judges (`gate.QUANTITIES`) has the engine slope and seed-mean
-    slope of `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side the check's
-    and its shift its crossovers' range on these ratios (`gate._shift`)."""
+    slope of `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side the
+    check's and its shift its crossovers' range on these ratios (`gate._shift`)."""
     base = {"in": 16, "hidden": 32, "out": 16}
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
