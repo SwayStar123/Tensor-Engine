@@ -924,11 +924,10 @@ def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):
 
 
 class Scalars(nn.Module):
-    """A linear map, then ``mid``, then a read-out; ``width`` is the build size."""
+    """A linear map, then ``mid`` of the width, then a read-out."""
 
     def __init__(self, width, mid):
         super().__init__()
-        self.width = width
         self.fc = nn.Linear(8, width, bias=False)
         self.mid = mid(width)
         self.head = nn.Linear(width, 4, bias=False)
@@ -937,7 +936,7 @@ class Scalars(nn.Module):
         return self.head(self.mid(self.fc(x)))
 
 
-class SlopedAct(nn.Module):
+class Act(nn.Module):
     def __init__(self, slope):
         super().__init__()
         self.slope = slope
@@ -955,29 +954,65 @@ class Scaled(nn.Module):
         return h * self.width ** 0.5
 
 
+class Resized(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+
+    def forward(self, h):
+        return h.reshape(-1, 2, self.width // 2).reshape(-1, self.width)
+
+
+class TwoAxes(nn.Module):
+    """Two independent axes: ``mid`` of the second."""
+
+    def __init__(self, a, b, mid):
+        super().__init__()
+        self.fc = nn.Linear(8, a, bias=False)
+        self.fc2 = nn.Linear(a, b, bias=False)
+        self.mid = mid(b)
+        self.head = nn.Linear(b, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.mid(self.fc2(self.fc(x))))
+
+
 def _unscaled(mid):
     traced = trace(lambda width: Scalars(width, mid), lambda model: (torch.randn(2, 8),), widths=(4, 8),
                    layouts={"x": "BF"})
-    return traced, [f for f in lint(traced) if f.kind == "width_scalar"]
+    return traced, [f for f in lint(traced) if f.kind == "size_scalar"]
 
 
-@pytest.mark.parametrize("mid, where, params", [
-    (lambda w: nn.LayerNorm(w, eps=1.0 / w), "mid.eps", ("mid.weight",)),
-    (lambda w: SlopedAct(0.01 * w / 4), "leaky_relu kwargs.negative_slope", ("fc.weight",))])
-def test_width_dependent_forward_scalar_is_flagged(mid, where, params):
+@pytest.mark.parametrize("mid, where, law, params", [
+    (lambda w: nn.LayerNorm(w, eps=1.0 / w), "mid.eps", "width^-1", ("mid.weight",)),
+    (lambda w: Act(0.01 * w / 4), "leaky_relu kwargs.negative_slope", "width^1", ("fc.weight",)),
+    # an integer scalar equal to the width at every build is no extent: no shape consumes it
+    (lambda w: nn.LayerNorm(w, eps=w), "mid.eps", "width^1", ("mid.weight",))])
+def test_size_dependent_forward_scalar_is_flagged(mid, where, law, params):
     """A scalar the forward changes with the width that a rule reads off the base build alone is recorded with its
     power law, and linted as the derivation of a different function."""
     traced, (finding,) = _unscaled(mid)
     (record,) = traced.unscaled
-    assert record.where.startswith(where.split()[0]) and tuple(record.law.exponents) == ("width",)
-    assert finding.params == params and "a power law width^" in finding.reason
+    assert record.where == where and dict(record.law.exponents) == {"width": Fraction(law.split("^")[1])}
+    assert finding.params == params
+    assert f"a power law {law}, but a rule reads it off the base build only" in finding.reason
     assert f"the graph holds {record.law.values[0]!r} at every size" in finding.reason
 
 
-@pytest.mark.parametrize("mid", [lambda w: nn.LayerNorm(w, eps=1e-5), lambda w: SlopedAct(0.01),
-                                 lambda w: Scaled(w), lambda w: nn.Identity()])
+def test_a_scalar_of_a_second_axis_is_flagged_by_its_axis():
+    """The kind covers every scaling axis: the law names the axis the number follows."""
+    traced = trace(lambda a, b: TwoAxes(a, b, lambda n: nn.LayerNorm(n, eps=1.0 / n)),
+                   lambda model: (torch.randn(2, 8),), None, {"x": "BF"}, axes={"a": (4, 8), "b": (4, 8)})
+    (record,) = traced.unscaled
+    assert record.where == "mid.eps" and dict(record.law.exponents) == {"b": Fraction(-1)}
+    (finding,) = [f for f in lint(traced) if f.kind == "size_scalar"]
+    assert finding.params == ("mid.weight",) and "a power law b^-1" in finding.reason
+
+
+@pytest.mark.parametrize("mid", [lambda w: nn.LayerNorm(w, eps=1e-5), lambda w: Act(0.01), lambda w: Scaled(w),
+                                 lambda w: Resized(w), lambda w: nn.Identity()])
 def test_fixed_scalars_carried_scales_and_extents_are_not_flagged(mid):
     """A constant eps or slope, a width multiplier the trace reads in every build, and the width-sized extents
-    (normalized shape, reshape sizes) are not unscaled."""
+    (normalized shape, reshape and expand sizes) are not unscaled."""
     traced, found = _unscaled(mid)
     assert not traced.unscaled and not found

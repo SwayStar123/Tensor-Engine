@@ -336,7 +336,7 @@ whose data exposure vanishes along a ray (routed experts as N grows with k fixed
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
 from per-primitive rescaling rules checked on the executed ops); undetermined coefficients. A trace also warns
-(`width_scalar`) of a forward number that changes with the build size (a norm eps, an activation slope) but that a rule
+(`size_scalar`) of a forward number that changes with a scaling axis (a norm eps, an activation slope) but that a rule
 reads off the base build alone, so the graph holds its base value (`Traced.unscaled`).
 
 `lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)

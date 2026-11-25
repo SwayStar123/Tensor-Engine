@@ -676,7 +676,7 @@ class Traced:
     # every quantity the builder read from the probe builds: (where, its value in each probe, its law; None: fixed)
     reads: tuple = ()
     # the forward's numbers a rule reads off the base build alone that change with the build size: the graph holds
-    # their base value (`lint`'s width_scalar)
+    # their base value (`lint`'s size_scalar)
     unscaled: tuple[Unscaled, ...] = ()
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
@@ -4720,23 +4720,25 @@ class _Builder:
             if 0 in read and len(read) < builds:
                 name = f"{where}.{slot}" if kind == "setting" else f"{where} {'.'.join(map(str, slot))}"
                 self.compare(name, [self.read_log.value(kind, where, slot, k, self.raw_modules) for k in range(builds)],
-                             (kind, where))
+                             (kind, where), kind == "arg" and len(slot) > 2)
 
-    def compare(self, name: str, values: list, reading: tuple[str, str] | None = None) -> None:
+    def compare(self, name: str, values: list, reading: tuple[str, str] | None = None, nested: bool = False) -> None:
         """``values`` of the reading ``name`` in each build; ``reading``: its (kind, where) if read off the base build
-        alone, whose moving numbers are not a traced size (`unscaled`)."""
+        alone, ``nested`` if an entry of a sequence. A number it moves with the build size is recorded as unscaled
+        unless it is an extent: an entry of a sequence, or an argument of a shape op (`SHAPE_ONLY`)."""
         if all(isinstance(value, fx.Node) for value in values):
             return
         self.current_node = name
         if all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in values):
             law = self.law(values)
-            sizes = all(isinstance(v, numbers.Integral) for v in values) and tuple(values) in self.dims
-            if reading and law.exponents and not sizes:
-                self.unscaled.append(Unscaled(name, self.reading_tensors(*reading), law))
+            if reading and law.exponents and not nested:
+                nodes = self.reading_nodes(*reading)
+                if not any(op_key(node) in SHAPE_ONLY for node in nodes):
+                    self.unscaled.append(Unscaled(name, self.node_tensors(nodes), law))
             return
         if all(isinstance(v, (tuple, list)) and len(v) == len(values[0]) for v in values):
             for slot in zip(*values):
-                self.compare(name, list(slot), reading)
+                self.compare(name, list(slot), reading, True)
             return
         labels = ["a probe build"] * (self.probe_count - 1) + [label for label, _ in self.targets]
         for label, value in zip(labels, values[1:], strict=True):
@@ -4744,10 +4746,12 @@ class _Builder:
                 raise FrontendError(f"{name}: {label} reads {value!r}, the base build {values[0]!r}")
         self.reads.append((name, tuple(values[:self.probe_count]), None))
 
-    def reading_tensors(self, kind: str, where: str) -> tuple[str, ...]:
-        """The tensors of the base nodes that read a module setting (``where``: its path) or a node's argument."""
-        nodes = [n for n in self.gms[0].graph.nodes if n.name == where or (kind == "setting" and n.op == "call_module"
-                                                                           and n.target == where)]
+    def reading_nodes(self, kind: str, where: str) -> list[fx.Node]:
+        """The base build's nodes that read a module setting (``where``: its path) or a node's argument."""
+        return [n for n in self.gms[0].graph.nodes
+                if n.name == where or (kind == "setting" and n.op == "call_module" and n.target == where)]
+
+    def node_tensors(self, nodes: list[fx.Node]) -> tuple[str, ...]:
         values = (self.values.get(n.name) for n in nodes)
         return tuple(sorted({v.tensor.name for v in values if isinstance(v, Value) and v.tensor is not None}))
 
