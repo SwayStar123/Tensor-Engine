@@ -1194,14 +1194,14 @@ class SecondMoment(Choice):
             state["v"] = torch.zeros_like(self.mean(g))
 
     def update(self, g, state: dict, b2: float, eps: Callable | None):
-        """Update the statistics with g (``eps``: given the operand it is added to, the eps added to g^2 first, else
-        None); return the uncorrected V, broadcastable to g."""
+        """Update the statistics with g (``eps``: given the operand it is added to, or a thunk for it, the eps added to
+        g^2 first, else None); return the uncorrected V, broadcastable to g."""
         import torch
 
         if self is SecondMoment.ENTRY:
             state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
             # v + (1 - b2) eps is eps added to this step's g^2 before the average: eps is compared with g^2
-            return state["v"] if eps is None else state["v"].add_(eps(g * g) * (1 - b2))
+            return state["v"] if eps is None else state["v"].add_(eps(lambda: g * g) * (1 - b2))
         square = g * g
         if eps is not None:
             square = square + eps(square)

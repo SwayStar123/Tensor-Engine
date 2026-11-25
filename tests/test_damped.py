@@ -196,17 +196,22 @@ def test_the_limiting_unit_is_kept():
     inf = math.inf
     assert validate.limiting_unit([(0.3, inf, inf), (inf, 0.2, inf), (inf, 0.4, inf), (inf, inf, inf)]) == (
         [0.3, 0.2, 0.4, 0.0], True)
+    # partial coverage: the shared unit has held-out support, the rarer more damped one none: flagged
+    assert validate.limiting_unit([(1.0, inf), (1.0, 0.01)]) == ([1.0, 1.0], True)
 
 
 @pytest.mark.parametrize("wide, size, unmeasured", [
-    ([None, None], math.inf, set()),                                    # zero in float64: cancelled
-    ([validate.AtRoundoff(1e-14), None], math.inf, set()),              # at float64's roundoff: cancelled
-    ([6e-8, 9e-8], 6e-8, set()),                # resolved in float64 (below half its float32 value): real, gated
-    ([validate.AtRoundoff(1e-14), 9e-8], math.inf, {("w", 1)}),         # cancelled at one step only: unmeasured
-    ([None, None, 0.5], math.inf, {("w", 1)})])     # unit 0 moved: another path (a fresh top-k), unmeasured
+    ([None, None], math.inf, set()),                        # zero in float64: cancelled
+    ([1e-14, None], math.inf, set()),                       # shrunk with the precision: cancelled
+    ([1.7e-7, 2.1e-7], 1.7e-7, set()),                      # stable across the precisions: real, gated
+    ([validate.AtRoundoff(1.8e-7), validate.AtRoundoff(2e-7)], 1.8e-7, set()),     # stable, tiny beside its peers
+    ([6e-8, 9e-8], math.inf, {("w", 1)}),                   # changed, not by the precision: unmeasured
+    ([1e-14, 2e-7], math.inf, {("w", 1)}),                  # cancelled at one step only: unmeasured
+    ([None, None, 0.5], math.inf, {("w", 1)})])             # unit 0 moved: another path (a fresh top-k), unmeasured
 def test_a_unit_at_roundoff_is_read_again_in_float64(wide, size, unmeasured):
-    """`resolved_roundoff`: a float32 unit at roundoff at steps 0 and 1 is an exact cancellation only at float64's
-    roundoff (or zero) on the same execution path, real where float64 resolves it, else unmeasured."""
+    """`resolved_roundoff`: a float32 unit at roundoff at steps 0 and 1 is an exact cancellation where it changes with
+    the precision, real where it is stable across them (however small beside its peers), else unmeasured; on another
+    execution path, unmeasured."""
     sizes, roundoff = {"w": [1.0, math.inf]}, {"w": {1: {0: 1.8e-7, 1: 2e-7}}}
     narrow = [{"w": [1.0, validate.AtRoundoff(low)]} for low in (1.8e-7, 2e-7)]
     moved = len(wide) == 3
@@ -242,17 +247,54 @@ def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer(
     assert parameterize(d, ADAM)["read_dec"].eps.get("enc") == Fraction(1, 2)
 
 
-def test_eps_reads_the_noise_a_pool_leaves_its_readout():
-    """After a pool the readout's gradient is a mean over B T / r positions: at init its noise, one use's over sqrt(P),
-    sets the gradient along compression (`solve.labelled_eps_readings`), as it does for the parameters the pool's logits
-    centre (`Pool.noise_positions`). Their damped rows are two-sided, carry no deviation, and pass."""
+def test_eps_reads_a_centred_gradients_noise_and_leaves_an_open_mean_one_sided():
+    """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of K terms is max(m, s K^-1/2). The parameters a pool's logits centre have
+    m = 0 at init, so their eps reads the noise over B x the pool's count (`Pool.centred_params`): two-sided rows, no
+    deviation, passing. The readout after the pool has m open: its row is a lower bound naming it, and passes."""
     from tensor_engine.primitives.pool import Pool
     case = Pool().conformance_case()
     checks = case.measure("compression", ADAM)
     rows = {c.name: c for c in _damped(checks) if c.name in ("W_out", "W_z", "pooled_bias")}
-    assert len(rows) == 3 and all(c.bound is None and c.expected is None for c in rows.values())
+    assert all(rows[name].bound is None and rows[name].expected is None for name in ("W_z", "pooled_bias"))
+    assert rows["W_out"].bound.side == "lower" and "is not derived" in rows["W_out"].incomplete
     level = ERROR_RATE / n_tests(checks)
     assert all(c.failure(case.allowance, level) is None for c in rows.values())
+
+
+def _pooled(squash: bool = False, twice: bool = False):
+    """A dense input pooled over blocks growing along compression (``twice``: pooled again), read out (``squash``:
+    through a sigmoid, an O(1) common input)."""
+    g = Graph()
+    feats, d = g.dim("feats"), g.dim("d", width=1)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    y = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), g.dim("block", compression=1), "pooled")
+    if twice:
+        y = g.pool(g.linear(y, d, "W_v2"), g.linear(y, d, "W_z2", zero_init=True), g.dim("block2", compression=1),
+                   "pooled2")
+    g.loss(g.linear(g.act(y, "sigmoid") if squash else y, g.dim("classes"), "W_out"))
+    return g
+
+
+def test_a_pools_noise_is_read_at_its_own_count_and_only_where_the_mean_is_zero():
+    """The noise term enters only for a centred gradient, at the centring pool's own count: a second pool's logits
+    read B T / (r1 r2), 1 above their coherent reading along compression where the first's read 1/2. A readout behind
+    a sigmoid (an O(1) common input, its mean not derived) gets no noise term: its readings stay one use's, flagged."""
+    from tensor_engine.counts import position_counts
+    from tensor_engine.solve import _at_other_scale, executed_eps_readings
+    d = derive_for(_pooled(twice=True), ADAM)
+    other, counts = _at_other_scale(d), position_counts(d.graph)
+    readings = executed_eps_readings(d, ADAM, ["W_z", "W_z2"], frozenset())[0]
+    for name, pool, along in (("W_z", "pooled", Fraction(1, 2)), ("W_z2", "pooled2", Fraction(1))):
+        shift = counts[pool].scale * Fraction(-1, 2)
+        assert shift.get("compression") == along
+        coherent = {d.assumptions.gradient_scale.value: d.params[name].grad,
+                    other.assumptions.gradient_scale.value: other.params[name].grad}
+        assert {r.scale: r.gradient for r in readings[name] if r.scale} == {
+            scale: g + shift for scale, g in coherent.items()}
+    squashed = derive_for(_pooled(squash=True), ADAM)
+    out = executed_eps_readings(squashed, ADAM, ["W_out"], frozenset())[0]["W_out"]
+    assert all(r.open_mean is not None for r in out)
+    assert {r.gradient for r in out if r.scale == "training"} == {squashed.params["W_out"].grad}
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
@@ -407,6 +449,24 @@ def test_a_training_scale_run_observes_only_the_steps_it_executes():
         (row,) = (c for c in _damped(checks) if c.name == "W_r")
         assert row.bound.side == "lower" and row.incomplete and row.ceiling == pytest.approx(0.5)
         assert row.failure(ALLOWANCE, ERROR_RATE / n_tests(checks)) is None
+
+
+def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
+    """`validate.compare` given `measure`'s data at step 3 sides its damped rows by steps 1..3, the history the
+    statistic is the smallest over (`smallest_damped`), and reproduces `conformance`'s rows there."""
+    kwargs = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=4)
+    d, rules, data, executed = validate.measure(mlp(), ADAM, "width", step=3, base_depth={}, **kwargs)
+    covered, bounds = [], validate.damped_bounds
+
+    def spied(*args):
+        covered.append(args[4].steps)
+        return bounds(*args)
+    monkeypatch.setattr(validate, "damped_bounds", spied)
+    rows = validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules, step=3, first_step=None,
+                            optimizer=ADAM, row_keyed=executed.row_keyed)
+    assert covered == [3] and executed.steps == 3
+    direct = conformance(mlp(), ADAM, "width", step=3, **kwargs)
+    assert [str(c) for c in _damped(rows)] == [str(c) for c in _damped(direct)] and _damped(rows)
 
 
 def test_an_undamped_optimizer_has_no_damped_rows():

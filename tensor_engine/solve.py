@@ -3120,13 +3120,15 @@ class EpsReading(NamedTuple):
     """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
     onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
     whole parameter (``slice`` None) or of its row slice ``slice``; ``smallest_layer``: moved to a block parameter's
-    smallest layer, a bound on it, under this premise (`Primitive.layer_spread`)."""
+    smallest layer, a bound on it, under this premise (`Primitive.layer_spread`); ``open_mean``: the shrinking count of
+    positions its init gradient's mean is not derived over, along whose axes no step reading is the executed step's."""
     gradient: Mono | Envelope | None
     scale: str | None = None
     step: int | None = None
     bracket: str | None = None
     slice: str | None = None
     smallest_layer: Stated | None = None
+    open_mean: Mono | None = None
 
 
 def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
@@ -3149,8 +3151,10 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         return None
     slices = parts.slices_of(d.graph)
     counts = position_counts(d.graph)
-    centred = [(name, positions) for op in d.graph.ops
-               for name, positions in primitives.of(op).noise_positions(op, d.graph).items()]
+    # a gradient an op centres over the groups its outputs read: mean zero at init, its noise over B x the op's own
+    # output count (claims.SUM_OF_MEAN_PLUS_NOISE with m = 0; a second pool's T / (r1 r2))
+    centred = [(name, count.scale) for op in d.graph.ops for name in primitives.of(op).centred_params(op, d.graph)
+               if (count := absolute(counts.get(op.output.name))) is not None and count.source is None]
     from .roles import blocks       # (roles imports the primitives, as this module does)
     layered = [(op, spread) for block in blocks(d.graph).values() for op in block.ops if op.param is not None
                if (spread := primitives.of(op).layer_spread(op, tuple(block.ops), d.graph)) is not None]
@@ -3178,14 +3182,18 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         readings += [EpsReading(step[name], step=k, bracket=bracket)
                      for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
                      for k, step in enumerate(steps, 1) if step[name] is not None]
-        # what the step executes: the readings are one use's coherent part (`rules.param_activation`); its noise, one
-        # use's over sqrt(P) for the P = B x positions it is the mean of independent terms over (a use's, or a group
-        # an op centres it over: `Primitive.noise_positions`), grows where those shrink and sets the gradient there
-        noise = [count.scale * Fraction(-1, 2) for op in d.graph.ops if op.param is not None and op.param.name == name
-                 if (count := absolute(counts.get(op.output.name))) is not None and count.source is None]
-        noise += [positions * Fraction(-1, 2) for centred_name, positions in centred if centred_name == name]
+        # what the step executes: one use's reading s is the mean's coherent part (`rules.param_activation`); the mean of
+        # K terms is max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE). Where an op centres it (m = 0) the noise is
+        # derived: s over sqrt(B x its count); where a use's count shrinks along an axis and m is not derived, the
+        # executed gradient rests on that open mean, so no step reading is the step's (`EpsReading.open_mean`)
+        noise = [scale * Fraction(-1, 2) for centred_name, scale in centred if centred_name == name]
+        uses = [count for op in d.graph.ops if op.param is not None and op.param.name == name
+                if (count := absolute(counts.get(op.output.name))) is not None]
+        shrinking = [count.scale for count in uses if count.source is None and not ONE.le(count.scale)]
+        open_mean = shrinking[0] if shrinking and not noise else None
         readings = [reading if reading.gradient is None else
-                    reading._replace(gradient=mono_max([reading.gradient] + [reading.gradient + n for n in noise]))
+                    reading._replace(gradient=mono_max([reading.gradient] + [reading.gradient + n for n in noise]),
+                                     open_mean=open_mean)
                     for reading in readings]
         # a block parameter's readings at its smallest layer too (`Primitive.layer_spread`): the one eps damps most
         spreads = [spread for op, spread in layered if op.param.name == name]

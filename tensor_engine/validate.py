@@ -1003,24 +1003,28 @@ def smallest_damped(steps: list[dict[str, list[tuple]]], blocks: Mapping
     return found, roundoff
 
 
+# an exact cancellation shrinks with the precision: by the float32 / float64 roundoff ratio; at least its square root
+_CANCELS = math.sqrt(torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps)
+
+
 def resolved_roundoff(sizes, roundoff, narrow: list[dict[str, list]], wide: list[dict[str, list]]) -> set[tuple]:
     """Each unit at roundoff (`smallest_damped`) read again at the same steps in float64 (``narrow``, ``wide``: each
     step's `damped_units` in float32 and float64), where the rerun took the same path: the same units live, each
-    resolved one equal to 1e-3. There, at float64's roundoff too (or zero) at every such step it is an exact
-    cancellation and damps nothing; resolved in float64 at every such step it is real, and ``sizes`` takes its smallest
-    (an over-damped unit is gated). Else, or on another path (a top-k selecting afresh), it stays unmeasured. Returns
-    the (parameter, unit) pairs unmeasured."""
+    resolved one equal to 1e-3. A cancellation changes with the precision: zero in float64, or shrunk by at least
+    `_CANCELS`, at every such step, it damps nothing. A value stable across the precisions (within a factor 2) is real,
+    however small beside its peers, and ``sizes`` takes its smallest (an over-damped unit is gated). Else, or on another
+    path (a top-k selecting afresh), it stays unmeasured. Returns the (parameter, unit) pairs unmeasured."""
     unmeasured = set()
     for name, units in roundoff.items():
         for unit, by_step in units.items():
             if not all(_same_path(narrow[k][name], wide[k][name]) for k in by_step):
                 unmeasured.add((name, unit))
                 continue
-            again = [wide[k][name][unit] for k in by_step]
-            if all(value is None or isinstance(value, AtRoundoff) for value in again):
+            again = {k: wide[k][name][unit] for k in by_step}
+            if all(again[k] is None or again[k] <= _CANCELS * low for k, low in by_step.items()):
                 continue
-            if all(value is not None and not isinstance(value, AtRoundoff) for value in again):
-                sizes[name][unit] = min(sizes[name][unit], *again)
+            if all(again[k] is not None and low / 2 <= again[k] <= 2 * low for k, low in by_step.items()):
+                sizes[name][unit] = min(sizes[name][unit], *map(float, again.values()))
             else:
                 unmeasured.add((name, unit))
     return unmeasured
@@ -1051,7 +1055,8 @@ def limiting_unit(per_seed: list[tuple[float, ...]]) -> tuple[list[float], bool]
     """A parameter's damped statistic per seed: its limiting unit's, of those it damps the smallest on the other seeds'
     mean (held out from the value it selects; a per-seed min would be an order statistic of the units' noise, moving
     with their count); 0 where no unit damped anything. A seed whose live units no other seed damps (a sparse top-k)
-    reads its own smallest, and the second value says so: no held-out choice there."""
+    reads its own smallest; the second value says whether any seed has a live unit no other seed damps below the unit
+    it reads (a potentially limiting unit no held-out choice covers)."""
     if len({len(units) for units in per_seed}) != 1:
         raise UnsupportedMeasurementError(f"a different number of damped units per seed: {per_seed}")
     values = np.array(per_seed)
@@ -1061,10 +1066,10 @@ def limiting_unit(per_seed: list[tuple[float, ...]]) -> tuple[list[float], bool]
         live = np.where(np.isinf(others), np.nan, others)       # each unit's mean over the seeds it damps in
         counts = (~np.isnan(live)).sum(axis=0)
         means = np.where(np.isinf(units) | (counts == 0), math.inf, np.nansum(live, axis=0) / np.maximum(counts, 1))
-        unit = int(np.argmin(means))
-        if means[unit] == math.inf and not np.all(np.isinf(units)):
-            uncovered = True
-            unit = int(np.argmin(units))
+        live, chosen = np.isfinite(units), np.isfinite(means)
+        unit = int(np.argmin(means if chosen.any() else units))
+        # a live unit no other seed damps, below the one read (or none chosen at all), may be the limiting one
+        uncovered |= bool((live & ~chosen & (np.array(units) < units[unit])).any() or live.any() and not chosen.any())
         found.append(0.0 if np.isinf(units[unit]) else units[unit])
     return found, uncovered
 
@@ -1245,8 +1250,9 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
             continue
         observed: dict[int, dict[str, list]] = {}       # per executed step, per bracket
         for reading in readings:
-            # a bound on the smallest layer is no reading the run makes
-            if not reading.smallest_layer and reading.step is not None and reading.step <= executed.steps:
+            # a bound on the smallest layer, or a step whose init mean is open along the axis, is no reading the run makes
+            if (not reading.smallest_layer and (reading.open_mean is None or reading.open_mean.get(axis) == 0)
+                    and reading.step is not None and reading.step <= executed.steps):
                 observed.setdefault(reading.step, {}).setdefault(reading.bracket, []).append(reading.gradient)
         step_eps = {k: [at(mono_min(grads)) for grads in by.values()] for k, by in observed.items()
                     if set(by) == {"aligned", "lower"}}
@@ -1254,8 +1260,11 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
             found[name] = (None, None, None)
             continue
         sizing = sorted({_reading_label(reading) for reading in readings if at(reading.gradient) <= slope + 1e-9})
+        shrinking = next((r.open_mean for r in readings if r.open_mean is not None and r.open_mean.get(axis)), None)
         found[name] = (Bound(LOWER, f"eps is sized on {'; '.join(sizing)}"),
                        min((max(values) for values in step_eps.values()), default=None),
+                       f"its init gradient's mean over positions shrinking as {shrinking} is not derived (the mean of "
+                       "its terms against their noise, claims.SUM_OF_MEAN_PLUS_NOISE)" if shrinking is not None else
                        f"its sizing reading ({'; '.join(sizing)}) is not one of steps 1..{executed.steps}")
     return found
 
@@ -1835,11 +1844,12 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
     the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`); damped
-    rows need the ``optimizer`` whose eps they check and the measurement's ``row_keyed`` (`Executed.row_keyed`)."""
+    rows need the ``optimizer`` whose eps they check and the measurement's ``row_keyed`` (`Executed.row_keyed`); their
+    statistic is the smallest over steps 1..``step`` (`smallest_damped`), the coverage `damped_bounds` reads."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, row_keyed, optimizer)
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, row_keyed, optimizer, step)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)
 

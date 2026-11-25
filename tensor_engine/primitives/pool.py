@@ -163,10 +163,9 @@ class Pool(Primitive):
     def gradient_positions(self, op, graph):
         return graph.positions - semantics.quantity(SIZE, op)          # T / r blocks
 
-    def noise_positions(self, op, graph):
-        """A gradient through the logits, p_j (v_j - out) g, is centred over each block: its mean over the T / r
-        blocks is noise at init (`_through_logits`)."""
-        return dict.fromkeys(_through_logits(graph, op), self.gradient_positions(op, graph))
+    def centred_params(self, op, graph):
+        """A gradient through the logits, p_j (v_j - out) g, is centred over each block (`_through_logits`)."""
+        return tuple(_through_logits(graph, op))
 
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the

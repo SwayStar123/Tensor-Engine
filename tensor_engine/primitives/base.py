@@ -541,10 +541,11 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
-    def noise_positions(self, op: Op, graph) -> dict[str, Mono]:
-        """The parameters whose gradient this op makes, at init, a mean of independent terms over these positions per
-        example (it centres them over groups), beside their uses' own positions (`solve.labelled_eps_readings`)."""
-        return {}
+    def centred_params(self, op: Op, graph) -> tuple[str, ...]:
+        """The parameters whose gradient this op centres over each group its output position reads, so that at init its
+        mean over those positions is zero (claims.SUM_OF_MEAN_PLUS_NOISE with m = 0): noise over B x the output's
+        count (`solve.labelled_eps_readings`)."""
+        return ()
 
     def layer_spread(self, op: Op, block: tuple[Op, ...], graph) -> tuple[Mono, Stated] | None:
         """In a repeated ``block`` (its ops): how far below its representative layer's gradient (the one the rules
