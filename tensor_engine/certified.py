@@ -179,9 +179,10 @@ def nearest(value: Callable[[Arithmetic], Interval],
 
 
 def _toward(x, up: bool) -> float:
-    """The float nearest ``x`` (a Decimal or Fraction) on its side: up or toward 0; inf past the largest float."""
+    """The float nearest ``x`` >= 0 (a Decimal or Fraction) on its side: up or toward 0; past the largest float, inf
+    up and the largest float down."""
     if x > LARGEST:
-        return math.inf
+        return math.inf if up else float(LARGEST)
     f = float(x)
     if Fraction(f) == x:
         return f
@@ -258,8 +259,9 @@ def product(terms: list[Term]) -> float:
 
 @_memoised
 def bound(terms: list[Term], up: bool) -> float:
-    """prod x^g rounded up or toward 0 (`directed`), exact where the value is a float; inf past the float range
-    (domain: `product`). Comparisons of a float with it are then exact: no float lies between the value and it."""
+    """prod x^g rounded up or toward 0 (`directed`), exact where the value is a float; past the float range inf up and
+    the largest float down (domain: `product`). Comparisons of a float with it are then exact: no float lies between
+    the value and it."""
     if (exact := _exact_product(terms)) is not None:
         return _toward(exact, up)
     log = _product_log(terms)

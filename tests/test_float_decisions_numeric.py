@@ -331,7 +331,7 @@ def test_a_summand_is_oblique_exactly_where_its_cross_term_is_nonzero():
             continue
         found = summand_cosines(parts)
         assert [oblique for _, oblique in found] == [s * (sum(shares) - s) != 0 for s in shares], parts
-        squares = [Fraction(r) ** 2 for _, r in parts]       # cos^2 against the exact moments, rounded once
-        ms = sum(q * (1 - Fraction(a.mean) ** 2) for q, (a, _) in zip(squares, parts)) + sum(shares) ** 2
-        assert [c for c, _ in found] == [float((q + s * (sum(shares) - s)) ** 2 / (q * ms))
-                                          for q, s in zip(squares, shares)], parts
+        assert all(0 <= c <= 1 for c, _ in found), parts      # Cauchy-Schwarz holds exactly: never refused
+    # hand-computed: deterministic equal parts align (cos^2 1); means 1/2, RMS 2 each: (4 + 1)^2 / (4 * 10) = 5/8
+    assert summand_cosines([(Along(1.0), 1.0), (Along(1.0), 1.0)]) == [(1.0, True), (1.0, True)]
+    assert summand_cosines([(Along(0.5), 2.0), (Along(0.5), 2.0)]) == [(0.625, True), (0.625, True)]

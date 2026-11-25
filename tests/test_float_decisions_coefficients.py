@@ -3,6 +3,7 @@ groups' betas, `crossover`, `solve._eps_crossing`, `precision.quantity`, `tp.com
 exact rationals, over draws built to sit on and next to exact ties and float midpoints."""
 import math
 import random
+import sys
 from fractions import Fraction
 
 import mpmath
@@ -55,7 +56,9 @@ def rounded(terms, up: bool | None) -> float:
 
 
 def reference(v: mpmath.mpf, up: bool | None) -> float:
-    """``v`` rounded to nearest (half-even, None), up or down; inf past the float range."""
+    """``v`` (>= 0) rounded to nearest (half-even, None), up or down; past the largest float, down is the largest."""
+    if up is False and v > sys.float_info.max:
+        return sys.float_info.max
     f = float(v) if abs(v) < 2 ** 1024 else math.copysign(math.inf, v)
     if up is None or abs(v - mpmath.mpf(f)) <= TINY * abs(v) or math.isinf(f):
         return f
@@ -66,6 +69,8 @@ def reference(v: mpmath.mpf, up: bool | None) -> float:
 
 def exact_reference(x: Fraction, up: bool | None) -> float:
     """A rational rounded like `reference`, decided exactly."""
+    if up is False and x > sys.float_info.max:
+        return sys.float_info.max
     try:
         f = float(x)
     except OverflowError:
@@ -191,11 +196,12 @@ def test_a_scaled_crossover_is_conservative_and_exact_on_ties():
 
 
 def test_an_eps_crossing_is_rounded_down():
-    """eps^(1/e) (master: eps 1e-6, e -3/2 gave 9999.999999999995 off the reference's float; 1e-200 overflowed)."""
+    """eps^(1/e) (master: eps 1e-6, e -3/2 gave 9999.999999999995 off the reference's float; 1e-200 overflowed; a
+    value past the float range rounds down to the largest float)."""
     for eps in (1e-6, 1e-12, 1e-3, 1e-5, 1e-8, 3e-7):
         for e in (Fraction(-1, 2), Fraction(-3, 2), Fraction(-1), Fraction(-2, 3)):
             assert _eps_crossing(eps, e) == rounded([(Fraction(eps), 1 / e)], False), (eps, e)
-    assert _eps_crossing(1e-200, Fraction(-1, 2)) == math.inf
+    assert _eps_crossing(1e-200, Fraction(-1, 2)) == sys.float_info.max
 
 
 def test_a_precision_crossing_is_rounded_down():
