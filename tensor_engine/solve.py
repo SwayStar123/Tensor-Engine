@@ -1145,9 +1145,10 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies read coherent as a
     bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a
     broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it
-    passes no unattained edge. Which claims a rule reads does not depend on the scale values, so they are evaluated at
-    O(1). The claims a backward call reads are not attributed to its results: a primitive that reads an unattained
-    claim for one input only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set
+    passes no unattained edge; a zero-init weight's input edge is unattained where only its grown part passes a
+    gradient. Which claims a rule reads does not depend on the scale values, so they are evaluated at O(1). The claims
+    a backward call reads are not attributed to its results: a primitive that reads an unattained claim for one input
+    only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set
     and enclosing `provenance.memoized` zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
     from .provenance import memoized_state, zero_params     # the copy sums' verdicts read the enclosing zero set
     same, state = rule_memo.token(a), memoized_state()
@@ -1172,6 +1173,9 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
         cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
                                                       else frozenset())
+        if p is not None and p.sigma is None:       # a weight zero at init passes a gradient only once grown
+            grown = rules.backward(op, ones, ONE, replace(p, grown=ONE), ONE if op.has_factor else None, a)
+            cut |= {i for i, (gx, gg) in enumerate(zip(gxs, grown)) if gx is None and gg is not None}
         edges |= {(id(op), i) for i in cut}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
                         if op.output in attained and i not in cut and gx is not None)

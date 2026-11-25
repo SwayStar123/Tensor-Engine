@@ -40,14 +40,15 @@ from scipy import stats
 from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
-from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
+from .bounds import LOWER, UPPER, Bound, _merged, bounds, forward_reach, rank_one_lifts
 from .calculus import Optimizer
-from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
+from .errors import REFUSALS, DerivationError, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import gradient_tracked, invariant_layers, null_blocks, onset, zero_init_params
+from .onset import (changed_alone, gradient_tracked, init_forward, invariant_layers, null_blocks, onset,
+                    zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -1243,6 +1244,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
     one_sided = bounds(d, grads, axis, executed.first_step)
+    zero = zero_init_params(d)
+    grown_reads = forward_reach(d.graph, lambda op: (op.param.name,) if op.param and op.param.name in zero else ())
+    at_init = cache(lambda: init_forward(d))
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -1270,7 +1274,16 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
                 continue        # by convention the engine reports a zero-init parameter's grown size
-            m = d.forward.get(name)
+            if name not in grown_reads:
+                m = d.forward.get(name)
+            else:       # measured at init, where the derived forward reads the weight's grown part
+                try:
+                    m = at_init()[name]
+                except DerivationError as error:
+                    checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+                                        undetermined=f"its forward at init (`onset.init_forward`) does not evaluate: "
+                                                     f"{type(error).__name__}: {error}"))
+                    continue
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
@@ -2274,11 +2287,18 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
 def _structural_zeros(graph):
     """Whether onset predicts a measurement identically zero at the first step."""
     o = onset(graph, strict=False)
+    loss = [t.name for t in graph.loss_inputs]
+
+    @cache
+    def reaches(n: str, uses: bool) -> bool:    # a first step moving n alone changes its uses' outputs, or the loss's
+        alone = changed_alone(graph, n)
+        return any(alone[t] for t in ([op.output.name for op in param_uses(graph, n)] if uses else loss))
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
-             "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1}
-    first["step"] = first["own"] = first["param"]      # a class's own step moves nothing where its update is zero
-    first["init"] = lambda n: False     # a zero init is not measured (`_module_measure`)
-    first["decay"] = lambda n: False    # a nonzero weight decays (a zero one is not measured, `_class_changes`)
+             "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1,
+             "step": lambda n: o.update[n] != 1 or not reaches(n, False),
+             "own": lambda n: o.update[n] != 1 or not reaches(n, True),
+             "decay": lambda n: not reaches(n, False),     # a zero weight's is not measured (`_class_changes`)
+             "init": lambda n: False}   # a zero init is not measured (`_module_measure`)
     return lambda quantity, name: first[quantity](name)
 
 

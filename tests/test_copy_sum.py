@@ -292,6 +292,24 @@ def test_a_bound_beside_a_lower_order_attained_path_is_not_attained_executed():
         assert _executed_growth(g, at, target=target) < expected        # the bound holds, not attained
 
 
+def test_a_gradient_led_by_a_zero_init_weights_grown_part_is_not_attained():
+    """h = F.normalize(W_in x) (coordinates n^-1/2), then h + W_down relu(W_up h) with W_down zero at init (archfuzz
+    "normalised-stream layer before a residual MLP"): h's derived gradient n^-1/2 comes through W_down's grown part,
+    its identity path is n^-1; so h's and W_in's gradients are upper bounds at init (`solve._attained_by_order`). The
+    control, an rms-normalised h (unit coordinates): the identity path reaches the order, both attained."""
+    for kind, bounded in (("l2", True), ("rms", False)):
+        g = Graph()
+        n = g.dim("n", width=1, base_size=16)
+        h = g.norm(g.linear(g.input("x", g.dim("in", base_size=8)), n, "W_in"), "h", gain=False, kind=kind)
+        branch = g.linear(g.act(g.linear(h, n, "W_up"), "relu", name="a"), n, "W_down", zero_init=True)
+        g.loss(g.linear(g.add(h, branch, "y"), g.dim("out", base_size=2), "W_out"))
+        d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
+        assert ("W_in" in d.unattained_grads[0], "h" in d.unattained_grads[1]) == (bounded, bounded)
+        one_sided = set(bounds(d, d, "width", None))
+        assert ({("grad", "h"), ("param", "W_in")} <= one_sided, ("grad", "h") in one_sided) == (bounded, bounded)
+        assert not {"W_out", "W_down"} & d.unattained_grads[0]         # their own gradients are attained
+
+
 def test_a_parameter_reaching_the_copies_through_a_stop_gradient_does_not_read_their_sum():
     """x_c copies stop_gradient(E) + F, then W_c per copy -> tanh -> loss (a bounded sum): only F's gradient reads
     it."""
