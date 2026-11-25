@@ -39,6 +39,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.concat import Concat
 from tensor_engine.primitives.expand import Expand
 from tensor_engine.primitives.softmax import ScoreRows
+from tensor_engine import roles
 from tensor_engine.rulelang import RuleSet, semantics
 from tensor_engine.rulelang.semantics import _op_env
 from tensor_engine.rules_data import DecayRadius
@@ -68,9 +69,6 @@ NOT_CHECKS = {
                                                           "producer set none, every call raises",
     "tensor_engine.rulelang.semantics:_eval_Fail": "unplantable clean case: a `Fail` node's evaluation is its "
                                                    "refusal, every call raises",
-    "tensor_engine.roles:_RoleStructure.destinations.<locals>.visit": "unplantable: a cycle is met by a recursive "
-                                                                      "visit; the outermost one starts from an "
-                                                                      "empty active set and never raises there",
     **{f"tensor_engine.rulelang.semantics:_Recorder.{name}": f"unplantable clean case: a regime declaration's "
                                                              f"recorder has no {name}, every read raises"
        for name in ("assumptions", "channel")},
@@ -803,4 +801,17 @@ REST = {
     "tensor_engine.unit_ball:UnitBall.of": _guards(UnitBall.of, ("sign", False), (("nuclear", False),)),
 }
 
-PLANTS = PROBES | RULES_DATA | UPDATE_NORMS | TAPE | RULELANG | CONCAT | LP | REST
+def _role_destinations(cycle: bool) -> dict:
+    """The MLP's first op's stream destinations; with ``cycle``, its consumer's output also consumed by itself."""
+    g = mlp()
+    structure = roles._RoleStructure(g)
+    if cycle:
+        consumer = structure.consumers[id(g.ops[0].output)][0][0]
+        structure.consumers.setdefault(id(consumer.output), []).append((consumer, 0))
+    return structure.destinations(g.ops[0])
+
+
+ROLES = {"tensor_engine.roles:_RoleStructure.destinations.<locals>.visit": Plant(
+    lambda: _role_destinations(True), lambda: _role_destinations(False), raises=ValueError)}
+
+PLANTS = PROBES | RULES_DATA | UPDATE_NORMS | TAPE | RULELANG | CONCAT | LP | REST | ROLES
