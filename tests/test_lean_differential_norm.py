@@ -17,18 +17,14 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import TOL, floats, requires_lean, runner
+from tests.lean_runner import TOL, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
 pytestmark = requires_lean
+PRIMCHECK = "primcheck_norm"
 
 EPS = 1e-12      # torch_ops.norm's default
-
-
-@pytest.fixture(scope="module")
-def lean():
-    return runner("primcheck_norm")
 
 
 def _grad(x, dy, n_over, gain, kind, eps=EPS):

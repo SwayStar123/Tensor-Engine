@@ -16,20 +16,15 @@ formula, transposition, flattening of multi-dim weights).
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
-import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import TOL, floats, requires_lean, runner
+from tests.lean_runner import TOL, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
 pytestmark = requires_lean
-
-
-@pytest.fixture(scope="module")
-def lean():
-    return runner("primcheck")
+PRIMCHECK = "primcheck"
 
 
 def test_linear(lean):

@@ -1,9 +1,8 @@
-"""`test_coupled_gate.py`'s level check at few seeds and the registered looks, on parabolas."""
 import pytest
 
-from tests.test_coupled_gate import assert_level_at_few_seeds_and_the_registered_looks
+from tests.test_coupled_gate import PARABOLA_TERMS, TAU, assert_level_at_few_seeds_and_the_registered_looks
 
 
-@pytest.mark.slow    # the registered looks through the collector at the null, ≈ 65-80 min on one cloud core
+@pytest.mark.slow
 def test_gate_pipeline_holds_its_level_at_few_seeds_and_at_the_registered_looks_on_parabolas():
-    assert_level_at_few_seeds_and_the_registered_looks((0.0, 0.0, 0.0, 0.0))
+    assert_level_at_few_seeds_and_the_registered_looks(PARABOLA_TERMS, TAU)

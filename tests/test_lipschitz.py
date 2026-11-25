@@ -34,14 +34,13 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import draw_inputs
 from tests.cached import cache
 
-from .lipschitz_harness import OpCheck
+from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, _logits, build
 from .patching import patch_claim
 from . import slope_null
 from .known_misses import listed
 from .slope_null import SETS, Mean
 
 TOL = 1 + 1e-9
-SEQ = 5
 
 
 # ----- the bound algebra ------------------------------------------------------------------------------------------
@@ -149,21 +148,6 @@ def test_activation_constants_hold_on_a_grid(name):
 def test_every_primitive_states_a_rule():
     missing = [kind for kind, p in PRIMITIVES.items() if type(p).lipschitz is Primitive.lipschitz]
     assert not missing, f"primitives without a Lipschitz rule: {missing}"
-
-
-def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None, rules=None):
-    """A float64 `GraphModel` (every growing base dim 6 unless given, a fixed one its exact extent; ``blocks`` base
-    blocks per stream) at the axes' ``ratios`` (default 1: the base shape), derived under Adam (or ``derivation``)."""
-    d = derivation or derive(graph)
-    streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
-    sizes = {name: 6 if dim.extent is None else dim.extent for name, dim in graph.dims.items()}
-    shape = Shape(sizes | dict(base or {}),
-                  {axis: 1.0 for axis in graph.scaling_axes} | dict(ratios or {}), dict.fromkeys(streams, blocks))
-    torch.manual_seed(seed)
-    return GraphModel(graph, d, parameterize(d, ADAM) if rules is None else rules, shape).double()
-
-
-HEADS = {"heads": 3, "head_dim": 2}           # merged heads fill d_model (6); rope needs an even head_dim
 
 
 def fixed_maps():
@@ -794,12 +778,6 @@ def test_every_variant_with_a_finite_rule_is_checked():
 
 
 # ----- composed certificates ----------------------------------------------------------------------------------------
-
-def _logits(model, inputs):
-    torch.manual_seed(0)
-    (y,), _ = model(None, inputs=inputs)
-    return y
-
 
 COMPOSED = [("mlp", lambda: models.mlp(depth=3, act="tanh"), None),
             ("prenorm_stack", models.prenorm_mlp_stack, None), ("gpt", models.gpt, HEADS)]
@@ -1518,7 +1496,7 @@ def test_spread_ratio_reads_the_layout_dim_order():
 def test_the_blocks_product_by_its_constant_part():
     """One block's factor c + R along depth: c = 1 with R ~ 1/L stays Theta(1) and R ~ L^(-1/2) grows faster than
     every power; c > 1 grows faster; c < 1, c = 0 (no identity path) and an undetermined Theta(1) constant (a weight
-    norm) are open; c within rounding of 1 is 1; along an axis that does not grow the stack the product is the
+    norm) are open; c is compared with 1 exactly; along an axis that does not grow the stack the product is the
     explicit one over its blocks."""
     stack = L.Stack("s", Mono.of(depth=1), 4, None, None, frozenset(), {})
     leaf = {"w": G.power(0), "v": G.power(1)}.__getitem__
@@ -1531,10 +1509,10 @@ def test_the_blocks_product_by_its_constant_part():
     assert product(2 + per_block).kind == "faster"
     assert "contract" in product(0.5 + per_block).why and "no identity path" in product(per_block).why
     assert "undetermined" in product(1 + L.symbol("w")).why
-    # constant parts that are 1 up to rounding: 1/49 * 49 is 1 - 2^-53 in floats; 0.1 + 0.2 + 0.7 (kept apart by
-    # their growth in width) sums to 1 under fsum
-    assert product(49.0 * L.least(1 / 49, L.const(5.0, Mono.of(width=1))) + per_block) == G.power(0)
-    assert product(0.1 + L.const(0.2, Mono.of(width=1)) + L.const(0.7, Mono.of(width=2)) + per_block) == G.power(0)
+    # constant parts are the exact sums of the floats: 1/49 * 49 is 1 - 2^-53, so it contracts; 0.25 + 0.25 + 0.5
+    # (kept apart by their growth in width) is exactly 1
+    assert "contract" in product(49.0 * L.least(1 / 49, L.const(5.0, Mono.of(width=1))) + per_block).why
+    assert product(0.25 + L.const(0.25, Mono.of(width=1)) + L.const(0.5, Mono.of(width=2)) + per_block) == G.power(0)
     assert product(1 + L.symbol("v"), WIDTH) == G.power(4)
 
 
@@ -1684,13 +1662,6 @@ GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WI
                ("gpt", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), False),
                ("gpt_typical", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), True),
                ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, (8, 16, 32, 64, 128), False)))]
-
-
-@cache
-def _adam_setup(builder):
-    graph = builder()
-    d = derive(graph)
-    return graph, d, parameterize(d, ADAM)
 
 
 @cache
@@ -1866,135 +1837,6 @@ def test_a_residual_multiplier_above_one_over_depth_grows_faster_than_every_powe
     for label in ("input:x", "W_e|W_e", "W_a|W_a", "W_b|W_b"):
         assert derived[label].kind == "faster" and "n^1/2 along depth=1" in derived[label].why
         assert 1 < _slope(measured, ratios, label, 0) < _slope(measured, ratios, label, 1), label
-
-
-def _norm_changes(graph, base, d, rules, ratios, seed):
-    """Per ratio, the weight norms at init, after one Adam step on one example at two positions (an aligned step), and
-    the norms of the change three steps on 4 examples make, as {symbol: norm}, the dead (`liveness`) symbols left out
-    of the steps; the last certificate and each use's (entry count, constant at init) at the last ratio."""
-    from tensor_engine.liveness import liveness
-    from tensor_engine.torch_model import param_groups
-    init, aligned, many = [], [], []
-    for ratio in ratios:
-        def fresh_model():
-            return build(graph, base, derivation=d, rules=rules, seed=seed, ratios={"width": float(ratio)})
-
-        model = fresh_model()
-        certificate = L.certify(model, SEQ)
-        uses = {s: (op, layer, model.used_parameter(op, layer).detach().clone())
-                for s, (_, op, layer) in certificate.weights.items()}
-        init.append({s: of(op).weight_norm(op, w, model.ctx) for s, (op, _, w) in uses.items()})
-        if ratio == ratios[-1]:
-            sizes = {s: (w.numel(), bool((w == w.flatten()[0]).all())) for s, (_, _, w) in uses.items()}
-        for samples, count, measured in (((1, 2), 1, aligned), ((4, SEQ), 3, many)):
-            if measured is many:
-                model = fresh_model()
-            opt = torch.optim.Adam(param_groups(model, 1e-2, 1e-8, base_betas=(0.9, 0.99)))
-            inputs = draw_inputs(model, *samples)
-            dead = set(liveness(model, inputs=inputs).dead)
-            for _ in range(count):
-                opt.zero_grad()
-                _logits(model, inputs).pow(2).mean().backward()
-                opt.step()
-            measured.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
-                             for s, (op, layer, w) in uses.items() if certificate.weights[s][0] not in dead})
-            del opt, model
-        del uses
-    return certificate, sizes, (init, aligned, many)
-
-
-NORM_CASES = {"mlp": (models.mlp, None), "gpt": (models.gpt, HEADS)}
-NORM_RATIOS = (16, 32)
-STEPS_PART = 2      # the change three steps make: the step part bounds it
-
-
-@cache
-def _norm_rows(name, first, count):
-    """{(part, symbol): (last log-slopes, one per initialisation first .. first + count - 1, `weight_scales`' exponent,
-    the use's (entry count, constant at init) at the last width)} of the live, nonzero parts: 0 the init norm, 1 one
-    aligned Adam step, `STEPS_PART`."""
-    builder, base = NORM_CASES[name]
-    graph, d, rules = _adam_setup(builder)
-    certificate, sizes, initial = _norm_changes(graph, base, d, rules, NORM_RATIOS, first)
-    runs = [initial]
-    runs.extend(_norm_changes(graph, base, d, rules, NORM_RATIOS, seed)[2]
-                for seed in range(first + 1, first + count))
-    out = {}
-    for part, scales in enumerate((G.weight_scales(certificate, d, steps=False),
-                                   *[G.weight_scales(certificate, d, init=False)] * 2)):
-        for s, scale in scales.scales.items():
-            assert not isinstance(scale, str), (s, scale)
-            measured = [run[part] for run in runs]
-            if s not in measured[0][-1]:
-                continue                                          # dead: no step
-            if scale is None:
-                assert all(m[-1][s] == 0 for m in measured), s
-                continue
-            slopes = [math.log(m[-1][s] / m[-2][s]) / math.log(NORM_RATIOS[-1] / NORM_RATIOS[-2]) for m in measured]
-            out[part, s] = np.array(slopes), float(scale.get("width")), sizes[s]
-    return out
-
-
-def _rounding(slopes, size) -> float | None:
-    """The float64 rounding bound on a last slope (a norm summing ``size`` entries errs by at most size eps relative,
-    Higham's summation bound; a slope between two widths by twice that over the log of their ratio) when ``slopes``
-    agree across initialisations within it, else None."""
-    bound = 2 * size * np.finfo(np.float64).eps / math.log(NORM_RATIOS[-1] / NORM_RATIOS[-2])
-    return bound if float(np.ptp(slopes)) <= bound else None
-
-
-def _norm_count(name):
-    """The fresh initialisations a pilot of SETS (seeds 0 .. SETS - 1) plans for every varying row
-    (`slope_null.planned`, band alone: no competing exponent)."""
-    return max(slope_null.planned(Mean.of(slopes), exponent, None)
-               for slopes, exponent, (size, _) in _norm_rows(name, 0, SETS).values() if _rounding(slopes, size) is None)
-
-
-# (case, part, symbol): last slopes off `weight_scales`' exponent beyond the band, at offsets recorded on held-out
-# initialisations 1000 on (disjoint from the pilot and the gated ones), and band-edge rows: `tests/known_misses.py`
-NORM_OFFSETS, NORM_EDGE = listed("lipschitz norm offsets"), listed("lipschitz norm edge")
-
-
-def _norm_misses(name, keys):
-    """`slope_null.misses` of the gated rows ``keys`` (their recorded offsets attached)."""
-    rows = _norm_rows(name, SETS, _norm_count(name))
-    return slope_null.misses({key: Mean.of(rows[key][0]) for key in keys}, {key: rows[key][1] for key in keys},
-                             {tuple(key): offset for (case, *key), offset in NORM_OFFSETS.items()
-                              if case == name and tuple(key) in keys})
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name", NORM_CASES)
-def test_weight_scales_match_the_measured_norms(name):
-    """`weight_scales` against weight norms measured at growing width (last log-slope, over the fresh initialisations
-    `_norm_count` plans): its init part is each use's norm at init (a zero init part is a zero norm); its step part one
-    Adam step at the derived rules on one example at two positions (lr times the sign of a rank-2 gradient: an aligned
-    step; one position would leave attention's scores untrained), and it bounds the change three steps on 4 examples
-    make (the slope is not above it). Parameters the loss is invariant to (`liveness`: attention's key bias) train on
-    rounding only and are left out of the step parts. Each slope is its exponent in its band, or at its recorded offset
-    (`NORM_OFFSETS`); `NORM_EDGE` apart. A slope that does not vary beyond float64 rounding (`_rounding`) is checked by
-    exact agreement, allowed only for the init norm of a constant-init use (a gain: nothing drawn, so the same for
-    every seed); any other quantity without spread fails."""
-    rows = _norm_rows(name, SETS, _norm_count(name))
-    gated = []
-    for key, (slopes, exponent, (size, constant)) in rows.items():
-        if (bound := _rounding(slopes, size)) is not None:
-            assert key[0] == 0 and constant, f"{key}: no spread over its initialisations, yet it is drawn: {slopes}"
-            assert np.all(np.abs(slopes - exponent) <= bound), (key, exponent, slopes, bound)
-        elif key[0] == STEPS_PART:
-            mean = Mean.of(slopes)
-            assert mean.conforms(exponent) or mean.value < exponent, (key, exponent, mean)
-        elif (name, *key) not in NORM_EDGE:
-            gated.append(key)
-    assert not _norm_misses(name, gated)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("edge", sorted(NORM_EDGE), ids=str)
-def test_weight_scales_at_the_band_edge(edge):
-    """A `NORM_EDGE` row: a strict expected miss of its gate (`slope_null.expected_miss`)."""
-    name, *key = edge
-    slope_null.expected_miss(_norm_misses(name, [tuple(key)]), f"at the band's edge ({slope_null.FINDING})")
 
 
 def test_weight_scales_read_a_flat_step_s_spectrum():

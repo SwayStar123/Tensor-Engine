@@ -25,19 +25,15 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.activations import ACTIVATIONS, key
-from tests.lean_runner import TOL, executed_activations, floats, requires_lean, runner
+from tests.lean_runner import TOL, executed_activations, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
 pytestmark = requires_lean
+PRIMCHECK = "primcheck_elementwise"
 
 EPS = 1e-12      # torch_ops.normalized_residual's default
 FNS = ["relu", "tanh", "sigmoid", "silu", "gelu"]
-
-
-@pytest.fixture(scope="module")
-def lean():
-    return runner("primcheck_elementwise")
 
 
 def _inputs(gen):
@@ -420,7 +416,7 @@ def test_normalized_residual_backward(lean):
 
 def test_lerp(lean):
     gen = torch.Generator().manual_seed(46)
-    cases, refs, grads = [], [], []
+    cases, refs = [], []
     n = 12
     # weights on both sides of torch's |w| < 1/2 switch, exactly at it, and outside [0, 1]
     w = torch.tensor([-1.5, -0.7, -0.5, -0.2, 0.0, 0.2, 0.4999999, 0.5, 0.6, 0.9, 1.0, 2.5], dtype=torch.float64)

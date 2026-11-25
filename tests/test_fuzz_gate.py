@@ -15,6 +15,7 @@ from scipy.stats import binom, binomtest
 
 from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
+from experiments.fuzz.graphs import OPTIMIZERS
 from tensor_engine import validate
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM
@@ -57,17 +58,22 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
 
 
 def test_the_statistic_is_validate_s_own_at_the_same_seeds():
-    """`gate.slopes` on a measured graph: each quantity's engine slope, bound side and seed-mean slope are those of
-    `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`)."""
+    """`gate.slopes` on a measured graph: each quantity's engine slope and seed-mean slope are those of
+    `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side the check's
+    and its shift its crossovers' range on these ratios (`gate._shift`)."""
     base = {"in": 16, "hidden": 32, "out": 16}
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
                                                                      batch=2, seq=2)}
+    reached = validate.held_reading(gate.judged(mlp(), ADAM, base, {}, batch=2, seq=2)[1]).crossover_reach("width")
     compared = [s for s in stats if s.reason is None]
     assert {(s.quantity, s.name) for s in compared} == set(checks)
+    assert any(s.shift != (0.0, 0.0) for s in compared)       # a crossover reaches some row
     for s in compared:
         c = checks[s.quantity, s.name]
-        assert (s.engine, s.side) == (c.engine, c.side) and s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
+        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x)
+        assert (s.engine, s.side, s.shift) == (c.engine, c.side, shift), (s, c)
+        assert s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():
@@ -78,6 +84,24 @@ def test_a_bound_is_judged_on_its_closed_side_only():
     assert [v.verdict for v in CALIBRATED.judge([below, above])] == ["mismatch", "mismatch"]
     assert [v.verdict for v in CALIBRATED.judge(upper)] == ["agree", "mismatch"]
     assert [v.verdict for v in CALIBRATED.judge(lower)] == ["mismatch", "agree"]
+
+
+def test_a_crossover_range_shifts_both_closed_sides_and_the_exponent_stays_tested():
+    """Sinkhorn's head change along width under Adam: its crossovers lower it, so its slope may sit below the exponent
+    by their derived range (`SlopeStat.shift`) and stays a point prediction. X is judged beyond that range: inside it
+    agrees, a persistent over-statement past it or any under-statement fires, and an unresolved end never agrees."""
+    run = next(r for r in gate.case_runs(["sinkhorn"]) if r.name == "sinkhorn/width/adam")
+    stats = gate.slopes(run.graph, OPTIMIZERS["adam"], "width", looks=(2,), steps=(1,),
+                        **{**run.kwargs, "ratios": (1, 2, 4)})
+    head = next(s for s in stats if s.key == ("delta", "head", 1))
+    assert head.side is None and head.shift[0] < 0 == head.shift[1]
+    rng = np.random.default_rng(3)
+
+    def verdict(offset, shift):
+        return CALIBRATED.judge([dataclasses.replace(synthetic(rng, slope(offset), 0.02), shift=shift)])[0].verdict
+
+    assert [verdict(dev, (-0.2, 0.0)) for dev in (-0.15, -0.5, 0.3)] == ["agree", "mismatch", "mismatch"]
+    assert [verdict(dev, (-math.inf, 0.0)) for dev in (-0.15, -0.5, 0.3)] == ["unresolved", "unresolved", "mismatch"]
 
 
 def test_pure_seed_noise_fires_at_most_at_the_stated_level_over_every_look():
@@ -108,12 +132,15 @@ def test_a_persistent_half_offset_fires_through_the_calibrated_band():
 
 
 def test_a_finite_size_bias_leaves_the_slope_of_its_profile():
-    """A log-RMS bias of 0.5 at the base decaying like 1/size (or 1/sqrt(size)) shifts X by the least-squares slope
-    of its profile over the ratios (-0.16, or -0.13), inside the calibrated band: it agrees."""
+    """A log-RMS bias decaying like 1/size (or 1/sqrt(size)), sized to shift X by 0.8 of the calibrated band, shifts it
+    by the least-squares slope of its profile over the ratios: inside the band, it agrees."""
     rng = np.random.default_rng(3)
+    log_ratios = np.log(np.array(RATIOS, dtype=float))
     for power in (1, 0.5):
-        bias = 0.5 * np.array(RATIOS, dtype=float) ** -power
-        expected = float(np.polyfit(np.log(np.array(RATIOS, dtype=float)), bias, 1)[0])
+        profile = np.exp(-power * log_ratios)
+        # 0.8: the shift plus its half-width over the seeds (about 0.005 at sd 0.02) stays inside the band
+        bias = 0.8 * CALIBRATED.tolerance / abs(np.polyfit(log_ratios, profile, 1)[0]) * profile
+        expected = float(np.polyfit(log_ratios, bias, 1)[0])
         (v,) = CALIBRATED.judge([synthetic(rng, bias, 0.02)])
         assert abs(v.deviation - expected) <= v.half_width and v.verdict == "agree", (v, expected)
 
@@ -279,7 +306,7 @@ def test_power_counts_only_observable_mutants_and_reports_the_detection_limit():
 
 @pytest.mark.slow
 def test_the_band_is_the_one_calibration_selects():
-    runs = gate.case_runs(gate.split()[0])
+    runs = gate.calibration_runs()
     recalibrated = gate.calibrate({run.name: run.trusted_slopes() for run in runs}, looks=CALIBRATED.looks)
     assert recalibrated.tolerance == CALIBRATED.tolerance, recalibrated
     assert (recalibrated.axes, recalibrated.optimizers) == (CALIBRATED.axes, CALIBRATED.optimizers)
@@ -287,10 +314,10 @@ def test_the_band_is_the_one_calibration_selects():
 
 @pytest.mark.slow
 def test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds():
-    """Every run of the held-out kinds (`gate.split`) at seeds never used for calibration, documented deviations
-    removed: at most `gate.admitted` runs fire, every run is on a calibrated axis and optimizer, and the gate resolves
-    at least `RESOLVED_FLOOR` of the observable quantities."""
-    runs = gate.case_runs(gate.split()[1], seed_offset=SEEDS)
+    """Every null run (`gate.null`) of the held-out kinds (`gate.split`) at seeds never used for calibration,
+    documented deviations removed: at most `gate.admitted` runs fire, every run is on a calibrated axis and optimizer,
+    and the gate resolves at least `RESOLVED_FLOOR` of the observable quantities."""
+    runs = gate.null(gate.case_runs(gate.split()[1], seed_offset=gate.HELD_OUT))
     verdicts = {run.name: CALIBRATED.judge(run.trusted_slopes(CALIBRATED)) for run in runs}
     rates = gate.rates({name: any(v.verdict in gate.FIRES for v in vs) for name, vs in verdicts.items()})
     fired = {name: [str(v) for v in vs if v.verdict in gate.FIRES] for name, vs in verdicts.items()}

@@ -207,7 +207,7 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
     (`_undefined`)."""
     from tests.slope_null import alone, evaluated
     r = _release(model, perturbed)
-    graph, d = r.traced.graph, r.derivation    # release_derivation: todo O20 (#418's declared P_eff at this shape)
+    graph, d = r.traced.graph, r.derivation    # release_derivation: todo O22 (#418's declared P_eff at this shape)
     batch, seq = r.example(None)[0].shape
     assert batch * seq in NULL_TOKENS, "the law statistic's null is not calibrated at this batch"
     groups = _stepped(r)
@@ -267,8 +267,9 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS) -> dict:
         crossed = e.crossed_along("width", WIDTH_RATIOS, step=1, tolerance=SMALL_SIZES)
         one_sided = bounds(e, e, "width", ADAM)
         for t, f in slopes.items():
-            check = compared(("delta", t), e.delta[t], f, seeds, "width", WIDTH_RATIOS, unsound=unsound,
-                             crossed=crossed, one_sided=one_sided, stated=e.stated)
+            key = ("delta", t)
+            check = compared(key, e.delta[t], f, seeds, "width", WIDTH_RATIOS, rows=[key], unsound=unsound,
+                             crossed=crossed, bound=one_sided.get(key), stated=e.stated)
             checks["width", "delta", f"{g} -> {t}"] = replace(check, name=f"{g} -> {t}")
     return checks
 

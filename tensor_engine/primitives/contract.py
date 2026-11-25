@@ -3,10 +3,11 @@ attention scores); the ``factor`` is fused, as in attention kernels."""
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import numpy as np
 
-from .. import measurable, provenance, rulelang, rules
+from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
@@ -16,9 +17,9 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   unknown_value)
+from .base import (KEYS, POSITION, Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
+                   attr_axes, count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled,
+                   same_axes, unknown_value)
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
@@ -81,8 +82,8 @@ class Contract(Primitive):
     output_factor = True
     bilinear_score = True
 
-    def position_count(self, op, counts):
-        return counts[0]      # at the queries (a pairwise input's count is its queries')
+    def position_map(self, op):
+        return PositionMap(of=0)        # at the queries (a pairwise input's are its queries')
 
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free
@@ -221,7 +222,7 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # per growing contracted dim, CLT where the product is odd under a source no two terms differing along it share
+        # per growing contracted dim, CLT where the product is odd under a source each term shares with boundedly few
         # (`provenance.product_coherence`): sources read at distinct coordinates flipped apart; a pretrained weight's
         # sign is no symmetry of its law. The operands share one layout (`axis_links`): a's summed axes are b's
         axes = [(a.dims[k], k) for k in grown_attr_axes(self, op, 0, "over")]
@@ -288,7 +289,8 @@ class Contract(Primitive):
 
     def base_factor(self, op, value, ctx):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
-        return value / math.sqrt(math.prod(ctx.base_size(d) for d in op.attrs["over"]))
+        size = math.prod(ctx.base_size(d) for d in op.attrs["over"])
+        return certified.times(value, [(Fraction(size), Fraction(-1, 2))])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

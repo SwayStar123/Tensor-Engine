@@ -12,7 +12,7 @@ from fractions import Fraction
 
 from tests.slope_null import Mean
 
-RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41")    # `experiments.release_models`
+RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41")    # `tools.formalization_map.release_rules`
 
 
 @dataclass(frozen=True)
@@ -50,454 +50,24 @@ _TIED_CAUSE = ("undiagnosed: not Adam's eps, the CLT reading or the graph's posi
                "the fixed input dim, as if the sign-like step of a gradient summed over T ~ n positions aligned with "
                "each position's input like T^-1/2 down to an input-dim floor, a crossover the engine does not model")
 
-_RELEASE_TODO = "todo R4 'Release readiness': diagnose the release models' misses (tests/test_release_checks.py)"
-_JOINT_LOGITS = ("the logits' JOINT change under every group's first step, not the head's own rule (its own step is a "
-                 "passing 'finite law' row): upstream sign steps not yet coherent, read through the init readout")
-_JOINT_TODO = ("results/pro_answers/verify/release_misses_diagnosis.md (branch cl-diagnose-misses) sections 3 and 6.4: "
-               "the logits' joint first-step change, a theorem to ask for")
-PREMISE_REFUTED = ("the law's premise (input columns iid N(0, Sigma), cotangents independent of them) is refuted on "
-                   "the kernels on the miss's side (`sign_law.premise_p`: U's move against its inputs' rotation): the "
-                   "matrix reads a mix (attention or delta-rule output, mHC's copied streams), so the law does not apply")
-_LAW_UNEXPLAINED = ("undiagnosed: the matrix reads its delta-rule mixer's output, but the law's premise is not refuted "
-                    "on the miss's side at 16 seeds (`sign_law.premise_p`, U's move against its inputs' rotation; "
-                    "no evidence that it holds)")
-_KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
-             "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
-_SINKHORN_READING = ("an engine misreading, fixed by PR #473 (`HyperResidual.unattained_inputs` reads the mixing "
-                     "gradient one-sided where the stream descends from copies): the decoder's streams continue the "
-                     "encoder's copies, so the gradient is its source-constant part, growing like L^(1/2 - alpha); "
-                     "the rows pass there and drop when #473 lands")
-_ALPHA_PRE_SHALLOW = ("subleading at STACK_RATIOS' depths (PR #473's comment on #384): block 0 reads exact copies through "
-                      "a norm, so its gradient is 0 and the stack average carries an (L-1)/L share; the slope steepens "
-                      "-1.0, -1.4, -2.1 and reads -2.09 between depths 16 and 32, against the engine's -2")
-_WRONG_EXPONENT_TODO = "PR #473 (branch claude/stated-checks-or-unverifiable-2e8r8c) and its comment on PR #384"
-_V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compressed-attention projections, their "
-                "products, the logits: not the head's own step, a passing 'finite law' row); most likely the sign "
-                "step's crossover and init-vanishing parts, as in KDA's gate; not measured (diagnosis section 7)")
-_LAW_UNDERPOWERED = ("unresolved: at 16 first-step seeds its margin (the null's own critical x se) exceeds LAW_POWER "
-                     "(half the 0.01 resolution), or the null finds its shape underpowered, so a 0.01 gap from the "
-                     "finite law is not excluded (its measured line)")
-_UNDEFINED = ("undefined: a seed's change is zero (the step leaves the output unchanged) or not finite at some width, "
-              "so the row has no log; its per-width mean RMS in its measured line")
-_UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
-_FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other mHC bias parameters stay exactly "
-                "zero, which the bias rule's scale cannot express (`Need(grown)`)")
-# The release models' misses (tests/test_release_checks.py at its CPU sizes): (model, group, cause, todo, category its
-# ratchet pins, {check key: measured}); each fails every coefficient of its model (`verification.failed`) and blocks
-# the release.
-_RELEASE = (
-    ("llama dense", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
-        ("width", "delta", "out.weight"): "slope -0.35 se 0.006 against +0.00",
-    }),
-    ("llama dense", "release first step", PREMISE_REFUTED, _RELEASE_TODO, "miss", {
-        ("width", "finite law", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
-            "slope -0.201 se 0.002 against the law's -0.190",
-        ("width", "finite law", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
-            "slope -0.194 se 0.003 against the law's -0.182",
-    }),
-    ("llama gdn", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
-        ("width", "delta", "out.weight"): "slope -0.45 se 0.007 against +0.00",
-    }),
-    ("llama gdn", "release first step", _LAW_UNEXPLAINED, _RELEASE_TODO, "miss", {
-        ("width", "finite law", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
-            "slope -0.306 se 0.002 against the law's -0.298",
-        ("width", "finite law", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
-            "slope -0.309 se 0.001 against the law's -0.302",
-        ("width", "finite law", "blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight"):
-            "slope -0.305 se 0.001 against the law's -0.299",
-    }),
-    ("llama kda", "release first step", _LAW_UNEXPLAINED, _RELEASE_TODO, "miss", {
-        ("width", "finite law", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
-            "slope -0.312 se 0.001 against the law's -0.301",
-        ("width", "finite law", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
-            "slope -0.309 se 0.001 against the law's -0.302",
-        ("width", "finite law", "blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight"):
-            "slope -0.307 se 0.001 against the law's -0.301",
-    }),
-    ("llama kda", "release conformance", _KDA_GATE, _RELEASE_TODO, "miss", {
-        ("width", "delta", "blocks.0.mixer.f_up.weight"): "slope -0.32 se 0.003 against +0.00",
-        ("width", "delta", "blocks.0.mixer.decay_bias"): "slope -0.29 se 0.003 against +0.00",
-        ("width", "delta", "bounded_decay"): "slope -0.34 se 0.004 against +0.00",
-        ("width", "delta", "view_3"): "slope -0.34 se 0.004 against +0.00",
-        ("width", "delta", "blocks.1.mixer.f_down.weight"): "slope -0.44 se 0.010 against +0.00",
-        ("width", "delta", "blocks.1.mixer.f_up.weight"): "slope -0.44 se 0.009 against +0.00",
-        ("width", "delta", "blocks.1.mixer.decay_bias"): "slope -0.42 se 0.009 against +0.00",
-        ("width", "delta", "bounded_decay_1"): "slope -0.45 se 0.009 against +0.00",
-        ("width", "delta", "view_8"): "slope -0.45 se 0.009 against +0.00",
-        ("width", "delta", "blocks.2.mixer.f_down.weight"): "slope -0.48 se 0.009 against +0.00",
-        ("width", "delta", "blocks.2.mixer.f_up.weight"): "slope -0.48 se 0.010 against +0.00",
-        ("width", "delta", "blocks.2.mixer.decay_bias"): "slope -0.47 se 0.010 against +0.00",
-        ("width", "delta", "bounded_decay_2"): "slope -0.50 se 0.011 against +0.00",
-        ("width", "delta", "view_13"): "slope -0.50 se 0.011 against +0.00",
-    }),
-    ("llama kda", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
-        ("width", "delta", "out.weight"): "slope -0.43 se 0.006 against +0.00",
-    }),
-    ("llama dense", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
-        ('width', 'finite law', 'blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight'):
-            "slope -0.25 se 0.001 against the law's -0.25: its shape underpowered at 16 seeds (power 0.137)",
-        ('width', 'finite law', 'blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight'):
-            "slope -0.25 se 0.001 against the law's -0.25: its shape underpowered at 16 seeds (power 0.137)",
-        ('width', 'finite law', 'blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight'):
-            "slope -0.26 se 0.002 against the law's -0.26: needs ~26 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight'):
-            "slope -0.28 se 0.002 against the law's -0.28: needs ~47 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight'):
-            "slope -0.28 se 0.001 against the law's -0.28: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight'):
-            "slope -0.18 se 0.003 against the law's -0.17: needs ~62 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight'):
-            "slope -0.24 se 0.002 against the law's -0.23: needs ~31 seeds",
-        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
-            "slope -0.21 se 0.002 against the law's -0.21: needs ~28 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
-            "slope -0.28 se 0.002 against the law's -0.28: needs ~30 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
-            "slope -0.17 se 0.003 against the law's -0.16: needs ~71 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight'):
-            "slope -0.24 se 0.002 against the law's -0.24: needs ~23 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
-            "slope -0.20 se 0.002 against the law's -0.20: needs ~38 seeds",
-        ('width', 'finite law', 'blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight'):
-            "slope -0.20 se 0.002 against the law's -0.20: needs ~41 seeds",
-        ('width', 'finite law', 'out.weight -> out.weight'):
-            "slope -0.16 se 0.002 against the law's -0.16: needs ~21 seeds",
-    }),
-    ("llama gdn", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
-        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
-            "slope -0.29 se 0.001 against the law's -0.29: its shape underpowered at 16 seeds (power 0.084)",
-        ('width', 'finite law', 'blocks.0.mixer.a_proj.weight -> blocks.0.mixer.a_proj.weight'):
-            "slope -0.25 se 0.002 against the law's -0.25: needs ~33 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight'):
-            "slope -0.25 se 0.003 against the law's -0.25: needs ~57 seeds",
-        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
-            "slope -0.19 se 0.004 against the law's -0.18: needs ~97 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.a_proj.weight -> blocks.1.mixer.a_proj.weight'):
-            "slope -0.27 se 0.004 against the law's -0.28: needs ~110 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight'):
-            "slope -0.28 se 0.003 against the law's -0.28: needs ~62 seeds",
-        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
-            "slope -0.20 se 0.002 against the law's -0.20: needs ~35 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.a_proj.weight -> blocks.2.mixer.a_proj.weight'):
-            "slope -0.29 se 0.003 against the law's -0.28: needs ~54 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight'):
-            "slope -0.29 se 0.003 against the law's -0.29: needs ~51 seeds",
-        ('width', 'finite law', 'blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight'):
-            "slope -0.20 se 0.001 against the law's -0.20: needs ~18 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
-            "slope -0.30 se 0.002 against the law's -0.29: needs ~27 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
-            "slope -0.26 se 0.003 against the law's -0.25: needs ~65 seeds",
-    }),
-    ("llama kda", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
-        ('width', 'finite law', 'blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight'):
-            "slope -0.25 se 0.002 against the law's -0.25: needs ~34 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.f_down.weight -> blocks.0.mixer.f_down.weight'):
-            "slope -0.25 se 0.002 against the law's -0.25: needs ~43 seeds",
-        ('width', 'finite law', 'blocks.0.mixer.f_up.weight -> blocks.0.mixer.f_up.weight'):
-            "slope -0.52 se 0.003 against the law's -0.51: needs ~53 seeds",
-        ('width', 'finite law', 'blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight'):
-            "slope -0.19 se 0.003 against the law's -0.18: needs ~54 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight'):
-            "slope -0.28 se 0.002 against the law's -0.28: needs ~37 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.f_down.weight -> blocks.1.mixer.f_down.weight'):
-            "slope -0.28 se 0.002 against the law's -0.28: needs ~37 seeds",
-        ('width', 'finite law', 'blocks.1.mixer.f_up.weight -> blocks.1.mixer.f_up.weight'):
-            "slope -0.53 se 0.003 against the law's -0.53: needs ~55 seeds",
-        ('width', 'finite law', 'blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight'):
-            "slope -0.21 se 0.003 against the law's -0.21: needs ~70 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight'):
-            "slope -0.29 se 0.002 against the law's -0.29: needs ~35 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.f_down.weight -> blocks.2.mixer.f_down.weight'):
-            "slope -0.29 se 0.001 against the law's -0.29: needs ~20 seeds",
-        ('width', 'finite law', 'blocks.2.mixer.f_up.weight -> blocks.2.mixer.f_up.weight'):
-            "slope -0.53 se 0.002 against the law's -0.52: needs ~23 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight'):
-            "slope -0.30 se 0.001 against the law's -0.30: needs ~20 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight'):
-            "slope -0.25 se 0.002 against the law's -0.24: needs ~52 seeds",
-        ('width', 'finite law', 'blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight'):
-            "slope -0.29 se 0.002 against the law's -0.29: needs ~28 seeds",
-    }),
-    ("deepseek_v41", "release conformance", _SINKHORN_READING, _WRONG_EXPONENT_TODO, "miss", {
-        ('depth', 'grad', 'sinkhorn_2'): 'slope -0.45 se 0.023 against +0.00',
-        ('depth', 'grad', 'sinkhorn_3'): 'slope -0.43 se 0.023 against +0.00',
-    }),
-    ("deepseek_v41", "release conformance", _ALPHA_PRE_SHALLOW, _WRONG_EXPONENT_TODO, "miss", {
-        ('depth', 'param', 'enc.0.attn.hc.alpha_pre'): 'slope -1.05 se 0.109 against -2.00',
-    }),
-    ("deepseek_v41", "release conformance", _V41_CHANGES, _RELEASE_TODO, "miss", {
-        ('width', 'delta', 'enc.0.attn.hc.fn.weight'): 'slope -0.33 se 0.003 against +0.00',
-        ('width', 'delta', 'getitem_2'): 'slope -0.37 se 0.010 against +0.00',
-        ('width', 'delta', 'mul'): 'slope -0.50 se 0.018 against +0.00',
-        ('width', 'delta', 'getitem_3'): 'slope -0.31 se 0.003 against +0.00',
-        ('width', 'delta', 'mul_1'): 'slope -0.46 se 0.003 against +0.00',
-        ('width', 'delta', 'enc.0.attn.body.wkv.weight'): 'slope -0.33 se 0.004 against +0.00',
-        ('width', 'delta', 'enc.0.attn.body.wkv_c.weight'): 'slope -0.35 se 0.003 against +0.00',
-        ('width', 'delta', 'enc.0.attn.body.wgate_c.weight'): 'slope -0.37 se 0.002 against +0.00',
-        ('width', 'delta', 'pool'): 'slope -0.35 se 0.004 against +0.00',
-        ('width', 'delta', 'enc.0.moe.hc.fn.weight'): 'slope -0.34 se 0.003 against +0.00',
-        ('width', 'delta', 'getitem_27'): 'slope -0.37 se 0.006 against +0.00',
-        ('width', 'delta', 'mul_7'): 'slope -0.51 se 0.008 against +0.00',
-        ('width', 'delta', 'getitem_28'): 'slope -0.32 se 0.003 against +0.00',
-        ('width', 'delta', 'mul_8'): 'slope -0.45 se 0.003 against +0.00',
-        ('width', 'delta', 'enc.0.moe.body.router.weight'): 'slope -0.37 se 0.004 against +0.00',
-        ('width', 'delta', 'sqrt_softplus'): 'slope -0.36 se 0.004 against +0.00',
-        ('width', 'delta', 'enc_collapse.fn.weight'): 'slope -0.50 se 0.010 against +0.00',
-        ('width', 'delta', 'mul_13'): 'slope -0.47 se 0.025 against +0.00',
-        ('width', 'delta', 'wkv_global.weight'): 'slope -0.39 se 0.005 against +0.00',
-        ('width', 'delta', 'dec.0.attn.hc.fn.weight'): 'slope -0.42 se 0.003 against +0.00',
-        ('width', 'delta', 'getitem_34'): 'slope -0.53 se 0.008 against +0.00',
-        ('width', 'delta', 'mul_14'): 'slope -0.50 se 0.008 against +0.00',
-        ('width', 'delta', 'getitem_35'): 'slope -0.34 se 0.002 against +0.00',
-        ('width', 'delta', 'mul_15'): 'slope -0.46 se 0.003 against +0.00',
-        ('width', 'delta', 'dec.0.attn.body.wkv.weight'): 'slope -0.41 se 0.006 against +0.00',
-        ('width', 'delta', 'dec.0.moe.hc.fn.weight'): 'slope -0.43 se 0.003 against +0.00',
-        ('width', 'delta', 'getitem_57'): 'slope -0.52 se 0.007 against +0.00',
-        ('width', 'delta', 'mul_21'): 'slope -0.50 se 0.007 against +0.00',
-        ('width', 'delta', 'getitem_58'): 'slope -0.35 se 0.003 against +0.00',
-        ('width', 'delta', 'mul_22'): 'slope -0.46 se 0.003 against +0.00',
-        ('width', 'delta', 'dec.0.moe.body.router.weight'): 'slope -0.49 se 0.007 against +0.00',
-        ('width', 'delta', 'sqrt_softplus_1'): 'slope -0.48 se 0.007 against +0.00',
-        ('width', 'delta', 'collapse.fn.weight'): 'slope -0.47 se 0.009 against +0.00',
-        ('width', 'delta', 'mul_27'): 'slope -0.49 se 0.009 against +0.00',
-        ('width', 'delta', 'head.weight'): 'slope -0.41 se 0.003 against +0.00',
-    }),
-    ("deepseek_v41", "release conformance", _UNDERPOWERED, _RELEASE_TODO, "underpowered", {
-        ('depth', 'param', 'enc.0.attn.hc.alpha_post'):
-            'slope -0.75 se 0.083 against -1.00: underpowered, needs ~108 seeds',
-        ('depth', 'param', 'enc.0.attn.hc.alpha_res'):
-            'slope -1.16 se 0.113 against -1.00 (upper bound): underpowered, needs ~175 seeds',
-        ('depth', 'param', 'enc.0.attn.hc.base_pre'):
-            'slope -1.56 se 0.074 against -2.00: underpowered, needs ~88 seeds',
-        ('depth', 'param', 'enc.0.attn.hc.base_post'):
-            'slope -0.80 se 0.077 against -1.00: underpowered, needs ~94 seeds',
-        ('depth', 'param', 'enc.0.moe.hc.alpha_pre'):
-            'slope -1.73 se 0.076 against -2.00: underpowered, needs ~92 seeds',
-        ('depth', 'param', 'enc.0.moe.hc.alpha_post'):
-            'slope -0.62 se 0.073 against -1.00: underpowered, needs ~86 seeds',
-        ('depth', 'param', 'enc.0.moe.hc.alpha_res'):
-            'slope -1.21 se 0.067 against -1.00 (upper bound): underpowered, needs ~67 seeds',
-        ('depth', 'param', 'enc.0.moe.hc.base_post'):
-            'slope -0.73 se 0.072 against -1.00: underpowered, needs ~84 seeds',
-        ('depth', 'param', 'enc_collapse.alpha'): 'slope -1.35 se 0.232 against -1.50: underpowered, needs ~766 seeds',
-        ('depth', 'param', 'enc_collapse.base'): 'slope -1.36 se 0.093 against -1.50: underpowered, needs ~133 seeds',
-        ('depth', 'param', 'enc_collapse.fn.weight'):
-            'slope -1.28 se 0.055 against -1.50: underpowered, needs ~52 seeds',
-        ('depth', 'param', 'kv_global_norm.weight'):
-            'slope -0.50 se 0.065 against -0.50: underpowered, needs ~70 seeds',
-        ('depth', 'param', 'dec.0.attn.hc.alpha_pre'):
-            'slope -1.58 se 0.082 against -2.00: underpowered, needs ~106 seeds',
-        ('depth', 'param', 'dec.0.attn.hc.alpha_post'):
-            'slope -0.77 se 0.090 against -1.00: underpowered, needs ~123 seeds',
-        ('depth', 'param', 'dec.0.attn.hc.alpha_res'):
-            'slope -1.52 se 0.082 against -1.00 (upper bound): underpowered, needs ~98 seeds',
-        ('depth', 'param', 'dec.0.attn.hc.base_post'):
-            'slope -0.91 se 0.094 against -1.00: underpowered, needs ~135 seeds',
-        ('depth', 'param', 'dec.0.attn.body.kv_norm.weight'):
-            'slope -0.94 se 0.053 against -1.00: underpowered, needs ~49 seeds',
-        ('depth', 'param', 'dec.0.moe.hc.alpha_pre'):
-            'slope -1.62 se 0.086 against -2.00: underpowered, needs ~115 seeds',
-        ('depth', 'param', 'dec.0.moe.hc.alpha_post'):
-            'slope -0.65 se 0.085 against -1.00: underpowered, needs ~113 seeds',
-        ('depth', 'param', 'dec.0.moe.hc.alpha_res'):
-            'slope -1.32 se 0.110 against -1.00 (upper bound): underpowered, needs ~168 seeds',
-        ('depth', 'param', 'dec.0.moe.hc.base_post'):
-            'slope -0.65 se 0.100 against -1.00: underpowered, needs ~150 seeds',
-        ('depth', 'param', 'collapse.alpha'): 'slope -0.84 se 0.201 against -1.00: underpowered, needs ~577 seeds',
-        ('depth', 'param', 'collapse.base'): 'slope -0.85 se 0.081 against -1.00: underpowered, needs ~103 seeds',
-        ('depth', 'delta', 'mul_13'): 'slope +0.01 se 0.060 against +0.00: underpowered, needs ~60 seeds',
-        ('experts', 'param', 'enc.0.attn.hc.alpha_pre'):
-            'slope +0.10 se 0.132 against +0.00: underpowered, needs ~256 seeds',
-        ('experts', 'param', 'enc.0.attn.hc.alpha_post'):
-            'slope -0.03 se 0.093 against +0.00: underpowered, needs ~132 seeds',
-        ('experts', 'param', 'enc.0.attn.hc.alpha_res'):
-            'slope -0.16 se 0.152 against +0.00 (upper bound): underpowered, needs ~312 seeds',
-        ('experts', 'param', 'enc.0.attn.hc.base_pre'):
-            'slope -0.05 se 0.097 against +0.00: underpowered, needs ~144 seeds',
-        ('experts', 'param', 'enc.0.attn.hc.base_post'):
-            'slope -0.08 se 0.089 against +0.00: underpowered, needs ~122 seeds',
-        ('experts', 'param', 'enc.0.moe.hc.alpha_pre'):
-            'slope -0.05 se 0.100 against +0.00: underpowered, needs ~152 seeds',
-        ('experts', 'param', 'enc.0.moe.hc.alpha_post'):
-            'slope +0.06 se 0.102 against +0.00: underpowered, needs ~157 seeds',
-        ('experts', 'param', 'enc.0.moe.hc.alpha_res'):
-            'slope +0.03 se 0.085 against +0.00 (upper bound): underpowered, needs ~105 seeds',
-        ('experts', 'param', 'enc.0.moe.hc.base_pre'):
-            'slope -0.03 se 0.056 against +0.00: underpowered, needs ~55 seeds',
-        ('experts', 'param', 'enc.0.moe.hc.base_post'):
-            'slope -0.37 se 0.107 against +0.00: underpowered, needs ~173 seeds',
-        ('experts', 'param', 'enc_collapse.alpha'):
-            'slope +0.13 se 0.208 against +0.00: underpowered, needs ~621 seeds',
-        ('experts', 'param', 'enc_collapse.base'): 'slope -0.02 se 0.102 against +0.00: underpowered, needs ~156 seeds',
-        ('experts', 'param', 'kv_global_norm.weight'):
-            'slope -0.10 se 0.068 against +0.00: underpowered, needs ~75 seeds',
-        ('experts', 'param', 'dec.0.attn.hc.alpha_pre'):
-            'slope -0.04 se 0.120 against +0.00: underpowered, needs ~214 seeds',
-        ('experts', 'param', 'dec.0.attn.hc.alpha_post'):
-            'slope -0.02 se 0.125 against +0.00: underpowered, needs ~232 seeds',
-        ('experts', 'param', 'dec.0.attn.hc.alpha_res'):
-            'slope -0.18 se 0.113 against +0.00 (upper bound): underpowered, needs ~175 seeds',
-        ('experts', 'param', 'dec.0.attn.hc.base_pre'):
-            'slope -0.09 se 0.065 against +0.00: underpowered, needs ~70 seeds',
-        ('experts', 'param', 'dec.0.attn.hc.base_post'):
-            'slope -0.12 se 0.105 against +0.00: underpowered, needs ~165 seeds',
-        ('experts', 'param', 'dec.0.attn.body.sink'):
-            'slope -0.05 se 0.053 against +0.00: underpowered, needs ~50 seeds',
-        ('experts', 'param', 'dec.0.attn.body.kv_norm.weight'):
-            'slope -0.10 se 0.060 against +0.00: underpowered, needs ~60 seeds',
-        ('experts', 'param', 'dec.0.moe.hc.alpha_pre'):
-            'slope -0.11 se 0.090 against +0.00: underpowered, needs ~124 seeds',
-        ('experts', 'param', 'dec.0.moe.hc.alpha_post'):
-            'slope +0.06 se 0.103 against +0.00: underpowered, needs ~159 seeds',
-        ('experts', 'param', 'dec.0.moe.hc.alpha_res'):
-            'slope -0.38 se 0.143 against +0.00 (upper bound): underpowered, needs ~278 seeds',
-        ('experts', 'param', 'dec.0.moe.hc.base_post'):
-            'slope -0.29 se 0.125 against +0.00: underpowered, needs ~231 seeds',
-        ('experts', 'param', 'dec.0.moe.hc.base_res'):
-            'slope -0.05 se 0.065 against +0.00 (upper bound): underpowered, needs ~65 seeds',
-        ('experts', 'param', 'collapse.alpha'): 'slope +0.11 se 0.157 against +0.00: underpowered, needs ~358 seeds',
-        ('experts', 'param', 'collapse.base'): 'slope -0.13 se 0.074 against +0.00: underpowered, needs ~86 seeds',
-        ('width', 'param', 'enc.0.attn.hc.alpha_pre'):
-            'slope -1.51 se 0.089 against -1.50: underpowered, needs ~122 seeds',
-        ('width', 'param', 'enc.0.attn.hc.alpha_res'):
-            'slope -1.94 se 0.077 against -1.00 (upper bound): underpowered, needs ~87 seeds',
-        ('width', 'param', 'enc.0.moe.hc.alpha_pre'):
-            'slope -1.50 se 0.056 against -1.50: underpowered, needs ~54 seeds',
-        ('width', 'param', 'enc_collapse.alpha'): 'slope -1.39 se 0.091 against -1.50: underpowered, needs ~126 seeds',
-        ('width', 'param', 'dec.0.attn.hc.alpha_post'):
-            'slope -1.23 se 0.062 against -1.00: underpowered, needs ~63 seeds',
-        ('width', 'param', 'dec.0.attn.hc.base_post'):
-            'slope -0.55 se 0.056 against -0.50: underpowered, needs ~53 seeds',
-        ('width', 'param', 'dec.0.moe.hc.base_post'):
-            'slope -0.63 se 0.061 against -0.50: underpowered, needs ~62 seeds',
-        ('width', 'param', 'collapse.alpha'): 'slope -1.48 se 0.078 against -1.50: underpowered, needs ~96 seeds',
-    }),
-    ("deepseek_v41", "release first step", PREMISE_REFUTED, _RELEASE_TODO, "miss", {
-        ("width", "finite law", "enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight"):
-            "slope -0.32 se 0.002 against the law's -0.29",
-        ("width", "finite law", "enc.0.moe.hc.fn.weight -> enc.0.moe.hc.fn.weight"):
-            "slope -0.31 se 0.001 against the law's -0.30",
-        ("width", "finite law", "dec.0.attn.hc.fn.weight -> dec.0.attn.hc.fn.weight"):
-            "slope -0.32 se 0.001 against the law's -0.31",
-        ("width", "finite law", "dec.0.moe.hc.fn.weight -> dec.0.moe.hc.fn.weight"):
-            "slope -0.33 se 0.001 against the law's -0.32",
-    }),
-    ("deepseek_v41", "release first step", _UNDEFINED, _RELEASE_TODO, "undetermined (undefined)", {
-        ('width', 'delta', 'enc.0.attn.hc.alpha_res -> mul_3'):
-            'per-width mean RMS 0.0239, 3.43e-07, 0 at ratios (1, 4, 16); a zero or non-finite change at [4, 16]',
-        ('width', 'delta', 'enc.0.attn.hc.base_res -> enc.0.attn.hc.base_res'):
-            'per-width mean RMS 0.00198, 3.45e-08, 2.21e-16 at ratios (1, 4, 16); a zero or non-finite change at [16]',
-    }),
-    ("deepseek_v41", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
-        ('width', 'finite law', 'enc.0.attn.body.wq_a.weight -> enc.0.attn.body.wq_a.weight'):
-            "slope -0.33 se 0.001 against the law's -0.33: its shape underpowered at 16 seeds (power 0.941)",
-        ('width', 'finite law', 'enc.0.attn.body.wgate_c.weight -> enc.0.attn.body.wgate_c.weight'):
-            "slope -0.33 se 0.001 against the law's -0.33: its shape underpowered at 16 seeds (power 0.199)",
-        ('width', 'finite law', 'enc.0.moe.body.shared_gate.weight -> enc.0.moe.body.shared_gate.weight'):
-            "slope -0.34 se 0.001 against the law's -0.34: its shape underpowered at 16 seeds (power 0.941)",
-        ('width', 'finite law', 'dec.0.attn.body.wq_a.weight -> dec.0.attn.body.wq_a.weight'):
-            "slope -0.35 se 0.001 against the law's -0.35: its shape underpowered at 16 seeds (power 0.941)",
-        ('width', 'finite law', 'dec.0.moe.body.shared_gate.weight -> dec.0.moe.body.shared_gate.weight'):
-            "slope -0.36 se 0.001 against the law's -0.36: its shape underpowered at 16 seeds (power 0.941)",
-        ('width', 'finite law', 'collapse.fn.weight -> collapse.fn.weight'):
-            "slope -0.33 se 0.003 against the law's -0.33: needs ~93 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.indexer.weights.weight -> dec.0.attn.body.indexer.weights.weight'):
-            "slope -0.35 se 0.003 against the law's -0.36: needs ~56 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.indexer.wk.weight -> dec.0.attn.body.indexer.wk.weight'):
-            "slope -0.02 se 0.003 against the law's -0.02: needs ~90 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.indexer.wq.weight -> dec.0.attn.body.indexer.wq.weight'):
-            "slope -0.42 se 0.002 against the law's -0.41: needs ~47 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.out.wo_b.weight -> dec.0.attn.body.out.wo_b.weight'):
-            "slope -0.29 se 0.002 against the law's -0.29: needs ~41 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.wkv.weight -> dec.0.attn.body.wkv.weight'):
-            "slope -0.35 se 0.001 against the law's -0.35: needs ~20 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.wq_b.weight -> dec.0.attn.body.wq_b.weight'):
-            "slope -0.41 se 0.001 against the law's -0.41: needs ~18 seeds",
-        ('width', 'finite law', 'dec.0.moe.body.router.weight -> dec.0.moe.body.router.weight'):
-            "slope -0.35 se 0.003 against the law's -0.36: needs ~71 seeds",
-        ('width', 'finite law', 'dec.0.moe.body.shared_up.weight -> dec.0.moe.body.shared_up.weight'):
-            "slope -0.35 se 0.001 against the law's -0.36: needs ~19 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.indexer.weights.weight -> enc.0.attn.body.indexer.weights.weight'):
-            "slope -0.32 se 0.003 against the law's -0.32: needs ~62 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.indexer.wk.weight -> enc.0.attn.body.indexer.wk.weight'):
-            "slope -0.01 se 0.003 against the law's -0.01: needs ~67 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.indexer.wq.weight -> enc.0.attn.body.indexer.wq.weight'):
-            "slope -0.40 se 0.002 against the law's -0.40: needs ~30 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.out.wo_b.weight -> enc.0.attn.body.out.wo_b.weight'):
-            "slope -0.28 se 0.003 against the law's -0.28: needs ~56 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.wkv.weight -> enc.0.attn.body.wkv.weight'):
-            "slope -0.33 se 0.001 against the law's -0.33: needs ~22 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.wkv_c.weight -> enc.0.attn.body.wkv_c.weight'):
-            "slope -0.33 se 0.001 against the law's -0.33: needs ~21 seeds",
-        ('width', 'finite law', 'enc.0.moe.body.router.weight -> enc.0.moe.body.router.weight'):
-            "slope -0.34 se 0.003 against the law's -0.34: needs ~63 seeds",
-        ('width', 'finite law', 'enc.0.moe.body.shared_up.weight -> enc.0.moe.body.shared_up.weight'):
-            "slope -0.34 se 0.001 against the law's -0.34: needs ~21 seeds",
-        ('width', 'finite law', 'enc_collapse.fn.weight -> enc_collapse.fn.weight'):
-            "slope -0.31 se 0.002 against the law's -0.31: needs ~47 seeds",
-        ('width', 'finite law', 'wkv_global.weight -> wkv_global.weight'):
-            "slope -0.35 se 0.002 against the law's -0.36: needs ~29 seeds",
-    }),
-    ("deepseek_v41", "release first step", _FROZEN_ZERO, _RELEASE_TODO, "undetermined (frozen zero)", {
-        ('width', 'delta', 'embed.weight -> embed.weight'): 'slope +0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.hc.alpha_pre -> mul'): 'slope -0.06, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.hc.base_pre -> enc.0.attn.hc.base_pre'): 'slope +0.74, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.hc.alpha_post -> mul_1'): 'slope -0.51, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.hc.base_post -> enc.0.attn.hc.base_post'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.norm.weight -> enc.0.attn.norm.weight'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.body.q_norm.weight -> enc.0.attn.body.q_norm.weight'):
-            'slope -0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.body.kv_norm.weight -> enc.0.attn.body.kv_norm.weight'):
-            'slope +0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.body.c_norm.weight -> enc.0.attn.body.c_norm.weight'):
-            'slope -0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.body.sink -> sink_softmax'): 'slope +0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.attn.body.out.wo_a -> enc.0.attn.body.out.wo_a'): 'slope -0.25, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.hc.alpha_pre -> mul_7'): 'slope -0.50, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.hc.base_pre -> enc.0.moe.hc.base_pre'): 'slope +0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.hc.alpha_post -> mul_8'): 'slope -0.51, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.hc.base_post -> enc.0.moe.hc.base_post'): 'slope +0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.hc.alpha_res -> mul_10'): 'slope -0.51, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.hc.base_res -> enc.0.moe.hc.base_res'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.norm.weight -> enc.0.moe.norm.weight'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.body.w_gate -> enc.0.moe.body.w_gate'): 'slope -0.34, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.body.w_up -> enc.0.moe.body.w_up'): 'slope -0.34, no derived exponent',
-        ('width', 'delta', 'enc.0.moe.body.w_down -> enc.0.moe.body.w_down'): 'slope -0.42, no derived exponent',
-        ('width', 'delta', 'enc_collapse.alpha -> mul_13'): 'slope -0.50, no derived exponent',
-        ('width', 'delta', 'enc_collapse.base -> enc_collapse.base'): 'slope +0.00, no derived exponent',
-        ('width', 'delta', 'enc_norm.weight -> enc_norm.weight'): 'slope +0.00, no derived exponent',
-        ('width', 'delta', 'kv_global_norm.weight -> kv_global_norm.weight'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.hc.alpha_pre -> mul_14'): 'slope -0.50, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.hc.base_pre -> dec.0.attn.hc.base_pre'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.hc.alpha_post -> mul_15'): 'slope -0.49, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.hc.base_post -> dec.0.attn.hc.base_post'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.hc.alpha_res -> mul_17'): 'slope -0.50, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.hc.base_res -> dec.0.attn.hc.base_res'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.norm.weight -> dec.0.attn.norm.weight'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.body.q_norm.weight -> dec.0.attn.body.q_norm.weight'):
-            'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.body.kv_norm.weight -> dec.0.attn.body.kv_norm.weight'):
-            'slope +0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.body.sink -> sink_softmax_1'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.attn.body.out.wo_a -> dec.0.attn.body.out.wo_a'): 'slope -0.24, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.hc.alpha_pre -> mul_21'): 'slope -0.48, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.hc.base_pre -> dec.0.moe.hc.base_pre'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.hc.alpha_post -> mul_22'): 'slope -0.51, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.hc.base_post -> dec.0.moe.hc.base_post'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.hc.alpha_res -> mul_24'): 'slope -0.51, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.hc.base_res -> dec.0.moe.hc.base_res'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.norm.weight -> dec.0.moe.norm.weight'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.body.w_gate -> dec.0.moe.body.w_gate'): 'slope -0.36, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.body.w_up -> dec.0.moe.body.w_up'): 'slope -0.36, no derived exponent',
-        ('width', 'delta', 'dec.0.moe.body.w_down -> dec.0.moe.body.w_down'): 'slope -0.43, no derived exponent',
-        ('width', 'delta', 'collapse.alpha -> mul_27'): 'slope -0.49, no derived exponent',
-        ('width', 'delta', 'collapse.base -> collapse.base'): 'slope -0.00, no derived exponent',
-        ('width', 'delta', 'norm.weight -> norm.weight'): 'slope -0.00, no derived exponent',
-    }),
-)
+_GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 .. 128, -0.13 at 256 .. 1024, not an "
+              "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
+_VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
+           "whole step's change")
+_POST_NORM = ("the norm after a block's last add is read once, after the stack, so its gain keeps lr L^0 and moves the "
+              "output like L (findings 2026-11-23; #421); undiagnosed: the first branch's gradient (and so the eps "
+              "sized at it) falls below its derived exponent")
+
+_ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
+          "lead)")
+_ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
+_REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 MISSES: tuple[Miss, ...] = (
+    Miss("step share", ("moe", "W_down", "granularity"),
+         "slope -0.104 against derived -1/2 (band ±0.085, 8 seeds, granularity 1 .. 4)",
+         "undiagnosed (a one-step sign step may not test the routed member's steady-state share)",
+         "todo 'Decay readings (2026-11-24, `decay_reading`)'"),
     Miss("hyper depth tied offsets", "sum", "-0.00034 ± 0.000033 (held-out seed sets SETS .. 2 SETS - 1)",
          "the tied sum's last slope (L = 16 .. 32): " + SUBLEADING, SLOPES, Mean(-0.00034, 0.000033, 7)),
     Miss("muon rank k offsets", "K", "-0.050 ± 0.0070 (held-out seeds SETS .. 2 SETS - 1)",
@@ -703,8 +273,7 @@ MISSES: tuple[Miss, ...] = (
            "first order in copy deviation, which the bound keeps",
            f"{_FRONTIER}; findings 2026-11-06 'mHC depth rules match p21; mixing-only gradients are upper bounds; "
            "Sinkhorn eps reads at depth scale'")
-      for quantity, name in (("grad", "A"), ("grad", "W_pre"), ("grad", "S_pre"), ("param", "W_pre"),
-                             ("param", "S_pre"))),
+      for quantity, name in (("grad", "A"), ("grad", "W_pre"), ("grad", "S_pre"))),
     # ----- test-side deviations ---------------------------------------------------------------------------------------
     Miss("transformer width head", ("delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO),
     Miss("dual crossover caps", ("grouped", "groups", "delta", "W_o"),
@@ -742,11 +311,6 @@ MISSES: tuple[Miss, ...] = (
            "its RMS n^-1/2 below the engine's per-row gradient", "none (no todo item or findings entry names it)", -0.5)
       for name in ("embed", "pos_embed")),
     # ----- strict xfails on numerical misses --------------------------------------------------------------------------
-    Miss("fuzz probe recipe", ("delta", "W_probe_out17"), "-0.33 +- 0.09 vs 0 under Adam / width (band 0.23)",
-         "undiagnosed (fuzz seed 30 after task 80's registry change; not shrunk)",
-         "todo 'Theory-fuzzer follow-ups' (candidate: seed 30 after task 80's registry change); findings 2026-11-07 "
-         "'Task-80 probe reruns contradict the engine on GCN's readout, CLIP's logit_scale, GAT and Swin's score path "
-         "(open)'"),
     Miss("route flips width", "score_step",
          "slope -0.21 (band 0.08) vs the derived 0; local slopes -0.34, -0.19, -0.10",
          "preasymptotic at CPU widths 32-256",
@@ -793,9 +357,6 @@ MISSES: tuple[Miss, ...] = (
          "`Linear.lineage` lays one weight's entries as distinct along an axis its input carries, but "
          "E[T_c T_c'] = sigma^4 E[(x_c . x_c')^2] > 0: under-stated",
          "todo 'Copy-axis coherence, over-stated' (under-stated, O16 axes re-review)"),
-    Miss("lineage growth", "_shifted_slices", "growth exponent 0 executed vs derived 1/2 (band 0.15)",
-         "`provenance.product_coherence` requires no two terms to share a source entry; a pair's terms need only one "
-         "entry the other does not read: over-stated", "todo 'Copy-axis coherence, over-stated'"),
     Miss("lineage growth", "_even_scaled", "growth exponent -0.35 executed vs derived 1/2 (band 0.15)",
          "`provenance.product_coherence`'s read-once guard takes an even factor for a joint flip: over-stated",
          "todo 'Copy-axis coherence, over-stated'"),
@@ -873,7 +434,7 @@ MISSES: tuple[Miss, ...] = (
          "under-predicted, 0.56 (readout and values; per parameter not recorded) against 0.25",
          "undiagnosed: the attention layer's, not the sink's",
          "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
-    # tests/test_first_step_mhc.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
+    # tests/first_step_mhc_cases.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
     # predicted / measured gain, pinned at 1e-3 (hashed seeds: 48 unless stated)
     *(Miss("first-step misses", ("gated_mix", "adam", 2, 4, 48, p),
            f"{r} predicted / measured (se {se}) against 0.15",
@@ -1075,19 +636,58 @@ MISSES: tuple[Miss, ...] = (
          "todo P0.10.3 'Frontend reach'; "
          "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
          0.2189),
-    *(Miss(group, key, measured, cause, todo, category, model=model)
-      for model, group, cause, todo, category, found in _RELEASE for key, measured in found.items()),
     # test_first_step_pool: SGD's first-step gains at random logits on an overlapping biased pool (shared input)
     *(Miss("pool shared input gain gaps", ("sgd", "overlap bias", (name, 0)), f"predicted / measured {ratio}",
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
            "findings 2026-11-19 'Pool's shared input at random logits'")
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
+    # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
+    # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
+    *(Miss("deepseek_v41 replica width coverage", (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
+           model="deepseek_v41")
+      for name, measured, cause in (
+          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA), ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA),
+          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA), ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA),
+          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA), ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA),
+          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA),
+          ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
+    # tests/test_conformance_coverage.py's post-norm stack (P420 B1): `x = LN(x + f(x))` twice per block
+    *(Miss("post-norm stack class checks", key, measured, _POST_NORM, "todo P0.10.2 'Coverage'")
+      for key, measured in ((("step", "blocks.0.n2.weight"), "+1.10 ± 0.045 over L = 2 .. 8 (bound 0)"),
+                            (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"))),
+    # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
+    Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
+         _GQA_SCORE, "todo P0.10.2 'Coverage'"),
+    *(Miss("vitmoe depth steps", (quantity, name), measured, _VITMOE, "todo P0.10.2 'Coverage'")
+      for quantity, name, measured in (
+          ("step", "blocks.0.attn.k.weight", "+0.69 ± 0.070 over L = 2 .. 8 (bound 0)"),
+          ("step", "blocks.0.moe.down", "+0.86 ± 0.092 over L = 2 .. 8 (bound 0)"),
+          ("step", "blocks.0.moe.up", "+0.86 ± 0.097 over L = 2 .. 8 (bound 0)"),
+      )),
+)
+
+MISSES += (
+    Miss("arm d inputs", "regeneration",
+         "not run: the finite-2V estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, 2V = 128, pilot and R 12) does "
+         "not fit a cloud VM; "
+         "arm_d_inputs.json predates it (its fields renamed by hand, every kappa undetermined by a removed refusal)",
+         "memory: ~26-29 GB per out / norm replica at 2V (extrapolated), tok OOM-killed already at V/2 on 15 GB "
+         "(experiments/demos/PROTOCOL.md 'Cost')",
+         "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
+    # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
+    Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (`TorchModel.unpredicted`)",
+         "`predict` carries (RMS, correlation across positions) only, not second moments along a fixed axis: the first "
+         "read of a stream of exact copies is s (sum_i w_i) x, but every later read (mix_2, mix_3, ..., and the first "
+         "at layer >= 1) sees x 1 + post (x) F, and the indexer's head sums (mix_1, mix_5) relu of a shared key",
+         "todo O20 'Init moments along fixed axes'",
+         "mix: mix reads the entries of enc.stream along f4 as uncorrelated at init, but they read 'embed.weight' at "
+         "more than one coordinate along it: its init moment has no rule for correlated operands"),
 )
 
 
-def listed(group: str, model: str = "") -> dict:
-    """The group's misses (on release model ``model``): key -> the value its test pins (none: every check passes)."""
-    return {m.key: m.value for m in MISSES if m.group == group and m.model == model}
+def listed(group: str) -> dict:
+    """The group's misses: key -> the value its test pins (none: every check of the group must pass)."""
+    return {m.key: m.value for m in MISSES if m.group == group}
 
 
 def release_blockers() -> list[Miss]:

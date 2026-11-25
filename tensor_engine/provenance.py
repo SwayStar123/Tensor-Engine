@@ -264,14 +264,15 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
                                                                        frozenset, tuple[bool, ...]]:
     """Per summed axis of a sum of the ``operands``' products (``axes``: (dim, axis) pairs in the one layout of their
     ``lineages``, `attr_axes`), whether it is read coherent: CLT only where the product (``parities``: the operands'
-    `summed_parity`, the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source no two
-    terms differing along the axis read one entry of. Dropped along an axis: the sources read one entry of at two such
-    terms (`lineage.repeated_along`), but not through reads diluted over at least all the terms (`lineage.diluted`: they
-    add at most the CLT size; the oddness is then read with those diluted factors held fixed); those no lineage reads (a
-    Gaussian product reads its input only through its Gram); every key of an operand whose lineage reads such a shared
-    source its own parity omits (its oddness may rest on a joint flip with it, `Bias.init_parity`). Returns per axis
-    whether it is coherent, the sources shared along it and whether it is read CLT only through a dilution
-    (`DILUTED_READS`), and the unread sources."""
+    `summed_parity`, the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source each
+    term shares entries with boundedly many others of. Dropped along an axis: the sources read one entry of at two such
+    terms (`lineage.repeated_along`), but not those read at boundedly many (`lineage.bounded_along`: a term's flip block
+    meets a bounded number of others, so the sum stays CLT) or through reads diluted over at least all the terms
+    (`lineage.diluted`: they add at most the CLT size; the oddness is then read with those diluted factors held fixed);
+    those no lineage reads (a Gaussian product reads its input only through its Gram); every key of an operand whose
+    lineage reads such a shared source its own parity omits (its oddness may rest on a joint flip with it,
+    `Bias.init_parity`). Returns per axis whether it is coherent, the sources shared along it and whether it is read CLT
+    only through a dilution (`DILUTED_READS`), and the unread sources."""
     read = lineage.merged(lineages)
 
     def name(key):          # an `apart` key the lineage does not rename reads the source's entries
@@ -286,7 +287,7 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
 
     def shared_along(terms, factors, d, axis):
         """The sources ``terms`` shares along ``d``, and whether the product of ``factors`` is coherent along it."""
-        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free))
+        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free)) - lineage.bounded_along(terms, axis)
         dropped = shared | unread
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]
@@ -516,9 +517,9 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
                 for name in streams}
             out.moving = sorted({k for parity, _, data in changed.values() for k in parity | data})
             out.unsettled = {name: sorted(lin) for name, (_, lin, _) in changed.items() if lin}
-            out.writes = {name: _local_free(lineage.merged(out.lineage[t.name] for op in block.ops
-                                                           if of(op).stream_role == "update" for t in op.inputs[1:]),
-                                            local[name])
+            out.writes = {name: without_sources(lineage.merged(out.lineage[t.name] for op in block.ops
+                                                               if of(op).stream_role == "update"
+                                                               for t in op.inputs[1:]), local[name])
                           for name, block in streams.items()}
             out.reads = _reads(graph, streams, out.deterministic)
             return out
@@ -566,15 +567,11 @@ def local_sources(graph: Graph, block) -> set[str]:
     return {op.param.name for op in block.ops if op.param is not None} - graph.depth_tied - outside
 
 
-def _local_free(entries: dict, local: set[str]) -> dict:
-    return {k: v for k, v in entries.items() if k.removesuffix(OWN) not in local}
-
-
 def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict, dict]:
     """The parity, lineage and data parity the block's stream carries from its other layers: its output's, without the
     block's own parameters."""
     name = block.output.name
-    return tuple(_local_free(d[name], local) for d in (out.parity, out.lineage, out.data_parity))
+    return tuple(without_sources(d[name], local) for d in (out.parity, out.lineage, out.data_parity))
 
 
 def _position_mixed(graph: Graph, streams: dict) -> dict[str, frozenset]:
@@ -909,7 +906,7 @@ def _names(sources) -> str:
     return ", ".join(map(repr, sources))
 
 
-def without_sources(parity: dict, names: frozenset) -> dict:
+def without_sources(parity: dict, names: set | frozenset) -> dict:
     """``parity`` with the keys of ``names`` dropped (a pretrained weight's sign flip is no symmetry of its law)."""
     return {k: v for k, v in parity.items() if k.removesuffix(OWN) not in names}
 
@@ -1275,7 +1272,7 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
-        use = op.output.name if op.param is not None and of(op).applies_matrix else None     # W0^T g reaches input 0
+        use = op.output.name if op.param is not None and of(op).applies_matrix(op) else None     # W0^T g reaches input 0
         flows[op] = [(t.name, readings((r for index, r in regimes if index == i), use if i == 0 else None))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
@@ -1483,7 +1480,7 @@ def contractions(graph: Graph) -> list:
     from .primitives import of
     out = []
     for op in graph.ops:
-        if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
+        if op.param is not None and op.param.is_matrix and of(op).applies_matrix(op):
             fan_in, fan_out = of(op).propagation_fans(op)
             if not fan_in.le(fan_out):
                 out.append(op)
@@ -1517,7 +1514,7 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
         return (optimizer.transform_for(p, geometry[name]).keeps_sign
                 and optimizer.manifold_for(p, geometry[name]) is None)
     matrices = [c for c in graph.ops if c.param is not None and c.param.trainable and c.param.is_matrix
-                and of(c).applies_matrix]
+                and of(c).applies_matrix(c)]
     for use in contractions(graph):
         x, share = use.inputs[0], built_share(d.assumptions, use)
         if share is None or d.scales[use.param.name].sigma is None or d.delta[x.name] is None:

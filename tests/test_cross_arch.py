@@ -6,11 +6,9 @@ from fractions import Fraction
 import pytest
 import torch
 
-from experiments.demos.architecture_part import data_law
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.calculus import Chain, Sphere
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
-from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.parameterization import Status
 from tensor_engine.model_zoo.models import (gated_residual, gpt, multi_stream, prenorm_attention_block,
                                             prenorm_mlp_stack, topk_moe, tied_roundtrip, two_heads)
@@ -22,25 +20,8 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 from tests.cached import cache
-
-
-def _kappa(model) -> dict:
-    """Matching tests: kappa's Monte Carlo at its cheapest (`tests/test_tp_kappa.py`) on a skewed target law."""
-    return {"replicas": 2, "virtual": 8, "data": data_law(model)}
-
-
-GPT_BASE = {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "rank": 16}
-
-
-def _model(graph, base, depth=None):
-    derivation = derive_for(graph, ADAM)
-    return GraphModel(graph, derivation, parameterize(derivation, ADAM),
-                      Shape(base, _ratios_of({"width": 1.0}), depth or {}))
-
-
-def _part(source, target, base, batch=2, seq_len=8, depth=None):
-    models = _model(source, base, depth), _model(target, base, depth)
-    return architecture_part(*models, ADAM, betas=DEFAULT_BETAS, batch=batch, seq_len=seq_len, **_kappa(models[0]))
+from tests.cross_arch_gpt import GPT_BASE, _gpt
+from tests.cross_arch_matching import _kappa, _model, _model_from_setup, _part, _part_for_models
 
 
 def _readout(added: bool = False, second: bool = False, factor: float | None = None) -> Graph:
@@ -54,29 +35,6 @@ def _readout(added: bool = False, second: bool = False, factor: float | None = N
     if second:
         y = g.concat([y, g.linear(x, out, "W2")], (g.dim("both"),), "both")
     g.loss(y)
-    return g
-
-
-def _gpt(n_layers: int = 2, latent: bool = False) -> Graph:
-    """`model_zoo.models.gpt` without biases; ``latent``: each query projection factorised through a fixed rank and a
-    norm (W_qb(norm(W_qa a)), MLA's query path)."""
-    g = Graph()
-    vocab, ctx, rank = g.dim("vocab"), g.dim("ctx"), g.dim("rank")
-    d, heads, head_dim = g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
-    d_ff = g.dim("d_ff", width=1)
-    x = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
-              g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
-    for i in range(n_layers):
-        a = g.norm(x, f"ln1_{i}")
-        q = (g.linear(g.norm(g.linear(a, rank, f"W_qa{i}"), f"q_norm{i}"), (heads, head_dim), f"W_qb{i}") if latent
-             else g.linear(a, (heads, head_dim), f"W_q{i}"))
-        k, v = (g.linear(a, (heads, head_dim), f"W_{c}{i}") for c in "kv")
-        scores = g.contract(q, k, over=head_dim, name=f"scores{i}", scale=None, free_axes=("width",))
-        o = g.attend(g.softmax(scores, f"probs{i}"), v, f"attn{i}")
-        x = g.add(x, g.linear(g.reshape(o, (d,), f"merge{i}"), d, f"W_o{i}"), f"res_attn{i}")
-        u = g.act(g.linear(g.norm(x, f"ln2_{i}"), d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
-        x = g.add(x, g.linear(u, d, f"W_down{i}"), f"res_mlp{i}")
-    g.loss(g.linear(g.norm(x, "ln_f"), vocab, "head"))
     return g
 
 
@@ -114,6 +72,29 @@ def test_a_multiplicative_gate_is_a_gate_not_a_share():
     found, roles = shares(gated), parameter_roles(gated)
     assert "W_gate" in roles["W_down"].gates and "W_gate" not in found["W_down"]
     assert found["W_down"] == ("embed",)       # the branch and the embedding write one stream
+
+
+def test_a_delta_rules_keys_queries_and_gates_gate_its_values():
+    from tensor_engine.primitives.delta_rule import conformance_graph
+    gates = parameter_roles(conformance_graph())["W_v"].gates
+    assert {"W_q", "W_k", "W_beta", "W_decay"} <= set(gates)
+
+
+@pytest.mark.parametrize("bias", [False, True])
+def test_a_pools_logits_gate_its_values_which_write_the_mode_beside_its_bias(bias):
+    """The pool's softmax weights gate its values: the logits' group and the bias added to the logits are gates, not
+    writers; the values' group writes the sum the pool feeds."""
+    g = Graph()
+    d, block = g.dim("d", width=1), g.dim("block")
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_x")
+    pooled = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z"), block, "pooled", bias=bias)
+    g.loss(g.linear(g.add(pooled, g.linear(g.pool(x, x, block, "skip", bias=False), d, "W_s"), "sum"),
+                    g.dim("out"), "head"))
+    found, gates = shares(g), parameter_roles(g)["W_v"].gates
+    assert "W_z" in gates
+    assert "W_s" in found["W_v"] and "W_z" not in found["W_v"] and found["W_z"] == ()
+    if bias:
+        assert "pooled_bias" in gates and "pooled_bias" not in found["W_v"] and found["pooled_bias"] == ()
 
 
 def test_every_write_into_one_stream_is_one_mode():
@@ -181,10 +162,11 @@ def test_factor_chains_are_maps_composed_through_transparent_ops():
 
 # ----- role matching ------------------------------------------------------------------------------------------------
 
-def test_identical_models_match_name_blind():
+def test_identical_models_match_name_blind(cross_arch_gpt_setup):
     """Rename every target parameter and tensor (ops are named by their outputs); every group still finds its own (one
     layer: two differ in their first steps, `test_layers_alike_by_structure_do_not_pair_in_graph_order`)."""
-    source, target = _gpt(1), _gpt(1)
+    source_setup = cross_arch_gpt_setup(False)
+    source, target = source_setup[0], _gpt(1)
     renaming = {name: f"p{index}" for index, name in enumerate(target.params)}
     target.params = {renaming[name]: param for name, param in target.params.items()}
     for name, param in zip(renaming, target.params.values()):
@@ -199,29 +181,12 @@ def test_identical_models_match_name_blind():
                                for (name, axis), extent in target.position_extents.items()}
     assert not set(source.tensors) & set(target.tensors)
     assert not {op.output.name for op in source.ops} & {op.output.name for op in target.ops}
-    part = _part(source, target, GPT_BASE)
+    part = _part_for_models(_model_from_setup(source_setup, GPT_BASE), _model(target, GPT_BASE))
     assert {(name, renaming[name]) for name in source.params} == {
         (group.matches[0].name, renamed) for renamed, group in part.groups.items()}
     assert {group.agreement for group in part.groups.values()} == {"exact key"}
     assert part.unmatched_sources == {} and part.differences == ()
     assert FACTORISED_RATE_SPLIT not in part.stated
-
-
-@pytest.mark.parametrize("factorised", ["target", "source"])
-def test_a_factorised_query_matches_the_plain_one_with_a_flat_split(factorised):
-    plain, latent = _gpt(1), _gpt(1, latent=True)
-    part = _part(plain, latent, GPT_BASE) if factorised == "target" else _part(latent, plain, GPT_BASE)
-    chain = ("W_qa0", "W_qb0")
-    if factorised == "target":
-        for member in chain:
-            group = part.groups[member]
-            assert ([m.name for m in group.matches], group.factors, group.share) == (["W_q0"], chain, 0.5)
-        assert part.groups["q_norm0"].unmatched == "no candidate"
-    else:
-        group = part.groups["W_q0"]
-        assert (tuple(m.name for m in group.matches), group.factors, group.share) == (chain, (), 1)
-        assert part.unmatched_sources["q_norm0"] == "no candidate"
-    assert FACTORISED_RATE_SPLIT in part.stated
 
 
 def test_a_gated_branch_matches_its_groups_by_embedded_path_and_reports_the_gate():
@@ -250,48 +215,6 @@ def test_routed_experts_match_the_dense_mlp_up_to_their_exposure():
         assert match.name == dense and match.exposure == group.exposure == routing != Exposure()
         assert any(d.startswith("group: const (source)") for d in group.differences)
     assert part.groups["gate"].unmatched == "no candidate"
-
-
-def _attention(order: str = "qkv", qk_act: str | None = None, latent_kv: bool = False) -> Graph:
-    """One pre-norm attention block: projections defined in ``order``, ``qk_act`` on the queries and keys,
-    ``latent_kv``: keys and values read one fixed-rank latent (W_kb, W_vb after W_kva and a norm)."""
-    g = Graph()
-    vocab, d, rank = g.dim("vocab"), g.dim("d_model", width=1), g.dim("rank")
-    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    a = g.norm(h, "ln_attn")
-    if latent_kv:
-        c = g.norm(g.linear(a, rank, "W_kva"), "kv_norm", gain=False)
-        proj = {"q": g.linear(a, (heads, head_dim), "W_q"), "k": g.linear(c, (heads, head_dim), "W_kb"),
-                "v": g.linear(c, (heads, head_dim), "W_vb")}
-    else:
-        proj = {c: g.linear(a, (heads, head_dim), f"W_{c}") for c in order}
-    q, k = (g.act(proj[c], qk_act, name=f"{c}a") if qk_act else proj[c] for c in "qk")
-    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs"), proj["v"], "attn")
-    h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
-    return g
-
-
-ATTENTION_BASE = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "rank": 8}
-
-
-def test_an_activation_on_the_path_matches_by_embedded_path_not_by_graph_order():
-    """Queries and keys behind a tanh, the keys defined first: each still matches its own role."""
-    part = _part(_attention(), _attention(order="kqv", qk_act="tanh"), ATTENTION_BASE)
-    for name in ("W_q", "W_k"):
-        assert ([m.name for m in part.groups[name].matches], part.groups[name].agreement) == ([name], "embedded path")
-
-
-def test_a_latent_read_by_several_maps_is_no_factorisation():
-    """K and V read one latent: W_kva feeds two maps, so it starts no chain, and nothing is split."""
-    latent = _attention(latent_kv=True)
-    assert factor_chains(latent) == []
-    part = _part(_attention(), latent, ATTENTION_BASE)
-    assert {name: part.groups[name].unmatched for name in ("W_kva", "W_kb", "W_vb")} == dict.fromkeys(
-        ("W_kva", "W_kb", "W_vb"), "no candidate")
-    assert {name: part.unmatched_sources[name] for name in ("W_k", "W_v")} == dict.fromkeys(("W_k", "W_v"),
-                                                                                           "no candidate")
 
 
 def _projections(output: bool, tanh_values: bool = False) -> Graph:
@@ -421,6 +344,23 @@ def test_layers_alike_by_structure_do_not_pair_in_graph_order(target_order):
             f"sources {pair} <-> targets {pair}")
 
 
+def test_matching_without_first_steps_is_the_matching_with_them():
+    """`kappa=False` runs no first step (each undetermined, "first steps not run"), and matching, shares, gates and the
+    unmatched reasons are those of the run with first steps: a Monte Carlo kappa is never shown equal either way."""
+    base = {"vocab": 64, "d": 32, "ff": 32}
+    source, target = (_model(_gated_blocks(order, 2), base) for order in (["mixer", "glu"], ["extra", "mixer", "glu"]))
+    with_steps = _part_for_models(source, target, seq_len=4)
+    without = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4,
+                                data=_kappa(source)["data"], kappa=False)
+    def matching(part):
+        return {name: ([m.name for m in g.matches], g.unmatched, g.gates, g.shares, g.share, g.factors)
+                for name, g in part.groups.items()}, part.unmatched_sources
+    assert matching(without) == matching(with_steps)
+    skipped = Undetermined("first steps not run")
+    assert all(g.first_step != skipped for g in with_steps.groups.values())
+    assert all(g.first_step == skipped for g in without.groups.values())
+
+
 def _mixer_and_mlp(mixer_gate: str, gated_mlp: bool) -> Graph:
     """A gated mixer mx_o((mx_a x) * ``mixer_gate``(mx_g x)), then a ReLU MLP, or (``gated_mlp``) a GELU MLP multiplied
     by a sigmoid of its own projection W_gate, on one skip-add stream."""
@@ -468,9 +408,11 @@ def test_a_low_rank_map_takes_its_side_from_its_own_stream_contact():
             ["W_a"], ("W_fd", "W_fu"), Fraction(1, 2), "exact key")
 
 
-def test_a_chain_without_candidates_leaves_its_factors_unmatched():
-    part = _part(_readout(), _gpt(1, latent=True), {"in": 8, "out": 64, "hidden": 32, **GPT_BASE}, batch=2,
-                 seq_len=8)
+def test_a_chain_without_candidates_leaves_its_factors_unmatched(cross_arch_gpt_setup):
+    base = {"in": 8, "out": 64, "hidden": 32, **GPT_BASE}
+    source = _model(_readout(), base)
+    target = _model_from_setup(cross_arch_gpt_setup(True), base)
+    part = _part_for_models(source, target)
     assert {part.groups[name].unmatched for name in ("W_qa0", "W_qb0")} == {"no candidate"}
     assert all(group.share is None for group in part.groups.values() if not group.matches)
 
@@ -557,7 +499,7 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     gen = torch.Generator().manual_seed(0)
     replicas = 1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)
     sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 0.1, 2.0, 0.1, 0.1, 0.01, 0.0, 0.5, (), 0.0, tuple(range(16)), 8, x,
-                       torch.zeros(16, 3, dtype=torch.float64))
+                       torch.zeros(16, 3, dtype=torch.float64), torch.zeros_like(x), {})
              for x in (replicas, replicas * (1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)))]
     calls = iter(sides)
     monkeypatch.setattr("tensor_engine.cross_arch.first_steps",

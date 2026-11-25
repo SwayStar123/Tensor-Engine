@@ -406,7 +406,9 @@ def _scalar_shifts(kind: str = "layer", per_feature: bool = False, side: str | N
     logits = g.linear(z, d_out, "W_out")
     if side is not None:
         w_side = g.linear(x, n if per_feature else one, "w_side", shared="w")
-        shifted = g.expand(w_side, (d_out,), "side", new=()) if side == "shift" else g.linear(w_side, d_out, "W_s")
+        # a per-feature w_side (n) is not whole repeats of d_out: it reaches the side through a map
+        broadcast = side == "shift" and not per_feature
+        shifted = g.expand(w_side, (d_out,), "side", new=()) if broadcast else g.linear(w_side, d_out, "W_s")
         logits = g.add(logits, shifted, "logits")
     g.loss(logits)
     g.freeze("W_in")
@@ -1154,6 +1156,99 @@ def _alt(coefs, bound=0):
     return _row(coefs, bound)[0]
 
 
+def test_alternative_projection_preserves_root_failure_order(monkeypatch):
+    rows = [_row({A: 1}, 0), _row({A: -1}, -1)]  # x <= 0 and x >= 1
+    either = solve.Desideratum("non_lazy", (_alt({A: 1}, -10**400), _alt({A: -1})), "two alternatives")
+
+    def enforce(rows):
+        return desiderata_module.enforce(rows, [A], [A], "width", {}, (either,))
+
+    with pytest.raises(solve.Infeasible) as rejected:
+        enforce(rows)
+    with pytest.raises(OverflowError):
+        _ = rejected.value.conflict  # naming the conflict does read the alternative
+    with pytest.raises(OverflowError):
+        enforce(rows[:1])  # a feasible root reaches completion
+
+    monkeypatch.setattr(desiderata_module, "MAX_CASES", 0)
+    with pytest.raises(solve.CaseSplitLimitError):
+        enforce(rows)
+    monkeypatch.setattr(solve, "MAX_CASES", 0)
+    with pytest.raises(OverflowError):
+        solve._certify_branches(rows, [A], [A], "width", {}, (either,), None)
+
+
+def test_search_and_replay_visit_the_same_ordered_pieces(monkeypatch):
+    from tensor_engine import lp
+    rows = [_row({A: 1}, 4)]
+    choices = tuple(solve.Desideratum("non_lazy", tuple(_alt({A: 1}, b) for b in bounds), why)
+                    for bounds, why in [((3, 2), "first"), ((1, -1), "second")])
+    pieces, group_sizes = [], []
+    lexmax, merged = solve._lexicographic_max, lp.merged
+
+    def record(branch_rows, *args, **kwargs):
+        pieces.append([(-expr.const.get("width"), why) for expr, why in branch_rows])
+        return lexmax(branch_rows, *args, **kwargs)
+
+    def group(alternatives):
+        group_sizes.append(len(alternatives))
+        return merged(alternatives)
+
+    monkeypatch.setattr(solve, "_lexicographic_max", record)
+    monkeypatch.setattr(lp, "merged", group)
+    result = desiderata_module.enforce(rows, [A], [A], "width", {}, choices)
+    certificate = solve._certify_branches(rows, [A], [A], "width", {}, choices, result)
+    root = [(4, "row")]
+    expected = [root]
+    for b in (3, 2):
+        child = root + [(b, "first")]
+        expected += [child, child + [(1, "second")], child + [(-1, "second")]]
+    assert pieces == expected * 2 and group_sizes == [2, 2]
+    assert result == {A: 1} and certificate.result == [1] and verify_certificate(certificate) == []
+    assert certificate.tree.split == (0,)
+    for child in certificate.tree.children:
+        assert child.split == (1,) and [leaf.leaf.point for leaf in child.children] == [[1], [-1]]
+
+
+def test_cached_alternatives_still_charge_semantic_envelope_comparisons():
+    from tensor_engine.exponents import Envelope, SearchExhausted, search_budget
+    w, d = Mono.of(width=1), Mono.of(depth=1)
+    # max(w, d) and w + d agree on the coordinate rays (same hash) and differ on the diagonal.
+    exprs = tuple(Affine(const) for const in (Envelope(((w,), (d,))), Envelope(((w + d,),))))
+    projected = desiderata_module.SearchRows([], [solve.Desideratum("non_lazy", exprs, "choice")], {}, {"width": F(1)})
+    projected.alternatives([0])  # a standalone projection does not perform the derive memo's comparisons
+    token = solve._solve_memo.set({})
+    try:
+        projected.alternatives([0])
+        with search_budget(0), pytest.raises(SearchExhausted):
+            projected.alternatives([0])
+    finally:
+        solve._solve_memo.reset(token)
+
+
+def test_free_axis_alternatives_use_ordinary_projection():
+    from tensor_engine.exponents import NotUniform, free, swept, unswept
+    choice = solve.Desideratum("non_lazy", (_alt({A: 1}, 1), _alt({A: -1}, -1)), "two alternatives")
+    rows = [(Affine(Mono.of(depth=-1)), "base")]
+    path = [(0, 0)]
+    projected = desiderata_module.SearchRows(rows, [choice], {A: 0}, {"width": F(1), "depth": F(1)})
+    token = solve._solve_memo.set({})
+    try:
+        with free({"width"}), unswept({"width"}):  # projection is allowed here, but the scale's type is still guarded
+            assert [row for _, row in projected.alternatives([0])[0]] == [({0: 1}, 1), ({0: -1}, -1)]
+        projected.alternatives([0])
+        assert [row for _, row in projected.entries_at(path)] == [({}, 1), ({0: 1}, 1)]
+        with free({"width"}):
+            with pytest.raises(NotUniform, match="a read of"):
+                projected.alternatives([0])
+            with pytest.raises(NotUniform, match="a read of"):
+                projected.entries_at(path)
+        with swept({"depth"}), pytest.raises(NotUniform, match="a read of"):
+            projected.entries_at([])
+    finally:
+        solve._solve_memo.reset(token)
+
+
 def test_the_lexicographic_maximum_over_a_union_is_the_largest_of_the_pieces():
     """a <= 1, b <= 1 and (a <= 0 or b <= 0): the order (a, b) gives (1, 0), the order (b, a) gives (0, 1)."""
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 5), _row({B: -1}, 5)]
@@ -1322,8 +1417,24 @@ def test_search_certificate_rejects_deleted_infeasible_leaf():
         solve._branch_requests.reset(request_token)
         solve._solve_certificates.reset(token)
     assert result == {A: 0} and certificate.tree.children[1].leaf.infeasible
-    certificate.tree.children.pop()
-    assert any("children" in problem for problem in verify_certificate(certificate))
+    missing = copy.deepcopy(certificate)
+    missing.tree.children.pop()
+    assert any("children" in problem for problem in verify_certificate(missing))
+    leaf = certificate.tree.children[1].leaf
+    leaf.rows[2][0][0] = F(-2)
+    leaf.infeasible = {0: F(2), 2: F(1)}
+    assert verify_certificate(leaf) == []
+    assert any("certificate rows differ" in problem for problem in verify_certificate(certificate))
+
+
+def test_search_certificate_rejects_an_edited_infeasible_root_row():
+    rows = [_row({A: 1}, 0), _row({A: -1}, -1), _row({B: 1}, 1)]
+    search = solve._certify_branches(rows, [A, B], [A], "width", {}, (), None)
+    leaf = search.tree.leaf
+    assert leaf.infeasible and verify_certificate(search) == []
+    leaf.rows[2][0][1] = F(2)  # the Farkas witness uses only the first two rows
+    assert verify_certificate(leaf) == []
+    assert any("certificate rows differ" in problem for problem in verify_certificate(search))
 
 
 def test_derive_rejects_a_false_enforcement_rejection(monkeypatch):
@@ -1443,7 +1554,7 @@ def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
         certificates[-1].point[1] = F(-1)     # feasible relaxation, outside the union
         assert verify_certificate(certificates[-1]) == []
         if len(args) > 5:
-            args[5][:] = [1.0, -1.0]
+            args[5][:] = [F(1), F(-1)]
         return result
 
     monkeypatch.setattr(solve, "_lexicographic_max", relaxed)
@@ -1520,51 +1631,49 @@ def _random_affine(rng, variables):
 
 
 def test_the_case_split_reads_alternatives_as_the_expressions_do():
-    """`desiderata._value` (a row form's float value) and `solve._desideratum_level` (exact) equal the values read off
-    the expressions themselves: bit for bit, and as the same Fraction."""
+    """`desiderata.desideratum_level` and `desiderata._held` (exact) equal the values read off the expressions
+    themselves, as the same Fraction."""
     import random
-    from tensor_engine.desiderata import _value
+    from tensor_engine.desiderata import _held
     rng = random.Random(0)
     variables = [Var("mu", str(k)) for k in range(5)]
     index = {v: i for i, v in enumerate(variables)}
+    held = set()
     for weights in ({"width": F(1)}, {"width": F(1), "depth": F(2, 3)}):
         for _ in range(300):
             alternatives = tuple(_random_affine(rng, variables) for _ in range(rng.randint(1, 3)))
-            point = [rng.uniform(-9, 9) for _ in variables]
             exact = [F(rng.randint(-50, 50), rng.choice([1, 4, 1000])) for _ in variables]
-            for alt, form in zip(alternatives, solve._row_forms(alternatives, index, weights)):
-                expected = float(alt.const.at(weights)) + sum(c.numerator / c.denominator * point[index[v]]
-                                                              for v, c in alt.coeffs)
-                assert _value(form, point) == expected
-            level = solve._desideratum_level(solve._exact_rows(alternatives, index, weights), exact)
+            level = desiderata_module.desideratum_level(solve._exact_rows(alternatives, index, weights), exact)
             expected = max(-alt.const.at(weights) - sum(c * exact[index[v]] for v, c in alt.coeffs)
                            for alt in alternatives)
             assert type(level) is F and level == expected
+            assert _held(solve._row_entries(alternatives, index, weights), exact) is (expected >= 0)
+            held.add(expected >= 0)
+    assert held == {True, False}
 
 
 def test_complete_is_the_completion_read_off_the_expressions():
-    """`desiderata.complete` (row forms, the base rows checked once, the feasibility LP from the forms' floats) returns
-    the completion of the reference that reads every alternative off its expression and checks every selected row, on
-    random case-split pieces, at the solver's float point and at an exact one (as `_certify_branches` passes), inside
-    `derive`'s memo and outside it, on each of its paths (a failed exact reconstruction raises as the reference does)."""
+    """`SearchRows.complete` returns the solve's exact point where every choice holds there exactly; else the exact
+    completion (the alternatives nearest to holding, the feasibility LP at the same objectives) of the reference that
+    reads every alternative off its expression, or None where HiGHS finds no point or none is made exact; on random
+    case-split pieces, inside `derive`'s memo and outside it."""
     import random
-    from tensor_engine.desiderata import complete
-    from tensor_engine.lp import rational
-    from tensor_engine.lp import Polyhedron, rational_point, satisfies
+    from tensor_engine.lp import Inexact, Polyhedron, rational_point
 
     def reference(rows, index, weights, order, pinned, choices, solution, point):
-        value = lambda alt: float(alt.const.at(weights)) + sum(c.numerator / c.denominator * point[index[v]]
-                                                                for v, c in alt.coeffs)
-        active = [min(d.alternatives, key=value) for d in choices]
-        selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
+        level = lambda alt: -alt.const.at(weights) - sum(c * point[index[v]] for v, c in alt.coeffs)
+        if all(max(map(level, d.alternatives)) >= 0 for d in choices):
+            return "held", point
+        selected = rows + [(max(d.alternatives, key=level), d.why) for d in choices]
         exact = [({index[v]: F(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
         fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
-        pins = {index[v]: value for v, value in pinned.items() if v in index}
-        candidate = rational_point(exact[:len(rows)], pins, point)
-        if all(candidate[i] == value for i, value in fixed.items()) and satisfies(exact, candidate):
-            return "rounded", candidate
         feasibility = Polyhedron(exact, len(index)).maximize({}, fixed)
-        return ("solved", rational_point(exact, fixed, feasibility.x)) if feasibility.optimal else ("declined", None)
+        if not feasibility.optimal:
+            return "declined", None
+        try:
+            return "solved", rational_point(exact, fixed, feasibility.x)
+        except Inexact:
+            return "inexact", None
 
     rng = random.Random(1)
     variables = [Var("mu", str(k)) for k in range(5)]
@@ -1587,20 +1696,14 @@ def test_complete_is_the_completion_read_off_the_expressions():
                     solution = solve._lexicographic_max(rows, variables, order, "width", pinned, point)
                 except (solve.Infeasible, solve.Unbounded):
                     continue
-                for at in (point, [rational(x) for x in point]):
-                    args = rows, index, weights, order, pinned, choices, solution, at
-                    try:
-                        outcome, expected = reference(*args)
-                    except ValueError as error:          # no exact point: the same error
-                        outcome = "raised"
-                        with pytest.raises(ValueError, match=re.escape(str(error))):
-                            complete(*args)
-                    else:
-                        assert complete(*args) == expected
-                    outcomes.add(outcome)
+                assert all(type(x) is F for x in point)
+                projected = desiderata_module.SearchRows(rows, choices, index, weights)
+                outcome, expected = reference(rows, index, weights, order, pinned, choices, solution, point)
+                assert projected.complete([], range(len(choices)), order, pinned, solution, point) == expected
+                outcomes.add(outcome)
             finally:
                 solve._solve_memo.reset(token)
-    assert {"declined", "solved", "rounded"} <= outcomes
+    assert {"declined", "solved", "held"} <= outcomes
 
 
 def _family(terms, shifts):
@@ -1640,10 +1743,11 @@ def test_merged_groups_are_exactly_the_shifted_families():
     index = {v: i for i, v in enumerate(variables)}
     for _ in range(200):
         *_, desiderata, expected = _merge_case(rng)
-        groups = desiderata_module.split_groups(list(desiderata), index, {"width": F(1)})
-        got = {frozenset(id(d) for d, _ in group) for group in groups}
+        projected = desiderata_module.SearchRows([], list(desiderata), index, {"width": F(1)})
+        groups = projected.groups_left(projected.alternatives(range(len(desiderata))))
+        got = {frozenset(id(desiderata[d]) for d in group) for group in groups}
         assert got == {frozenset(map(id, family)) for family in expected if family}
-        assert all(group == sorted(group, key=lambda item: desiderata.index(item[0])) for group in groups)
+        assert all(group == sorted(group, key=lambda d: desiderata.index(desiderata[d])) for group in groups)
 
 
 def test_the_merged_case_split_finds_the_unmerged_maximum_and_certifies_it(monkeypatch):

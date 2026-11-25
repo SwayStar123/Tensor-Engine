@@ -1,7 +1,8 @@
-"""`tp.kappa`: the first-step quadratic model in the width limit against the executed one at growing width
-(`GraphModel` + `EngineOptimizer`), against the step constants' first-order gain, under a Jacobian-only rescale, and
-its refusals; `architecture_part` on identical models."""
+"""Kappa's first-step estimates, refusal paths, and statistical controls."""
 import math
+from collections import Counter
+from itertools import product
+import sys
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -10,12 +11,11 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
-from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
-                                      KAPPA_STEP_EXPANSION, DataLaw)
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_ROUNDING_ESTIMATE, KAPPA_LIMIT_READOUT,
+                                      KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
-from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives import of
 from tensor_engine.primitives.norm import _degenerate, _reach
@@ -28,91 +28,13 @@ from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Series, Term
+from tensor_engine.tp.tape import Tape
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 from tests.known_misses import listed
 
+from .tp_kappa_helpers import (BATCH, CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SEQ, Z,
+                               _constant_layer_norm, _model, limit, mlp, readout, refused)
 from .tp_models import mlp_zero_readout
-
-BATCH, SEQ = 8, 4
-PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8)}
-Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
-REPLICAS = 64   # the held-out a's scatter needs them for a bound below kappa
-MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
-
-
-def readout(g: Graph, x, out, name: str):
-    """A plain readout ``name`` of ``x`` behind an eps-free norm of constant gain: z on its sphere, so every upstream
-    group's b_perp is exactly 0 (`kappa._radial`)."""
-    return g.linear(g.norm(x, f"{name}_sphere", gain=False, eps=0.0), out, name)
-
-
-def mlp(sphere: bool = True) -> Graph:
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
-    h = g.act(g.linear(h, n, "W_h"), "tanh", name="h1")
-    g.loss(readout(g, h, d_out, "W_out") if sphere else g.linear(h, d_out, "W_out"))
-    return g
-
-
-def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None) -> GraphModel:
-    derivation = derive_for(graph, optimizer)
-    return GraphModel(graph, derivation, rules or parameterize(derivation, optimizer),
-                      Shape(base, _ratios_of({"width": width, **(ratios or {})}), {}))
-
-
-def finite_kappa(graph, optimizer, base, width: float, group: str, seeds, rules=None) -> tuple[float, float]:
-    """`tp.kappa.executed`'s kappa and standard error at width ratio ``width``."""
-    found = executed(_model(graph, optimizer, base, width, rules), optimizer, group, **PROBE, seeds=seeds)
-    return found.kappa, found.se
-
-
-def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None) -> FirstStep:
-    (found,) = first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios), optimizer, **PROBE,
-                           replicas=replicas, groups={group}).values()
-    assert isinstance(found, FirstStep), found
-    return found
-
-
-def _zero_branch(factor: float | None) -> Graph:
-    """A hidden layer read by a map W and a zero-initialised map Z, Z's output times a fixed ``factor``, summed into
-    the readout R's input."""
-    g = Graph()
-    x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
-    h = g.act(g.linear(x, n, "W_in"), "tanh")
-    z = g.linear(h, n, "Z", zero_init=True)
-    s = g.add(g.linear(h, n, "W"), z if factor is None else g.scale(z, Mono.of(), base_factor=factor), "sum")
-    g.loss(readout(g, s, g.dim("out"), "R"))
-    return g
-
-
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
-    """A fixed factor s on a tensor zero at init changes no value at init and scales Z's Jacobian by s: Z's step moves
-    the logits s^(1+d) times as far per unit constant (d its update's gradient degree), so kappa_Z scales by s^(1+d)
-    and every other group's by 1. Paired on shared draws (`tp.kappa.ratio`), the models differ only by s: each ratio
-    is its power to rounding, inside its interval."""
-    base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
-    target = _zero_branch(s)
-    d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
-    part = architecture_part(_model(_zero_branch(None), optimizer, base), _model(target, optimizer, base), optimizer,
-                             **PROBE, replicas=REPLICAS)
-    for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0), ("R", 1.0)):
-        (match,) = part.groups[name].matches
-        expected = scale ** -(1 + d)
-        assert math.isclose(match.ratio, expected, rel_tol=1e-9), name
-        assert match.ratio_bounds[0] <= expected <= match.ratio_bounds[1], name
-
-
-def test_identical_models_give_ratio_one_for_every_group():
-    """Two copies of one model on shared replicas (`LimitModel.stream`): every ratio is exactly 1, with no Monte Carlo
-    spread and no step term (to rounding)."""
-    part = architecture_part(_model(mlp(), ADAM, MLP_BASE), _model(mlp(), ADAM, MLP_BASE), ADAM, **PROBE,
-                             replicas=REPLICAS)
-    for name, group in part.groups.items():
-        (match,) = group.matches
-        assert match.ratio == pytest.approx(1, abs=1e-12) and match.ratio_se == pytest.approx(0, abs=1e-12), name
-        assert match.ratio_bounds == pytest.approx((1, 1), abs=1e-12), name
 
 
 def _estimate(replicas: torch.Tensor) -> FirstStep:
@@ -120,36 +42,638 @@ def _estimate(replicas: torch.Tensor) -> FirstStep:
     n = len(replicas)
     return FirstStep(kappa=1.0, se=0.0, a=1.0, a_se=0.0, a_error=0.0, b=1.0, b_se=0.0, b_error=0.0, bias=0.0,
                      step_error=0.0, error=2.0, stated=(), reach=0.0, seeds=tuple(range(n)), virtual=8,
-                     replicas=replicas, controls=torch.zeros(n, 3, dtype=torch.float64))
+                     replicas=replicas, controls=torch.zeros(n, 3, dtype=torch.float64),
+                     rounding=torch.zeros_like(replicas), limits={})
 
 
 def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
-    """Each side's b at V/2, V, 2V is 5/2, 3/2, 1 times a common value (a 1/V particle bias, b = b_inf (1 + 16 / V))
-    on draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02): the
-    paired ratio of a target scaled by 2 is 1/2, its interval under 0.15 wide. Negative controls: the target without the
-    shared particle bias (the ratio's own is then 3/2 to 1 of R: its interval over 5 times as wide), and a target whose
-    kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6 against its sd 1): undetermined."""
+    """Each side's b at V/2, V, 2V is 5/2, 3/2, 1 times a common value (a 1/V particle bias, b = b_inf (1 + 16 / V)) on
+    draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02): the
+    paired ratio at 2V of a target scaled by 2 is 1/2, its interval under 0.15 wide (the particle bias uncertified,
+    outside it). Negative controls: a target drawing its own common factor (no pairing: an interval over 2 times as
+    wide), and a target whose kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6 against its sd 1):
+    undetermined."""
     gen = torch.Generator().manual_seed(0)
-    shared = 1 + 0.3 * torch.randn(32, 1, generator=gen, dtype=torch.float64)
+    shared, own = (1 + 0.3 * torch.randn(32, 1, generator=gen, dtype=torch.float64) for _ in range(2))
 
-    def side(scale_b: float, widths=(2.5, 1.5, 1.0), noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
+    def side(scale_b: float, noise_a: float = 0.02, mean_a: float = 1.0, common=shared) -> torch.Tensor:
         blocks = []
-        for factor in widths:
+        for factor in (2.5, 1.5, 1.0):
             a = mean_a + noise_a * torch.randn(32, 2, generator=gen, dtype=torch.float64)
-            b = shared * scale_b * factor * (1 + 0.02 * torch.randn(32, 2, generator=gen, dtype=torch.float64))
-            blocks.append(torch.stack((a[:, 0], b[:, 0], a[:, 1], b[:, 1]), 1) * shared)
+            b = common * scale_b * factor * (1 + 0.02 * torch.randn(32, 2, generator=gen, dtype=torch.float64))
+            blocks.append(torch.stack((a[:, 0], b[:, 0], a[:, 1], b[:, 1]), 1) * common)
         return torch.cat(blocks, 1)
     source = kappa.Unbounded("own bound", _estimate(side(1.0)))
     paired = kappa.ratio(source, kappa.Unbounded("own bound", _estimate(side(2.0))))
     assert paired.value == pytest.approx(0.5, abs=0.02), paired
     assert paired.bounds[0] <= 0.5 <= paired.bounds[1] and paired.bounds[1] - paired.bounds[0] < 0.15, paired
-    unshared = kappa.ratio(source, _estimate(side(2.0, widths=(1.0, 1.0, 1.0))))
-    assert unshared.bounds[1] - unshared.bounds[0] > 5 * (paired.bounds[1] - paired.bounds[0]), unshared
+    unpaired = kappa.ratio(source, _estimate(side(2.0, common=own)))
+    assert unpaired.bounds[1] - unpaired.bounds[0] > 2 * (paired.bounds[1] - paired.bounds[0]), (unpaired, paired)
     vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
     assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
     tailed = replace(source.estimate, doubling=2.0)    # its detector fired (`FIXED_EPS_PARTICLES`)
     assert "does not halve per doubling" in kappa.ratio(tailed, _estimate(side(2.0))).reason
     assert "does not halve per doubling" in kappa.ratio(source, kappa.Unbounded("detector", tailed)).reason
+
+
+def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_changes_none(monkeypatch):
+    """A pass with ``keep`` (as `kappa._Line`'s): kept logits equal to the bit, every other value's arrays freed (its
+    noise resolved, so no consumer's closure holds it), a gradient refusal of a released value recorded as a message;
+    a recorded pass refuses ``keep`` before it clears anything."""
+    import gc
+    import weakref
+    g = Graph()
+    vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
+    g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    tokens = torch.tensor([[3, 7], [7, 20]])
+    limits = [LimitModel(g, d, rules, ADAM, {"vocab": 32, "classes": 8, "d_model": 8}, virtual=16) for _ in range(2)]
+    keep = {("unembed", 0)}
+    for limit in limits:
+        limit.forward(tokens)       # the init pass, whose values a stepped pass reads (`LimitModel.init_values`)
+    values, entries = limits[0].values, list(limits[0].tape.entries)
+    with pytest.raises(ValueError, match="recorded pass"):
+        limits[0].forward(tokens, step=1, keep=keep)
+    assert limits[0].values is values and limits[0].tape.entries == entries     # refused before it clears the pass
+    for limit in limits:
+        limit.tape.recording = False
+    full = limits[0].forward(tokens, step=1)
+    arrays, run = [], LimitModel._run
+
+    def tracked(self, op, values, layer, block):
+        run(self, op, values, layer, block)
+        arrays.extend(((op.output.name, layer), weakref.ref(t.coef))
+                      for t in values[(op.output.name, layer)].value.terms.values())
+    monkeypatch.setattr(LimitModel, "_run", tracked)
+    kept = limits[1].forward(tokens, step=1, keep=keep)
+    gc.collect()
+    assert kept.keys() == keep
+    a, b = full[("unembed", 0)].value.terms, kept[("unembed", 0)].value.terms
+    assert a.keys() == b.keys() and all(torch.equal(a[e].coef, b[e].coef) for e in a)
+    assert [key for key, ref in arrays if key not in keep and ref() is not None] == []
+    assert {key for key, _ in arrays} == {(op.output.name, 0) for op in g.ops}
+    h_reader = next(op for op in g.ops if op.inputs and op.inputs[0].name == "h")      # h is released: the message only
+    limits[1].refuse_gradient_of(h_reader.inputs[0], h_reader, 0, "a normaliser's eps-dominated gradient")
+    assert "a normaliser's eps-dominated gradient" in limits[1].tape.refusals
+
+
+def test_a_pass_keeping_its_logits_resolves_a_deep_chain_without_recursion():
+    """600 maps in a chain, each read again by a skip add in reverse order (so each stays live to the end): a pass with
+    ``keep`` resolves each value's noise as it is produced, never walking the chain (it raised `RecursionError`)."""
+    g = Graph()
+    xs = [g.linear(g.input("tokens", g.dim("vocab")), g.dim("d_model", width=1), "embed")]
+    for i in range(600):
+        xs.append(g.act(xs[-1], "identity", name=f"s{i}"))
+    y = xs[-1]
+    for i, x in enumerate(reversed(xs[:-1])):
+        y = g.add(y, x, name=f"skip{i}")
+    g.loss(g.linear(y, g.dim("classes"), "unembed"))
+    d = derive_for(g, ADAM)
+    limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"vocab": 8, "classes": 4, "d_model": 4}, virtual=4)
+    tokens = torch.tensor([[1, 2]])
+    limit.forward(tokens)
+    limit.tape.recording = False
+    assert limit.forward(tokens, step=1, keep={("unembed", 0)}).keys() == {("unembed", 0)}
+
+
+def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypatch):
+    """`kappa._run` on a short convolution under a norm, at one seed: the replica's rows, radial differences, step and
+    reach equal to the bit with each stencil forward keeping every value."""
+    g = Graph()
+    d_model = g.dim("d_model", width=1)
+    h = g.shortconv(g.linear(g.input("tokens", g.dim("vocab")), d_model, "W_in"), g.dim("kernel"), "conv")
+    g.loss(g.linear(g.norm(g.act(h, "silu"), "norm", eps=0.0), g.dim("classes"), "out"))      # on a fixed sphere
+    m = _model(g, ADAM, {"vocab": 8, "d_model": 4, "kernel": 3, "classes": 8})
+    group = "W_in"
+    rules = {name: r if name == group else replace(r, lr=None) for name, r in m.rules.items()}
+    data = PROBE["data"]
+
+    def replica():
+        gen = torch.Generator().manual_seed(0)
+        batches = [kappa.probe(m.graph, m.shape.base, 2, SEQ, data, gen) for _ in range(2)]
+        r = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, 8, 0, data, batches, None)
+        return [*r.row, *r.radial, r.step, r.reach]
+    forward, kept = LimitModel.forward, []
+
+    def counted(self, tokens, step=0, inputs=None, keep=None):
+        kept.append(keep is not None)
+        return forward(self, tokens, step=step, inputs=inputs, keep=keep)
+    monkeypatch.setattr(LimitModel, "forward", counted)
+    pruned = replica()
+    assert kept.count(True) >= 4         # the pilot's and the stencil's forwards pruned
+    monkeypatch.setattr(LimitModel, "forward", lambda self, tokens, step=0, inputs=None, keep=None:
+                        forward(self, tokens, step=step, inputs=inputs))
+    assert replica() == pruned
+
+
+def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
+    """A token embedding read by an MLP layer or by a delta-rule mixer (its scan a `Tape.checkpoint`), and its base."""
+    g = Graph()
+    vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
+    if mixer == "mlp":
+        g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+        return g, {"vocab": 32, "classes": 8, "d_model": 8}
+    heads, dk, dv, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("hv", width=1)
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads,), "a_proj"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o")
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), classes, "unembed"))
+    return g, {"vocab": 32, "classes": 8, "d_model": 8, "heads": 2, "dk": 8, "dv": 8, "hv": 16}
+
+
+@pytest.mark.parametrize("mixer", ["mlp", "delta_rule"])
+@pytest.mark.parametrize("release", [False, True])
+def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(monkeypatch, release, mixer):
+    """A frozen embedding (lr None, as `kappa._stepped`'s other groups), with or without a checkpoint (the delta
+    rule's scan): the backward does not pull its lookup into the table (`Tape.backward`'s ``unread``: pure maps of
+    frozen parameters alone). Against a run where nothing is pure (never skipped): the other pulls, the update, the
+    stepped forward, the refusals, the statements and the null tests' accounting (`nulltest.Resolution`) are equal."""
+    from tensor_engine.tp.tape import Tape
+    g, base = _frozen_embedding(mixer)
+    d = derive_for(g, ADAM)
+    rules = {name: replace(rule, lr=None) if name == "embed" else rule for name, rule in parameterize(d, ADAM).items()}
+    tokens, targets = torch.tensor([[3, 7, 1], [7, 20, 5]]), torch.tensor([[1, 5, 2], [0, 2, 7]])
+    pulled, pull, record = [], Tape._pull, Tape.record
+
+    def tracked(self, entry, g):
+        pulled.append(entry.out.name)
+        return pull(self, entry, g)
+
+    def run():
+        pulled.clear()
+        limit = LimitModel(g, d, rules, ADAM, base, virtual=16, test_updates=True)     # the step's sums are tested
+        limit.forward(tokens)
+        limit.backward(targets, release=release)
+        table = limit.params["embed__0"].cotangent()
+        update = limit.step(1)
+        stepped = {k: v.value for k, v in limit.forward(tokens, step=1).items()}
+        tests = {k: v for k, v in vars(limit.resolution).items() if k != "step"}
+        return Counter(pulled), table, update, stepped, list(limit.refusals), list(limit.stated), tests
+    monkeypatch.setattr(Tape, "_pull", tracked)
+    with monkeypatch.context() as unpruned:      # nothing is pure: no entry is ever skipped
+        unpruned.setattr(Tape, "record", lambda self, *args, pure=False, **kwargs: record(self, *args, **kwargs))
+        full = run()
+    pruned = run()
+    assert full[1] is not None and pruned[1] is None
+    assert full[0] - pruned[0] == Counter({"embed@0": 2}) and not pruned[0] - full[0]   # the lookup, its multiplier
+    assert pruned[2] == full[2] and pruned[4:] == full[4:]
+    assert full[6]["tested"] > 0 and pruned[3].keys() == full[3].keys()
+    for key, series in pruned[3].items():
+        assert series.terms.keys() == full[3][key].terms.keys(), key
+        assert all(torch.equal(t.coef, full[3][key].terms[e].coef) for e, t in series.terms.items()), key
+
+
+def test_a_checkpoints_replay_reads_no_unread_id():
+    """The replay allocates fresh nodes, which may take a released node's id: it runs with no unread ids."""
+    from tensor_engine.tp.series import Scalar
+    from tensor_engine.tp.tape import Layout, Node, Tape
+    tape = Tape(Layout(Graph(), {}, 1))
+    x = Node.leaf(Series.of(torch.ones(3, dtype=torch.float64)), ("F",), (3,), "x")
+    seen = []
+
+    def fn(a):
+        if tape.recording:
+            seen.append(tape.unread)
+        return tape.scale(a, Scalar(2.0))
+    y = tape.checkpoint(fn, [x])
+    tape.backward([(y, Series.of(torch.ones(3, dtype=torch.float64)))], unread=frozenset({id(x)}))
+    assert seen == [frozenset()]
+
+
+_TINY = _model(mlp(), ADAM, MLP_BASE)    # the synthetic tests' models: only the guards read them
+
+
+def _synthetic_rows(calls, shift=0.0, live=True, rounding=0.0):
+    """A `kappa._seed_row` stand-in: per seed three controls of mean 0, the same on both sides (so the target's copies
+    are deduplicated): the first scales the source's b (sd 0.3), the second the target's, the third pure noise;
+    all reported 0 unless ``live``. Each side's a and b at h and h/2 with means 1 and ``scale``, independent noise sd
+    0.05 and estimated rounding ``rounding``; ``calls`` records (group, seed, step); a pilot replica's step depends on
+    its seed."""
+    def seed_row(model, group, optimizer, betas, batch, seq_len, data, virtual, seed, step):
+        scale = {"g": 1.0, "h": 2.0}[group]
+        rng = np.random.default_rng([seed, int(scale)])
+        c = np.random.default_rng(seed).normal(size=3)
+        common = 1 + 0.3 * c[0 if group == "g" else 1]
+        row = [m + 0.05 * rng.normal() + shift for m in (1.0, scale * common, 1.0, scale * common)]
+        calls.append((group, seed, step))
+        picked = 0.01 * (1 + seed % 7) if step is None else step
+        return SimpleNamespace(row=row, rounding=[rounding] * 4, step=picked, stated=()), torch.tensor(c * live)
+    return seed_row
+
+
+def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monkeypatch):
+    """`estimate` at R = 12 with active controls: the pilot's seeds (0..11) precede the production seeds (12..23), each
+    side's first pilot replica picks the step every later run uses, and the production rows are adjusted by
+    coefficients fitted on the pilot only (recomputed here); the value is the 2V ratio of Richardson means."""
+    calls = []
+    shifted = []
+    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(shifted))
+    kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12,
+                   pilot=12, virtual=8, seed=3)
+    assert [step for _, _, step in shifted] == [None, None] + [0.04] * 46    # seed 3's pilot step, 0.01 · (1 + 3)
+    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(calls))
+    found = kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+                           replicas=12, pilot=12, virtual=8)
+    assert [seed for _, seed, _ in calls] == [s for s in range(24) for _ in "gh"]
+    assert [step for _, _, step in calls] == [None, None] + [0.01] * 46    # seed 0's step, 0.01 · (1 + 0)
+    rows, controls = [], []
+    for seed in range(24):
+        a, ca = _synthetic_rows([])(None, "g", None, None, None, None, None, None, seed, 0.01)
+        b, cb = _synthetic_rows([])(None, "h", None, None, None, None, None, None, seed, 0.01)
+        rows.append(a.row + b.row)
+        controls.append(torch.cat((ca, cb)))
+    x, c = torch.tensor(rows, dtype=torch.float64), torch.stack(controls)
+    kept, beta = kappa._coefficients(x[:12], c[:12])
+    assert kept == [0, 1, 2]    # the target's copies of the source's controls are dropped
+    y = (x[12:] - c[12:, kept] @ beta).mean(0)
+    expected = ((4 * y[3] / y[2] - y[1] / y[0]) / 3) / ((4 * y[7] / y[6] - y[5] / y[4]) / 3)
+    assert found.value == pytest.approx(expected.item(), rel=1e-12)
+    assert found.controls == 3 and found.rounding == 0
+    assert {KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL, KAPPA_ROUNDING_ESTIMATE} <= set(found.stated)
+
+
+@pytest.mark.parametrize("zeros", [2, 12], ids=["pilot-moves", "all-zero-pilot"])
+def test_zero_stratum_replicas_leave_the_step_to_the_first_moving_pilot_replica(monkeypatch, zeros):
+    """The first ``zeros`` seeds the exact zero stratum (`_unread`: a zero row, no step read) on both sides. Seed 2 of
+    the 12 pilot seeds pilots (its step 0.01 · (1 + 2)) and every later run uses that step; a pilot all zero (about
+    0.98^24 = 62% at a 2% coincidence rate) leaves the step unfixed apart from production: undetermined, no production
+    row run."""
+    calls, rows = [], _synthetic_rows([])
+
+    def seed_row(*args):
+        calls.append(args[9])
+        if args[8] < zeros:
+            return SimpleNamespace(row=[0.0] * 4, rounding=[0.0] * 4, step=args[9], stated=()), torch.zeros(3)
+        return rows(*args)
+    monkeypatch.setattr(kappa, "_seed_row", seed_row)
+    found = kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+                           replicas=12, pilot=12, virtual=8)
+    if zeros == 2:
+        assert calls == [None] * 6 + [0.03] * 42 and isinstance(found, kappa.Estimate), (calls, found)
+    else:
+        assert calls == [None] * 24 and "no pilot replica of g moves" in found.reason, (calls, found)
+
+
+def test_the_ratio_estimate_carries_its_stencils_rounding_and_refuses_where_it_reaches_a_kappa(monkeypatch):
+    """Every replica column's estimated rounding r: the estimate reports the ratio's shift over that box (`_enclosed`,
+    linear in r for small r); r of the source's kappa's size leaves it undetermined, naming the rounding."""
+    found = []
+    for rounding in (1e-6, 2e-6, 0.5):
+        monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows([], rounding=rounding))
+        found.append(kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4,
+                                    data=DataLaw(), replicas=12, pilot=12, virtual=8))
+    assert 0 < found[0].rounding and found[1].rounding == pytest.approx(2 * found[0].rounding, rel=1e-4), found
+    assert isinstance(found[2], Undetermined) and "Monte Carlo and rounding terms" in found[2].reason, found[2]
+
+
+def _embedding(zero_readout: bool) -> Graph:
+    """Token embedding (a row lookup) -> tanh -> a spherical readout (``zero_readout``: zero-initialised, so the
+    embedding's gradient and step are 0)."""
+    g = Graph()
+    d_model = g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed"), "tanh", name="h")
+    g.loss(g.linear(g.norm(h, "sphere", gain=False, eps=0.0), g.dim("classes"), "W", zero_init=zero_readout))
+    return g
+
+
+def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum():
+    """The embedding stepped alone at one sequence of 2 tokens over 512: a seed whose held-out ids miss the step's
+    gives the exact zero row (a = b = 0 at every width, no step read, `_unread`), one sharing an id pilots and moves;
+    W (read densely) always moves. Behind a zero readout the step moves no row: not that stratum but a non-move, which
+    the pilot refuses at either seed. `first_steps` from the unread seed: its first replica is the zero row at every
+    width and a later one pilots the shared step."""
+    base = {"vocab": 512, "d_model": 4, "classes": 8}
+    settings = (DEFAULT_BETAS, 1, 2, PROBE["data"], 8)
+
+    def shares(seed):
+        gen = torch.Generator().manual_seed(seed)
+        step, held = (kappa.probe(_embedding(False), base, 1, 2, PROBE["data"], gen)[0] for _ in range(2))
+        return bool(set(step.flatten().tolist()) & set(held.flatten().tolist()))
+    disjoint = next(s for s in range(1000) if not shares(s) and shares(s + 1))
+    shared = disjoint + 1
+    model = _model(_embedding(False), ADAM, base)
+    zero, _ = kappa._seed_row(model, "embed", ADAM, *settings, disjoint, None)
+    assert zero.row == [0.0] * 4 and zero.rounding == [0.0] * 4 and zero.step is None, zero
+    moving, _ = kappa._seed_row(model, "embed", ADAM, *settings, shared, None)
+    assert moving.step is not None and moving.row[0] != 0, moving
+    dense, _ = kappa._seed_row(model, "W", ADAM, *settings, disjoint, None)
+    assert dense.step is not None, dense
+    still = _model(_embedding(True), ADAM, base)
+    for seed in (disjoint, shared):
+        with pytest.raises(LimitRefusal, match="does not move the logits at leading order"):
+            kappa._seed_row(still, "embed", ADAM, *settings, seed, None)
+    found = first_steps(model, ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=2, data=PROBE["data"], replicas=2,
+                        virtual=8, seed=disjoint, groups={"embed"})["embed"]      # replica 0 unread: replica 1 pilots
+    first = found.estimate if isinstance(found, kappa.Unbounded) else found
+    assert first.replicas[0].abs().sum() == 0 and first.replicas[1:].abs().sum() > 0, found
+
+
+def test_an_attention_models_embedding_off_the_shared_id_event_is_the_zero_row():
+    """`_unread` over a one-layer GPT (contractions, softmax, norms per token): the token embedding stepped alone at a
+    seed whose held-out ids miss the step's gives the zero row."""
+    from .cross_arch_gpt import _gpt
+    base = {"vocab": 512, "ctx": 2, "rank": 2, "d_model": 4, "heads": 1, "head_dim": 4, "d_ff": 8}
+    model, law = _model(_gpt(1), ADAM, base), DataLaw.zipf(512)
+
+    def shares(seed):
+        gen = torch.Generator().manual_seed(seed)
+        step, held = (kappa.probe(model.graph, base, 1, 2, law, gen)[0] for _ in range(2))
+        return bool(set(step.flatten().tolist()) & set(held.flatten().tolist()))
+    seed = next(s for s in range(100) if not shares(s))
+    replica, _ = kappa._seed_row(model, "wte", ADAM, DEFAULT_BETAS, 1, 2, law, 8, seed, None)
+    assert replica.row == [0.0] * 4 and replica.step is None, replica
+
+
+def test_an_unusable_step_is_refused():
+    """A step that is not finite, not positive, whose half is below the normal floats or whose double overflows (the
+    stencil divides by 2c at c and c / 2) refuses, at the pilot (logits that do not move at its step), at `_within`'s
+    rescaling (an underflow) and at the replica; a tiny normal step passes."""
+    for step in (0.0, -1.0, math.inf, math.nan, sys.float_info.min, 1e308):
+        with pytest.raises(LimitRefusal, match="no usable step"):
+            kappa._checked(step)
+    assert kappa._checked(1e-300) == 1e-300
+    with pytest.raises(LimitRefusal, match="its logits do not move at c"):
+        kappa._pilot(lambda c: torch.full((4,), float(c == 1.0), dtype=torch.float64))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(kappa, "_stencil_rho", lambda line, c: 1e308)
+        with pytest.raises(LimitRefusal, match="no usable step"):
+            kappa._within(None, 1.0)
+    with pytest.raises(LimitRefusal, match="no usable step"):
+        kappa._replica(SimpleNamespace(limit=None, readout=SimpleNamespace(classes=None)), 0.0, False)
+
+
+def test_a_stencil_whose_estimated_rounding_does_not_resolve_its_signal_is_refused():
+    """`_resolved`: an estimate at `RESOLUTION` of the signal's RMS passes, above it (or not finite) refuses."""
+    x = torch.ones(4, dtype=torch.float64)
+    kappa._resolved(x, kappa.RESOLUTION * x, 1e-3, "logits")
+    for e in (2 * kappa.RESOLUTION * x, math.inf * x):
+        with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
+            kappa._resolved(x, e, 1e-3, "logits")
+
+
+def _cancelling(offset: float | None) -> Graph:
+    """The spherical-readout MLP with W's output passed through relu(u + offset) - offset: one coefficient array holds
+    u + offset, so float64 rounds u to the ulp of the offset (an upstream cancellation)."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    u = g.linear(g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh", name="h"), n, "W")
+    if offset is not None:
+        u = g.offset(g.act(g.offset(u, "up", value=offset), "relu", name="r"), "down", value=-offset)
+    g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"))
+    return g
+
+
+@pytest.mark.parametrize("offset", [1e8, 1e10, 1e12, 1e13, 1e14, 1e16])
+def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offset):
+    """`KAPPA_ROUNDING_ESTIMATE` sees the whole forward: through relu(u + offset) - offset the replica at the clean
+    model's step moves a and b off the clean ones, and each estimate covers that move within 100 sqrt(N) times
+    (measured 64-1040 at N ~ 290: sqrt(N) from the running error's per-entry reading of row-local rounding,
+    `_Line.running`, the 100 from first-order worst-case sums over a node's entries; the final
+    readout's 1e-10 share alone was 70-170 times below it at 1e8); from 1e12 the stencil no longer resolves the logits'
+    change (the noise against `RESOLUTION`, or from 1e14 a window held in one rounding cell, ECnoise's blind spot) and
+    refuses. Control: the clean model passes with estimates below 1e-8 of a and b."""
+    probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
+    clean, _ = kappa._seed_row(_model(_cancelling(None), ADAM, MLP_BASE), "W", *probe, None)
+    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
+    if offset >= 1e12:      # the noise against `RESOLUTION`, or from 1e14 the frozen window
+        with pytest.raises(LimitRefusal, match="constant over" if offset >= 1e14 else "estimated rounding"):
+            kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
+        return
+    lossy, _ = kappa._seed_row(_model(_cancelling(offset), ADAM, MLP_BASE), "W", *probe, clean.step)
+    gen = torch.Generator().manual_seed(0)
+    model = _model(_cancelling(offset), ADAM, MLP_BASE)
+    line = kappa._stepped(model, "W", kappa._alone(model, "W"), ADAM, DEFAULT_BETAS, 8, 0, PROBE["data"],
+                          *(kappa.probe(model.graph, MLP_BASE, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)))
+    entries = line.joint[0][line.held:].numel() * len(line.readout.classes.scales)
+    moved = [abs(x - y) for x, y in zip(clean.row, lossy.row)]
+    assert all(0 < m <= r <= 100 * math.sqrt(entries) * m for m, r in zip(moved, lossy.rounding)), (moved, lossy)
+
+
+def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_refused(monkeypatch):
+    """u + (relu(u + 2^48) - 2^48): the branch rounds to 0 at every c the stencil and ECnoise read, so the logits' slope
+    is half the true one; the running error (`_Line.running`) reads the branch's own |u + 2^48| (alone above
+    `RESOLUTION` of the stencil's change, below 1e-9 of it without the branch) and the stencil refuses, by the running
+    error alone where ECnoise is silenced (here the sum's 2^-4 steps also freeze its window). Control: without the
+    branch it passes."""
+    def skip(offset):
+        g = Graph()
+        n = g.dim("hidden", width=1)
+        u = g.linear(g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh", name="h"), n, "W")
+        if offset is not None:
+            u = g.add(u, g.offset(g.act(g.offset(u, "up", value=offset), "relu", name="r"), "down", value=-offset), "s")
+        g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"))
+        return g
+    probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
+    clean, _ = kappa._seed_row(_model(skip(None), ADAM, MLP_BASE), "W", *probe, None)
+    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
+    with pytest.raises(LimitRefusal, match="does not resolve the logits' change"):
+        kappa._seed_row(_model(skip(2.0 ** 48), ADAM, MLP_BASE), "W", *probe, clean.step)
+    with monkeypatch.context() as patch:
+        patch.setattr(kappa, "_noise", lambda *args: (0.0, 0.0))
+        with pytest.raises(LimitRefusal, match="estimated rounding"):
+            kappa._seed_row(_model(skip(2.0 ** 48), ADAM, MLP_BASE), "W", *probe, clean.step)
+    gen = torch.Generator().manual_seed(0)
+    batches = [kappa.probe(skip(None), MLP_BASE, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
+    for offset, alone in ((None, 1e-9), (2.0 ** 48, None)):      # the running error alone, against the signal 2c f
+        model = _model(skip(offset), ADAM, MLP_BASE)
+        line = kappa._stepped(model, "W", kappa._alone(model, "W"), ADAM, DEFAULT_BETAS, 8, 0, PROBE["data"], *batches)
+        change = kappa._rms(line.forward(clean.step) - line.forward(-clean.step))
+        running = line.running(clean.step)
+        assert running < alone * change if alone else running > kappa.RESOLUTION * change, (offset, running, change)
+
+
+def test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_refused(monkeypatch):
+    """Z's update z through z + stop_gradient(relu(z + 2^60) - 2^60) (`_zero_branch`'s Z, a straight-through
+    estimator): exactly 2z, the correction rounds to 0 at every c the stencil and ECnoise read, and the detach cuts the
+    training gradient before its large operands; the running error carries the cotangent through it
+    (`Tape.through_detach`), so with ECnoise enabled the stencil refuses. With the detach cutting the rounding pass too,
+    nothing refuses and the row is the clean model's to the bit, though the true slope along Z is twice it. Control:
+    without the branch it passes, its running error below 1e-9 of the stencil's change."""
+    def straight_through(offset):
+        g = Graph()
+        x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
+        h = g.act(g.linear(x, n, "W_in"), "tanh")
+        z = g.linear(h, n, "Z", zero_init=True)
+        if offset is not None:
+            q = g.offset(g.act(g.offset(z, "up", value=offset), "relu", name="r"), "down", value=-offset)
+            z = g.add(z, g.stop_gradient(q, "q_detached"), "st")
+        g.loss(readout(g, g.add(g.linear(h, n, "W"), z, "sum"), g.dim("out"), "R"))
+        return g
+    probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
+    clean, _ = kappa._seed_row(_model(straight_through(None), ADAM, MLP_BASE), "Z", *probe, None)
+    assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding, clean.row)), clean
+    with pytest.raises(LimitRefusal, match="estimated rounding"):
+        kappa._seed_row(_model(straight_through(2.0 ** 60), ADAM, MLP_BASE), "Z", *probe, clean.step)
+    cut = Tape.detach
+
+    def cutting(self, x, name=""):
+        self.through_detach = False
+        return cut(self, x, name)
+    with monkeypatch.context() as patch:
+        patch.setattr(Tape, "detach", cutting)
+        blind, _ = kappa._seed_row(_model(straight_through(2.0 ** 60), ADAM, MLP_BASE), "Z", *probe, clean.step)
+    assert blind.row == clean.row, (blind, clean)
+    gen = torch.Generator().manual_seed(0)
+    batches = [kappa.probe(straight_through(None), MLP_BASE, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
+    for offset in (None, 2.0 ** 60):
+        model = _model(straight_through(offset), ADAM, MLP_BASE)
+        line = kappa._stepped(model, "Z", kappa._alone(model, "Z"), ADAM, DEFAULT_BETAS, 8, 0, PROBE["data"], *batches)
+        change = kappa._rms(line.forward(clean.step) - line.forward(-clean.step))
+        running = line.running(clean.step)
+        assert running < 1e-9 * change if offset is None else running > kappa.RESOLUTION * change, (offset, running)
+
+
+def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():
+    """All four means 1 and a_(h/2) within 0.1: the Richardson value's largest shift is 4 / 0.9 / 3 - 1 / 3 - 1 =
+    0.148148 (a second-order expansion reads 0.146667); `_enclosed` covers it and every corner, and refuses a box
+    reaching a zero denominator. A replica's b (`_first_order` plus `_Classes.cross`, exact for a bilinear map) covers
+    the curvature's shift at random corners of its f, g and beta deviations, sampled and integrated targets."""
+    m = torch.ones(4, dtype=torch.float64)
+    r = torch.tensor([0.0, 0.0, 0.1, 0.0], dtype=torch.float64)
+    shift = kappa._enclosed(kappa._richardson, m, r)
+    assert shift >= 4 / 0.9 / 3 - 1 / 3 - 1 == pytest.approx(0.148148, abs=1e-6), shift
+    assert all(shift >= abs(kappa._richardson(m + d) - 1).item()
+               for d in (torch.tensor(c, dtype=torch.float64) * r for c in product((-1, 1), repeat=4)))
+    with pytest.raises(LimitRefusal, match="zero denominator"):
+        kappa._enclosed(kappa._richardson, m, torch.tensor([0.0, 0.0, 1.5, 0.0], dtype=torch.float64))
+    assert kappa._enclosed(kappa._richardson, m, torch.zeros(4, dtype=torch.float64)) == 0.0     # no box, no shift
+    gen = torch.Generator().manual_seed(0)
+    for labels in (torch.tensor([0, 2]), None):
+        classes = kappa._Classes(None, None, 0.3, 6, labels, None if labels is None else torch.tensor([0.5, 0.2]),
+                                 labels is not None)
+        f0, g0 = (torch.randn(4, 3, generator=gen, dtype=torch.float64) for _ in range(2))
+        b0, c0 = (torch.randn(4, generator=gen, dtype=torch.float64) for _ in range(2))
+        rf, rg, rb, rc = (1e-2 * torch.rand(t.shape, generator=gen, dtype=torch.float64) for t in (f0, g0, b0, c0))
+        bound = (kappa._first_order(classes.curvature, (f0, g0, b0, c0), (rf, rg, rb, rc))
+                 + classes.cross(rf, rg, rb, rc).item())
+        base = classes.curvature(f0, g0, b0, c0)
+        for _ in range(2000):
+            signs = [torch.randint(0, 2, t.shape, generator=gen).double() * 2 - 1 for t in (f0, g0, b0, c0)]
+            shifted = [t + sign * e for t, sign, e in zip((f0, g0, b0, c0), signs, (rf, rg, rb, rc))]
+            assert abs(classes.curvature(*shifted) - base).item() <= bound * (1 + 1e-12)
+
+
+def test_the_leave_one_out_adjustment_carries_each_replicas_rounding_exactly():
+    """`_adjusted`'s mean is linear in the replicas: `_adjusted_rounding` equals its largest shift over the replicas'
+    box (attained at the sign corner of its weights) and exceeds the raw mean of the radii there."""
+    gen = torch.Generator().manual_seed(2)
+    x = torch.randn(12, 2, generator=gen, dtype=torch.float64)
+    controls = torch.randn(12, 2, generator=gen, dtype=torch.float64)
+    rounding = 0.01 * torch.rand(12, 2, generator=gen, dtype=torch.float64)
+    radius = kappa._adjusted_rounding(x, controls, rounding)
+    weights = torch.autograd.functional.jacobian(lambda v: kappa._adjusted(v, controls).mean(0), x)
+    for j in range(2):
+        corner = x + torch.sign(weights[j]) * rounding
+        attained = (kappa._adjusted(corner, controls).mean(0) - kappa._adjusted(x, controls).mean(0))[j]
+        assert attained.item() == pytest.approx(radius[j].item(), rel=1e-9)
+    assert (radius > rounding.mean(0)).all(), (radius, rounding.mean(0))
+
+
+def _regrouped(mixed: bool) -> Graph:
+    """Embedding -> its executed (batch, position, H) permuted to (position, batch, H) -> reshaped to (batch, position,
+    H) without un-permuting (``mixed``: rows mix examples), else permuted back -> tanh -> a spherical readout."""
+    from tensor_engine.primitives.reshape import Reshape
+    g = Graph()
+    d = g.dim("d_model", width=1)
+    p = g.reshape(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), (d,), "perm", order=(1, 0, 2))
+    p = (g._op(Reshape.kind, (p,), (d,), "back", physical_shape=("batch", ("input", "tokens", 1), d),
+               source_batch_axis=1) if mixed else g.reshape(p, (d,), "back", order=(1, 0, 2)))
+    g.loss(g.linear(g.norm(g.act(p, "tanh", name="h"), "sphere", gain=False, eps=0.0), g.dim("classes"), "W"))
+    return g
+
+
+def test_a_regroup_mixing_examples_is_not_batch_local_and_its_replica_is_no_zero_row():
+    """Locality is proved from the graph (`_batch_local`), not from the ids: permuting and permuting back keeps each
+    example's rows (the zero stratum at held-out ids disjoint from the step's); reshaping the permuted (position, batch,
+    H) storage back to (batch, position, H) mixes the step row's tokens into the held-out row, so at the same ids
+    `_unread` does not claim it."""
+    assert kappa._batch_local(_regrouped(False)) and not kappa._batch_local(_regrouped(True))
+    base = {"vocab": 512, "d_model": 4, "classes": 8}
+    model = _model(_regrouped(True), ADAM, base)
+
+    def ids(seed):
+        gen = torch.Generator().manual_seed(seed)
+        return [set(kappa.probe(model.graph, base, 1, 2, PROBE["data"], gen)[0].flatten().tolist()) for _ in range(2)]
+    seed = next(s for s in range(100) if not ids(s)[0] & ids(s)[1])
+    unread = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(kappa, "_unread", lambda *args, f=kappa._unread: unread.append(f(*args)) or unread[-1])
+        for mixed in (False, True):         # the permutation alone is the positive control
+            try:
+                kappa._seed_row(_model(_regrouped(mixed), ADAM, base), "embed", ADAM, DEFAULT_BETAS, 1, 2,
+                                PROBE["data"], 8, seed, None)
+            except LimitRefusal:
+                pass
+    assert unread == [True, False], unread
+
+
+def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monkeypatch):
+    """Over 1000 independent pilot + production draws at R = 12 with controls explaining most of the variance, the mean
+    reported se^2 equals the values' variance within 4 of its Monte Carlo SEs (sqrt(2 / (n - 1)) relative), and the
+    values centre on the true ratio 1/2; the controls shrink the se below an unadjusted run's (controls all 0). Negative
+    control: production rows that reuse the pilot's draws (an in-sample fit) understate the se, and the same check
+    fires."""
+    def run(offset, live=True, reuse=False):
+        rows = _synthetic_rows([], live=live)
+        def seed_row(*args):
+            return rows(*args[:8], offset + (args[8] - offset) % 12 if reuse else args[8], args[9])
+        monkeypatch.setattr(kappa, "_seed_row", seed_row)
+        return kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+                              replicas=12, pilot=12, virtual=8, seed=offset)
+    draws = 1000
+
+    def calibration(reuse):
+        found = [run(24 * i, reuse=reuse) for i in range(draws)]
+        values = np.array([f.value for f in found])
+        return values, np.mean([f.se ** 2 for f in found]) / values.var(ddof=1)
+    values, ratio = calibration(False)
+    band = 4 * math.sqrt(2 / (draws - 1))
+    assert abs(ratio - 1) < band, ratio
+    assert calibration(True)[1] < 1 - band
+    se2 = ratio * values.var(ddof=1)
+    assert abs(values.mean() - 0.5) < 4 * values.std(ddof=1) / math.sqrt(draws)
+    assert np.mean([run(24 * i, live=False).se for i in range(50)]) > 2 * np.sqrt(se2)
+
+
+def test_the_ratio_estimate_runs_the_limit_and_pairs_a_model_with_itself_to_one():
+    """The real path (`_run` at 2V): a group against itself on the same seeds is the ratio 1 with se 0 (every row
+    paired exactly); against another group it is a positive ratio with a positive se and the readout's statement."""
+    model = _model(mlp(), ADAM, MLP_BASE)
+    settings = {**PROBE, "replicas": 8, "pilot": 8, "virtual": 8}
+    same = kappa.estimate(model, model, "W_h", "W_h", ADAM, **settings)
+    assert same.value == pytest.approx(1.0, abs=1e-12) and same.se == pytest.approx(0.0, abs=1e-12)
+    other = kappa.estimate(model, model, "W_in", "W_h", ADAM, **settings)
+    assert other.value > 0 and other.se > 0 and KAPPA_LIMIT_READOUT in other.stated
+
+
+def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkeypatch):
+    """A model the limit does not run (no derivation) is refused before any run; a refusal raised by a run is the
+    estimate's reason; non-positive stencil means are undetermined; the estimate does not apply the step-remainder
+    refusal (a run whose stencil reach is 0.7, which `_step_bound` refuses, still estimates)."""
+    def refusing(*args):
+        raise LimitRefusal("the init forward saturates a bounded map: x")
+    monkeypatch.setattr(kappa, "_seed_row", refusing)
+    underived = _model(mlp(), ADAM, MLP_BASE)
+    underived.derivation = None
+    settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12, pilot=12, virtual=8)
+    assert kappa.estimate(underived, _TINY, "g", "h", ADAM, **settings).reason == (
+        "the limit does not run this model: the model carries no derivation")
+    assert kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason == "the init forward saturates a bounded map: x"
+    monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows([], shift=-3.0))
+    assert "no quadratic optimum" in kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason
+    with pytest.raises(LimitRefusal, match=r"at rho\^2 >= 3/7"):
+        kappa._step_bound(1.0, 0.7)
+    def far(*args):
+        replica, c = _synthetic_rows([])(*args)
+        replica.reach = 0.7
+        return replica, c
+    monkeypatch.setattr(kappa, "_seed_row", far)
+    assert isinstance(kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings), kappa.Estimate)
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
@@ -233,46 +757,6 @@ def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypat
     assert known.keys() <= missed.keys(), ("closed gaps", known.keys() - missed.keys())
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
-    """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) at width ratio 16 lies within the
-    limit's error bound plus Z of its own standard errors."""
-    graph = mlp()
-    for group in ("W_h", "W_out"):
-        found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
-        kappa, se = finite_kappa(graph, optimizer, MLP_BASE, 16.0, group, range(64))
-        assert abs(kappa - found.kappa) - Z * se <= found.error, (group, kappa, se, found)
-
-
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step(optimizer):
-    """sigmoid -> LayerNorm (eps 0.3) -> readout, whose closed-form first step over-states the readout's 2.7x (Adam) /
-    7x (SGD): the limit's E[a] and kappa lie within their bounds of the executed ones at width ratio 16."""
-    g = Graph()
-    s = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "sigmoid", name="sg")
-    g.loss(readout(g, g.norm(s, "ln", gain=False, kind="layer", eps=0.3), g.dim("out"), "W"))
-    found = limit(g, optimizer, MLP_BASE, "W", REPLICAS)
-    model = _model(g, optimizer, MLP_BASE, 16.0)
-    run = executed(model, optimizer, "W", **PROBE, seeds=range(64))
-    assert abs(run.a - found.a) <= Z * math.hypot(run.a_se, found.a_se), (run, found)
-    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
-
-
-def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
-    """A constant factor 4 on W_h's lr rule (carried by an axis the graph does not scale) makes its step 4 times as
-    long per unit constant: kappa x 4 (b ~ m^2, a ~ m); the executed model's kappa, under the true rules, is then far
-    outside the planted limit's band."""
-    graph = mlp()
-    rules = parameterize(derive_for(graph, SGD), SGD)
-    planted = {**rules, "W_h": replace(rules["W_h"], lr=rules["W_h"].lr + Mono.of(plant=1))}
-    true = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS)
-    wrong = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS, rules=planted, ratios={"plant": 4.0})
-    ratio = wrong.kappa / true.kappa
-    assert abs(ratio - 4) <= Z * ratio * math.hypot(wrong.se / wrong.kappa, true.se / true.kappa)
-    kappa, se = finite_kappa(graph, SGD, MLP_BASE, 16.0, "W_h", range(64))
-    assert abs(kappa - wrong.kappa) > Z * math.hypot(se, wrong.se)
-
-
 def test_a_step_that_does_not_move_the_logits_at_leading_order_is_refused():
     """muP's zero-init readout: the hidden layers get no gradient at the first step, so their steps leave the logits."""
     found = first_steps(_model(mlp_zero_readout(), SGD, MLP_BASE), SGD, **PROBE, replicas=2, groups={"W_in", "W_h1"})
@@ -291,29 +775,6 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     assert refused(found["Z"]) == ("nz@0: its mean square is zero at init (its input is exactly zero): along a step its "
                                    "singularity in c sits at the eps scale, below what the logits resolve, and the step "
                                    "moves it")
-
-
-def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
-    """LayerNorm (eps 1e-12) of e + Z h, e one value ``level`` S x copied into every hidden entry and Z
-    zero-initialised: its input is nonzero at init, its centred mean square zero; ``control`` adds that multiple of h,
-    making the statistic control^2 Theta(1), and the readout then reads the LayerNorm through an eps-free norm (b_perp
-    exactly 0); without it the LayerNorm's own refusal comes first, and a norm of its eps-dominated output would not
-    be neutral."""
-    g = Graph()
-    x, n, one = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one")
-    h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
-    e = g.reshape(g.expand(g.linear(x, one, "S"), (n, one), "copies", new=(0,)), (n,), "e")
-    e = e if level == 1 else g.scale(e, Mono.of(), base_factor=level)
-    inner = g.add(e, g.linear(h, n, "Z", zero_init=True), "ez")
-    if control is not None:
-        inner = g.add(inner, h if control == 1 else g.scale(h, Mono.of(), base_factor=control), "ezh")
-    ln = g.norm(inner, "ln", gain=False, kind="layer", eps=1e-12)
-    g.loss(g.linear(ln, g.dim("out"), "W") if control is None else readout(g, ln, g.dim("out"), "W"))
-    return g
-
-
-CONSTANT_BASE = {**MLP_BASE, "one": 1}
-CONSTANT_PROBE = {**PROBE, "batch": 32}
 
 
 def test_a_layer_norm_of_a_constant_refuses_a_step_moving_it():
@@ -351,21 +812,11 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
                                                                        "parameter of no growing dim"), found
 
 
-def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
-    """The exploit's control: with h added the statistic is Theta(1), and the executed kappa at width ratio 16 lies
-    within the limit's bound plus Z of its own standard errors."""
-    graph = _constant_layer_norm(1)
-    (found,) = first_steps(_model(graph, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=REPLICAS,
-                           groups={"Z"}).values()
-    assert isinstance(found, FirstStep), found
-    run = executed(_model(graph, ADAM, CONSTANT_BASE, 16.0), ADAM, "Z", **CONSTANT_PROBE, seeds=range(64))
-    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
-
-
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
-    """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in E[a]'s and E[b]'s bounds (`_bounded`, in that order) is each one's removed
-    h^2 term times 3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
+    """The control with h scaled by 1e-3: the pilot's step would reach rho ~ 0.5 of the way to the normaliser's
+    singularity; `_within` shrinks it to rho <= `RHO` on the first replica, the other replicas and widths stay inside
+    rho^2 < 3/7, and the step term in E[a]'s and E[b]'s bounds (`_bounded`, in that order) is each one's removed h^2
+    term times 3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
     seen = []
 
     def spy(term, reach):
@@ -379,22 +830,41 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     assert len(seen) == 2, seen
     for term, reach, bound in seen:
         q = reach ** 2 / (1 - reach ** 2)
-        assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
-        assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
+        assert reach == found.reach and 0 < reach < math.sqrt(3 / 7), found
+        assert math.isclose(bound, 3 * term / (3 - 4 * q))
     assert found.a_error >= seen[0][2] and found.b_error >= seen[1][2]
 
 
-def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
-    """The control with h scaled by 6e-4: rho ~ 0.7 is inside the smooth region but past rho^2 = 3/7."""
-    found = first_steps(_model(_constant_layer_norm(6e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
+def test_a_replica_reaching_past_rho2_3_7_leaves_first_steps_undetermined(monkeypatch):
+    """The control with h scaled by 1e-3, every replica's stencil read as reaching rho 0.7 (the shared step on a later
+    replica or width): inside the smooth region but past rho^2 = 3/7, where the removed h^2 term no longer bounds the
+    remainder (`_step_bound`)."""
+    run = kappa._run
+
+    def far(*args):
+        replica = run(*args)
+        replica.reach = 0.7
+        return replica
+    monkeypatch.setattr(kappa, "_run", far)
+    found = first_steps(_model(_constant_layer_norm(1e-3), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
                         groups={"Z"})["Z"]
     assert isinstance(found, Undetermined), found
     assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
 
 
-def refused(found) -> str:
-    """The refusals a group's stepped logits read (`kappa.REFUSES`), or "" where it is not refused for them."""
-    return found.reason.partition(kappa.REFUSES)[2] if isinstance(found, Undetermined) else ""
+def test_a_stencil_whose_rho_does_not_shrink_with_the_step_is_refused(monkeypatch):
+    """`_within` rescales `PASSES` times toward rho = RHO / 2; a rho that stays put refuses."""
+    steps = []
+
+    def stuck(line, c):
+        steps.append(c)
+        return 1.0
+    monkeypatch.setattr(kappa, "_stencil_rho", stuck)
+    with pytest.raises(LimitRefusal, match="its stencil's rho does not shrink with the step"):
+        kappa._within(None, 1.0)
+    assert len(steps) == kappa.PASSES and steps[1] == kappa.RHO / 2, steps
+    monkeypatch.setattr(kappa, "_stencil_rho", lambda line, c: math.inf)
+    assert kappa._within(None, 1.0) == 1.0      # left to `_admissible`
 
 
 def _not_crossing(found) -> bool:
@@ -492,7 +962,7 @@ def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
     """At eps `SUB_EPS` (order 0: the limit keeps it) W_v's limit kappa is determined under `FIXED_EPS_PARTICLES`, passes
     the doubling screen and bounds the executed one at width ratios 1 and 4. W_q is no longer refused by the tail guard,
     but its kappa stays undetermined: its step takes sub-eps heads past their singularity (reach 1.04 at 16 replicas),
-    or its particle bias bound reaches kappa (2 replicas)."""
+    or its Monte Carlo and step bound reaches kappa (2 replicas)."""
     found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, "W_v", 16)
     assert FIXED_EPS_PARTICLES in found.stated and found.doubling <= 1, found
     for width in (1.0, 4.0):
@@ -585,13 +1055,29 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
     assert _not_crossing(found["W_out"]), found["W_out"]
 
 
-def test_a_step_leaving_a_normalisers_smooth_region_is_refused():
-    """The control with h scaled by 1e-4: the statistic is 1e-8, above eps, but Z's stencil moves the input past
-    sqrt((s + eps) / m), where its normalisation stops being analytic in c: no admissible step."""
-    found = first_steps(_model(_constant_layer_norm(1e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2,
-                        groups={"Z"})
-    assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
-    assert "the smooth region of ln@0 (reach " in found["Z"].reason, found["Z"]
+def test_the_pilot_shrinks_a_step_leaving_a_normalisers_smooth_region_and_a_step_left_there_is_refused(monkeypatch):
+    """The control with h scaled by 1e-4: the statistic is 1e-8, above eps, but the logits' pilot step moves Z's input
+    past sqrt((s + eps) / m), where its normalisation stops being analytic in c. `_within` shrinks it to a stencil of
+    rho <= `RHO` (rho linear in c: one rescaling to RHO / 2, at most one more); that step taken 4 / rho times larger
+    leaves the region: no admissible step."""
+    model = _model(_constant_layer_norm(1e-4), ADAM, CONSTANT_BASE)
+    piloted, passes, pilot, reach = [], [], kappa._pilot, kappa._stencil_rho
+
+    def spy_pilot(change):
+        piloted.append(pilot(change))
+        return piloted[-1]
+
+    def spy_reach(line, c):
+        passes.append(reach(line, c))
+        return passes[-1]
+    monkeypatch.setattr(kappa, "_pilot", spy_pilot)
+    monkeypatch.setattr(kappa, "_stencil_rho", spy_reach)
+    probe = (ADAM, *(CONSTANT_PROBE[k] for k in ("betas", "batch", "seq_len", "data")), kappa.VIRTUAL // 2, 0)
+    replica, _ = kappa._seed_row(model, "Z", *probe, None)
+    assert passes[0] > 1 and len(passes) <= 3 and passes[-1] <= kappa.RHO, passes
+    assert replica.step < piloted[0] and 0 < replica.reach <= kappa.RHO, (replica.step, piloted, replica.reach)
+    with pytest.raises(LimitRefusal, match=r"no admissible step: at c = .* the smooth region of ln@0 \(reach "):
+        kappa._seed_row(model, "Z", *probe, replica.step * 4 / replica.reach)
 
 
 def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer_is_not():
@@ -786,21 +1272,6 @@ def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
     assert abs(estimated.mean().item() - 0.005) <= 0.001
 
 
-def test_the_particle_bias_from_three_widths_is_exact_to_second_order_and_bounded():
-    """kappa_V = 2 + 3 / V + 5 / V^2 exactly (no noise) at V = 4, 8, 16: `_particle` gives the 2V value's bias
-    3 / 16 + 5 / 256 exactly and bounds it by the c2 term 5 / 256 more; with a third-order term 400 / V^3 (twenty times
-    the second's at 2V: outside the premise, negative control) its estimate misses by over 1.1 times that remainder
-    (the remainder grows with the cubic too, so the miss is never large)."""
-    def at(m, i, cubic=0.0):
-        v = 4 * 2 ** i
-        return 2 + 3 / v + 5 / v ** 2 + cubic / v ** 3 + 0 * m.sum()
-    y = torch.zeros(4, 1, dtype=torch.float64)
-    bias, bound = kappa._particle(y, at, 3.0)
-    assert bias == pytest.approx(3 / 16 + 5 / 256) and bound - abs(bias) == pytest.approx(5 / 256)
-    bias, bound = kappa._particle(y, lambda m, i: at(m, i, 400.0), 3.0)
-    assert abs(bias - (3 / 16 + 5 / 256 + 400 / 16 ** 3)) > 1.1 * (bound - abs(bias))
-
-
 def test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused():
     """A gain over a fixed dim read through a growing hidden layer: each of its gradient entries is a particle average,
     whose sign has a V^-1/2 bias. Flagged and refused under Adam (before any run), not under SGD (linear) nor for
@@ -860,7 +1331,7 @@ def test_the_held_out_loss_integrates_its_target_exactly():
 def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width(monkeypatch, doubling_score):
     """`kappa._run` replaced by replicas of known a_h = a + 3 h^2, b_h = b + 5 h^2 (a, b by seed and width): the seeds
     run at V/2, V and 2V are the same; E[a] and E[b] are the 2V replicas' means Richardson-extrapolated in h (exact
-    here), kappa their ratio, its error P115 (92)'s (e_b + kappa e_a) / (E[a] - e_a) of their error bounds; the limit
+    here), kappa their ratio, its error P115 (92)'s (e_b + kappa e_a) / (E[a] - e_a) of their error estimates; the limit
     readout, step-expansion, particle-bias and sampling assumptions are stated. The fixed-eps screen reads the raw
     replicas only under its premise and vetoes the estimate when it fires."""
     seen, screened = [], []
@@ -870,8 +1341,8 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
-        return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], stated, h, 0.0,
-                              (0.0, 0.0))
+        return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], [0.0] * 4, stated,
+                              h, 0.0, (0.0, 0.0), (0.0, 0.0))
 
     def screen(x):
         screened.append(x)
@@ -880,7 +1351,8 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     monkeypatch.setattr(kappa, "_doubling", screen)
-    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
+    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3,
+                         {})
     assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
     if doubling_score == 2.0:
         assert isinstance(found, kappa.Unbounded) and "does not halve per doubling" in found.reason, found

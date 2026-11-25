@@ -22,18 +22,13 @@ from tensor_engine.primitives.depth_read import KEY_EPS, depth_read
 from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 
-import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import check, floats, randn, requires_lean, runner
+from tests.lean_runner import check, floats, randn, lean, requires_lean
 
 pytestmark = requires_lean
-
-
-@pytest.fixture(scope="module")
-def lean():
-    return runner("primcheck_attention")
+PRIMCHECK = "primcheck_attention"
 
 
 def _grads(out, inputs, grad_out):

@@ -4,7 +4,8 @@ A derived exponent is a two-sided prediction unless the rule that produced it to
 claim attained. Three such places, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
     (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
-    (`Derivation.unattained_grads`) are upper bounds;
+    (`Derivation.unattained_grads`) are upper bounds, the gradient only along the axes on which its reading is the
+    claim's bound (`_independence_reading`);
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
@@ -18,11 +19,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from . import primitives, roles
+from . import claims, primitives, roles, rulelang
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
-from .exponents import ONE, Mono
-from .rules import Channel, update_gains
+from .exponents import ONE, Mono, mono_max
+from .primitives.base import use_positions
+from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
 from .solve import unattained_below
 
@@ -42,7 +44,7 @@ def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
     gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
     update compared is the first (None: a later one)."""
     found: dict[tuple[str, str], Bound] = {}
-    for more in (_gradients(grads), _depth_sums(d, axis), _unattained(d, axis),
+    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
@@ -61,14 +63,43 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
                  a.floor if a.floor is not None else b.floor)
 
 
-def _gradients(d) -> dict[tuple[str, str], Bound]:
-    weak, tensors = d.unattained_grads      # one set for every axis: unattained along one, upper along all (todo.md)
+def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
+    weak, tensors = d.unattained_grads      # one set for every axis; a tensor's reading along one may be no bound
     why = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an "
            "unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound "
            "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
            "envelope is incomparable with it (read unattained)")
-    return ({("grad", name): Bound(UPPER, why) for name in tensors}
+    return ({("grad", name): Bound(UPPER, why) for name in tensors if not _independence_reading(d, name, axis)}
             | {("param", name): Bound(UPPER, why) for name in weak})
+
+
+def _independence_reading(d, name: str, axis: str) -> bool:
+    """Whether the unattained gradient of ``name`` is no bound along ``axis``: each reader's own gradient is attained
+    and reads it by unattained claims over counts (`_unattained_counts`) whose sums the gradient scale discounts along
+    the axis (`rules.gradient_common`: sqrt(count) at init). That is the rule's stated independence reading, below
+    the claim's bound (the full count), so two-sided; where no count is discounted the reading is the bound."""
+    readers = [(op, i) for op in d.graph.ops for i, t in enumerate(op.inputs) if t.name == name]
+    return bool(readers) and all(
+        op.output.name not in d.unattained_grads[1] and (counts := _unattained_counts(d.graph, op, i))
+        and all(gradient_common(count, d.assumptions).get(axis) != 0 for count in counts) for op, i in readers)
+
+
+def _unattained_counts(graph, op, i: int) -> tuple[Mono, ...]:
+    """The counts (`Claim.counts`) of the unattained claims ``op``'s backward rule reads for input ``i`` where they fail
+    (`Primitive.unattained_inputs`); none where one of them has no count or the op has no rule set."""
+    primitive = primitives.of(op)
+    if primitive.rule_set is None:
+        return ()
+    counts = []
+    for node in rulelang.walk(primitive.rule_set.backward[i]):
+        if not isinstance(node, rulelang.Claim):
+            continue
+        claim = getattr(claims, node.name)
+        if claim.unattained and i in primitive.unattained_inputs(op, claim, graph):
+            if not claim.counts:
+                return ()
+            counts += [rulelang.semantics.quantity(e, op) for arg, e in node.args if arg in claim.counts]
+    return tuple(counts)
 
 
 def _unattained(d, axis: str) -> dict[tuple[str, str], Bound]:
@@ -124,8 +155,8 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     A step's entry per unit lr is read through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry,
     or a manifold's, e.g. a normalised sphere's radius, whatever the rank).
     Only the rank varies: a one-use step's P_eff is the declared one under both
-    readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
-    P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_damping_change`). The rank-one
+    readings (a run below it is a misdeclaration to catch, not a lift): a sign reading's dilution reads it, refused
+    where it grows along the axis; so is a damping-regime change (`_damping_change`). The rank-one
     reading moves the settings a transform's rules tie to its rank
     (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not.
     Coupled L2 refuses a nonzero lift: graph uses count data-gradient terms, not the added weight's directions."""
@@ -138,13 +169,13 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
             continue        # several outer products: no rank-one first step
         if one is None:
             try:
-                lift = _lift(name, r, optimizer, axis)
+                lift = _lift(d, name, optimizer, axis)
             except UnsupportedMeasurementError as error:
                 raise UnsupportedMeasurementError(f"{unknown} ({error})") from error
             if lift is not None:
                 raise UnsupportedMeasurementError(unknown)
             continue
-        lift = _lift(name, r, optimizer, axis)
+        lift = _lift(d, name, optimizer, axis)
         if lift is None:
             continue
         uses = [op for op in d.graph.ops if op.param is not None and op.param.name == name
@@ -172,15 +203,18 @@ def _one_use_at(d, name: str, axis: str) -> tuple[bool | None, str]:
         "`Graph.base_depths`), so whether its first gradient is rank one is not decided")
 
 
-def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
+def _lift(d, name: str, optimizer, axis: str) -> Fraction | None:
     """``name``'s first-step lift at rank one (`rank_one_lifts`); None where the readings show none. Refuses a lift
-    they do not derive (a damping-regime change, a sign structure change, coupled L2)."""
+    they do not derive (a damping-regime change, a sign reading whose declared P_eff grows along ``axis``, coupled
+    L2)."""
+    r = d.params[name]
+    positions = mono_max([use_positions(op, d.graph) for op in d.graph.ops
+                          if op.param is not None and op.param.name == name and not op.attrs.get("parameter_detached")])
     one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one").first_step_probe()
     fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
     readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
                 for opt in (one_optimizer, optimizer)]
     damping = _damping_change(name, r, optimizer, one_optimizer, axis)
-    sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
     if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
         return None         # the same action and entry: the rules already read the first step's rank
     manifold = optimizer.manifold_for(r.param, r.geometry)
@@ -193,15 +227,15 @@ def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
         lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
         if isinstance(lr, Undetermined):
             raise UnsupportedMeasurementError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
-        return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
+        if how == Structure.SIGN and positions.get(axis) != 0:
+            raise UnsupportedMeasurementError(f"{name}: its sign reading's declared P_eff {positions} grows along {axis}, "
+                                              "beyond one use's terms per step: a misdeclaration, not a lift")
+        return max(g.get(axis) for g in update_gains(fi, fo, how, positions=positions, rank=rank)) - lr.get(axis)
     lift = gain(*readings[0]) - gain(*readings[1])
-    if lift == 0 and damping is None and not sign_change:
+    if lift == 0 and damping is None:
         return None
     if damping is not None:
         raise UnsupportedMeasurementError(damping)
-    if sign_change:
-        raise UnsupportedMeasurementError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
-                         "use's P_eff; its first-step lift is not derived")
     if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
         raise UnsupportedMeasurementError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
                          "gradient; its first-step rank-one lift is not derived")

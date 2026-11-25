@@ -280,6 +280,15 @@ def copied_along(lineage: dict, axis: int) -> frozenset:
     return frozenset(name for name, pieces in lineage.items() if all(map(copies, pieces)))
 
 
+def bounded_along(lineage: dict, axis: int) -> frozenset:
+    """The sources a tensor reads only through own pieces that read their frame along feature ``axis`` and do not
+    repeat it: each maps the axis one-to-one onto entries or fixed-size groups (scaled and centred coupling), so a term
+    reads boundedly many of them and shares one with boundedly many other terms (rope's pairs; centred pieces too,
+    which `repeated_along` counts as shared)."""
+    return frozenset(name for name, pieces in lineage.items()
+                     if all(p.own and _frame_axis(p, axis) is not None and axis not in p.repeats for p in pieces))
+
+
 def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int, ...] = ()) -> list[str]:
     """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
     entries; None: unknown), whatever they are along the axes ``free`` (a sum's other summed axes), correlating them:

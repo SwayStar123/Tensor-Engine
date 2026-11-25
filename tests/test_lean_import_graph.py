@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.lean_runner import requires_lean
+from tests.lean_runner import failure, lake, requires_lean
 from tools import lean_imports
 from tools.lean_import_closure import strip_comments
 from tools.lean_import_graph import import_graph, rebuild_line_counter, reverse_dependents, reverse_imports
@@ -15,7 +15,9 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # (Rules.Forward), 32774 / 32783 (Rules.Delta), 2494 / 2494 (Rules.Backward), 44462 / 45045 (Ops.Norm); a generated
 # claim file's at most 22567 / 23150 (Generated.Norm). With PNInitHolder at Gaussian init (`TrainedDeep/Init*`,
 # `GaussShift`, `BallHolder`, `Witness7`): 47845 (Ops.Norm), 25734 (Generated.Norm); with HORTH at Gaussian init
-# (`HorthGauss`): 48166, 26055; the others within budget.
+# (`HorthGauss`): 48166, 26055; the others within budget. On train v43's head (#372's generated `TrainedDeep` claims):
+# 29748, 32329, 33046 (Rules.Delta), 2496, 48209; 26096. With `paramActivation` out of `Rules.Model`
+# (`Rules/ParamActivation.lean`, so `Proofs/RuleCheck/Param.lean` no longer imports `Rules.Delta`): 29431, 32012, 32729.
 BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
            "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 49000}
 GENERATED_BUDGET = 27000
@@ -308,6 +310,8 @@ def test_generated_claim_edit_rebuilds_only_its_users(rebuild_budget):
 @requires_lean
 def test_project_imports_are_what_modules_use(tmp_path):
     """Every checked module imports exactly the modules its declarations need (`tools/lean_imports.py`)."""
+    build = lake("build", *lean_imports.modules())  # what it reads: the non-default libraries too
+    assert build.returncode == 0, failure(build)
     uses = tmp_path / "uses.txt"
     lean_imports.run_lean(uses)
     wrong = lean_imports.check(lean_imports.Uses(uses))
