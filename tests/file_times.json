@@ -442,6 +442,9 @@
   "fast": 473.1,
   "slow": 1014.3
  },
+ "tests/test_conformance_coverage.py": {
+  "fast": 135.9
+ },
  "tests/test_conformance_depth_stack.py": {
   "slow": 1814.1
  },
