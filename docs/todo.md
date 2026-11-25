@@ -445,8 +445,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     rests on (`conditional`), as the attention backward mean terms now are.
   - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu; relu / silu / gelu / tanh need a
     change-law statement. Split `act_backward_lower` per function (drops `_PAIRED_FUNCTIONS`).
-  - Fan-in witness 2 (PR #442's entrywise cones) once #442 lands; conformance mutants score_bias / delta_rule
-    delta-up are invisible once their downstream changes are one-sided (they fail).
+  - Fan-in witness 2 (PR #442's entrywise cones) once #442 lands. Mutant sink_softmax param_activation -1 is
+    under-powered (44 seeds, ~55 needed): its known_misses entry was dropped here after a lucky pass.
+  - Enforcement covers UPPER claims; the meta-test's term half (strict xfail, `EXPOSED`) lists what is untyped.
 
 - **Vehicles lost with the broadcast-stack over-read (2026-11-19).** Read on the stacked rows, MoE expert inputs are
   no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
