@@ -155,7 +155,7 @@ def test_damped_adam_is_below_the_sign_and_matches_its_exact_form(eps_rel):
         squares.append(acts[:, 0] ** 2)
         forms.append(n * (n - 1) * mu ** 2 + n * terms[:, 0])   # exact form with the measured E (x s)^2
         sign = sign_second_moment(A, g, q, n)                                     # the sign is the most coherent
-        assert (acts ** 2).mean() <= sign + bands.mean(acts[:, 0] ** 2, tests=len(SEEDS) + 1)
+        assert (acts ** 2).mean() <= sign + bands.mean((acts ** 2).mean(1), tests=len(SEEDS) + 1)   # per trial
         assert mu >= 0 and abs(mu) <= math.sqrt(2 / math.pi) * abs(gam) / math.sqrt(w) + 1e-12
         assert coherent_mean(eps, w) >= math.sqrt(2 / math.pi) * math.sqrt(w) - eps - 1e-12
     squares, forms = np.concatenate(squares), np.concatenate(forms)
@@ -259,8 +259,8 @@ def test_equicorrelated_peff_saturates():
 def test_engine_exponent_reading_matches_measured_gain(p):
     """rules.update_gains('sign') = max(fan_in - p/2, fan_in/2) for P_eff = N^p, against the measured RMS gain slope of
     independent equal positions (K = P_eff = n^p) with n = N. Each seed set is one sweep over the widths on one stream
-    (common random numbers inside it) and gives one slope; the mean over SETS independent sets is t-banded, off the
-    engine's large-width exponent by at most the exact formula's slope gap at these widths."""
+    (common random numbers inside it) and gives one slope; the mean over SETS independent sets is t-banded about the
+    exact formula's slope at these widths, whose gap to the engine's large-width exponent is the finite-size part."""
     widths = [64, 256, 1024]
     fi = Mono.of(width=1)
     engine = float(max(t.get("width") for t in rules.update_gains(fi, fi, "sign", Mono.of(width=p))))
@@ -275,8 +275,8 @@ def test_engine_exponent_reading_matches_measured_gain(p):
             if seed == 0:
                 exact.append(math.sqrt(sign_second_moment(A, gs[0], 0, n)))
         slopes.append(log_slope(widths, rms))
-    finite_size = abs(log_slope(widths, exact) - engine)
-    assert abs(np.mean(slopes) - engine) < bands.mean(slopes) + finite_size, (slopes, engine, finite_size)
+    exact_slope = log_slope(widths, exact)
+    assert abs(np.mean(slopes) - exact_slope) < bands.mean(slopes), (slopes, exact_slope, engine)
 
 
 # ----- structure: Cauchy-Schwarz and the size certificate ---------------------------------------------------------

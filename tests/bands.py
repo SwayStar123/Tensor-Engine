@@ -10,6 +10,8 @@ from scipy.special import gammaln
 
 from tests.slope_null import LEVEL, Mean
 
+CHUNK = 4096        # bootstrap resamples drawn at once
+
 
 def _tail(tests: int, level: float) -> float:
     """One tail's probability of one of ``tests`` two-sided bands sharing ``level``."""
@@ -81,10 +83,16 @@ def ratio_bootstrap(num, den, r0: float, tests: int = 1, level: float = LEVEL) -
     if se == 0:
         return r0 - rounding, r0 + rounding     # a constant contrast: no sampling spread to studentise
     tail = _tail(tests, level)
-    rows = np.random.default_rng(len(c)).integers(0, len(c), (round(100 / tail), len(c)))
-    t_star = (c[rows].mean(1) - c.mean()) / (c[rows].std(1, ddof=1) / math.sqrt(len(c)))
+    rng, count = np.random.default_rng(len(c)), round(100 / tail)
+    t_star = np.concatenate([_studentised(c[rng.integers(0, len(c), (min(CHUNK, count - k), len(c)))], c.mean())
+                             for k in range(0, count, CHUNK)])        # resamples in chunks: bounded memory
     low, high = np.quantile(t_star, [tail, 1 - tail]) * se / y.mean()
     return float(r0 + min(low, high) - rounding), float(r0 + max(low, high) + rounding)
+
+
+def _studentised(resamples, centre: float) -> np.ndarray:
+    """Each resample's mean minus ``centre`` over its standard error."""
+    return (resamples.mean(1) - centre) / (resamples.std(1, ddof=1) / math.sqrt(resamples.shape[1]))
 
 
 def ratio_rel(num, den, r0: float, tests: int = 1, level: float = LEVEL) -> float:

@@ -697,7 +697,8 @@ def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size
 def _t_law_rejected(draws, df: int) -> np.ndarray:
     """One predeclared family over each row of ``draws`` claimed iid Student t(df): their normal scores
     Phi^-1(F_t(z)) are iid N(0, 1) exactly under that law, so their mean (z band), sd (chi band) and largest |score|
-    (each draw a z band) each get an exact third of the level."""
+    (each draw a z band) each get an exact third of the level. The studentised draws are t(df) only as far as their
+    group variances are Gaussian: an approximation, stated."""
     scores = stats.norm.ppf(stats.t.cdf(np.asarray(draws, dtype=float), df))
     n = scores.shape[-1]
     low, high = bands.std_ratio(n, tests=3)

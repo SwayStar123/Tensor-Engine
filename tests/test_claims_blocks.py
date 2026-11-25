@@ -399,7 +399,7 @@ def _difference_band(a, b, tests):
 def _variance_ratio_reach(pool, groups: int, n: int, m: int, tests: int, replicates: int = 100000) -> tuple:
     """Two-sided null quantiles (``tests`` bands at LEVEL) of log(groups var(a) / var(b)): a holds n means of ``groups``
     iid draws, b m iid draws, all from ``pool`` (independent draws of their common law), simulated at the test's own n,
-    m and law."""
+    m and law; the pool's own finite size (its tail and kurtosis error) is not carried."""
     rng = np.random.default_rng([20261125, groups, n, m])
     draws = np.concatenate([np.log(groups * rng.choice(pool, (chunk, n, groups)).mean(2).var(1, ddof=1)
                                     / rng.choice(pool, (chunk, m)).var(1, ddof=1))
