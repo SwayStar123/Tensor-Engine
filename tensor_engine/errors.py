@@ -45,6 +45,10 @@ class UnsupportedMeasurementError(RuntimeError):
     """An executor cannot run the graph or an optimizer, or observe a quantity the traced graph requires."""
 
 
+class TangentProjectionRefusal(UnsupportedMeasurementError):
+    """A tangent step's normal projection is not determined at the weight it is taken at (`tangent.normal`)."""
+
+
 def reraise_prefixed(error: Exception, prefix: str) -> NoReturn:
     """Raise ``error`` under ``prefix``: a plain `ValueError` or `DerivationError` is rebuilt, a subclass (callers catch
     some by name) or any other error propagates unchanged."""

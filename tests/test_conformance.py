@@ -615,9 +615,14 @@ def test_mlp_width_tangent_step(opt):
     transform's step size)."""
     checks = conformance(mlp(), opt, "width", **{**MLP_KWARGS, "seeds": powered_seeds(9)})   # 9 needed
     assert measured(checks) == expected_quantities(mlp(), first_step=True)
-    # a class whose lone first step refuses its tangent projection (`validate._class_changes`) has no own change
-    unread = [c for c in checks if c.undetermined is not None]
-    assert all(c.quantity == "own" and "its own step alone does not execute" in c.undetermined for c in unread)
+    # a class whose lone first step refuses its tangent projection (`validate._class_changes`) has no own change: only
+    # a class its optimizer keeps on a Stiefel manifold with tangent steps may refuse
+    d = derive_for(mlp(), opt)
+    stiefel = {n for n, r in d.params.items() if isinstance(m := opt.manifold_for(r.param, r.geometry), Stiefel)
+               and m.step == "tangent"}
+    unread = {c.name for c in checks if c.undetermined is not None}
+    assert unread <= stiefel and all(c.quantity == "own" and "its own step alone does not execute" in c.undetermined
+                                     for c in checks if c.undetermined is not None)
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 

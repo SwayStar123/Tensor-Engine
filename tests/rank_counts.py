@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 
+
 def with_base_counts(graph, sizes: dict[str, int], uses: int):
     """A copy of ``graph`` whose dims take their base sizes from ``sizes`` (by name) and whose every parameter use has
     the base use count ``uses``."""
@@ -17,8 +18,9 @@ def with_base_counts(graph, sizes: dict[str, int], uses: int):
 
 def first_rank_crossed(d, optimizer, axis: str, ratios, tolerance: float) -> set[str]:
     """The stepped matrices of ``d`` whose first step reads its rank (`calculus.reads_rank`) and whose step-one rank
-    reading (`calculus.step_one_rank`, no lag lift) changes exponent inside ``ratios`` along ``axis``: their first
-    displacement has no one exponent there."""
+    reading (`calculus.step_one_rank`, no lag lift: min(rows, fans, distinct inputs)) changes exponent inside
+    ``ratios`` along ``axis``: their first displacement has no one exponent there. It mirrors `validate._update_checks`'
+    rank-crossover gate, from the calculus readings it is built of."""
     from tensor_engine.calculus import reads_rank, step_one_rank
     out = set()
     for name, r in d.params.items():

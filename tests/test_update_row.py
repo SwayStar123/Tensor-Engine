@@ -261,6 +261,22 @@ def test_the_first_steps_action_gain_is_the_update_gain_at_its_rank(batch):
     assert own.failure(SMALL_SIZES, _level(checks.values())) is None
 
 
+def test_the_first_steps_action_gain_refuses_what_it_cannot_read():
+    """`_first_gain` with no rank setting is zero whatever the counts; a rank setting on undeclared counts, or a sign
+    step whose P_eff grows along the axis (Balanced along a positions axis), is undetermined."""
+    from tensor_engine.calculus import Chain
+    from tensor_engine.model_zoo.models import mlp_with_positions
+    from tensor_engine.sde import Undetermined
+    from tensor_engine.update_norms import Balanced
+    assert validate._first_gain(derive_for(mlp(), ADAM), HIDDEN, ADAM, "width") == Mono()
+    assert validate._first_gain(derive_for(mlp(), MUON), HIDDEN, MUON, "width") == Undetermined(
+        "its first step's rank counts are not declared")
+    balanced = Chain(Balanced())
+    d = derive_for(validate.at_measurement(mlp_with_positions(), BASE, {}, batch=2, seq=4), balanced)
+    assert validate._first_gain(d, "W_h", balanced, "positions") == Undetermined(
+        "its sign reading's declared P_eff positions grows along positions")
+
+
 def test_a_first_step_below_the_full_rank_moves_the_own_action_by_its_gain():
     """The Muon preset's polar rule reads a full rank; its 8-row first step runs rank 8 below the fans: a smaller entry
     (`first_update`) and the flat gain at that rank (`_first_gain`), which the polar step's rank-free change cancels:
@@ -288,7 +304,8 @@ def test_own_reads_first_step_mu():
     d = derive_for(graph, SGD, init_independent_of=("depth",))
     alpha = parameterize(d, SGD)["W_q"].multiplier
     uses = [op.output.name for op in param_uses(d.graph, "W_q")]
-    scales = first_scales(d, "W_q", SGD, alpha, validate.gradient_reading(d, "init")[0].params["W_q"].grad)
+    scales = first_scales(d, "W_q", SGD, alpha, validate.gradient_reading(d, "init")[0].params["W_q"].grad,
+                          validate._first_gain(d, "W_q", SGD, "width"))
     first, sized = (engine_slope(own_change(d, "W_q", "width", uses, s), "width", (1, 2, 4)) for s in (scales, None))
     assert first != sized
     assert next(c for c in checks if (c.quantity, c.name) == ("own", "W_q")).engine == first
