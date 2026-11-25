@@ -718,9 +718,10 @@ KAPPA_LIMIT_READOUT = Stated(
     "readout's input, v its entry variance: E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E zdot_j^2 where zdot_j^2 does not "
     "read W; refereed kappaexact §2, findings 2026-11-19 and 2026-11-25). The limit is accurate at K >> n only because "
     "these cancel where z leaves a fixed-radius producer of uniform fixed gain (an eps-free norm; machine eps counts as "
-    "free: b_perp = 0; this cancellation, not the factorisation, gives the zero); a gain under a pure sign step "
-    "((K - 1) v n eta^2 / K) reads it; a retained Adam eps (held at its gradient's scale with a positive coefficient, "
-    "or dominating it) and any other z moving in the step refuse. Dropped at finite n: the coherent part's own "
+    "free: b_perp = 0) and a gain under a pure sign step ((K - 1) v n eta^2 / K) reads it, both through the same mean "
+    "W_j^T H0 W_j, so both hold only under a pure sign step: a retained Adam eps (held at its gradient's scale with a "
+    "positive coefficient, or dominating it), a step linear in the gradient and any other z moving in the step refuse; "
+    "an unmoved z has no self-term under any step. Dropped at finite n: the coherent part's own "
     "diagonal (b_coh / n) and the readout step's finite-n excess, both closing with width.")
 
 KAPPA_GAUSSIAN_ENTRIES = Stated(
