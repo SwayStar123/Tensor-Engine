@@ -85,8 +85,8 @@ MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its traine
 HELD_ROUTER = ("not_maximal", (ROUTER,), "held at n^-1, the product of its per-axis rules")
 # unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
 # write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
-# with `training=` (gamma_D unasserted) the duration factors of lr and weight decay are undetermined, the experts' reason
-# carrying their exposure; the exposure is informational, below the rest
+# with `training=` (gamma_D unasserted) the duration factors of lr and weight decay are undetermined, the experts'
+# reason carrying their exposure; the exposure is informational, below the rest
 DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", MOE + "norm.weight", *(
     MOE_LAYER + p for p in ("input_layernorm.weight", "post_attention_layernorm.weight", *(
         f"self_attn.{q}" for q in ("k_norm.weight", "k_proj.weight", "o_proj.weight", "q_norm.weight", "q_proj.weight",
@@ -123,7 +123,7 @@ HEAD, STEM = "model.head.", "model.stem."
 
 
 def _cnx_gauges():
-    """ConvNeXt's gauge components: the head, and per stage the norm gain with its fc1, and the stage's residual carry."""
+    """ConvNeXt's gauge components: the head; per stage the norm gain with its fc1, and the residual carry."""
     out = [("gauge", (HEAD + "fc.weight", HEAD + "norm.bias", HEAD + "norm.weight"))]
     for i in range(4):
         block, stage = f"{CNX}{i}.blocks.0.", f"{CNX}{i}."
@@ -253,10 +253,11 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
                                   "hf_olmoe_normalized_experts"])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
-    position, relative to the selected ones', exactly where `test_lint_demo` finds the router not in the exposure finding
-    (unnormalised weights); under normalised weights only the float32 rounding of the model's softmax is left."""
+    position, relative to the selected ones', exactly where `test_lint_demo` leaves the router out of the exposure
+    finding (unnormalised weights); under normalised weights only the float32 rounding of the model's softmax is
+    left."""
     require_pinned("transformers")
-    starved = any(finding[0] == "exposure" and ROUTER in finding[1] for finding in EXPECTED[name])
+    exposed = any(finding[0] == "exposure" and ROUTER in finding[1] for finding in EXPECTED[name])
     torch.manual_seed(0)
     model = CASES[name].build(WIDTHS[-1], 8).double()
     captured = []
@@ -272,7 +273,7 @@ def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_rout
     chosen = torch.zeros_like(router, dtype=torch.bool).scatter(-1, indices, True)
     grad = router.grad.abs()
     leak = grad.where(~chosen, 0).amax(-1) / grad.where(chosen, 0).amax(-1)
-    assert (leak.max() < 1e-5) if starved else (leak.min() > 1e-3)
+    assert (leak.max() < 1e-5) if exposed else (leak.min() > 1e-3)
 
 
 def biases(name: str, parameter) -> tuple:

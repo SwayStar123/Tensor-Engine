@@ -361,8 +361,9 @@ def _starved(graph, rules, training) -> list[Finding]:
                 "E entering only the derived gradient sizes",
                 f"each member's batch B*E and tokens D*E vanish on the ray {ray_label(ray)}; lr, eps and weight decay "
                 "keep their fixed-B, D values",
-                f"pass `training=` (e.g. `TrainingScale.noise_dominated({axes}, duration_exponent=...)`, the exposure's "
-                "axes) so `sde.schedule` reads B*E and D*E; or keep E fixed (grow the number selected with the group)",
+                f"pass `training=` (e.g. `TrainingScale.noise_dominated({axes}, duration_exponent=...)`, "
+                "the exposure's axes) so `sde.schedule` reads B*E and D*E; or keep E fixed (grow the number selected "
+                "with the group)",
                 stated))
         else:
             found.append(Finding(
@@ -411,12 +412,16 @@ def _finite_width_finding(c: Crossover, param: str, count, hard, rate, ratio: fl
                + (", the constants read at 1" if c.unit else "") + ")")
     step_one = "; a conditional step-one prediction: it moves no exponent or coefficient" if c.span else ""
     where = "" if c.tensor == param else f" ({c.tensor})"
-    verdict = [f"the {' and the '.join(ends)} {'lie' if len(ends) > 1 else 'lies'} before it" for ends in [sure] if ends]
-    verdict += [f"the {' and the '.join(maybe)} may lie before it" for _ in [0] if maybe]
+    verdict = []
+    if sure:
+        verdict.append(f"the {' and the '.join(sure)} {'lie' if len(sure) > 1 else 'lies'} before it")
+    if maybe:
+        verdict.append(f"the {' and the '.join(maybe)} may lie before it")
     return Finding(
         "finite_width", (param,),
-        f"{param} lr{where}: its update's coherent term overtakes its own term {meeting}; fan-in {count.base:g} at the base "
-        f"and {n_t:g} at the target ({c.axis} {ratio:g}x the base): {' and '.join(verdict)}",
+        f"{param} lr{where}: its update's coherent term overtakes its own term {meeting}; "
+        f"fan-in {count.base:g} at the base and {n_t:g} at the target ({c.axis} {ratio:g}x the base): "
+        f"{' and '.join(verdict)}",
         f"the derived lr exponent in {c.axis} holds from the meeting on; before it the step is a finite-size "
         f"departure from it{step_one}",
         "tune the base at or past the meeting (base fan-in at least the meeting's); or declare the input law "
