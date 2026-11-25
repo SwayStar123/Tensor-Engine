@@ -31,6 +31,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
 MODULE_SEEDS = 10
+Z = 5    # standard errors a sampled moment may sit from its law's value (two-sided 6e-7)
 
 
 class BiaslessMLP(nn.Module):
@@ -1026,7 +1027,8 @@ def test_the_module_loss_cotangent_is_the_derivation_seed(roles, shape):
     torch.manual_seed(4)
     reseeded = _cotangent(shape, roles, 0)
     assert torch.allclose(first.sum(-1), torch.zeros_like(first[..., 0]), atol=1e-12)
-    assert first.var().item() == pytest.approx(7 / 8, rel=0.05)
+    centred = 7 / 8            # (C - 1) / C at C = 8, over N (C - 1) / C free entries: standard error sqrt(2 / that)
+    assert abs(first.var().item() - centred) <= Z * centred * math.sqrt(2 / (first.numel() * centred))
     assert torch.equal(first, again)
     assert not torch.equal(first, other) and not torch.equal(first, reseeded)
 
@@ -1041,8 +1043,9 @@ def test_the_module_loss_cotangent_reads_one_value_per_entry_at_every_size():
         shape = [64, 48, 32, 5]
         shape[axis] //= 2 if axis < 3 else 5
         assert torch.equal(_cotangent(tuple(shape), roles, 2), large[tuple(slice(0, n) for n in shape)])
-    assert large.mean().item() == pytest.approx(0, abs=0.02) and large.var().item() == pytest.approx(1, rel=0.03)
-    assert (large ** 4).mean().item() == pytest.approx(3, rel=0.05)
+    n = large.numel()          # standard errors of a unit Gaussian's sample moments: 1, sqrt(2), sqrt(96) over sqrt(n)
+    assert abs(large.mean().item()) <= Z / math.sqrt(n) and abs(large.var().item() - 1) <= Z * math.sqrt(2 / n)
+    assert abs((large ** 4).mean().item() - 3) <= Z * math.sqrt(96 / n)
 
 
 class FlatScores(nn.Module):

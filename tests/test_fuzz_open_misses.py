@@ -6,6 +6,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, derive_for, parameterize, trace, validate
+from tests.test_conformance import _ReluResidual
 
 BAND = 0.25     # the fuzzer's gate band (`experiments.archfuzz.gate.BAND`), tighter than the init-law module band (0.4)
 SEEDS, FIRST_SEED = 24, 100
@@ -26,22 +27,6 @@ class _Glu(nn.Module):
     def forward(self, x):
         x = self.stem(x).mean((2, 3))
         return self.head(x + self.down(F.silu(self.gate(x)) * self.up(x)))
-
-
-class _ReluMlp(nn.Module):
-    """series stem, a bare residual ReLU MLP at its own (fixed) hidden width, a per-position readout."""
-
-    def __init__(self, width, hidden):
-        super().__init__()
-        self.stem = nn.Conv1d(12, width, 3, padding=1, bias=False)
-        self.up, self.down = nn.Linear(width, hidden), nn.Linear(hidden, width)
-        self.head = nn.Linear(width, 32, bias=False)
-        for layer in (self.up, self.down):
-            nn.init.zeros_(layer.bias)
-
-    def forward(self, x):
-        x = self.stem(x).transpose(1, 2)
-        return self.head(x + self.down(torch.relu(self.up(x))))
 
 
 def _width_checks(model, example, layout, optimizer):
@@ -74,5 +59,5 @@ def test_glu_at_a_fixed_hidden_width_conforms_in_its_delta_rows_along_width():
 @pytest.mark.xfail(strict=True, reason="fix lead 1976ea9b; todo 'Architecture fuzzer': ReLU MLP (fixed hidden) "
                    "first-step delta rows -0.4 vs 0 at the referee's widths")
 def test_relu_mlp_at_a_fixed_hidden_width_conforms_in_its_delta_rows_along_width():
-    rows = _delta_rows(_ReluMlp, (4, 12, 8), "BCT", ADAM, {"up.weight", "down.weight"})
+    rows = _delta_rows(_ReluResidual, (4, 12, 8), "BCT", ADAM, {"up.weight", "down.weight"})
     assert validate.off(rows, BAND) == []
