@@ -741,13 +741,21 @@ def check_flat_at(site: Site):
     return found
 
 
+def _constant_patterns(site: Site):
+    """(label, inputs, parameter): each zero pattern's, and each floating input masked alone (all -inf, a fully padded
+    row's logits)."""
+    for z, pz in _zero_patterns(site):
+        yield f"zeros {z} (param {pz})", *_zeroed(site, z, pz)
+    for i in site.free:
+        yield f"input {i} masked", site.with_slot(i, torch.full_like(site.xs[i], float("-inf")))[0], site.w
+
+
 def check_constants(site: Site):
-    """`Primitive.constants`: given its inputs' values as known (each zero pattern's), every entry it certifies is the
-    executed output's."""
+    """`Primitive.constants`: given its inputs' values as known (each `_constant_patterns`'), every entry it certifies
+    is the executed output's."""
     from .primitives.dependence import Step
     prim, found, checked = of(site.op), [], False
-    for z, pz in _zero_patterns(site):
-        xs, w = _zeroed(site, z, pz)
+    for label, xs, w in _constant_patterns(site):
         out = site.run(xs, w)
         step = Step(site.op, site.model.ctx, [tuple(x.shape) for x in xs], tuple(out.shape),
                     None if w is None else tuple(w.shape), [x.double() for x in xs],
@@ -760,7 +768,7 @@ def check_constants(site: Site):
             continue
         checked = True
         if moved(out.double()[certified], known.expand(out.shape)[certified]).any():
-            found.append(refute(site, "constants", f"zeros {z} (param {pz}): a certified entry is not executed"))
+            found.append(refute(site, "constants", f"{label}: a certified entry is not executed"))
     return found if checked else None
 
 

@@ -1123,9 +1123,10 @@ class Primitive:
         after; ``dp``: the parameter changes; ``pz0``: it is zero before. From the op's exact finite difference."""
         raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
 
-    def divisor_nonzero(self, op: Op, z: list[bool], values: list | None = None) -> "bool | torch.Tensor":
-        """Whether every divisor the op executes is provably nonzero, from zero flags ``z`` or per entry from known
-        values (`dependence.Step.constants`). Every zero, constant and change rule of a dividing op reads it."""
+    def divisor_nonzero(self, op: Op, z: list[bool], step=None) -> "bool | torch.Tensor":
+        """Whether every divisor the op executes is provably nonzero in the executed arithmetic, from zero flags ``z``
+        or per entry from a `dependence.Step` (known values, executed dtype). Every zero, constant and change rule of
+        a dividing op reads it (`tests/test_divisor_zeros.py` finds the dividing ops)."""
         return True
 
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
@@ -1956,6 +1957,13 @@ def contracted_pairs(t) -> PairCounts | None:
     """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
     own = [own_counts(op) for op in pairwise_contractions(t)]
     return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
+
+
+def unmasked(t: Tensor) -> bool:
+    """Whether no row of logits ``t`` may be all masked (-inf), so a softmax's sum over a row, the max-subtracted sum of
+    exponentials (at least 1), is nonzero: no masked key restriction reaches it (`visible_keys`)."""
+    restriction = visible_keys(t)
+    return restriction is None or restriction.hidden != MASKED
 
 
 def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:

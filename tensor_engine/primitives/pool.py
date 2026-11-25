@@ -43,7 +43,7 @@ from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from .base import (PARAM, Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
-                   backward_coherence, rescaled, stored_std, weight_gradient, weight_std, use_positions)
+                   backward_coherence, rescaled, stored_std, weight_gradient, weight_std, use_positions, unmasked)
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
 SPREAD_POOLING = Stated(
@@ -230,13 +230,22 @@ class Pool(Primitive):
                           logits=op.inputs[1], across_moment=True, means=(0,))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
+    def divisor_nonzero(self, op, z, step=None):
+        """A block's softmax sum: nonzero unless all its logits are masked (-inf)."""
+        if step is None:
+            return unmasked(op.inputs[1])
+        return _slots(op, step)[3].any(2)
+
     def forward_zero(self, op, z, pz):
-        return z[0]
+        return self.divisor_nonzero(op, z) and z[0]
 
     def backward_zero(self, op, z, pz):
-        return [False, z[0]], (z[0] if op.param is not None else None)
+        nonzero = self.divisor_nonzero(op, z)
+        return [False, nonzero and z[0]], (nonzero and z[0] if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
+        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
+            return True
         return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
@@ -257,9 +266,12 @@ class Pool(Primitive):
                        weight=None if weight is None else slots * top, also={"max": top})
 
     def constants(self, op, step):
+        import torch
+
         from .dependence import zero_unless
         _, values, _, finite = _slots(op, step)
-        return zero_unless((values & finite).any(2), step.out_shape)
+        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step))
+        return zero_unless((values & finite).any(2) | ~nonzero, step.out_shape)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

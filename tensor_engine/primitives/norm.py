@@ -353,20 +353,23 @@ class Norm(Primitive):
                                            "its trailing features)")
 
     # ----- structural zeros: over a provably nonzero divisor a zero input gives a zero output and a finite Jacobian -
-    def divisor_nonzero(self, op, z, values=None):
-        """A floor (eps, clamp), or per entry a known statistic above rounding of its row's scale (the executed
-        centring may leave 0 where this one leaves a residue); zero flags never prove an unfloored one nonzero."""
+    def divisor_nonzero(self, op, z, step=None):
+        """A floor (eps, clamp), or per entry a known statistic, computed in the executed dtype, above its rounding
+        (eps times the row's mean square: the executed centring may leave 0 where this one leaves a residue); zero
+        flags never prove an unfloored one nonzero."""
         import torch
-        if values is None or self.floored(op):
+        if step is None or self.floored(op):
             return self.floored(op)
+
         def mean(t, axes):
             return t.mean(axes, keepdim=True)
-        x = values[0]
+        x = step.constants[0].to(step.ctx.dtype)
         scale = _per_statistic(op, x.pow(2), mean)
         if op.attrs.get("norm_kind", "rms") == "layer":
             x = x - _per_statistic(op, x, mean)
         statistic = _per_statistic(op, x.pow(2), mean)
-        return torch.nan_to_num(statistic, nan=0.0) > 1e-6 * torch.nan_to_num(scale, nan=0.0)
+        rounding = torch.finfo(step.ctx.dtype).eps * torch.nan_to_num(scale, nan=0.0)
+        return torch.nan_to_num(statistic, nan=0.0) > rounding
 
     def forward_zero(self, op, z, pz):
         if not self.divisor_nonzero(op, z):
@@ -476,7 +479,7 @@ class Norm(Primitive):
         # a statistic identically zero (eps-set) or a zero gain, over a divisor provably nonzero there
         statistic = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
             | _centred_single(op, step.shapes[0])
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [None], step.constants))
+        nonzero = torch.as_tensor(self.divisor_nonzero(op, [None], step))
         zero = nonzero & (statistic | (op.attrs.get("constant_gain", 1.0) == 0))
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
