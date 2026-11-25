@@ -26,7 +26,7 @@ def _one_use(graph):
     """``graph`` with one use per step declared on each matrix use (a first step at batch = sequence = 1) and its fans'
     base sizes not, so a declared rank "full" stays full (with every count declared a full-rank premise is read at
     them, `calculus.declared_rank`: rank one already, no lift)."""
-    graph.base_uses = {op.output.name: 1 for op in graph.ops if op.param is not None and of(op).applies_matrix}
+    graph.base_uses = {op.output.name: 1 for op in graph.ops if op.param is not None and of(op).applies_matrix(op)}
     return graph
 
 
@@ -537,7 +537,7 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
                                base_betas=(0.9, 0.95), seeds=1, steps=1, device="cpu", stack_sizes={})
 
     if batch == 1:
-        _, executed = run()
+        _, executed, _, _ = run()
         assert executed.first_step is LIFTED
     else:
         with pytest.raises(ValueError, match=f"use-count: executed {batch} outer-product terms"):
@@ -789,7 +789,8 @@ def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens
         _, rules, data, executed = measure(d.graph, AUTO_MUON, "width", ratios, base, {"stream": layers}, batch=1,
                                            seq=tokens, seeds=2, derivation=d, edit_rules=edit)
         rows = {ratio: {("delta", "W"): row[("delta", "W")]} for ratio, row in data.items()}
-        (check,) = compare(d.graph, d, "width", ratios, rows, rules, step=1, first_step=executed.first_step)
+        (check,) = compare(d.graph, d, "width", ratios, rows, rules, step=1, first_step=executed.first_step,
+                           varying=executed.varying)
         return check.error
 
     assert abs(delta_error()) < 0.15
@@ -1138,3 +1139,21 @@ def test_a_sign_reading_lifts_at_its_declared_positions_and_refuses_them_growing
             op.attrs["positions"] = Mono.of(width=1)
     with pytest.raises(UnsupportedMeasurementError, match="W_in: its sign reading's declared P_eff"):
         rank_one_lifts(d, "width", opt)
+
+
+def test_a_reduced_query_over_the_sequence_has_no_sequence_base_uses():
+    """A fixed sequence reduced to one query (keepdim) attending over the sequence: its count's exponent is the
+    sequence's (both fixed), its executed length is not; the matrix after the attend gets no batch x seq base uses,
+    the one reading the sequence does."""
+    from tensor_engine import Graph
+    from tensor_engine.validate import at_measurement
+    g = Graph()
+    head = g.dim("head")
+    x = g.linear(g.input("x", head, encoding="dense"), head, "W_x")
+    query = g.position_reduce(g.input("q", head, encoding="dense"), "query",
+                              keepdim=True)
+    probs = g.softmax(g.contract(query, x, over=head, name="scores"), "probs", mask="none")
+    g.loss(g.linear(g.attend(probs, x, "read"), head, "W_o"))
+    measured = at_measurement(g, {"head": 4}, {}, batch=2, seq=8)
+    assert measured.base_uses.get("W_x") == 2 * 8
+    assert "W_o" not in measured.base_uses

@@ -406,7 +406,9 @@ def _scalar_shifts(kind: str = "layer", per_feature: bool = False, side: str | N
     logits = g.linear(z, d_out, "W_out")
     if side is not None:
         w_side = g.linear(x, n if per_feature else one, "w_side", shared="w")
-        shifted = g.expand(w_side, (d_out,), "side", new=()) if side == "shift" else g.linear(w_side, d_out, "W_s")
+        # a per-feature w_side (n) is not whole repeats of d_out: it reaches the side through a map
+        broadcast = side == "shift" and not per_feature
+        shifted = g.expand(w_side, (d_out,), "side", new=()) if broadcast else g.linear(w_side, d_out, "W_s")
         logits = g.add(logits, shifted, "logits")
     g.loss(logits)
     g.freeze("W_in")
@@ -1552,7 +1554,7 @@ def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
         certificates[-1].point[1] = F(-1)     # feasible relaxation, outside the union
         assert verify_certificate(certificates[-1]) == []
         if len(args) > 5:
-            args[5][:] = [1.0, -1.0]
+            args[5][:] = [F(1), F(-1)]
         return result
 
     monkeypatch.setattr(solve, "_lexicographic_max", relaxed)
@@ -1629,51 +1631,49 @@ def _random_affine(rng, variables):
 
 
 def test_the_case_split_reads_alternatives_as_the_expressions_do():
-    """`desiderata._value` (a row form's float value) and `solve._desideratum_level` (exact) equal the values read off
-    the expressions themselves: bit for bit, and as the same Fraction."""
+    """`desiderata.desideratum_level` and `desiderata._held` (exact) equal the values read off the expressions
+    themselves, as the same Fraction."""
     import random
-    from tensor_engine.desiderata import _value
+    from tensor_engine.desiderata import _held
     rng = random.Random(0)
     variables = [Var("mu", str(k)) for k in range(5)]
     index = {v: i for i, v in enumerate(variables)}
+    held = set()
     for weights in ({"width": F(1)}, {"width": F(1), "depth": F(2, 3)}):
         for _ in range(300):
             alternatives = tuple(_random_affine(rng, variables) for _ in range(rng.randint(1, 3)))
-            point = [rng.uniform(-9, 9) for _ in variables]
             exact = [F(rng.randint(-50, 50), rng.choice([1, 4, 1000])) for _ in variables]
-            entries = solve._row_entries(alternatives, index, weights)
-            for alt, (form, _) in zip(alternatives, entries, strict=True):
-                expected = float(alt.const.at(weights)) + sum(c.numerator / c.denominator * point[index[v]]
-                                                              for v, c in alt.coeffs)
-                assert _value(form, point) == expected
-            level = solve._desideratum_level(solve._exact_rows(alternatives, index, weights), exact)
+            level = desiderata_module.desideratum_level(solve._exact_rows(alternatives, index, weights), exact)
             expected = max(-alt.const.at(weights) - sum(c * exact[index[v]] for v, c in alt.coeffs)
                            for alt in alternatives)
             assert type(level) is F and level == expected
+            assert _held(solve._row_entries(alternatives, index, weights), exact) is (expected >= 0)
+            held.add(expected >= 0)
+    assert held == {True, False}
 
 
 def test_complete_is_the_completion_read_off_the_expressions():
-    """`SearchRows.complete` (row forms, the base rows checked once, the feasibility LP from the forms' floats) returns
-    the completion of the reference that reads every alternative off its expression and checks every selected row, on
-    random case-split pieces, at the solver's float point and at an exact one (as `_certify_branches` passes), inside
-    `derive`'s memo and outside it, on each of its paths (a failed exact reconstruction raises as the reference does)."""
+    """`SearchRows.complete` returns the solve's exact point where every choice holds there exactly; else the exact
+    completion (the alternatives nearest to holding, the feasibility LP at the same objectives) of the reference that
+    reads every alternative off its expression, or None where HiGHS finds no point or none is made exact; on random
+    case-split pieces, inside `derive`'s memo and outside it."""
     import random
-    from tensor_engine.lp import rational
-    from tensor_engine.lp import Polyhedron, rational_point, satisfies
+    from tensor_engine.lp import Inexact, Polyhedron, rational_point
 
     def reference(rows, index, weights, order, pinned, choices, solution, point):
-        value = lambda alt: float(alt.const.at(weights)) + sum(c.numerator / c.denominator * point[index[v]]
-                                                                for v, c in alt.coeffs)
-        active = [min(d.alternatives, key=value) for d in choices]
-        selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
+        level = lambda alt: -alt.const.at(weights) - sum(c * point[index[v]] for v, c in alt.coeffs)
+        if all(max(map(level, d.alternatives)) >= 0 for d in choices):
+            return "held", point
+        selected = rows + [(max(d.alternatives, key=level), d.why) for d in choices]
         exact = [({index[v]: F(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
         fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
-        pins = {index[v]: value for v, value in pinned.items() if v in index}
-        candidate = rational_point(exact[:len(rows)], pins, point)
-        if all(candidate[i] == value for i, value in fixed.items()) and satisfies(exact, candidate):
-            return "rounded", candidate
         feasibility = Polyhedron(exact, len(index)).maximize({}, fixed)
-        return ("solved", rational_point(exact, fixed, feasibility.x)) if feasibility.optimal else ("declined", None)
+        if not feasibility.optimal:
+            return "declined", None
+        try:
+            return "solved", rational_point(exact, fixed, feasibility.x)
+        except Inexact:
+            return "inexact", None
 
     rng = random.Random(1)
     variables = [Var("mu", str(k)) for k in range(5)]
@@ -1696,21 +1696,14 @@ def test_complete_is_the_completion_read_off_the_expressions():
                     solution = solve._lexicographic_max(rows, variables, order, "width", pinned, point)
                 except (solve.Infeasible, solve.Unbounded):
                     continue
+                assert all(type(x) is F for x in point)
                 projected = desiderata_module.SearchRows(rows, choices, index, weights)
-                for at in (point, [rational(x) for x in point]):
-                    args = [], range(len(choices)), order, pinned, solution, at
-                    try:
-                        outcome, expected = reference(rows, index, weights, order, pinned, choices, solution, at)
-                    except ValueError as error:          # no exact point: the same error
-                        outcome = "raised"
-                        with pytest.raises(ValueError, match=re.escape(str(error))):
-                            projected.complete(*args)
-                    else:
-                        assert projected.complete(*args) == expected
-                    outcomes.add(outcome)
+                outcome, expected = reference(rows, index, weights, order, pinned, choices, solution, point)
+                assert projected.complete([], range(len(choices)), order, pinned, solution, point) == expected
+                outcomes.add(outcome)
             finally:
                 solve._solve_memo.reset(token)
-    assert {"declined", "solved", "rounded"} <= outcomes
+    assert {"declined", "solved", "held"} <= outcomes
 
 
 def _family(terms, shifts):

@@ -295,8 +295,8 @@ Transfer worked "in most cases", not with trainable RMSNorm parameters or the st
 1. **VERIFIED, table numbering.** The text refers to "Table 2" for the LR formulas / "the setting in Table 2" [tex:246, tex:274, tex:280], but the rules table (`rules-table`, [tex:134]) is the first float in the document, so it is Table 1 in the compiled numbering. The referenced rules are those of `rules-table`; this is a stale reference.
 2. **Not an error: "4000x smaller".** [tex:336, tex:361]. Non-embedding parameters scale as $M^2L$ and $M$ goes $128\to8192$, so the ratio is $64^2=4096$; the "2M ... 10B" labels [tex:313, tex:328-331] are rounded ($12LM^2$ gives 2.36M and 9.66B).
 3. **Terminology note, not an error: "decoupled weight decay".** [tex:84] uses "decoupled weight decay" for Loshchilov's AdamW, i.e. the library $\eta\lambda s_t$ form defined at [tex:237], as distinct from what the paper calls "independent" weight decay ($\lambda s_t$). So [tex:316] and the "Decoupled Weight Decay" row label at [tex:472] denote the library form, consistent with the drift discussion [tex:338-340].
-5. **SUSPECTED, mixed-sign transfer criterion.** Table marks are not defined. For "Vector RMSNorm params" the 512 optimum is $2^{-4}$ by a margin of 0.001 over $2^{-6}$ (2.950 vs 2.951) [tex:393], and for "Lion" the 128 optimum is $2^{-10}$ against $2^{-8}$ at larger widths [tex:432-434]. The marks are the author's judgement.
-6. **NIT.** Text [tex:197] says biases' learning rate "under $\mu$P is given as $\Theta(1)$". Table `rules-table` has no row for biases or gains [tex:139-153].
+5. **AMBIGUITY, mixed-sign transfer criterion.** Table marks are not defined. For "Vector RMSNorm params" the 512 optimum is $2^{-4}$ by a margin of 0.001 over $2^{-6}$ (2.950 vs 2.951) [tex:393], and for "Lion" the 128 optimum is $2^{-10}$ against $2^{-8}$ at larger widths [tex:432-434]. The marks are the author's judgement.
+6. **AMBIGUITY.** Text [tex:197] says biases' learning rate "under $\mu$P is given as $\Theta(1)$". Table `rules-table` has no row for biases or gains [tex:139-153].
 
 ### 9b. Discrepancies between this paper and our files
 

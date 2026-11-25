@@ -42,8 +42,8 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
-                   backward_coherence, rescaled, stored_std, weight_gradient, weight_std)
+from .base import (PARAM, Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
+                   backward_coherence, rescaled, stored_std, weight_gradient, weight_std, use_positions, unmasked)
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
 SPREAD_POOLING = Stated(
@@ -106,7 +106,7 @@ class Pool(Primitive):
     sums = Sums.DECLARED
 
     def position_map(self, op):
-        return PositionMap(changes=True)
+        return PositionMap()
 
     def position_count(self, op, counts):
         # T / r blocks of the values' and logits' T positions
@@ -160,9 +160,6 @@ class Pool(Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
-    def gradient_positions(self, op, graph):
-        return graph.positions - semantics.quantity(SIZE, op)          # T / r blocks
-
     def centred_params(self, op, graph):
         """A gradient through the logits, p_j (v_j - out) g, is centred over each block (`_through_logits`)."""
         return tuple(_through_logits(graph, op))
@@ -184,7 +181,7 @@ class Pool(Primitive):
             sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph), -size),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph), -size),)
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
@@ -219,6 +216,10 @@ class Pool(Primitive):
     def linear_inputs(self, op):
         return (0,)  # softmax(logits)-weighted sums of the values
 
+    def multiplicative_inputs(self, op):
+        # the logits' softmax weights multiply the values, and so does the bias added to the logits (a gate, as W_z)
+        return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
+
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
@@ -233,13 +234,22 @@ class Pool(Primitive):
                           logits=op.inputs[1], across_moment=True, means=(0,))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
+    def divisor_nonzero(self, op, z, step=None):
+        """A block's softmax sum: nonzero unless all its logits are masked (-inf; an unknown one is taken finite)."""
+        if step is None:
+            return unmasked(op.inputs[1])
+        return _slots(op, step)[3].any(2)
+
     def forward_zero(self, op, z, pz):
-        return z[0]
+        return self.divisor_nonzero(op, z) and z[0]
 
     def backward_zero(self, op, z, pz):
-        return [False, z[0]], (z[0] if op.param is not None else None)
+        nonzero = self.divisor_nonzero(op, z)
+        return [False, nonzero and z[0]], (nonzero and z[0] if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
+        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
+            return True
         return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
@@ -260,9 +270,12 @@ class Pool(Primitive):
                        weight=None if weight is None else slots * top, also={"max": top})
 
     def constants(self, op, step):
+        import torch
+
         from .dependence import zero_unless
         _, values, _, finite = _slots(op, step)
-        return zero_unless((values & finite).any(2), step.out_shape)
+        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step))
+        return zero_unless((values & finite).any(2) | ~nonzero, step.out_shape)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -409,7 +422,7 @@ class Pool(Primitive):
         # maps reach it from below (their block sum is coherent through Cov(h, v) of the input h they share with the
         # values, an incoherent part competing up to n ~ rank(h), 16 feats): the default span (1, 2, 4) sees +0.24
         graph = conformance_graph()
-        offsets = {name: float(-self.gradient_positions(op, graph).get("compression") / 2)
+        offsets = {name: float(-use_positions(op, graph).get("compression") / 2)
                    for op in graph.ops if op.kind == self.kind for name in _through_logits(graph, op)}
         pooled = ("a gradient through the logits, p_j (v_j - out) g, is centred over each block: at init its mean over "
                   "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "

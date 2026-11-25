@@ -222,7 +222,9 @@ def _module_checks(init_law, seeds, edit=lambda rules: rules):
     d = derive(traced.graph)
     checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)), ADAM, ratios=(4, 8, 16),
                                          seeds=seeds, init_law=init_law)
-    assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")}   # plus the input
+    stepped = {(q, name) for q in ("step", "own", "eps", "decay", "signal", "init") for name in d.params
+               if name in traced.graph.params}
+    assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")} | stepped  # and input
     return checks["width"]
 
 
@@ -234,13 +236,13 @@ def test_traced_module_exponents_hold_under_non_gaussian_init(init_law):
 
 
 def test_the_module_gate_fires_on_a_mutated_init():
-    """The middle layer's lr raised by n^1: its per-step change leaves the engine's exponent."""
+    """The middle layer's lr raised by n^1: its own per-step change at its use leaves the engine's exponent."""
     def mutate(rules):
         rule = rules["fc2.weight"]
         rules["fc2.weight"] = replace(rule, lr=rule.lr + Mono.of(width=1))
         return rules
 
-    assert any(f.startswith("delta   fc2.weight ") for f in fired(_module_checks("uniform", 8, mutate), MODULE_SIZES))
+    assert any(f.startswith("own     fc2.weight ") for f in fired(_module_checks("uniform", 8, mutate), MODULE_SIZES))
 
 
 def test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law():

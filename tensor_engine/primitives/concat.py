@@ -129,7 +129,7 @@ class Concat(Gather, Primitive):
 
     def position_map(self, op):
         # a positions concat places each part's positions after the previous part's
-        return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True, changes=True)
+        return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True)
 
     def position_count(self, op, counts):
         # joined on a position axis: the parts' sum (the largest); on the batch or a pairwise key axis: their count
@@ -144,8 +144,10 @@ class Concat(Gather, Primitive):
             return None
         lead = len(layouts[0]) - len(op.output.dims)
         axis = op.attrs.get("physical_axis", {2: 1, 3: 2}.get(lead))
-        if (axis is None or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims
-                                for layout in layouts)):
+        if axis is not None and -len(layouts[0]) <= axis < 0:     # torch.cat's negative axis
+            axis += len(layouts[0])
+        if (axis is None or not 0 <= axis < len(layouts[0]) or any(
+                len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts)):
             return None
         rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
         if any(r != rest[0] for r in rest):

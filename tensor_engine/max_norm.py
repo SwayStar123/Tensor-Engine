@@ -11,8 +11,11 @@ tangent step; an operator use's Newton-Schulz step is not covered.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
+from fractions import Fraction
 from functools import cache
 
+from .certified import sign_of_log
 from .claims import MAX_NORM_STEP
 from .damped import consumed
 from .errors import DerivationError, UnsupportedMeasurementError
@@ -23,11 +26,55 @@ from .working_precision import working_dtype
 
 ITERATIONS = 20000          # the ADMM solve's cap; checked every `CHECK` iterations
 CHECK = 10
-TOLERANCE = 1e-12           # a log bound counted as <= 0 at executed sizes (rounding of equal scales)
+
+
+@dataclass(frozen=True)
+class Log:
+    """The log of a product of powers n^q of positive integers (a size's log, scaled and summed by `bound`), kept as
+    its terms so that its sign is decided exactly (`certified.sign_of_log`)."""
+    terms: tuple[tuple[int, Fraction], ...] = ()
+
+    @staticmethod
+    def of(n: int) -> "Log":
+        if n < 1:
+            raise ValueError(f"the log of the size {n} is not defined")
+        return Log(((n, Fraction(1)),) if n > 1 else ())
+
+    def _combined(self, other: "Log", sign: int) -> "Log":
+        powers = dict(self.terms)
+        for n, q in other.terms:
+            powers[n] = powers.get(n, Fraction(0)) + sign * q
+        return Log(tuple(sorted((n, q) for n, q in powers.items() if q)))
+
+    def __add__(self, other: "Log") -> "Log":
+        return self._combined(other, 1)
+
+    def __sub__(self, other: "Log") -> "Log":
+        return self._combined(other, -1)
+
+    def __neg__(self) -> "Log":
+        return Log(()) - self
+
+    def __mul__(self, k) -> "Log":
+        k = Fraction(k)
+        return Log(tuple((n, q * k) for n, q in self.terms) if k else ())
+
+    def sign(self) -> int:
+        return sign_of_log([(Fraction(n), q) for n, q in self.terms])
+
+    def __float__(self) -> float:
+        """Its value, for reports (decisions read `sign`)."""
+        return math.fsum(float(q) * math.log(n) for n, q in self.terms)
+
+    def __lt__(self, other: "Log") -> bool:
+        return (self - other).sign() < 0
+
+    def __gt__(self, other: "Log") -> bool:
+        return (self - other).sign() > 0
 
 
 def bound(j: UnitBall, k: UnitBall, view_j, view_k):
-    """log of an upper bound on sup_D n_j(D) / n_k(D) over D on use j's (rows, cols) part (sizes as logs: floats or
+    """log of an upper bound on sup_D n_j(D) / n_k(D) over D on use j's (rows, cols) part (sizes as `Log`s or
     exponents; ``view_k``: use k's own part, which sets its scale), attained in every case (claim `max_norm_step`
     (a)-(e))."""
     rows, cols = view_j
@@ -78,7 +125,7 @@ def plan(uses, rows: int, cols: int) -> tuple:
     """Per group of overlapping parts on an executed (rows, cols) view: ((lo, hi), its uses as (ball, part within it),
     the governing use (`ParamNorm.governs`, the derived one at every size), log C)."""
     parts = [slice_bounds(use.slice, cols) for use in uses]
-    views = [(math.log(rows), math.log(hi - lo)) for lo, hi in parts]
+    views = [(Log.of(rows), Log.of(hi - lo)) for lo, hi in parts]
     balls = [UnitBall.of(use.kind, use.flipped) for use in uses]
     out = []
     for group in _groups(parts):
@@ -96,7 +143,7 @@ def plan(uses, rows: int, cols: int) -> tuple:
 
 def solves(uses, rows: int, cols: int) -> bool:
     """Whether the ADMM solve applies at these sizes: some group's governing use has C > 1."""
-    return any(span > TOLERANCE for *_, span in plan(uses, rows, cols))
+    return any(span.sign() > 0 for *_, span in plan(uses, rows, cols))
 
 
 def step(uses, u, own, eps: float, solve: bool, gap: float, damping):
@@ -107,7 +154,7 @@ def step(uses, u, own, eps: float, solve: bool, gap: float, damping):
     pieces, at = [], 0
     for (lo, hi), local, lead, span in plan(uses, *u.shape):
         g = u[:, lo:hi]
-        if solve and span > TOLERANCE:
+        if solve and span.sign() > 0:
             factor = _damping(UnitBall.of(lead.kind, lead.flipped), g, eps, damping(lead))
             # a non-finite gradient (factor NaN) steps NaN, as the own step does; the solve's SVDs would refuse it
             solved = certified(local, _unit_frobenius(g), gap) if factor.isfinite() else torch.full_like(g, math.nan)

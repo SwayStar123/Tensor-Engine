@@ -9,6 +9,7 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
+from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -34,10 +35,10 @@ def _positions_kept(before, after) -> bool:
         isinstance(axis, Dim) for layout, start in zip((before, after), starts) for axis in layout[start:])
 
 
-_CHANGED = object()     # an extent `_row_major_kept` matches with nothing (a selected axis)
+_CHANGED = object()     # an extent `row_major_kept` matches with nothing (a selected axis)
 
 
-def _row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
+def row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
     """(input, output) executed axes a row-major regroup of ``before`` into ``after`` keeps: the leading and trailing
     axes of identical extent (the same entry; never "infer", whose extent each side infers), up to the first that
     differs from either end."""
@@ -150,7 +151,7 @@ class Reshape(Gather, Primitive):
         a ``physical_identity`` view relates two row-major views of one storage."""
         x, y = op.inputs[0], op.output
         if op.attrs.get("physical_identity"):
-            return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(x.dims, y.dims)]
+            return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(x.dims, y.dims)]
         if not {"order", "physical_shape", "physical_index"} & set(op.attrs):
             # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major, a selected axis changed
             layout = x.physical_layout
@@ -158,7 +159,7 @@ class Reshape(Gather, Primitive):
                 raise DerivationError(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             selected = set(op.attrs.get("select") or ())
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
-            return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(features, y.dims)]
+            return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
         if x.physical_layout is not None:
             return self._executed_links(op, tuple(x.physical_layout))
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
@@ -184,7 +185,7 @@ class Reshape(Gather, Primitive):
         if "physical_shape" in op.attrs:       # the output's executed layout: its feature entries are its axes
             after = tuple(op.attrs["physical_shape"])
             placed = [[("out", k), ("attr", "physical_shape", q)] for q, k in _features(y, after).items()]
-            return _linked(op, before, after, _row_major_kept(before, after)) + placed
+            return _linked(op, before, after, row_major_kept(before, after)) + placed
         removed = op.attrs["physical_index"][0] % len(before)        # a select
         after = before[:removed] + before[removed + 1:]
         return _linked(op, before, after, [(p if p < removed else p + 1, p) for p in range(len(after))])
@@ -231,7 +232,7 @@ class Reshape(Gather, Primitive):
         # slot axes): each output slot holds entries of one input slot
         attrs, layout = op.attrs, op.inputs[0].physical_layout
         ordered = "order" in attrs and layout is not None and len(attrs["order"]) == len(layout)
-        return PositionMap(gathers=bool({"position_index", "physical_index"} & set(attrs)) or ordered, changes=True)
+        return PositionMap(gathers=bool({"position_index", "physical_index"} & set(attrs)) or ordered)
 
     def output_layout(self, op):
         x = op.inputs[0]
@@ -291,6 +292,9 @@ class Reshape(Gather, Primitive):
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()
+
+    def own_stated(self, op, assumptions=None):
+        return super().own_stated(op, assumptions) + ((REPEATED_SELECTION,) if repeats_positions(op) else ())
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]
@@ -363,7 +367,7 @@ class Reshape(Gather, Primitive):
 
     def held_coordinates(self, op, held):
         # the executed index map, positions kept: an axis order moves whole axes (`axis_links`); a regroup is row-major
-        # over the features, keeping its end axes of identical dims (`_row_major_kept`); a slice is not mapped
+        # over the features, keeping its end axes of identical dims (`row_major_kept`); a slice is not mapped
         x, y = op.inputs[0], op.output
         if op.attrs.get("slice") or not _keeps_positions(op):
             return None
@@ -376,7 +380,7 @@ class Reshape(Gather, Primitive):
                 _features(y, op.attrs["physical_shape"])
         except DerivationError:
             return None                     # an executed layout the links cannot read: no exact map
-        pairs = _row_major_kept(x.dims, y.dims)
+        pairs = row_major_kept(x.dims, y.dims)
         lead = next((k for k, pair in enumerate(pairs) if pair != (k, k)), len(pairs))
         tail = len(pairs) - lead
         return coordinates.regrouped(held, lead, tail, y.dims[lead:len(y.dims) - tail])
@@ -405,11 +409,12 @@ class Reshape(Gather, Primitive):
     def dependence(self, op):
         return Dependence()     # its input's entries regrouped, selected or rearranged
 
-    def _feature_order(self, op) -> tuple[int, ...] | None:
-        """A complete feature permutation declared by the executed axis links, or no exact map."""
+    def _feature_order(self, op, before: tuple | None = None) -> tuple[int, ...] | None:
+        """A complete feature permutation declared by the executed axis links (on the executed input layout ``before``
+        where given), or no exact map."""
         moved = {}
         try:
-            links = self.axis_links(op)
+            links = self.axis_links(op) if before is None else self._executed_links(op, before)
         except DerivationError:
             return None                     # an executed layout the links cannot read (`axis_links`'s reason)
         for group in links:
@@ -422,16 +427,22 @@ class Reshape(Gather, Primitive):
             return None
         return tuple(moved[q] for q in range(rank))
 
+    def _executed_order(self, op) -> tuple[int, ...] | None:
+        """`_feature_order` of an axis order or a physical regroup (which needs the layout it read: the op's
+        ``source_shape``, else its input's recorded one), else None."""
+        if not {"order", "physical_shape"} & set(op.attrs):
+            return None
+        if "source_shape" in op.attrs:
+            return self._feature_order(op, tuple(op.attrs["source_shape"]))
+        if "physical_shape" in op.attrs and op.inputs[0].physical_layout is None:
+            return None
+        return self._feature_order(op)
+
     def lineage(self, op, ins, sweep):
         x, y = op.inputs[0], op.output
         if {"order", "physical_shape"} & set(op.attrs):
-            # A physical regroup needs a recorded layout; a permutation carries each executed axis whole.
-            if "physical_shape" in op.attrs and x.physical_layout is None:
-                return lineage.spread(ins[0], y.dims)
-            order = self._feature_order(op)
-            if order is not None:
-                return lineage.copied(ins[0], order)
-            return lineage.spread(ins[0], y.dims)
+            order = self._executed_order(op)
+            return lineage.spread(ins[0], y.dims) if order is None else lineage.copied(ins[0], order)
         if self.keeps_entries(op):
             if y.dims == x.dims:
                 return ins[0]       # features kept (a position selection: positions are not tracked)
@@ -458,13 +469,17 @@ class Reshape(Gather, Primitive):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
-        # a shift the same at every position stays one under a selection of features alone: an unbound feature axis
-        # (`physical_index`), or `select` ranges regrouped into as many feature axes (the executor's batch and position
-        # axes kept); another slice's selection is not recorded: no claim. A regroup passes it where every output
-        # position axis reads input position axes only (`_positions_from_positions`).
+        # exact shift invariance (not a scale's): a shift the same at every position stays one under a selection of
+        # features alone: an unbound feature axis (`physical_index`), or `select` ranges regrouped into as many feature
+        # axes (the executor's batch and position axes kept); another slice's selection is not recorded: no claim. A
+        # regroup passes it where each output entry has its input entry's features: every output position axis reading
+        # input position axes only
+        # (`_positions_from_positions`), or permuted or merged with every feature axis carried whole (`_executed_order`:
+        # a flatten of positions), not one laying features over positions
         features_only = "physical_index" in op.attrs or (
             "select" in op.attrs and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
-        kept = features_only or (not op.attrs.get("slice") and _positions_from_positions(op))
+        regroup = not op.attrs.get("slice") and "position_index" not in op.attrs
+        kept = features_only or (regroup and (_positions_from_positions(op) or self._executed_order(op) is not None))
         return [passes(out, {POSITION} if kept else ())]
 
     def forward_zero(self, op, z, pz):
@@ -754,3 +769,14 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
     if "select" in attrs and len(y.dims) > len(x.dims):
         return None                                   # the regroup may fold positions in
     return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot
+
+
+def repeats_positions(op) -> bool:
+    """Whether a position selection's fixed table may name a position twice: a repeat, or negative and nonnegative
+    indices (which may coincide; the extent is not read)."""
+    index = op.attrs.get("position_index")
+    index = index[1] if isinstance(index, tuple) else index
+    if index is None or isinstance(index, (Integral, slice)):
+        return False
+    table = np.asarray(index)
+    return table.dtype != bool and (len(np.unique(table)) < table.size or bool((table < 0).any() and (table >= 0).any()))

@@ -39,7 +39,7 @@ import sys
 from collections.abc import Iterator
 from fractions import Fraction
 
-from .. import provenance, rulelang, rules
+from .. import certified, provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
@@ -571,13 +571,29 @@ class Route(Primitive):
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
+    # normalised weights s / sum(s) at a zero sum are 0 / 0, NaN when executed: no zero is claimed there
+    def divisor_nonzero(self, op, z, step=None):
+        """s / sum(s) of the selected scores (normalised): per position, known scores all of one sign (a known row's
+        values win), else scores certified positive (`entry_floor`); never unsigned or merely nonnegative ones."""
+        import torch
+        if not op.attrs["normalize"]:
+            return True
+        positive = not z[0] and entry_floor(op.inputs[0]) == POSITIVE
+        if step is None:
+            return positive
+        s = step.constants[0]
+        return torch.where(s.isnan().any(-1), positive, (s > 0).all(-1) | (s < 0).all(-1))
+
     def forward_zero(self, op, z, pz):
-        return z[1] or (not op.attrs["normalize"] and z[0])
+        return self.divisor_nonzero(op, z) and (z[1] or (not op.attrs["normalize"] and z[0]))
 
     def backward_zero(self, op, z, pz):
-        return [z[1], not op.attrs["normalize"] and z[0]], None
+        nonzero = self.divisor_nonzero(op, z)
+        return [nonzero and z[1], nonzero and not op.attrs["normalize"] and z[0]], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
+        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
+            return True
         return (d[0] and not z1[1]) or d[1]                     # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
@@ -597,11 +613,15 @@ class Route(Primitive):
         return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
 
     def constants(self, op, step):
+        import torch
         from .dependence import zero_unless
         scores, values = step.nonzero(0), step.nonzero(1)
         lead = scores.dim() - 1
-        terms = scores.reshape(*scores.shape, *[1] * (values.dim() - lead - 1)) & values
-        return zero_unless(terms.any(lead), step.out_shape)
+        rest = [1] * (values.dim() - lead - 1)
+        reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
+        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step)).expand(scores.shape[:lead])
+        reached = reached | ~nonzero.reshape(*scores.shape[:lead], *rest)       # s / sum(s) at a zero sum: 0 / 0
+        return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
@@ -690,6 +710,7 @@ class Route(Primitive):
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
+SELECTION_ATTRS = ROUTED_ATTRS + ("private_input",)      # all `refresh_routed_support` marks a member use with
 
 
 def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
@@ -731,7 +752,7 @@ def refresh_routed_support(graph: Graph) -> None:
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
-            for attr in ROUTED_ATTRS + ("private_input",):
+            for attr in SELECTION_ATTRS:
                 op.attrs.pop(attr, None)
     for over in groups:
         carried = carried_selections(graph, over)
@@ -785,9 +806,10 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
                         "(P k / N)", size, selected),
               BaseCount("positions", "positions per step (P)", uses, base))
     return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "coverage", Fraction(0),
-                           size.get(axis), counts,
-                           None if selected is None else selected ** (-1 / float(size.get(axis))),
-                           1, 1.0, (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")    # power, constant inert
+                           size.get(axis), counts,          # its power and constant are inert
+                           None if selected is None else certified.bound([(Fraction(selected), -1 / size.get(axis))],
+                                                                         False),
+                           1, Fraction(1), (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
@@ -805,7 +827,7 @@ def private_rows(op: Op, over: Dim) -> bool:
     from . import of
     from .linear import summed_side
     p = op.param
-    return (p is not None and of(op).applies_matrix and not p.zero_init and over in p.shape
+    return (p is not None and of(op).applies_matrix(op) and not p.zero_init and over in p.shape
             and over not in summed_side(op) and over in op.output.dims)
 
 

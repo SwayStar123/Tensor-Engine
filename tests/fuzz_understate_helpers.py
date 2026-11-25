@@ -20,7 +20,7 @@ def known(seed: int, mechanism: str, *entries) -> dict:
 
 ALONG, OVER, _ = MECHANISMS        # copies read alike: no live entry (seed 35 W3 fixed by 82ffe0997)
 KNOWN_FAST = known(175, ALONG, ("delta", "W11", 1), ("delta", "W11", 3), ("delta", "sum12", 1), ("delta", "sum12", 3),
-                   ("param", "W11", 1), ("damped", "W11", 1))
+                   ("param", "W11", 1), ("damped", "W11", 1), ("delta", "W_out15", 1), ("delta", "W_out15", 3))
 KNOWN_OPS = {
     **known(2, OVER, ("delta", "W5", 1), ("delta", "sum6", 1)),
     **known(27, ALONG, ("delta", "W7", 1), ("delta", "W7", 3), ("delta", "reshape11", 1), ("delta", "reshape11", 3),

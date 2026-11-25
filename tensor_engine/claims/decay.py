@@ -2,7 +2,8 @@
 (`assumptions.DECAY_EQUILIBRIUM`) holds, and witnesses where it fails.
 
 Coupled decay W_{t+1} = a W_t - eta u_t, a = 1 - lr wd. The rule reads the radius R^2 = (eta U)^2 K_a / (1 - a^2) with
-K_a = Theta(1); the energy balance ties K_a to the radial share c_eff = <W,u> / (R U).
+K_a = Theta(1); the energy balance ties K_a to the radial share c_eff = <W,u> / (R U). `decay_box` bounds the
+transient, |W_t - a^t W_0| <= eta U (1 - a^t) / (1 - a), and inverts the horizon and fixed-point crossovers.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Decay.lean`; proofs in
 `formal/TensorEngine/Proofs/Decay.lean`."""
@@ -12,7 +13,7 @@ from .core import Claim, claim_exports
 
 AREA = "Decay"
 LEAN_IMPORTS = ("Mathlib.Analysis.InnerProductSpace.LinearMap",
-                "Mathlib.Analysis.SpecialFunctions.Log.Basic", "Mathlib.Analysis.SpecialFunctions.Sqrt",
+                "Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Analysis.SpecialFunctions.Sqrt",
                 "Mathlib.Basic.Real.Sign")
 LEAN_OPENS = ("Filter", "Topology")
 EXTRA_THEOREMS = ("decay_tangent_momentum_witness",)
@@ -160,6 +161,35 @@ DECAY_ADAM_TANGENT_ORBIT = Claim(
 """,
 )
 
-CLAIMS = (DECAY_TANGENT_MOMENTUM, DECAY_COHERENCE_CERTIFICATE, DECAY_RADIUS_BRANCHES, DECAY_ADAM_TANGENT_ORBIT)
+DECAY_BOX = Claim(
+    name="decay_box",
+    used_by=("decay_reading.readings (the crossovers `edge` and `fixed_at`), decay_reading.holds_at (the rendered "
+             "range, at the actual share), the `Stated` records DECAY_BOX and DECAY_FIXED_POINT; a comparison under "
+             "the unit normalization of U and the init, the policy `DECAY_BOX` states"),
+    statement=("(a) Coupled decay W_{t+1} = a W_t - eta u_t (0 <= a < 1, eta >= 0) with |u_t| <= U stays in the box "
+               "|W_t - a^t W_0| <= eta U (1 - a^t) / (1 - a), d = 1 - a = lr wd; (b) attained at every t by the scalar "
+               "history W_0 = 0, u_t = U, for every such a, eta, U >= 0. (c) For a retention q in (0, 1) and wd > 0, "
+               "(1 - q) / q <= wd iff q >= 1 / (1 + wd): the horizon edge at r = 1. (d) With P = P0 r^-rho, "
+               "P0 = 1 / wd (wd, rho, r > 0), the retained init q is at least the box term P (1 - q) iff "
+               "r >= ((1 - q) / (q wd))^(1/rho). (e) The exact retention (1 - d r^-rho)^K (K, r > 0, d r^-rho < 1) "
+               "is at most t in (0, 1) iff r^rho <= d / (1 - t^(1/K))."),
+    terms=(),
+    lean_identity="""
+(∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (a η U : ℝ) (W u : ℕ → E), 0 ≤ a → a < 1 → 0 ≤ η →
+  (∀ t, ‖u t‖ ≤ U) → (∀ t, W (t + 1) = a • W t - η • u t) →
+  ∀ t, ‖W t - a ^ t • W 0‖ ≤ η * U * (1 - a ^ t) / (1 - a)) ∧
+(∀ (a η U : ℝ), 0 ≤ a → a < 1 → 0 ≤ η → 0 ≤ U →
+  ∃ W : ℕ → ℝ, W 0 = 0 ∧ (∀ t, W (t + 1) = a * W t - η * U) ∧
+    ∀ t, |W t - a ^ t * W 0| = η * U * (1 - a ^ t) / (1 - a)) ∧
+(∀ (wd q : ℝ), 0 < wd → 0 < q → q < 1 → ((1 - q) / q ≤ wd ↔ 1 / (1 + wd) ≤ q)) ∧
+(∀ (wd ρ q r : ℝ), 0 < wd → 0 < ρ → 0 < q → q < 1 → 0 < r →
+  (1 / wd * r ^ (-ρ) * (1 - q) ≤ q ↔ ((1 - q) / (q * wd)) ^ (1 / ρ) ≤ r)) ∧
+(∀ (d ρ K t r : ℝ), 0 < K → 0 < t → t < 1 → 0 < r → d * r ^ (-ρ) < 1 →
+  ((1 - d * r ^ (-ρ)) ^ K ≤ t ↔ r ^ ρ ≤ d / (1 - t ^ (1 / K))))
+""",
+)
+
+CLAIMS = (DECAY_TANGENT_MOMENTUM, DECAY_COHERENCE_CERTIFICATE, DECAY_RADIUS_BRANCHES, DECAY_ADAM_TANGENT_ORBIT,
+          DECAY_BOX)
 
 __all__ = claim_exports(globals())

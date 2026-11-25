@@ -92,6 +92,10 @@ class UnitRMS(Wrapper):
     covariant = _inner("covariant")     # gamma over a shape constant or the step's own RMS
 
     @property
+    def scalar_reads_step(self):
+        return self.by == "actual"
+
+    @property
     def clip_premise(self):
         return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
 
@@ -234,6 +238,7 @@ class Clipped(Wrapper):
     own_assumptions = (UPDATE_CLIPPING,)
     clip_premise = UPDATE_CLIPPING
     scalar_multiple = True
+    scalar_reads_step = True
     covariant = False       # RMS(U) is compared with the fixed d
 
     def __post_init__(self):
@@ -423,8 +428,6 @@ class Balanced(Transform):
     @staticmethod
     def balance(g, tau: float = 1e-3, iterations: int = 11, side: str = "in"):
         """Sinkhorn-balance a matrix, normalising rows last (columns when ``side="out"``)."""
-        import torch
-
         if side == "out":
             return Balanced.balance(g.T, tau, iterations, "in").T
         # Row RMS removes the common sqrt(row length); scale the mean reduction to avoid overflow too.

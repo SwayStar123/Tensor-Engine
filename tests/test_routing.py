@@ -2384,6 +2384,7 @@ def test_held_selection_replays_a_routes_first_draw(configuration):
 def test_module_conformance_holds_each_route_selection_fixed_through_the_measured_step(monkeypatch):
     from tensor_engine.frontend import trace
     from tensor_engine.validate import HeldSelection, module_conformance
+    from tests.test_module_conformance import held_passes
     example = lambda m: (torch.randint(0, 64, (2, 8)),)  # noqa: E731
     build = lambda width: MoE(width)  # noqa: E731
     traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
@@ -2397,12 +2398,12 @@ def test_module_conformance_holds_each_route_selection_fixed_through_the_measure
         return used
 
     monkeypatch.setattr(HeldSelection, "mask", spy)
-    module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
-    assert len(draws) == 3 * 3                                      # probe, step, after for each of three ratios
+    rules = parameterize(derivation, ADAM)
+    module_conformance(build, example, traced, derivation, rules, ADAM, seeds=1)
     moved = False
-    for probe, step, after in (draws[i:i + 3] for i in range(0, len(draws), 3)):
-        assert (step[0] == probe[0]).all() and (after[0] == probe[0]).all()
-        moved |= bool((step[1] != probe[0]).any() or (after[1] != probe[0]).any())
+    for probe, *held in held_passes(draws, rules):
+        assert all((later[0] == probe[0]).all() for later in held)
+        moved |= any(bool((later[1] != probe[0]).any()) for later in held)
     assert moved, "no selection moved: the test would not tell holding from redrawing"
 
 
@@ -2431,15 +2432,15 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                        assumptions=assumptions)
     checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step,
-                     optimizer=optimizer, row_keyed=executed.row_keyed)
+                     optimizer=optimizer, row_keyed=executed.row_keyed, varying=executed.varying)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
 
 def _row(graph, derivation, axis: str, ratios, data, key):
     """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
-    batch x positions > 1 uses: not a first one-use step)."""
+    batch x positions > 1 uses: not a first one-use step; one layer, so no pooled copies vary: the paired reading)."""
     (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
-                       first_step=None)
+                       first_step=None, varying=frozenset())
     return check
 
 
