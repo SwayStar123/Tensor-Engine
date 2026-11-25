@@ -53,7 +53,9 @@ from .newton_schulz import SATURATED_BRANCH, orthogonal_saturated_branch
 from .filter_transforms import ADEMAMIX_SLOW_BOUND
 from .relative import RELATIVE_WEIGHT_SCALE
 from .update_norms import UPDATE_CLIPPING
-from .assumptions import RAW_SPHERE_ON_RADIUS
+from .assumptions import BALANCED_EXPOSURE, RAW_SPHERE_ON_RADIUS
+from .graph import Op
+from .primitives.route import Route, carried_selections, executed_selection
 from .validate import (ERROR_RATE, NO_COPY, CheckReading, GradientPass, ShippedModel, Stepped, Use, UserModule,
                        _loss_positions, _repeats, t_ppf)
 
@@ -2690,3 +2692,82 @@ def sphere_iterates_on_radius(model: ShippedModel | UserModule, *, seeds: int = 
             if reading:
                 unmeasured.setdefault(name, reading)
     return CheckReading(RAW_SPHERE_ON_RADIUS.check, premises, margins, unmeasured, failures=failures)
+
+
+def load_dispersion(index: torch.Tensor, members: int) -> float:
+    """sum_e (c_e - P k / N)^2 / (P k (1 - k / N)) of one execution's selections ``index`` (..., k) of ``members``
+    (N): c_e member e's count over its P positions. Its mean is 1 where every member is selected with probability
+    k / N independently across positions, whatever the joint law within a position; 0 where k = N."""
+    k = index.shape[-1]
+    if k >= members:
+        return 0.0
+    rows = index.reshape(-1, k)
+    expected = rows.shape[0] * k / members
+    counts = torch.bincount(rows.flatten(), minlength=members).double()
+    return float(((counts - expected) ** 2).sum() / (expected * members * (1 - k / members)))
+
+
+def _exposure_routes(d: Derivation, premises: Mapping) -> dict[str, list | str]:
+    """Per site of ``premises`` stating `BALANCED_EXPOSURE`, the routes whose selections it rests on: a route op its
+    own; a parameter, the routes its uses carry (`route.carried_selections`); or why none is read."""
+    out: dict[str, list | str] = {}
+    for site in premises:
+        if isinstance(site, str):
+            uses = [op for op in param_uses(d.graph, site) if "support_over" in op.attrs]
+            routes = [carried_selections(d.graph, op.attrs["support_over"]).get(id(op.output)) for op in uses]
+            found = list(dict.fromkeys(r for r in routes if isinstance(r, Op)))
+            out[site] = found or "no route carries its uses' selection"
+        else:
+            out[site.output.name] = [site] if site.kind == Route.kind else (
+                f"a {site.kind}'s selection: its members are not one fixed set across positions, not read")
+    return out
+
+
+@checks(BALANCED_EXPOSURE.check)
+def balanced_exposure(model: ShippedModel | UserModule, *, seeds: int = 48, first_seed: int = 0) -> CheckReading:
+    """`assumptions.BALANCED_EXPOSURE` checked at init: per site stating it (a route; a parameter, its uses' routes,
+    `_exposure_routes`), each seed's mean over its route's executions of their load dispersion (`load_dispersion` of
+    `route.executed_selection`), against a mean of at most 1 over the seeds, every seed counted (`_mean_margin`): the
+    seed is the unit, its selector drawn with its init, its positions with the data. Unequal selection probabilities
+    given the selector (a finite vocabulary, a shared-mean input) raise it, as does a selection shared across a
+    sequence's positions. Family: its routes read on one model, `ERROR_RATE` Bonferroni-split (`_level`); below `POWER`
+    against a mean `ALTERNATIVE` a non-rejection is inconclusive. Read where the scores are evidence about the user's
+    data (`model.undeclared`)."""
+    if seeds < 2:
+        raise ValueError(f"balanced_exposure compares the seeds' spread: at least 2 seeds, not {seeds}")
+    d = model.derivation
+    premises = {**_op_premises(d, BALANCED_EXPOSURE.check), **_param_premises(d, BALANCED_EXPOSURE.check)}
+    routes = _exposure_routes(d, premises)
+    unmeasured = {}
+    for site, found in routes.items():
+        why = found if isinstance(found, str) else next(filter(None, map(model.undeclared, found)), None)
+        if why is not None:
+            unmeasured[site] = why
+    read = list(dict.fromkeys(op for site, found in routes.items() if site not in unmeasured for op in found))
+    dispersion: dict = {op: [] for op in read}      # per seed read, its executions' mean
+    unread: dict = {}       # route -> why some seed did not read it
+    for seed in range(first_seed, first_seed + seeds) if read else ():
+        executed = _executions(model, read, seed)
+        for op in read:
+            if isinstance(runs := executed[op], str) or not runs:
+                unread.setdefault(op, runs or "not executed")
+            else:
+                dispersion[op].append(float(np.mean([load_dispersion(executed_selection(op, xs, ctx), xs[0].shape[-1])
+                                                     for xs, _, ctx in runs])))
+    level = _level(len(read))
+    # a route some seed left unread is tested on the others: what they refute stands
+    tests = {op: _mean_margin(np.array(found), level) for op, found in dispersion.items() if len(found) > 1}
+    margins, inconclusive = {}, {}
+    for site, found in routes.items():
+        if site in unmeasured:
+            continue
+        for op in found:
+            if op in unread or op not in tests:
+                unmeasured.setdefault(site, f"{op.output.name}: {unread.get(op, 'fewer than 2 seeds read')}")
+        if tested := [tests[op] for op in found if op in tests]:
+            margin, power = min(m for m, _ in tested), min(p for _, p in tested)
+            margins[site] = (margin,)
+            if margin >= 1 and power < POWER:
+                inconclusive[site] = _underpowered(power, level)
+    return CheckReading(BALANCED_EXPOSURE.check, _named(premises), margins, unmeasured, tested=True,
+                        inconclusive=inconclusive)

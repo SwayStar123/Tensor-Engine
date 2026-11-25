@@ -843,3 +843,46 @@ BINDINGS |= {
                            lambda: shipped(spectrum._branch(), spectrum.BRANCH, {"stream": 1}, optimizer=RAW_ROW_SPHERE),
                            _stated_on_params),
 }
+
+
+from tensor_engine.assumptions import BALANCED_EXPOSURE  # noqa: E402
+from tensor_engine.primitives.route import MOE_BASE, moe_block  # noqa: E402
+
+WIDE_VOCAB = {**MOE_BASE, "vocab": 4096}        # P / V = 64 / 4096: a selector's per-token imbalance averages out
+
+
+def shared_mean_tokens(model):
+    """Every token's embedding shifted by one shared random vector (twice the entries' sd): the router reads a common
+    mean, which fixes unequal selection probabilities given the selector."""
+    embed = model.params["embed__0"]
+    shift = torch.randn(embed.shape[0], 1, generator=torch.Generator().manual_seed(1), dtype=embed.dtype)
+    embed.add_(shift * embed.std() * 2)
+
+
+def routed(edit=None) -> ShippedModel:
+    return shipped(moe_block(), WIDE_VOCAB, {}, inputs_are_data=True, batch=4, edit=edit)
+
+
+ROUTED_SITES = {"routed", "W_router", "W_gate", "W_up", "W_down"}
+PLANTED |= {premise_checks.balanced_exposure: (
+    lambda monkeypatch: (premise_checks.balanced_exposure(routed(shared_mean_tokens)), ROUTED_SITES),
+    lambda monkeypatch: (premise_checks.balanced_exposure(routed()), ROUTED_SITES), True)}
+
+
+def _stated_by_rules_or_params(model, name):
+    return _stated_by_rules(model, name) | _stated_on_params(model, name)
+
+
+BINDINGS |= {BALANCED_EXPOSURE: (premise_checks.balanced_exposure, routed, _stated_by_rules_or_params)}
+
+
+def test_load_dispersion_is_one_in_mean_for_independent_balanced_selections():
+    """Independent uniform k-sets of N members: mean dispersion within 4 standard errors of 1; one member always
+    selected (k = 1 of 4) its exact value; every member selected (k = N) 0."""
+    rng = torch.Generator().manual_seed(0)
+    found = [premise_checks.load_dispersion(torch.rand(64, 4, generator=rng).topk(2, -1).indices, 4)
+             for _ in range(2000)]
+    assert abs(np.mean(found) - 1) < 4 * np.std(found) / math.sqrt(len(found))
+    stuck = premise_checks.load_dispersion(torch.zeros(64, 1, dtype=torch.long), 4)    # c = (64, 0, 0, 0)
+    assert stuck == (48 ** 2 + 3 * 16 ** 2) / (16 * 4 * 0.75)
+    assert premise_checks.load_dispersion(torch.arange(4).expand(8, 4), 4) == 0.0

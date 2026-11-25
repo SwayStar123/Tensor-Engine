@@ -63,6 +63,8 @@ def _sites(check, d) -> set[str]:
         return set(_param_premises(d, check.check))
     if check is premise_checks.uncorrelated_terms:
         return {op.output.name for op in _term_sites(d)}
+    if check is premise_checks.balanced_exposure:
+        return {op.output.name for op in _op_premises(d, check.check)} | set(_param_premises(d, check.check))
     if check is premise_checks.common_copy_part:
         return {s.name[len(COPY_COMMON_PREFIX):] for s in d.stated if s.check == check.check}
     return uncorrelated._sites(d, check)
@@ -95,6 +97,9 @@ CASES = {
                                         uncorrelated.tied_copies_model),
     "uncorrelated_terms": Case(premise_checks.uncorrelated_terms, lambda mp: terms._shipped("position_reduce"),
                                terms.tied_members_model),
+    # a vocabulary far above a seed's positions: the selector's per-token imbalance averages out (a P / V excess)
+    "balanced_exposure": Case(premise_checks.balanced_exposure, lambda mp: planted.routed(),
+                              lambda mp: planted.routed(planted.shared_mean_tokens)),
     # a gate broadcast over the features: its copies' gradients f_j dL/dy_j share no part; a positive gate per copy does
     "common_copy_part": Case(premise_checks.common_copy_part,
                              lambda mp: shipped(M.gated_residual(broadcast=True), GATED, STACK, inputs_are_data=True),

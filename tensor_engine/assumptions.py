@@ -1604,8 +1604,8 @@ USE_POSITIONS = Stated(
     "are equal (`premise_checks.use_positions`).", check=Check("use_positions"), remainder=USE_POSITIONS_ELSEWHERE)
 
 
-BALANCED_EXPOSURE = Stated(
-    "balanced exposure",
+BALANCED_EXPOSURE_BEYOND_SAMPLE = Stated(
+    "balanced exposure beyond the sample",
     "Conditional on the realised selector, each member of a top-k selection (a router's expert, a key mask's "
     "selected key) has selection probability k / N, independently across positions (queries), so its gradient "
     "sums over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives "
@@ -1615,8 +1615,14 @@ BALANCED_EXPOSURE = Stated(
     "population calibration, or a rule without the sign obstruction (not shipped), can). Symmetry gives only E p_e = k / N. "
     "Selectors that specialise by sequence or domain, or pick the same keys for every query, raise that count (up "
     "to P); unbalanced selection gives members different exposures (each its own lr / eps requirement), not "
-    "modelled.",
-    consequence=("routed_effective_positions",), unverifiable=Unverifiable.IDEALISED)
+    "modelled.", unverifiable=Unverifiable.IDEALISED)
+BALANCED_EXPOSURE = Stated(
+    "balanced exposure",
+    "at init on the base build, on the declared data, a top-k route selects each member with probability k / N "
+    "independently across positions: its realised loads' dispersion sum_e (c_e - P k / N)^2 / (P k (1 - k / N)) has "
+    "mean at most 1 over the seeds (`premise_checks.load_dispersion`). Training's balance and other sizes are the "
+    "remainder's.", consequence=("routed_effective_positions",), check=Check("balanced_exposure"),
+    remainder=BALANCED_EXPOSURE_BEYOND_SAMPLE)
 
 ROUTED_SELECTION = Stated(
     "routed member selected every step",

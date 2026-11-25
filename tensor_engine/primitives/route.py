@@ -887,6 +887,12 @@ def members_sum(weights, values):
     return (weights.reshape(*weights.shape, *([1] * (values.dim() - weights.dim()))) * values).sum(lead)
 
 
+def executed_selection(op, xs, ctx):
+    """The members (indices along the scores' last axis, (..., k)) the executed route selects at its inputs ``xs``:
+    its top k scores (`Route.run`)."""
+    return xs[0].topk(executed_k(op, ctx), dim=-1).indices
+
+
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
