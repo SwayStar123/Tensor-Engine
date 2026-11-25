@@ -349,16 +349,17 @@ def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, LION], ids=["adam", "sgd", "lion"])
 def test_a_fused_projections_rules_are_the_separate_ones_moved_along_the_value_gauge(optimizer):
-    """The fused projection's one init is bound by q and k (their scores), so its value slice sits below the separate
-    v, and the output projection makes up the difference: the fused rules are the separate ones moved along the
-    separate graph's v / out gauge (`rescaling.gauges`, `rescaling.moved_rule`) by it, q and k unmoved, all others
-    equal, under an entrywise step; the one eps sits at its smallest slice's."""
+    """The fused projection's one init is the separate q and k's (their scores bind it), so its value slice sits below
+    the separate v, and the output projection makes up the difference: the fused rules are the separate ones moved
+    along the separate graph's v / out gauge (`rescaling.gauges`, `rescaling.moved_rule`) by it, q and k unmoved, all
+    others equal, under an entrywise step; the one eps sits at its smallest slice's."""
     _, separate = derived(lambda w: Packed(w, "separate"), optimizer)
     _, fused = derived(lambda w: Packed(w, "fused"), optimizer)
     a, b = parameterize(separate, optimizer), parameterize(fused, optimizer)
     (direction,) = [v for g in rescaling.gauges(separate.graph, optimizer) for v in g.basis
                     if set(v) == {"v.weight", "out.weight"}]
-    unit = (b["qkv.weight"].init_std - a["v.weight"].init_std) * Fraction(1, direction["v.weight"])
+    assert a["q.weight"].init_std == a["k.weight"].init_std     # the one init q and k bind
+    unit = (a["q.weight"].init_std - a["v.weight"].init_std) * Fraction(1, direction["v.weight"])
     assert unit != ONE
     expected = {name: _coefficients(rule) for name, rule in a.items()} | {
         name: rescaling.moved_rule(a[name], unit * k, optimizer, separate.params[name]) for name, k in direction.items()}
@@ -368,6 +369,44 @@ def test_a_fused_projections_rules_are_the_separate_ones_moved_along_the_value_g
     assert all(expected[f"{p}.weight"] == qkv for p in "qkv")
     assert {name: expected[name] for name in b if name != "qkv.weight"} == {
         name: _coefficients(rule) for name, rule in b.items() if name != "qkv.weight"}
+
+
+def _halved(other: str) -> list:
+    """W0's two row halves each read by the loss, with ``other``: a second use of W0 read whole ("whole"), unread
+    ("unread") or transposed as a head ("transposed"), or a bias on the halves' way that is also added elsewhere
+    ("bias elsewhere") or nowhere else ("bias")."""
+    g = Graph()
+    vocab, d, rows, half, out = (g.dim("vocab"), g.dim("d", width=1), g.dim("rows", width=1), g.dim("half", width=1),
+                                 g.dim("out"))
+    x = g.linear(g.input("tokens", vocab), d, "W_in")
+    full = g.linear(x, rows, "W0")
+    if other.startswith("bias"):
+        full = g.bias(full, "b0", param_name="b")
+    if other == "bias elsewhere":
+        g.loss(g.linear(g.bias(g.linear(x, rows, "Z"), "b1", param_name="b"), out, "R_b"))
+    elif other == "whole":
+        g.loss(g.linear(g.linear(g.norm(x, "h"), rows, "W1", shared="W0"), out, "R_w"))
+    elif other == "unread":
+        g.linear(g.norm(x, "h"), rows, "W1", shared="W0")
+    elif other == "transposed":
+        g.loss(g.linear(g.linear(x, rows, "Z"), d, "W1", shared="W0", parameter_transpose=True))
+    for i in range(2):
+        cut = g.slice(full, (half,), f"s{i}", select={0: (Fraction(i, 2), Fraction(i + 1, 2))})
+        g.loss(g.linear(cut, out, f"R{i}"))
+    return sliced(g)
+
+
+@pytest.mark.parametrize("other, reason", [
+    ("whole", "a reader on the way to its slices mixes rows or reads another input"),
+    ("unread", "a reader on the way to its slices mixes rows or reads another input"),
+    ("transposed", "its output's features are not its rows"),
+    ("bias elsewhere", "a parameter on the way to its slices is also used elsewhere"), ("bias", None)])
+def test_a_parameter_with_a_use_off_its_slices_is_not_split(other, reason):
+    """A second use read but not through its slices, or a bias on the slices' way read elsewhere too, keeps the
+    parameter whole; a bias whose every use is on the way is split with it, not on its own."""
+    found = {s.param: s.reason for s in _halved(other)}
+    assert found["W0"] == reason
+    assert ("b" in found) is (other == "bias elsewhere")
 
 
 @pytest.mark.parametrize("parts_per_use, reason", [(2, "its slices' rows are not known to be disjoint"), (4, None)],

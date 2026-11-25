@@ -436,9 +436,8 @@ def below_maximum(d, found: list[Sliced], shifts: dict[str, dict[str, Scale]] | 
 
 def sliced(graph: Graph) -> list[Sliced]:
     """The parameters whose uses' outputs reach two or more feature slices carrying their rows, each with why it
-    cannot be split by them (`split`), if it cannot. Several uses split as one use does where each is read only through
-    its slices and no two slices of any uses read a common row (nn.MultiheadAttention's packed in_proj): each row's
-    gradient is then one slice's. Structural; lineage only for those that pass the rest."""
+    cannot be split by them (`split`), if it cannot; several uses split as one where no two of their slices share a row
+    (nn.MultiheadAttention's packed in_proj)."""
     readers, kept = _readers(graph), _kept(graph)
     roots: dict[str, list[int]] = {}         # each parameter's uses, by index in the ops, most upstream first
     index = {id(op): i for i, op in enumerate(graph.ops)}
@@ -449,25 +448,28 @@ def sliced(graph: Graph) -> list[Sliced]:
     for name, at in roots.items():
         if len({t for i in at for t in _reached(readers, kept, graph.ops[i].output)}) >= 2:
             candidates[name] = at
-    # a use on another's path to the slices (the bias after a projection) is split with it, not on its own
-    on_path = {id(op) for at in candidates.values() for i in at
-               for path in (_paths(readers, kept, graph.ops[i].output) or ()) for op in path[:-1]}
+    ways = {name: [path for i in at for path in (_paths(readers, kept, graph.ops[i].output) or ())]
+            for name, at in candidates.items()}
+    # a parameter all of whose uses lie on another's paths to the slices (the bias after a projection) is split with it
+    on_path = {id(op) for paths in ways.values() for path in paths for op in path[:-1]}
     found, pending = [], []
     for name, at in candidates.items():
         uses = [graph.ops[i] for i in at]
-        if id(uses[0]) in on_path:
+        if all(id(op) in on_path for op in uses):
             continue
         if any(op.param.out_dims != op.output.dims for op in uses):
             found.append(Sliced(name, tuple(at), "its output's features are not its rows"))
         elif any(_paths(readers, kept, op.output) is None for op in uses):
             found.append(Sliced(name, tuple(at), "a reader on the way to its slices mixes rows or reads another input"))
+        elif any(op.param is not None and not all(id(graph.ops[i]) in on_path for i in roots[op.param.name])
+                 for path in ways[name] for op in path[:-1]):
+            found.append(Sliced(name, tuple(at), "a parameter on the way to its slices is also used elsewhere"))
         else:
             pending.append(Sliced(name, tuple(at)))
     if pending:
         read = init_provenance(graph).lineage
         for s in pending:
-            paths = [path for i in s.uses for path in _paths(readers, kept, graph.ops[i].output)]
-            disjoint = _disjoint([read[path[-1].output.name].get(s.param) for path in paths])
+            disjoint = _disjoint([read[path[-1].output.name].get(s.param) for path in ways[s.param]])
             found.append(s if disjoint else replace(s, reason="its slices' rows are not known to be disjoint"))
     return found
 
@@ -478,6 +480,7 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
     g = copy.deepcopy(graph)
     parts: dict[str, Part] = {}
     copies = Copies()
+    removed: set[str] = set()       # parameters of the trees split so far (a parameter's other uses share them)
     for root in [g.ops[i] for s in splittable for i in s.uses]:      # resolved before any op list changes
         paths = _paths(_readers(g), _kept(g), root.output)
         tree = list(dict.fromkeys([root, *(op for path in paths for op in path[:-1])]))
@@ -496,8 +499,9 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                 previous = made[id(op), i].output
             path[-1].inputs = (previous,)                    # the slice reads its own copy
         for op in tree:
-            if op.param is not None:
-                g.params.pop(op.param.name, None)       # (another use of it may have removed it)
+            if op.param is not None and op.param.name not in removed:
+                removed.add(op.param.name)
+                del g.params[op.param.name]
             del g.tensors[op.output.name]
         g.ops = [new for op in g.ops for new in ([made[k] for k in made if k[0] == id(op)] if op in tree else [op])]
     g.depth_tied |= {c for name in g.depth_tied for c in copies.params.get(name, ())}
