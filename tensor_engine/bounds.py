@@ -15,8 +15,8 @@ claim attained. Four such places, all read from the derivation's structure:
     change downstream are lower or upper bounds respectively;
   * a first step's unbuilt activation alignment: a contraction reads its change aligned through its own output's
     gradient (dq ~ sum_k dS k); where that gradient is below its steady order at step 1, the first step has not built
-    the alignment, so a change downstream that the independent reading puts lower is an upper bound floored there
-    (findings 2026-11-25).
+    the alignment, so a change that re-reading only those contractions independently puts lower (their term leads it)
+    is an upper bound floored there (findings 2026-11-25).
 """
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def _merged(key, a: Bound, b: Bound, axis: str | None = None) -> Bound:
 
 def _aligned_contractions(d) -> list[str]:
     """The outputs of the contractions whose change the derivation reads aligned through their own output's gradient
-    (`Primitive.change_coherence` under `ACTIVATION_ALIGNMENT`)."""
+    (`Primitive.change_coherence` under `ACTIVATION_ALIGNMENT`, `rules.activation_alignment`)."""
     return [c.op for c in change_coherence(d.graph, d.assumptions)
             if c.assumption == "activation_alignment" and c.derived == c.configured == Coherence.ALIGNED]
 
@@ -109,25 +109,27 @@ def _unbuilt(d, axis: str, optimizer) -> dict[str, str] | str:
     return out
 
 
-def _independent(d):
-    """``d`` read with activations contracting independently (`readings.reading`), memoised on ``d``. A refusal is
-    returned, not raised."""
-    key = ("activation alignment", Coherence.INDEPENDENT, d.assumptions)
+def _independent(d, ops: tuple[str, ...]):
+    """``d`` read with ``ops``' activation sums contracting independently, every other as ``d`` reads it
+    (`readings.reading`), memoised on ``d``. A refusal is returned, not raised."""
+    key = ("independent activations", ops, d.assumptions)
     if key not in d.orders_memo:
+        alignments = dict(d.assumptions.activation_alignments) | dict.fromkeys(ops, Coherence.INDEPENDENT)
         try:
-            d.orders_memo[key] = reading(d, d.scales, activation_alignment=Coherence.INDEPENDENT)
+            d.orders_memo[key] = reading(d, d.scales, activation_alignments=tuple(alignments.items()))
         except (*REFUSALS, ValueError) as error:
             d.orders_memo[key] = error
     return d.orders_memo[key]
 
 
 def _unbuilt_alignment(d, axis: str, optimizer, source) -> dict[tuple[str, str], Bound]:
-    """The changes of ``d`` downstream of an `_unbuilt` contraction of ``source`` that the independent reading puts
-    lower: upper bounds floored there; `UNDETERMINED` where the step-1 orders or that reading are not derived."""
+    """The changes of ``d`` that re-reading only the `_unbuilt` contractions of ``source`` independently puts lower
+    (their term leads the change): upper bounds floored there; another term leading keeps a change two-sided.
+    `UNDETERMINED` where the step-1 orders or that reading are not derived."""
     unbuilt = _unbuilt(source, axis, optimizer)
     marks = dict.fromkeys(_aligned_contractions(d), unbuilt) if isinstance(unbuilt, str) else unbuilt
     reached = forward_reach(d.graph, lambda op: (marks[op.output.name],) if op.output.name in marks else ())
-    e = _independent(d) if reached else None
+    e = _independent(d, tuple(sorted(marks))) if reached and not isinstance(unbuilt, str) else None
     if isinstance(unbuilt, str) or isinstance(e, Exception):
         why = unbuilt if isinstance(unbuilt, str) else f"its independent reading is not derived ({e})"
         return {("delta", name): Bound(UNDETERMINED, f"a first step's activation alignment: {why}")

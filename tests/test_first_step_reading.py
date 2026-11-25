@@ -109,6 +109,35 @@ def test_a_first_step_keeps_changes_with_no_unbuilt_activation_sum_two_sided(bui
                 if b.stated is ACTIVATION_ALIGNMENT or b.side == UNDETERMINED]
 
 
+class BiasedScores(nn.Module):
+    """`Attention` whose scores get a learned position bias, whose own step moves the biased scores by Theta(1)."""
+
+    def __init__(self, width, heads=2):
+        super().__init__()
+        self.heads = heads
+        self.embed, self.head = nn.Embedding(32, width), nn.Linear(width, 32, bias=False)
+        self.q, self.k, self.v, self.o = (nn.Linear(width, width, bias=False) for _ in range(4))
+        self.bias = nn.Parameter(torch.randn(8, 8))
+
+    def forward(self, tokens):
+        x = self.embed(tokens)
+        B, T, C = x.shape
+        q, k, v = (m(x).view(B, T, self.heads, C // self.heads).transpose(1, 2) for m in (self.q, self.k, self.v))
+        y = torch.softmax(q @ k.transpose(-2, -1) / (C // self.heads) ** 0.5 + self.bias, -1) @ v
+        return self.head(x + self.o(y.transpose(1, 2).contiguous().view(B, T, C)))
+
+
+def test_a_change_another_term_leads_stays_two_sided_downstream_of_an_unbuilt_sum():
+    """Only the unbuilt q . k sum is re-read independently: its own output is bounded, while the biased scores and
+    their softmax, led by the bias's own step, keep two-sided checks."""
+    graph = trace(BiasedScores, EXAMPLE, (8, 16), {"tokens": "BT"}).graph
+    d = derive_for(graph, SGD)
+    found = {name for (_, name), b in bounds(d, d, "width", SGD).items() if b.stated is ACTIVATION_ALIGNMENT}
+    kinds = {name: t.producer.kind for name, t in graph.tensors.items() if t.producer is not None}
+    assert {kinds[name] for name in found} == {"contract"}, found
+    assert {"score_bias", "softmax"} <= {kind for name, kind in kinds.items() if name not in found}
+
+
 @pytest.mark.parametrize("optimizer", (SGD, ADAM), ids=lambda o: o.name)
 def test_first_updates_reads_the_step_one_update_and_refuses_a_later_onset(optimizer):
     """Off attention: the readout steps at its steady update at step 1 (a no-op), the frozen bias keeps its scales,
