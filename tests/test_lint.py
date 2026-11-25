@@ -11,7 +11,8 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
-from tensor_engine.assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
+from tensor_engine.assumptions import (EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
+                                       ONE_SIDED, Coherence)
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.findings import KINDS
@@ -1102,3 +1103,76 @@ def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
 def test_scale_on_a_graph_is_refused():
     with pytest.raises(ValueError, match="scale= needs a trace's axis bases"):
         lint(mlp(), scale={"width": 64})
+
+
+def _readout(zero: bool):
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("h", width=1), "W"), "relu", name="a")
+    g.loss(g.linear(h, g.dim("out"), "W_out", zero_init=zero))
+    return g
+
+
+@pytest.mark.parametrize("optimizer, coefficients", [(ADAM, "eps"), (SGD, "lr, weight_decay")])
+def test_a_gradient_reached_only_through_a_zero_init_weight_is_one_sided(optimizer, coefficients):
+    """W's gradient reaches the loss only through W_out, exactly zero at init: an upper bound (`unattained_grads`);
+    the coefficients read from it are the optimizer's (`gradient_coefficients`)."""
+    (found,) = [f for f in lint(_readout(True), optimizer) if f.kind == "one_sided"]
+    assert found.params == ("W",) and f"their {coefficients} are read" in found.reason
+    assert "(cut at linear 'W_out')" in found.reason
+    assert [a.name for a in found.assumes] == [ONE_SIDED]
+    assert not [f for f in lint(_readout(False), optimizer) if f.kind == "one_sided"]
+
+
+def _limit_run(virtual: int):
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tests.tp_models import dense_tanh_mlp
+    g = dense_tanh_mlp()
+    d = derive_for(g, ADAM)
+    x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    run = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, base_lr=0.02,
+                     virtual=virtual, sample=64).train(tokens, targets, 3, inputs={"x": x})
+    return g, d, run
+
+
+def test_a_saturated_limit_basis_is_reported_with_the_virtual_count_that_clears_it():
+    """At 1 particle per base unit W_h1's bases (16 particles) fill within the run; the record's clearing `virtual`
+    (`RankSaturation.clearing_virtual`) clears them, which executes the fix."""
+    g, d, run = _limit_run(1)
+    found = [f for f in lint(g, derivation=d, limit=run) if f.kind == "rank_saturation"]
+    assert found and {f.params for f in found} == {("W_h1",)}
+    assert {(s.rank, s.particles, s.base, s.grow) for s in run.rank_saturated.values()} == {(16, 16, 16, 1)}
+    need = max(s.clearing_virtual() for s in run.rank_saturated.values())
+    for s in run.rank_saturated.values():
+        (f,) = [f for f in found if f"{s.basis} basis of {s.matrix} ({s.side})" in f.reason]
+        assert f"virtual >= {s.clearing_virtual()}" in f.fix
+    g, d, cleared = _limit_run(need)
+    assert not cleared.rank_saturated
+    assert not [f for f in lint(g, derivation=d, limit=cleared) if f.kind == "rank_saturation"]
+    assert not [f for f in lint(g, derivation=d) if f.kind == "rank_saturation"]
+
+
+def test_the_clearing_virtual_count_is_the_smallest_whose_particles_exceed_the_columns_offered():
+    """A side with two growing dims has base x virtual^2 particles."""
+    from tensor_engine.tp.program import RankSaturation
+    for grow, base, offered in [(1, 16, 36), (2, 4, 36), (2, 4, 16), (3, 2, 54), (2, 4, 1)]:
+        record = RankSaturation("W", "W__0", "W x", "regression", 1, 0, 0, base, grow, offered)
+        virtual = record.clearing_virtual()
+        assert base * virtual ** grow > offered
+        assert virtual == 1 or base * (virtual - 1) ** grow <= offered
+
+
+def test_a_limit_run_of_another_graph_is_refused():
+    g, d, run = _limit_run(1)
+    with pytest.raises(ValueError, match="limit run is of another graph"):
+        lint(mlp(2, "relu"), limit=run)
+
+
+@pytest.mark.xfail(strict=True, reason="owner lint-v2 lead: `solve._derive` reads only `Param.zero_init` for the "
+                   "attained-gradient zero set, not `init={name: 'zero'}` (cf. `solve.derive_for`'s zero set)")
+def test_an_init_override_to_zero_is_read_like_a_zero_init_weight():
+    g = _readout(False)
+    assert derive_for(g, ADAM, init={"W_out": "zero"}).unattained_grads[0] == derive_for(
+        _readout(True), ADAM).unattained_grads[0] == {"W"}

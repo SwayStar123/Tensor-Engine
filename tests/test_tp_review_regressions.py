@@ -26,7 +26,7 @@ def _downstream_matrix_input(value):
     width = graph.dim("width", width=1)
     layout = Layout(graph, {"width": 2}, 1)
     frozen = Hyper(None, None, None, Scalar(1.0))
-    matrix = GrownMatrix("later", layout, (width,), (width,), (), Scalar(1.0), frozen,
+    matrix = GrownMatrix("W", "later", layout, (width,), (width,), (), Scalar(1.0), frozen,
                          torch.Generator().manual_seed(9), torch.float64, 4)
     return matrix.act(value, False), matrix
 

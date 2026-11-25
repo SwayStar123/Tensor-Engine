@@ -7,8 +7,8 @@ from .assumptions import Stated
 from .primitives import of
 
 KINDS = ("unchecked", "dead", "conflict", "conformance", "vanishing", "fading", "lazy", "seeded", "starved",
-         "finite_width", "not_maximal", "selection", "gauge", "undetermined", "redundant", "exposure",
-         "stagnation", "range", "accumulation", "rounding", "precision unchecked")      # by severity
+         "finite_width", "one_sided", "rank_saturation", "not_maximal", "selection", "gauge", "undetermined", "redundant",
+         "exposure", "stagnation", "range", "accumulation", "rounding", "precision unchecked")      # by severity
 # "unchecked" may hide dead parameters, so first; "redundant" is harmless to the loss in exact arithmetic (its rounding
 # residue may be stepped); "precision unchecked" notes analyses not run, not model defects: last
 

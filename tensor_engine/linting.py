@@ -6,7 +6,9 @@ reads), desiderata that stability makes infeasible (`Derivation.desiderata_confl
 (`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
-parameters whose data exposure vanishes with scale (`starved`: routed experts), coefficients held below their maximum
+parameters whose data exposure vanishes with scale (`starved`: routed experts), coefficients read from a gradient that
+is only an upper bound (`one_sided`: `Derivation.unattained_grads`), the saturated Gaussian bases of a given limit run
+(`rank_saturation`), coefficients held below their maximum
 (`Derivation.issues`, carried as `NotMaximal`: a row slice under its parameter's one rule, a peak-sized step, a crossed
 fan's held init, a concat part's over-read gradient), rescalings of parameters the loss is invariant to, which nothing
 restores (`rescaling.gauges`), fixed multipliers whose difference from the derived ones the rules carry in
@@ -25,7 +27,8 @@ from dataclasses import fields, replace
 import torch
 
 from . import solve
-from .assumptions import EXACT_CANCELLATION, Assumptions, NotDerived, NotMaximal
+from .assumptions import (EXACT_CANCELLATION, ONE_SIDED, Assumptions, NotDerived, NotMaximal,
+                          one_sided_gradient_coefficients)
 from .calculus import ADAM
 from .crossover import Crossover
 from .errors import DerivationError
@@ -43,7 +46,7 @@ from .verification import Level, failed
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
          seq: int | None = None, derivation=None, precision: Precision | None = None,
-         conformance=(), scale: Mapping[str, float] | None = None) -> list[Finding]:
+         conformance=(), scale: Mapping[str, float] | None = None, limit=None) -> list[Finding]:
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
@@ -53,7 +56,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses
     (`validate.misses`), charged to the coefficients (`verification.failed`). ``scale``: the target's axis values, as
     `generate` takes them (a trace only; an axis left out is read at its base): findings that depend on the target are
-    read at it."""
+    read at it. ``limit``: a Tensor Programs limit run's `tp.program.Trace`, whose saturated Gaussian bases
+    (`Trace.rank_saturated`) it reports (the run is never made here)."""
     from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
@@ -64,6 +68,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         derivation = derive_for(graph, optimizer, assumptions)
     elif derivation.source is not graph:
         raise ValueError("lint: the derivation is of another graph")
+    if limit is not None and limit.source is not graph:
+        raise ValueError("lint: the limit run is of another graph")
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
     found, whole = dead(model, optimizer, rules, sizes, seq)
     ran = not any(f.kind == "unchecked" for f in found)
@@ -72,6 +78,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     whole |= {p for f in unstepped for p in f.params}     # no step, no drift: nothing to say of them but that
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
+              *_one_sided(derivation, optimizer),
+              *_rank_saturated(limit),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
               *_not_derived(derivation), *_conformance(rules), *_finite_width(graph, derivation, ratios)]
@@ -531,6 +539,59 @@ def _conformance(rules) -> list[Finding]:
     misses = tuple(dict.fromkeys(m for rule in rules.values() for v in rule.verification.values() for m in v.misses))
     return [Finding("conformance", tuple(failed), "; ".join(misses), "the executed coefficients miss their derived "
                     "scaling", "diagnose the miss, then fix the rule or list it (tests/known_misses.py)")] if failed         else []
+
+
+ONE_SIDED_SCALING = {       # the clause each gradient-read coefficient adds to a one-sided finding's scaling
+    "lr": "a gradient-scaled lr is off by the shortfall", "weight_decay": "the decay derived from that lr (or coupled "
+    "to the gradient) is off with it", "eps": "eps is above the gradient it tracks"}
+
+
+def _one_sided(derivation, optimizer) -> list[Finding]:
+    """Parameters whose gradient is only an upper bound (`Derivation.unattained_grads`), grouped by the coefficients
+    read from it (`solve.gradient_coefficients`), naming the cut backward edges (`Derivation.unattained_cuts`) on their
+    paths to the loss."""
+    d = derivation
+    geometry = {n: r.geometry for n, r in d.params.items()}
+    groups: dict[tuple, list[str]] = {}
+    for name in sorted(d.unattained_grads[0]):
+        if coefficients := solve.gradient_coefficients(d, optimizer, geometry, name):
+            groups.setdefault(coefficients, []).append(name)
+    ops = {op.output.name: op for op in d.graph.ops}
+    to_loss = set(d.graph.loss_inputs)
+    for op in reversed(d.graph.ops):
+        if op.output in to_loss:
+            to_loss.update(op.inputs)
+    found = []
+    for coefficients, names in groups.items():
+        cuts = sorted({f"{ops[o].kind} {o!r}" for o, i in d.unattained_cuts
+                       if ops[o].output in to_loss and set(names) & solve.upstream_params([ops[o].inputs[i]])})
+        where = (f"cut at {', '.join(cuts)}" if cuts else
+                 "no single cut edge: the attained paths are of lower order than the bounded ones")
+        stated = next((s for n in names for s in d.param_stated.get(n, ()) if s.name == ONE_SIDED), None)
+        found.append(Finding(
+            "one_sided", tuple(names),
+            f"no attained backward path reaches their gradients' order ({where}): the gradient is an upper bound and "
+            f"their {', '.join(coefficients)} are read from it",
+            "where a gradient falls below its bound (a reading along an axis may be no bound at all), "
+            + ", ".join(ONE_SIDED_SCALING[c] for c in coefficients),
+            "none needed where the bound is attained (a coordinate check of these gradients, `validate`, shows it); "
+            "else make the path's backward attained at the cut: an op whose claim is a lower bound there "
+            "(`claims.attainment`), or a nonzero init for a zero-init weight on it",
+            (stated or one_sided_gradient_coefficients(dict.fromkeys(names, coefficients)),)))
+    return found
+
+
+def _rank_saturated(limit) -> list[Finding]:
+    """The bases of a limit run (`tp.program.Trace`) that span all their side's particles, so its rows reading them are
+    refused (`tp.program.SATURATED`); a property of the run's particle count, not of the model."""
+    return [Finding(
+        "rank_saturation", (s.param,),
+        f"the limit run's {s.basis} basis of {s.matrix} ({s.side}) holds rank {s.rank}, all {s.particles} particles of "
+        f"that side, by step {s.step}: the side's Z-dot regressions fit any input in-sample (`program.SATURATED`)",
+        f"the limit's rows reading its products from step {s.step} on are refused, not checked",
+        f"rerun the limit with virtual >= {s.clearing_virtual()}: more than the {s.offered} columns the run offered "
+        "the basis, which bound the rank it needs")
+        for s in (limit.rank_saturated.values() if limit is not None else ())]
 
 
 def _not_maximal(derivation) -> list[Finding]:

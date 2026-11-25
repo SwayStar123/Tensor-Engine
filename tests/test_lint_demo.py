@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
-from tensor_engine import ADAM, derive_for, lint
+from tensor_engine import ADAM, derive_for, lint, solve
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
@@ -187,6 +187,23 @@ PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
 def _llama_case():
     model = traced("hf_llama")
     return model, derive_for(model.graph, ADAM)
+
+
+@pytest.mark.slow
+def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
+    """timm's JAX init zeroes the head: the parameters upstream of its input (structure of the traced graph) have
+    one-sided gradients, cut at the head; the other findings are the plain ViT's."""
+    require_pinned("timm")
+    model = traced("timm_vit_zero_head")
+    graph = model.graph
+    (head,) = [op for op in graph.ops if op.param is not None and op.param.zero_init and op.kind == "linear"]
+    upstream = sorted(solve.upstream_params([head.inputs[0]]))
+    found = lint(model)
+    assert [(f.kind, f.params) for f in found if f.kind != "one_sided"] == [e[:2] for e in [TIMM_DEAD, *TIMM_GAUGES]]
+    (one_sided,) = [f for f in found if f.kind == "one_sided"]
+    assert one_sided.params == tuple(upstream)
+    assert f"(cut at linear {head.output.name!r}): the gradient is an upper bound and their eps are read from it" in (
+        one_sided.reason)
 
 
 @pytest.mark.slow
