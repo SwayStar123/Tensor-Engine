@@ -1,0 +1,10 @@
+shard 4/8 at 36af1ac7d1bd744ac0a50ac4003d46bd2fda91f4
+start_utc_epoch 1795589634
+end_utc_epoch 1795591381
+elapsed_s 1747 (pytest reported 1731.67s)
+nproc 4
+total_ram 15 GiB
+exit_code 0
+summary ===== 3764 passed, 9 skipped, 1 xfailed, 7 warnings in 1731.67s (0:28:51) ======
+max_rss_kb 3067308
+deviation: --write-file-times errors ("needs a complete run, not -m") and --expect-failure requires it, so both were dropped; the golden test ran normally (1 xfailed). file_rows.diff is empty.
