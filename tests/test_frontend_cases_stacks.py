@@ -19,8 +19,9 @@ def derived(build, example, layouts, axes=AXES):
 
 
 @cache
-def residual(skip="plain", enter=None):
-    return derived(lambda width, depth: Residual(width, depth, skip, enter and enter()), images, IMAGE)
+def residual(skip="plain", enter=None, checked=False):
+    return derived(lambda width, depth: Residual(width, depth, skip, enter() if enter else None, checked),
+                   images, IMAGE)
 
 
 def token_stack(block):
@@ -137,6 +138,11 @@ def test_a_stream_entering_its_stack_through_a_module_returning_its_input_is_the
 
 
 # ----- blocks compared on the builds' concrete traces ----------------------------------------------------------------
+
+def test_blocks_asserting_with_a_message_formatted_from_their_input_are_found_repeated():
+    """torchvision's encoder block: the message holds the trace's name for each block's shape read."""
+    assert rendered(residual(checked=True)) == rendered(residual())
+
 
 def test_a_block_looping_over_its_inputs_length_is_the_loop_over_that_constant():
     runtime = token_stack(lambda width: ScanBlock(width, runtime=True))

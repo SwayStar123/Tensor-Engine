@@ -50,28 +50,31 @@ class Stage(nn.Module):
 # ----- U-Net: flat lists and a skip per block ------------------------------------------------------------------------
 
 class ConvBlock(nn.Module):
-    """``skip``: how the block reads the stream it adds its branch to."""
+    """``skip``: how the block reads the stream it adds its branch to; ``checked``: it asserts its input's width."""
 
-    def __init__(self, width, skip="plain"):
+    def __init__(self, width, skip="plain", checked=False):
         super().__init__()
         self.conv = nn.Conv2d(width, width, 3, padding=1)
         self.skip = {"plain": None, "identity": nn.Identity(), "dropout": nn.Dropout(0.0),
                      "sequential": nn.Sequential(), "clone": None}[skip]
         self.clone = skip == "clone"
+        self.checked = checked
 
     def forward(self, x):
+        if self.checked:
+            torch._assert(x.shape[1] == self.conv.in_channels, f"expected the block's width, got {x.shape}")
         stream = x.clone() if self.clone else x if self.skip is None else self.skip(x)
         return stream + self.conv(F.silu(x))
 
 
 class Residual(nn.Module):
-    """``enter``: a module returning its input between the stem and the stack (timm's ``norm_pre``), or None."""
+    """``enter``: a module returning its input between the stem and the stack (timm's ``norm_pre``)."""
 
-    def __init__(self, width=8, depth=1, skip="plain", enter=None):
+    def __init__(self, width=8, depth=1, skip="plain", enter=None, checked=False):
         super().__init__()
         self.conv_in = nn.Conv2d(3, width, 3, padding=1)
         self.enter = enter
-        self.blocks = nn.ModuleList(ConvBlock(width, skip) for _ in range(depth))
+        self.blocks = nn.ModuleList(ConvBlock(width, skip, checked) for _ in range(depth))
         self.out = nn.Conv2d(width, 3, 1)
 
     def forward(self, x):

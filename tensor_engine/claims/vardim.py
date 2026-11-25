@@ -1,4 +1,4 @@
-"""Checked CDC limits: commensurate rays, and real ratios (moment-free, and with pseudo-Lipschitz moment feedback).
+"""Checked CDC limits, profile rates and counterexamples for variable dimensions.
 
 No rule computes from these claims. The graph regressions compare the executed engine and
 its TP calculator with the proved dense-network limits; particle conditioning is numerical.
@@ -17,13 +17,20 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimPL.PlusWitness",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
+    "TensorEngine.Proofs.VardimRate.SlowMinTwoLayer",
+    "TensorEngine.Proofs.VardimRate.Unbalanced",
+    "TensorEngine.Proofs.VardimEpsFree.NormWitness",
+    "TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance",
+    "TensorEngine.Proofs.Programs.BPLikePlus.ClassTests",
+    "TensorEngine.Proofs.Programs.BPLikePlus.VarDimWitness",
+    "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
     "TensorEngine.Proofs.Blocks.CDCRecursionAdjoint",
     "TensorEngine.Proofs.Blocks.CDCZdotOriginal",
 )
-LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
+LEAN_OPENS = ("MeasureTheory", "Filter", "Topology", "scoped NNReal ENNReal", "scoped Matrix")
 
 RECTANGULAR_MASTER_UNIV = Claim(
     name="rectangular_master_univ",
@@ -36,7 +43,8 @@ RECTANGULAR_MASTER_UNIV = Claim(
         "degree converges in probability to the existing Gaussian blockLimit. The evaluator is "
         "Blocks.bvars, built from Ops.linear/linearT with normalization 1/sqrt(m*dI) in both "
         "orientations. NOT covered: moment-dependent inputs, nonsmooth activations, arbitrary "
-        "asymptotic dimension ratios, or identification with TP3's CDC ZVarDim recursion."
+        "asymptotic dimension ratios. The Gaussian real-ratio ZVarDim identification with moment feedback "
+        "is stated separately in cdc_plus_zdot_identification."
     ),
     terms=(),
     lean_identity="""
@@ -354,7 +362,8 @@ CDC_ZDOT_IDENTIFICATION = Claim(
         "where X is source-normalized. These equations uniquely determine the correction "
         "function even for singular Grams; they do not assert unique regression coefficients. "
         "This is TP3's derivative-free covariance/Gram-Schmidt characterization. No "
-        "Moore-Penrose operator implementation is claimed."
+        "Moore-Penrose operator implementation is claimed. For jointly pseudo-Lipschitz moment feedback "
+        "at real ratios, see cdc_plus_zdot_identification and cdc_plus_zdot_derivative."
     ),
     terms=(),
     lean_identity="""
@@ -370,6 +379,71 @@ CDC_ZDOT_IDENTIFICATION = Claim(
     ((S.blocks.inD k : ℝ) / S.blocks.outD k) *
       Programs.GenX.l2Form (K * (D * D)) (Blocks.CDC.regressionHat S K i)
         (Blocks.CDC.regressionInput S (Blocks.CDC.blockPL_of_jointPL hφ hψ) K k))
+""",
+)
+
+CDC_PLUS_ZDOT_IDENTIFICATION = Claim(
+    name="cdc_plus_zdot_identification",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP3's derivative-free ZVarDim recursion ([A:321], [A:346]) for Gaussian CDC programs with jointly "
+        "pseudo-Lipschitz moment feedback at arbitrary positive real ratios, including a pseudo-Lipschitz "
+        "terminal moment. It identifies the positive semidefinite hat covariance with the orientation-adjusted "
+        "input second moments and proves independence across matrix/orientation classes. Each scalar limit "
+        "is its recursive expectation in its own CDC. The aspect-ratio-scaled normal equations determine Ż "
+        "almost surely even for singular Grams. cdc_plus_master_real_ratios gives convergence of the executed "
+        "class averages to expectations under this frozen recursion. "
+        "External scalars and non-pseudo-Lipschitz feedback are outside its scope."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) (ρ : C → ℝ) {T : ℕ} {L : ℝ} {p : ℕ},
+  VardimReal.FeedbackPLProgram S T L p → (∀ c, 0 < ρ c) → S.MomentPL T →
+  let F := S.freeze (S.alpha ρ)
+  let ν := S.feedbackHats ρ T
+  let X := S.feedbackInput ρ (T := T)
+  let D := S.feedbackDot ρ (T := T)
+  ((F.stage ρ T).hatCov T).PosSemidef ∧
+  (∀ i j : Fin T, (F.stage ρ T).hatCov T i j = if S.sameClass i j then
+    S.hatScale ρ i * ∫ h, X i h * X j h ∂ν else 0) ∧
+  ProbabilityTheory.iIndepFun (fun a : Fin S.M × Bool => fun h : EuclideanSpace ℝ (Fin T) =>
+    fun i : {i : Fin T // (S.mat i, S.tr i) = a} => h i.val) ν ∧
+  (∀ b (hb : b ≤ T), S.alpha ρ b = ∫ h, S.ψ b (fun j => S.alpha ρ j)
+    (fun i => S.feedbackRow ρ T (S.momentClass b) h (Fin.castLE hb i)) ∂ν) ∧
+  ∀ k : Fin T,
+    (∀ h, S.feedbackRow ρ T (S.outputClass k) h k = h k + ∑ i : Fin k, if S.reverse k i then
+      (F.stage ρ k).coefVec F ρ k i * X (Fin.castLE k.isLt.le i) h else 0) ∧
+    (∀ i : Fin k, S.reverse k i →
+      (∫ h, X (Fin.castLE k.isLt.le i) h * D k h ∂ν) =
+        (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν) ∧
+    ∀ (a : Fin k → ℝ) (Y : EuclideanSpace ℝ (Fin T) → ℝ),
+      (∀ h, Y h = ∑ j : Fin k, if S.reverse k j then a j * X (Fin.castLE k.isLt.le j) h else 0) →
+      (∀ i : Fin k, S.reverse k i →
+        (∫ h, X (Fin.castLE k.isLt.le i) h * Y h ∂ν) =
+          (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν) → Y =ᵐ[ν] D k
+""",
+)
+
+CDC_PLUS_ZDOT_DERIVATIVE = Claim(
+    name="cdc_plus_zdot_derivative",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP3's expected-partial formula for Ż ([A:321], [A:338], [A:346]) at arbitrary positive real ratios "
+        "with jointly pseudo-Lipschitz moment feedback. When all frozen input maps through the instruction "
+        "are differentiable in their row arguments, Ż equals almost surely the sum over earlier opposite "
+        "uses of their frozen inputs times the expected partial of the program's own unwinding in the "
+        "corresponding Gaussian hat, scaled by the current orientation's variance factor. This is an identity "
+        "of correction functions in the executed limit of cdc_plus_master_real_ratios, including for singular "
+        "Grams. For nonsmooth maps the derivative-free identification is in cdc_plus_zdot_identification."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) (ρ : C → ℝ) {T : ℕ} {L : ℝ} {p : ℕ},
+  VardimReal.FeedbackPLProgram S T L p → (∀ c, 0 < ρ c) → ∀ k : Fin T,
+  (∀ j ≤ k.val, Differentiable ℝ (fun u => S.σ j * S.φ j (fun b => S.alpha ρ b) u)) →
+  S.feedbackDot ρ k =ᵐ[S.feedbackHats ρ T] fun h => ∑ j : Fin k, if S.reverse k j then
+    S.hatScale ρ k * S.hatPartial ρ k (S.feedbackUnwinding ρ k) j *
+      S.feedbackInput ρ (Fin.castLE k.isLt.le j) h else 0
 """,
 )
 
@@ -510,9 +584,12 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
         "executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); "
         "the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so "
         "netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of "
-        "uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. NOT covered: normalisation without eps (only "
-        "locally pseudo-Lipschitz; P71 Thm 2 / Prop 13, in probability at a fixed ratio, not formalised), initial "
-        "arrays, almost-sure convergence."
+        "uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. For locally pseudo-Lipschitz feedback, "
+        "including ε-free normalisation with positive limiting denominators, local_feedback_master_real_ratios "
+        "gives convergence in probability at a fixed ratio. The P72 claims below give moment-free rates and "
+        "almost-sure convergence; `vardim_modes` gives the almost-sure modes for these proportional schedules. "
+        "Initial arrays and almost-sure convergence with feedback remain open. The BP-like specialization with Gaussian initial rows and "
+        "TP2's extended covariance is cdc_bplike_plus_master_real_ratios."
     ),
     terms=(),
     lean_identity="""
@@ -574,14 +651,422 @@ VardimReal.feedbackSpec.φ 2 (fun _ => 0) 0 ≠ VardimReal.feedbackSpec.φ 2 (fu
 """,
 )
 
+VARDIM_FORWARD_RATE = Claim(
+    name="vardim_forward_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For moment-free forward programs with constant initial vectors, P72 Thm 1 gives the pseudo-Lipschitz "
+        "case of TP1 [L:3771] in probability. For each tolerance and order s, the deviation probability is "
+        "O((min n)⁻ˢ) uniformly over positive profiles."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
+  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+  ∃ K : ℝ≥0, ∀ n : C → ℕ, (∀ b, 0 < n b) →
+    VardimReal.law S n {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ -
+      S.realLimit (fun _ => 1) c ψ|} ≤ (K : ℝ≥0∞) * ((VardimReal.minDim n : ℝ≥0∞)⁻¹) ^ s
+""",
+)
+
+VARDIM_COMPLETE_OF_SUMMABLE = Claim(
+    name="vardim_complete_of_summable",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For the forward programs of vardim_forward_rate, suppose one inverse power of the minimum width is "
+        "summable. The deviation probabilities from the ratio-independent limit are summable at every "
+        "positive tolerance (P72 Thm 1)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
+  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+  (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) (ε : ℝ) (hε : 0 < ε),
+  (∑' m, VardimReal.law S (n m) {W | ε ≤
+    |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
+      S.realLimit (fun _ => 1) c ψ|}) ≠ ∞
+""",
+)
+
+VARDIM_AS_OF_SUMMABLE = Claim(
+    name="vardim_as_of_summable",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Under the summability hypothesis of vardim_complete_of_summable, each executed class average "
+        "converges almost surely to its ratio-independent limit. This holds under every coupling of the "
+        "Gaussian matrix draws (P72 Thm 1)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
+  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+  (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
+  {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
+  (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+  ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
+    atTop (𝓝 (S.realLimit (fun _ => 1) c ψ))
+""",
+)
+
+VARDIM_AS_BALANCED_PROFILES = Claim(
+    name="vardim_as_balanced_profiles",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Draw once per profile in a fixed balanced box, with any coupling across profiles. For moment-free "
+        "pseudo-Lipschitz forward programs, class averages converge almost surely, uniformly as the minimum "
+        "width grows (P72 Prop 19)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
+  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (R : ℝ) (hR : 1 ≤ R)
+  {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+  (W : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → VardimReal.WIdx S n.val → ℝ)
+  (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
+  ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ,
+    ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, N ≤ VardimReal.minDim n.val →
+      |VardimReal.empiricalAverage S n.val (VardimReal.execute S n.val (W n ω) T) c ψ -
+        S.realLimit (fun _ => 1) c ψ| < ε
+""",
+)
+
+VARDIM_GAUSSIAN_FORWARD_RATE = Claim(
+    name="vardim_gaussian_forward_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "P72 Thm 1 and repair R2 extend the forward rate to independent Gaussian input rows with arbitrary "
+        "within-class mean and covariance. Pseudo-Lipschitz tests may read those inputs. Their deviation "
+        "probabilities decay at every polynomial order in the minimum width, uniformly over positive "
+        "profiles."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
+  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ} (hf : S.Forward T)
+  (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
+  (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ}
+  (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+  VardimReal.ProfileBound s fun n => I.inputLaw S n
+    {q | ε ≤ |I.inputAverage S φ n c ψ q - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|}
+""",
+)
+
+VARDIM_GAUSSIAN_AS_OF_SUMMABLE = Claim(
+    name="vardim_gaussian_as_of_summable",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For the Gaussian-input forward programs of vardim_gaussian_forward_rate, assume a summable inverse "
+        "power of the minimum width. Native class averages converge almost surely to the encoded limit under "
+        "every coupling of the joint input and matrix laws (P72 Thm 1, R2)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
+  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ} (hf : S.Forward T)
+  (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
+  (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+  (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
+  {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ))
+  (hq : ∀ m, Measurable (q m)) (hlaw : ∀ m, μ.map (q m) = I.inputLaw S (n m)),
+  ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop
+    (𝓝 ((I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)))
+""",
+)
+
+VARDIM_BALANCED_RATE = Claim(
+    name="vardim_balanced_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "P72 Thm 1 gives a rate for the moment-free pseudo-Lipschitz specialization of TP3 [A:356-364], "
+        "allowing transposes and matrix reuse. At each tolerance, deviations from the current profile’s "
+        "prediction have probability O((min n)⁻ˢ) at every order s, uniformly on each balanced box."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
+  (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+  (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
+  ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ,
+    VardimReal.Balanced n R (VardimReal.minDim n) →
+    VardimReal.law S n {W | ε ≤
+      |VardimRate.executedAverage S n c ψ W - S.realLimit (VardimRate.minimumRatios n) c ψ|} ≤
+      ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+""",
+)
+
+VARDIM_BALANCED_COMPLETE = Claim(
+    name="vardim_balanced_complete",
+    used_by="No rule consumes this claim",
+    statement=(
+        "On a balanced schedule, assume one inverse power of the minimum width is summable. The deviation "
+        "probabilities in vardim_balanced_rate are then summable at every positive tolerance, even when the "
+        "ratios oscillate (P72 Thm 1)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
+  (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+  (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hε : 0 < ε),
+  (∑' m, VardimReal.law S (n m) {W | ε ≤ |VardimRate.executedAverage S (n m) c ψ W -
+    S.realLimit (VardimRate.minimumRatios (n m)) c ψ|}) ≠ ⊤
+""",
+)
+
+VARDIM_BALANCED_AS_OF_SUMMABLE = Claim(
+    name="vardim_balanced_as_of_summable",
+    used_by="No rule consumes this claim",
+    statement=(
+        "On the summable schedules of vardim_balanced_complete, the executed average tracks the moving "
+        "real-ratio expectation almost surely. This holds under every coupling of the matrix draws (P72 Thm "
+        "1)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
+  (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+  (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
+  {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
+  (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+  ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω) -
+    S.realLimit (VardimRate.minimumRatios (n m)) c ψ) atTop (𝓝 0)
+""",
+)
+
+VARDIM_SLOW_MIN_NOT_AS = Claim(
+    name="vardim_slow_min_not_as",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP1’s minimum-width assertion [L:3811] is false as an almost-sure statement on its own product "
+        "space [L:4104]. CE18 uses one Gaussian input, and its two-layer ReLU variant tests each width m "
+        "exactly once. For forward pseudo-Lipschitz programs the conclusion holds in probability and almost "
+        "surely under shared innovations (P72 Prop 20)."
+    ),
+    terms=(),
+    lean_identity="""
+StrictMono (fun k => VardimRate.slowMinProfile k false) ∧
+  Tendsto (fun k => min (VardimRate.slowMinProfile k false) (VardimRate.slowMinProfile k true)) atTop atTop ∧
+  ((∀ k, VardimReal.witnessSpec.tr k = false) ∧ Programs.Measurable.Controlled (fun _ : Fin 1 → ℝ => (1 : ℝ)) ∧
+    Programs.Measurable.Controlled (fun u : Fin 2 → ℝ => u 1)) ∧
+  (VardimRate.slowMinTwoSpec.Forward 2 ∧ (∀ k < 2, Programs.Measurable.Controlled (VardimRate.slowMinTwoGate k)) ∧
+    Programs.Measurable.Controlled (fun u : Fin 3 → ℝ => u 2 ^ 2)) ∧
+  (∀ ρ : Bool → ℝ, (∀ c, 0 < ρ c) →
+    (VardimRate.slowMinInputs.encoded VardimReal.witnessSpec (fun _ _ => 1)).realLimit ρ true
+      (VardimRate.slowMinInputs.encodedTest (T := 1) true (fun u => u 1)) = 0 ∧
+    (VardimRate.slowMinInputs.encoded VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate).realLimit ρ false
+      (VardimRate.slowMinInputs.encodedTest (T := 2) false (fun u => u 2 ^ 2)) = 1 / 2) ∧
+  (∀ᵐ ω ∂VardimRate.slowMinProduct VardimReal.witnessSpec, ¬ Tendsto (fun k =>
+    VardimRate.slowMinInputs.inputAverage VardimReal.witnessSpec (fun _ _ => 1) (VardimRate.slowMinProfile k)
+      (T := 1) true (fun u => u 1) (ω k)) atTop (𝓝 0)) ∧
+  (∀ᵐ ω ∂VardimRate.slowMinProduct VardimRate.slowMinTwoSpec, ¬ Tendsto (fun k =>
+    VardimRate.slowMinInputs.inputAverage VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate
+      (VardimRate.slowMinProfile k) (T := 2) false (fun u => u 2 ^ 2) (ω k)) atTop (𝓝 (1 / 2)))
+""",
+)
+
+VARDIM_UNBALANCED_TRANSPOSE_NOT_PROB = Claim(
+    name="vardim_unbalanced_transpose_not_prob",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For an N²-by-N Gaussian matrix, the mean of its fan-in-normalized transpose on ones is standard "
+        "normal at every positive N. It fails to track the zero prediction in probability, showing why TP3 "
+        "[A:311, A:356-364] needs ratio control (P72 CE21)."
+    ),
+    terms=(),
+    lean_identity="""
+(∀ N, 0 < N → MeasurePreserving (VardimRate.onesMatmulAverage true (VardimRate.unbalancedProfile N))
+  (VardimReal.law (VardimRate.onesMatmulSpec true) (VardimRate.unbalancedProfile N))
+  (ProbabilityTheory.gaussianReal 0 1) ∧ VardimRate.unbalancedPrediction N = 0) ∧
+  ¬ Programs.CvP (fun k => VardimReal.law (VardimRate.onesMatmulSpec true) (VardimRate.unbalancedProfile (k + 1)))
+    (fun k W => VardimRate.onesMatmulAverage true (VardimRate.unbalancedProfile (k + 1)) W -
+      VardimRate.unbalancedPrediction (k + 1)) 0
+""",
+)
+
+LOCALIZE_MOMENT_FEEDBACK = Claim(
+    name="localize_moment_feedback",
+    used_by="Ingredient of local_feedback_master_real_ratios. No rule consumes it",
+    statement=(
+        "Projecting scalar reads onto a box of local joint pseudo-Lipschitz regularity gives global "
+        "regularity of the same degree (P71 Prop 13). The original and projected executions agree until exit. "
+        "At fixed positive limiting ratios the exit probability tends to zero."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {T : ℕ} {ρ : C → ℝ} {r L : ℝ} {p : ℕ}
+    {ν : ℕ → ℕ} {n : ℕ → C → ℕ},
+  VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p →
+  (∀ c, 0 < ρ c) → Tendsto ν atTop atTop →
+  (∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) →
+    let α := S.alpha ρ
+    let Q := S.projectMoments α r
+    VardimReal.FeedbackPLProgram Q T (VardimReal.projectedPLConst α T r L p) p ∧
+      Tendsto (fun m => VardimReal.law S (n m) (VardimReal.staysInMomentBox Q T α r (n m))ᶜ) atTop (𝓝 0) ∧
+      ∀ m W, W ∈ VardimReal.staysInMomentBox Q T α r (n m) →
+        VardimReal.execute S (n m) W T = VardimReal.execute Q (n m) W T ∧
+          ∀ b < T, VardimReal.outMoment S (n m) W b = VardimReal.outMoment Q (n m) W b
+""",
+)
+
+LOCAL_FEEDBACK_MASTER_REAL_RATIOS = Claim(
+    name="local_feedback_master_real_ratios",
+    used_by="Fixed-ratio limit for locally pseudo-Lipschitz moment feedback. No rule consumes it",
+    statement=(
+        "At fixed positive ratios, assume measurable feedback locally jointly pseudo-Lipschitz near the "
+        "limiting scalars (P71 Thm 2, TP3 [A:311, A:366-379]). Without a rank hypothesis, scalar moments and "
+        "pseudo-Lipschitz tests of stacked rows converge in probability to their frozen limits. All positive "
+        "empirical absolute powers of scaled inputs and outputs are tight."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {T : ℕ} {ρ : C → ℝ} {r L : ℝ} {p : ℕ}
+    {ν : ℕ → ℕ} {n : ℕ → C → ℕ},
+  VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p →
+  (∀ c, 0 < ρ c) → Tendsto ν atTop atTop →
+  (∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) →
+    VardimReal.FixedRatioFeedbackLimit S T ρ n
+""",
+)
+
+RMS_NORM_LAYER_NORM_REAL_RATIOS = Claim(
+    name="rms_norm_layer_norm_real_ratios",
+    used_by="Nondegenerate witness for local_feedback_master_real_ratios. No rule consumes it",
+    statement=(
+        "Apply a shared matrix to ε-free LayerNorm and RMSNorm of h = Aᵀ1 (P71 Cor 14). At positive limiting "
+        "ratios, the centered variance and mean square of h have the same positive limit ρ_true/ρ_false. The "
+        "fixed-ratio feedback theorem gives both matrix outputs empirical mean square tending to one in "
+        "probability."
+    ),
+    terms=(),
+    lean_identity="""
+∀ (ρ : Bool → ℝ), (∀ c, 0 < ρ c) → ∀ {n : ℕ → Bool → ℕ} {ν : ℕ → ℕ},
+  Tendsto ν atTop atTop → (∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) →
+    VardimReal.normalizationSpec.alpha ρ 2 = ρ true / ρ false ∧
+      VardimReal.normalizationSpec.alpha ρ 3 = ρ true / ρ false ∧
+      Programs.CvP (fun m => VardimReal.law VardimReal.normalizationSpec (n m))
+        (fun m W => VardimReal.empMoment VardimReal.normalizationSpec (n m) W 3 2) 1 ∧
+      Programs.CvP (fun m => VardimReal.law VardimReal.normalizationSpec (n m))
+        (fun m W => VardimReal.empMoment VardimReal.normalizationSpec (n m) W 4 2) 1 ∧
+      VardimReal.FixedRatioFeedbackLimit VardimReal.normalizationSpec 5 ρ n
+""",
+)
+
+UNIFORM_TIGHT_EMPIRICAL_ABS_POWER = Claim(
+    name="uniform_tight_empirical_abs_power",
+    used_by="Ratio-box tail bounds for locally pseudo-Lipschitz feedback. No rule consumes it",
+    statement=(
+        "Assume local joint pseudo-Lipschitz regularity at every normalized ratio in a balanced box (P71 Prop "
+        "17). Each positive empirical absolute power of an output or scaled input is uniformly tight over the "
+        "box. The local radius, constant and degree may depend on the ratio."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {R : ℝ},
+  1 ≤ R →
+  (∀ ρ : C → ℝ, (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) → (∃ c, ρ c = 1) →
+    ∃ (r L : ℝ) (p : ℕ), VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p) →
+  ∀ {k : ℕ}, k < T → ∀ {q : ℝ}, 0 < q → ∀ {δ : ENNReal}, 0 < δ →
+    ∃ B : ℝ, ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minDim N) →
+      VardimReal.law S N {W | B < VardimReal.empiricalAbsPower S N W k q} ≤ δ ∧
+      VardimReal.law S N {W | B < VardimReal.empiricalInputAbsPower S N W k q} ≤ δ
+"""
+)
+
+CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS = Claim(
+    name="cdc_bplike_plus_master_real_ratios",
+    used_by="No rule consumes this claim",
+    statement=(
+        "BP-like VarDim NETSOR⊤⁺ (TP2 [F:520-541], [F:577-636]) with jointly pseudo-Lipschitz input and "
+        "moment maps, including the terminal moment, and no rank hypothesis. Gaussian initial rows are "
+        "independent across classes and of the remaining matrices. Centered readouts are independent of the "
+        "other inputs. Assumes: at every positive width profile the joint flip, with moments recomputed on "
+        "the executed run, almost surely fixes forward inputs and negates transposed inputs. Beyond the readout "
+        "vectors of TP2 defn:BPlike, rd may also mark forward-only weight matrices and negate every entry. "
+        "Along any width sequence normalized by a diverging common scale with positive real class limits, "
+        "the class row laws are Gaussian with TP2's extended covariance and the orientation-adjusted variance. "
+        "Jointly pseudo-Lipschitz tests of a class row with computed moments, pseudo-Lipschitz tests of affine row "
+        "projections, and all computed moments converge in probability and in every integral Lʳ for r ≥ 1. "
+        "Almost-sure convergence, external parameters, initial scalars and tests spanning different classes "
+        "are outside its scope."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T : ℕ}
+  (E : VardimReal.ClassSeeds S D T) (ρ : C → ℝ) {L : ℝ} {p : ℕ},
+  VardimReal.FeedbackPLProgram E.body T L p → E.body.MomentPL T → (∀ c, 0 < ρ c) →
+  ∀ (rd : Fin S.M → Bool), E.BPLike rd →
+  ∀ (n : ℕ → C → ℕ) (w : ℕ → ℕ), Tendsto w atTop atTop →
+  (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
+  let α := E.encoded.alpha ρ
+  E.Covariance ρ ∧
+  (∀ (b : ℕ) (hb : b ≤ T), α b = ∫ u : Fin T → ℝ,
+    E.body.ψ b (fun j : Fin b => α j) (fun i => u (Fin.castLE hb i)) ∂(E.rowLaw ρ (S.momentClass b))) ∧
+  (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+    VardimReal.CvPAndLr.{0} (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+      (fun m q => E.average (n m) q c f) (∫ u : Fin T → ℝ, f (fun b : Fin T => α b) u ∂(E.rowLaw ρ c))) ∧
+  (∀ (c : C) {d : ℕ} (v : Fin d → ℝ) (B : Matrix (Fin d) (Fin T) ℝ) (f : (Fin d → ℝ) → ℝ)
+    {Lf : ℝ} {pf : ℕ}, Limits.PseudoLipschitz f Lf pf →
+    VardimReal.CvPAndLr.{0} (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+      (fun m q => VardimReal.empiricalAverage S (n m) (E.run (n m) q T) c (fun u => f (v + B *ᵥ u)))
+      (∫ z : Fin d → ℝ, f z ∂(Programs.IV.ivRow (d := d) (v + B *ᵥ E.rowMean c) (B * E.rowCov ρ c * Bᵀ)))) ∧
+  ∀ (b : ℕ), b ≤ T → VardimReal.CvPAndLr.{0} (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+    (fun m q => E.moment (n m) q b) (α b)
+""",
+)
+
+CDC_BPLIKE_PLUS_WITNESS = Claim(
+    name="cdc_bplike_plus_witness",
+    used_by="Witness for cdc_bplike_plus_master_real_ratios",
+    statement=(
+        "Place x ~ N(1,1) in the source class and an independent v ~ N(0,1) in the target class. "
+        "The native sampled program g₀ = Wx, θ = mean(x²), g₁ = Wᵀ((1+θ) v g₀) has executed BP parity. "
+        "At every positive target/source ratio r, the scalar limit is 2 and the transpose variance is 18r. "
+        "At widths (m, 2m) the executed θ and mean(g₁²) tend to 2 and 36 in probability and every integral Lʳ."
+    ),
+    terms=(),
+    lean_identity="""
+let E := VardimReal.VarDimWitness.seeds
+let n := fun (m : ℕ) (c : Fin 2) => if c = 0 then m else 2 * m
+(∃ L p, VardimReal.FeedbackPLProgram E.body 4 L p) ∧ E.body.MomentPL 4 ∧
+E.BPLike VardimReal.VarDimWitness.rd ∧
+E.body.φ 3 ![0, 0, 1] ![0, 1, 1] ≠ E.body.φ 3 ![0, 0, 2] ![0, 1, 1] ∧
+(∀ r : ℝ, 0 < r →
+  let ρ : Fin 2 → ℝ := ![1, r]
+  E.Covariance ρ ∧ E.encoded.alpha ρ 2 = 2 ∧ E.rowCov ρ 1 2 2 = 2 ∧
+    E.rowCov ρ 0 3 3 = 18 * r ∧ E.encoded.alpha ρ 4 = 18 * r) ∧
+VardimReal.CvPAndLr (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+  (fun m q => E.moment (n m) q 2) 2 ∧
+VardimReal.CvPAndLr (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+  (fun m q => E.moment (n m) q 4) 36
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
           CDC_CHANNEL_WITNESS, CDC_MASTER_COMMENSURATE, CDC_ZDOT_IDENTIFICATION,
+          CDC_PLUS_ZDOT_IDENTIFICATION, CDC_PLUS_ZDOT_DERIVATIVE,
           CDC_PLUS_MASTER_COMMENSURATE, CDC_MOMENT_FEEDBACK_WITNESS, CDC_SILU_UNIVERSALITY_WITNESS,
           CDC_MASTER_REAL_RATIOS, CDC_PLUS_MASTER_REAL_RATIOS,
-          CDC_PLUS_REAL_RATIO_WITNESS)
+          CDC_PLUS_REAL_RATIO_WITNESS, VARDIM_FORWARD_RATE, VARDIM_COMPLETE_OF_SUMMABLE, VARDIM_AS_OF_SUMMABLE,
+          VARDIM_AS_BALANCED_PROFILES, VARDIM_GAUSSIAN_FORWARD_RATE, VARDIM_GAUSSIAN_AS_OF_SUMMABLE,
+          VARDIM_BALANCED_RATE, VARDIM_BALANCED_COMPLETE, VARDIM_BALANCED_AS_OF_SUMMABLE, VARDIM_SLOW_MIN_NOT_AS,
+          VARDIM_UNBALANCED_TRANSPOSE_NOT_PROB, LOCALIZE_MOMENT_FEEDBACK, LOCAL_FEEDBACK_MASTER_REAL_RATIOS,
+          RMS_NORM_LAYER_NORM_REAL_RATIOS, UNIFORM_TIGHT_EMPIRICAL_ABS_POWER,
+          CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS, CDC_BPLIKE_PLUS_WITNESS)
 EXTRA_THEOREMS = (
+    "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
     "Blocks.RectangularTranspose.deviation_le",
     "Blocks.StackedMLP.flatten_broadcast", "Blocks.StackedMLP.transpose_broadcast",

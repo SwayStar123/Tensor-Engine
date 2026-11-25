@@ -340,7 +340,7 @@ def refit(row):
     widths = [int(w) for w in row["rms"]]
     ratios = [w / widths[0] for w in widths]
     rms = np.array(list(row["rms"].values())).T
-    slope = slope_fit(np.log(ratios), rms.T, 1)
+    slope = slope_fit(np.log(ratios), rms.T, 1, varying=False)     # width at a fixed depth, as `coord` compares it
     fits = []
     for fit in row["low_side"]:
         e, drops = coord.law_arguments(fit)

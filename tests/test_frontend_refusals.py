@@ -336,3 +336,9 @@ def test_a_chunk_of_a_parameter_is_its_indexing_view():
     chunked = derive_for(_trace(lambda m, q, k: F.linear(q, m.q.weight.chunk(2)[0])).graph, ADAM)
     indexed = derive_for(_trace(lambda m, q, k: F.linear(q, m.q.weight[:m.q.weight.shape[0] // 2])).graph, ADAM)
     assert parameterize(chunked, ADAM) == parameterize(indexed, ADAM)
+
+
+def test_a_free_entry_naming_no_module_is_refused():
+    with pytest.raises(FrontendError, match=r"free names \['missing'\]"):
+        trace(lambda w: _Block(w, lambda self, x, y: x + y), TOKENS, (32, 64), {"x": "BTF"},
+              free={"missing": ("width",)})

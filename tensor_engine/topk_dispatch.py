@@ -22,8 +22,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .errors import FrontendError
-from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE, identity_root,
-                     fixed_extent, node_argument, op_key, size_read, storages)
+from .fx_rewrites import inherit_meta
+from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE, fixed_extent,
+                     identity_root, node_argument, op_key, size_read, storages)
 from .primitives.grouped import grouped_linear
 from .primitives.route import route
 
@@ -724,8 +725,10 @@ class _Region:
         graph = self.gm.graph
         pending = [*self.values, *self.owned]
         for sink, target, dense, weight, layout in self.sinks:
+            existing = set(graph.nodes)
             with graph.inserting_before(sink):
-                values = self.emit(dense, {}, replaced)           # (tokens, members, *features)
+                emitted = {}
+                values = self.emit(dense, emitted, replaced)      # (tokens, members, *features)
                 scores = replaced.get(self.scores, self.scores)
                 if self.token_shape != (self.tokens,):
                     scores = graph.call_method("reshape", (scores, self.tokens, self.members))
@@ -736,6 +739,8 @@ class _Region:
                 routed = graph.call_function(route, (scores, values, self.k), options)
                 if layout != (self.tokens,):                       # a sum in another (*tokens, k) layout
                     routed = graph.call_method("reshape", (routed, *self.shape(sink)))
+            copies = {node for part, node in emitted.items() if part.kind not in ("input", "grouped")}
+            inherit_meta(sink, [n for n in graph.nodes if n not in existing | copies])   # a copy keeps its original's
             sink.replace_all_uses_with(routed)
             pending += sink.all_input_nodes
             graph.erase_node(sink)

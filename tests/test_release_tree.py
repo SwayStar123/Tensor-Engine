@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import known_misses
 from tools import release_tree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,6 +154,7 @@ def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path
              "internal/x.md": (0o644, b"private\n"), "lib/a.md": (0o644, b"# a\n"), "lib/b.md": (0o644, b"# b\n")}
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: files)
+    monkeypatch.setattr(known_misses, "MISSES", ())     # the tree's own blockers only
     assert release_tree.main(tmp_path) == code
     written = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert written == ({"README.md", ".gitignore", "tools/run.sh"} if code == 0 else set())
@@ -164,7 +166,6 @@ def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path
 
 
 def test_main_refuses_while_a_release_model_has_a_known_miss(tmp_path, monkeypatch):
-    from tests import known_misses
     files = {"README.md": (0o644, b"readme\n"), ".gitignore": (0o644, b"build/")}
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: files)

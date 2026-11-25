@@ -452,8 +452,9 @@ class Claim:
     def evaluate(self, **inputs: Any) -> Any:
         if self.evaluator is None:
             raise ValueError(f"claim {self.name} has no executable reading")
+        result = self.evaluator(dict(self.constants), **inputs)
         _computed(self)
-        return self.evaluator(dict(self.constants), **inputs)
+        return result
 
     @property
     def scaling_theorem(self) -> str:

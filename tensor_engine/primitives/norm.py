@@ -8,8 +8,9 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL,
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
+                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
+                           NORMALISER_TAIL,
                            SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
@@ -920,7 +921,7 @@ class Orders:
 def _clamped_l2(op, model, x, axes, dims, name, coef, power):
     from ..tp.select import TIED, refuse_untracked
     from ..tp.series import UNDETERMINED, Families, Scalar, Series, l2_clamp_branches, par_even
-    from ..tp.tape import Node
+    from ..tp.tape import Node, Unknown
     import torch
     from ..torch_ops import per_group
 
@@ -933,7 +934,10 @@ def _clamped_l2(op, model, x, axes, dims, name, coef, power):
     def refuse(message):
         decision.append(message)
         model.refuse(message)
-    refuse_untracked(x, refuse, name)
+    if eps > 0 and isinstance(x.noise(), Unknown):     # continuous across its threshold: no jump at the lead
+        model.rests_on(op.output.name, CLAMP_BRANCH_PARTICLES)
+    else:
+        refuse_untracked(x, refuse, name)
     below, branches, ties, unknown = l2_clamp_branches(x.value, square_sum, eps, Scalar(coef, power),
                                                        x.zeros(model.dtype))
     if ties:

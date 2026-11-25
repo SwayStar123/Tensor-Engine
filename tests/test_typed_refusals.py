@@ -13,7 +13,7 @@ from torch import nn
 from experiments.fuzz.graphs import OPTIMIZERS, SWEEP_OPTIMIZERS, build, random_recipe
 from tensor_engine import derive_for, parameterize, validate
 from tensor_engine.calculus import ADAM, SGD
-from tensor_engine.frontend import Traced
+from tensor_engine.frontend import Traced, canonical_graph
 from tensor_engine.graph import Graph
 from tensor_engine.geometry import HYPERP
 from tensor_engine.errors import (REFUSALS, DerivationError, FrontendError, LimitRefusal,
@@ -382,7 +382,7 @@ def test_a_module_returning_a_non_float_tensor_is_an_unsupported_measurement():
 
     model, inputs = Returns(), (torch.randn(2, 4),)
     with pytest.raises(UnsupportedMeasurementError, match="the user's module must return a tensor or a sequence"):
-        validate._ModuleRecorder(model, inputs, Traced(Graph(), {})).run(*inputs)
+        validate._ModuleRecorder(canonical_graph(model, inputs)[0], Traced(Graph(), {})).run(*inputs)
 
 
 def test_an_alibi_buffer_without_a_run_extent_is_a_frontend_error():
