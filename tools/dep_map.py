@@ -657,12 +657,15 @@ def weighted_parts(files: list[str], count: int) -> list[list[str]]:
     """``files`` in ``count`` parts of about equal `tests/file_times.json` seconds (longest first, to the lightest)."""
     table = ROOT / "tests/file_times.json"
     times = json.loads(table.read_text()) if table.exists() else {}
+    def seconds(file):    # a split file's class holds per-test rows
+        rows = times.get(file, {}).values()
+        return sum(sum(row.values()) if isinstance(row, dict) else row for row in rows) or 1.0
     parts = [[] for _ in range(count)]
     loads = [0.0] * count
-    for file in sorted(files, key=lambda f: -sum(times.get(f, {}).values() or [1.0])):
+    for file in sorted(files, key=lambda f: -seconds(f)):
         lightest = loads.index(min(loads))
         parts[lightest].append(file)
-        loads[lightest] += sum(times.get(file, {}).values() or [1.0])
+        loads[lightest] += seconds(file)
     return parts
 
 

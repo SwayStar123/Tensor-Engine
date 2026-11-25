@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 import tests.conftest
-from tools.dep_map import MAX_BEHIND, ROOT, map_select, merge, newest, read_map, written_or_seen
+from tools import dep_map
+from tools.dep_map import MAX_BEHIND, ROOT, map_select, merge, newest, read_map, weighted_parts, written_or_seen
 
 CONFTEST = '''
     import pytest
@@ -354,3 +355,13 @@ def test_select_from_map_collects_every_file_and_deselects_the_unselected(monkey
     narrowed = ["-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--select-from-map", str(path),
                 "--replicas", "reduced", chosen]
     assert pytest.main(narrowed) == pytest.ExitCode.USAGE_ERROR
+
+
+def test_parts_weigh_split_files_by_their_per_test_rows(monkeypatch, tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/file_times.json").write_text(json.dumps(
+        {"tests/test_split.py": {"fast": {"test_a": 6.0, "test_b": 4.0}, "slow": 1.0}, "tests/test_whole.py": {"fast": 8.0},
+         "tests/test_light.py": {"fast": 2.0}}))
+    monkeypatch.setattr(dep_map, "ROOT", tmp_path)
+    assert weighted_parts(["tests/test_light.py", "tests/test_whole.py", "tests/test_split.py", "tests/test_new.py"],
+                          2) == [["tests/test_split.py"], ["tests/test_whole.py", "tests/test_light.py", "tests/test_new.py"]]
