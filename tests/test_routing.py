@@ -316,8 +316,9 @@ def test_a_selection_bias_without_a_buffer_derives_and_refuses_to_execute():
     members = g.dim("members", base_size=4)
     scores = g.input("scores", members, encoding="dense")
     values = g.input("values", (members, g.dim("n", width=1)), encoding="dense")
-    plain = g.route(scores, values, members, g.dim("top", base_size=2), "plain").producer
-    flagged = g.route(scores, values, members, g.dim("top", base_size=2), "flagged", selection_bias=True).producer
+    top = g.dim("top", base_size=2)
+    plain = g.route(scores, values, members, top, "plain").producer
+    flagged = g.route(scores, values, members, top, "flagged", selection_bias=True).producer
     assert executed_bias(plain, None) is None
     with pytest.raises(ValueError) as error:
         executed_bias(flagged, None)
