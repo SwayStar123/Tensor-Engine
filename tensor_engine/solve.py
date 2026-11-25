@@ -8369,40 +8369,48 @@ def _gated_reads(graph: Graph) -> tuple[frozenset[tuple[int, int]], frozenset[tu
     (`Primitive.backward_zero`) and which varies along every growing dim of that input (a matrix, a per-feature gain;
     a growing key dim counts too, the conservative reading). Built: every path reaches a gate through no random
     parameter and no stream op. Behind: some path reaches one past a random parameter (`RANDOM_READER_CLT`)."""
-    from .provenance import cached, zero_at_init     # cycle: provenance imports solve
+    from .provenance import cached     # cycle: provenance imports solve
 
     def compute():
-        consumers: dict[int, list[tuple[Op, int]]] = {}
-        for op in graph.ops:
-            for i, t in enumerate(op.inputs):
-                consumers.setdefault(id(t), []).append((op, i))
-        memo: dict[int, str | None] = {}
-
-        def reach(op: Op, i: int) -> str | None:
-            """"built", "behind" or None (no gate, or a zero parameter that does not gate this input: conservative)."""
-            p = op.param
-            if _in_stream(op):
-                return None
-            if p is not None and zero_at_init(p):
-                growing = {d.name for d in op.inputs[i].dims if d.size.powers}
-                gate = (p.trainable and p.name not in graph.depth_tied
-                        and primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]
-                        and (p.is_matrix or growing <= {d.name for d in p.shape}))
-                return "built" if gate else None
-            if id(op) not in memo:
-                found = [reach(c, j) for c, j in consumers.get(id(op.output), ())]
-                random = p is not None and primitives.differs_at_init(op)
-                memo[id(op)] = ("behind" if any(found) else None) if random else (
-                    "built" if found and all(f == "built" for f in found) else "behind" if "behind" in found else None)
-            return memo[id(op)]
-
+        consumers, memo = _consumers(graph), {}
         out = {"built": set(), "behind": set()}
         for block, reads in _block_reads(graph):
             start = block.stream.producer
             if rules.sum_grows(primitives.of(start).stream_depth(start)):
                 for op in block.ops:
                     for i in range(len(op.inputs)):
-                        if (id(op), i) in reads and (found := reach(op, i)) is not None:
+                        if (id(op), i) in reads and (found := _gate_reach(graph, consumers, memo, op, i)) is not None:
                             out[found].add((id(op), i))
         return frozenset(out["built"]), frozenset(out["behind"])
     return cached(("gated reads",), graph, compute)
+
+
+def _consumers(graph: Graph) -> dict[int, list[tuple[Op, int]]]:
+    """By tensor id, the (op, input index) pairs reading it."""
+    consumers: dict[int, list[tuple[Op, int]]] = {}
+    for op in graph.ops:
+        for i, t in enumerate(op.inputs):
+            consumers.setdefault(id(t), []).append((op, i))
+    return consumers
+
+
+def _gate_reach(graph: Graph, consumers: dict[int, list[tuple[Op, int]]], memo: dict[int, str | None], op: Op,
+                i: int) -> str | None:
+    """What input ``i`` of ``op`` reaches (`_gated_reads`): "built", "behind" or None (no gate, or a zero parameter that
+    does not gate this input: conservative); ``memo``: by op id, what its output reaches."""
+    from .provenance import zero_at_init     # cycle: provenance imports solve
+    p = op.param
+    if _in_stream(op):
+        return None
+    if p is not None and zero_at_init(p):
+        growing = {d.name for d in op.inputs[i].dims if d.size.powers}
+        gate = (p.trainable and p.name not in graph.depth_tied
+                and primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]
+                and (p.is_matrix or growing <= {d.name for d in p.shape}))
+        return "built" if gate else None
+    if id(op) not in memo:
+        found = [_gate_reach(graph, consumers, memo, c, j) for c, j in consumers.get(id(op.output), ())]
+        random = p is not None and primitives.differs_at_init(op)
+        memo[id(op)] = ("behind" if any(found) else None) if random else (
+            "built" if found and all(f == "built" for f in found) else "behind" if "behind" in found else None)
+    return memo[id(op)]

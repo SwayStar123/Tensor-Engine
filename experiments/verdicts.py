@@ -663,19 +663,20 @@ def equivalence_power(delta, spread, seeds, level=LEVEL) -> float:
         return float(integrate.quad(passing, 0, top, limit=200)[0])
 
 
-def seed_count(delta, spread) -> int:
-    """The power rule: the smallest seed count ≥ 2 at which `equivalence_power` ≥ POWER."""
+def powered(delta, spread, seeds) -> Passed:
+    """The power rule at ``seeds``: `equivalence_power` ≥ POWER."""
     if not (delta > 0 and 0 < spread < math.inf):
         raise ValueError(f"no seed count: Δ {delta}, spread {spread}")
+    return equivalence_power(delta, spread, seeds) >= POWER
 
-    def enough(seeds) -> bool:
-        return equivalence_power(delta, spread, seeds) >= POWER
 
+def seed_count(delta, spread) -> int:
+    """The power rule: the smallest seed count ≥ 2 that is `powered`."""
     high = 2    # power rises with the seed count: double, then bisect to the smallest
-    while not enough(high):
+    while not powered(delta, spread, high):
         high *= 2
     low = high // 2
     while high - low > 1:
         middle = (low + high) // 2
-        low, high = (low, middle) if enough(middle) else (middle, high)
+        low, high = (low, middle) if powered(delta, spread, middle) else (middle, high)
     return high

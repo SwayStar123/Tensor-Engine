@@ -3,10 +3,11 @@ the producers on a corrupted measurement or a mutated rule, the assumption check
 refute."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
+from unittest import mock
 
 import pytest
 import torch
@@ -35,6 +36,7 @@ from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
 from tests.test_module_conformance import (EXAMPLE, MODULE_SEEDS, MODULE_SIZES, SDPA_EXAMPLE, AffineMLP, BiaslessMLP,
                                            ReluStack, SharedHeadsAttention, _wrong_reference_on_check)
+from tests.test_bounds_rank import _fed, _measured
 from tests.test_spread_attention_check import Replayed
 from tests.test_use_sum_noncancellation import _module
 
@@ -348,6 +350,38 @@ NOTED = Verification(Level.STATED, stated=("an assumption",))
 MISSED = replace(NOTED, level=Level.CONFORMANCE_FAILED, misses=("param W: off",))
 
 
+@cache
+def _use_count_args(zero_writes: bool):
+    """The arguments of `_verify_use_counts` at the first step of a looped block whose tied W reads the stream
+    (`tests.test_bounds_rank._fed`), its writes zero at init (every layer then reads the stream's start) or not."""
+    with mock.patch.object(validate, "_verify_use_counts", wraps=validate._verify_use_counts) as spy:
+        # the zero writes' shortfall is refused after the count returned it
+        with pytest.raises(UnsupportedMeasurementError) if zero_writes else nullcontext():
+            _measured(_fed(lambda g, c: c, zero_writes=zero_writes), 4, 8)
+    return spy.call_args.args, spy.call_args.kwargs
+
+
+def _use_counts(zero_writes: bool = False):
+    args, kwargs = _use_count_args(zero_writes)
+    return validate._verify_use_counts(*args, **kwargs)
+
+
+USE = torch.ones(3, 4)
+
+
+def _count(graph=None, expected=None, values=lambda t: [USE]):
+    """`_verify_use_counts` on x (4 features) read by W (`_single`): ``values`` records every tensor, 3 rows of x."""
+    graph = graph or _single()
+    return validate._verify_use_counts(graph, expected or {"W": 3}, values, lambda dim: dim.base_size, first=True)
+
+
+def _single(bias: bool = False) -> Graph:
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in", base_size=4)), g.dim("hidden", width=1, base_size=4), "W")
+    g.loss(g.bias(h, "b") if bias else h)
+    return g
+
+
 PLANTS = {
     "tensor_engine.validate:Check.failure": Plant(lambda: OFF.failure(MODULE_SIZES, ERROR_RATE),
                                                   lambda: AT.failure(MODULE_SIZES, ERROR_RATE)),
@@ -437,6 +471,22 @@ PLANTS = {
               lambda: uniform_ids(ids._shipped())),
         Plant(lambda: uniform_ids(ids._shipped(), seeds=0), lambda: uniform_ids(ids._shipped(), seeds=1),
               raises=ValueError)),
+    "tensor_engine.validate:_verify_use_counts": (
+        Plant(lambda: _use_counts(True), _use_counts, fired=bool),
+        Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),
+        Plant(lambda: _count(_single(bias=True), {"W": 3, "b": 1}), lambda: _count(_single(bias=True)),
+              raises=UnsupportedMeasurementError),
+        Plant(lambda: _count(values=lambda t: {}[t.name]), _count, raises=UnsupportedMeasurementError),
+        Plant(lambda: _count(values=lambda t: [USE.long()]), _count, raises=UnsupportedMeasurementError),
+        Plant(lambda: _count(values=lambda t: [USE, USE[:2]]), _count, raises=UnsupportedMeasurementError)),
+    "tensor_engine.validate:_repeats": (
+        Plant(lambda: validate._repeats(USE, [USE[:2], USE.clone()]),
+              lambda: validate._repeats(USE, [USE[:2], 2 * USE])),
+        Plant(lambda: validate._repeats((USE,), [(USE.clone(),)]), lambda: validate._repeats((USE,), []))),
+    "tensor_engine.validate:_repeats.<locals>.same": tuple(
+        Plant(lambda: validate._repeats((USE, USE), [(USE.clone(), USE.clone())]),
+              lambda other=other: validate._repeats((USE, USE), [other]))
+        for other in ((USE,), (USE, 2 * USE), (USE, USE.reshape(1, 3, 4)))),
     "tensor_engine.validate:spread_attention": (
         Plant(*(lambda factor=factor: spread_attention(Replayed(_transformer().derivation, 0.7, factor=factor,
                                                                 rising=True)) for factor in (3.0, 1.0))),
@@ -463,8 +513,5 @@ PLANTS = {
 NOT_CHECKS = {
     "tensor_engine.validate:Deviation.bounded": "whether an offset or a cap is set, a label of the deviation",
     "tensor_engine.validate:counted_uses.<locals>.reads_uses": "whether a rank reading has a uses term, a lookup",
-    "tensor_engine.validate:_repeats": "exact equality with a value seen, a helper counting distinct inputs",
-    "tensor_engine.validate:_repeats.<locals>.same": "exact equality of tensors or tuples of them",
-    "tensor_engine.validate:_deciding.<locals>.decides": "the seed search's predicate; `_deciding` names a count",
     "tensor_engine.verification:credited": "a claim's credit lookup (`claims.credit.BRIDGES`)",
 }

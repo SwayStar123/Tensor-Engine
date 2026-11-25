@@ -7,6 +7,7 @@ import copy
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -19,7 +20,8 @@ from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_rea
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
-from tensor_engine.errors import DerivationError
+from tensor_engine.desiderata import Desideratum
+from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import Reduction
@@ -39,9 +41,11 @@ from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_
                                transform_rule_data)
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
 from tests.plants import Plant
+from tests.plants.engine_rest import V, _alternative
 from tests.test_backward_scale import _square, chain
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
+from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
 from tests.test_frozen_reads import _final
 from tests.test_lineage import _weighted_read
@@ -229,7 +233,54 @@ def _assumed_mean():
     return graph, Assumptions(broadcast_means=((output.name, BroadcastMean(Mono())),))
 
 
+def _sampled_check(check, *, mu: int = 1, grad: int = 1, coupled: str = "weight",
+                   corrupt=lambda certificate, evaluators: None):
+    """``check`` (`solve._verify_sampled_rules` or `_verify_gradients`) on the certified search of mu[weight] <= 1 or
+    >= 5 under <= 3 (`tests.plants.engine_rest._search`), its gradient sampled as mu, against a returned rule of mu
+    width^``mu`` and gradient width^``grad``, ``coupled``'s mu read as sampled (another's: none returned);
+    ``corrupt`` edits the certificate or the evaluators first."""
+    token = solve._gradient_evaluators.set({})
+    try:
+        desideratum = Desideratum("stability", (_alternative(1, 1), _alternative(5, -1)), "a split")
+        certificate = solve._certify_branches([(_alternative(3, 1), "upper")], [V], [V], "width", {}, (desideratum,),
+                                              {V: Fraction(1)}, (("grad[weight]",), lambda label, point: point[0]))
+        corrupt(certificate, solve._gradient_evaluators.get())
+        rule = SimpleNamespace(mu=Mono.of(width=mu), grad=Mono.of(width=grad))
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={f"mu[{coupled}]": "sampled"})
+        return check(derivation, (certificate,))
+    finally:
+        solve._gradient_evaluators.reset(token)
+
+
+def _reach(build, name: str):
+    """What the read of the conditioning vector by ``name`` reaches in HDiT's skeleton (`tests.test_eps_gated`)."""
+    graph = build()
+    op = graph.tensors[name].producer
+    return solve._gate_reach(graph, solve._consumers(graph), {}, op, 0)
+
+
 SOLVE = {
+    "tensor_engine.solve:_verify_sampled_rules": (
+        Plant(lambda: _sampled_check(solve._verify_sampled_rules, coupled="other"),
+              lambda: _sampled_check(solve._verify_sampled_rules), raises=CertificateValidationError),
+        Plant(lambda: _sampled_check(solve._verify_sampled_rules, mu=2),
+              lambda: _sampled_check(solve._verify_sampled_rules), raises=CertificateValidationError)),
+    "tensor_engine.solve:_verify_gradients": tuple(
+        Plant(lambda fault=fault: _sampled_check(solve._verify_gradients, **fault),
+              lambda: _sampled_check(solve._verify_gradients), raises=CertificateValidationError) for fault in (
+            {"coupled": "other"}, {"mu": 2},
+            {"corrupt": lambda certificate, evaluators: evaluators.pop(id(certificate))},
+            {"corrupt": lambda certificate, evaluators: certificate.sample_inputs["grad[weight]"].update({0: 2})},
+            {"corrupt": lambda certificate, evaluators: evaluators.update(
+                {id(certificate): (certificate, lambda label, point: point[0] + 1)})},
+            {"grad": 2})),
+    "tensor_engine.solve:_gate_reach": (
+        Plant(lambda: _reach(lambda: conditioned(True), "enc.W_mod"),
+              lambda: _reach(lambda: conditioned(False), "enc.W_mod")),
+        Plant(lambda: _reach(lambda: conditioned(True), "enc.W_mod"),
+              lambda: _reach(lambda: conditioned(True, tied=("W_mod",)), "enc.W_mod")),
+        Plant(lambda: _reach(lambda: conditioned(False, zero_exits=True), "enc.W_mod"),
+              lambda: _reach(lambda: conditioned(False), "enc.W_mod"))),
     "tensor_engine.solve:_check_gradient_free_rays": (
         Plant(lambda: solve._check_gradient_free_rays(_k_one()), lambda: solve._check_gradient_free_rays(moe_block()),
               raises=DerivationError),
@@ -680,12 +731,12 @@ NOT_CHECKS = {
                                                "caller decides when",
     "tensor_engine.solve:_sampled_readers": "attributes the sampled joint-ray verdicts `_couplings` made to the rules "
                                             "that read them: ownership, no verdict of its own",
-    "tensor_engine.solve:_gated_reads.<locals>.compute.<locals>.reach":
-        "labels a read built, behind or neither by what its forward paths reach",
+    "tensor_engine.solve:_near_identity_checks": "the near-identity requirement labels of an op's change rule, a "
+                                                 "lookup; `_bounds_grown_response` decides",
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
     "tensor_engine.primitives.base:Primitive.added_table": "the default: no fixed table added",
-    "tensor_engine.primitives.base:Primitive.coherence_sign": "the default, constant: an op without its own sign rule "
-                                                              "is read as able to flip signs",
+    "tensor_engine.primitives.base:Primitive.coherence_sign": "the conservative base default, constant: an op "
+                                                              "without its own sign rule is read as able to flip signs",
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",
     "tensor_engine.primitives.base:Primitive.gradient_support": "the default: support undeclared",
     "tensor_engine.primitives.base:Primitive.hidden_after": "the default: what the op does to held entries unknown",
@@ -696,5 +747,6 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
     "tensor_engine.primitives.base:weaker": "the weakest of entry floor labels",
     "tensor_engine.primitives.norm:_feature_group": "a norm statistic's feature group label (fixed or growing)",
-    "tensor_engine.tangent:_checked": "the iterations at which the tangent solver checks its gap (a schedule)",
+    "tensor_engine.tangent:_checked": "the iterations at which `steepest` records its bounds, a cost schedule: the "
+                                      "gap test runs on what is recorded and always at the last iteration",
 }

@@ -1,9 +1,11 @@
 """Plants of the experiments' gates and verdicts: the fuzzer's gate, under-statement judge, mutants and controls, the
-clocks' calibration gates and verdicts, the paired and drift verdicts, release gate 1a.1 and the collected gates."""
+clocks' calibration gates and verdicts, the paired and drift verdicts, the power rules, release gate 1a.1 and the
+collected gates."""
 from __future__ import annotations
 
 import atexit
 import dataclasses
+import hashlib
 import json
 import math
 import random
@@ -15,21 +17,23 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+from scipy import stats
 
 from experiments import verdicts
 from experiments.fuzz import clocks, controls, gate, mutants, run, understate
 from experiments.fuzz.graphs import OPTIMIZERS, build, random_recipe
 from experiments.fuzz.optimum import Slope
 from experiments.fuzz.run import op_kinds
-from experiments.release import analyze, collect, coord, sweep
+from experiments.release import analyze, collect, coord, preprocess, sweep
 from experiments.release.train import NO_EDITS, next_logged
 from tensor_engine import primitives
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.validate import ERROR_RATE, Check, _decides
 from tests.plants import Plant
-from tests.release_coord import MIXES, NOISE, _fit_on, _gram_mix, _mix_reaches, _ratios
+from tests.release_coord import MIXES, NOISE, _coord_args, _fit_on, _gram_mix, _mix_reaches, _ratios
 from tests.test_fuzz_clocks import _rate
 from tests.test_fuzz_gate import slope, synthetic
 from tests.test_fuzz_understate import entry_of, reproducer_of, verdict
@@ -38,8 +42,6 @@ from tests.test_release_paired import AXIS, ENDS, GRID, TAU, drifting_seeds
 from tests.test_release_tools import _data_records, _environment_payload, _passing_parity, _synthetic_small_run
 
 NOT_CHECKS = {
-    "experiments.verdicts:seed_count.<locals>.enough": "the power rule's bisection predicate; `seed_count` decides "
-                                                       "nothing, `equivalence_power` computes",
     "experiments.fuzz.mutants:_recover": "a pool worker's wrapper of `recover` (planted) on a task tuple",
     "experiments.fuzz.controls:grows": "whether a dim grows along some axis: a structural predicate of the patterns",
     "experiments.fuzz.controls:copies_read_alike.<locals>.alike":
@@ -715,6 +717,57 @@ PRESENT = (    # (required item, its curve's key, a key it is not)
 )
 
 
+# ----- the power rules: how many seeds are powered evidence --------------------------------------------------------
+
+def _power_bounds(delta: float, spread: float, seeds: int) -> tuple[float, float]:
+    """Bounds on TOST's power at a true difference 0 from the sample sd's χ² law, apart from `equivalence_power`'s
+    integral: the pass chance g(S) falls in S, so F(s) + (1 − F(s)) g(s) ≥ power ≥ F(s) g(s) at every quantile s."""
+    df = seeds - 1
+    u = np.linspace(1e-6, 1 - 1e-6, 2001)
+    sd = spread * np.sqrt(stats.chi2.ppf(u, df) / df)
+    passing = np.clip(2 * stats.norm.cdf(math.sqrt(seeds) * delta / spread
+                                         - stats.t.isf(verdicts.LEVEL, df) * sd / spread) - 1, 0, None)
+    return float(np.min(u + (1 - u) * passing)), float(np.max(u * passing))
+
+
+@cache
+def _bracket() -> tuple[int, int]:
+    """At Δ = spread: the most seeds `_power_bounds` puts below POWER, and the fewest it puts at or above it."""
+    bounds = {seeds: _power_bounds(1.0, 1.0, seeds) for seeds in range(2, 40)}
+    return (max(n for n, (high, _) in bounds.items() if high < verdicts.POWER),
+            min(n for n, (_, low) in bounds.items() if low >= verdicts.POWER))
+
+
+def _fewest_deciding(required: int, missing: int, rate: float) -> int:
+    """The fewest seeds at which as many as ``missing`` of ``required`` coordinates zero at every seed by chance at
+    ``rate`` is below ERROR_RATE: the binomial tail in closed form."""
+    def tail(seeds):
+        p = rate ** seeds
+        return 1 - sum(math.comb(required, k) * p ** k * (1 - p) ** (required - k) for k in range(missing))
+    return next(seeds for seeds in range(1, 100) if tail(seeds) < ERROR_RATE)
+
+
+def _conformance(measure) -> tuple[list, str | None]:
+    """`coord.conformance_checks` of llama's engine arm, measured by ``measure``."""
+    with mock.patch.object(coord, "engine_conformance", measure):
+        return coord.conformance_checks(_coord_args(), [128, 256, 512], range(5, 8))
+
+
+def _measured(cfg, **options) -> dict:
+    return {"width": [Check("forward", "ok", 0.0, 0.1, 0.05, 2)]}
+
+
+def _verified(change: str | None = None):
+    """`preprocess.verify` of one 4-token shard its manifest entry matches, or (``change``) whose file is missing,
+    whose entry lists a token more, or whose last byte is flipped."""
+    data, content = _scratch(), bytes(range(8))
+    entry = {"file": "train_0.bin", "tokens": 4 + (change == "size"), "sha256": hashlib.sha256(content).hexdigest()}
+    if change != "missing":
+        (data / entry["file"]).write_bytes(content[:-1] + bytes([content[-1] ^ 0x80]) if change == "flip" else content)
+    (data / "manifest.json").write_text(json.dumps({"splits": {"train": [entry]}}))
+    return preprocess.verify(data)
+
+
 PLANTS = {
     "experiments.fuzz.gate:Gate.judge": Plant(lambda: gate.CALIBRATED.judge(_quantities(0.5)),
                                               lambda: gate.CALIBRATED.judge(_quantities(0.0)), fired=_fires),
@@ -1090,4 +1143,21 @@ PLANTS = {
         Plant(lambda: _stage2(select=lambda row: _w_256(row) and row["seed"] == 2 and row["log2_lr"] == -7.5,
                               change=lambda row: DIVERGED),
               _stage2, fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "PASS"), slow=True)),
+    "experiments.verdicts:powered": (
+        Plant(lambda: verdicts.powered(1.0, 1.0, _bracket()[0]), lambda: verdicts.powered(1.0, 1.0, _bracket()[1])),
+        Plant(lambda: verdicts.powered(0.0, 1.0, 20), lambda: verdicts.powered(1.0, 1.0, 20), raises=ValueError),
+        Plant(lambda: verdicts.powered(1.0, 0.0, 20), lambda: verdicts.powered(1.0, 1.0, 20), raises=ValueError),
+        Plant(lambda: verdicts.powered(1.0, math.inf, 20), lambda: verdicts.powered(1.0, 1.0, 20), raises=ValueError)),
+    "tensor_engine.validate:_decides": tuple(
+        Plant(lambda m=missing: _decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5) - 1),
+              lambda m=missing: _decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5)))
+        for missing in (1, 2)),
+    "experiments.release.coord:conformance_checks": Plant(
+        lambda: _conformance(_measurement_fails), lambda: _conformance(_measured),
+        fired=lambda found: found == ([], "RuntimeError: CUDA out of memory"),
+        silent=lambda found: found[1] is None and len(found[0]) == 1),
+    "experiments.release.preprocess:verify": (
+        Plant(lambda: _verified("missing"), _verified),
+        Plant(lambda: _verified("size"), _verified),
+        Plant(lambda: _verified("flip"), _verified)),
 }

@@ -1,6 +1,7 @@
 """Planted faults of the frontend's checks: the traced graph against the model and builds it was traced from."""
 from __future__ import annotations
 
+import copy
 import functools
 import threading
 from dataclasses import replace
@@ -11,7 +12,7 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive, frontend, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
@@ -199,6 +200,98 @@ def _export_error(module) -> Exception:
     raise AssertionError(f"{module.__name__} exported")
 
 
+class _Shifted(nn.Module):
+    """A linear map, a buffer added to its output, a readout; the buffer and one bias also under a second name."""
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(32, width)
+        self.register_buffer("shift", torch.ones(width))
+        self.register_parameter("bias_alias", self.fc.bias)
+        self.head = nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.head(self.fc(x) + self.shift)
+
+
+@functools.cache
+def _graph_check():
+    """The arguments of the graph check's run on `_Shifted` (traced, float64 module, engine, inputs, fx graph,
+    records)."""
+    with mock.patch.object(frontend, "_run_check_graph", wraps=frontend._run_check_graph) as spy:
+        trace(_Shifted, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
+    return spy.call_args.args
+
+
+def _module(change=lambda model: None) -> nn.Module:
+    """The graph check's float64 copy of `_Shifted`, changed in place by ``change``."""
+    model = copy.deepcopy(_graph_check()[1])
+    change(model)
+    return model
+
+
+def _loaded(load, change=lambda model: None, aliases=None):
+    """``load`` (the graph check's buffer or parameter loader) from `_module(change)`, the trace's ``aliases`` added."""
+    traced, _, engine, *_ = _graph_check()
+    traced = replace(traced, aliases={**traced.aliases, **(aliases or {})})
+    return load(traced, _module(change), engine)
+
+
+def _drop(*names: str):
+    def change(model):
+        for name in names:
+            for table in (model._buffers, model._parameters, model._modules):
+                table.pop(name, None)
+    return change
+
+
+def _aliased(offset: float):
+    """The buffer registered again as ``again``, ``offset`` added."""
+    return lambda model: model.register_buffer("again", model.shift + offset)
+
+
+def _rerun(model=None, inputs=None):
+    traced, checked, engine, given, gm, recorded = _graph_check()
+    return frontend._run_check_graph(traced, model or checked, engine, inputs or given, gm, recorded)
+
+
+def _rerouted(outputs):
+    """The `_Shifted` trace with the graph check's module outputs replaced by ``outputs(model, inputs, outputs)``."""
+    real = frontend._run_check_graph
+
+    def run(traced, model, engine, inputs, gm, recorded):
+        module_outputs, engine_outputs = real(traced, model, engine, inputs, gm, recorded)
+        return outputs(model, inputs, module_outputs), engine_outputs
+    with mock.patch.object(frontend, "_run_check_graph", run):
+        return trace(_Shifted, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
+
+
+def _detached_input(model, inputs, outputs):
+    """The module's outputs on its inputs detached: no gradient reaches them."""
+    return [model(*(x.detach() for x in inputs))]
+
+
+def _bent_gradient(model, inputs, outputs):
+    """The module's outputs plus a term zero in value whose gradient in fc.weight is not."""
+    square = model.fc.weight.square().sum()
+    return [outputs[0] + (square - square.detach())]
+
+
+def _balled(change=lambda stored: None):
+    """The max_norm table's trace (`tests.test_embedding_max_norm`), ``change`` applied to the engine's stored rows
+    before the constrained parameters are compared."""
+    real = frontend._compare_check_constrained_parameters
+
+    def compare(traced, parameters, engine, members):
+        with torch.no_grad():
+            change(engine.params["embed.weight__0"])
+        return real(traced, parameters, engine, members)
+    with mock.patch.object(frontend, "_compare_check_constrained_parameters", compare):
+        return _table_trace(max_norm=0.5)
+
+
+VALUE = torch.tensor([[1.0, -2.0], [3.0, 4.0]], dtype=torch.float64)
+
+
 PLANTS = {
     "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
                                                  for fault in (*GRAPH_CHECK_FAULTS, _forward_without_inputs)),
@@ -229,6 +322,41 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.rms_exponent_drift": (
         Plant(fault=lambda: _drift([1.0, 1.015]), clean=lambda: _drift([1.0, 1 + 1e-8])),
         Plant(fault=lambda: _drift([0.0, 1.0]), clean=lambda: _drift([0.0, 0.0]))),
+    "tensor_engine.frontend:_load_check_buffers": (
+        Plant(lambda: _loaded(frontend._load_check_buffers, _drop("shift")),
+              lambda: _loaded(frontend._load_check_buffers), raises=FrontendError),
+        Plant(lambda: _loaded(frontend._load_check_buffers, _aliased(1.0), aliases={"again": "shift"}),
+              lambda: _loaded(frontend._load_check_buffers, _aliased(0.0), aliases={"again": "shift"}),
+              raises=FrontendError)),
+    "tensor_engine.frontend:_load_check_parameters": (
+        Plant(lambda: _loaded(frontend._load_check_parameters, _drop("head")),
+              lambda: _loaded(frontend._load_check_parameters), raises=FrontendError),
+        Plant(lambda: _loaded(frontend._load_check_parameters, lambda model: model.register_parameter(
+            "bias_alias", nn.Parameter(model.fc.bias.detach() + 1))),
+              lambda: _loaded(frontend._load_check_parameters), raises=FrontendError),
+        Plant(lambda: _loaded(frontend._load_check_parameters, lambda model: setattr(
+            model.fc, "weight", nn.Parameter(torch.zeros(17, 32, dtype=torch.float64)))),
+              lambda: _loaded(frontend._load_check_parameters), raises=FrontendError)),
+    "tensor_engine.frontend:_build_check_graph": Plant(
+        lambda: frontend._build_check_graph(_graph_check()[0], _module(_drop("head"))),
+        lambda: frontend._build_check_graph(_graph_check()[0], _module()), raises=FrontendError),
+    "tensor_engine.frontend:_run_check_graph": (
+        Plant(lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
+        Plant(lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError)),
+    "tensor_engine.frontend:_compare_check_outputs": (
+        Plant(lambda: frontend._compare_check_outputs([VALUE], [VALUE, VALUE]),
+              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError),
+        Plant(lambda: frontend._compare_check_outputs([VALUE], [2 * VALUE]),
+              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError)),
+    "tensor_engine.frontend:_compare_check_tensor": tuple(
+        Plant(lambda graph=graph: frontend._compare_check_tensor(VALUE, graph, "output", 4.0),
+              lambda: frontend._compare_check_tensor(VALUE, VALUE + 1e-14, "output", 4.0), raises=FrontendError)
+        for graph in (VALUE + 1e-6, VALUE.reshape(1, 4), VALUE.clone().fill_(float("nan")))),
+    "tensor_engine.frontend:_compare_check_gradients": tuple(
+        Plant(lambda outputs=outputs: _rerouted(outputs), lambda: _rerouted(lambda model, inputs, outputs: outputs),
+              raises=FrontendError) for outputs in (_detached_input, _bent_gradient)),
+    "tensor_engine.frontend:_compare_check_constrained_parameters": Plant(
+        lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError),
     "tensor_engine.frontend:_data_dependent_branch": Plant(
         fault=lambda: _data_dependent_branch(_export_error(_Branch)),
         clean=lambda: _data_dependent_branch(_export_error(_TwoInputs))),

@@ -675,9 +675,9 @@ def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float
             for name, g in counted.items()}
 
 
-def _repeats(value, seen) -> bool:
+def _repeats(value, seen) -> Fired:
     """Whether ``value`` (a tensor or array, or a tuple of them) equals one of ``seen`` exactly, shape included."""
-    def same(a, b) -> bool:
+    def same(a, b) -> Fired:
         if isinstance(a, tuple):
             return len(a) == len(b) and all(map(same, a, b))
         return a.shape == b.shape and bool((a == b).all())
@@ -2160,19 +2160,22 @@ def _chance_tail(reads: np.ndarray, rate: float, missing: int) -> float:
     return max(0.0, 1.0 - float(below.sum()))
 
 
+def _decides(required: int, missing: int, rate: float, level: float, seeds: int) -> Passed:
+    """Whether ``missing`` of ``required`` coordinates zero at each of ``seeds`` seeds would be below ``level`` by
+    chance at ``rate``."""
+    return _chance_tail(np.full(required, seeds), rate, missing) < level
+
+
 def _deciding(required: int, missing: int, rate: float, level: float, read: int) -> str:
-    """The fewest seeds beyond ``read`` at which ``missing`` of ``required`` coordinates zero at each would be below
-    ``level`` by chance at ``rate``."""
+    """The fewest seeds beyond ``read`` that `_decides`."""
     if rate >= 1:
         return "no number of seeds decides"
-
-    def decides(s) -> bool:
-        return _chance_tail(np.full(required, s), rate, missing) < level
     lo, hi = read, read + 1
-    while not decides(hi):
+    while not _decides(required, missing, rate, level, hi):
         lo, hi = hi, 2 * hi
     while hi - lo > 1:
-        lo, hi = (lo, (lo + hi) // 2) if decides((lo + hi) // 2) else ((lo + hi) // 2, hi)
+        middle = (lo + hi) // 2
+        lo, hi = (lo, middle) if _decides(required, missing, rate, level, middle) else (middle, hi)
     return f"{hi} seeds decide"
 
 

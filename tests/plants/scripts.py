@@ -1,4 +1,5 @@
-"""Plants of the experiment scripts' own checks: provenance refusals, report gates and numerical self-checks."""
+"""Plants of the experiment scripts' own checks: provenance refusals, report gates, registered readings and numerical
+self-checks."""
 from __future__ import annotations
 
 import dataclasses
@@ -12,11 +13,13 @@ from types import SimpleNamespace
 from unittest import mock
 
 import torch
+from scipy.integrate import IntegrationWarning
 
 import experiments.hf_pergroup as hp
 import experiments.hf_transfer as h
-from experiments import (coord_check_axes, coupled_optimum, coupled_widths, frontier_mhc_depth, hdit_transfer,
-                         p06_jupiter, p37_checks, precision_lint, precision_stagnation, tp_engine_check)
+from experiments import (activation_readout_bracket, coord_check_axes, coupled_optimum, coupled_widths, damping_regime,
+                         frontier_mhc_depth, hdit_transfer, p06_jupiter, p37_checks, precision_lint, precision_rounding,
+                         precision_stagnation, tp_engine_check)
 from experiments.demos import kappa_check
 from experiments.fuzz import gate, graphs, optimum, run
 from experiments.hdit_jupiter import pin, stage
@@ -31,6 +34,8 @@ from tensor_engine.sde import Undetermined
 from tests.plants import Plant
 from tests.plants.experiments import _fires, _quantities
 from tests.test_fuzz_optim import synthetic
+from tests.experiment_helpers import TOY, toy_bases
+from tests.test_damping_regime import RS, _runs
 from tests.test_hf_pergroup import P, now, write_phase_a
 
 
@@ -160,7 +165,8 @@ def _outcomes(fail: str | None):
 
     recipe = graphs.random_recipe(random.Random(13))
     patch = {"build": ("build", crash), "derive": ("derive_for", crash), "refused": ("build", refuse)}.get(fail)
-    call = lambda: graphs.check(recipe, (ADAM,))  # noqa: E731
+    def call():
+        return graphs.check(recipe, (ADAM,))
     return call() if patch is None else _patched(graphs, *patch, call)
 
 
@@ -212,7 +218,8 @@ def _tp(slowed: bool):
         rules = parameterize(d, o)
         return {**rules, "W_h1": dataclasses.replace(rules["W_h1"], lr=rules["W_h1"].lr + Mono.of(width=-1))}
 
-    call = lambda: tp_engine_check.check("mlp", "adam", 2, 16, 64, 0)  # noqa: E731
+    def call():
+        return tp_engine_check.check("mlp", "adam", 2, 16, 64, 0)
     return _patched(tp_engine_check, "parameterize", wrong, call) if slowed else call()
 
 
@@ -313,7 +320,8 @@ def _elementwise(a, b):
 
 
 def _level_mc(threshold_scale: float = 1.0, reps: int = 1000):
-    scaled = lambda eta, p, n: threshold_scale * lack_of_fit_threshold(eta, p, n)  # noqa: E731
+    def scaled(eta, p, n):
+        return threshold_scale * lack_of_fit_threshold(eta, p, n)
     return _p37(lambda: p37_checks.check_level_mc(reps), "lack_of_fit_threshold", scaled)
 
 
@@ -328,6 +336,92 @@ def _all(record) -> bool:
 
 def _record_refuted(record) -> bool:
     return not all(record.values())
+
+
+# ---------------------------------------------------------------- registered readings and numerical gates
+
+def _registered(prediction: str, configurations: dict, steps: int = 1, params=("W_q",), engine=None) -> list:
+    """`damping_regime.registered_checks` of ``prediction`` alone on synthetic power-law runs
+    (`tests/test_damping_regime.py`)."""
+    criterion = damping_regime.REGISTERED[prediction]
+    with mock.patch.object(damping_regime, "REGISTERED", {prediction: criterion}):
+        return damping_regime.registered_checks(criterion["case"], SimpleNamespace(params=params), configurations, RS,
+                                                steps, engine)
+
+
+def _outcome(outcome: str):
+    return lambda checks: checks[0][1] == outcome
+
+
+ADAM_02 = ("adam", 0.02, 1.0)
+
+
+def _damping(prediction: str, fault: dict, clean: dict, outcome: str = damping_regime.FAIL,
+             fault_steps: int | None = None, **options) -> Plant:
+    """A plant of ``prediction``: its fault runs (at ``fault_steps``, if given) read ``outcome``, clean ones pass."""
+    steps = options.pop("steps", 1)
+    return Plant(lambda: _registered(prediction, fault, fault_steps or steps, **options),
+                 lambda: _registered(prediction, clean, steps, **options), fired=_outcome(outcome),
+                 silent=_outcome(damping_regime.PASS))
+
+
+def _lr_pair(low: list, high: list, key: str = "dg:W_q") -> dict:
+    return {ADAM_02: _runs(**{key: low}), ("adam", 0.1, 1.0): _runs(**{key: high})}
+
+
+def _small_eps(**series) -> dict:
+    return {ADAM_02: _runs(), ("adam", 0.02, 1e-6): _runs(**series)}
+
+
+def _muon(score: float, high: float) -> dict:
+    return {ADAM_02: _runs(), ("muon", 0.02, 1.0): _runs(**{"change:scores": [(1, score)], "u:W_q": [(1, 0)]}),
+            ("muon", 0.02, 1e4): _runs(**{"u:W_q": [(1, high)]})}
+
+
+def _base(**series) -> dict:
+    return {ADAM_02: _runs(**{f"{key}:gate.base_pre": values for key, values in series.items()})}
+
+
+STEADY = [(1, -1.0)] * 10        # dg:W_q's tail slope -1 at steps 2-10
+
+
+@cache
+def _toy_engine() -> hdit_transfer.Derived:
+    with mock.patch.object(hdit_transfer, "engine_bases", toy_bases):
+        return hdit_transfer.derive_engine(TOY)
+
+
+def _engine_check(edit=lambda report: report) -> str:
+    """`hdit_transfer.engine_check` of a toy-protocol directory whose engine.txt is the toy derivation's report,
+    ``edit``ed (the derivation is the cached toy one)."""
+    derived = _toy_engine()
+    with TemporaryDirectory() as root, mock.patch.object(hdit_transfer, "derive_engine", lambda p: derived):
+        (Path(root) / "protocol.json").write_text(json.dumps(dataclasses.asdict(TOY)))
+        (Path(root) / "engine.txt").write_text(edit(derived.report))
+        return hdit_transfer.engine_check(root)
+
+
+def _claims(vs_engine: bool | None, vs_sp: bool | None) -> str | None:
+    return h.diagnostic_reading({"equivalent": vs_engine}, {"equivalent": vs_sp})
+
+
+def _reads(reading: str | None):
+    """(fired, silent) readers: the verdict is ``reading``, or not."""
+    return {"fired": lambda r: r == reading, "silent": lambda r: r != reading}
+
+
+ROWS = [{"mc_z": 1.0, "null": 0.0, "sr_exact": 1.0, "sr_bound": 2.0}] * 2
+MEASURED = {"ratio": (0.5, 0.1, 0.5), "weight": (0.0, 0.1, 0.0), "update": (0.5, 0.1, 0.5),
+            "diffusion": (0.0, 0.1, 0.0)}
+
+
+def _cell(**change) -> list[str]:
+    """`precision_rounding.cell_check` of two seeds' rows, the last with ``change``."""
+    return precision_rounding.cell_check(("W", 64, 16), [ROWS[0], {**ROWS[1], **change}])
+
+
+def _slope(got: float) -> str | None:
+    return precision_rounding.slope_check("W", "width", {**MEASURED, "ratio": (got, 0.1, 0.5)}, 512, 1.0)
 
 
 PLANTS = {
@@ -488,14 +582,74 @@ PLANTS = {
     "experiments.p37_checks:check_cone_counterexample": Plant(
         lambda: _p37(p37_checks.check_cone_counterexample, "comb", lambda n, k: int(k == 0)),
         lambda: _p37(p37_checks.check_cone_counterexample), fired=_record_refuted, silent=_all),
+    "experiments.activation_readout_bracket:_quad_checked": Plant(
+        lambda: activation_readout_bracket._quad_checked(lambda x: 1 / x, 0, 1),
+        lambda: activation_readout_bracket._quad_checked(lambda x: x * x, 0, 1), raises=IntegrationWarning),
+    "experiments.damping_regime:registered_checks": (
+        _damping("P1.1", {ADAM_02: _runs(**{"u:W_q": [(1, -1.0)]})}, {ADAM_02: _runs(**{"u:W_q": [(1, -1.5)]})}),
+        _damping("P2.1", {ADAM_02: _runs(**{"u:k_norm": [(1, 0.0)]})}, {ADAM_02: _runs(**{"u:k_norm": [(1, -0.5)]})},
+                 params=("k_norm",), engine={"k_norm": {"update": [-0.5]}}),
+        _damping("P1.2", {ADAM_02: _runs(**{"dg:W_q": STEADY[:5] + [(1, 0.0)] + STEADY[6:]})},
+                 {ADAM_02: _runs(**{"dg:W_q": STEADY})}, steps=10),
+        _damping("P1.2", {ADAM_02: _runs(**{"dg:W_q": STEADY})}, {ADAM_02: _runs(**{"dg:W_q": STEADY})},
+                 damping_regime.NOT_EVALUATED, fault_steps=9, steps=10),
+        _damping("P1.3", _lr_pair([(0, 0), (1, -1)], [(0, 0), (8, -1)]), _lr_pair([(0, 0), (1, -1)], [(0, 0), (5, -1)]),
+                 steps=2),
+        _damping("P1.3", _lr_pair([(0, 0), (1, -1)], [(0, 0), (5, -1)]), _lr_pair([(0, 0), (1, -1)], [(0, 0), (5, -1)]),
+                 damping_regime.NOT_EVALUATED, fault_steps=1, steps=2),
+        _damping("P1.5", _small_eps(**{"u:W_q": [(1, 0)], "change:scores": [(1, 0)]}),
+                 _small_eps(**{"u:W_q": [(1, -1)], "change:scores": [(1, 0)]})),
+        _damping("P1.5", _small_eps(**{"u:W_q": [(1, -1)], "change:scores": [(1, 1)]}),
+                 _small_eps(**{"u:W_q": [(1, -1)], "change:scores": [(1, 0)]})),
+        _damping("P2.3", _small_eps(**{"u:k_norm": [(1, 1)]}), _small_eps(**{"u:k_norm": [(1, 0)]}),
+                 params=("k_norm",)),
+        _damping("P1.6", _muon(0.5, -0.5), _muon(0, -0.5)),
+        _damping("P1.6", _muon(0, 0), _muon(0, -0.5)),
+        _damping("P3.3", _lr_pair([(1, 0), (1, 0), (1, -1.5)], [(1, 0), (1, 0), (1, -2.0)], "dg:gate.base_pre"),
+                 _lr_pair([(1, 0), (1, 0), (1, -1.5)], [(1, 0), (1, 0), (1, -0.5)], "dg:gate.base_pre"),
+                 steps=3, params=("gate.base_pre",)),
+        _damping("P3.1", _base(dg=[(1, 0), (1, 1), (1, 0.2), (1, 1)], g=[(1, 0)]),
+                 _base(dg=[(1, 0), (1, 1), (1, 1), (1, 1)], g=[(1, 0)]), steps=4, params=("gate.base_pre",)),
+        _damping("P3.2", _base(dg=[(1, 0), (1, 0), (3, 0)]), _base(dg=[(1, 0), (1, 0), (2, 0)]), steps=3,
+                 params=("gate.base_pre",)),
+        _damping("P3.2", _base(dg=[(1, 0), (0, 0), (2, 0)]), _base(dg=[(1, 0), (1, 0), (2, 0)]),
+                 damping_regime.NOT_EVALUATED, steps=3, params=("gate.base_pre",))),
+    "experiments.hdit_transfer:engine_check": Plant(
+        lambda: _engine_check(lambda report: report + "- a rule the pinned derivation adds\n"), _engine_check,
+        fired=lambda text: "--- pinned" in text,
+        silent=lambda text: text.count(": identical") == len(hdit_transfer.REPORT_SECTIONS), slow=True),
+    "experiments.hf_transfer:diagnostic_reading": (
+        Plant(lambda: _claims(False, True), lambda: _claims(True, True), **_reads("accounts")),
+        Plant(lambda: _claims(True, False), lambda: _claims(False, False), **_reads("does not account")),
+        Plant(lambda: _claims(None, True), lambda: _claims(False, True), **_reads(None))),
+    "experiments.hf_pergroup:reading": (
+        Plant(lambda: hp.reading(None, True, True), lambda: hp.reading(True, True, True), **_reads(None)),
+        Plant(lambda: hp.reading(False, True, True), lambda: hp.reading(True, True, True),
+              **_reads("gap not reproduced")),
+        Plant(lambda: hp.reading(True, True, True), lambda: hp.reading(True, True, False),
+              **_reads("per-role base constants, and they transfer")),
+        Plant(lambda: hp.reading(True, True, False), lambda: hp.reading(True, False, False),
+              **_reads("per-role lr, width-dependent")),
+        Plant(lambda: hp.reading(True, False, False), lambda: hp.reading(True, False, True),
+              **_reads("not per-role lr: init or interactions"))),
+    "experiments.precision_rounding:cell_check": (
+        Plant(lambda: _cell(mc_z=-6.0), _cell), Plant(lambda: _cell(null=1e-12), _cell),
+        Plant(lambda: _cell(sr_exact=2.5), _cell), Plant(lambda: _cell(mc_z=math.nan), _cell)),
+    "experiments.precision_rounding:level_check": (
+        Plant(lambda: precision_rounding.level_check("W", "meas/pred", 0.4, 0.1, 3.0, 0.8),
+              lambda: precision_rounding.level_check("W", "meas/pred", 0.2, 0.1, 3.0, 0.8)),
+        Plant(lambda: precision_rounding.level_check("W", "meas/pred", math.nan, 0.1, 3.0, 0.8),
+              lambda: precision_rounding.level_check("W", "meas/pred", -0.2, 0.1, 3.0, 0.8))),
+    "experiments.precision_rounding:slope_check": (
+        Plant(lambda: _slope(0.9), lambda: _slope(0.8)), Plant(lambda: _slope(math.nan), lambda: _slope(0.2))),
 }
 
 NOT_CHECKS = {
     "experiments.coord_check_axes:Fit.check": "builds the `validate.Check` its gate judges",
     "experiments.xarch_coord_check:canonical": "a module name comparable across sizes",
     "experiments.hf_transfer:paired_line": "formats a paired comparison",
-    "experiments.hf_transfer:diagnostic_reading": "names the registered reading of two `equivalent` verdicts decided "
-                                                  "upstream",
-    "experiments.hf_pergroup:reading": "names the registered reading of three gap verdicts decided upstream",
-    "experiments.precision_rounding:main.<locals>.check": "appends a failure its caller decided",
+    "experiments.spectral_view:sinkhorn_checks": "measures Sinkhorn's log-Jacobians and invariance defects; "
+                                                 "`tests/test_spectral_view.py` judges them",
+    "experiments.spectral_view:column_sum_checks": "measures the S5b lemmas' residuals; `tests/test_spectral_view.py` "
+                                                   "judges them",
 }
