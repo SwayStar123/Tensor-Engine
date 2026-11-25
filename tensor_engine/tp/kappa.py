@@ -44,7 +44,8 @@ from dataclasses import dataclass, field, replace
 import torch
 from scipy import optimize, stats
 
-from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
+from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_GAUSSIAN_ENTRIES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS,
+                           KAPPA_SAMPLING_NORMAL,
                            KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Op
@@ -55,7 +56,7 @@ from ..torch_ops import ENCODINGS
 from ..torch_optim import DEFAULT_EPS
 from ..param_geometry import param_geometry
 from ..primitives import of
-from ..primitives.base import PARAM
+from ..primitives.base import PARAM, sign_symmetric_draw, unknown_value
 from ..primitives.linear import executes_plain_linear
 from ..solve import upstream_params
 from ..validate import expected_loss, mean_loss
@@ -218,6 +219,10 @@ def _readout(graph) -> Op:
                        "the limit readout do not apply")
     if len(t.dims) != 1 or t.dims[0] in fan_in:
         raise LimitRefusal(f"the loss input {t.name} has dims {t.dims}: the limit readout reads one class dim")
+    if not p.zero_init and not sign_symmetric_draw(op):
+        drawn = unknown_value(op) or "a constant"
+        raise LimitRefusal(f"the readout {p.name} is not a zero-mean draw at init ({drawn}): its class reduction reads "
+                           "i.i.d. Gaussian rows (W^T (1/K - e_y) = 0 for identical rows)")
     return op
 
 
@@ -830,7 +835,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas,
     bias, _ = _particle(y, at, z)
     step_error = _delta(lambda m: _step(m[8:]), y)[0]
     stated = tuple(dict.fromkeys((*stated, KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS,
-                                  KAPPA_SAMPLING_NORMAL)))
+                                  KAPPA_SAMPLING_NORMAL, KAPPA_GAUSSIAN_ENTRIES)))
     error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
     doubling = _doubling(x) if FIXED_EPS_PARTICLES in stated else None
     found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, bias, step_error, error, stated, reach, seeds,
@@ -1014,7 +1019,8 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
     if value <= 0:
         return Undetermined(f"the ratio estimate {value:.4g} is not positive")
     return Estimate(value, _se(psi), len(kept),
-                    tuple(dict.fromkeys((*stated, *more, KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL))))
+                    tuple(dict.fromkeys((*stated, *more, KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL,
+                                         KAPPA_GAUSSIAN_ENTRIES))))
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,

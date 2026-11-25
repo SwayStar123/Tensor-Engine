@@ -6,6 +6,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.tp import kappa
+from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import FirstStep, Run, Unbounded, executed, first_steps
 
 from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, Z,
@@ -84,3 +86,36 @@ def test_decoupled_weight_decay_is_null_on_the_readout_and_active_on_a_hidden_gr
     assert isinstance(found, FirstStep), found
     done = executed(_model(mlp(), ADAM, MLP_BASE, 16.0), ADAM, "W_h", **{**PROBE, "run": run}, seeds=range(64))
     assert abs(done.kappa - found.kappa) - Z * done.se <= found.error, (done, found)
+
+
+def test_the_lines_decay_is_adamws_signed_shrink_of_the_init():
+    """On W_in (an explicit parameter of the limit) the shipped line (`kappa._stepped`) at c is theta0 (1 - c lambda) +
+    c u, lambda = `line_decay`'s; one executed AdamW step (`EngineOptimizer`, zero gradient) shrinks theta0 by the same
+    1 - lr wd. Both to float64 rounding: 4 ulp of the largest entry."""
+    from tensor_engine.torch_model import param_groups
+    from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+    model, run, c = _model(mlp(), ADAM, MLP_BASE), Run(weight_decay=0.5), 0.3
+    gen = torch.Generator().manual_seed(0)
+    batches = [kappa.probe(model.graph, model.shape.base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)
+               for _ in range(2)]
+    line = kappa._stepped(model, "W_in", kappa._alone(model, "W_in"), ADAM, DEFAULT_BETAS, 8, 0, PROBE["data"],
+                          *batches, run)
+    lam, (key,) = line.decay["W_in"], [k for k in line.explicit if k.startswith("W_in")]
+    line.forward(c)
+    limit = line.limit
+    value, init, moves = limit.params[key].value, limit.param_init[key], limit.moves[key]
+    for e in value.terms:
+        shrunk, moved = init.coef(e), moves.coef(e)
+        expected = ((1 - c * lam) * shrunk if shrunk is not None else 0) + (c * moved if moved is not None else 0)
+        tol = 4 * torch.finfo(torch.float64).eps * float(expected.abs().max())
+        assert float((value.coef(e) - expected).abs().max()) <= tol, e
+    net = GraphModel(model.graph, model.derivation, model.rules, model.shape, model.base_init).double()
+    (group,) = [g for g in param_groups(net, 1.0, run.eps, optimizer=ADAM, base_weight_decay=run.weight_decay,
+                                        base_betas=DEFAULT_BETAS) if g["name"].startswith("W_in")]
+    (w,) = group["params"]
+    before = w.detach().clone()
+    w.grad = torch.zeros_like(w)
+    EngineOptimizer([group]).step()
+    assert abs(group["lr"] * group["weight_decay"] / lam - 1) <= 4 * torch.finfo(torch.float64).eps
+    assert torch.allclose(w.detach(), before * (1 - lam), rtol=0, atol=4 * torch.finfo(torch.float64).eps *
+                          float(before.abs().max()))

@@ -10,7 +10,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
+from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_GAUSSIAN_ENTRIES, KAPPA_LIMIT_READOUT,
+                                       KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                                       KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
@@ -119,7 +120,8 @@ def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monk
     y = (x[12:] - c[12:, kept] @ beta).mean(0)
     expected = ((4 * y[3] / y[2] - y[1] / y[0]) / 3) / ((4 * y[7] / y[6] - y[5] / y[4]) / 3)
     assert found.value == pytest.approx(expected.item(), rel=1e-12)
-    assert found.controls == 3 and {KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL} <= set(found.stated)
+    assert found.controls == 3 and {KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL, KAPPA_GAUSSIAN_ENTRIES} <= set(
+        found.stated)
 
 
 def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monkeypatch):
@@ -1023,7 +1025,8 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     b = math.fsum(2 + 0.5 * x[1].item() for x in ab) / 6
     assert (found.a, found.b) == (pytest.approx(a), pytest.approx(b)) and found.kappa == pytest.approx(b / a)
     assert found.error == pytest.approx((found.b_error + found.kappa * found.a_error) / (found.a - found.a_error))
-    assert {KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL} <= set(found.stated)
+    assert {KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
+            KAPPA_GAUSSIAN_ENTRIES} <= set(found.stated)
 
 
 def test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff():
@@ -1103,3 +1106,17 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
         found.append(lines[1].readout.classes.curvature(f[0], f[1], 0, 0).item())
     gap = torch.tensor(found) - torch.tensor(exact)
     assert abs(gap.mean().item()) <= Z * gap.std().item() / math.sqrt(len(gap)), (found, exact)
+
+
+@pytest.mark.parametrize("constant", ["W_h", "W_out"])
+def test_a_constant_growing_matrix_or_readout_is_refused_not_read_as_gaussian(constant):
+    """A traced constant (`Graph.init_laws` "const") where the limit reads a centred Gaussian: a hidden matrix with two
+    growing sides (the tape's Gaussian matrix) and the readout (the class reduction's i.i.d. rows; identical rows give
+    W^T (1/K - e_y) = 0 exactly) both refuse, by name."""
+    g = Graph()
+    g.init_laws[constant] = "const"
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh"), n, "W_h"), "tanh")
+    g.loss(g.linear(h, d_out, "W_out"))
+    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, virtual=4, groups={"W_in"})["W_in"]
+    assert constant in found.reason and "zero-mean draw" in found.reason, found

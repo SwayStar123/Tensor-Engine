@@ -62,7 +62,7 @@ from ..param_geometry import param_geometry
 from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
-from ..primitives.base import sign_symmetric_draw, weight_std
+from ..primitives.base import sign_symmetric_draw, unknown_value, weight_std
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
@@ -503,6 +503,10 @@ class LimitModel:
         grows_out = any(self.layout.grows(d) for d in out_dims)
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
         if of(op).applies_matrix and grows_out and grows_in and (not group_grows or stacked):
+            if init is not None and not sign_symmetric_draw(op):
+                raise LimitRefusal(f"{p.name}: a matrix with two growing sides that is not a zero-mean draw at init "
+                                   f"({unknown_value(op) or 'a constant'}): its limit is not the centred Gaussian the "
+                                   "tape represents")
             scale = None
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r^growing)
                 _, base_in, growing = self.layout.space(p.in_dims)

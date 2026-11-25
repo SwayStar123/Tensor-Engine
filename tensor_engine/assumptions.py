@@ -715,6 +715,14 @@ KAPPA_LIMIT_READOUT = Stated(
     "refuses. Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
     "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.")
 
+KAPPA_GAUSSIAN_ENTRIES = Stated(
+    "kappa gaussian entries",
+    "`tp.kappa`'s limit draws every random parameter Gaussian at its traced base std (`frontend.Traced.base_values`); "
+    "its lookup tables and readout are vector-like (`init_law.vector_like`), whose limits read their entries' full "
+    "law, not only their variance. It is the trained run's law only where that run redraws them Gaussian "
+    "(`Traced.init_`, the default law): a module keeping its own uniform entries (kurtosis 1.8, not 3) runs another "
+    "kappa.")
+
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
     "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
