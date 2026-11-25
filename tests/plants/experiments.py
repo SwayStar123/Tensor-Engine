@@ -844,8 +844,8 @@ PLANTS = {
         Plant(lambda: _finding("diverged").candidate, lambda: _finding("unobservable").candidate),
         Plant(lambda: _finding("under", True, 0.5, 0.1).candidate,
               lambda: _finding("agree", False, 0.5, 0.1).candidate),
-        Plant(lambda: _finding("unresolved", None, TOLERANCE, 0.1).candidate,
-              lambda: _finding("unresolved", None, TOLERANCE - 0.2, 0.1).candidate)),
+        Plant(lambda: _finding("unresolved", None, TOLERANCE, 0.1).candidate,    # growth + h above / below tolerance
+              lambda: _finding("unresolved", None, TOLERANCE - 2 * 0.1, 0.1).candidate)),
     "experiments.fuzz.understate:OneSided._one": (
         Plant(lambda: _one_sided(_stat(0.5, 0.1)), lambda: _one_sided(_stat(0.0, 0.1)), fired=_verdict_is("under"),
               silent=_verdict_is("agree")),

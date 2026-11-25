@@ -206,8 +206,8 @@ def _misused(build=BiaslessMLP, example=EXAMPLE, layout="BF", axes=None, **optio
 
 def _hidden(hidden: bool):
     """`_biasless`'s one-seed run allowing unobservable quantities; with ``hidden``, a trace hiding every quantity, its
-    parameters' gradients included, and an executor reading none of them, no class change and no gradient signal: an
-    axis with no check."""
+    parameters' gradients included, and an executor whose reading is injected empty: an axis with no check. No real
+    module was found that hides its parameter and output rows, so the injected reading is the fault."""
     traced, d, rules = _biasless()
     real = validate._module_measure
 

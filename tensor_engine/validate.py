@@ -1591,7 +1591,7 @@ def _node_layout(gm, stacks) -> tuple[dict, dict]:
         if found is not None:
             block_ops.setdefault(found, []).append(signature)
 
-    def agree(first, other) -> Passed:       # an edge back one block where the first block reads a node outside its stack
+    def agree(first, other) -> Passed:  # an edge back one block where the first block reads a node outside its stack
         return len(first) == len(other) and all(
             a[:2] == b[:2] and len(a[2]) == len(b[2]) and all(
                 x == y or (y[:2] == ("back", 1) and x[0] != "back") for x, y in zip(a[2], b[2]))

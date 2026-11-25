@@ -163,17 +163,20 @@ def _unverified(verified) -> bool:
                                          for by_axis in by_coefficient.values() for cell in by_axis.values())
 
 
+def _rendered(wrong: bool):
+    """The renderer, `_wrong` with ``wrong``."""
+    return lambda d, optimizer: _wrong(parameterize(d, optimizer)) if wrong else parameterize(d, optimizer)
+
+
 def _verified_traced(wrong: bool):
-    traced, d, rules = _mlp()
-    return V.verify_traced(BiaslessMLP, EXAMPLE, traced, d, _wrong(rules) if wrong else rules, ADAM, pilot_seeds=2,
+    traced, d, _ = _mlp()
+    return V.verify_traced(BiaslessMLP, EXAMPLE, traced, d, _rendered(wrong)(d, ADAM), ADAM, pilot_seeds=2,
                            max_seeds=MODULE_SEEDS)
 
 
 def _verified(wrong: bool):
-    """`verify` of `BiaslessMLP`, its renderer `_wrong` with ``wrong``."""
-    def rendered(d, optimizer):
-        return _wrong(parameterize(d, optimizer)) if wrong else parameterize(d, optimizer)
-    with mock.patch.object(V, "parameterize", rendered):
+    """`verify` of `BiaslessMLP`, the renderer it calls `_rendered`."""
+    with mock.patch.object(V, "parameterize", _rendered(wrong)):
         return V.verify(BiaslessMLP, EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, pilot_seeds=2,
                         max_seeds=MODULE_SEEDS)
 

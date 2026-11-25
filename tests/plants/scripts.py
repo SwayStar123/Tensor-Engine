@@ -91,26 +91,19 @@ def _hdit_runs(*trees: str) -> dict:
     return {("engine", i): {(0, 1): {"code": {"tree": tree}}} for i, tree in enumerate(trees)}
 
 
-def _numpy_versions():
-    """The models' libraries read as numpy's: a provenance needs no optional library installed."""
-    return mock.patch.dict(h.LIBRARY, dict.fromkeys(h.LIBRARY, "numpy"))
-
-
 @cache
 def _phase_a() -> TemporaryDirectory:
     """Phase A on bowls whose engine proxy optimum is determined, and one whose engine optimum sits at the grid's edge
     (`tests/test_hf_pergroup.py`), kept for the session."""
     held = TemporaryDirectory()
-    with _numpy_versions():
-        write_phase_a(Path(held.name) / "ok", "vit", P)
-        write_phase_a(Path(held.name) / "edge", "vit", P, engine_land=lambda k, s: -k * h.LOG2_STEP)
+    write_phase_a(Path(held.name) / "ok", "vit", P)
+    write_phase_a(Path(held.name) / "edge", "vit", P, engine_land=lambda k, s: -k * h.LOG2_STEP)
     return held
 
 
 def _inputs(base: str = "ok", model: str = "vit", p=P, source: str = "cifar", out: str | None = None) -> int:
     root = Path(_phase_a().name)
-    with _numpy_versions():
-        return hp.check_inputs(model, p, now(source), root / (out or "out"), root / base)
+    return hp.check_inputs(model, p, now(source), root / (out or "out"), root / base)
 
 
 VAL = {(j, s): 1.0 for j in range(-3, 14) for s in h.SEEDS}
@@ -137,10 +130,8 @@ def _members(root: Path, saved: dict, current: dict) -> None:
 
 
 def _out(root: Path, p=P, source: str = "cifar") -> None:
-    """Runs of one protocol and provenance, then of ``p`` from ``source``."""
-    with _numpy_versions():
-        h._check_out(root, P, "vit", "cifar")
-        return h._check_out(root, p, "vit", source)
+    h._check_out(root, P, "vit", "cifar")
+    return h._check_out(root, p, "vit", source)
 
 
 @cache
