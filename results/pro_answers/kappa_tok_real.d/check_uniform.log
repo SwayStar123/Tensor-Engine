@@ -1,0 +1,4 @@
+m per held row: [7, 2, 6, 4, 5, 2, 3, 8, 7, 4, 5, 7, 2, 6, 4, 7, 4, 5, 4, 3, 5, 2, 4, 5, 7, 2, 4, 3, 5, 4, 6, 5]
+a: joint 0.016765  library strata at the rows' m 0.016751  ratio 1.0009  (per-row ratio sd 0.698, se of the mean 0.123)
+b: joint 0.00013012  library strata at the rows' m 0.00013163  ratio 0.9885  (per-row ratio sd 0.069, se of the mean 0.012)
+kappa: joint 0.0077613  library strata 0.0078583  (library B = 256 law: 7.848e-3)

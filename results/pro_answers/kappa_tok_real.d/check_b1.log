@@ -1,0 +1,69 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+a'= 0 t=11  library a 0.002141 b 2.2702e-05  joint a 0.0021069 b 2.2604e-05
+a'= 0 t=15  library a 0.021126 b 2.4415e-05  joint a 0.021178 b 2.4473e-05
+a'=10 t=21  library a 0.00050139 b 3.0836e-05  joint a 0.0005014 b 3.0819e-05
+a'=10 t=30  library a 4.981e-05 b 3.1668e-05  joint a 4.9784e-05 b 3.1643e-05
+a'=11 t= 3  library a 0.0024037 b 2.3379e-05  joint a 0.0023892 b 2.2954e-05
+a'=11 t= 9  library a 0.00080849 b 2.8331e-05  joint a 0.00080436 b 2.8447e-05
+a'=12 t=21  library a 0.00045648 b 3.1114e-05  joint a 0.00045948 b 3.1157e-05
+a'=12 t= 8  library a 0.0010801 b 2.7924e-05  joint a 0.0010868 b 2.7789e-05
+a'=13 t=16  library a 0.00049621 b 3.044e-05  joint a 0.00048827 b 3.0317e-05
+a'=13 t=31  library a 4.1817e-05 b 3.2158e-05  joint a 4.1835e-05 b 3.2165e-05
+a'=14 t=15  library a 0.00075169 b 3.0312e-05  joint a 0.00073878 b 3.0225e-05
+a'=14 t=22  library a 0.00060766 b 3.1427e-05  joint a 0.00060251 b 3.1406e-05
+a'=15 t=31  library a 4.4394e-05 b 3.2382e-05  joint a 4.4398e-05 b 3.2356e-05
+a'=15 t= 7  library a 0.002 b 2.7446e-05  joint a 0.0020083 b 2.7609e-05
+a'=16 t= 1  library a 0.0070139 b 1.926e-05  joint a 0.0070387 b 1.9268e-05
+a'=16 t=23  library a 0.0012505 b 3.1748e-05  joint a 0.0012519 b 3.1771e-05
+a'=17 t=21  library a 0.019927 b 3.1551e-05  joint a 0.019948 b 3.1584e-05
+a'=17 t=31  library a 4.6829e-05 b 3.2538e-05  joint a 4.6824e-05 b 3.2541e-05
+a'=18 t= 4  library a 0.0019253 b 2.4821e-05  joint a 0.0018985 b 2.4561e-05
+a'=18 t= 5  library a 0.0014371 b 2.5428e-05  joint a 0.0014405 b 2.5524e-05
+a'=19 t=23  library a 0.0042106 b 3.1973e-05  joint a 0.0042115 b 3.2021e-05
+a'=19 t=30  library a 0.00012792 b 3.2614e-05  joint a 0.00012761 b 3.2656e-05
+a'= 1 t=16  library a 0.0013181 b 2.5841e-05  joint a 0.0013022 b 2.5805e-05
+a'= 1 t=28  library a 0.0041631 b 2.664e-05  joint a 0.0041754 b 2.659e-05
+a'=20 t=13  library a 0.0036126 b 3.0207e-05  joint a 0.0036195 b 3.031e-05
+a'=20 t=17  library a 0.0097939 b 3.1152e-05  joint a 0.0097949 b 3.1158e-05
+a'=21 t=30  library a 0.0017141 b 3.2746e-05  joint a 0.0017166 b 3.2733e-05
+a'=21 t= 4  library a 0.0064712 b 2.5224e-05  joint a 0.006441 b 2.5043e-05
+a'=22 t=13  library a 0.00025835 b 3.0233e-05  joint a 0.00025948 b 3.0287e-05
+a'=22 t=21  library a 0.00017195 b 3.1878e-05  joint a 0.00017156 b 3.1882e-05
+a'=23 t=14  library a 0.0067531 b 3.0594e-05  joint a 0.0067538 b 3.0591e-05
+a'=23 t= 9  library a 0.00039437 b 2.8929e-05  joint a 0.00039577 b 2.8926e-05
+a'=24 t=18  library a 0.00021495 b 3.1525e-05  joint a 0.00021635 b 3.1603e-05
+a'=24 t=20  library a 0.0002105 b 3.1813e-05  joint a 0.00021053 b 3.1887e-05
+a'=25 t=28  library a 2.1089e-05 b 3.2772e-05  joint a 2.1171e-05 b 3.2802e-05
+a'=25 t= 2  library a 0.0013228 b 2.2241e-05  joint a 0.0013382 b 2.2415e-05
+a'=26 t=12  library a 0.00019637 b 3.0182e-05  joint a 0.00020221 b 3.0267e-05
+a'=26 t=16  library a 0.00014592 b 3.1188e-05  joint a 0.0001452 b 3.1198e-05
+a'=27 t= 1  library a 0.0031537 b 1.8585e-05  joint a 0.003166 b 1.8659e-05
+a'=27 t=25  library a 0.0049706 b 3.2563e-05  joint a 0.004973 b 3.259e-05
+a'=28 t=21  library a 0.00015554 b 3.21e-05  joint a 0.00015601 b 3.2105e-05
+a'=28 t=26  library a 0.00024315 b 3.2694e-05  joint a 0.00024307 b 3.2669e-05
+a'=29 t=17  library a 2.4919e-05 b 3.1462e-05  joint a 2.4267e-05 b 3.1396e-05
+a'=29 t=19  library a 0.00073088 b 3.1841e-05  joint a 0.00072899 b 3.1693e-05
+a'= 2 t=15  library a 0.011426 b 2.7433e-05  joint a 0.011415 b 2.7513e-05
+a'= 2 t=29  library a 0.0048693 b 2.818e-05  joint a 0.0048793 b 2.8259e-05
+a'=30 t=24  library a 0.0005226 b 3.254e-05  joint a 0.00052349 b 3.261e-05
+a'=30 t=28  library a 2.8002e-05 b 3.2945e-05  joint a 2.8151e-05 b 3.2942e-05
+a'=31 t= 0  library a 0.00035699 b 1.3927e-05  joint a 0.00035381 b 1.3809e-05
+a'=31 t= 3  library a 3.9749e-05 b 2.4145e-05  joint a 3.8336e-05 b 2.4162e-05
+a'= 3 t=25  library a 0.00066886 b 2.8853e-05  joint a 0.00066311 b 2.8815e-05
+a'= 3 t= 3  library a 0.010549 b 2.3055e-05  joint a 0.010592 b 2.3054e-05
+a'= 4 t=15  library a 0.020197 b 2.8451e-05  joint a 0.020175 b 2.8424e-05
+a'= 4 t=19  library a 0.0019633 b 2.8842e-05  joint a 0.0019628 b 2.8887e-05
+a'= 5 t=17  library a 0.0015161 b 2.9075e-05  joint a 0.0015311 b 2.9004e-05
+a'= 5 t= 7  library a 0.0039853 b 2.6151e-05  joint a 0.004023 b 2.6179e-05
+a'= 6 t=17  library a 0.002719 b 2.9239e-05  joint a 0.0027205 b 2.9213e-05
+a'= 6 t=22  library a 0.00078289 b 3.0051e-05  joint a 0.00078833 b 3.0079e-05
+a'= 7 t=13  library a 0.0026799 b 2.8682e-05  joint a 0.0027037 b 2.8782e-05
+a'= 7 t=27  library a 0.00012108 b 3.0796e-05  joint a 0.0001223 b 3.0807e-05
+a'= 8 t=25  library a 0.020122 b 3.0947e-05  joint a 0.02015 b 3.0993e-05
+a'= 8 t= 2  library a 0.0016334 b 2.1876e-05  joint a 0.0016322 b 2.1815e-05
+a'= 9 t=14  library a 0.0017343 b 2.9443e-05  joint a 0.001747 b 2.9495e-05
+a'= 9 t=27  library a 0.00031728 b 3.1256e-05  joint a 0.00031529 b 3.1284e-05
+a: library mean 0.00313629  joint mean 0.00313879  paired diff +0.080% +- 0.058%  per-pattern rel rms 0.909%
+b: library mean 2.87932e-05  joint mean 2.8791e-05  paired diff -0.008% +- 0.041%  per-pattern rel rms 0.379%
+kappa: library 0.00918066  joint 0.00917263  (244 s)

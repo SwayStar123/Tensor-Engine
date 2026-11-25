@@ -1,0 +1,15 @@
+  pass 1 block 0: 103 s
+  pass 1 block 1: 102 s
+  pass 1 block 2: 102 s
+  pass 1 block 3: 102 s
+  pass 2 block 3: 123 s
+  pass 2 block 2: 129 s
+  pass 2 block 1: 126 s
+  pass 2 block 0: 119 s
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+  pass 3 block 0: 73 s
+  pass 3 block 1: 64 s
+  pass 3 block 2: 65 s
+  pass 3 block 3: 64 s
+{"seed": 1, "mc_seed": 1, "samples": [64, 64, 256], "law": "real text", "rows": 256, "held": 32, "a": 0.14170812762407295, "b": 0.0006107078088583556, "kappa": 0.0043096173740892075, "a_real": 0.6018489671056894, "coincident_ids": 298, "coincident_held_positions": 664, "step_occurrences": 3801, "time": {"primal": 410.43988490104675, "adjoint": 498.21949911117554, "tangent": 268.29693508148193}, "total_s": 1179.1032328605652, "max_rss_gb": 3.1563377380371094}

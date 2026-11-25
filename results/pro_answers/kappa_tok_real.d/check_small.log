@@ -1,0 +1,14 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+joint S 256,256,4096 seed 1: a 0.00456341 b 8.56889e-05 kappa 0.0187774  V'[3] 2.321  V'[30] 2.1369  V'[42] 1.1241  (33 s)
+limit_tok S 2048: a 0.0045783 b 8.56779e-05 kappa 0.0187139  V'[3] 2.3154  V'[30] 2.137  V'[42] 1.1249  (43 s)
+x: |joint - limit_tok| / |limit_tok| = 7.542e-04
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+joint S 256,256,4096 seed 2: a 0.00456766 b 8.56585e-05 kappa 0.0187532  V'[3] 2.3222  V'[30] 2.1365  V'[42] 1.1274  (32 s)
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+joint S 64,64,1024 seed 3: a 0.00456146 b 8.56464e-05 kappa 0.0187761  V'[3] 2.3101  V'[30] 2.1365  V'[42] 1.1289  (9 s)
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+joint S 64,64,1024 seed 4: a 0.00457029 b 8.58205e-05 kappa 0.0187779  V'[3] 2.314  V'[30] 2.1432  V'[42] 1.1228  (10 s)
