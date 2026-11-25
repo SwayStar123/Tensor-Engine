@@ -10,7 +10,7 @@ import torch
 import torch.fx as fx
 import torch.fx.interpreter
 
-from tensor_engine.read_log import Reads, _Args, _Kwargs, _List
+from tensor_engine.read_log import Reads, _Args, _Kwargs, _List, _read_all
 
 ROOT = Path(__file__).resolve().parents[1] / "tensor_engine"
 # (file, function) -> why it may reach around the read log
@@ -118,3 +118,39 @@ def test_every_read_of_keyword_arguments_is_logged(read):
     seen = []
     MAPPING_READS[read](_Kwargs({"a": 1}, seen.append))
     assert seen
+
+
+def _graph():
+    graph = fx.Graph()
+    x = graph.placeholder("x")
+    graph.output(graph.call_function(torch.add, (x, 1.5), {"alpha": 2}))
+    return fx.GraphModule(torch.nn.Module(), graph)
+
+
+def _state(gm):
+    return [(node._args, node._kwargs, type(node._args), type(node._kwargs)) for node in gm.graph.nodes], \
+        {name: walk() for name, walk in WALKS.items()}
+
+
+def test_a_capture_restores_the_nodes_and_walks_after_an_error_and_refuses_to_nest():
+    gm = _graph()
+    before = _state(gm)
+    with pytest.raises(ZeroDivisionError):
+        with Reads().capturing([gm]):
+            assert all(isinstance(node._args, _Args) for node in gm.graph.nodes)
+            assert WALKS["fx.map_arg"]() is not before[1]["fx.map_arg"]
+            1 / 0
+    assert _state(gm) == before
+    with Reads().capturing([gm]):
+        with pytest.raises(RuntimeError, match="does not nest"):
+            with Reads().capturing([gm]):
+                pass
+    assert _state(gm) == before
+
+
+def test_reading_a_cyclic_argument_logs_it_once_and_stops():
+    seen = []
+    items = _List([1], seen.append)
+    list.append(items, items)
+    assert _read_all(items) is items
+    assert len(seen) == 1

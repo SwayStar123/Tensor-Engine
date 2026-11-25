@@ -221,7 +221,7 @@ def _read_all(value, seen: frozenset = frozenset()):
     """``value`` after logging every literal of the logging containers it holds."""
     if id(value) in seen:
         return value
-    seen = seen | {id(value)}
+    seen = seen | {id(value)}     # the ancestors only: a value shared by siblings is read in each
     if isinstance(value, _Logged):
         value._read()
     elif isinstance(value, _Kwargs):
@@ -233,6 +233,12 @@ def _read_all(value, seen: frozenset = frozenset()):
         for item in dict.values(value):
             _read_all(item, seen)
     return value
+
+
+def _logging(walk):
+    def logged(a, fn):
+        return walk(_read_all(a), fn)
+    return logged
 
 
 @dataclass
@@ -275,20 +281,21 @@ class Reads:
 
     @contextlib.contextmanager
     def capturing(self, gms):
-        """Every build's nodes logging their arguments inside (fx's C walks, `map_arg` and `map_aggregate`, logging
-        every literal of what they walk); the views stop logging after."""
-        for build, gm in enumerate(gms):
-            for node in gm.graph.nodes:
-                self.wrap(node, build)
+        """Every build's nodes logging their arguments inside, and every module binding of fx's walks (`map_arg`,
+        `map_aggregate`, Python and C) logging every literal it walks; all restored, and the views stopped, after."""
         if _CAPTURING:
             raise RuntimeError("read capture does not nest")
         _CAPTURING.append(self)
-        originals = {id(walk) for walk in _WALKS}
-        walks = [(module, name, value) for module in list(sys.modules.values()) if module is not None
-                 for name, value in list(getattr(module, "__dict__", {}).items()) if id(value) in originals]
-        for module, name, walk in walks:        # every binding of fx's walks, by name too (Interpreter, Graph)
-            setattr(module, name, lambda a, fn, walk=walk: walk(_read_all(a), fn))
+        walks = []
         try:
+            originals = {id(walk) for walk in _WALKS}
+            walks = [(module, name, value) for module in list(sys.modules.values()) if module is not None
+                     for name, value in list(getattr(module, "__dict__", {}).items()) if id(value) in originals]
+            for module, name, walk in walks:
+                setattr(module, name, _logging(walk))
+            for build, gm in enumerate(gms):
+                for node in gm.graph.nodes:
+                    self.wrap(node, build)
             yield self
         finally:
             _CAPTURING.clear()
@@ -296,7 +303,8 @@ class Reads:
                 setattr(module, name, walk)
             for build, gm in enumerate(gms):
                 for node in gm.graph.nodes:
-                    node._args, node._kwargs = self.raw[build, node.name]
+                    if (build, node.name) in self.raw:
+                        node._args, node._kwargs = self.raw[build, node.name]
             for view in self.views.values():
                 _LOGS.pop(id(view), None)
 
