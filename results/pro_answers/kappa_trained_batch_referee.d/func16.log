@@ -1,0 +1,9 @@
+closed: a_out 9.14425 b_out 8.8146 a_norm 0.010245 b_coh 6.713e-06 b_perp 0.33416 D 360
+direct: a_out 9.16362 b_out 8.8358 a_norm 0.010028  (nsim 400000)
+per-token corr a_out 0.9999313643855371 a_norm 0.9988551420449324
+finite n=256 gain b (direct, full K) 0.33572  vs engine b_coh+b_perp 0.33416  ratio 1.0047  (K-1)/(K-1-D) 1.0072
+closed: a_out 8.39505 b_out 7.1936 a_norm 0.010884 b_coh 6.694e-06 b_perp 0.33428 D 341
+direct: a_out 8.36009 b_out 7.1612 a_norm 0.010836  (nsim 400000)
+per-token corr a_out 0.9999541070511325 a_norm 0.9986660786664823
+finite n=256 gain b (direct, full K) 0.33535  vs engine b_coh+b_perp 0.33429  ratio 1.0032  (K-1)/(K-1-D) 1.0068
+exit 0

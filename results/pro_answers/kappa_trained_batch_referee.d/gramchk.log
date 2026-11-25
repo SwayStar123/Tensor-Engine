@@ -1,0 +1,7 @@
+width 512 seeds 24: ss offdiag rms diff 0.0091 max 0.0368 mean diff +0.0001 | hs rms 0.0091 max 0.0325 mean -0.0002 | hh_diag diff 1.62e-07 | recursion offdiag mean 0.0282 rms 0.1039
+   high-corr entries (recursion > 0.5, n=190): mean diff -0.0016
+width 1024 seeds 12: ss offdiag rms diff 0.0095 max 0.0385 mean diff +0.0013 | hs rms 0.0092 max 0.0348 mean +0.0002 | hh_diag diff 2.10e-07 | recursion offdiag mean 0.0282 rms 0.1039
+   high-corr entries (recursion > 0.5, n=190): mean diff -0.0020
+width 2048 seeds 6: ss offdiag rms diff 0.0094 max 0.0382 mean diff -0.0003 | hs rms 0.0094 max 0.0327 mean -0.0009 | hh_diag diff 1.92e-07 | recursion offdiag mean 0.0282 rms 0.1039
+   high-corr entries (recursion > 0.5, n=190): mean diff -0.0026
+exit 0

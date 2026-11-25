@@ -1,0 +1,9 @@
+gram 316.1483509540558
+V1 real step tgt, own held tgt (as committed) {"a_out": 30.27372, "b_out": 100.13329, "a_norm": 0.08764, "b_norm": 0.31474, "b_coh": 2e-05, "D": 3258, "k_out": 3.3076, "k_norm": 3.59114}
+V2 real step tgt, held tgt integrated over pi {"a_out": 16.29981, "b_out": 100.13329, "a_norm": 0.01945, "b_norm": 0.31474, "b_coh": 2e-05, "D": 3258, "k_out": 6.14322, "k_norm": 16.18043}
+V3 step tgt permuted, held tgt permuted (own) {"a_out": 18.7419, "b_out": 95.26956, "a_norm": 0.03221, "b_norm": 0.3147, "b_coh": 1e-05, "D": 3258, "k_out": 5.08324, "k_norm": 9.7709}
+V4 step tgt permuted, held integrated {"a_out": 18.7868, "b_out": 95.26956, "a_norm": 0.03286, "b_norm": 0.3147, "b_coh": 1e-05, "D": 3258, "k_out": 5.07109, "k_norm": 9.57797}
+V5 step tgt iid from law, held integrated {"a_out": 18.94591, "b_out": 100.55201, "a_norm": 0.03221, "b_norm": 0.31352, "b_coh": 1e-05, "D": 3434, "k_out": 5.30732, "k_norm": 9.73515}
+text held absent frac 0.3199462890625 distinct step prefixes 8104
+bigram (held id, held tgt) seen in step frac 0.1765
+exit 0
