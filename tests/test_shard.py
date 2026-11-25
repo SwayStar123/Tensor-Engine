@@ -14,9 +14,10 @@ from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
-from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, SHARES, SPLIT_SECONDS, FileTimes,
-                            assign_shards, class_seconds, file_weights, merged_times, pytest_xdist_make_scheduler,
-                            reader_units, seconds_per_test, select_shard, shard_units, split_units, suite_files)
+from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, SHARD_PLAN, SHARES, SPLIT_SECONDS,
+                            FileTimes, assign_shards, class_seconds, file_weights, merged_shards, merged_times,
+                            pytest_xdist_make_scheduler, reader_units, seconds_per_test, select_shard, shard_units,
+                            split_units, suite_files)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
 
@@ -218,9 +219,28 @@ def test_a_long_file_is_recorded_per_test_and_a_split_one_keeps_the_other_machin
     assert merged_times(table, {"x.py": long}, ran) == {
         "x.py": {"fast": {"new": 0.1, "skipped": 4.0, "t[1]": 200.0, "t[2]": 150.0}}}
     assert merged_times(table, {"x.py": {"fast": {"t[1]": 2.0}}}, {"x.py::t[1]"}) == {"x.py": {"fast": 2.0}}
-    # a shard that ran one test of a split file: the other machines' tests and classes keep their rows and numbers
-    assert merged_times(table, {"x.py": {"fast": {"t[1]": 2.0}}}, {"x.py::t[1]"}, {"x.py"}) == {
-        "x.py": {"fast": {"gone": 7.0, "skipped": 4.0, "t[1]": 2.0}, "lean": 30.0}}
+    # a shard that ran one test of a split file: the other machines' tests and classes keep their rows and numbers,
+    # and a row of a test the whole collection no longer has goes
+    split = {"x.py": ["t[1]", "t[2]", "skipped"]}
+    assert merged_times(table, {"x.py": {"fast": {"t[1]": 2.0}}}, {"x.py::t[1]"}, split) == {
+        "x.py": {"fast": {"skipped": 4.0, "t[1]": 2.0}, "lean": 30.0}}
+
+
+def test_a_complete_run_records_every_class_of_a_long_file_per_test():
+    seconds = {"x.py": {"fast": {"f": 100.0}, "slow": {"s": 250.0}, "lean": {"l[1]": 30.0, "l[2]": 0.04}}}
+    ran = {"x.py::f", "x.py::s", "x.py::l[1]", "x.py::l[2]"}
+    assert merged_times({"x.py": {"fast": 90.0, "slow": 240.0, "lean": 25.0}}, seconds, ran) == {
+        "x.py": {"fast": {"f": 100.0}, "lean": {"l[1]": 30.0, "l[2]": 0.1}, "slow": {"s": 250.0}}}
+
+
+def test_the_machines_rows_merge_by_file_and_a_split_files_by_test_with_the_largest_peak():
+    times = {"s.py": {"fast": {"a": 1.0, "b": 1.0, "c": 1.0}, "lean": 9.0}, "u.py": {"fast": 5.0}}
+    one = ({"s.py": {"fast": {"a": 2.0, "b": 1.0, "c": 1.0}, "lean": 9.0}, "u.py": {"fast": 4.0}},
+           {"s.py": 3.0, "u.py": 1.0}, ["s.py::a", "u.py::t"])
+    two = ({"s.py": {"fast": {"a": 1.0, "b": 3.0}, "lean": {"l": 8.0}}}, {"s.py": 2.0}, ["s.py::b", "s.py::l"])
+    merged = merged_shards(times, {"s.py": 2.5, "u.py": 2.0}, [one, two])
+    assert merged == ({"s.py": {"fast": {"a": 2.0, "b": 3.0, "c": 1.0}, "lean": {"l": 8.0}}, "u.py": {"fast": 4.0}},
+                      {"s.py": 3.0, "u.py": 1.0})
 
 
 def report(nodeid, keywords=(), outcome="passed", when="call", duration=1.0):
@@ -280,6 +300,27 @@ def test_the_memory_writer_keeps_all_skipped_files_and_prunes_deleted_files(tmp_
     assert plugin.refusal(pytest.ExitCode.OK) == ""
     plugin.pytest_sessionfinish(session, pytest.ExitCode.OK)
     assert json.loads(memory.read_text()) == {"tests/test_skipped.py": 8.0, "tests/test_ran.py": 4.2}
+
+
+def test_a_shard_never_lowers_the_peak_of_a_file_split_across_machines(tmp_path, monkeypatch):
+    memory, times = tmp_path / "file_memory.json", tmp_path / "file_times.json"
+    memory.write_text(json.dumps({"tests/test_split.py": 5.0, "tests/test_whole.py": 5.0}))
+    times.write_text("{}")
+    monkeypatch.setattr(tests.conftest, "FILE_TIMES", times)
+    monkeypatch.setattr(tests.conftest, "FILE_MEMORY", memory)
+    monkeypatch.setattr(tests.conftest, "suite_files", lambda: ["tests/test_split.py", "tests/test_whole.py"])
+    plugin = FileTimes([], sharded=True)
+    ids = ["tests/test_split.py::test_a", "tests/test_whole.py::test_a"]
+    plugin.pytest_xdist_node_collection_finished(None, ids)
+    for nodeid in ids:
+        file_reports = reports(nodeid)
+        file_reports[-1].user_properties.append((PEAK_RSS, 1.0))
+        for rep in file_reports:
+            plugin.pytest_runtest_logreport(rep)
+    stash = {SHARD_PLAN: {"digest": "", "split": {"tests/test_split.py": ["test_a", "test_b"]}}}
+    plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(get_terminal_writer=lambda: None, stash=stash)),
+                                pytest.ExitCode.OK)
+    assert json.loads(memory.read_text()) == {"tests/test_split.py": 5.0, "tests/test_whole.py": 1.0}
 
 
 def scheduler_for(stash, workers=1, budget=100, reorder=True):
@@ -814,7 +855,7 @@ def test_a_long_files_units_go_to_several_workers(xdist_run, tmp_path):
     times = {"t/test_long.py": {"fast": {"test_a": 400.0, "test_b": 400.0, "test_c": 1.0}}}
     code, outcomes, _, out = xdist_run({"test_long.py": RECORDS_ITS_WORKER}, times=times)
     assert code == pytest.ExitCode.OK, out
-    assert outcomes == dict.fromkeys(("test_a", "test_b", "test_c"), ["passed"])
+    assert outcomes == dict.fromkeys(("test_a", "test_b", "test_c"), ["passed"])     # each ran exactly once
     workers = {name: (tmp_path / f"{name}.worker").read_text() for name in outcomes}
     assert workers["test_a"] != workers["test_b"]
 
@@ -935,11 +976,13 @@ def test_a_long_files_tests_spread_over_the_shards_keeping_shares_groups_and_rea
     rows = {"test_a": 500.0, "test_b": 500.0, "test_s1": 150.0, "test_s2": 100.0, "test_r1": 250.0, "test_r2": 100.0,
             "test_c": 1.0}
     files = {"test_long.py": (rows, SPLIT_FILE), "test_short.py": (10.0, PLAIN + "\n\ndef test_b():\n    pass\n")}
-    shards = []
+    shards, digests = [], set()
     for index in (1, 2):
         code, out = shard_run(tmp_path, files, index)
         assert code == pytest.ExitCode.OK, out
         shards.append({line for line in out.splitlines() if line.startswith("t/")})
+        digests.update(line for line in out.splitlines() if line.startswith("--shard: collection digest "))
+    assert len(digests) == 1     # the machines compare it
     assert not shards[0] & shards[1]
     assert shards[0] | shards[1] == {f"t/test_long.py::{name}" for name in rows} | {"t/test_short.py::test_a",
                                                                                     "t/test_short.py::test_b"}

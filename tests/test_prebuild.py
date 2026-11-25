@@ -168,7 +168,7 @@ def test_a_shard_without_the_shared_build_unit_starts_no_build(tmp_path, monkeyp
                         str(tmp_path / "collect"), *map(str, ROOT.glob("tests/test_rulecheck_differential*.py"))],
                        plugins=[found]) == pytest.ExitCode.OK
     times, count = json.loads(FILE_TIMES.read_text()), 3
-    unit_of, shard_of = shard_plan(found.items, times, count)
+    unit_of, shard_of, _ = shard_plan(found.items, times, count)
     reading = readers(found.items)["rulecheck_corpus"]
     (unit,) = {unit_of[nodeid] for nodeid in reading}
     collected = {item.nodeid.split("::")[0] for item in found.items}    # the same collection, so the same plan

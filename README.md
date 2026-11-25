@@ -568,23 +568,30 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
-An integration train runs the full suite once, on its frozen merged head, as twelve machines (I = 1, ..., 12), each
-after `python tools/lean_cache.py build` (warm cache):
+An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`):
 
 ```bash
-PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest --shard I/12 -n 4 --dist loadfile --basetemp=<dir> \
-    --write-file-times --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
-PYTHONHASHSEED=0 python -m pytest --collect-only -q --shard I/12 > shard_I.txt
+python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # one prompt per fresh cloud session
+python tools/shard_run.py run I/12 --tier full                             # what each prompt runs: tests, upload
+python tools/shard_run.py collect --sha SHA --tier full --shards 12 --base MASTER_SHA [--write-times]
+python tools/shard_run.py rerun --sha SHA --tier full --shards 12 [--at origin/master]   # bar (b) / bar (a)
 ```
 
-A shard expects only the failures in its own files. Each machine reports its raw summary line, its elapsed time and
-its `file_times.json` / `file_memory.json` rows; the train commits the merged rows (a split file's per-test rows test by
-test, each from the machine that ran it) and checks that the twelve `shard_I.txt` lists together are
-`--collect-only -q`'s, each test once. Twelve shards spread the measured load (`file_times.json`) at about 23 min per
-machine over four workers. A file above 300 s (`SPLIT_SECONDS`, recorded per test) is split into units for `--shard`
-and `--dist loadfile` alike (`split_units`): its heaviest pieces (a `shares` group, a test function, or each test of a
-function above 300 s) peel off until the rest is below 300 s. A machine still takes at least its longest unit (down to
-a single test) and all readers of a shared build; memory-heavy files stay whole on one worker.
+A shard expects only the failures in its own files. Each machine uploads its raw summary line, elapsed time, failures,
+collected and ran ids and `file_times.json` / `file_memory.json` rows (full tier only: the fast tier's `-m` forbids
+`--write-file-times`). `collect` fails a shard that left a collected id unrun, checks that the shards together are
+`--collect-only -q`'s (the collecting checkout needs Lean installed for the full tier), each test once, classifies
+each failure against a complete base run, and `--write-times` merges the rows (`merged_shards`). Twelve shards spread
+the measured load at about 23 min per machine over four workers.
+
+A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` alike (`split_units`):
+pieces (a `shares` group, a test function, each test of a function above 300 s) peel off, heaviest first, until the
+rest is below 300 s. A machine still takes at least its longest unit and all readers of a shared build; memory-heavy
+files stay whole on one worker. The machines must collect identical node ids and `shares` keys: each prints a
+`--shard: collection digest` to compare. `--write-file-times` records every class of such a file per test (a class
+without rows shares its number evenly until a run fills them; a file at or below 300 s goes back to numbers), prunes
+rows to the collection, and keeps a split file's other rows; machines' rows merge test by test from the machine that
+collected each test, and a split file's peak is the largest (a shard never lowers it).
 
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
