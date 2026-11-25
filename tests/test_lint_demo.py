@@ -103,6 +103,10 @@ EXPECTED = {
                                "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2]],
     "timm_vit": [TIMM_DEAD, *TIMM_GAUGES],
     # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
+    # timm's LayerNorm modules (feature_norm_module) read eps off the base build only: eps ~ 1/width goes unscaled
+    "timm_vit_scaled_eps": [TIMM_DEAD, *(("width_scalar", (f"model.{n}.weight",), f"model.{n}.eps = 1e-06, 5e-07, "
+                                          "2.5e-07 over the probe builds, a power law width^-1")
+                                         for n in ("blocks.0.norm1", "blocks.0.norm2", "norm")), *TIMM_GAUGES],
     "timm_vit_fixed_heads": [TIMM_DEAD, ("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
                                                                                   "qkv.weight"))), *TIMM_GAUGES[1:]],

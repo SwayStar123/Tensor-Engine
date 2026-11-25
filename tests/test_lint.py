@@ -921,3 +921,63 @@ def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):
     (found,) = [f for f in lint(pair("contract"), ADAM) if f.kind == "unchecked"]
     assert found.params == ("U", "W") and "order choice unchecked: U, W: " in found.reason
     assert "case split" in found.reason
+
+
+class Scalars(nn.Module):
+    """A linear map, then ``mid``, then a read-out; ``width`` is the build size."""
+
+    def __init__(self, width, mid):
+        super().__init__()
+        self.width = width
+        self.fc = nn.Linear(8, width, bias=False)
+        self.mid = mid(width)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.mid(self.fc(x)))
+
+
+class SlopedAct(nn.Module):
+    def __init__(self, slope):
+        super().__init__()
+        self.slope = slope
+
+    def forward(self, h):
+        return nn.functional.leaky_relu(h, self.slope)
+
+
+class Scaled(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+
+    def forward(self, h):
+        return h * self.width ** 0.5
+
+
+def _unscaled(mid):
+    traced = trace(lambda width: Scalars(width, mid), lambda model: (torch.randn(2, 8),), widths=(4, 8),
+                   layouts={"x": "BF"})
+    return traced, [f for f in lint(traced) if f.kind == "width_scalar"]
+
+
+@pytest.mark.parametrize("mid, where, params", [
+    (lambda w: nn.LayerNorm(w, eps=1.0 / w), "mid.eps", ("mid.weight",)),
+    (lambda w: SlopedAct(0.01 * w / 4), "leaky_relu kwargs.negative_slope", ("fc.weight",))])
+def test_width_dependent_forward_scalar_is_flagged(mid, where, params):
+    """A scalar the forward changes with the width that a rule reads off the base build alone is recorded with its
+    power law, and linted as the derivation of a different function."""
+    traced, (finding,) = _unscaled(mid)
+    (record,) = traced.unscaled
+    assert record.where.startswith(where.split()[0]) and tuple(record.law.exponents) == ("width",)
+    assert finding.params == params and "a power law width^" in finding.reason
+    assert f"the graph holds {record.law.values[0]!r} at every size" in finding.reason
+
+
+@pytest.mark.parametrize("mid", [lambda w: nn.LayerNorm(w, eps=1e-5), lambda w: SlopedAct(0.01),
+                                 lambda w: Scaled(w), lambda w: nn.Identity()])
+def test_fixed_scalars_carried_scales_and_extents_are_not_flagged(mid):
+    """A constant eps or slope, a width multiplier the trace reads in every build, and the width-sized extents
+    (normalized shape, reshape sizes) are not unscaled."""
+    traced, found = _unscaled(mid)
+    assert not traced.unscaled and not found

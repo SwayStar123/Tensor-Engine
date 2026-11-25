@@ -79,7 +79,8 @@ from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structu
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import Reads, kind_of
-from .forward_check import REMEDY, Fold, Law, Rounded, TracedForward, check, entries, qualified, rounds_power_law
+from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, qualified,
+                            rounds_power_law)
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
@@ -674,6 +675,9 @@ class Traced:
     forward: TracedForward | None = None         # the base build's operations and the builder's inputs (`check_forward`)
     # every quantity the builder read from the probe builds: (where, its value in each probe, its law; None: fixed)
     reads: tuple = ()
+    # the forward's numbers a rule reads off the base build alone that change with the build size: the graph holds
+    # their base value (`lint`'s width_scalar)
+    unscaled: tuple[Unscaled, ...] = ()
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
@@ -1364,6 +1368,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder = probes.built(models, gms, records, exact_records)
     builder.result.build_axes = tuple(base)
     builder.result.reads = tuple(builder.reads)
+    builder.result.unscaled = tuple(builder.unscaled)
     _check_families_consumed(models, builder.attached)
     builder.result.forward = TracedForward(tuple(forward), probes, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
@@ -3413,6 +3418,7 @@ class _Builder:
         self.current_stack: str | None = None
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
+        self.unscaled: list[Unscaled] = []         # `check_reads`: base-only readings that move with a scaling axis
         self.values: dict[str, Any] = {}
         self.groups: dict[str, tuple] = {}         # node name -> the node in every build (base first)
         self.lookup_balls: dict[str, set] = {}     # parameter -> its lookups' norm balls (None: none)
@@ -4713,24 +4719,37 @@ class _Builder:
         for (kind, where, slot), read in sorted(found.items(), key=repr):
             if 0 in read and len(read) < builds:
                 name = f"{where}.{slot}" if kind == "setting" else f"{where} {'.'.join(map(str, slot))}"
-                self.compare(name, [self.read_log.value(kind, where, slot, k, self.raw_modules) for k in range(builds)])
+                self.compare(name, [self.read_log.value(kind, where, slot, k, self.raw_modules) for k in range(builds)],
+                             (kind, where))
 
-    def compare(self, name: str, values: list) -> None:
+    def compare(self, name: str, values: list, reading: tuple[str, str] | None = None) -> None:
+        """``values`` of the reading ``name`` in each build; ``reading``: its (kind, where) if read off the base build
+        alone, whose moving numbers are not a traced size (`unscaled`)."""
         if all(isinstance(value, fx.Node) for value in values):
             return
         self.current_node = name
         if all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in values):
-            self.law(values)
+            law = self.law(values)
+            sizes = all(isinstance(v, numbers.Integral) for v in values) and tuple(values) in self.dims
+            if reading and law.exponents and not sizes:
+                self.unscaled.append(Unscaled(name, self.reading_tensors(*reading), law))
             return
         if all(isinstance(v, (tuple, list)) and len(v) == len(values[0]) for v in values):
             for slot in zip(*values):
-                self.compare(name, list(slot))
+                self.compare(name, list(slot), reading)
             return
         labels = ["a probe build"] * (self.probe_count - 1) + [label for label, _ in self.targets]
         for label, value in zip(labels, values[1:], strict=True):
             if _state_of(value) != _state_of(values[0]):
                 raise FrontendError(f"{name}: {label} reads {value!r}, the base build {values[0]!r}")
         self.reads.append((name, tuple(values[:self.probe_count]), None))
+
+    def reading_tensors(self, kind: str, where: str) -> tuple[str, ...]:
+        """The tensors of the base nodes that read a module setting (``where``: its path) or a node's argument."""
+        nodes = [n for n in self.gms[0].graph.nodes if n.name == where or (kind == "setting" and n.op == "call_module"
+                                                                           and n.target == where)]
+        values = (self.values.get(n.name) for n in nodes)
+        return tuple(sorted({v.tensor.name for v in values if isinstance(v, Value) and v.tensor is not None}))
 
     def embedding_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Embedding`: a lookup of runtime ids, or a fixed-index gather."""

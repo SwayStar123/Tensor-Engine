@@ -119,6 +119,15 @@ class Law:
 
 
 @dataclass(frozen=True)
+class Unscaled:
+    """A number a rule reads off the base build alone (``where``), whose value changes with the build size (``law``);
+    ``tensors``: those of the nodes that read it."""
+    where: str
+    tensors: tuple[str, ...]
+    law: Law
+
+
+@dataclass(frozen=True)
 class TracedForward:
     """The base build's operations, the builder's inputs from the probe builds (`Probes`, kept unconsumed), and how to
     bind a target: its ``example`` inputs and the trace's ``use_export``."""
