@@ -418,7 +418,7 @@ class _Cells:
         self.signs: list[tuple[int, ...]] = []
         self._rows_of: dict[tuple[int, ...], list] = {}       # each cell's rows
         self._index: dict[Mono, tuple[int, int]] = {}       # `index` by form
-        self._empty: dict[int, list[frozenset]] = {}       # by key index: row sets with no point (`_point`)
+        self._empty: dict[int, list[set]] = {}       # by key index: row names with no point (`_point`)
         self._trie: dict = {}       # the cells' signs, a cell's index under None at its end
         # the parts still to split: (rows, the signs so far, a point in them), the next last; the barycentre is in all
         self._pending = [(simplex, (), tuple(Fraction(1, len(axes)) for _ in axes))]
@@ -457,7 +457,7 @@ class _Cells:
             side = (at > 0) - (at < 0)
             found = {side: point}
             for s in ((0, -side) if side else (-1, 1)):
-                found[s] = (side and s and _beyond(rows, point, found[0])) or self._point(len(sign),
+                found[s] = (side and s and _beyond(rows, point, found[0])) or self._point(sign + (s,),
                                                                                          rows + self._rows(key, s))
                 if found[s] is None and s == 0:
                     break       # convex, with no point on the key's hyperplane: none on its other side
@@ -465,16 +465,17 @@ class _Cells:
                               if found.get(s) is not None]
         return False
 
-    def _point(self, depth: int, rows: list) -> tuple[Fraction, ...] | None:
-        """`_strict_witness`'s point in ``rows`` (they end in the key at ``depth``'s), None without an LP where they
-        hold rows an earlier certificate found empty (a system holding an empty one is empty)."""
-        empty = self._empty.setdefault(depth, [])
-        held = set(rows)
-        if any(e <= held for e in empty):
+    def _point(self, sign: tuple[int, ...], rows: list) -> tuple[Fraction, ...] | None:
+        """`_strict_witness`'s point in ``rows`` (the simplex's, then each key's with its sign in ``sign``), None without
+        an LP where they hold the rows of an earlier certificate of none (a system holding an empty one is empty);
+        rows are named by (key, sign)."""
+        empty = self._empty.setdefault(len(sign) - 1, [])
+        if any(all(sign[k] == s for k, s in e) for e in empty):
             return None
         point, support = _strict_witness(rows)
         if point is None:
-            empty.append(frozenset(rows[i] for i in support))
+            names = [None] * (len(self.axes) + 2) + [(k, s) for k, s in enumerate(sign) for _ in range(2 - abs(s))]
+            empty.append({names[i] for i in support} - {None})
         return point
 
     def index(self, f: Mono, side: int = 1) -> tuple[int, int]:
