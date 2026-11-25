@@ -210,6 +210,8 @@ PLANTED = [
     ("index_map", "reshape", "index_map", _plant(lambda op: IndexMap((Map(features=(
         ("take", op.output.dims[0], op.inputs[0].dims[0], Fraction(1, 2), Fraction(1)),)),)))),
     ("index_map", "shortconv", "index_map", _plant(lambda op: IndexMap((Map(),), None))),     # a causal window
+    ("index_map", "delta_rule", "index_map", _plant(lambda op: IndexMap((Map("prefix"),) * len(op.inputs), None))),
+    ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
     ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
     ("index_map", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0), "reduce"),), None))),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
