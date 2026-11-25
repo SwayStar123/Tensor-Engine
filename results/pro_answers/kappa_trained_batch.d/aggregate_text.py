@@ -31,13 +31,26 @@ def load(d):
     return out
 
 
-def post(batches, weights, field="cell", key="a_out"):
-    """sum_j w_j mean_j over the batches' pooled tokens (an empty stratum contributes 0: its weight is reported)."""
-    w = np.asarray(weights).ravel()
+def post(batches, weights, field="cell", key="a_out", cols=None):
+    """sum_j w_j mean_j over the batches' pooled tokens. An empty stratum's weight is collapsed onto the nearest
+    non-empty stratum of its row (``cols`` strata per row: same n_bg, nearest n_in); returns (estimate, stratum means,
+    the weight collapsed)."""
+    w0 = np.asarray(weights, dtype=float).ravel()
+    w = w0.copy()
+    cols = cols or len(w)
     vals = np.concatenate([z[key] for z in batches])
     cells = np.concatenate([z[field] for z in batches])
     means = np.array([vals[cells == j].mean() if (cells == j).any() else np.nan for j in range(len(w))])
-    return float(np.nansum(w * means)), means, float(w[np.isnan(means)].sum())
+    moved = 0.0
+    for j in np.flatnonzero(np.isnan(means) & (w > 0)):
+        row = np.arange(j - j % cols, j - j % cols + cols)
+        live = row[~np.isnan(means[row])]
+        if len(live):
+            target = live[np.argmin(np.abs(live - j) + 0.5 * (live < j))]
+            w[target] += w[j]
+            w[j] = 0.0
+            moved += float(w0[j])
+    return float(np.nansum(w * means)), means, moved
 
 
 def jack(batches, f):
@@ -50,11 +63,11 @@ def jack(batches, f):
 def estimates(batches, weights):
     res = {}
     for key in KEYS:
-        res[key] = jack(batches, lambda bs: post(bs, weights, key=key)[0])
+        res[key] = jack(batches, lambda bs: post(bs, weights, key=key, cols=len(IN) - 1)[0])
         res[key + "_plain"] = jack(batches, lambda bs: np.mean([z[key].mean() for z in bs]))
     for role in ("out", "norm"):
-        res[f"kappa_{role}"] = jack(batches, lambda bs: post(bs, weights, key=f"b_{role}")[0]
-                                    / post(bs, weights, key=f"a_{role}")[0])
+        res[f"kappa_{role}"] = jack(batches, lambda bs: post(bs, weights, key=f"b_{role}", cols=len(IN) - 1)[0]
+                                    / post(bs, weights, key=f"a_{role}", cols=len(IN) - 1)[0])
         res[f"kappa_{role}_plain"] = jack(batches, lambda bs: np.mean([z[f"b_{role}"].mean() for z in bs])
                                           / np.mean([z[f"a_{role}"].mean() for z in bs]))
     return res
@@ -78,12 +91,13 @@ def main():
                                                               "kappa_out", "kappa_norm", "kappa_out_plain",
                                                               "kappa_norm_plain")), flush=True)
     bs = list(data.values())
-    _, _, empty = post(bs, s["w2"])
-    print(f"model weight of strata with no pooled tokens: {empty:.2e}")
+    for name, seeds in [*BLOCKS.items(), ("pooled", range(300, 330))]:
+        moved = post([data[k] for k in seeds if k in data], s["w2"], cols=len(IN) - 1)[2]
+        print(f"{name}: model weight of empty strata collapsed onto a neighbour: {moved:.2e}")
     print("2-D strata (n_bg bin, n_in bin): model weight, empirical weight, pooled mean a_out / b_out / a_norm, "
           "contribution to a_out / b_out / a_norm")
     w, we = np.asarray(s["w2"]).ravel(), np.asarray(s["w2_empirical"]).ravel()
-    tabs = {key: post(bs, s["w2"], key=key)[1] for key in KEYS}
+    tabs = {key: post(bs, s["w2"], key=key, cols=len(IN) - 1)[1] for key in KEYS}
     for c in range(len(w)):
         a, b = divmod(c, len(IN) - 1)
         if w[c] < 1e-6 and np.isnan(tabs["a_out"][c]):
