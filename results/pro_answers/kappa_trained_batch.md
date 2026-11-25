@@ -173,11 +173,15 @@ strata's frequencies over 2000 sampled real batches (MC se ≤ 2e-4) differ from
   since burstiness clumps the counts;
 - up to 1.5e-3 on the bigram-count marginal (referee, 3000 batches).
 
-The model therefore moves κ by about 0.5%: pooled κ_out 3.337 → 3.352 and κ_norm 3.628 → 3.647 with the referee's
-3000-batch real weights. That is under 1 se.
+The model moves pooled κ by 0.2–0.3% (second referee, `kappa_text_strata_referee2.md`; the first measured ~0.5%).
 
-**The empirical weights (sampled real batches, no model) are primary.** The model weights are reported as the
-enumeration check (`runs/aggregate_text.log`).
+**Exact weights are primary (P).** The engine's `tp.strata.weights` (#474) enumerates the strata's law under window
+sampling itself: the held pair at its circular bigram frequency, independent of the 256 step windows, each adding its
+(c_x, c_xy) at a uniform start, every start enumerated, the 256-fold convolution exact; rare bigrams' expansion is cut
+at a proved tail. On this stream (`exact_strata.py`, `logs/exact_strata.log`, 153 s, 3.3 GB) the L1 enclosure radius
+is 1.6e-14. The exact weights meet the 2000 sampled real batches within 2.7e-4 per cell (their MC noise), and differ
+from the model by up to 5.8e-3. Sampled and model weights are reported as checks. What stays an estimate: each
+stratum's conditional mean (a batch average, jackknife se).
 
 The model makes the four 1-D count laws identical: P(absent) = 0.31501 for each of n_in, n_tgt, n_ti and n_it. In
 reality they differ only through the shift, by < 1e-4.
@@ -233,6 +237,28 @@ b_norm = 0.33653 throughout (b_coh about 1.6e-5). κ_norm is finite-shape, as in
   independent of its input, so that term is absent.
 - **norm.weight is hit hardest:** its a_norm under the i.i.d. law is small (sign-of-gain step, contributions from all
   classes nearly cancel), while the bigram-coherent term is not.
+
+## 7b. Hybrids on real text, same protocol (`runs/text_gdn/`, `runs/text_kda/`, `runs/aggregate_text.log`)
+
+GDN and KDA at the dense protocol (§7: 256 + 256 windows of 33 tokens, exact weights, eps 1e-8, wd 0.1, (K−1)/K
+b_perp), three seed blocks each (A 300–305, B 310–315, C 320–325; 18 batches). The hybrid Gram recursion is #468's,
+validated against the real modules (`logs/check_hybrid_*.log`). ± is the batch jackknife (N); ratios are paired on
+the 17 seeds shared with dense.
+
+| model | κ_out | κ_norm | blocks χ² (out / norm, 2 dof) |
+|---|---|---|---|
+| dense (21) | **3.347 ± 0.025** | **3.639 ± 0.036** | 2.29 / 1.63 |
+| GDN (18) | **2.693 ± 0.013** | **3.358 ± 0.029** | 2.92 / 1.14 |
+| KDA (18) | **2.693 ± 0.013** | **3.352 ± 0.027** | 3.05 / 0.91 |
+| dense / GDN, paired | **1.242 ± 0.003** | **1.071 ± 0.003** | blocks 1.236–1.249 / 1.069–1.073 |
+| dense / KDA, paired | **1.242 ± 0.004** | **1.074 ± 0.003** | blocks 1.238–1.248 / 1.070–1.077 |
+
+- The hybrids' a_out is 21% above dense (36.8 against 30.5) with b_out 3% lower: the common mode the hybrids carry
+  in every stratum, against dense's coincidence-dominated a. Per-stratum contributions are in the log.
+- With the held target integrated over the unigram law (the i.i.d. convention) the hybrids give κ_out 4.07 and
+  κ_norm 9.0: the stream's input-target link moves them by 0.66× and 0.37× (dense against its i.i.d. law: 0.63×
+  and 0.36×).
+- GDN and KDA agree to within one se on every quantity.
 
 ## 8. Open / not done
 

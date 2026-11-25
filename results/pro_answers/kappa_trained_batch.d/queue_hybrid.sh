@@ -12,5 +12,5 @@ for job in "$@"; do
   git -C ../../.. commit -q -m "kappa trained batch: text batch $v $s
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01XPxw9YcTJNYaFnKy9wrmcB" >/dev/null 2>&1
+Claude-Session: https://claude.ai/code/session_018sZanHWeNwKnqT5BF7ATPV" >/dev/null 2>&1
 done

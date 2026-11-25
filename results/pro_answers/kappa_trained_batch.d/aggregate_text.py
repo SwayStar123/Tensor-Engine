@@ -1,5 +1,6 @@
-"""Real-text κ per seed block and pooled: post-stratified on (n_bg, n_in) with the weights of `text_strata.py`
-(primary: the frequencies over sampled real batches, no model; check: the i.i.d.-bigram enumeration). The se is the
+"""Real-text κ per seed block and pooled: post-stratified on (n_bg, n_in). Primary weights: the exact window-law
+enumeration (`exact_strata.py`, the engine's `tp.strata.weights`: no model, no sampling); checks: the frequencies over
+sampled real batches and the i.i.d.-bigram model (`text_strata.py`). Per stratum the contributions are printed. The se is the
 delete-one-batch jackknife of the pooled estimate; a block's se is the pooled one scaled to the block's batch count
 (sqrt(n_pooled / n_block)), since a 5-batch jackknife has 4 degrees of freedom. Blocks are checked against the pooled
 value (chi^2). With several run directories (dense first), κ_first / κ_other is paired on the shared seeds. Real text
@@ -136,11 +137,12 @@ def main():
     runs = {d: load(d) for d in dirs}
     for d, data in runs.items():
         report = {}
-        for wname, label in (("w2_empirical", "empirical weights (primary)"), ("w2", "model weights")):
+        for wname, label in (("w2_exact", "exact weights (primary)"), ("w2_empirical", "sampled weights"),
+                             ("w2", "model weights")):
             report[wname] = summary(data, s[wname], f"{Path(d).name} [{label}]")
         bs = [data[k] for k in sorted(data) if "a_out_integrated" in data[k]]
         if len(bs) >= 2:
-            w = s["w2_empirical"]
+            w = s["w2_exact"]
             for role in ("out", "norm"):
                 a, se = jack(bs, lambda b: post(b, w, key=f"a_{role}", cols=len(IN) - 1)[0])
                 ai, sei = jack(bs, lambda b: post(b, w, key=f"a_{role}_integrated", cols=len(IN) - 1)[0])
@@ -149,10 +151,10 @@ def main():
                 print(f"{Path(d).name}: held target integrated over the unigram law ({len(bs)} batches): a_{role} "
                       f"{ai:.5g}±{sei:.2g} against actual {a:.5g}±{se:.2g}; kappa_{role} {k_i[0]:.5g}±{k_i[1]:.2g}")
         if d != dirs[0]:
-            report["ratio"] = paired(runs[dirs[0]], data, s["w2_empirical"],
-                                     f"{Path(dirs[0]).name}/{Path(d).name} [empirical weights]")
+            report["ratio"] = paired(runs[dirs[0]], data, s["w2_exact"],
+                                     f"{Path(dirs[0]).name}/{Path(d).name} [exact weights]")
         for name in BLOCKS:
-            moved = post([data[k] for k in BLOCKS[name] if k in data], s["w2_empirical"], cols=len(IN) - 1)[2] \
+            moved = post([data[k] for k in BLOCKS[name] if k in data], s["w2_exact"], cols=len(IN) - 1)[2] \
                 if any(k in data for k in BLOCKS[name]) else 0.0
             print(f"{Path(d).name} {name}: weight of empty strata collapsed onto a neighbour: {moved:.2e}")
         tables(data, s, Path(d).name)
@@ -161,10 +163,10 @@ def main():
 
 def tables(data, s, label):
     bs = list(data.values())
-    print(f"{label}: 2-D strata (n_bg bin, n_in bin): empirical weight, model weight, pooled mean a_out / b_out / "
-          "a_norm, contribution (empirical weight) to a_out / b_out / a_norm")
-    w, wm = np.asarray(s["w2_empirical"]).ravel(), np.asarray(s["w2"]).ravel()
-    tabs = {key: post(bs, s["w2_empirical"], key=key, cols=len(IN) - 1)[1] for key in KEYS}
+    print(f"{label}: 2-D strata (n_bg bin, n_in bin): exact weight, sampled weight, pooled mean a_out / b_out / "
+          "a_norm, contribution (exact weight) to a_out / b_out / a_norm")
+    w, wm = np.asarray(s["w2_exact"]).ravel(), np.asarray(s["w2_empirical"]).ravel()
+    tabs = {key: post(bs, s["w2_exact"], key=key, cols=len(IN) - 1)[1] for key in KEYS}
     for c in range(len(w)):
         a, b = divmod(c, len(IN) - 1)
         if w[c] < 1e-6 and np.isnan(tabs["a_out"][c]):

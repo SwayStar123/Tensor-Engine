@@ -1,0 +1,16 @@
+a_out: within-(n_bg,n_in) variance explained by n_tgt bin 0.777, by position 0.018
+   n_bg=0 cells: mean a_out with n_tgt=0 -1.706, n_tgt>=1 14.3
+a_norm: within-(n_bg,n_in) variance explained by n_tgt bin 0.255, by position 0.010
+   n_bg=0 cells: mean a_norm with n_tgt=0 -8.205e-05, n_tgt>=1 0.01065
+kappa_out: 2-D (resampled weights) 3.3490 ± 0.0246; 3-D 3.3580 ± 0.0233; 3-D - 2-D +0.0091 ± 0.0106
+   subsets of 5: mean 3.3489 (full 3.3490; diff -0.0000 ± 0.0022 MC)
+   subsets of 7: mean 3.3489 (full 3.3490; diff -0.0001 ± 0.0018 MC)
+   subsets of 10: mean 3.3482 (full 3.3490; diff -0.0008 ± 0.0013 MC)
+   held-frequency noise of plain kappa_out at 21 batches (sampler): 0.0217; plain - stratified observed +0.0042 (+0.19 sigma)
+   of which the 21 batches' cell frequencies vs weights (cell means fixed): +0.0039
+kappa_norm: 2-D (resampled weights) 3.6406 ± 0.0364; 3-D 3.6718 ± 0.0318; 3-D - 2-D +0.0312 ± 0.0212
+   subsets of 5: mean 3.6349 (full 3.6406; diff -0.0057 ± 0.0032 MC)
+   subsets of 7: mean 3.6387 (full 3.6406; diff -0.0019 ± 0.0024 MC)
+   subsets of 10: mean 3.6427 (full 3.6406; diff +0.0020 ± 0.0019 MC)
+   held-frequency noise of plain kappa_norm at 21 batches (sampler): 0.0435; plain - stratified observed +0.0691 (+1.59 sigma)
+   of which the 21 batches' cell frequencies vs weights (cell means fixed): +0.0676

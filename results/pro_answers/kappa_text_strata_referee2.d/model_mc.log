@@ -1,0 +1,5 @@
+distinct linear bigrams 5859456; circular adds pair 2528078288 (already present: True)
+model MC (1500 batches) vs enumerated w2: max|z| 2.71, chi2 41.8 on 27 cells; max|diff| 2.34e-04
+real-window resample (1500) vs w2_empirical: max|z| 1.86, chi2 29.4 on 27 cells
+largest model-vs-empirical cells (cell, empirical-model, z): [((0, 0), '+5.56e-03', '36'), ((0, 1), '-5.23e-03', '-41'), ((1, 1), '-4.82e-04', '-14'), ((0, 5), '+4.42e-04', '3')]
+total variation model vs empirical 6.88e-03

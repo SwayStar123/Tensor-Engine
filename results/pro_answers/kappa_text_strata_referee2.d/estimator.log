@@ -1,0 +1,14 @@
+cells rebuilt from re-drawn windows: 0 count mismatches vs npz; engine strata.cells mismatches 0; held windows overlapping a step window per batch: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+[empirical] kappa_out 3.3440 ± 0.0245 (jackknife bias est -0.0001); A(6) 3.2963; B(10) 3.3449; C(5) 3.3996; blocks chi2 2.31
+[empirical] kappa_norm 3.6300 ± 0.0364 (jackknife bias est -0.0001); A(6) 3.5563; B(10) 3.6620; C(5) 3.6521; blocks chi2 1.63
+[model] kappa_out 3.3355 ± 0.0245 (jackknife bias est -0.0001); A(6) 3.2876; B(10) 3.3364; C(5) 3.3908; blocks chi2 2.31
+[model] kappa_norm 3.6231 ± 0.0364 (jackknife bias est -0.0001); A(6) 3.5496; B(10) 3.6549; C(5) 3.6452; blocks chi2 1.62
+weight moved by collapse (pooled, empirical): 1.54e-05; per block: A 1.54e-05, B 1.54e-05, C 1.54e-05
+kappa_out: plain 3.3532 ± 0.0260; plain - stratified +0.0091 ± 0.0184 (paired jackknife, +0.50 sigma)
+kappa_norm: plain 3.7097 ± 0.0371; plain - stratified +0.0797 ± 0.0363 (paired jackknife, +2.20 sigma)
+a_out: share of n_bg>=1 cells 0.780 (their weight 0.1737)
+a_norm: share of n_bg>=1 cells 0.942 (their weight 0.1737)
+b_out: share of n_bg>=1 cells 0.376 (their weight 0.1737)
+b_norm: share of n_bg>=1 cells 0.174 (their weight 0.1737)
+engine pseudo [empirical]: max|replica mean - stratified|/|stratified| 6.1e-15, moved 1.54e-05; pseudo se kappa_out 0.0267; pseudo se kappa_norm 0.0366; influence se kappa_out 0.0245; influence se kappa_norm 0.0363
+engine pseudo [model]: max|replica mean - stratified|/|stratified| 6.1e-15, moved 7.35e-06; pseudo se kappa_out 0.0266; pseudo se kappa_norm 0.0366; influence se kappa_out 0.0245; influence se kappa_norm 0.0363
