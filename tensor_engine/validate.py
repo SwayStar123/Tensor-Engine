@@ -45,7 +45,7 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           FIRST_STEP_ROW_SPACE, NORM_EPS_DOMINANCE, SMALL_POLAR_RETRACTION, SPREAD_ATTENTION,
                           UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated, Structure)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
-from .calculus import Manifold, Optimizer, Stiefel, reads_rank, step_degree, step_one_rank
+from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, reads_rank, step_degree, step_one_rank
 from .errors import REFUSALS, FrontendError, TangentProjectionRefusal, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
@@ -2322,6 +2322,9 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
             why.append("its 1 - beta1 scales along the axis and its filter starts from a zero state: the first tap's "
                        "share of the stationary gain is not derived")
         manifold = optimizer.manifold_for(r.param, r.geometry)
+        if manifold is not None and manifold.step == "tangent":
+            why.append(f"its tangent step's entry is the stated `{TANGENT_STEP.name}` (the LMO's, the normal space "
+                       "removing a bounded share of it), not derived at a first step's gradient")
         if not isinstance(u, Undetermined):
             rate = float(step_degree(transform, manifold))
             if rate:
@@ -2347,7 +2350,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                                  "falls below its undamped size")
         # each retraction bounds the displacement pointwise, at every ratio; its slope bound, like the convex one's, rests
         # on the deficit below the step keeping its asymptotic order along the axis (no lower bound where w_i < 0)
-        if manifold is not None and manifold.step != "tangent":     # a tangent step's retraction is second order
+        if manifold is not None and manifold.step != "tangent":
             if manifold.nonexpansive_retraction:
                 retracted = Bound(UPPER, "its retraction projects onto a convex set holding the weight: no farther "
                                          "than the step")

@@ -612,17 +612,22 @@ def test_mlp_width_tangent_step(opt):
     """Every transform with a unit ball (`Transform.unit_ball`) taking the tangent step on the Frobenius sphere, and
     Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
     slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
-    transform's step size)."""
-    checks = conformance(mlp(), opt, "width", **{**MLP_KWARGS, "seeds": powered_seeds(9)})   # 9 needed
+    transform's step size). A tangent class's first displacement is undetermined (that premise is not derived at a
+    first step), and a class whose lone first step refuses its tangent projection (`validate._class_changes`) has no
+    own change. The seeds are the pilot's power rule's (`Check.seeds_needed`), confirmed on fresh seeds."""
+    kwargs = {**MLP_KWARGS, "seeds": powered_seeds(9)}      # 9 needed by the rows but the first-step ones
+    pilot = conformance(mlp(), opt, "width", **kwargs)
+    level = validate.ERROR_RATE / validate.n_tests(pilot)
+    needed = max(c.seeds_needed(MLP_SIZES, level) or 0 for c in pilot if c.undetermined is None)
+    checks = (conformance(mlp(), opt, "width", **{**kwargs, "seeds": powered_seeds(needed),
+                                                  "seed_offset": kwargs["seeds"]}) if needed else pilot)
     assert measured(checks) == expected_quantities(mlp(), first_step=True)
-    # a class whose lone first step refuses its tangent projection (`validate._class_changes`) has no own change: only
-    # a class its optimizer keeps on a Stiefel manifold with tangent steps may refuse
     d = derive_for(mlp(), opt)
-    stiefel = {n for n, r in d.params.items() if isinstance(m := opt.manifold_for(r.param, r.geometry), Stiefel)
+    tangent = {n: m for n, r in d.params.items() if (m := opt.manifold_for(r.param, r.geometry)) is not None
                and m.step == "tangent"}
-    unread = {c.name for c in checks if c.undetermined is not None}
-    assert unread <= stiefel and all(c.quantity == "own" and "its own step alone does not execute" in c.undetermined
-                                     for c in checks if c.undetermined is not None)
+    open_rows = {(c.quantity, c.name) for c in checks if c.undetermined is not None}
+    assert {(q, n) for q, n in open_rows if q == "update"} == {("update", n) for n in tangent}
+    assert all(q == "update" or (q == "own" and isinstance(tangent.get(n), Stiefel)) for q, n in open_rows)
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
