@@ -67,8 +67,8 @@ def proxy(variant):
 
 def _parts(name, configure):
     a, b = configs = [configure(variant) for variant in plan.PAIRS[name]]
-    if (a.betas, a.batch_seqs, a.seq) != (b.betas, b.batch_seqs, b.seq):
-        raise ValueError(f"{name}: A and B differ in betas, batch or sequence")
+    if (a.betas, a.batch_seqs, a.seq, run(a)) != (b.betas, b.batch_seqs, b.seq, run(b)):
+        raise ValueError(f"{name}: A and B differ in betas, batch, sequence, eps or weight decay")
     models = [graph_model(cfg) for cfg in configs]
     part = architecture_part(*models, ADAM, betas=tuple(b.betas), batch=KAPPA_BATCH, seq_len=b.seq, run=run(b),
                              data=data_law(models[1]), kappa=False)

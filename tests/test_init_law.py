@@ -378,3 +378,49 @@ def test_traced_constants_start_where_the_module_does_and_predict_reads_them():
     assert torch.allclose(stored["scale"], torch.tensor(0.1, dtype=torch.float64))
     assert init_value(gain, model.ctx) == pytest.approx(0.1 * model.ctx.multiplier(gain), rel=1e-6)
     assert traced.base_values()["inp.weight"] == pytest.approx(float(traced.base_init["inp.weight"][1]))
+
+
+class _Shifted(nn.Module):
+    """A constant bias -4 on a zero-mean pre-activation and on a sigmoid's (positive-mean) output."""
+    def __init__(self, width, after_sigmoid: bool):
+        super().__init__()
+        self.inp, self.out, self.after_sigmoid = nn.Linear(8, width, bias=False), nn.Linear(width, 4), after_sigmoid
+        self.shift = nn.Parameter(torch.full((width,), -4.0))
+
+    def forward(self, x):
+        h = self.inp(x)
+        return self.out(torch.tanh((torch.sigmoid(h) if self.after_sigmoid else h) + self.shift))
+
+
+@pytest.mark.parametrize("after_sigmoid", [False, True])
+def test_a_traced_constant_bias_is_predicted_on_a_zero_mean_input_and_refused_otherwise(after_sigmoid):
+    """x - 4 on a zero-mean x at two positions: predict reads RMS sqrt(E x^2 + 16) and cross-position correlation
+    16 / (E x^2 + 16) (x's positions independent, the constant shared), each the executed one over 64 seeds' draws
+    (band 4 se), and the first-step rule, which reads a bias as an independent zero-mean draw, refuses the constant; on
+    sigmoid(x) (mean 1/2) E (x - 4)^2 reads E x, which the moments do not carry: predict refuses it."""
+    from tensor_engine.errors import DerivationError, FirstStepRefused
+    from tensor_engine.step_constants import step_constants
+    traced = trace(lambda w: _Shifted(w, after_sigmoid), lambda m: (torch.randn(4, 8),), widths=(16, 32),
+                   layouts={"x": "BF"})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    model = traced.engine_model(dict(traced.bases), rules, derivation)
+    (bias,) = [op for op in traced.graph.ops if op.param is not None and op.param.name == "shift"]
+    if after_sigmoid:
+        with pytest.raises(DerivationError, match="not certified zero-mean"):
+            model.predicted_rms(2)
+        return
+    with pytest.raises(FirstStepRefused, match="read as an independent zero-mean draw"):
+        step_constants(model, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=2)
+    ((predicted, rho),) = model.predicted_rms(2, with_rho=True)[bias.output.name]
+    rms, corr = [], []
+    for seed in range(64):
+        torch.manual_seed(seed)
+        net = traced.engine_model(dict(traced.bases), rules, derivation)
+        _, recorded = net(None, record=True, inputs={"x": torch.randn(256, 2, 8, dtype=torch.float64)})
+        y = recorded[bias.output.name][0]
+        rms.append(float(y.pow(2).mean().sqrt()))
+        corr.append(float((y[:, 0] * y[:, 1]).mean() / y.pow(2).mean()))
+    rms, corr = torch.tensor(rms, dtype=torch.float64), torch.tensor(corr, dtype=torch.float64)
+    assert abs(corr.mean() - rho) <= 4 * corr.std() / 8, (rho, corr.mean())
+    assert abs(rms.mean() - predicted) <= 4 * rms.std() / 8, (predicted, rms.mean())

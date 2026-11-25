@@ -10,14 +10,15 @@ from .. import lineage, provenance, rulelang
 from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
-from ..errors import DerivationError
+from ..errors import DerivationError, FirstStepRefused
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN,
                    Dependence, Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions,
                    param_along, param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes,
-                   scaled_tail, sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std)
+                   scaled_tail, sign_symmetric_draw, stored_std, suffix_axes, unknown_value, weight_gradient,
+                   weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
@@ -267,8 +268,13 @@ class Bias(Primitive):
         return inner() if op.param.zero_init and op.param.pretrained is None else None
 
     def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
+        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`). A known
+        deterministic b (a traced constant or kept tensor, of RMS sigma) gives the same moments exactly where x is
+        zero-mean over the draw (`Context.zero_mean`: E (x + b)^2 = E x^2 + b^2); refused otherwise, and for a
+        pretrained b, whose values the rules do not carry."""
         std = _init_std(op, ctx)[1]
+        if std and not sign_symmetric_draw(op):
+            _refuse_shift(op, ctx)
         return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
     def init(self, op, shape, scale, ctx):
@@ -286,6 +292,9 @@ class Bias(Primitive):
         rows = ctx.numel(p.shape)
         uses = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
         stored, std = _init_std(op, ctx)
+        if std and not sign_symmetric_draw(op):
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its bias {p.name} is a "
+                                   f"{unknown_value(op)} at init, read as an independent zero-mean draw")
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
@@ -324,6 +333,17 @@ def _init_std(op, ctx) -> tuple[float, float]:
     """(stored, effective) entry std of the bias at init (`stored_std`, `weight_std`); 0 for a zero-init one
     (`Bias.init`)."""
     return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))
+
+
+def _refuse_shift(op, ctx) -> None:
+    """Refuse a deterministic bias's moments unless its values are known (not pretrained) and its input is zero-mean
+    over the draw (`Context.zero_mean`): then x + b's RMS and correlation are `mix`'s with b's power exactly."""
+    if op.param.pretrained is not None:
+        raise DerivationError(f"{op.output.name}: its bias {op.param.name} is a pretrained value, whose RMS the rules "
+                              "do not carry")
+    if ctx.zero_mean is None or not ctx.zero_mean(op.inputs[0].name):
+        raise DerivationError(f"{op.output.name}: its bias {op.param.name} is a {unknown_value(op)} at init on an "
+                              "input not certified zero-mean: E (x + b)^2 reads E x b")
 
 
 def _shifts(op, sweep) -> bool:
