@@ -564,6 +564,26 @@ def _underpowered(power: float, level: float) -> str:
             f"{level:.3g}")
 
 
+def _shown(tests: Mapping, what: str) -> tuple[dict, dict, dict]:
+    """For tests whose null is their premise's failure (a rejection shows ``what``): per key of ``tests``, its margin
+    level / p (at least 1: a non-rejection refutes nothing), the family's level over the tests (`_level`); per key not
+    rejected at a power of at least `POWER`, why it is not shown (partial); per key not rejected below it, why
+    (inconclusive)."""
+    level = _level(len(tests))
+    margins, partial, inconclusive = {}, {}, {}
+    for key, test in tests.items():
+        p = _p_value(test.observed, _draws(test.null, _null_draws(level), test.units))
+        margins[key] = (max(level / p, 1.0),)
+        if p < level:
+            continue
+        if (power := test.power(level)) < POWER:
+            inconclusive[key] = _underpowered(power, level)
+        else:
+            partial[key] = (f"{what} not shown on {test.units} seeds with distinct data: p = {p:.3g} not below the "
+                            f"level {level:.3g}")
+    return margins, partial, inconclusive
+
+
 def _by_site(margins: Mapping, inconclusive: Mapping, keys: Mapping) -> tuple[dict, dict]:
     """(per site of ``keys`` (site -> the test keys it rests on), the least margin of its tests read; per site one of
     whose tests is inconclusive, why)."""
@@ -942,21 +962,9 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 8,
     for name in params:
         if name not in unmeasured and all(len(g) == 1 for found in grams[name] for g in found):
             unmeasured[name] = "one use per example: the base build sums none"
-    read = [name for name in params if name not in unmeasured]
-    level = _level(len(read))
-    margins, partial, inconclusive = {}, {}, {}
-    for name in read:
-        values = [coherence(found) for found in grams[name]]
-        test = sign_flip_test(values, [ALTERNATIVE - 1] * len(values), 1)
-        p = _p_value(test.observed, _draws(test.null, _null_draws(level), test.units))
-        margins[name] = (max(level / p, 1.0),)
-        if p < level:
-            continue
-        if (power := test.power(level)) < POWER:
-            inconclusive[name] = _underpowered(power, level)
-        else:
-            partial[name] = (f"alignment not shown on {len(values)} seeds with distinct data: p = {p:.3g} not below "
-                             f"the level {level:.3g}")
+    values = {name: [coherence(found) for found in grams[name]] for name in params if name not in unmeasured}
+    margins, partial, inconclusive = _shown({name: sign_flip_test(found, [ALTERNATIVE - 1] * len(found), 1)
+                                             for name, found in values.items()}, "alignment")
     return CheckReading(USE_SUM_NONCANCELLATION.check, premises, margins, unmeasured, partial,
                         inconclusive=inconclusive)
 
@@ -2387,25 +2395,19 @@ def norm_statistic_at_mean(model: ShippedModel | UserModule, *, seeds: int = 3, 
 FIRST_STEPS = 2         # the steps a first-steps check takes before its read
 
 
-def common_p_value(grams: Sequence, draws: int = NULL_DRAWS) -> float:
-    """The one-sided p-value of sum_b (1' G_b 1 / tr G_b - 1) over per-execution Gram matrices ``grams`` of copies'
-    gradients under independent sign flips of every copy (as `copy_p_value`): small where they share a part."""
-    grams = [np.asarray(g, dtype=np.float64) / np.trace(g) for g in grams]
-
-    def draw(rng, n):
-        return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) - 1 for g in grams)
-    return _p_value(sum(g.sum() - 1 for g in grams), draw, sum(map(len, grams)), draws)
-
-
 @checks(COMMON_COPY_PART)
-def common_copy_part(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0,
+def common_copy_part(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0,
                      steps: int = FIRST_STEPS) -> CheckReading:
     """`solve._copy_stated` checked after ``steps`` steps at the user's stepping: per sum over copies stating it, each
-    seed's and execution's Gram matrix of the copies' contributions to the summed gradient (`_copy_grams`), against
-    independent sign-symmetric copies (`common_p_value`); margin level / p, `ERROR_RATE` split over the sums read. Its
-    null is the premise's failure, so a rejection shows the common part (held, at the level); where it is not
-    rejected the part is not shown (partial), not refuted. The copies' law is the data's and the loss's: read only
-    where inputs and targets are declared data and the loss is the user's (`model.surrogate`)."""
+    seed with distinct data one independent unit, its excess over uncorrelated copies (`copy_excess` of `_copy_grams`),
+    against seeds sign-symmetric about 0 (`sign_flip_test`, one-sided; the symmetry is an approximation); margin
+    level / p. Family: its sums read on one model, `ERROR_RATE` Bonferroni-split (`_level`). Its null is the premise's
+    failure, so a rejection shows the common part (held, at the level); a non-rejection does not show it (partial), not
+    refuted, and below `POWER` against an excess `ALTERNATIVE` - 1 per execution it is inconclusive. The copies' law is
+    the data's and the loss's: read only where inputs and targets are declared data and the loss is the user's
+    (`model.surrogate`)."""
+    if seeds < 1:
+        raise ValueError(f"common_copy_part reads the gradients of at least 1 seed, not {seeds}")
     d = model.derivation
     with scoped(zero_set(d)):
         axes = {c.site: c.axes for c in provenance.copy_sums(d.graph)}
@@ -2414,27 +2416,28 @@ def common_copy_part(model: ShippedModel | UserModule, *, seeds: int = 3, first_
     why = "inputs and targets are not declared data" if not model.inputs_are_data else model.surrogate()
     unmeasured = dict.fromkeys(premises, why) if why is not None else {}
     read = [op for name, op in ops.items() if name not in unmeasured]
-    grams: dict[str, list[np.ndarray]] = {op.output.name: [] for op in read}
+    excess: dict[str, tuple[list, list]] = {op.output.name: ([], []) for op in read}   # per seed read: excess, executions
     params = sorted({op.param.name for op in read if op.param is not None})
+    pooled: list = []       # each pooled seed's data
     for seed in range(first_seed, first_seed + seeds) if read else ():
         found = model.gradients(read, params, seed, steps=steps)
+        if _repeats(found.data, pooled):
+            continue        # its data are a pooled seed's again: not independent of it
+        pooled.append(found.data)
         for op in read:
+            if op.output.name in unmeasured:
+                continue
             reading = _copy_grams(found, op, axes[op.output.name])
             if isinstance(reading, str):
-                unmeasured.setdefault(op.output.name, reading)
+                unmeasured[op.output.name] = reading
             else:
-                grams[op.output.name] += reading
-    tested = [name for name, found in grams.items() if found and name not in unmeasured]
-    level = ERROR_RATE / max(len(tested), 1)
-    draws = max(NULL_DRAWS, math.ceil(20 / level))
-    margins, partial_reads = {}, {}
-    for name in tested:
-        p = common_p_value(grams[name], draws)
-        margins[name] = (max(level / p, 1.0),)
-        if p > level:
-            partial_reads[name] = (f"common part not shown after {steps} steps on {len(grams[name])} executions: "
-                                   f"p = {p:.3g} above the level {level:.3g}")
-    return CheckReading(COMMON_COPY_PART, premises, margins, unmeasured, partial_reads)
+                excess[op.output.name][0].append(copy_excess(reading))
+                excess[op.output.name][1].append(len(reading))
+    margins, partial, inconclusive = _shown({
+        name: sign_flip_test(values, [(ALTERNATIVE - 1) * n for n in executions], 1)
+        for name, (values, executions) in excess.items() if values and name not in unmeasured},
+        f"common part after {steps} steps")
+    return CheckReading(COMMON_COPY_PART, premises, margins, unmeasured, partial, inconclusive=inconclusive)
 
 
 def _copy_break(x: torch.Tensor, tensor, axes) -> str | None:

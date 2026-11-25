@@ -439,13 +439,13 @@ def _zero_stream_rows(planted):
         {"ln_mlp0", "ln_attn1", "ln_mlp1", "ln_f"})
 
 
-def gated_copies() -> Graph:
-    """An embedding copied into n streams, read back through a positive (sigmoid) gate per stream: the copies'
-    gradients share the gate's sign."""
+def gated_copies(gate: str = "sigmoid") -> Graph:
+    """An embedding copied into n streams, read back through a ``gate`` per stream: a positive one (sigmoid) gives the
+    copies' gradients its common sign; a sign-symmetric one (tanh) none."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
     x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
-    gate = g.act(g.bias(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="gate")
+    gate = g.act(g.bias(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "S_pre"), gate, name="gate")
     g.loss(g.linear(g.norm(g.mix(gate, x, n, "read"), "ln"), vocab, "head"))
     return g
 

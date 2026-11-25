@@ -1,8 +1,8 @@
 """Each statistical premise check calibrated on the shipped path of a default model stating it, at its real level and
 default seeds: over independent trials (disjoint seed ranges) its false rate is within a binomial bound of its level
 and each trial reads exactly its sites, powered; its planted violation fires at least at `POWER`. Every bound is a
-binomial quantile at confidence 1 - ERROR_RATE / (the tests here), this file's own family. No premise checked here is
-about training (each is stated at init), so each is read at the init step."""
+binomial quantile at confidence 1 - ERROR_RATE / (the tests here), this file's own family. Each premise is read where
+it is stated: at init, or over the first steps (`common_copy_part`)."""
 import math
 from dataclasses import dataclass
 from typing import Callable
@@ -18,7 +18,9 @@ from tensor_engine.premise_checks import (ALTERNATIVE, POWER, _op_premises, _par
                                           spread_attention, uncorrelated_coordinates, uncorrelated_copy_gradients,
                                           uncorrelated_writes, uniform_ids, use_sum_noncancellation)
 from tensor_engine.primitives import of
+from tensor_engine.solve import COPY_COMMON_PREFIX
 from tensor_engine.validate import ERROR_RATE, CheckReading, Outcome, ShippedModel
+from tests import test_assumption_checks as planted
 from tests import test_init_uncorrelated_check as uncorrelated
 from tests import test_uncorrelated_terms_check as terms
 from tests import test_use_sum_noncancellation as use_sum
@@ -26,6 +28,7 @@ from tests.derivation_grid import BASE, STACK
 from tests.premise_fixtures import shipped, trial_refuted
 
 NULL_TRIALS, POWER_TRIALS = 60, 20
+GATED = {"vocab": 8, "d": 16, "d_ff": 32}
 
 
 def _scaled_init(monkeypatch, model, name: str, factor: float):
@@ -60,6 +63,8 @@ def _sites(check, d) -> set[str]:
         return set(_param_premises(d, check.check))
     if check is premise_checks.uncorrelated_terms:
         return {op.output.name for op in _term_sites(d)}
+    if check is premise_checks.common_copy_part:
+        return {s.name[len(COPY_COMMON_PREFIX):] for s in d.stated if s.check == check.check}
     return uncorrelated._sites(d, check)
 
 
@@ -90,6 +95,11 @@ CASES = {
                                         uncorrelated.tied_copies_model),
     "uncorrelated_terms": Case(premise_checks.uncorrelated_terms, lambda mp: terms._shipped("position_reduce"),
                                terms.tied_members_model),
+    # a gate broadcast over the features: its copies' gradients f_j dL/dy_j share no part; a positive gate per copy does
+    "common_copy_part": Case(premise_checks.common_copy_part,
+                             lambda mp: shipped(M.gated_residual(broadcast=True), GATED, STACK, inputs_are_data=True),
+                             lambda mp: shipped(planted.gated_copies(), planted.GATED_COPIES, inputs_are_data=True),
+                             shows=True),
 }
 CONFIDENCE = 1 - ERROR_RATE / (2 * len(CASES))
 
