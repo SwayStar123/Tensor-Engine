@@ -669,9 +669,12 @@ def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str, scale: fl
     exactly) whatever its branches' O(1) constants: the one every monomial of its normal form moves by, compared in
     exact arithmetic (a common factor pulls through every min and max), rounded once (`Mono.value`). Refused
     (`OpenBranchConstants`) where two differ."""
-    if missing := sorted(x.axes - ratios.keys()):
-        raise ValueError(f"missing scaling axis {missing[0]!r}: {what} = {x} reads it")
-    exact = {axis: Fraction(ratios[axis]) for axis in x.axes}
+    exact = {}
+    for axis in sorted(x.axes):      # read, not listed: a mapping may give unlisted axes (`torch_model.AxisRatios`)
+        try:
+            exact[axis] = Fraction(ratios[axis])
+        except KeyError:
+            raise ValueError(f"missing scaling axis {axis!r}: {what} = {x} reads it") from None
     first, *others = (m for g in _groups(x) for m in g)
     if any(not _same_factor(first, m, exact) for m in others):
         factors = [m.value(ratios) for g in _groups(x) for m in g]
