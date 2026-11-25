@@ -122,7 +122,9 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     assert ("forward", "embed") in by and ("delta", "embed") in by and ("delta", "pos_embed") in by
     unplaced = {key for key, found in derive_for(lookup_mlp(positions=True), opt).crossovers.items()
                 if key[0] == "param" and any(c.axis == "width" and c.crossover is None for c in found)}
-    assert {key for key, c in by.items() if c.undetermined is not None} == unplaced
+    # a first-step row is undetermined on its own grounds (`_update_checks`, `own_bounded`): SGD's update reads the
+    # unplaced gradient, Muon's own change runs another first-step rank than its rules read
+    assert {key for key, c in by.items() if c.undetermined is not None and key[0] not in ("update", "own")} == unplaced
     sparse = tuple(dev for dev in SPARSE if ("param", dev.name) not in unplaced)
     checks = expect([c for c in checks if c.undetermined is None], sparse, "width")
     assert [c.name for c in checks if c.expected is not None] == [dev.name for dev in sparse] != []

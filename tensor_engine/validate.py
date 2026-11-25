@@ -565,15 +565,11 @@ def _pooled(name: str, by_block: Mapping[int, float], flags, residues: dict, ear
     return (float(_first_nonzero(live)), 1) if earliest else (float(np.mean(live)), len(live))
 
 
-def _displacement(p: torch.Tensor, before: torch.Tensor, read_columns: bool) -> tuple[float, float]:
-    """A stored parameter's step from ``before``: its mean square (``read_columns``, a lookup's: over the entries its
-    gradient reaches, the columns the step reads, `ParamGeometry.read_fan_in`) and its Frobenius norm over the
-    weight's."""
+def _displacement(p: torch.Tensor, before: torch.Tensor) -> tuple[float, float]:
+    """A stored parameter's step from ``before``: its mean square and its Frobenius norm over the weight's."""
     step = (p.detach() - before).double()
-    on = step[p.grad != 0] if read_columns else step
     weight = before.double().norm().item()
-    return (on.pow(2).mean().item() if on.numel() else 0.0,
-            step.norm().item() / weight if weight > 0 else math.inf)
+    return step.pow(2).mean().item(), step.norm().item() / weight if weight > 0 else math.inf
 
 
 # A cancellation leaves a float64 residue of order eps64 relative to its terms, a live block a value of order the live
@@ -1050,8 +1046,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     for key, before_step in stored.items():
                         name, layer = key.rsplit("__", 1)
                         if name in uses:
-                            ms, moved = _displacement(model.params[key], before_step,
-                                                      d.params[name].geometry.lookup_only)
+                            ms, moved = _displacement(model.params[key], before_step)
                             steps.setdefault(name, {})[int(layer)] = ms
                             relative[name] = max(relative.get(name, 0.0), moved)
                     for name, by_layer in steps.items():
@@ -1920,9 +1915,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         opt.step()
                         if step == 0 and stored:    # each stepped class's stored displacement, pooled as its gradient
                             for name in blocks.keys() & uses.keys():
-                                moved = {n: (b, *_displacement(params[n], stored[n],
-                                                               d.params[name].geometry.lookup_only))
-                                         for n, b in blocks[name].items()}
+                                moved = {n: (b, *_displacement(params[n], stored[n])) for n, b in blocks[name].items()}
                                 relative[name] = max(relative.get(name, 0.0), *(m for _, _, m in moved.values()))
                                 value, count = _copies_pooled(name, {n: (b, ms) for n, (b, ms, _) in moved.items()},
                                                               flags, {})
@@ -2192,7 +2185,8 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     Bounded above where its eps outgrows the quantity it damps at the first gradient, or a retraction drops the step's
     radial part (to first order in the relative step; a projection onto a convex set holding the weight, exactly);
     undetermined where the theory leaves the first step open (a rank crossover, a moment clock scaling along the axis
-    over a zero-state filter, a large relative step, an undetermined step). A predicted step measured zero fails."""
+    over a zero-state filter, a large relative step, a lookup reading a share of its columns that moves along the
+    axis, an undetermined step). A predicted step measured zero fails."""
     optimizer, x = executed.first_step, np.array(executed.x)
     rows = sorted({n for q, n in data[ratios[0]] if q == "update"})
     if rows and optimizer is None:
@@ -2219,6 +2213,11 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         why, bound, stated = None, None, d.stated
         if isinstance(u, Undetermined):
             why = f"its first step is {u}"
+        elif r.geometry.lookup_only and abs(engine_slope(r.geometry.read_fan_in, axis, ratios)
+                                            - engine_slope(r.geometry.fan_in, axis, ratios)) > SLOPE_ROUNDING:
+            why = ("a lookup whose read columns and stored columns scale apart along the axis: whether its update is "
+                   "the entry on the read columns (a sign step's reading) or the RMS over every column (a gradient-"
+                   "linear step's, its gradient's) is not derived")
         elif (rule.one_minus_beta1 is not None and engine_slope(rule.one_minus_beta1, axis, ratios) != 0
               and transform.zero_state_term(DEFAULT_BETAS) is not None):
             why = ("its 1 - beta1 scales along the axis and its filter starts from a zero state: the first tap's share "
