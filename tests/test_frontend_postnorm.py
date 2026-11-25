@@ -513,8 +513,7 @@ def assert_unfilled(blocks):
 
 
 def test_tracing_leaves_a_lazy_cache_unfilled(monkeypatch):
-    """`trace` on the caller's modules and `_fx_trace` on one (fx.Tracer's path: Dynamo's export is not reached)
-    leave the None slot None, and no buffer or submodule registered in the forward."""
+    """`trace` and `_fx_trace` (fx.Tracer's path, export unreached) undo the forward's cache, buffer and submodule."""
     monkeypatch.setattr(torch._dynamo, "export", lambda *args, **kwargs: pytest.fail("Dynamo export path"))
     built = []
 
@@ -546,6 +545,7 @@ class StatefulBlock(PostNormBlock):
 
 
 def test_the_block_probe_restores_values_shapes_and_identities():
+    """The eager probe restores a counted buffer, a resized one and a swapped parameter, and the None cache."""
     model = stack(StatefulBlock)(16, 2)
     blocks = list(model.blocks)
     before = [(block.count, block.history, block.first_norm.weight, block.first_norm.weight.detach().clone())
@@ -568,10 +568,41 @@ class LazyBlock(PostNormBlock):
 
 
 def test_the_block_probe_runs_over_uninitialised_parameters():
-    """An uninitialised lazy parameter has no value to snapshot: only its slot is kept."""
+    """A lazy parameter has no value to snapshot; the probe materialises it in place, which is not undone."""
     model = stack(LazyBlock)(16, 1)
+    lazy = model.blocks[0].lazy
     calls = _block_calls(model, example(model), {"blocks": ("0",)})
     assert [block for block, *_ in calls["blocks"]] == ["0"]
+    assert model.blocks[0].lazy is lazy and type(lazy) is nn.Linear and lazy.weight.shape == (16, 16)
+
+
+def test_the_export_path_undoes_the_forwards_cache():
+    """`_fx_trace` forced onto Dynamo's export restores the cache, buffer and submodule as fx's path does."""
+    model = stack(CachingBlock)(16, 2)
+    _fx_trace(model, example(model), use_export=True)
+    assert_unfilled(list(model.blocks))
+
+
+class LateBlock(PostNormBlock):
+    """Registers a buffer on its first call and reads it: the traced graph reads that buffer (fx cannot call a
+    submodule registered mid-trace: its module paths are fixed when tracing starts)."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.width = width
+
+    def forward(self, x):
+        if "late" not in self._buffers:
+            self.register_buffer("late", torch.full((self.width,), 2.0))
+        return super().forward(x * self.late)
+
+
+def test_a_buffer_the_forward_registers_and_the_graph_reads_is_kept(monkeypatch):
+    """fx's graph reads the buffer its traced forward registered: the module keeps it and the graph runs."""
+    monkeypatch.setattr(torch._dynamo, "export", lambda *args, **kwargs: pytest.fail("Dynamo export path"))
+    model = stack(LateBlock)(16, 1)
+    inputs = example(model)
+    gm = _fx_trace(model, inputs)
+    assert "late" in model.blocks[0]._buffers and torch.equal(gm(*inputs), model(*inputs))
 
 
 class DriftingBlock(PostNormBlock):
