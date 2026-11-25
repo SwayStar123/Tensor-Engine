@@ -675,12 +675,12 @@ def test_a_linear_filter_under_a_division_is_not_gradient_linear():
 
 
 def _dead_scaling(optimizer, graph=None, sizes=FUSED):
-    """The redundant finding's scaling of the cancelled key slice of a fused query / key / value bias (stepped: its other
-    slices are live), or of ``graph``'s one dead parameter."""
+    """The redundant finding's scaling of the cancelled key slice of a fused query / key / value bias (stepped: its
+    other slices are live), or of ``graph``'s one dead parameter."""
     name = "b_qkv" if graph is None else "b_k"
     found = lint(fused_attention_graph() if graph is None else graph, optimizer, sizes=sizes)
     (redundant,) = [f for f in found if f.kind == "redundant"]
-    assert redundant.params == (name,) and redundant.scaling.startswith("harmless: no effect on the loss in exact")
+    assert redundant.params == (name,) and redundant.scaling.startswith("harmless to the loss in exact arithmetic")
     return redundant.scaling
 
 

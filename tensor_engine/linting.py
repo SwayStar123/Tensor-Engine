@@ -66,8 +66,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
               *_not_derived(derivation), *_conformance(rules)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
-    live = [(f, f if f.kind in ("dead", "redundant") else replace(f, params=tuple(p for p in f.params if p not in whole)))
-            for f in found]
+    live = [(f, f if f.kind in ("dead", "redundant") else
+             replace(f, params=tuple(p for p in f.params if p not in whole))) for f in found]
     found = [kept for f, kept in live if kept.params or not f.params]
     if precision is not None:
         found += precision_findings(derivation, optimizer, training, precision)
@@ -81,12 +81,13 @@ FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
     "unread": "read {op}'s output, or remove what only it feeds",
     "detached": "remove the detach at {op}, or freeze the parameter",
     "parameter": "remove what {op} never reads of it (where it reads none: the parameter at that use)",
+    "zeroed": "check whether {op}'s forward reads them (the interpreter refused it); drop them if it does not",
     "stops": "deliberate in {op}'s own definition (e.g. an embedding's padding_idx keeps that row at its init): accept "
              "it, or drop that option to train those entries"}
 # how a `liveness.Cut.kind` leaves the gradient zero; a blocked, stopped or detached value still reaches the loss
 EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss", "parameter": "never reaches the loss",
            "blocks": "gets no gradient from the loss", "detached": "gets no gradient from the loss",
-           "stops": "gets no gradient from the loss"}
+           "stops": "gets no gradient from the loss", "zeroed": "gets no gradient from the loss"}
 
 
 def _unused(model) -> list[Finding]:
@@ -158,20 +159,19 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         found.append(Finding(
             "redundant", (name,), f"the loss is invariant to every change of it ({locate(name, per_layer)}): "
             f"{'; '.join(map(str, sorted(redundant_cuts[name], key=str)))}",
-            "harmless: no effect on the loss in exact arithmetic; its rounding residue ~u times its terms becomes "
+            "harmless to the loss in exact arithmetic; its rounding residue ~u times its terms becomes "
             f"{_residue(name, graph, optimizer, rules, geometry)}", f"none needed; remove it to save its memory and "
             f"step{part}", tuple(dict.fromkeys((EXACT_CANCELLATION, *relies[name])))))
     return found, {name for name, live_entry in alive.items() if not live_entry}
 
 
 def _unstepped(derivation, named: set[str]) -> list[Finding]:
-    """The parameters the derivation does not step, no dead finding names, and the loss is not invariant to whatever
-    their values (`Derivation.unstepped`; e.g. a router before normalised top-1 weights: a finite move re-selects)."""
-    from .onset import invariant_params
-    finite = invariant_params(derivation.source, finite=True)
+    """The parameters the derivation does not step that no dead or redundant finding names (`Derivation.unstepped`;
+    e.g. a router before normalised top-1 weights: the loss is invariant to it only locally, a finite move
+    re-selects)."""
     return [Finding("dead", (name,), "the derivation does not step it: " + "; ".join(s.name for s in why),
                     "no optimizer step: it keeps its init", "remove it, or freeze it", why)
-            for name, why in sorted(derivation.unstepped.items()) if name not in named | finite]
+            for name, why in sorted(derivation.unstepped.items()) if name not in named]
 
 
 def _residue(name, graph, optimizer, rules, geometry) -> str:

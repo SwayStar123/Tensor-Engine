@@ -160,8 +160,9 @@ def test_lint_demo(name):
     else:
         found = lint(traced(name))
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
-    for f, e in zip(found, expected):       # a dead or redundant finding's whole reason; another's pinned part of reason and scaling
-        assert (f.reason == e[2]) if f.kind in ("dead", "redundant") else (len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}"), (f, e)
+    for f, e in zip(found, expected):       # dead / redundant: the whole reason; another's: a part of reason or scaling
+        whole = f.kind in ("dead", "redundant")
+        assert (f.reason == e[2]) if whole else (len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}"), (f, e)
 
 
 @pytest.mark.slow

@@ -23,7 +23,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import _present, aligned_gain
-from tensor_engine import solve
+from tensor_engine import solve, structural
 from tensor_engine.errors import CaseSplitLimitError, DerivationError
 from tensor_engine.solve import evaluate
 from tests.cached import cache, copied
@@ -497,9 +497,11 @@ def test_detached_parameter_is_dead():
 
 RESIDUE = ("a step ~lr residue / eps (`exact cancellation`: the update is not linear in the gradient), a full-size one "
            "only where eps is below the residue (~u times the terms)")
-CANCELLED = "harmless: no effect on the loss in exact arithmetic; its rounding residue ~u times its terms becomes " + RESIDUE
-UNFUSE = "none needed; remove it to save its memory and step (a slice of a fused parameter: unfuse it and drop that slice)"
-INVARIANT_SLICE = ("the loss is invariant to every change of it ({}): {} is invariant to its changes", CANCELLED, UNFUSE)
+CANCELLED = ("harmless to the loss in exact arithmetic; its rounding residue ~u times its terms becomes " + RESIDUE)
+UNFUSE = ("none needed; remove it to save its memory and step (a slice of a fused parameter: unfuse it and drop that "
+          "slice)")
+INVARIANT_SLICE = ("the loss is invariant to every change of it ({}): {} is invariant to its changes", CANCELLED,
+                   UNFUSE)
 SDPA = "softmax 'scaled_dot_product_attention_probs'@0"
 
 
@@ -518,7 +520,8 @@ def rounding_bounds(model, inputs: tuple) -> tuple[float, float]:
 @pytest.mark.parametrize("bias, key_readout", [(True, False), (False, False), (True, True)])
 def test_fused_key_bias_slice_is_redundant(bias, key_readout):
     """The key third of a fused query / key / value bias is redundant (a shift along the keys of the scores), reported
-    with its slice, below the gauge; silent without the bias or when the loss also reads the keys (`test_liveness`: autograd agrees)."""
+    with its slice, below the gauge; silent without the bias or when the loss also reads the keys (`test_liveness`:
+    autograd agrees)."""
     found = lint(fused_attention_graph(bias, key_readout), sizes=FUSED)
     reason, *rest = INVARIANT_SLICE
     redundant = ([("redundant", ("b_qkv",), reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)]
@@ -582,6 +585,40 @@ def test_no_padding_row_is_not_dead():
     assert [f for f in lint(padded(None)) if f.kind == "dead"] == []
 
 
+class PaddedAndSliced(nn.Module):
+    """An embedding with a padding row whose table is sliced before the lookup: rows 6 and 7 are never read."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(8, width, padding_idx=2)
+        self.head = nn.Linear(width, 3, bias=False)
+
+    def forward(self, tokens):
+        return self.head(torch.tanh(nn.functional.embedding(tokens, self.embed.weight[:6], padding_idx=2)))
+
+
+def test_a_stopped_row_and_unread_rows_get_their_own_cuts():
+    """One parameter, two causes: the padding row is read and stopped, the sliced-off rows are never read."""
+    traced = trace(PaddedAndSliced, lambda model: (torch.randint(0, 6, (2, 5)),), widths=(4, 8),
+                   layouts={"tokens": "BT"})
+    (dead,) = [f for f in lint(traced) if f.kind == "dead"]
+    assert dead.reason.startswith("never reaches the loss or gets no gradient from the loss (n4 [2, 6-7]): ")
+    assert "reads n4 [2] of its parameter and passes them no gradient" in dead.reason
+    assert "reads only part of its parameter" in dead.reason
+
+
+def test_a_refused_forward_read_is_not_called_unread(monkeypatch):
+    """Where the interpreter refuses the forward, the zero gradient is reported without claiming the entries unread."""
+    def refuse(*args):
+        raise structural.Refused("test")
+
+    monkeypatch.setattr(structural, "reads", refuse)
+    (dead,) = [f for f in lint(padded(2)) if f.kind == "dead"]
+    assert dead.reason.startswith("gets no gradient from the loss (n4 [2]): ")
+    assert dead.reason.endswith("(whether its forward reads them is unchecked)")
+    assert "never reaches" not in dead.reason
+
+
 def top1_graph():
     """A sigmoid router before normalised top-1 weights: the weights are constant, so the router is never stepped."""
     g = Graph()
@@ -629,9 +666,9 @@ class FusedAttention(nn.Module):
 
 @pytest.mark.parametrize("bias", [True, False])
 def test_traced_fused_key_bias_slice_is_redundant(bias):
-    """The traced fused attention: lint reports the key third of ``qkv.bias`` redundant at the base width 4 (none without
-    the bias); on the module itself in float64, perturbing that third leaves the output unchanged up to rounding, and
-    perturbing the query or the value third does not (`rounding_bounds`)."""
+    """The traced fused attention: lint reports the key third of ``qkv.bias`` redundant at the base width 4 (none
+    without the bias); on the module itself in float64, perturbing that third leaves the output unchanged up to
+    rounding, and perturbing the query or the value third does not (`rounding_bounds`)."""
     traced = trace(lambda width: FusedAttention(width, bias), lambda model: (torch.randn(2, 5, 8),), widths=(4, 8),
                    layouts={"x": "BTF"})
     found = lint(traced)

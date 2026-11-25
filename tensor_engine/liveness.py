@@ -44,7 +44,7 @@ LOSS_READS_ALL = Stated(
     "returns the last layer's instance only.")
 
 
-CUTS = ("blocks", "drops", "unread", "detached", "parameter", "stops", "invariant")    # `Cut.kind`
+CUTS = ("blocks", "drops", "unread", "detached", "parameter", "stops", "zeroed", "invariant")    # `Cut.kind`
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,9 @@ class Cut:
     """Why entries of a parameter are dead: an op that ``blocks`` the gradient to an input whatever its output's demand
     (a stop-gradient, a zero, a selection), an op that ``drops`` entries it reads (``detail``: which it keeps), a tensor
     left ``unread``, a ``detached`` use, an op reading only part (or none) of its ``parameter`` whatever its output's
-    demand, an op whose forward reads entries of it that its backward ``stops`` (a custom gradient), or an op whose output a change of it reaches unchanged, the loss thereby ``invariant`` to it."""
+    demand, an op whose forward reads entries of it that its backward ``stops`` (a custom gradient; ``zeroed`` where
+    the forward's read was not checked), or an op whose output a change of it reaches unchanged, the loss thereby
+    ``invariant`` to it."""
     kind: str               # one of `CUTS`
     op: str = ""            # the op, as "kind 'output'@layer"
     detail: str = ""
@@ -62,6 +64,8 @@ class Cut:
                 "drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
                 "detached": f"{self.op} uses it detached", "parameter": f"{self.op} reads {self.detail} of its parameter",
                 "stops": f"{self.op} reads {self.detail} of its parameter and passes them no gradient",
+                "zeroed": f"{self.op} passes {self.detail} of its parameter no gradient (whether its forward reads "
+                          "them is unchecked)",
                 "invariant": f"{self.op} is invariant to its changes"}[self.kind]
 
 
@@ -292,31 +296,47 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         return found
 
     def unreached(i: int, key: str) -> set[Cut]:
-        """Why use ``i`` gives some entries of its parameter no gradient: its forward reads them but its backward
-        stops them (`structural.reads`, per whole-zero slice, else together), else it never reads them."""
+        """Why use ``i`` gives some entries of its parameter no gradient: its forward reads them and its backward
+        stops them (`structural.reads`: per axis of whole-zero slices, split per index only where read), it never reads
+        them, or the interpreter refused the forward (``zeroed``: unchecked)."""
         zero = ~reads_all(i)[1]
         if not zero.any():
             return set()
         step, name = steps[i], _name(*tape[i][:2])
 
-        def read(entries: torch.Tensor) -> bool:
+        def read(entries: torch.Tensor) -> bool | None:
             try:
                 return structural.reads(step.run, list(zip(step.shapes, step.constants)), step.w_shape, entries)
             except structural.Refused:
-                return False
+                return None
 
-        unread = Cut("parameter", name, "only part" if reads_all(i)[1].any() else "none")
-        if not read(zero):
-            return {unread}
-        groups = [(torch.zeros_like(zero).index_fill_(axis, torch.tensor([j]), True), f"{dim} {ranges([j])}")
-                  for axis, dim in enumerate(dims[key]) for j in range(zero.shape[axis])
-                  if zero.select(axis, j).all()]
-        rest = zero & ~torch.stack([entries for entries, _ in groups]).any(0) if groups else zero
-        if rest.any():
-            groups.append((rest, f"{int(rest.sum())} entries"))
-        stops = [where for entries, where in groups if read(entries)]
-        found = {Cut("stops", name, ", ".join(stops))} if stops else set()
-        return found | {unread} if len(stops) < len(groups) else found
+        verdict = read(zero)
+        parts = [(f"{int(zero.sum())} entries", verdict)]
+        if verdict:         # some of them may be read and others not: per axis of whole-zero slices, then the rest
+            parts, covered = [], torch.zeros_like(zero)
+            for axis, dim in enumerate(dims[key]):
+                kept = [j for j in range(zero.shape[axis]) if zero.select(axis, j).all()]
+                if not kept:
+                    continue
+                entries = torch.zeros_like(zero).index_fill_(axis, torch.tensor(kept), True)
+                covered |= entries
+                together = read(entries)
+                if together is not True or len(kept) == 1:
+                    parts.append((f"{dim} {ranges(kept)}", together))
+                    continue
+                for j in kept:
+                    row = torch.zeros_like(zero).index_fill_(axis, torch.tensor([j]), True)
+                    parts.append((f"{dim} {ranges([j])}", read(row)))
+            if (zero & ~covered).any():
+                parts.append((f"{int((zero & ~covered).sum())} entries", read(zero & ~covered)))
+        found = set()
+        for flag, kind in ((True, "stops"), (None, "zeroed")):
+            where = ", ".join(label for label, v in parts if v is flag)
+            if where:
+                found.add(Cut(kind, name, where))
+        if any(v is False for _, v in parts):
+            found.add(Cut("parameter", name, "only part" if reads_all(i)[1].any() else "none"))
+        return found
 
     reasons, dims, invariant, relies = {}, {}, {}, {}
     ops = {_name(op, layer): op for op, layer, _, _ in tape}
