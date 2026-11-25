@@ -8,6 +8,7 @@ from __future__ import annotations
 import functools
 import operator
 from fractions import Fraction
+import string
 from typing import Any, Callable, Mapping
 
 import torch
@@ -72,7 +73,7 @@ def canonical_depth_to_space(gm: fx.GraphModule, record: Mapping[str, Any]) -> b
         if node.target is F.fold and (record[x.name].dim() != 3 or stride != kernel or dilation != (1, 1)
                                       or padding != (0, 0)):
             continue
-        graph = gm.graph
+        graph, start = gm.graph, node.prev
         with graph.inserting_before(node):
             features = graph.call_method("size", (x, 1))
             channels = graph.call_function(operator.floordiv, (features, kernel[0] * kernel[1]))
@@ -85,6 +86,7 @@ def canonical_depth_to_space(gm: fx.GraphModule, record: Mapping[str, Any]) -> b
             blocks = graph.call_method("reshape", (x, batch, channels, *kernel, *grid))
             moved = graph.call_method("permute", (blocks, 0, 1, 4, 2, 5, 3))
             image = graph.call_method("reshape", (moved, batch, channels, *output))
+        inherit_inserted(start, node)
         node.replace_all_uses_with(image)
         graph.erase_node(node)
         rewritten = True
@@ -93,9 +95,54 @@ def canonical_depth_to_space(gm: fx.GraphModule, record: Mapping[str, Any]) -> b
     return rewritten
 
 
+SUMMED_STACK = "summed_stack"     # node meta: an addition `stacks_as_cat` wrote for a stack's sum
+# the dtypes a sum accumulates in (no promotion, no wider accumulator): a reduced-precision sum accumulates in float32,
+# which left-to-right additions do not (fp16 65504 + 65504 - 65504: the sum 65504, the additions inf)
+SUMMED_ALIKE = (torch.float32, torch.float64)
+
+
+def _summed_stack(gm: fx.GraphModule, stack: fx.Node, total: fx.Node) -> bool:
+    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to ``xs[0] + xs[1] + ...`` (a list-accumulated residual sum), each
+    addition tagged `SUMMED_STACK` (`summed_stacks_promote_nothing` checks the dtypes); returns whether it did."""
+    tensors, dim = node_argument(stack, "tensors", 0), node_argument(stack, "dim", 1, 0)
+    if stack.kwargs.keys() - {"tensors", "dim"} or not isinstance(tensors, (tuple, list)) or len(tensors) < 2 \
+            or op_key(total) != "sum" or total.args[:1] != (stack,) or total.kwargs.keys() - {"dim"} \
+            or node_argument(total, "dim", 1) != dim or len(total.args) > 2:
+        return False
+    added, additions = tensors[0], []
+    with gm.graph.inserting_before(total):
+        for tensor in tensors[1:]:
+            added = gm.graph.call_function(operator.add, (added, tensor))
+            additions.append(added)
+    inherit_meta(total, additions[:-1])
+    added.meta |= total.meta
+    for addition in additions:
+        addition.meta[SUMMED_STACK] = stack.name
+    total.replace_all_uses_with(added)
+    gm.graph.erase_node(total)
+    gm.graph.erase_node(stack)
+    return True
+
+
+def summed_stacks_promote_nothing(gm: fx.GraphModule, record: Mapping[str, Any]) -> None:
+    """Refuse a stack's sum written as additions (`_summed_stack`) unless its parts share a `SUMMED_ALIKE` dtype: the
+    sum promotes integers to int64 and accumulates reduced precision in float32, an addition does neither."""
+    for node in gm.graph.nodes:
+        if SUMMED_STACK in node.meta:
+            values = [record.get(a.name) if isinstance(a, fx.Node) else a for a in node.args]
+            if not all(isinstance(v, torch.Tensor) and v.dtype in SUMMED_ALIKE for v in values) \
+                    or len({v.dtype for v in values}) != 1:
+                raise FrontendError(f"{node.meta[SUMMED_STACK]}: the sum of a stack of "
+                                    f"{sorted({str(getattr(v, 'dtype', type(v).__name__)) for v in values})} parts "
+                                    "promotes or accumulates them wider, which their addition would not")
+
+
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
-    """Rewrite ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping
-    the stack's name and module path (every trace of a module rewrites it alike, so structural positions agree)."""
+    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to the sum of ``xs`` (`_summed_stack`) and any other
+    ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping the stack's
+    name and module path (every trace of a module rewrites it alike, so structural positions agree)."""
+    summed = [node for node in list(gm.graph.nodes) if node.op == "call_function" and node.target is torch.stack
+              and len(node.users) == 1 and _summed_stack(gm, node, next(iter(node.users)))]
     stacks = [node for node in gm.graph.nodes if node.op == "call_function" and node.target is torch.stack]
     for node in stacks:
         tensors = node_argument(node, "tensors", 0)
@@ -105,13 +152,58 @@ def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
         with gm.graph.inserting_before(node):
             parts = [gm.graph.call_method("unsqueeze", (tensor, dim)) for tensor in tensors]
             joined = gm.graph.call_function(torch.cat, (parts, dim))
-        for created in (*parts, joined):
-            created.meta = dict(node.meta)
+        inherit_meta(node, (*parts, joined))
         node.replace_all_uses_with(joined)
         name = node.name
         gm.graph.erase_node(node)
         joined._rename(name)
-    if stacks:
+    if summed or stacks:
+        gm.recompile()
+    return gm
+
+
+def explicit_equation(equation: str, ranks: list[int]) -> str:
+    """``equation`` for operands of ``ranks`` with each ellipsis spelt as fresh labels (right-aligned, as torch
+    broadcasts them) and an implicit output written out (ellipsis labels, then the labels used once, sorted)."""
+    equation = equation.replace(" ", "")
+    inputs, arrow, output = equation.partition("->")
+    terms = inputs.split(",")
+    named = lambda term: len(term.replace("...", ""))  # noqa: E731
+    width = max((rank - named(term) for term, rank in zip(terms, ranks) if "..." in term), default=0)
+    fresh = "".join([c for c in string.ascii_letters if c not in equation][:width])
+    terms = [term.replace("...", fresh[width - (rank - named(term)):]) for term, rank in zip(terms, ranks)]
+    labels = "".join(terms)
+    output = output.replace("...", fresh) if arrow else fresh + "".join(
+        sorted(c for c in set(labels) if c not in fresh and labels.count(c) == 1))
+    return f"{','.join(terms)}->{output}"
+
+
+def narrows_as_slices(gm: fx.GraphModule) -> fx.GraphModule:
+    """Rewrite ``torch.narrow(x, dim, start, length)`` to its definition, the slice ``x[..., start:start + length]``
+    along ``dim``."""
+    narrows = [node for node in gm.graph.nodes if node.target is torch.narrow
+               or node.op == "call_method" and node.target == "narrow"]
+    for node in narrows:
+        x, dim, start, length = (node_argument(node, key, k) for k, key in enumerate(("input", "dim", "start",
+                                                                                         "length")))
+        if not isinstance(dim, int):
+            raise FrontendError(f"{node.name}: torch.narrow needs a literal dim")
+        with gm.graph.inserting_before(node):
+            if isinstance(start, int) and isinstance(length, int):
+                stop = None if start < 0 and start + length == 0 else start + length    # x[-k:0] would be empty
+            elif not isinstance(start, int) or start < 0:     # a negative start would need a None stop
+                raise FrontendError(f"{node.name}: torch.narrow with a traced start or length needs a literal start "
+                                    "of 0 or more")
+            else:
+                stop = gm.graph.call_function(operator.add, (start, length))
+                inherit_meta(node, [stop])
+            index = (*[slice(None)] * dim, slice(start, stop)) if dim >= 0 else \
+                (Ellipsis, slice(start, stop), *[slice(None)] * (-dim - 1))
+            sliced = gm.graph.call_function(operator.getitem, (x, index))
+        sliced.meta = dict(node.meta)
+        node.replace_all_uses_with(sliced)
+        gm.graph.erase_node(node)
+    if narrows:
         gm.recompile()
     return gm
 
@@ -145,6 +237,7 @@ def parameter_splits_as_indexing(gm: fx.GraphModule, record: Mapping[str, Any]) 
             if op_key(node) != "unbind" and not pieces[k].shape[dim]:
                 raise FrontendError(f"{user.name}: piece {k} of a parameter's {op_key(node)} is empty along dim {dim}; "
                                     "an empty parameter view has no rule")
+            before = user.prev
             with gm.graph.inserting_before(user):
                 if op_key(node) == "unbind":
                     selector = k
@@ -152,6 +245,7 @@ def parameter_splits_as_indexing(gm: fx.GraphModule, record: Mapping[str, Any]) 
                     start = sum(piece.shape[dim] for piece in pieces[:k])
                     selector = slice(*(_fraction_of(gm, source, dim, Fraction(at, extent), open_at)
                                        for at, open_at in ((start, 0), (start + pieces[k].shape[dim], 1))))
+            inherit_inserted(before, user)
             user.args = (source, (*(slice(None),) * dim, selector))
         gm.graph.erase_node(node)
         rewritten = True
@@ -189,6 +283,7 @@ def parameter_repeats_as_broadcast(gm: fx.GraphModule, record: Mapping[str, Any]
             if record[user.name].shape != shape or axis < 0 or shape[axis] != record[node.name].shape[dim]:
                 raise FrontendError(f"{user.name}: repeat_interleave of a parameter is lowered only against a tensor "
                                     "of the result's shape")
+            start = user.prev
             with gm.graph.inserting_before(user):
                 extents = gm.graph.call_function(getattr, (x, "shape"))
                 sizes = [gm.graph.call_function(operator.getitem, (extents, k)) for k in range(len(shape))]
@@ -197,6 +292,7 @@ def parameter_repeats_as_broadcast(gm: fx.GraphModule, record: Mapping[str, Any]
                 joined = gm.graph.create_node(user.op, user.target, tuple(
                     grouped if arg is x else tied for arg in user.args))
                 flat = gm.graph.call_method("reshape", (joined, *sizes))
+            inherit_inserted(start, user)
             _computed_by(user, flat)
         gm.graph.erase_node(node)
         rewritten = True
@@ -303,6 +399,12 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
             continue
         if node.kwargs or not isinstance(node.args[0], str):
             raise FrontendError(f"{node.name}: einsum needs a literal equation and no keyword arguments")
+        if "." in node.args[0] or "->" not in node.args[0]:
+            if inputs and any(shape(operand) is None for operand in operands_of(node)):
+                _fake_shapes(gm, inputs)
+            if all(shape(operand) is not None for operand in operands_of(node)):
+                node.args = (explicit_equation(node.args[0], [len(shape(op)) for op in operands_of(node)]),
+                             *node.args[1:])
         steps |= _pairwise_einsums(gm, node, operands_of(node))
     for node in list(gm.graph.nodes):
         if node.op != "call_function" or node.target is not torch.einsum:
@@ -329,8 +431,7 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
                     b = expanded(b, -2, len(second), operands[0], first[-1], created)
                 created.append(gm.graph.call_function(operator.matmul, (a, b)))
             permuted(created[-1] if created else parts[0], output or (), created)
-        for new in created:
-            new.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
+        inherit_meta(node, created)
         if created:
             _computed_by(node, created[-1])
         else:
@@ -344,7 +445,7 @@ def _pairwise_einsums(gm: fx.GraphModule, node: fx.Node, operands: list) -> dict
     """Rewrite an einsum of more than two operands to its left-to-right chain of two-operand einsums (the same function:
     each step sums the labels no later operand or the output has), ``node`` the last; each step's name for messages."""
     equation = node.args[0].replace(" ", "")
-    if len(operands) < 3 or "->" not in equation:
+    if len(operands) < 3 or "->" not in equation or "." in equation:
         return {}
     inputs, output = equation.split("->")
     terms = inputs.split(",")
@@ -362,7 +463,7 @@ def _pairwise_einsums(gm: fx.GraphModule, node: fx.Node, operands: list) -> dict
         else:
             with gm.graph.inserting_before(node):
                 step_node = gm.graph.call_function(torch.einsum, (step, value, operands[k]))
-            step_node.meta = {key: v for key, v in node.meta.items() if key not in ("val", "example_value")}
+            inherit_meta(node, [step_node])
         names[step_node] = f"{node.name} (step {k} of {equation!r})"
         term, value = joined, step_node
     return names
@@ -379,6 +480,22 @@ def _fake_shapes(gm: fx.GraphModule, inputs: tuple) -> None:
     except Exception as error:
         raise FrontendError(f"einsum lowering reads its operands' shapes (a size-1 contracted label is broadcast) from "
                             f"a fake-tensor run, which failed: {error}") from error
+
+
+def inherit_meta(node: fx.Node, created) -> None:
+    """Give nodes a rewrite inserts for ``node`` its meta except its value (``val``, ``example_value``), so they keep
+    its module path (structural positions agree across builds)."""
+    for new in created:
+        new.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
+
+
+def inherit_inserted(start: fx.Node, node: fx.Node) -> None:
+    """`inherit_meta` for the nodes a rewrite inserted between ``start`` and ``node``."""
+    created, current = [], start.next
+    while current is not node:
+        created.append(current)
+        current = current.next
+    inherit_meta(node, created)
 
 
 def _computed_by(node: fx.Node, new: fx.Node) -> None:
@@ -415,6 +532,7 @@ def canonical_addmm(gm: fx.GraphModule) -> None:
         with gm.graph.inserting_before(node):
             transposed = gm.graph.call_method("t", (weight,))
             linear = gm.graph.call_function(F.linear, (x, transposed, bias))
+        inherit_meta(node, (transposed, linear))
         node.replace_all_uses_with(linear)
         gm.graph.erase_node(node)
         rewritten = True
@@ -453,6 +571,7 @@ def parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
         elif parameter(weight):
             with gm.graph.inserting_before(node):
                 weight = gm.graph.call_method("t", (weight,))
+            inherit_meta(node, (weight,))
         else:
             continue
         with gm.graph.inserting_before(node):
@@ -487,6 +606,7 @@ def canonical_activations(gm: fx.GraphModule) -> None:
                 continue
             with gm.graph.inserting_before(node):
                 call = gm.graph.call_function(resolve(activation.functions[0]), (source,), dict(activation.options))
+            inherit_meta(node, [call])
             node.replace_all_uses_with(call)
             for dead in [current for current in reversed(gm.graph.nodes) if current in inner]:
                 gm.graph.erase_node(dead)
@@ -544,6 +664,7 @@ def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
         if node.op not in ("call_function", "call_method") or clamp not in ("log_sigmoid", "addcmul", *CLAMPS) \
                 or not record[node.name].is_floating_point():
             continue
+        start = node.prev
         with gm.graph.inserting_before(node):
             if key == "log_sigmoid":
                 inner = gm.graph.call_function(operator.neg, (node_argument(node, "input", 0),))
@@ -552,6 +673,7 @@ def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
                 last = _addcmul(gm.graph, node)
             else:
                 last = _clamp(gm.graph, node, clamp, node in seen)
+        inherit_inserted(start, node)
         _computed_by(node, last)
         rewritten = True
     if rewritten:

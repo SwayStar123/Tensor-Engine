@@ -13,7 +13,7 @@ from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.primitives.delta_rule import POOLED_GATE_ENERGY
 from tensor_engine.activations import bounded_decay
 from tensor_engine import frontend
-from tensor_engine.frontend import _symbolic_trace, stack_stream
+from tensor_engine.frontend import canonical_graph, stack_stream
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.validate import (BASE_EPS, _initialised, _node_positions, _structural_position, expected_quantities,
@@ -198,7 +198,7 @@ def coord_rows(case_, widths, seeds, monkeypatch):
     isolated from other tests."""
     build, traced, derivation, rules = case_
     base_model = build(traced.bases["width"])
-    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+    base_positions = _node_positions(canonical_graph(base_model, example(base_model))[0], traced.stack_outside)
     names = [*(stack_stream(prefix) for prefix in traced.stacks), *(t.name for t in traced.graph.loss_inputs)]
     positions = {name: _structural_position(traced, base_positions, name) for name in names}
     monkeypatch.setattr(frontend, "_MULTIPLIERS", {})

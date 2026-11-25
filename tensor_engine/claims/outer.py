@@ -1,20 +1,31 @@
 """NE⊗OR⊤ programs (Tensor Programs IVb, Thm 2.6.10 [TP4b:1219-1239]): outer nonlinearities of every order.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Outer.lean`; proofs in
-`formal/TensorEngine/Proofs/Outer.lean` (lemmas under `formal/TensorEngine/Proofs/Programs/Outer/`; the clipping
-moment bound for abstract input maps under `formal/TensorEngine/Proofs/Programs/ClipMom/`). Task 136 (G10). The
-mathematics is P73 (refereed: the outer law of every order, executed versus frozen program) and P71 Prop 9's clipping
-proof (refereed) for the moment bound. Open: random initial scalars; a.s. and complete convergence; the Õ(n^-1/2) rate
-(P74). No rule computes from these claims.
+`formal/TensorEngine/Proofs/Outer.lean` link to the program proofs. P73 covers readout and empirical
+Wasserstein convergence. P74 gives Gaussian coupled-row rates. A quantization floor bounds empirical W_q below.
+Thm 2.6.10's scalar conclusions hold with Avg feedback: a.s. and the a.s. root rate in both setups, every
+finite real L^p (p ≥ 1) in Setup 2.6.4. No rule consumes these claims.
 """
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "Outer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Outer.Master",
-                                 "TensorEngine.Proofs.Programs.Outer.Witness")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterAS.Counterexample",
+                                 "TensorEngine.Proofs.Programs.OuterNG.Rademacher",
+                                 "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
+                                 "TensorEngine.Proofs.Programs.OuterRate.Witness")
+LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Programs.OuterAS.copy_values",
+    "Programs.OuterAS.complete_inputs_of_all_programs",
+    "Programs.OuterAS.nexort_as_init_not_complete",
+    "Programs.OuterAS.nexort_copy_product_diverges",
+    "Programs.OuterNG.replayPrefix_agrees",
+    "Programs.OuterNG.replayPrefix_smooth",
+    "Programs.OuterNG.logCopy_scaled_moments",
+    "Programs.OuterNG.wasserstein_sampling_comparison",
+)
 
 _PROGRAM = ("NE⊗OR⊤ program in G-var form (`Programs.Outer.xO r ψ σ`, executed as `Programs.GenX.gvarsT mat tr`): "
             "M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); line b holds a register h^b and "
@@ -121,6 +132,643 @@ Programs.Outer.KernPL Programs.Outer.ordW Programs.Outer.kernW ∧
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS)
+NEXORT_DETERMINISTIC = Claim(
+    name="nexort_deterministic",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For a fixed Gaussian matrix-encoded NE⊗OR⊤ program with jointly pseudo-Lipschitz (PL) kernels of any "
+        "order and degree, any matrix reuse and transposes, and no rank hypothesis, take deterministic initial "
+        "scalars converging to a fixed vector at any speed. For each PL empirical readout of the G-vars and "
+        "registers, including Avg scalars, the probability of each fixed positive deviation from the frozen ket "
+        "expectation is O(n⁻²). The moving-threshold bound in `nexort_scalar_rate` requires a complete "
+        "Õ(n^-1/2) rate for the initial scalars around zero."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {M d K : ℕ} (P : Programs.OuterAS.ScalarProgram M d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    {c₀ : Fin d → ℝ}, Limits.PseudoLipschitz f L p → ∀ {s : ℕ → Fin d → ℝ},
+    Tendsto s atTop (𝓝 c₀) →
+    Rate.CvI Rate.InvSqRate (fun n => Programs.matsLaw M n) (fun n W => P.avg f (s n) n W) (P.ketAvg f c₀)
+""",
+)
+
+NEXORT_TIGHT_MOMENTS = Claim(
+    name="nexort_tight_moments",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For Gaussian matrix-encoded NE⊗OR⊤ programs with jointly PL kernels of any order and degree and no rank "
+        "hypothesis, tight initial scalar norms imply tight empirical row moments of every nonnegative integer "
+        "order for any fixed prefix. Here the moment is the row average of (1 + ‖row‖)^q over G-vars and "
+        "registers. Matrix reuse, transposes, and dependence of the scalars on the weights are allowed. This is "
+        "boundedness in probability. It supplies neither an expectation bound for the random-input moments nor "
+        "convergence of their values under tightness alone."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {M d : ℕ} (P : Programs.OuterAS.ScalarProgram M d)
+    {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {W : ∀ n, Ω n → Programs.Idx M n → ℝ} {θ : ∀ n, Ω n → Fin d → ℝ},
+    (∀ n, MeasurePreserving (W n) (μ n) (Programs.matsLaw M n)) →
+    Programs.Tight μ (fun n ω => ‖θ n ω‖) → ∀ K q : ℕ,
+    Programs.Tight μ (fun n ω => Programs.Outer.momA q (P.rows K (θ n ω) n (W n ω)))
+""",
+)
+
+NEXORT_IN_PROBABILITY = Claim(
+    name="nexort_in_probability",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For a fixed NE⊗OR⊤ program with Gaussian initial vectors and matrices with jointly PL kernels of any order and degree, "
+        "arbitrary reuse and transposes, and no rank hypothesis, coordinatewise convergence in probability of "
+        "the external scalars to a fixed vector gives convergence in probability of each PL empirical readout "
+        "(including Avg scalars) to its frozen ket expectation. Initial scalars may depend on the Gaussian draws. "
+        "This is P73 Thm 1.1(i)'s PL readout clause in Setup 2.6.3."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {M V d K : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    {c₀ : Fin d → ℝ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n} {θ : ∀ n, Ω n → Fin d → ℝ},
+    Limits.PseudoLipschitz f L p →
+    (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
+    (∀ i, Programs.CvP μ (fun n ω => θ n ω i) (c₀ i)) →
+    Programs.CvP μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀)
+""",
+)
+
+NEXORT_COMPLETE = Claim(
+    name="nexort_complete",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For a fixed NE⊗OR⊤ program with Gaussian initial vectors and matrices with jointly PL kernels of any order and degree, "
+        "arbitrary reuse and transposes, and no rank hypothesis, coordinatewise complete convergence of the "
+        "initial scalars to a fixed vector gives complete convergence of each PL empirical readout, including "
+        "Avg scalars, to its frozen ket expectation. For each fixed positive tolerance the readout deviation "
+        "probabilities are summable. The scalars may depend on the Gaussian draws. This is P73 Thm 1.1(iii)'s PL "
+        "readout clause in Setup 2.6.3."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {M V d K : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    {c₀ : Fin d → ℝ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n} {θ : ∀ n, Ω n → Fin d → ℝ},
+    Limits.PseudoLipschitz f L p →
+    (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
+    (∀ i, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω i) (c₀ i)) →
+    Rate.CvI Rate.SummableRate μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀)
+""",
+)
+
+_FEEDBACK_SPACE = """∀ {M V d r : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}"""
+
+NEXORT_AE = Claim(
+    name="nexort_ae",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For a fixed Gaussian NE⊗OR⊤ program, Avg registers join the scalar tuple read by later jointly PL "
+        "kernels on the same draw. If its initial scalars converge a.s. on the given space, all PL readouts "
+        "of a fixed terminal prefix converge on one event to their ket expectations at the recursively "
+        "computed scalar limits. This covers the Gaussian a.s. scalar clause of TP4b Thm 2.6.10 "
+        "[TP4b:1219-1239] and P73 Thm 1.1(ii)."
+    ),
+    terms=(),
+    lean_identity=f"""
+{_FEEDBACK_SPACE}
+    (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r) (K : ℕ),
+    (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
+    (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) →
+    ∀ᵐ ω ∂μ, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+      Tendsto (fun n => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω)) atTop
+        (𝓝 (P.encoded.ketAvg f (H.limit c₀)))
+""",
+)
+
+NEXORT_AE_EVERY_COUPLING = Claim(
+    name="nexort_ae_every_coupling",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For a fixed NE⊗OR⊤ program with independent Gaussian initial vectors and matrices at each width, "
+        "jointly PL kernels of any order and degree, arbitrary reuse and transposes, and no rank hypothesis, "
+        "coordinatewise complete convergence of the external scalars gives almost-sure convergence to the frozen "
+        "ket expectations under every coupling of the full one-width draws. For each prefix this holds "
+        "simultaneously for all PL empirical readouts, including Avg scalars. Each coupling preserves the "
+        "one-width joint law, including any dependence between the scalars and Gaussian data. This is the "
+        "readout consequence of P73 Thm 1.1(iii)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (K : ℕ)
+    {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n},
+    (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
+    ∀ {θ : ∀ n, Ω n → Fin d → ℝ} {c₀ : Fin d → ℝ},
+    (∀ a, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω a) (c₀ a)) →
+    ∀ {S : Type*} [MeasurableSpace S] (ν : Measure S) (U : ∀ n, S → Ω n),
+    (∀ n, MeasurePreserving (U n) ν (μ n)) →
+    ∀ᵐ ω ∂ν, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+      Tendsto (fun n => P.avg f (θ n (U n ω)) (X n (U n ω))) atTop (𝓝 (P.encoded.ketAvg f c₀))
+""",
+)
+
+NEXORT_AS_INIT_NOT_COMPLETE = Claim(
+    name="nexort_as_init_not_complete",
+    used_by="No rule consumes this claim",
+    statement=(
+        "A Gaussian NE⊗OR⊤ copy program refutes complete convergence of PL readouts under the almost-sure "
+        "initial-scalar hypothesis (P73 and P70 §4). A single uniform U, independent of the Gaussian arrays, "
+        "gives the scalar 1{0 < U ≤ 1/(n+1)}, which vanishes eventually and satisfies the a.s. Õ(n^-1/2) rate. An order-zero register broadcasts "
+        "it, and the Lipschitz coordinate test averages it back. Deviations from the zero ket limit have "
+        "probability 1/(n+1) at tolerance 1/2 for n ≥ 1. The readout still converges almost surely on this space."
+    ),
+    terms=(),
+    lean_identity="""
+Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
+  (∀ n, MeasurePreserving (fun ω : Programs.OuterAS.CopySpace => ω.2 n) Programs.OuterAS.copyLaw
+    (Programs.OuterAS.primitiveLaw 1 0 n)) ∧
+  (∀ᵐ ω ∂Programs.OuterAS.copyLaw, Tendsto (fun n => Programs.OuterAS.copyParam n ω) atTop (𝓝 0)) ∧
+  Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw (fun n ω => ‖Programs.OuterAS.copyParam n ω‖) ∧
+  (∀ᵐ ω ∂Programs.OuterAS.copyLaw, Tendsto (fun n => Programs.OuterAS.copyAvg n ω) atTop
+    (𝓝 ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0))) ∧
+  (∀ n, 1 ≤ n → Programs.OuterAS.copyLaw {ω | (1 / 2 : ℝ) ≤ |Programs.OuterAS.copyAvg n ω -
+    ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)|} = ENNReal.ofReal (1 / ((n : ℝ) + 1))) ∧
+  ¬ Rate.CvI Rate.SummableRate (fun _ => Programs.OuterAS.copyLaw) Programs.OuterAS.copyAvg
+    ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)
+""",
+)
+
+NEXORT_COPY_PRODUCT_DIVERGES = Claim(
+    name="nexort_copy_product_diverges",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Independently recouple the full one-width draws of `nexort_as_init_not_complete`. The same PL copy "
+        "readout has no real limit almost surely, since both zero and one recur infinitely often. This refutes "
+        "almost-sure convergence under arbitrary recouplings when the initial scalars converge almost surely "
+        "only on the original space. The one-width laws still give convergence in probability."
+    ),
+    terms=(),
+    lean_identity="""
+∀ᵐ ω ∂(Measure.infinitePi fun _ : ℕ => Programs.OuterAS.copyLaw), ¬ ∃ c : ℝ,
+  Tendsto (fun n => Programs.OuterAS.copyAvg n (ω n)) atTop (𝓝 c)
+""",
+)
+
+_RATE_LAWS = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
+    {μ : ∀ n, Measure (Programs.OuterRate.VectorInput M V d n)},
+    (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate μ (fun _ x => ‖x.2‖) →"""
+
+_RATE_SPACE = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
+    {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ]
+    (X : ∀ n, Ω → Programs.OuterRate.VectorInput M V d n), (∀ n, Measurable (X n)) →
+    (∀ n, (ρ.map (X n)).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) →
+    Programs.OuterRate.ASRootRate ρ (fun n ω => ‖(X n ω).2‖) →"""
+
+_RATE_PROGRAM = ("Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any "
+                 "order and degree, external scalar slots, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] "
+                 "centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. ")
+_RATE_TEST = "∀ (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}, Limits.PLn f L p →"
+
+NEXORT_SCALAR_RATE = Claim(
+    name="nexort_scalar_rate",
+    used_by="No rule consumes this claim",
+    statement=(_RATE_PROGRAM +
+               "If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then each jointly PL "
+               "average of the scalars and executed rows has that rate around its frozen ket expectation. "
+               "For every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) sum to a finite "
+               "value over positive widths. The scalars may depend on the matrices."),
+    terms=(),
+    lean_identity=f"""
+{_RATE_LAWS}
+    {_RATE_TEST}
+    Programs.OuterRate.RootRate μ fun n x =>
+      P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0
+""",
+)
+
+NEXORT_VECTOR_RATE = Claim(
+    name="nexort_vector_rate",
+    used_by="No rule consumes this claim",
+    statement=(_RATE_PROGRAM +
+               "If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then at each width the "
+               "executed trace of any fixed prefix couples to n iid rows with the joint ket law of its G-vars "
+               "and registers. The Frobenius distance divided by √n has the same complete rate across widths. "
+               "This is the Gaussian vector comparison of TP4b Thm 4.7.2 and Lemma 4.8.2."),
+    terms=(),
+    lean_identity=f"""
+{_RATE_LAWS}
+    ∀ K : ℕ, ∃ π : ∀ n, Measure (Programs.OuterRate.Rows n (K + K) × Programs.OuterRate.Rows n (K + K)),
+      (∀ n, (π n).map Prod.fst = (μ n).map (fun x => P.rows K x.2 x.1)) ∧
+      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
+      Programs.OuterRate.RootRate π (fun _ v => Programs.OuterRate.traceDistance v.1 v.2)
+""",
+)
+
+NEXORT_SCALAR_RATE_AS = Claim(
+    name="nexort_scalar_rate_as",
+    used_by="No rule consumes this claim",
+    statement=(_RATE_PROGRAM +
+               "On the given probability space, suppose the initial scalar norm is Õ(n^-1/2) almost surely "
+               "in TP4b Def 1.2.5's sense. For each fixed prefix and jointly PL readout, n^(1/2−ε) times "
+               "the difference between its executed average and frozen ket expectation tends to zero almost "
+               "surely for every ε > 0. Widths may be dependent. This is the rate clause of Thm 2.6.10 "
+               "for readouts with external scalars in Setup 2.6.3."),
+    terms=(),
+    lean_identity=f"""
+{_RATE_SPACE}
+    {_RATE_TEST}
+    Programs.OuterRate.ASRootRate ρ fun n ω =>
+      P.avg (fun u => f ((X n ω).2, u)) (X n ω).2 (X n ω).1 - P.encoded.ketAvg (fun u => f (0, u)) 0
+""",
+)
+
+NEXORT_VECTOR_RATE_AS = Claim(
+    name="nexort_vector_rate_as",
+    used_by="No rule consumes this claim",
+    statement=(_RATE_PROGRAM +
+               "If the initial scalar norm is Õ(n^-1/2) almost surely on the given space, then for each fixed "
+               "prefix an extension of that space carries comparison rows with the iid joint ket law at each "
+               "width. The extension preserves the entire original sample, and the Frobenius distance from "
+               "the executed trace divided by √n is Õ(n^-1/2) almost surely. The conclusion allows dependence "
+               "across widths."),
+    terms=(),
+    lean_identity=f"""
+{_RATE_SPACE}
+    ∀ K : ℕ, ∃ Q : Measure (Ω × (∀ n, Programs.OuterRate.Rows n (K + K))), Q.map Prod.fst = ρ ∧
+      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
+      Programs.OuterRate.ASRootRate Q
+        (fun n z => Programs.OuterRate.traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n))
+""",
+)
+
+NEXORT_SCALAR_RATE_WITNESS = Claim(
+    name="nexort_scalar_rate_witness",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Avg of one initial vector with iid standard Gaussian entries satisfies the complete Õ(n^-1/2) rate "
+        "around zero. At every positive width n, √n times this same executed average has law N(0, 1). "
+        "For every η > 0 the complete order −1/2−η fails."
+    ),
+    terms=(),
+    lean_identity="""
+Programs.OuterRate.RootRate Programs.OuterRate.gaussianMeanLaw Programs.OuterRate.gaussianMean ∧
+  (∀ n : ℕ, 0 < n → (Programs.OuterRate.gaussianMeanLaw n).map
+    (fun x => Real.sqrt n * Programs.OuterRate.gaussianMean n x) = ProbabilityTheory.gaussianReal 0 1) ∧
+  ∀ η : ℝ, 0 < η → ¬ Programs.OuterRate.CompleteOrder Programs.OuterRate.gaussianMeanLaw
+    (-(1 / 2 : ℝ) - η) Programs.OuterRate.gaussianMean
+""",
+)
+
+NEXORT_SHIFTED_AVG_RATE_WITNESS = Claim(
+    name="nexort_shifted_avg_rate_witness",
+    used_by="No rule consumes this claim",
+    statement=(
+        "The order-one register averages a supplied Gaussian vector and adds (1+U)/√n, with one shared uniform "
+        "U on [0,1]. It feeds a MatMul. The scalar input norm and the executed register average centred at its "
+        "frozen ket expectation both have the a.s. Õ(n^-1/2) rate on the original space."
+    ),
+    terms=(),
+    lean_identity="""
+Programs.OuterRate.shiftedAvgProgram.order 1 = 1 ∧
+  Programs.OuterRate.ASRootRate Programs.OuterRate.shiftLaw (fun n ω => ‖(Programs.OuterRate.shiftInput n ω).2‖) ∧
+  Programs.OuterRate.ASRootRate Programs.OuterRate.shiftLaw (fun n ω =>
+    Programs.OuterRate.shiftedAvgProgram.avg Programs.OuterRate.shiftTest
+      (Programs.OuterRate.shiftInput n ω).2 (Programs.OuterRate.shiftInput n ω).1 -
+    Programs.OuterRate.shiftedAvgProgram.encoded.ketAvg Programs.OuterRate.shiftTest 0)
+""",
+)
+
+NEXORT_FEEDBACK_RATE_AS = Claim(
+    name="nexort_feedback_rate_as",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For a fixed Gaussian NE⊗OR⊤ program in Setup 2.6.3 [TP4b:1058-1071], Avg registers join the scalar "
+        "tuple read by later jointly PL kernels on the same draw. If the initial scalars are a.e. measurable "
+        "and their error to a fixed vector is a.s. Õ(n^-1/2) on the given space (TP4b Def 1.2.5 [TP4b:433]), "
+        "every PL readout of a fixed terminal prefix has an a.s. Õ(n^-1/2) error to its ket expectation at "
+        "the recursively computed scalar limits. This is the Gaussian rate clause of TP4b Thm 2.6.10 "
+        "[TP4b:1228-1233]. Each Avg reuses `nexort_scalar_rate_as` after translating the kernels' scalar "
+        "slots by the limit. `gaussian_feedback_rate_witness` instantiates it with a nonzero fed-back limit."
+    ),
+    terms=(),
+    lean_identity=f"""
+{_FEEDBACK_SPACE}
+    (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r) (K : ℕ),
+    (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
+    (∀ n, AEMeasurable (θ n) μ) → Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+    ∀ {{f : (Fin (K + K) → ℝ) → ℝ}} {{L : ℝ}} {{p : ℕ}}, Limits.PseudoLipschitz f L p →
+      Programs.OuterRate.ASRootRate μ (fun n ω => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω) -
+        P.encoded.ketAvg f (H.limit c₀))
+""",
+)
+
+GAUSSIAN_FEEDBACK_RATE_WITNESS = Claim(
+    name="gaussian_feedback_rate_witness",
+    used_by="No rule consumes this claim",
+    statement=("The program of `rademacher_feedback_witness` on Gaussian primitives (independent N(0,1) "
+               "matrix entries at each width, product over widths) with constant zero initial scalar: the "
+               "fed-back average c = Avg(1 + g²) has limit 2, and Avg(h²) for h = s B((1+c)1)/√n is within "
+               "Õ(n^-1/2) of 9s² a.s. (`nexort_feedback_rate_as`)."),
+    terms=(),
+    lean_identity="""
+∀ s : ℝ, Programs.OuterNG.signHistory.limit 0 0 = 2 ∧
+    Programs.OuterRate.ASRootRate Programs.OuterNG.gaussLaw
+      (fun n ω => Programs.OuterNG.signEnergy s n (ω n) - 9 * s ^ 2)
+""",
+)
+
+
+_NG_SETUP = (
+    "Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row "
+    "arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix "
+    "entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have "
+    "one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may "
+    "vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. "
+    "Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. "
+)
+_NG_READOUT = "Per readout, with external scalars and a fixed polynomially smooth row test, the target is its ket expectation at the limiting scalars. "
+_NG_MOMENTS = ("For the L^p clause only, the initial scalar tuple is a.e. measurable at each width and has "
+               "uniform moments of every order over positive widths. ")
+_NG_MASTER_SOURCE = "Thm 2.6.10 [TP4b:1219-1239]."
+_NG_SCALAR = """∀ {M V d K : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
+    (E : Programs.OuterNG.EntryLaws M) {f : (Fin (K + K) → ℝ) → ℝ} {c₀ : Fin d → ℝ}"""
+_WIDTH_SPACES = """{Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n}
+    {θ : ∀ n, Ω n → Fin d → ℝ}"""
+_NG_FEEDBACK_SPACE = """∀ {M V d r K : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
+    [IsProbabilityMeasure μ]"""
+_SMOOTH_READOUT = """Programs.OuterNG.SmoothPrefix P.encoded K → Programs.Univ.PolySmooth f"""
+_NG_WIDTH_LAW = """(∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterNG.drawLaw E V n))"""
+_NG_GIVEN_LAW = """(∀ n, MeasurePreserving (X n) μ (Programs.OuterNG.drawLaw E V n))"""
+_SCALAR_AE_INPUT = """(∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀))"""
+
+NONGAUSSIAN_MASTER = Claim(
+    name="nongaussian_master",
+    used_by="No rule consumes this claim",
+    statement=(_NG_SETUP + _NG_MOMENTS +
+               "Each Avg appends its executed value to the scalar inputs available to later kernels on the "
+               "same draw. The limiting register file appends the corresponding ket expectation. A.s. "
+               "convergence of the initial tuple gives a.s. convergence of each smooth readout on that space. "
+               "An a.s. Õ(n^-1/2) initial error gives the same rate for the readout. With the moment "
+               "hypotheses the readout is in L^p at every width and converges in L^p for every finite real "
+               "p ≥ 1. " + _NG_MASTER_SOURCE),
+    terms=(),
+    lean_identity=f"""
+{_NG_FEEDBACK_SPACE}
+    (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r)
+    (E : Programs.OuterNG.EntryLaws M) {{f : (Fin (K + K) → ℝ) → ℝ}},
+    H.Smooth → {_SMOOTH_READOUT} → {_NG_GIVEN_LAW} → {_SCALAR_AE_INPUT} →
+    let y := fun n ω => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω)
+    let a := P.encoded.ketAvg f (H.limit c₀)
+    (∀ᵐ ω ∂μ, Tendsto (fun n => y n ω) atTop (𝓝 a)) ∧
+    (Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+      Programs.OuterRate.ASRootRate μ (fun n ω => y n ω - a)) ∧
+    ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterNG.ScalarMoments (fun _ => μ) θ → ∀ p : ℝ, 1 ≤ p →
+      (∀ n, MemLp (y n) (ENNReal.ofReal p) μ) ∧
+        Tendsto (fun n => eLpNorm (fun ω => y n ω - a) (ENNReal.ofReal p) μ) atTop (𝓝 0))
+""",
+)
+
+RADEMACHER_FEEDBACK_WITNESS = Claim(
+    name="rademacher_feedback_witness",
+    used_by="No rule consumes this claim",
+    statement=("With independent sign entries B, let g = B1/√n and c = Avg(1 + g²), whose limit is 2. Reuse B "
+               "to compute h = s B((1+c)1)/√n. Its ket coordinate is 3|s|ξ for standard normal ξ (|s|ξ with the "
+               "feedback removed). On the product space Avg(h²) converges to 9s² a.s. and in every finite "
+               "real L^p, p ≥ 1."),
+    terms=(),
+    lean_identity="""
+∀ s : ℝ, Programs.OuterNG.signHistory.limit 0 0 = 2 ∧
+    (∀ ξ, Programs.OuterNG.signColumn ((Programs.OuterNG.signMatMul (0 : Fin 2) s).encoded.ketRow
+      (Programs.OuterNG.signHistory.limit 0) 1 1 ξ) = 3 * |s| * ξ 0) ∧
+    (∀ᵐ ω ∂Programs.OuterNG.signLaw,
+      Tendsto (fun n => Programs.OuterNG.signEnergy s n (ω n)) atTop (𝓝 (9 * s ^ 2))) ∧
+    ∀ p : ℝ, 1 ≤ p →
+      (∀ n, MemLp (fun ω => Programs.OuterNG.signEnergy s n (ω n)) (ENNReal.ofReal p) Programs.OuterNG.signLaw) ∧
+      Tendsto (fun n => eLpNorm (fun ω => Programs.OuterNG.signEnergy s n (ω n) - 9 * s ^ 2)
+        (ENNReal.ofReal p) Programs.OuterNG.signLaw) atTop (𝓝 0)
+""",
+)
+
+NONGAUSSIAN_SCALAR_IN_PROBABILITY = Claim(
+    name="nongaussian_scalar_in_probability",
+    used_by="No rule consumes this claim",
+    statement=(_NG_SETUP + _NG_READOUT +
+               "Coordinatewise convergence in probability of the input scalars gives convergence in "
+               "probability of the readout. Extends P73 Thm 1.1(i) and " + _NG_MASTER_SOURCE),
+    terms=(),
+    lean_identity=f"""
+{_NG_SCALAR} {_WIDTH_SPACES},
+    {_SMOOTH_READOUT} → {_NG_WIDTH_LAW} →
+    (∀ a, Programs.CvP μ (fun n ω => θ n ω a) (c₀ a)) →
+    Programs.CvP μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀)
+""",
+)
+
+NONGAUSSIAN_SCALAR_COMPLETE = Claim(
+    name="nongaussian_scalar_complete",
+    used_by="No rule consumes this claim",
+    statement=(_NG_SETUP + _NG_READOUT +
+               "Coordinatewise complete convergence of the input scalars gives complete convergence of "
+               "the readout, with summable outer deviation probabilities at each fixed positive tolerance. "
+               "Extends P73 Thm 1.1(iii) and " + _NG_MASTER_SOURCE),
+    terms=(),
+    lean_identity=f"""
+{_NG_SCALAR} {_WIDTH_SPACES},
+    {_SMOOTH_READOUT} → {_NG_WIDTH_LAW} →
+    (∀ a, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω a) (c₀ a)) →
+    Rate.CvI Rate.SummableRate μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀)
+""",
+)
+
+NONGAUSSIAN_SCALAR_RATE = Claim(
+    name="nongaussian_scalar_rate",
+    used_by="No rule consumes this claim",
+    statement=(_NG_SETUP + _NG_READOUT +
+               "If the initial scalar error norm has the complete Õ(n^-1/2) rate, so does the readout "
+               "error. For every ε, δ > 0 the outer probabilities of errors at least δ n^(-1/2+ε) "
+               "sum over positive widths. Extends P74 (CR), §8 and " + _NG_MASTER_SOURCE),
+    terms=(),
+    lean_identity=f"""
+{_NG_SCALAR} {_WIDTH_SPACES},
+    {_SMOOTH_READOUT} → {_NG_WIDTH_LAW} →
+    Programs.OuterRate.RootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+    Programs.OuterRate.RootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
+""",
+)
+
+_EMPIRICAL_PREFIX = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)"""
+_NG_EMPIRICAL_PREFIX = """(E : Programs.OuterNG.EntryLaws M) (K : ℕ) {c₀ : Fin d → ℝ}"""
+_EMPIRICAL_DISTANCE = """(fun n ω => Programs.OuterNG.empiricalKetDistance P K q c₀ (θ n ω) (X n ω))"""
+_GAUSSIAN_SETUP = (
+    "Fix an NE⊗OR⊤ program prefix with jointly pseudo-Lipschitz kernels, independent Gaussian initial "
+    "vectors with standard Gaussian entries and independent Gaussian matrix entries of variance 1/n after "
+    "normalization. Initial scalars may depend on the draw. Setup 2.6.3 [TP4b:1058-1071]. "
+)
+_EMPIRICAL_TARGET = (
+    "Compare the empirical law of all executed rows in the prefix to the population joint ket law at the "
+    "limiting scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the "
+    "Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340]. "
+)
+_EMPIRICAL_PROBABILITY = (
+    "With external scalars, coordinatewise convergence in probability gives empirical convergence in "
+    "probability for each fixed finite real q ≥ 1."
+)
+_EMPIRICAL_COMPLETE = (
+    "With external scalars, coordinatewise complete convergence gives summable outer probabilities of "
+    "empirical deviations at every fixed positive tolerance, for each fixed finite real q ≥ 1."
+)
+_EMPIRICAL_GIVEN_SPACE = (
+    "Avg registers join the scalar tuple read by later kernels on the same draw; the target uses the "
+    "recursively computed scalar limits. Almost-sure convergence of the initial scalar tuple gives empirical "
+    "convergence a.s. on the given space, on one event for all finite real q ≥ 1. Widths may be dependent. "
+    "P73 E1."
+)
+_FEEDBACK_EMPIRICAL_AE = """∀ᵐ ω ∂μ, ∀ q : ℝ, 1 ≤ q → Tendsto (fun n =>
+      Programs.OuterNG.empiricalKetDistance P K q (H.limit c₀) (H.eval (X n ω) (θ n ω)) (X n ω)) atTop (𝓝 0)"""
+
+GAUSSIAN_EMPIRICAL_PROBABILITY = Claim(
+    name="gaussian_empirical_probability",
+    used_by="No rule consumes this claim",
+    statement=_GAUSSIAN_SETUP + _EMPIRICAL_TARGET + _EMPIRICAL_PROBABILITY,
+    terms=(),
+    lean_identity=f"""
+{_EMPIRICAL_PREFIX} (K : ℕ) {_WIDTH_SPACES} {{c₀ : Fin d → ℝ}},
+    (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
+    (∀ a, Programs.CvP μ (fun n ω => θ n ω a) (c₀ a)) →
+    ∀ {{q : ℝ}}, 1 ≤ q →
+      Programs.OuterNG.TransportConvergence Rate.ProbRate μ {_EMPIRICAL_DISTANCE}
+""",
+)
+
+GAUSSIAN_EMPIRICAL_COMPLETE = Claim(
+    name="gaussian_empirical_complete",
+    used_by="No rule consumes this claim",
+    statement=_GAUSSIAN_SETUP + _EMPIRICAL_TARGET + _EMPIRICAL_COMPLETE,
+    terms=(),
+    lean_identity=f"""
+{_EMPIRICAL_PREFIX} (K : ℕ) {_WIDTH_SPACES} {{c₀ : Fin d → ℝ}},
+    (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
+    (∀ a, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω a) (c₀ a)) →
+    ∀ {{q : ℝ}}, 1 ≤ q →
+      Programs.OuterNG.TransportConvergence Rate.SummableRate μ {_EMPIRICAL_DISTANCE}
+""",
+)
+
+GAUSSIAN_EMPIRICAL_AE = Claim(
+    name="gaussian_empirical_ae",
+    used_by="No rule consumes this claim",
+    statement=_GAUSSIAN_SETUP + _EMPIRICAL_TARGET + _EMPIRICAL_GIVEN_SPACE,
+    terms=(),
+    lean_identity=f"""
+{_FEEDBACK_SPACE}
+    (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r) (K : ℕ),
+    (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) → {_SCALAR_AE_INPUT} →
+    {_FEEDBACK_EMPIRICAL_AE}
+""",
+)
+
+NONGAUSSIAN_EMPIRICAL_PROBABILITY = Claim(
+    name="nongaussian_empirical_probability",
+    used_by="No rule consumes this claim",
+    statement=_NG_SETUP + _EMPIRICAL_TARGET + _EMPIRICAL_PROBABILITY,
+    terms=(),
+    lean_identity=f"""
+{_EMPIRICAL_PREFIX} {_NG_EMPIRICAL_PREFIX} {_WIDTH_SPACES},
+    Programs.OuterNG.SmoothPrefix P.encoded K → {_NG_WIDTH_LAW} →
+    (∀ a, Programs.CvP μ (fun n ω => θ n ω a) (c₀ a)) →
+    ∀ {{q : ℝ}}, 1 ≤ q →
+      Programs.OuterNG.TransportConvergence Rate.ProbRate μ {_EMPIRICAL_DISTANCE}
+""",
+)
+
+NONGAUSSIAN_EMPIRICAL_COMPLETE = Claim(
+    name="nongaussian_empirical_complete",
+    used_by="No rule consumes this claim",
+    statement=_NG_SETUP + _EMPIRICAL_TARGET + _EMPIRICAL_COMPLETE,
+    terms=(),
+    lean_identity=f"""
+{_EMPIRICAL_PREFIX} {_NG_EMPIRICAL_PREFIX} {_WIDTH_SPACES},
+    Programs.OuterNG.SmoothPrefix P.encoded K → {_NG_WIDTH_LAW} →
+    (∀ a, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω a) (c₀ a)) →
+    ∀ {{q : ℝ}}, 1 ≤ q →
+      Programs.OuterNG.TransportConvergence Rate.SummableRate μ {_EMPIRICAL_DISTANCE}
+""",
+)
+
+NONGAUSSIAN_EMPIRICAL_AE = Claim(
+    name="nongaussian_empirical_ae",
+    used_by="No rule consumes this claim",
+    statement=_NG_SETUP + _EMPIRICAL_TARGET + _EMPIRICAL_GIVEN_SPACE,
+    terms=(),
+    lean_identity=f"""
+{_FEEDBACK_SPACE}
+    [IsProbabilityMeasure μ]
+    (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r)
+    (E : Programs.OuterNG.EntryLaws M) (K : ℕ),
+    H.Smooth → Programs.OuterNG.SmoothPrefix P.encoded K → {_NG_GIVEN_LAW} → {_SCALAR_AE_INPUT} →
+    {_FEEDBACK_EMPIRICAL_AE}
+""",
+)
+
+
+_P74_RATE_SOURCE = (
+    "P74 §8, building on TP4b Def. 1.2.5 [TP4b:433], says to “budget arbitrarily small powers”. "
+)
+_P74_VECTOR_SOURCE = (
+    "P74 (V) couples to iid comparison rows with the “joint law of all the vector kets” "
+    "(TP4b Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340], "
+    "Remark 2.6.11 [TP4b:1241-1246]). "
+)
+
+COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE = Claim(
+    name="complete_order_iff_subpower_envelope",
+    used_by="No rule consumes this claim",
+    statement=(_P74_RATE_SOURCE +
+               "At any real order a, complete order n^a is equivalent to a single sequence of measurable "
+               "exception sets with summable probabilities and a deterministic positive envelope u(n). "
+               "Outside these sets, |X_n| ≤ n^a u(n) at every positive width, with n^(-ε) u(n) → 0 "
+               "for every ε > 0."),
+    terms=(),
+    lean_identity="""
+∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    [∀ n, IsProbabilityMeasure (μ n)] (a : ℝ) (X : ∀ n, Ω n → ℝ),
+    Programs.OuterRate.CompleteOrder μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
+      (∀ n, 0 < u n) ∧ (∀ ε : ℝ, 0 < ε →
+        Tendsto (fun n : ℕ => (n : ℝ) ^ (-ε) * u n) atTop (𝓝 0)) ∧
+      (∀ n, MeasurableSet (B n)) ∧ Rate.SummableRate (fun n => μ n (B n)) ∧
+      ∀ n, 0 < n → ∀ ω ∉ B n, |X n ω| ≤ (n : ℝ) ^ a * u n
+""",
+)
+
+GAUSSIAN_QUANTIZATION_FLOOR = Claim(
+    name="gaussian_quantization_floor",
+    used_by="No rule consumes this claim",
+    statement=(_P74_VECTOR_SOURCE +
+               "For any n rows in dimension d, with n,d > 0, the empirical W_q distance to N(0,I_d) "
+               "is at least (1/4)n^(-1/d) for every finite real q ≥ 1. This lower bound holds for "
+               "every array. At d=3 even iid Gaussian rows paired with themselves have a population W₂ "
+               "error at least (1/4)n^(-1/3). The bound supplies no matching upper rate."),
+    terms=(),
+    lean_identity="""
+∀ {d n : ℕ}, 0 < d → 0 < n → ∀ (A : Fin n → Fin d → ℝ) {q : ℝ}, 1 ≤ q →
+    ENNReal.ofReal ((1 / 4 : ℝ) * (n : ℝ) ^ (-(1 / (d : ℝ)))) ≤
+      Programs.OuterNG.wasserstein q (Programs.OuterNG.empiricalLaw A) (Programs.stdPi d)
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (
+    NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS,
+    NEXORT_DETERMINISTIC, NEXORT_TIGHT_MOMENTS, NEXORT_IN_PROBABILITY, NEXORT_COMPLETE,
+    NEXORT_AE, NEXORT_AE_EVERY_COUPLING, NEXORT_AS_INIT_NOT_COMPLETE, NEXORT_COPY_PRODUCT_DIVERGES,
+    NEXORT_SCALAR_RATE, NEXORT_VECTOR_RATE, NEXORT_SCALAR_RATE_AS, NEXORT_VECTOR_RATE_AS,
+    NEXORT_SCALAR_RATE_WITNESS, NEXORT_SHIFTED_AVG_RATE_WITNESS, NEXORT_FEEDBACK_RATE_AS,
+    GAUSSIAN_FEEDBACK_RATE_WITNESS,
+    NONGAUSSIAN_MASTER, NONGAUSSIAN_SCALAR_IN_PROBABILITY, NONGAUSSIAN_SCALAR_COMPLETE,
+    NONGAUSSIAN_SCALAR_RATE, RADEMACHER_FEEDBACK_WITNESS,
+    GAUSSIAN_EMPIRICAL_PROBABILITY, GAUSSIAN_EMPIRICAL_COMPLETE, GAUSSIAN_EMPIRICAL_AE,
+    NONGAUSSIAN_EMPIRICAL_PROBABILITY, NONGAUSSIAN_EMPIRICAL_COMPLETE, NONGAUSSIAN_EMPIRICAL_AE,
+    COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE, GAUSSIAN_QUANTIZATION_FLOOR,
+)
 
 __all__ = claim_exports(globals())

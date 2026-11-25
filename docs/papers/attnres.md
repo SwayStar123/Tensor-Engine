@@ -44,9 +44,10 @@ pseudo-queries, while any claimed learning-rate exponent for those vectors is an
 ### 9a. Source issues
 
 The complexity statements use different quantities: Block AttnRes first says memory/communication fall from $O(Ld)$
-to $O(Nd)$ [ar:50], then says computation falls “from $O(L^2)$ to $O(N^2)$” [ar:77-78]. **SUSPECTED source issue:**
+to $O(Nd)$ [ar:50], then says computation falls “from $O(L^2)$ to $O(N^2)$” [ar:77]. **Internal inconsistency (the paper's §7 has the right count):**
 each of the $L=SN$ layers has its own query over up to $N$ block sources [ar:65-73], so retrieval costs
-$O(SN^2d)=O(LNd)$, not generally $O(N^2d)$. The source claim is preserved here rather than silently corrected.
+$O(SN^2d)=O(LNd)$, not generally $O(N^2d)$; the related-work section states $O(L^2)$ to $O(LN)$ (`7-related.tex:28`).
+$O(N^2)$ holds only per block-boundary query set. (Audit attnres-9a-1, arXiv 2603.15031v1.)
 
 ### 9b. Repository disagreements
 

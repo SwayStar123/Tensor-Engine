@@ -23,7 +23,7 @@ from tensor_engine import rescaling
 from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
 from tensor_engine.sde import Undetermined
 from tests.cached import copied
-from tests.slope_null import Mean, lowered, predicted, slopes
+from tests.slope_null import Mean, predicted, slopes
 from tests.test_lint_gauge import attention
 
 V, T = 2, 4     # two tokens: the logits' self term (Theta(1)) dominates their random part (n^(-1/2)) at these widths
@@ -346,10 +346,7 @@ def float64():
 
 def measured(model, rules=None):
     d = derive_for(model.graph, ADAM)
-    found, hidden = slopes(lambda w: TiedHead(w), example, model, d, rules or parameterize(d, ADAM), ADAM,
-                           ratios=(1, 2, 4, 8), allow_unobservable=True)
-    assert hidden == lowered("fc1.weight", "fc2.weight", "n1.weight", "norm.weight")
-    return found
+    return slopes(lambda w: TiedHead(w), example, model, d, rules or parameterize(d, ADAM), ADAM, ratios=(1, 2, 4, 8))
 
 
 def test_measured_gauge_equivalence(float64):

@@ -1,5 +1,6 @@
 """Gate 2.1's size and power at the demos' width design (PROTOCOL.md, "Seeds"): the release's calibration laws through
-the shipped path, `plan`'s runs, `plan.width_gate` and, for the looks, `plan.look`.
+the shipped path, `plan`'s runs, `plan.width_gate` and, for the looks, `plan.look`, a cell registered "undetermined"
+read as "none" (the TOST whose design this calibrates).
 
     python -m experiments.demos.power [--reps 200] [--seed 7] [--null-reps 300] [--laws cubic ...]
 """
@@ -9,6 +10,8 @@ import argparse
 import math
 from pathlib import Path
 import sys
+from unittest import mock
+
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
@@ -55,7 +58,8 @@ def fixed(law, n, arm, loss):
     """(passed, blocks: None at a width without one, rows, tested) of the shipped gate at n compared seeds and the
     whole level (`plan.width_gate`) on `runs`."""
     rows, blocks = runs(law, n, arm, loss)
-    verdict, _, _, tested = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], verdicts.DRIFT_LEVELS)
+    with _none():
+        verdict, _, _, tested = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], verdicts.DRIFT_LEVELS)
     return verdict in ("PASS", "beyond grid, consistent"), blocks, rows, tested
 
 
@@ -80,9 +84,17 @@ def sequential(law, arm, loss):
     """(passed, the compared seeds spent, blocks: None at a width without one) of the shipped looks (`plan.look`, its
     verdict at the stopping look's `plan.look_levels`) on `runs` at every look's seeds."""
     rows, blocks = runs(law, plan.LOOKS[-1], arm, loss)
-    n = plan.look(rows, VARIANT, arm)
-    verdict = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], plan.look_levels(n))[0]
+    with _none():
+        n = plan.look(rows, VARIANT, arm)
+        verdict = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], plan.look_levels(n))[0]
     return verdict in ("PASS", "beyond grid, consistent"), n, blocks
+
+
+def _none():
+    """`plan.expected_drift` with "undetermined" (no test) read as "none"."""
+    registered = plan.expected_drift
+    return mock.patch.object(plan, "expected_drift",
+                             lambda variant, arm: {"undetermined": "none"}.get(found := registered(variant, arm), found))
 
 
 def centre(arm):

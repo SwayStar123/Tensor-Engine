@@ -4,7 +4,7 @@ import pytest
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _canonical_trace, node_block, stack_stream, stream_inputs, stream_positions
+from tensor_engine.frontend import canonical_graph, node_block, stack_stream, stream_inputs, stream_positions
 from tensor_engine.exponents import mono_min
 from tensor_engine.parts import below_maximum, sliced, slices_of
 from tensor_engine.validate import _ModuleRecorder
@@ -71,7 +71,7 @@ def test_the_stream_is_the_value_a_deeper_build_carries_from_block_to_block(memo
 
 def test_where_blocks_of_another_structure_carry_the_stream_does_not_apply():
     def nodes(model):
-        return _canonical_trace(model, carried_example(model), False)[0].graph.nodes
+        return canonical_graph(model, carried_example(model))[0].graph.nodes
 
     carried = stream_positions(nodes(Carried(32, 2, memory_first=True)), block_of)
     with pytest.raises(FrontendError, match="block '0' differs in structure from the deeper build's blocks"):
@@ -84,7 +84,7 @@ def test_measuring_a_users_stack_reads_its_stream_where_a_deeper_build_carries_i
     traced = trace(Carried, carried_example, None, {"idx": "BT"}, axes=AXES)
     for depth in (1, 2):
         model = Carried(32, depth)
-        found = _ModuleRecorder(model, carried_example(model), traced).stream_inputs
+        found = _ModuleRecorder(canonical_graph(model, carried_example(model))[0], traced).stream_inputs
         assert found[("blocks", "0")].name == "embed"
         assert all([block_of(user) for user in found[key].users] == [key] for key in found)
 

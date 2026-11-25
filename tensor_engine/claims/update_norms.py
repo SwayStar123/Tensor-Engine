@@ -19,7 +19,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateNorms.lean`
 `formal/TensorEngine/Proofs/UpdateNorms.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, claim_exports
+from .core import F, Bounds, Claim, claim_exports
 
 AREA = "UpdateNorms"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.LinearAlgebra.Matrix.Rank")
@@ -81,11 +81,13 @@ ORTHOGONAL_FULL_RANK_RMS = Claim(
                "(`spectral_entry_scale`)."),
     terms=(),
     constants=(("frobenius_per_rank", F(1)),),
+    bounds=Bounds.EXACT,
     lean_identity="""
 ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
   Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → 0 < m → 0 < n →
   (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) = {k_frobenius_per_rank} * r / (m * n) ∧
-  (r = min m n → (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) = 1 / ((max m n : ℕ) : ℝ)) ∧
+  (r = min m n → (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) =
+    {k_frobenius_per_rank} / ((max m n : ℕ) : ℝ)) ∧
   (∀ γ : ℝ, (γ * Real.sqrt ((max m n : ℕ) : ℝ)) ^ 2 * ((∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n))
       = γ ^ 2 * r / ((min m n : ℕ) : ℝ))
 """,
