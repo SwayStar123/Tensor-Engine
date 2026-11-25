@@ -8,12 +8,18 @@ qualified name, `sys.monitoring`, each code object once per context), the module
 fixtures its tests use. The same per repository module import (`windows`: what its module-level state depends on).
 
 Cross-file state: at each test file's end every repository `functools` cache and `cached_property` value is cleared,
-and the repository modules' state (their globals; the containers, the classes they define and the instances with
-attributes those hold) is reset to what imports, broad fixtures and the session left (each file sees import-time
-state). What a module import or a broad fixture changes in another module's state, and a test file's change one level
-deeper (not reset), is recorded in `taint` against the modules holding it. Spawns outside any test context (xdist
-workers, the background prebuild) are not recorded: they reach tests only through `tests.disk_cache` entries, keyed on
-their sources. Each process writes a part; the controller merges the parts into OUT.
+and the state reachable from the repository modules' globals (`State`) is reset to what imports, broad fixtures and
+the session left, so each file sees import-time state. What a module import or a broad fixture changes in state another
+module holds, and a change a reset refuses, is recorded in `taint` against the modules holding it. Each process writes
+a part; the controller merges the parts into OUT.
+
+Assumed, not seen: state outside the repository's objects (third-party objects and globals, RNG seeds, torch settings,
+`os.environ`, the working directory) and inside objects the walk does not enter (`__slots__`, arrays, tensors) does not
+carry one file's results into another; processes started outside any test context (xdist workers, the background
+prebuild) reach tests only through `tests.disk_cache` entries, which are keyed on their sources; an outcome does not
+depend on line numbers in code it does not read as text; files read by C code (not `open`) are inputs of the
+environment.
+"""
 """
 import builtins
 import collections
