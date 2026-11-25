@@ -173,7 +173,7 @@ def keyed_mix_graph() -> Graph:
     n, keys, d = g.dim("n"), g.dim("keys", positions=1), g.dim("hidden", width=1)
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
-    g.loss(g.mix(weights, values, n, "mix", keys=keys.size))
+    g.loss(g.mix(weights, values, n, "mix", keys=keys.size), "sum")
     return g
 
 
@@ -183,7 +183,7 @@ def targets_mix_graph() -> Graph:
     n, targets, d = g.dim("n"), g.dim("targets", width=1), g.dim("hidden", width=1)
     weights = g.input("weights", (n, targets), encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
-    g.loss(g.mix(weights, values, n, "mix"))
+    g.loss(g.mix(weights, values, n, "mix"), "sum")
     return g
 
 
@@ -193,7 +193,7 @@ def growing_mix_graph() -> Graph:
     n, d = g.dim("terms", heads=1), g.dim("hidden", width=1)
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
-    g.loss(g.mix(weights, values, n, "mix"))
+    g.loss(g.mix(weights, values, n, "mix"), "sum")
     return g
 
 
@@ -240,7 +240,7 @@ def depth_push_graph() -> Graph:
     g = Graph()
     d = g.dim("hidden", width=1)
     stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1))
-    g.loss(g.depth_push(stack, g.input("entry", d), "push"))
+    g.loss(g.depth_push(stack, g.input("entry", d), "push"), "sum")
     return g
 
 
@@ -322,7 +322,7 @@ def grouped_routed_graph(*, zero_init: bool = False) -> Graph:
 def asymmetric_grouped_graph() -> Graph:
     g = Graph()
     inp, out = g.dim("in", width=1), g.dim("out", width=2)
-    g.loss(g.grouped(g.input("x", inp, encoding="dense"), g.dim("members", groups=1), out, "W"))
+    g.loss(g.grouped(g.input("x", inp, encoding="dense"), g.dim("members", groups=1), out, "W"), "sum")
     return g
 
 
@@ -2208,7 +2208,7 @@ def _coherent_reduction_query() -> dict:
     g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
-    g.loss(g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True))
+    g.loss(g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True), "sum")
     g.loss(g.contract(x, x, over=d, name="self"))
     queries.update(_direct_query(g, "position_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
                                  assumptions=Assumptions(init_coherent=((g.tensors["mean"], (SUMMED,)),))))
