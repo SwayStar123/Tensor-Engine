@@ -339,7 +339,8 @@ def _embedding(zero_readout: bool) -> Graph:
     g = Graph()
     d_model = g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed"), "tanh", name="h")
-    g.loss(g.linear(g.norm(h, "sphere", gain=False, eps=0.0), g.dim("classes"), "W", zero_init=zero_readout))
+    g.loss(g.linear(g.norm(h, "sphere", gain=False, eps=0.0), g.dim("classes"), "W", zero_init=zero_readout),
+           CROSS_ENTROPY)
     return g
 
 
@@ -426,7 +427,7 @@ def _cancelling(offset: float | None) -> Graph:
     u = g.linear(g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh", name="h"), n, "W")
     if offset is not None:
         u = g.offset(g.act(g.offset(u, "up", value=offset), "relu", name="r"), "down", value=-offset)
-    g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"))
+    g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"), CROSS_ENTROPY)
     return g
 
 
@@ -468,7 +469,7 @@ def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_re
         u = g.linear(g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh", name="h"), n, "W")
         if offset is not None:
             u = g.add(u, g.offset(g.act(g.offset(u, "up", value=offset), "relu", name="r"), "down", value=-offset), "s")
-        g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"))
+        g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"), CROSS_ENTROPY)
         return g
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
     clean, _ = kappa._seed_row(_model(skip(None), ADAM, MLP_BASE), "W", *probe, None)
@@ -504,7 +505,7 @@ def test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_r
         if offset is not None:
             q = g.offset(g.act(g.offset(z, "up", value=offset), "relu", name="r"), "down", value=-offset)
             z = g.add(z, g.stop_gradient(q, "q_detached"), "st")
-        g.loss(readout(g, g.add(g.linear(h, n, "W"), z, "sum"), g.dim("out"), "R"))
+        g.loss(readout(g, g.add(g.linear(h, n, "W"), z, "sum"), g.dim("out"), "R"), CROSS_ENTROPY)
         return g
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data")), 8, 0)
     clean, _ = kappa._seed_row(_model(straight_through(None), ADAM, MLP_BASE), "Z", *probe, None)
@@ -585,7 +586,8 @@ def _regrouped(mixed: bool) -> Graph:
     p = g.reshape(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), (d,), "perm", order=(1, 0, 2))
     p = (g._op(Reshape.kind, (p,), (d,), "back", physical_shape=("batch", ("input", "tokens", 1), d),
                source_batch_axis=1) if mixed else g.reshape(p, (d,), "back", order=(1, 0, 2)))
-    g.loss(g.linear(g.norm(g.act(p, "tanh", name="h"), "sphere", gain=False, eps=0.0), g.dim("classes"), "W"))
+    g.loss(g.linear(g.norm(g.act(p, "tanh", name="h"), "sphere", gain=False, eps=0.0), g.dim("classes"), "W"),
+           CROSS_ENTROPY)
     return g
 
 

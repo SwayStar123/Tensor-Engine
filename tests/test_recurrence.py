@@ -1509,7 +1509,7 @@ def _bias_after(reduce, seq, positions):
         h = g.pool(g.linear(x, d, "W"), g.linear(x, d, "W_z"), g.dim("block", compression=1), "pooled", bias=False)
     else:
         h = g.position_reduce(x, "mean", keepdim=True)
-    g.loss(g.linear(g.bias(h, "b"), g.dim("out"), "head"))
+    g.loss(g.linear(g.bias(h, "b"), g.dim("out"), "head"), CROSS_ENTROPY)
     return g, next(op for op in g.ops if op.kind == "bias")
 
 
@@ -1562,7 +1562,7 @@ def test_a_stated_use_keeps_its_prefix_dims():
     h = g.pool(g.linear(x, d, "W"), g.linear(x, d, "W_z"), g.dim("block", width=Fraction(1, 2)), "pooled",
                bias=False)
     head = g.linear(g.linear(h, (heads, d), "W_heads"), g.dim("out"), "head", over=(d,))
-    g.loss(g.linear(head, g.dim("o"), "readout"))
+    g.loss(g.linear(head, g.dim("o"), "readout"), CROSS_ENTROPY)
     op = head.producer
     assert op.attrs.get("positions_stated") and use_positions(op, g) == Mono.of(width=Fraction(3, 2))
     assert USE_EFFECTIVE_POSITIONS in derive_for(g, ADAM).param_stated["head"]
