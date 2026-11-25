@@ -1155,6 +1155,9 @@
  "tests/test_markers.py": {
   "fast": 3.7
  },
+ "tests/test_mean_test.py": {
+  "fast": 3.5
+ },
  "tests/test_measurable.py": {
   "fast": 208.6
  },
