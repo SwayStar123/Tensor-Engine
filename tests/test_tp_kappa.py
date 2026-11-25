@@ -1483,8 +1483,8 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
-        return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], [0.0] * 4, stated,
-                              h, 0.0, (0.0, 0.0), (0.0, 0.0))
+        row = torch.tensor([[a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h]], dtype=torch.float64)
+        return kappa._Replica(row, [0.0] * 4, stated, h, 0.0, (0.0, 0.0), (0.0, 0.0))
 
     def screen(x):
         screened.append(x)
@@ -1588,7 +1588,7 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
                 kappa._classes = classes
         f_unit, f = ((line.forward(1e-3) - line.forward(-1e-3)) / 2e-3 for line in lines)
         exact.append(kappa.kernel_step(-f_unit.mean(0) * rows, 1.0, weights, weights, law)[1])
-        found.append(lines[1].readout.classes.curvature(f[0], f[1], 0, 0).item())
+        found.append(lines[1].readout.classes.curvature(f[0], f[1], 0, 0).mean().item())     # its held rows' mean
     gap = torch.tensor(found) - torch.tensor(exact)
     assert abs(gap.mean().item()) <= Z * gap.std().item() / math.sqrt(len(gap)), (found, exact)
 
