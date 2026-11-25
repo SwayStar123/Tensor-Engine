@@ -17,9 +17,10 @@ from tensor_engine.graph import Graph
 from tensor_engine.linting import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
+from tensor_engine.param_geometry import op_share, per_example
 from tensor_engine.parameterization import parameterize
 from tensor_engine.relative import Relative
-from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
+from tensor_engine.sde import B as BATCH, TrainingScale, schedule
 from tensor_engine.seeded import (EscapeScaling, NotAPair, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,
                                   pair_path, path_reductions, reduction_seed, reductions, reordered_sum_seed,
                                   stochastic_rounding_seed, symmetric_pairs)
@@ -481,31 +482,39 @@ def test_a_detached_use_has_no_weight_gradient_reduction():
         reductions(g, "W_2")
 
 
-def test_reduction_seed_counts_positions_and_exposure():
-    g = Graph(positions=Mono.of(positions=1))
+def test_reduction_seed_counts_the_selected_addends_of_a_routed_use():
+    """A use carrying a route's selection (router and members alike) sums nonzero addends only at the positions
+    selecting the member, its share k / N (`op_share`) of its hard uses; P_eff is no addend count."""
+    g = Graph(positions=Mono.of(coherent=1), uses=Mono.of(positions=1))
     d = g.dim("d", width=1)
     experts = g.dim("experts", base_size=8, experts=1, top=1)
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     g.loss(g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed"))
-    exposures = parameter_exposures(g, {op.output.name for op in g.ops if op.param is not None})
-    assert exposures["expert"].scale == Mono.of(experts=-1)     # B a / N, a fixed
-    for name in ("router", "expert"):
-        assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1) + exposures[name].scale
-    assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # positions fixed, no routing
+    for op in (op for op in g.ops if op.param is not None):
+        share = op_share(op).scale
+        assert share == Mono.of(experts=-1)     # B a / N, a fixed
+        assert reductions(g, op.param.name)["examples"] == BATCH + op.attrs["uses"] + share == Mono.of(
+            batch=1, positions=1, experts=-1)
+    assert reductions(_linear_chain(), "W_2")["examples"] == BATCH      # one use per example, no routing
 
 
-def test_a_use_declaring_no_positions_sums_over_its_primitives():
-    """A gain declares no ``positions``: its gradient sums over the graph's positions (`Primitive.gradient_positions`),
-    as a linear's over its declared ones."""
-    g = Graph(positions=Mono.of(positions=1))
+def test_examples_are_the_weight_gradients_hard_addends():
+    """A gain then a linear over seq positions per example sum their weight gradients over B seq addends (the hard
+    `uses`), whatever P_eff; a frontend-style count holding the batch counts it once (`per_example`)."""
+    for uses in (Mono.of(seq=1), Mono.of(batch=1, seq=1)):
+        g = Graph(uses=uses)
+        d = g.dim("d", width=1)
+        g.loss(g.linear(g.gain(g.input("x", d), "W_1", (d,)), d, "W_2"))
+        for op in g.ops:
+            assert primitives.of(op).gradient_positions(op, g) == Mono()     # P_eff fixed: the old reading's B
+            assert reductions(g, op.param.name)["examples"] == BATCH + per_example(op.attrs["uses"], op.output.name) \
+                == Mono.of(batch=1, seq=1)
+    # a scalar gain broadcast over the width sums over its copies too (`Graph._parameter_uses`)
+    g = Graph()
     d = g.dim("d", width=1)
-    h = g.gain(g.linear(g.input("x", d), d, "W_0"), "W_1", (d,))
-    g.loss(g.linear(h, d, "W_2"))
-    gain = next(op for op in g.ops if op.param.name == "W_1")
-    assert "positions" not in gain.attrs
-    batch = Mono.of(batch=1)
-    assert reductions(g, "W_1")["examples"] == batch + primitives.of(gain).gradient_positions(gain, g) != batch
+    g.loss(g.linear(g.gain(g.input("x", d), "W_1", ()), d, "W_2"))
+    assert reductions(g, "W_1")["examples"] == Mono.of(batch=1, width=1)
 
 
 def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_layers(monkeypatch):

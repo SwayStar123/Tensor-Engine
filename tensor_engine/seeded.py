@@ -17,11 +17,12 @@ from .copies import computed, exact_axes
 from .errors import DerivationError, LimitRefusal
 from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from .graph import Graph, Op, total_size
+from .param_geometry import op_share, per_example, use_terms
 from .parameterization import Rule, parameterize
 from .primitives import of
 from .primitives.base import backward_cuts
 from .provenance import backward_regimes_at
-from .sde import B as BATCH, parameter_exposures
+from .sde import B as BATCH
 from .solve import Derivation, path_change, state
 from .tp.spaces import index_spaces, param_spaces
 
@@ -232,15 +233,19 @@ def _fans(op: Op) -> tuple[Mono, Mono]:
 
 def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     """Lengths of the reductions parameter ``name``'s op runs each step: its matrix's forward fan-in and backward
-    fan-out (`_fans`; an op applying no matrix has neither), and its weight gradient's sum over examples, batch
-    times the use's P_eff times its data exposure
-    (`sde.parameter_exposures`, B a / N for a routed expert)."""
+    fan-out (`_fans`; an op applying no matrix has neither), and its weight gradient's sum over examples: its nonzero
+    addends, batch times the use's hard uses per example (`per_example`; positions and broadcast copies, not P_eff),
+    times the share k / N of them a route's selection leaves nonzero on a use carrying it (`use_terms`; zero addends
+    add exactly, so they seed nothing)."""
     op = _use(graph, name)
     if op.attrs.get("parameter_detached"):
         raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")
-    # the use's declared dense P_eff (a linear's, a depth read's), else its primitive's; routing is the exposure's
-    positions = op.attrs["positions"] if "positions" in op.attrs else of(op).gradient_positions(op, graph)
-    examples = BATCH + positions + parameter_exposures(graph, (op.output.name,))[name].scale
+    terms = use_terms(per_example(op.attrs.get("uses", ONE), op.output.name), None,
+                      op_share(op) if "support_over" in op.attrs else None)
+    if terms is None:
+        raise DerivationError(f"{name}: its route records no exposure, so its weight gradient's nonzero addends are "
+                              "not derived")
+    examples = BATCH + terms[0]
     if not of(op).applies_matrix:
         return {"examples": examples}
     fan_in, fan_out = _fans(op)
