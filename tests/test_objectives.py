@@ -309,17 +309,20 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
         torch.testing.assert_close(traces["mean"]["grads"][0][key], total / 4)
 
 
-def test_first_step_constants_bind_the_mse_law():
-    """MSE's first step: the loss gradient's mean square is 4 (ms(y) + ms(t)) s^2 / rows^2 (measured on the executed
-    gradient), its curvature 2 V s rms^2; at s = 1/4 against the sum the mean square is 4^-2 times, gain and curvature
-    4^-1 times under each one's lr, the same greedy base lr (the transfer); a cross-entropy's is its own."""
+def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
+    """MSE's first step, a finite prediction in absolute counts (`objectives.at_shape`): the loss gradient's mean
+    square is 4 (ms(y) + ms(t)) s^2 / rows^2 with s = 1/V under the feature mean (measured on the trainer's own
+    MSELoss), its curvature 2 V s rms^2. At V = 32 against the sum, under each one's lr (n / n0 = 4 apart): mean square
+    V^-2, gain 4 V^-2 and curvature 16 V^-3 times, so the greedy base lr is V / 4 = V0 = 8 times the sum's (the base
+    count its base constant absorbs); a cross-entropy's is its own."""
     constants = {f: step_constants(_models(Objective("mse", f, "mean", "mean")), SGD, betas=(0.9, 0.99), batch=4,
                                    data=TARGETS) for f in ("mean", "sum")}
     spaces = {f: c.function_space() for f, c in constants.items()}
-    assert constants["mean"].loss_gradient_ms == pytest.approx(constants["sum"].loss_gradient_ms / 16, rel=1e-12)
-    for key in ("gain", "curvature"):
-        assert spaces["mean"][key] == pytest.approx(spaces["sum"][key] / 4, rel=1e-12), key
-    assert spaces["mean"]["greedy"] == pytest.approx(spaces["sum"]["greedy"], rel=1e-12)
+    v, v0, ratio = 32, BASE_SIZES["hidden"], 4
+    assert constants["mean"].loss_gradient_ms == pytest.approx(constants["sum"].loss_gradient_ms / v ** 2, rel=1e-12)
+    assert spaces["mean"]["gain"] == pytest.approx(spaces["sum"]["gain"] * ratio / v ** 2, rel=1e-12)
+    assert spaces["mean"]["curvature"] == pytest.approx(spaces["sum"]["curvature"] * ratio ** 2 / v ** 3, rel=1e-12)
+    assert spaces["mean"]["greedy"] == pytest.approx(spaces["sum"]["greedy"] * v0, rel=1e-12)
     assert any(s.name == "squared-error targets" for s in constants["mean"].stated)
     model = _models(MSE)
     executed = []
@@ -327,12 +330,17 @@ def test_first_step_constants_bind_the_mse_law():
         torch.manual_seed(seed)
         (y,), _ = model(None, inputs={"x": torch.randn(4, 1, 8, dtype=torch.float32)})
         y.retain_grad()
-        targets = torch.randn(y.shape) * TARGETS.target_rms
-        validate.mean_loss(model.graph, [y], targets, 4, model.shape.ratios).backward()
+        nn.functional.mse_loss(y, torch.randn(y.shape) * TARGETS.target_rms).backward()
         executed.append(y.grad.double().square().mean().item())
     assert constants["mean"].loss_gradient_ms == pytest.approx(np.mean(executed), rel=0.1)
     ce = step_constants(_models(CROSS_ENTROPY), SGD, betas=(0.9, 0.99), batch=4)
     assert ce.law == "cross_entropy" and ce.loss_gradient_ms != pytest.approx(constants["sum"].loss_gradient_ms)
+    fixed = _hand_built(Objective("mse", None, "mean", "mean"), lambda g: g.dim("out"))     # derives undeclared
+    derivation = derive_for(fixed, SGD)
+    model = GraphModel(fixed, derivation, parameterize(derivation, SGD),
+                       Shape({**BASE_SIZES, "out": 4}, AxisRatios({"width": 4.0}), {}))
+    with pytest.raises(ValueError, match="features reduction is undeclared: a count at a shape reads it"):
+        step_constants(model, SGD, betas=(0.9, 0.99), data=TARGETS)
 
 
 def test_first_step_constants_refuse_a_law_without_derived_moments_or_targets():

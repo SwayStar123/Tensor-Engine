@@ -47,8 +47,9 @@ def law(graph, t) -> str | Callable:
 def seed(graph, t) -> Mono:
     """Loss input ``t``'s backward seed per entry, one at the base, relative to the solver's convention (a sum over its
     feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,
-    times the position count under a position sum. Readers at a concrete shape take it relative to the base too: a
-    reduction's base count is a base constant. The batch's is read by `sde` alone (a fixed batch here)."""
+    times the position count under a position sum. Exponents and transfer ratios read it relative to the base (base
+    constants absorb the base counts); first-step constants read absolute counts (`at_shape`). The batch's reduction
+    is read by `sde` alone (a fixed batch here)."""
     from .counts import absolute, position_counts
     objective = graph.objectives[t]
     features = _count(objective.features, sum((dim.size for dim in t.dims), ONE), t, "feature entries")
@@ -56,6 +57,18 @@ def seed(graph, t) -> Mono:
     positions = _count(objective.positions, None if count is None or count.source is not None else count.scale, t,
                        "positions per example")
     return (-features if objective.features == "mean" else ONE) + (positions if objective.positions == "sum" else ONE)
+
+
+def at_shape(graph, t, features: int, positions: int, batch: int) -> float:
+    """Loss input ``t``'s seed per entry in absolute counts at a concrete shape (a finite prediction compared with
+    measurement): over its ``features`` entries under a feature mean, times its ``positions`` under a position sum and
+    its ``batch`` under a batch sum. Every reduction it has entries for must be declared."""
+    objective = graph.objectives[t]
+    for axis in ("features", "positions", "batch") if t.dims else ("positions", "batch"):
+        if getattr(objective, axis) is None:
+            raise ValueError(f"{t.name}: its objective's {axis} reduction is undeclared: a count at a shape reads it")
+    return ((1 / features if objective.features == "mean" else 1.0) * (positions if objective.positions == "sum" else 1)
+            * (batch if objective.batch == "sum" else 1))
 
 
 def _count(reduction: str | None, count: Mono | None, t, what: str) -> Mono:
