@@ -751,6 +751,8 @@ ASSUMPTION_DISPOSITIONS = {
     "re-selection values at tensor scale": ("conditional modelling assumption — exchangeable rows and keys put the "
                                            "row RMS at the values tensor's scale. Stated when the selector and values "
                                            "share upstream sources"),
+    "normaliser eps": ("conditional numerical regime — a constant eps added to the selected scores' sum is read as "
+                       "negligible; exact in every exponent while the sum stays above eps"),
     "selection bias": ("conditional modelling approximation — a biased selection's margin is read at the scores' "
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",

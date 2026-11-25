@@ -197,7 +197,8 @@ def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = 
         raise ValueError(f"route: selection has shape {tuple(index.shape)}, expected {scores.shape[:-1] + (k,)}")
     weights = scores.gather(-1, index)
     if normalize:
-        weights = weights / (weights.sum(-1, keepdim=True) + eps)
+        total = weights.sum(-1, keepdim=True)
+        weights = weights / (total + eps if eps else total)
     chosen = flat.gather(lead, index.unsqueeze(-1).expand(*index.shape, flat.shape[-1]))   # (..., k, D)
     out = (weights.unsqueeze(-1) * chosen).sum(lead) * scale
     return out.reshape(*out.shape[:-1], *values.shape[lead + 1:])
