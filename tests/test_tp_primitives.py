@@ -2333,7 +2333,10 @@ def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_car
         assert carried[0] == exponent
         assert carried[1] == pytest.approx(coef, rel=1e-9)
     assert sorted(name for name, _ in lln.stated) == sorted(("mean@0", "sum@0", "mean", "sum"))
-    assert {s for _, s in lln.stated} == {INDEPENDENT_COORDINATES} and lln.refusals == []
+    assert {s for _, s in lln.stated} == {INDEPENDENT_COORDINATES}
+    # the readouts of the zero-limit sums: no rule carries a fluctuation through a random matrix, so they are refused
+    assert sorted(lln.refusals) == [f"W_{name}@0: linear has no rule for the init fluctuation of inputs [0]"
+                                    for name in ("mean", "sum")]
 
 
 def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent_sum():

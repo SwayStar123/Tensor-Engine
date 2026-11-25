@@ -13,12 +13,13 @@ from ..capture import join_scaled, leading_indices
 from ..counts import largest_count
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
-from ..graph import Dim, Graph, Op, Tensor
+from ..graph import Dim, Graph, Op, Tensor, exact_count, least_count
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, ConvexRead, Dependence,
-                   KeyRestriction, PositionMap, Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs,
-                   equal, own_sum, passes, rescaled, same_axes, union_restrictions, visible_keys)
+from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, SOME_POSITIONS, UNKNOWN_POSITIONS,
+                   ZERO, ConvexRead, Dependence, KeyRestriction, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
+                   attr_axes, contracted_pairs, equal, own_sum, passes, rescaled, same_axes, union_restrictions,
+                   visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -103,9 +104,32 @@ class Concat(Gather, Primitive):
 
     sums = Sums.NONE  # joins operands
 
+    def read_positions(self, op, read):
+        # on the position axis (1), each read position is placed in its part, counted from the start (from the end for
+        # a negative one): within a part's least extent, else past its exact one; one not placed may read any part or
+        # none
+        extent = op.attrs.get("source_extent")
+        if op.attrs["along"] != "positions" or op.attrs.get("physical_axis") != 1 or read is None:
+            return super().read_positions(op, read)
+        if read in (SOME_POSITIONS, UNKNOWN_POSITIONS) or not (isinstance(extent, tuple) and extent[0] == "add"
+                                                               and len(extent) == len(op.inputs) + 1):
+            return [UNKNOWN_POSITIONS] * len(op.inputs)
+        out = [set() for _ in op.inputs]
+        for k in read:
+            side = range(len(op.inputs)) if k >= 0 else reversed(range(len(op.inputs)))
+            local = k if k >= 0 else -k - 1         # its index counted from its side
+            for i in side:
+                if local < least_count(extent[i + 1]):
+                    out[i].add(local if k >= 0 else -local - 1)
+                    break
+                if (exact := exact_count(extent[i + 1])) is None:
+                    return [UNKNOWN_POSITIONS] * len(op.inputs)
+                local -= exact
+        return [frozenset(part) for part in out]
+
     def position_map(self, op):
         # a positions concat places each part's positions after the previous part's
-        return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True, changes=True)
+        return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True)
 
     def position_count(self, op, counts):
         # joined on a position axis: the parts' sum (the largest); on the batch or a pairwise key axis: their count
