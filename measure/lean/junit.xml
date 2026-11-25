@@ -1,0 +1,643 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="13" skipped="0" tests="458" time="4154.100" timestamp="2026-11-25T07:04:27.589356+00:00" hostname="vm"><testcase classname="tests.test_sequence" name="test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it" time="1.024" /><testcase classname="tests.test_primcheck_coverage_controls_execution" name="test_erased_arguments_do_not_earn_executable_coverage[proof-argument]" time="652.455" /><testcase classname="tests.test_primcheck_coverage_controls_witnesses" name="test_invoked_lambda_has_an_observable_witness" time="577.481"><failure message="AssertionError">tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_invoked_lambda_has_an_obs0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_invoked_lambda_has_an_observable_witness(tmp_path, coverage_build):
+&gt;       dump = _fixture_export(tmp_path, coverage_build, """
+    def invoke (f : Float → Float) : Parser (List Float) := pure [f 2]
+    def run (_ : String) : Parser (List Float) := invoke (fun x =&gt; gainVjpX x 3)
+    """)
+
+tests/test_primcheck_coverage_controls_witnesses.py:15: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_invoked_lambda_has_an_obs0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\ndef invoke (f : Float → Float) : Parser (List Float) := pure [f 2]\ndef run (_ : String) : Parser (List Float) := invoke (fun x =&gt; gainVjpX x 3)\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+&gt;           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError</failure></testcase><testcase classname="tests.test_primcheck_coverage_d" name="test_every_executable_op_has_primcheck_coverage" time="760.174"><failure message="RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/primcheck_replay.py&quot;, line 119, in build_replays&#10;    dumps.append(_export(tmp_path / exe[&quot;name&quot;], [exe[&quot;root&quot;], *modules], cases=cases))&#10;                 ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/primcheck_replay.py&quot;, line 46, in _export&#10;    proc = subprocess.run([LAKE, &quot;env&quot;, &quot;lean&quot;, str(probe)], cwd=FORMAL,&#10;                          env=os.environ | {&quot;TE_PRIMCHECK_OUT&quot;: str(output), &quot;TE_PRIMCHECK_CASES&quot;: str(queries)},&#10;                          capture_output=True, text=True, encoding=&quot;utf-8&quot;, timeout=600)&#10;  File &quot;/usr/local/lib/python3.13/subprocess.py&quot;, line 557, in run&#10;    stdout, stderr = process.communicate(input, timeout=timeout)&#10;                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/usr/local/lib/python3.13/subprocess.py&quot;, line 1223, in communicate&#10;    stdout, stderr = self._communicate(input, endtime, timeout)&#10;                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/usr/local/lib/python3.13/subprocess.py&quot;, line 2156, in _communicate&#10;    self._check_timeout(endtime, orig_timeout, stdout, stderr)&#10;    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/usr/local/lib/python3.13/subprocess.py&quot;, line 1270, in _check_timeout&#10;    raise TimeoutExpired(&#10;    ...&lt;2 lines&gt;...&#10;            stderr=b''.join(stderr_seq) if stderr_seq else None)&#10;subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/primcheck-13dce582ad3f42339bdfedfb8a0c2492/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73aca6cd30/tmpulsx04b0/primcheck_elementwise/probe.lean']' timed out after 600 seconds">replay_group = &lt;function replay_group.&lt;locals&gt;.read at 0x7f9e380e5120&gt;
+
+    @requires_lean
+    def test_every_executable_op_has_primcheck_coverage(replay_group):
+        # Replay this file's group first while the other files work, then load their evidence.
+&gt;       dumps = [dump for group in reversed(range(GROUPS)) for dump in replay_group(group)]
+                                                                       ^^^^^^^^^^^^^^^^^^^
+
+tests/test_primcheck_coverage_d.py:8: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:191: in read
+    dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:414: in read
+    return disk_cache.payload("primcheck-replays", prebuild.BUILDS["primcheck_replays"], args, sources)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'primcheck-replays', builder = 'tests.primcheck_replay:build_replays'
+args = ('/tmp/l/bt/primcheck-13dce582ad3f42339bdfedfb8a0c2492/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73a...ps.Gates', ...], ['tests/test_lean_differential_elementwise.py', 'tests/test_lean_differential_hyper_residual.py'], [])
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/cove...e/user/Tensor-Engine/tensor_engine/channel_law.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/onset.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 119, in build_replays
+E                           dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
+E                                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 46, in _export
+E                           proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+E                                                 env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+E                                                 capture_output=True, text=True, encoding="utf-8", timeout=600)
+E                         File "/usr/local/lib/python3.13/subprocess.py", line 557, in run
+E                           stdout, stderr = process.communicate(input, timeout=timeout)
+E                                            ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/usr/local/lib/python3.13/subprocess.py", line 1223, in communicate
+E                           stdout, stderr = self._communicate(input, endtime, timeout)
+E                                            ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/usr/local/lib/python3.13/subprocess.py", line 2156, in _communicate
+E                           self._check_timeout(endtime, orig_timeout, stdout, stderr)
+E                           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/usr/local/lib/python3.13/subprocess.py", line 1270, in _check_timeout
+E                           raise TimeoutExpired(
+E                           ...&lt;2 lines&gt;...
+E                                   stderr=b''.join(stderr_seq) if stderr_seq else None)
+E                       subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/primcheck-13dce582ad3f42339bdfedfb8a0c2492/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73aca6cd30/tmpulsx04b0/primcheck_elementwise/probe.lean']' timed out after 600 seconds
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_witnesses" name="test_unconditional_composition_closure_is_independent_of_binder_spelling" time="538.137" /><testcase classname="tests.test_primcheck_coverage_controls_execution" name="test_erased_arguments_do_not_earn_executable_coverage[type-argument]" time="465.478" /><testcase classname="tests.test_primcheck_coverage_controls_certificates" name="test_constructed_arithmetic_instances_cannot_certify_coverage" time="601.464"><failure message="subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/popen-gw0/test_constructed_arithmetic_in0/probe.lean']' timed out after 600 seconds">tmp_path = PosixPath('/tmp/l/bt/popen-gw0/test_constructed_arithmetic_in0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_constructed_arithmetic_instances_cannot_certify_coverage(tmp_path, coverage_build):
+&gt;       dump = _fixture_export(tmp_path, coverage_build, """
+    theorem bogus (u v : ℝ) :
+        @gainVjpX ℝ ⟨fun _ _ =&gt; (0 : ℝ)⟩ u v =
+        @biasAdd ℝ ⟨fun _ _ =&gt; (0 : ℝ)⟩ u v := rfl
+    example : gainVjpX (2 : ℝ) 3 ≠ biasAdd 2 3 := by norm_num [gainVjpX, biasAdd]
+    def run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_certificates.py:12: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+tests/primcheck_replay.py:46: in _export
+    proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+/usr/local/lib/python3.13/subprocess.py:557: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:1223: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:2156: in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;Popen: returncode: -9 args: ['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l...&gt;
+endtime = 2544.424796049, orig_timeout = 600, stdout_seq = [], stderr_seq = []
+skip_check_and_raise = False
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() &gt; endtime:
+&gt;           raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=b''.join(stdout_seq) if stdout_seq else None,
+                    stderr=b''.join(stderr_seq) if stderr_seq else None)
+E           subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/popen-gw0/test_constructed_arithmetic_in0/probe.lean']' timed out after 600 seconds
+
+/usr/local/lib/python3.13/subprocess.py:1270: TimeoutExpired</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_context" name="test_real_formula_cannot_replace_primcheck_call" time="601.447"><failure message="subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/popen-gw3/test_real_formula_cannot_repla0/probe.lean']' timed out after 600 seconds">tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_real_formula_cannot_repla0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_real_formula_cannot_replace_primcheck_call(tmp_path, coverage_build):
+&gt;       dump = _fixture_export(tmp_path, coverage_build, "def run (_ : String) : Parser (List Float) := pure []")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_primcheck_coverage_controls_context.py:14: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+tests/primcheck_replay.py:46: in _export
+    proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+/usr/local/lib/python3.13/subprocess.py:557: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:1223: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:2156: in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;Popen: returncode: -9 args: ['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l...&gt;
+endtime = 2544.424526278, orig_timeout = 600, stdout_seq = [], stderr_seq = []
+skip_check_and_raise = False
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() &gt; endtime:
+&gt;           raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=b''.join(stdout_seq) if stdout_seq else None,
+                    stderr=b''.join(stderr_seq) if stderr_seq else None)
+E           subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/popen-gw3/test_real_formula_cannot_repla0/probe.lean']' timed out after 600 seconds
+
+/usr/local/lib/python3.13/subprocess.py:1270: TimeoutExpired</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_witnesses" name="test_function_valued_compositions_are_parametric[whole-function]" time="418.897" /><testcase classname="tests.test_primcheck_coverage_controls_execution" name="test_erased_arguments_do_not_earn_executable_coverage[local-proof]" time="416.648" /><testcase classname="tests.test_primcheck_coverage_controls_certificates" name="test_constructed_instances_are_refused_with_an_abstract_scalar" time="358.369" /><testcase classname="tests.test_primcheck_coverage_controls_context" name="test_bundled_hypothesis_cannot_certify_coverage" time="358.354" /><testcase classname="tests.test_primcheck_coverage_controls_execution" name="test_references_without_observable_execution_do_not_earn_coverage[uncalled-lambda]" time="192.322" /><testcase classname="tests.test_primcheck_coverage_controls_witnesses" name="test_function_valued_compositions_are_parametric[coordinate]" time="90.081"><failure message="AssertionError">tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_function_valued_compositi1')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+pointwise = True
+
+    @requires_lean
+    @pytest.mark.parametrize("pointwise", [False, True], ids=["whole-function", "coordinate"])
+    def test_function_valued_compositions_are_parametric(tmp_path, coverage_build, pointwise):
+        coordinate = "(i : Fin n)" if pointwise else ""
+        suffix = " i" if pointwise else ""
+&gt;       dump = _fixture_export(tmp_path, coverage_build, f"""
+    theorem composition {{α : Type}} [Zero α] [Add α] {{n K : Nat}}
+        (dy : Fin n → Fin K → α) {coordinate} :
+        expandVjp dy{suffix} = biasVjpB (nsTranspose dy){suffix} := rfl
+    def run (_ : String) : Parser (List Float) :=
+      let dy : Fin 2 → Fin 3 → Float := fun i j =&gt; Float.ofNat (i.val * 3 + j.val + 1)
+      pure (values (biasVjpB (nsTranspose dy)))
+    """)
+
+tests/test_primcheck_coverage_controls_witnesses.py:44: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_function_valued_compositi1')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\ntheorem composition {α : Type} [Zero α] [Add α] {n K : Nat}\n    (dy : Fin n → Fin...oat.ofNat (i.val * 3 + j.val + 1)\n  pure (values (biasVjpB (nsTranspose dy)))\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+&gt;           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_witnesses" name="test_witnesses_come_only_from_checked_queries" time="900.545"><failure message="subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/popen-gw1/test_witnesses_come_only_from_0/all/probe.lean']' timed out after 600 seconds">tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_witnesses_come_only_from_0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f5fbe01e190&gt;
+
+    @requires_lean
+    def test_witnesses_come_only_from_checked_queries(tmp_path, coverage_build, monkeypatch):
+        """A query whose answer `check` never compared is not recorded, so its op earns no witness from it."""
+        exes, modules = coverage_build
+        exe = next(e for e in exes if e["name"] == "primcheck_elementwise")
+        monkeypatch.setenv("TE_PRIMCHECK_CASES_DIR", str(tmp_path))
+        x, w = torch.tensor([2.0], dtype=torch.float64), torch.tensor([3.0], dtype=torch.float64)
+        gain, gain_vjp = runner(exe["name"])([["gain", "1", *floats(x), *floats(w)],
+                                               ["gain_vjp_x", "1", *floats(x), *floats(w)]])
+        check([gain], [x * w], "gain")
+        lines = (tmp_path / f"{exe['name']}.jsonl").read_text(encoding="utf-8").splitlines()
+        checked = [json.loads(line) for line in lines]
+        assert [case["query"] for case in checked] == [gain.primcheck_case[1]]
+        _, query, answer = gain_vjp.primcheck_case
+        witnessed = {}
+        for name, cases in (("checked", checked), ("all", [*checked, {"query": query, "answer": answer}])):
+&gt;           dump = _export(tmp_path / name, [exe["root"], *modules], cases=cases)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_primcheck_coverage_controls_witnesses.py:75: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_replay.py:46: in _export
+    proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+/usr/local/lib/python3.13/subprocess.py:557: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:1223: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:2156: in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;Popen: returncode: -9 args: ['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l...&gt;
+endtime = 3701.610585774, orig_timeout = 600, stdout_seq = [], stderr_seq = []
+skip_check_and_raise = False
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() &gt; endtime:
+&gt;           raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=b''.join(stdout_seq) if stdout_seq else None,
+                    stderr=b''.join(stderr_seq) if stderr_seq else None)
+E           subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/popen-gw1/test_witnesses_come_only_from_0/all/probe.lean']' timed out after 600 seconds
+
+/usr/local/lib/python3.13/subprocess.py:1270: TimeoutExpired</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_certificates" name="test_constructed_rhs_instances_are_not_erased" time="105.386"><failure message="AssertionError">tmp_path = PosixPath('/tmp/l/bt/popen-gw0/test_constructed_rhs_instances0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_constructed_rhs_instances_are_not_erased(tmp_path, coverage_build):
+&gt;       dump = _fixture_export(tmp_path, coverage_build, """
+    theorem certificate {α : Type} [Mul α] (u v : α) :
+        gainVjpX u v = @gainMul α ⟨fun x y =&gt; x * y⟩ u v := rfl
+    def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_certificates.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw0/test_constructed_rhs_instances0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\ntheorem certificate {α : Type} [Mul α] (u v : α) :\n    gainVjpX u v = @gainMul α ...⟩ u v := rfl\ndef run (_ : String) : Parser (List Float) := pure [gainMul 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+&gt;           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_context" name="test_rejects_elaborated_ambient_hypotheses[section-end]" time="105.481"><failure message="AssertionError">tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_rejects_elaborated_ambien0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+scope = 'section', ends = 'end'
+
+    @requires_lean
+    @pytest.mark.parametrize("scope,ends", [("section", "end"), ("namespace Ambient", "end Ambient"),
+                                            ("namespace Ambient\nsection", "end\nend Ambient")])
+    def test_rejects_elaborated_ambient_hypotheses(tmp_path, coverage_build, scope, ends):
+&gt;       dump = _fixture_export(tmp_path, coverage_build, f"""
+    {scope}
+    variable (h : False)
+    include h
+    theorem bogus (dy w : ℝ) : gainVjpX dy w = biasAdd dy w := False.elim h
+    {ends}
+    def run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_context.py:38: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_rejects_elaborated_ambien0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\nsection\nvariable (h : False)\ninclude h\ntheorem bogus (dy w : ℝ) : gainVjpX dy w....elim h\nend\ndef run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+&gt;           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_execution" name="test_references_without_observable_execution_do_not_earn_coverage[discarded-result]" time="151.221" /><testcase classname="tests.test_primcheck_coverage_controls_certificates" name="test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX (id u) w-gainMul u w-rfl-specialized_parameter]" time="405.033" /><testcase classname="tests.test_primcheck_coverage_controls_context" name="test_rejects_elaborated_ambient_hypotheses[namespace Ambient-end Ambient]" time="404.210" /><testcase classname="tests.test_primcheck_coverage_controls_execution" name="test_references_without_observable_execution_do_not_earn_coverage[unqueried-branch]" time="363.365" /><testcase classname="tests.test_primcheck_coverage_controls_context" name="test_rejects_elaborated_ambient_hypotheses[namespace Ambient\nsection-end\nend Ambient]" time="103.335"><failure message="AssertionError">tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_rejects_elaborated_ambien2')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+scope = 'namespace Ambient\nsection', ends = 'end\nend Ambient'
+
+    @requires_lean
+    @pytest.mark.parametrize("scope,ends", [("section", "end"), ("namespace Ambient", "end Ambient"),
+                                            ("namespace Ambient\nsection", "end\nend Ambient")])
+    def test_rejects_elaborated_ambient_hypotheses(tmp_path, coverage_build, scope, ends):
+&gt;       dump = _fixture_export(tmp_path, coverage_build, f"""
+    {scope}
+    variable (h : False)
+    include h
+    theorem bogus (dy w : ℝ) : gainVjpX dy w = biasAdd dy w := False.elim h
+    {ends}
+    def run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_context.py:38: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_rejects_elaborated_ambien2')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\nnamespace Ambient\nsection\nvariable (h : False)\ninclude h\ntheorem bogus (dy w :...nend Ambient\ndef run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+&gt;           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_certificates" name="test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u u-gainMul u u-rfl-repeated_parameter]" time="348.323" /><testcase classname="tests.test_primcheck_coverage_controls_execution" name="test_references_without_observable_execution_do_not_earn_coverage[cancelled-result]" time="346.049" /><testcase classname="tests.test_primcheck_coverage_controls_context" name="test_additional_polymorphic_context_is_refused" time="421.242"><failure message="AssertionError">tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_additional_polymorphic_co0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_additional_polymorphic_context_is_refused(tmp_path, coverage_build):
+&gt;       dump = _fixture_export(tmp_path, coverage_build, """
+    theorem bogus {α : Type} [Mul α] (h : {u : Unit // False}) (dy w : α) :
+        gainVjpX dy w = gainMul w dy := False.elim h.property
+    def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_context.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_additional_polymorphic_co0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\ntheorem bogus {α : Type} [Mul α] (h : {u : Unit // False}) (dy w : α) :\n    gainV...m h.property\ndef run (_ : String) : Parser (List Float) := pure [gainMul 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+&gt;           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_witnesses" name="test_runtime_helpers_and_receiver_calls_earn_coverage" time="263.853" /><testcase classname="tests.test_primcheck_coverage_controls_certificates" name="test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainVjpX u w-rfl-uncovered_rhs:['TensorEngine.Ops.gainVjpX']]" time="203.242" /><testcase classname="tests.test_primcheck_coverage_controls_execution" name="test_uncalled_main_dispatch_is_refused" time="15.693" /><testcase classname="tests.test_primcheck_coverage_b" name="test_checked_replays" time="361.728"><failure message="RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/primcheck_replay.py&quot;, line 119, in build_replays&#10;    dumps.append(_export(tmp_path / exe[&quot;name&quot;], [exe[&quot;root&quot;], *modules], cases=cases))&#10;                 ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/primcheck_replay.py&quot;, line 50, in _export&#10;    raise AssertionError(failure(proc))&#10;AssertionError">replay_group = &lt;function replay_group.&lt;locals&gt;.read at 0x7fa94f131120&gt;
+
+    @requires_lean
+    @pytest.mark.slow
+    def test_checked_replays(replay_group):
+&gt;       for dump in replay_group(group):
+                    ^^^^^^^^^^^^^^^^^^^
+
+tests/primcheck_audit.py:204: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:191: in read
+    dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:414: in read
+    return disk_cache.payload("primcheck-replays", prebuild.BUILDS["primcheck_replays"], args, sources)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'primcheck-replays', builder = 'tests.primcheck_replay:build_replays'
+args = ('/tmp/l/bt/primcheck-13dce582ad3f42339bdfedfb8a0c2492/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73a...ensorEngine.Ops.Gates', ...], ['tests/test_lean_differential_norm.py', 'tests/test_lean_differential_sinkhorn.py'], [])
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/cove...e/user/Tensor-Engine/tensor_engine/channel_law.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/onset.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 119, in build_replays
+E                           dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
+E                                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 50, in _export
+E                           raise AssertionError(failure(proc))
+E                       AssertionError
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_context" name="test_nonstandard_axioms_are_refused[declared-axiom]" time="205.693"><failure message="AssertionError">tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_nonstandard_axioms_are_re0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+source = 'axiom bad {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u\ntheorem bogus {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u := bad u w'
+axiom = 'bad'
+
+    @requires_lean
+    @pytest.mark.parametrize("source,axiom", [
+        ("axiom bad {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u\n"
+         "theorem bogus {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u := bad u w", r"bad"),
+        ("theorem bogus {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u w :=\n"
+         "  have _h : (2 : Nat) + 2 = 4 := by native_decide\n  rfl", r"bogus\._native\.native_decide\.\w+"),
+    ], ids=["declared-axiom", "native-decide"])
+    def test_nonstandard_axioms_are_refused(tmp_path, coverage_build, source, axiom):
+        """The certificate's shape is accepted; only its axiom closure refuses it."""
+&gt;       dump = _fixture_export(tmp_path, coverage_build, source + """
+    def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_context.py:71: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_nonstandard_axioms_are_re0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\naxiom bad {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u\ntheorem bogus {...u := bad u w\ndef run (_ : String) : Parser (List Float) := pure [gainMul 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+&gt;           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_certificates" name="test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainMul u w-sorry-unfinished_proof]" time="222.382" /><testcase classname="tests.test_primcheck_coverage_controls_names" name="test_unknown_rhs_operation_blocks_composition" time="218.618" /><testcase classname="tests.test_primcheck_coverage_controls_context" name="test_nonstandard_axioms_are_refused[native-decide]" time="548.458" /><testcase classname="tests.test_primcheck_coverage_c" name="test_checked_replays" time="505.388"><failure message="RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/primcheck_replay.py&quot;, line 119, in build_replays&#10;    dumps.append(_export(tmp_path / exe[&quot;name&quot;], [exe[&quot;root&quot;], *modules], cases=cases))&#10;                 ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/primcheck_replay.py&quot;, line 50, in _export&#10;    raise AssertionError(failure(proc))&#10;AssertionError">replay_group = &lt;function replay_group.&lt;locals&gt;.read at 0x7fa84d84e5c0&gt;
+
+    @requires_lean
+    @pytest.mark.slow
+    def test_checked_replays(replay_group):
+&gt;       for dump in replay_group(group):
+                    ^^^^^^^^^^^^^^^^^^^
+
+tests/primcheck_audit.py:204: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:191: in read
+    dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:414: in read
+    return disk_cache.payload("primcheck-replays", prebuild.BUILDS["primcheck_replays"], args, sources)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'primcheck-replays', builder = 'tests.primcheck_replay:build_replays'
+args = ('/tmp/l/bt/primcheck-13dce582ad3f42339bdfedfb8a0c2492/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73a...gine.Ops.Gates', ...], ['tests/test_lean_differential_attention.py', 'tests/test_lean_differential_recurrence.py'], [])
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/cove...e/user/Tensor-Engine/tensor_engine/channel_law.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/onset.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 119, in build_replays
+E                           dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
+E                                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 50, in _export
+E                           raise AssertionError(failure(proc))
+E                       AssertionError
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_primcheck_coverage_controls_names" name="test_polymorphic_decoy_theorem_cannot_certify_shipped_namesake" time="508.312" /><testcase classname="tests.test_primcheck_coverage_a" name="test_checked_replays" time="734.378" /><testcase classname="tests.test_lean_import_graph" name="test_project_imports_are_what_modules_use" time="78.907" /><testcase classname="tests.test_primcheck_coverage_controls_names" name="test_rejects_decoys_and_local_shadowing[namespace]" time="117.621" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[attn_norm_unit]" time="61.634" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[attn_plain]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[attn_scaled]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[attnres]" time="0.002" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[deep]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[deep_alpha_half]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[deep_biases_posembed]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[deep_modern_tied_pos]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[deep_normalized_alpha_half]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[deep_normalized_logit]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[hdit]" time="0.002" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[hourglass]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[mlp2_relu]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[mlp2_unitbias]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[mlp3_tanh_nobias]" time="0.002" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[moe]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[moe_unnormalized]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[pretrained_deep]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[pretrained_mlp]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[pretrained_ngpt]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[readout_stack]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[readout_stack_final_norm]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[transformer]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_lean_sources_contain_lineage[transformer_heads_qk_glu]" time="0.002" /><testcase classname="tests.test_absint_deps" name="test_zero_init_exception_is_exercised" time="0.002" /><testcase classname="tests.test_absint_deps" name="test_sources_untracked_downstream_of_dropout[dropout_mlp]" time="0.001" /><testcase classname="tests.test_absint_deps" name="test_sources_untracked_downstream_of_dropout[dropout_stack]" time="0.001" /><testcase classname="tests.test_formalization_map" name="test_lean_dump_credits_a_demoted_model_root_to_the_conditional_group" time="32.205" /><testcase classname="tests.test_formalization_map" name="test_lean_dump_finds_one_sided_conclusions" time="0.142" /><testcase classname="tests.test_formalization_map" name="test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement" time="0.020" /><testcase classname="tests.test_formalization_map" name="test_lean_dump_classifies_statements_and_credits_theorems_from_their_users" time="0.024" /><testcase classname="tests.test_formalization_map" name="test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_are_used" time="2.562" /><testcase classname="tests.test_lean_cache" name="test_a_second_checkout_fetches_every_module_and_rebuilds_nothing" time="9.425" /><testcase classname="tests.test_lean_cache" name="test_a_build_without_the_cache_leaves_a_working_build_of_real_files" time="2.757" /><testcase classname="tests.test_lean_cache" name="test_a_corrupted_artifact_fails_the_fetch_and_the_next_build_rebuilds_that_module" time="3.531" /><testcase classname="tests.test_lean_cache" name="test_a_real_archive_passes_the_content_check_and_one_with_its_olean_changed_behind_its_trace_does_not" time="1.750" /><testcase classname="tests.test_lean_cache" name="test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_cleared_or_its_archive_refused[True]" time="9.491" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Sums]" time="6.057" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Linear]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Norm]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Attention]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Elementwise]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Updates]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Calculus]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Schedules]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Solver]" time="32.179" /><testcase classname="tests.test_lean_cache" name="test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_cleared_or_its_archive_refused[False]" time="11.080" /><testcase classname="tests.test_lean_cache" name="test_lake_cache_get_through_the_proxy_shows_no_credential_and_only_plain_artifact_urls" time="11.364" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_a_wiring_bug[attend_values_no_key_sum]" time="4.363" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_a_wiring_bug[contract_backward_swapped]" time="1.365" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_a_wiring_bug[sigmoid_as_bounded]" time="1.526" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Composition]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Steps]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Gaussian]" time="4.684" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_the_tied_and_copy_sum_readings" time="11.056" /><testcase classname="tests.test_primcheck_coverage_controls_names" name="test_rejects_decoys_and_local_shadowing[opened-namespace]" time="93.453" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Limits]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Programs]" time="0.002" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[RuleCheck]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Positivity]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[ActLower]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Pairing]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Coefficients]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Stability]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AdamLimit]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[MuonLimit]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[NonSmooth]" time="0.002" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Rates]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Dropout]" time="3.741" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[BatchLimit]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AdamBatch]" time="0.005" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[MuonBatch]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AdamRelu]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AttentionAdam]" time="0.005" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[NormLimit]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[NormAdam]" time="0.005" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[ResidualLimit]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AttentionLimit]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[StableDegree]" time="0.005" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TrainingNoAtom]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[RatesPair]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[ErfBridge]" time="3.657" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_a_dropout_wiring_bug" time="2.792" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[UpdateActions]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TrainedRules]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[RuleBundles]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TrainedDeep]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TrainedAttention]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[PreNormLimit]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AttentionHeads]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TrainedStack]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AdamPositions]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Recurrence]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[StreamMix]" time="0.002" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Routing]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[UpdateNorms]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Compression]" time="2.892" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_each_depth_stack_direction_mutated[forward]" time="0.094" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_each_depth_stack_direction_mutated[delta]" time="0.087" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_each_depth_stack_direction_mutated[backward]" time="0.098" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[DepthMix]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Blocks]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[StepConstants]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[PositionPairing]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Capture]" time="0.002" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[PostFilter]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AttnBall]" time="0.004" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[ShiftExp]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[NetLaw]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[LoraOnset]" time="3.254" /><testcase classname="tests.test_rulecheck_differential_branches" name="test_lean_takes_the_flag_arms_python_takes_on_the_range_graph" time="2.532" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Lipschitz]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[NoRank]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Outer]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[ProgramsAS]" time="0.003" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[BPLikePlus]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[ProgramsMeasurable]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[ProgramsModes]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Universality]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AdamNet]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TransformerAdam]" time="0.003" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[DepthRay]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[RatesGeneral]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Soundness]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AdamSde]" time="0.002" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AdamSdeLimit]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AdamSdeVariants]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[StreamTransport]" time="3.156" /><testcase classname="tests.test_rulecheck_differential_branches" name="test_regime_evaluators_agree_on_nonzero_gain_and_missing_gain" time="0.010" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[UniformInTime]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[CLT]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[BlockDepthTwo]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Vardim]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[LrTransfer]" time="0.003" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Precision]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[VardimPoincare]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[VardimUniform]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[VardimPL]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AbsInt]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[SinkhornSensitivity]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[HyperFeedback]" time="3.009" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[HyperDepth]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Readouts]" time="3.713" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[1-tanh-sgd]" time="3.419" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[1-tanh-adam]" time="0.092" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[1-identity-sgd]" time="0.082" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[1-identity-adam]" time="0.101" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[1-softplus-sgd]" time="0.084" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[1-softplus-adam]" time="0.092" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[1-sigmoid-sgd]" time="0.086" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[1-sigmoid-adam]" time="0.090" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[2-tanh-sgd]" time="0.123" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[2-tanh-adam]" time="0.128" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[2-identity-sgd]" time="0.112" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[2-identity-adam]" time="0.124" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[2-softplus-sgd]" time="0.117" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[2-softplus-adam]" time="0.127" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[2-sigmoid-sgd]" time="0.119" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[2-sigmoid-adam]" time="0.166" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[3-tanh-sgd]" time="0.163" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[3-tanh-adam]" time="0.192" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[3-identity-sgd]" time="0.143" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[3-identity-adam]" time="0.159" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[3-softplus-sgd]" time="0.148" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[3-softplus-adam]" time="0.169" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[3-sigmoid-sgd]" time="0.148" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[3-sigmoid-adam]" time="0.161" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[4-tanh-sgd]" time="0.188" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[4-tanh-adam]" time="0.224" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[4-identity-sgd]" time="0.178" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Decay]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[RouteFlips]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[FilterKernels]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[FilterWitnesses]" time="3.041" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[4-identity-adam]" time="0.194" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[4-softplus-sgd]" time="0.188" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[4-softplus-adam]" time="0.223" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[4-sigmoid-sgd]" time="0.212" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[4-sigmoid-adam]" time="0.226" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[5-tanh-sgd]" time="0.224" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[5-tanh-adam]" time="0.244" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[5-identity-sgd]" time="0.214" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[5-identity-adam]" time="0.244" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[5-softplus-sgd]" time="0.222" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[5-softplus-adam]" time="0.247" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[5-sigmoid-sgd]" time="0.306" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[5-sigmoid-adam]" time="0.276" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[FilterStates]" time="2.686" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[6-tanh-sgd]" time="0.251" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[6-tanh-adam]" time="0.275" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[6-identity-sgd]" time="0.231" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[6-identity-adam]" time="0.255" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[6-softplus-sgd]" time="0.250" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[6-softplus-adam]" time="0.277" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[6-sigmoid-sgd]" time="0.246" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[6-sigmoid-adam]" time="0.272" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[7-tanh-sgd]" time="0.289" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[7-tanh-adam]" time="0.343" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[SpreadAttention]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[HeadScores]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[StepShare]" time="2.700" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[7-identity-sgd]" time="0.283" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[7-identity-adam]" time="0.312" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[7-softplus-sgd]" time="0.288" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[7-softplus-adam]" time="0.334" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[7-sigmoid-sgd]" time="0.281" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[7-sigmoid-adam]" time="0.316" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[8-tanh-sgd]" time="0.323" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[8-tanh-adam]" time="0.396" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[8-identity-sgd]" time="0.347" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[SignStein]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TransposeBounds]" time="0.003" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[GrownMap]" time="3.503" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[8-identity-adam]" time="0.357" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[8-softplus-sgd]" time="0.333" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[8-softplus-adam]" time="0.414" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[8-sigmoid-sgd]" time="0.367" /><testcase classname="tests.test_claims_soundness" name="test_closed_forms_are_the_engines[8-sigmoid-adam]" time="0.375" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[GateLevel]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[AttentionScale]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[SignLaws]" time="0.002" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[RoutedCount]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[Fixpoint]" time="0.003" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TP4Class]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TP4ClassCert]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TPRMT]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TP4bMu]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TPCor]" time="0.002" /><testcase classname="tests.test_claims" name="test_lean_proofs_check_against_the_generated_statements[TP4bDich]" time="0.001" /><testcase classname="tests.test_claims" name="test_lean_proofs_in_other_libraries_check_against_the_generated_statements[LrTransfer-TwoStepCert]" time="2.586" /><testcase classname="tests.test_claims" name="test_lake_build_everything" time="0.010" /><testcase classname="tests.test_lean_differential_sinkhorn" name="test_sinkhorn_forward" time="25.615" /><testcase classname="tests.test_lean_differential_order_one" name="test_dyadic_and_elementary_ops_match_python" time="10.830" /><testcase classname="tests.test_lean_differential_order_one" name="test_programs_and_their_evaluation_match_python" time="0.001" /><testcase classname="tests.test_lean_differential_order_one" name="test_cell_enclosures_match_python" time="0.001" /><testcase classname="tests.test_lean_differential_sinkhorn" name="test_unmasked_softmax_forward" time="0.024" /><testcase classname="tests.test_claims_act_lower" name="test_lean_bracket_check_agrees_with_python" time="10.000" /><testcase classname="tests.test_claims_act_lower" name="test_lean_cdf_check_agrees_with_python" time="0.001" /><testcase classname="tests.test_claims_solver" name="test_pruning_enlarged_prefix_control_is_kernel_checked" time="4.604" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_comparison_sees_the_grown_map_channel" time="4.480" /><testcase classname="tests.test_claims_solver" name="test_equal_desiderata_render_distinct_positions_and_replay" time="5.338" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_sweep_compares_both_stream_values" time="1.101" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_pool_forward_sees_mean_term_and_value_independence" time="0.437" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_pool_delta_sees_independent_activation_gain" time="0.036" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_pool_delta_sees_logits_or_bias_change_without_values_change[dxs0-None]" time="0.026" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_pool_delta_sees_logits_or_bias_change_without_values_change[dxs1-p1]" time="0.024" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_hyper_residual_delta_reads_the_deviation_and_the_defect" time="0.086" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_fixed_sum_mix_delta_reads_the_values_deviation" time="0.064" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_delta_rule_same_qk_uses_coherent_growing_key_contraction" time="0.013" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_mix_growing_sum_gains_are_distinct[False-independent]" time="0.027" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_mix_growing_sum_gains_are_distinct[True-aligned]" time="0.024" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_mix_delta_isolates_each_input[0]" time="0.021" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_mix_delta_isolates_each_input[1]" time="0.015" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_read_delta_isolates_each_input[0]" time="0.015" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_read_delta_isolates_each_input[1]" time="0.017" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_read_delta_separates_query_contributions[query_update]" time="0.021" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_read_delta_separates_query_contributions[grown_query]" time="0.016" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_push_delta_isolates_each_input[0]" time="0.026" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_push_delta_isolates_each_input[1]" time="0.018" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_shortconv_growing_kernel_isolates_each_delta_contribution[input]" time="0.022" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_shortconv_growing_kernel_isolates_each_delta_contribution[update]" time="0.015" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_shortconv_growing_kernel_isolates_each_delta_contribution[grown]" time="0.019" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_sink_softmax_growing_keys_isolates_each_delta_contribution[scores]" time="0.021" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_sink_softmax_growing_keys_isolates_each_delta_contribution[sink_update]" time="0.020" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_grouped_routing_encodes_absent_valid_and_invalid_distinctly" time="0.012" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_linear_output_routing_changes_query_and_answer[False]" time="0.010" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_linear_output_routing_changes_query_and_answer[True]" time="0.009" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_grouped_backward_position_override_changes_query_and_answer[False]" time="0.018" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_grouped_backward_position_override_changes_query_and_answer[True]" time="0.014" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_grouped_action_position_override_changes_forward_query_and_answer" time="0.020" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_batched_grouped_output_routing_is_distinct_and_sparse" time="0.017" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_broadcast_grouped_output_routing_is_an_error" time="0.015" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in" time="0.013" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_sweep_comparison_sees_a_loop_change" time="1.223" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_comparison_sees_a_lookup_wiring_bug" time="2.397" /><testcase classname="tests.test_claims_trained_attention" name="test_attention_read_is_the_lean_models[heads-attn_plain_adam]" time="0.517" /><testcase classname="tests.test_claims_trained_attention" name="test_attention_read_is_the_lean_models[head_dim-attn_head_dim_adam]" time="0.525" /><testcase classname="tests.test_claims_trained_attention" name="test_attention_builtin_operation_matches_the_collision_capped_python_read[heads-attn_plain_adam]" time="0.508" /><testcase classname="tests.test_claims_trained_attention" name="test_attention_builtin_operation_matches_the_collision_capped_python_read[head_dim-attn_head_dim_adam]" time="0.523" /><testcase classname="tests.test_lean_differential_elementwise" name="test_activation_forward" time="3.468" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gelu_tanh_forward" time="0.007" /><testcase classname="tests.test_lean_differential_elementwise" name="test_activation_backward" time="0.043" /><testcase classname="tests.test_lean_differential_elementwise" name="test_abs_and_exp_backward" time="0.017" /><testcase classname="tests.test_lean_differential_elementwise" name="test_every_registry_backward_map" time="0.063" /><testcase classname="tests.test_lean_differential_elementwise" name="test_leaky_relu_family[0.01]" time="0.015" /><testcase classname="tests.test_lean_differential_elementwise" name="test_leaky_relu_family[0.2]" time="0.015" /><testcase classname="tests.test_lean_differential_elementwise" name="test_leaky_relu_family[0.5]" time="0.014" /><testcase classname="tests.test_lean_differential_elementwise" name="test_leaky_relu_family[0.999]" time="0.016" /><testcase classname="tests.test_lean_differential_elementwise" name="test_flat_edged_activations" time="0.019" /><testcase classname="tests.test_lean_differential_elementwise" name="test_edge_activations_backward" time="0.040" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gate_activations_forward" time="0.014" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gate_activations_backward" time="0.016" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gelu_dense" time="0.169" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gelu_against_high_precision" time="1.402" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-False-0]" time="3.375" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-False-1]" time="0.008" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-False-2]" time="0.011" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-True-0]" time="0.007" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-True-1]" time="0.011" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-True-2]" time="0.008" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-False-0]" time="0.126" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-False-1]" time="0.148" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-False-2]" time="0.135" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-True-0]" time="0.126" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-True-1]" time="0.130" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-True-2]" time="0.151" /><testcase classname="tests.test_lean_differential_elementwise" name="test_bias_gain_scale_mul_offset" time="0.020" /><testcase classname="tests.test_lean_differential_elementwise" name="test_broadcast_backward" time="0.019" /><testcase classname="tests.test_lean_differential_elementwise" name="test_residual_and_stack" time="0.012" /><testcase classname="tests.test_lean_differential_elementwise" name="test_normalized_residual" time="0.010" /><testcase classname="tests.test_lean_differential_elementwise" name="test_normalized_residual_backward" time="0.011" /><testcase classname="tests.test_lean_differential_elementwise" name="test_lerp" time="0.010" /><testcase classname="tests.test_lean_differential_elementwise" name="test_reindex" time="0.012" /><testcase classname="tests.test_lean_differential_recurrence" name="test_short_conv_forward" time="0.015" /><testcase classname="tests.test_lean_differential_elementwise" name="test_scatter" time="0.024" /><testcase classname="tests.test_lean_differential_elementwise" name="test_concat_and_expand" time="0.024" /><testcase classname="tests.test_claims_attention_limit" name="test_lean_network_matches_torch_ops" time="3.266" /><testcase classname="tests.test_lean_differential_attention" name="test_contract_backward" time="1.033" /><testcase classname="tests.test_lean_differential_attention" name="test_softmax_backward" time="0.064" /><testcase classname="tests.test_lean_differential_attention" name="test_softmax_jacobian_vector_product" time="0.129" /><testcase classname="tests.test_lean_differential_attention" name="test_softmax_backward_uniform" time="0.007" /><testcase classname="tests.test_lean_differential_attention" name="test_sink_softmax_forward_and_backward" time="0.025" /><testcase classname="tests.test_lean_differential_attention" name="test_unmasked_sink_softmax_rows_are_the_last_causal_row" time="0.022" /><testcase classname="tests.test_lean_differential_attention" name="test_attend_backward" time="0.009" /><testcase classname="tests.test_lean_differential_attention" name="test_pool_forward" time="0.015" /><testcase classname="tests.test_lean_differential_attention" name="test_depth_read_forward" time="0.032" /><testcase classname="tests.test_claims_erf_bridge" name="test_lean_float_gelu_is_the_transcribed_algorithm" time="1.443" /><testcase classname="tests.test_primcheck_coverage_controls_names" name="test_rejects_decoys_and_local_shadowing[local-let]" time="86.571" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_backward_is_autograd_of_linear" time="0.914" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_backward_distinguishes_the_transpose" time="0.006" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_weight_backward" time="0.010" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_weight_vjp_is_autograd_of_linear" time="0.001" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_weight_vjp_distinguishes_transpose_factor_and_position_sum" time="0.006" /><testcase classname="tests.test_lean_differential_norm" name="test_l2norm_forward" time="1.056" /><testcase classname="tests.test_lean_differential_norm" name="test_rmsnorm_backward" time="0.011" /><testcase classname="tests.test_lean_differential_norm" name="test_l2norm_backward" time="0.013" /><testcase classname="tests.test_lean_differential_norm" name="test_layernorm_forward" time="0.012" /><testcase classname="tests.test_lean_differential_norm" name="test_layernorm_backward" time="0.035" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1.0-False-batch]" time="0.024" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1.0-False-group]" time="0.010" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1.0-True-batch]" time="0.009" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1.0-True-group]" time="0.008" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1e-06-False-batch]" time="0.021" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1e-06-False-group]" time="0.009" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1e-06-True-batch]" time="0.008" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1e-06-True-group]" time="0.013" /><testcase classname="tests.test_lean_differential_updates" name="test_coefficients_bit_exact" time="0.963" /><testcase classname="tests.test_lean_differential_updates" name="test_orthogonalise" time="0.017" /><testcase classname="tests.test_lean_differential_updates" name="test_orthogonalise_function_wrapper" time="0.009" /><testcase classname="tests.test_lean_differential_updates" name="test_orthogonalise_exposes_semantics" time="0.008" /><testcase classname="tests.test_lean_differential_updates" name="test_singular_values_in_proved_band" time="0.024" /><testcase classname="tests.test_lean_differential_updates" name="test_adam_update" time="0.041" /><testcase classname="tests.test_lean_differential_updates" name="test_adam_exposes_semantics" time="0.033" /><testcase classname="tests.test_lean_differential_hyper_residual" name="test_hyper_update" time="1.115" /><testcase classname="tests.test_lean_differential_hyper_residual" name="test_hyper_residual_is_unit_factor" time="0.016" /><testcase classname="tests.test_lean_differential_route" name="test_route" time="0.952" /><testcase classname="tests.test_lean_identity" name="test_compiler_files_list_lean_and_its_shared_library" time="0.155" /><testcase classname="tests.test_lean_differential" name="test_linear" time="0.009" /><testcase classname="tests.test_lean_differential" name="test_rmsnorm" time="0.011" /><testcase classname="tests.test_lean_differential" name="test_contract_softmax_attend" time="0.016" /><testcase classname="tests.test_lean_differential" name="test_rope" time="0.024" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_sweep_carries_the_copy_deviations" time="4.234" /><testcase classname="tests.test_rulecheck_differential_attributes_helpers_d" name="test_every_attribute_witness_pair_is_consumed_by_protocol" time="0.104" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_lean_rule_model_equals_rules_py" time="39.107" /><testcase classname="tests.test_lean_differential_two_step" name="test_split_programs_jets_and_cells_match_python" time="6.837" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[stop_gradient-forward]" time="0.327" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[stop_gradient-delta]" time="0.027" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[stop_gradient-backward]" time="0.036" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[keymask-forward]" time="0.984" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[keymask-delta]" time="0.064" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[keymask-backward]" time="0.085" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[pool-forward]" time="0.551" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[pool-delta]" time="0.068" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[pool-backward]" time="0.050" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[pool-param_activation]" time="0.048" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_push-forward]" time="3.851" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_push-delta]" time="0.794" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_push-backward]" time="1.368" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_read-forward]" time="0.588" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_read-delta]" time="0.758" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_read-backward]" time="7.846" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_read-param_activation]" time="0.764" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[mix-forward]" time="0.369" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[mix-delta]" time="0.033" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[mix-backward]" time="0.035" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[grouped-forward]" time="0.584" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[grouped-delta]" time="0.059" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[grouped-backward]" time="0.087" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[grouped-param_activation]" time="0.036" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[shortconv-forward]" time="0.190" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[shortconv-delta]" time="0.023" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[shortconv-backward]" time="0.024" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[shortconv-param_activation]" time="0.019" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-forward]" time="0.444" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-delta]" time="0.040" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-backward]" time="0.031" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-param_activation]" time="0.042" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[route-forward]" time="0.460" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[route-delta]" time="0.067" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[route-backward]" time="0.037" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[feature_softmax-forward]" time="0.438" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[feature_softmax-delta]" time="0.033" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[feature_softmax-backward]" time="0.033" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[score_bias-forward]" time="0.468" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[score_bias-delta]" time="0.038" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[score_bias-backward]" time="0.034" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[score_bias-param_activation]" time="0.033" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sinkhorn-forward]" time="0.491" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sinkhorn-delta]" time="0.039" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sinkhorn-backward]" time="0.049" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[delta_rule-forward]" time="0.751" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[delta_rule-delta]" time="0.057" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[delta_rule-backward]" time="0.072" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[hyper_residual-forward]" time="4.384" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[hyper_residual-delta]" time="4.873" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[hyper_residual-backward]" time="2.390" /><testcase classname="tests.test_primcheck_coverage_controls_names" name="test_rejects_decoys_and_local_shadowing[local-binder]" time="75.295" /><testcase classname="tests.test_primcheck_coverage_controls_names" name="test_rejects_decoys_and_local_shadowing[unused]" time="74.969" /><testcase classname="tests.test_primcheck_coverage_controls_names" name="test_rejects_decoys_and_local_shadowing[projection]" time="75.006" /><testcase classname="tests.test_primcheck_coverage_controls_names" name="test_rejects_decoys_and_local_shadowing[receiver]" time="75.674" /></testsuite></testsuites>

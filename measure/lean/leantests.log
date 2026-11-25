@@ -1,0 +1,823 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [458 items]
+
+.F.F..FF..F...FF....FF...F..FF..F....................................... [ 15%]
+........................................................................ [ 31%]
+........................................................................ [ 47%]
+........................................................................ [ 62%]
+........................................................................ [ 78%]
+........................................................................ [ 94%]
+..........................                                               [100%]
+=================================== FAILURES ===================================
+________________ test_invoked_lambda_has_an_observable_witness _________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_invoked_lambda_has_an_obs0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_invoked_lambda_has_an_observable_witness(tmp_path, coverage_build):
+>       dump = _fixture_export(tmp_path, coverage_build, """
+    def invoke (f : Float → Float) : Parser (List Float) := pure [f 2]
+    def run (_ : String) : Parser (List Float) := invoke (fun x => gainVjpX x 3)
+    """)
+
+tests/test_primcheck_coverage_controls_witnesses.py:15: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_invoked_lambda_has_an_obs0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\ndef invoke (f : Float → Float) : Parser (List Float) := pure [f 2]\ndef run (_ : String) : Parser (List Float) := invoke (fun x => gainVjpX x 3)\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+>           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError
+_______________ test_every_executable_op_has_primcheck_coverage ________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+replay_group = <function replay_group.<locals>.read at 0x7f9e380e5120>
+
+    @requires_lean
+    def test_every_executable_op_has_primcheck_coverage(replay_group):
+        # Replay this file's group first while the other files work, then load their evidence.
+>       dumps = [dump for group in reversed(range(GROUPS)) for dump in replay_group(group)]
+                                                                       ^^^^^^^^^^^^^^^^^^^
+
+tests/test_primcheck_coverage_d.py:8: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:191: in read
+    dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:414: in read
+    return disk_cache.payload("primcheck-replays", prebuild.BUILDS["primcheck_replays"], args, sources)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'primcheck-replays', builder = 'tests.primcheck_replay:build_replays'
+args = ('/tmp/l/bt/primcheck-13dce582ad3f42339bdfedfb8a0c2492/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73a...ps.Gates', ...], ['tests/test_lean_differential_elementwise.py', 'tests/test_lean_differential_hyper_residual.py'], [])
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/cove...e/user/Tensor-Engine/tensor_engine/channel_law.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/onset.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 119, in build_replays
+E                           dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
+E                                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 46, in _export
+E                           proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+E                                                 env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+E                                                 capture_output=True, text=True, encoding="utf-8", timeout=600)
+E                         File "/usr/local/lib/python3.13/subprocess.py", line 557, in run
+E                           stdout, stderr = process.communicate(input, timeout=timeout)
+E                                            ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/usr/local/lib/python3.13/subprocess.py", line 1223, in communicate
+E                           stdout, stderr = self._communicate(input, endtime, timeout)
+E                                            ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/usr/local/lib/python3.13/subprocess.py", line 2156, in _communicate
+E                           self._check_timeout(endtime, orig_timeout, stdout, stderr)
+E                           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/usr/local/lib/python3.13/subprocess.py", line 1270, in _check_timeout
+E                           raise TimeoutExpired(
+E                           ...<2 lines>...
+E                                   stderr=b''.join(stderr_seq) if stderr_seq else None)
+E                       subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/primcheck-13dce582ad3f42339bdfedfb8a0c2492/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73aca6cd30/tmpulsx04b0/primcheck_elementwise/probe.lean']' timed out after 600 seconds
+
+tests/disk_cache.py:146: RuntimeError
+________ test_constructed_arithmetic_instances_cannot_certify_coverage _________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw0/test_constructed_arithmetic_in0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_constructed_arithmetic_instances_cannot_certify_coverage(tmp_path, coverage_build):
+>       dump = _fixture_export(tmp_path, coverage_build, """
+    theorem bogus (u v : ℝ) :
+        @gainVjpX ℝ ⟨fun _ _ => (0 : ℝ)⟩ u v =
+        @biasAdd ℝ ⟨fun _ _ => (0 : ℝ)⟩ u v := rfl
+    example : gainVjpX (2 : ℝ) 3 ≠ biasAdd 2 3 := by norm_num [gainVjpX, biasAdd]
+    def run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_certificates.py:12: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+tests/primcheck_replay.py:46: in _export
+    proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+/usr/local/lib/python3.13/subprocess.py:557: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:1223: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:2156: in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: -9 args: ['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l...>
+endtime = 2544.424796049, orig_timeout = 600, stdout_seq = [], stderr_seq = []
+skip_check_and_raise = False
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() > endtime:
+>           raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=b''.join(stdout_seq) if stdout_seq else None,
+                    stderr=b''.join(stderr_seq) if stderr_seq else None)
+E           subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/popen-gw0/test_constructed_arithmetic_in0/probe.lean']' timed out after 600 seconds
+
+/usr/local/lib/python3.13/subprocess.py:1270: TimeoutExpired
+_______________ test_real_formula_cannot_replace_primcheck_call ________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_real_formula_cannot_repla0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_real_formula_cannot_replace_primcheck_call(tmp_path, coverage_build):
+>       dump = _fixture_export(tmp_path, coverage_build, "def run (_ : String) : Parser (List Float) := pure []")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_primcheck_coverage_controls_context.py:14: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+tests/primcheck_replay.py:46: in _export
+    proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+/usr/local/lib/python3.13/subprocess.py:557: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:1223: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:2156: in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: -9 args: ['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l...>
+endtime = 2544.424526278, orig_timeout = 600, stdout_seq = [], stderr_seq = []
+skip_check_and_raise = False
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() > endtime:
+>           raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=b''.join(stdout_seq) if stdout_seq else None,
+                    stderr=b''.join(stderr_seq) if stderr_seq else None)
+E           subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/popen-gw3/test_real_formula_cannot_repla0/probe.lean']' timed out after 600 seconds
+
+/usr/local/lib/python3.13/subprocess.py:1270: TimeoutExpired
+_________ test_function_valued_compositions_are_parametric[coordinate] _________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_function_valued_compositi1')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+pointwise = True
+
+    @requires_lean
+    @pytest.mark.parametrize("pointwise", [False, True], ids=["whole-function", "coordinate"])
+    def test_function_valued_compositions_are_parametric(tmp_path, coverage_build, pointwise):
+        coordinate = "(i : Fin n)" if pointwise else ""
+        suffix = " i" if pointwise else ""
+>       dump = _fixture_export(tmp_path, coverage_build, f"""
+    theorem composition {{α : Type}} [Zero α] [Add α] {{n K : Nat}}
+        (dy : Fin n → Fin K → α) {coordinate} :
+        expandVjp dy{suffix} = biasVjpB (nsTranspose dy){suffix} := rfl
+    def run (_ : String) : Parser (List Float) :=
+      let dy : Fin 2 → Fin 3 → Float := fun i j => Float.ofNat (i.val * 3 + j.val + 1)
+      pure (values (biasVjpB (nsTranspose dy)))
+    """)
+
+tests/test_primcheck_coverage_controls_witnesses.py:44: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_function_valued_compositi1')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\ntheorem composition {α : Type} [Zero α] [Add α] {n K : Nat}\n    (dy : Fin n → Fin...oat.ofNat (i.val * 3 + j.val + 1)\n  pure (values (biasVjpB (nsTranspose dy)))\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+>           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError
+________________ test_constructed_rhs_instances_are_not_erased _________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw0/test_constructed_rhs_instances0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_constructed_rhs_instances_are_not_erased(tmp_path, coverage_build):
+>       dump = _fixture_export(tmp_path, coverage_build, """
+    theorem certificate {α : Type} [Mul α] (u v : α) :
+        gainVjpX u v = @gainMul α ⟨fun x y => x * y⟩ u v := rfl
+    def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_certificates.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw0/test_constructed_rhs_instances0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\ntheorem certificate {α : Type} [Mul α] (u v : α) :\n    gainVjpX u v = @gainMul α ...⟩ u v := rfl\ndef run (_ : String) : Parser (List Float) := pure [gainMul 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+>           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError
+___________ test_rejects_elaborated_ambient_hypotheses[section-end] ____________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_rejects_elaborated_ambien0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+scope = 'section', ends = 'end'
+
+    @requires_lean
+    @pytest.mark.parametrize("scope,ends", [("section", "end"), ("namespace Ambient", "end Ambient"),
+                                            ("namespace Ambient\nsection", "end\nend Ambient")])
+    def test_rejects_elaborated_ambient_hypotheses(tmp_path, coverage_build, scope, ends):
+>       dump = _fixture_export(tmp_path, coverage_build, f"""
+    {scope}
+    variable (h : False)
+    include h
+    theorem bogus (dy w : ℝ) : gainVjpX dy w = biasAdd dy w := False.elim h
+    {ends}
+    def run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_context.py:38: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_rejects_elaborated_ambien0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\nsection\nvariable (h : False)\ninclude h\ntheorem bogus (dy w : ℝ) : gainVjpX dy w....elim h\nend\ndef run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+>           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError
+_ test_rejects_elaborated_ambient_hypotheses[namespace Ambient\nsection-end\nend Ambient] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_rejects_elaborated_ambien2')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+scope = 'namespace Ambient\nsection', ends = 'end\nend Ambient'
+
+    @requires_lean
+    @pytest.mark.parametrize("scope,ends", [("section", "end"), ("namespace Ambient", "end Ambient"),
+                                            ("namespace Ambient\nsection", "end\nend Ambient")])
+    def test_rejects_elaborated_ambient_hypotheses(tmp_path, coverage_build, scope, ends):
+>       dump = _fixture_export(tmp_path, coverage_build, f"""
+    {scope}
+    variable (h : False)
+    include h
+    theorem bogus (dy w : ℝ) : gainVjpX dy w = biasAdd dy w := False.elim h
+    {ends}
+    def run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_context.py:38: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_rejects_elaborated_ambien2')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\nnamespace Ambient\nsection\nvariable (h : False)\ninclude h\ntheorem bogus (dy w :...nend Ambient\ndef run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+>           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError
+________________ test_witnesses_come_only_from_checked_queries _________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw1/test_witnesses_come_only_from_0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f5fbe01e190>
+
+    @requires_lean
+    def test_witnesses_come_only_from_checked_queries(tmp_path, coverage_build, monkeypatch):
+        """A query whose answer `check` never compared is not recorded, so its op earns no witness from it."""
+        exes, modules = coverage_build
+        exe = next(e for e in exes if e["name"] == "primcheck_elementwise")
+        monkeypatch.setenv("TE_PRIMCHECK_CASES_DIR", str(tmp_path))
+        x, w = torch.tensor([2.0], dtype=torch.float64), torch.tensor([3.0], dtype=torch.float64)
+        gain, gain_vjp = runner(exe["name"])([["gain", "1", *floats(x), *floats(w)],
+                                               ["gain_vjp_x", "1", *floats(x), *floats(w)]])
+        check([gain], [x * w], "gain")
+        lines = (tmp_path / f"{exe['name']}.jsonl").read_text(encoding="utf-8").splitlines()
+        checked = [json.loads(line) for line in lines]
+        assert [case["query"] for case in checked] == [gain.primcheck_case[1]]
+        _, query, answer = gain_vjp.primcheck_case
+        witnessed = {}
+        for name, cases in (("checked", checked), ("all", [*checked, {"query": query, "answer": answer}])):
+>           dump = _export(tmp_path / name, [exe["root"], *modules], cases=cases)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_primcheck_coverage_controls_witnesses.py:75: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_replay.py:46: in _export
+    proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+/usr/local/lib/python3.13/subprocess.py:557: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:1223: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:2156: in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: -9 args: ['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l...>
+endtime = 3701.610585774, orig_timeout = 600, stdout_seq = [], stderr_seq = []
+skip_check_and_raise = False
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() > endtime:
+>           raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=b''.join(stdout_seq) if stdout_seq else None,
+                    stderr=b''.join(stderr_seq) if stderr_seq else None)
+E           subprocess.TimeoutExpired: Command '['/root/.elan/bin/lake', 'env', 'lean', '/tmp/l/bt/popen-gw1/test_witnesses_come_only_from_0/all/probe.lean']' timed out after 600 seconds
+
+/usr/local/lib/python3.13/subprocess.py:1270: TimeoutExpired
+----------------------------- Captured stdout call -----------------------------
+gain: 1 cases, max relative difference 0.00e+00
+________________ test_additional_polymorphic_context_is_refused ________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_additional_polymorphic_co0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+
+    @requires_lean
+    def test_additional_polymorphic_context_is_refused(tmp_path, coverage_build):
+>       dump = _fixture_export(tmp_path, coverage_build, """
+    theorem bogus {α : Type} [Mul α] (h : {u : Unit // False}) (dy w : α) :
+        gainVjpX dy w = gainMul w dy := False.elim h.property
+    def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_context.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_additional_polymorphic_co0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\n\ntheorem bogus {α : Type} [Mul α] (h : {u : Unit // False}) (dy w : α) :\n    gainV...m h.property\ndef run (_ : String) : Parser (List Float) := pure [gainMul 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+>           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError
+_____________ test_nonstandard_axioms_are_refused[declared-axiom] ______________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_nonstandard_axioms_are_re0')
+coverage_build = ([{'name': 'primcheck', 'root': 'PrimCheck'}, {'name': 'primcheck_norm', 'root': 'PrimCheck.Norm'}, {'name': 'primchec...ine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...])
+source = 'axiom bad {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u\ntheorem bogus {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u := bad u w'
+axiom = 'bad'
+
+    @requires_lean
+    @pytest.mark.parametrize("source,axiom", [
+        ("axiom bad {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u\n"
+         "theorem bogus {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u := bad u w", r"bad"),
+        ("theorem bogus {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u w :=\n"
+         "  have _h : (2 : Nat) + 2 = 4 := by native_decide\n  rfl", r"bogus\._native\.native_decide\.\w+"),
+    ], ids=["declared-axiom", "native-decide"])
+    def test_nonstandard_axioms_are_refused(tmp_path, coverage_build, source, axiom):
+        """The certificate's shape is accepted; only its axiom closure refuses it."""
+>       dump = _fixture_export(tmp_path, coverage_build, source + """
+    def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
+    """)
+
+tests/test_primcheck_coverage_controls_context.py:71: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:32: in _fixture_export
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/tmp/l/bt/popen-gw3/test_nonstandard_axioms_are_re0')
+modules = ['TensorEngine.Ops', 'TensorEngine.Ops.Attention', 'TensorEngine.Ops.ConvexRead', 'TensorEngine.Ops.Elementwise', 'TensorEngine.Ops.ElementwiseVjp', 'TensorEngine.Ops.Gates', ...]
+source = 'open TensorEngine.Ops PrimCheck\naxiom bad {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u\ntheorem bogus {...u := bad u w\ndef run (_ : String) : Parser (List Float) := pure [gainMul 2 3]\n\ndef main : IO Unit := mainWith run\n'
+cases = None
+
+    def _export(tmp_path, modules, source="", cases=None):
+        from tests.lean_runner import FORMAL, LAKE, failure
+    
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
+        probe.write_text(_probe_source(modules, source), encoding="utf-8")
+        queries = tmp_path / "queries.txt"
+        queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                           encoding="utf-8")
+        proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
+                              env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if proc.returncode:
+>           raise AssertionError(failure(proc))
+E           AssertionError
+
+tests/primcheck_replay.py:50: AssertionError
+_____________________________ test_checked_replays _____________________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+replay_group = <function replay_group.<locals>.read at 0x7fa94f131120>
+
+    @requires_lean
+    @pytest.mark.slow
+    def test_checked_replays(replay_group):
+>       for dump in replay_group(group):
+                    ^^^^^^^^^^^^^^^^^^^
+
+tests/primcheck_audit.py:204: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:191: in read
+    dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:414: in read
+    return disk_cache.payload("primcheck-replays", prebuild.BUILDS["primcheck_replays"], args, sources)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'primcheck-replays', builder = 'tests.primcheck_replay:build_replays'
+args = ('/tmp/l/bt/primcheck-13dce582ad3f42339bdfedfb8a0c2492/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73a...ensorEngine.Ops.Gates', ...], ['tests/test_lean_differential_norm.py', 'tests/test_lean_differential_sinkhorn.py'], [])
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/cove...e/user/Tensor-Engine/tensor_engine/channel_law.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/onset.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 119, in build_replays
+E                           dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
+E                                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 50, in _export
+E                           raise AssertionError(failure(proc))
+E                       AssertionError
+
+tests/disk_cache.py:146: RuntimeError
+_____________________________ test_checked_replays _____________________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+replay_group = <function replay_group.<locals>.read at 0x7fa84d84e5c0>
+
+    @requires_lean
+    @pytest.mark.slow
+    def test_checked_replays(replay_group):
+>       for dump in replay_group(group):
+                    ^^^^^^^^^^^^^^^^^^^
+
+tests/primcheck_audit.py:204: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/primcheck_audit.py:191: in read
+    dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:414: in read
+    return disk_cache.payload("primcheck-replays", prebuild.BUILDS["primcheck_replays"], args, sources)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'primcheck-replays', builder = 'tests.primcheck_replay:build_replays'
+args = ('/tmp/l/bt/primcheck-13dce582ad3f42339bdfedfb8a0c2492/built-aea582e9d31c1e569a12fffe03a99a1fff7fc23540df1e67af957c73a...gine.Ops.Gates', ...], ['tests/test_lean_differential_attention.py', 'tests/test_lean_differential_recurrence.py'], [])
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/cove...e/user/Tensor-Engine/tensor_engine/channel_law.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/onset.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building primcheck-replays with tests.primcheck_replay:build_replays failed:
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 119, in build_replays
+E                           dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
+E                                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/primcheck_replay.py", line 50, in _export
+E                           raise AssertionError(failure(proc))
+E                       AssertionError
+
+tests/disk_cache.py:146: RuntimeError
+=============================== warnings summary ===============================
+tests/test_lean_differential_attention.py::test_softmax_jacobian_vector_product
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+--------------------- generated xml file: /tmp/l/junit.xml ---------------------
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 60 durations =============================
+900.53s call     tests/test_primcheck_coverage_controls_witnesses.py::test_witnesses_come_only_from_checked_queries
+733.48s call     tests/test_primcheck_coverage_a.py::test_checked_replays
+622.38s call     tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+600.42s call     tests/test_primcheck_coverage_controls_certificates.py::test_constructed_arithmetic_instances_cannot_certify_coverage
+600.41s call     tests/test_primcheck_coverage_controls_context.py::test_real_formula_cannot_replace_primcheck_call
+548.45s call     tests/test_primcheck_coverage_controls_context.py::test_nonstandard_axioms_are_refused[native-decide]
+538.12s call     tests/test_primcheck_coverage_controls_witnesses.py::test_unconditional_composition_closure_is_independent_of_binder_spelling
+512.05s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+508.31s call     tests/test_primcheck_coverage_controls_names.py::test_polymorphic_decoy_theorem_cannot_certify_shipped_namesake
+504.91s call     tests/test_primcheck_coverage_c.py::test_checked_replays
+465.48s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[type-argument]
+436.78s call     tests/test_primcheck_coverage_controls_witnesses.py::test_invoked_lambda_has_an_observable_witness
+421.23s call     tests/test_primcheck_coverage_controls_context.py::test_additional_polymorphic_context_is_refused
+418.89s call     tests/test_primcheck_coverage_controls_witnesses.py::test_function_valued_compositions_are_parametric[whole-function]
+416.64s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[local-proof]
+405.03s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX (id u) w-gainMul u w-rfl-specialized_parameter]
+404.20s call     tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[namespace Ambient-end Ambient]
+363.36s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[unqueried-branch]
+360.92s call     tests/test_primcheck_coverage_b.py::test_checked_replays
+358.36s call     tests/test_primcheck_coverage_controls_certificates.py::test_constructed_instances_are_refused_with_an_abstract_scalar
+358.34s call     tests/test_primcheck_coverage_controls_context.py::test_bundled_hypothesis_cannot_certify_coverage
+348.32s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u u-gainMul u u-rfl-repeated_parameter]
+346.05s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[cancelled-result]
+263.85s call     tests/test_primcheck_coverage_controls_witnesses.py::test_runtime_helpers_and_receiver_calls_earn_coverage
+222.37s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainMul u w-sorry-unfinished_proof]
+217.75s call     tests/test_primcheck_coverage_controls_names.py::test_unknown_rhs_operation_blocks_composition
+205.68s call     tests/test_primcheck_coverage_controls_context.py::test_nonstandard_axioms_are_refused[declared-axiom]
+203.23s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainVjpX u w-rfl-uncovered_rhs:['TensorEngine.Ops.gainVjpX']]
+192.32s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[uncalled-lambda]
+151.22s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[discarded-result]
+140.68s setup    tests/test_primcheck_coverage_controls_witnesses.py::test_invoked_lambda_has_an_observable_witness
+140.41s setup    tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+137.79s setup    tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+117.62s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[namespace]
+105.48s call     tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[section-end]
+105.38s call     tests/test_primcheck_coverage_controls_certificates.py::test_constructed_rhs_instances_are_not_erased
+103.33s call     tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[namespace Ambient\nsection-end\nend Ambient]
+93.45s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[opened-namespace]
+90.07s call     tests/test_primcheck_coverage_controls_witnesses.py::test_function_valued_compositions_are_parametric[coordinate]
+86.57s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[local-let]
+78.90s call     tests/test_lean_import_graph.py::test_project_imports_are_what_modules_use
+75.67s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[receiver]
+75.29s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[local-binder]
+75.00s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[projection]
+74.97s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[unused]
+61.63s setup    tests/test_absint_deps.py::test_lean_sources_contain_lineage[attn_norm_unit]
+39.11s call     tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py
+32.18s call     tests/test_claims.py::test_lean_proofs_check_against_the_generated_statements[Solver]
+32.12s setup    tests/test_formalization_map.py::test_lean_dump_credits_a_demoted_model_root_to_the_conditional_group
+22.85s call     tests/test_lean_differential_sinkhorn.py::test_sinkhorn_forward
+15.69s call     tests/test_primcheck_coverage_controls_execution.py::test_uncalled_main_dispatch_is_refused
+11.36s call     tests/test_lean_cache.py::test_lake_cache_get_through_the_proxy_shows_no_credential_and_only_plain_artifact_urls
+11.07s call     tests/test_lean_cache.py::test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_cleared_or_its_archive_refused[False]
+11.05s call     tests/test_rulecheck_differential_model.py::test_comparison_sees_the_tied_and_copy_sum_readings
+10.83s setup    tests/test_lean_differential_order_one.py::test_dyadic_and_elementary_ops_match_python
+10.00s setup    tests/test_claims_act_lower.py::test_lean_bracket_check_agrees_with_python
+9.49s call     tests/test_lean_cache.py::test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_cleared_or_its_archive_refused[True]
+7.85s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[depth_read-backward]
+7.49s setup    tests/test_lean_cache.py::test_a_second_checkout_fetches_every_module_and_rebuilds_nothing
+6.84s setup    tests/test_lean_differential_two_step.py::test_split_programs_jets_and_cells_match_python
+=========================== short test summary info ============================
+FAILED tests/test_primcheck_coverage_controls_witnesses.py::test_invoked_lambda_has_an_observable_witness
+FAILED tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+FAILED tests/test_primcheck_coverage_controls_certificates.py::test_constructed_arithmetic_instances_cannot_certify_coverage
+FAILED tests/test_primcheck_coverage_controls_context.py::test_real_formula_cannot_replace_primcheck_call
+FAILED tests/test_primcheck_coverage_controls_witnesses.py::test_function_valued_compositions_are_parametric[coordinate]
+FAILED tests/test_primcheck_coverage_controls_certificates.py::test_constructed_rhs_instances_are_not_erased
+FAILED tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[section-end]
+FAILED tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[namespace Ambient\nsection-end\nend Ambient]
+FAILED tests/test_primcheck_coverage_controls_witnesses.py::test_witnesses_come_only_from_checked_queries
+FAILED tests/test_primcheck_coverage_controls_context.py::test_additional_polymorphic_context_is_refused
+FAILED tests/test_primcheck_coverage_controls_context.py::test_nonstandard_axioms_are_refused[declared-axiom]
+FAILED tests/test_primcheck_coverage_b.py::test_checked_replays - RuntimeErro...
+FAILED tests/test_primcheck_coverage_c.py::test_checked_replays - RuntimeErro...
+============ 13 failed, 445 passed, 1 warning in 4154.11s (1:09:14) ============
+Command exited with non-zero status 1
+	Command being timed: "env PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest -n 4 --dist loadfile --basetemp=/tmp/l/bt -m lean --junitxml=/tmp/l/junit.xml --durations=60 -p no:cacheprovider"
+	User time (seconds): 5506.33
+	System time (seconds): 3367.72
+	Percent of CPU this job got: 213%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:09:16
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 7978508
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 20123275
+	Minor (reclaiming a frame) page faults: 41688485
+	Voluntary context switches: 22896629
+	Involuntary context switches: 22060954
+	Swaps: 0
+	File system inputs: 3753626240
+	File system outputs: 11307136
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 1

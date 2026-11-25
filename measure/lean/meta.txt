@@ -1,0 +1,9 @@
+commit 36af1ac7d1bd744ac0a50ac4003d46bd2fda91f4
+nproc 4, RAM 15 GiB
+bootstrap --lean: 522 s, rc 0 (BOOTSTRAP OK)
+lean_cache build #1: 411 s, rc 0; 3025 of 3025 modules fetched from cache, 0 missed, 0 built locally, 0 uploaded
+lean_cache build #2 (no-op): 128 s, rc 0
+rebuild size TensorEngine.Ops: 2325 modules (2324 dependents), 525816 lines
+rebuild size TensorEngine.Axioms.TP4bDich (leaf): 2 modules (1 dependents), 168 lines; lake build after touch: 26 s, rc 0 (reverted, nothing uploaded)
+lean tier pytest: exit 1, 13 failed, 445 passed, 1 warning in 4154.11s (1:09:14); /usr/bin/time wall 1:09:16, max RSS 7978508 kB
+failure cause: 600 s lake/lean subprocess timeouts (4 cores) in primcheck coverage tests
