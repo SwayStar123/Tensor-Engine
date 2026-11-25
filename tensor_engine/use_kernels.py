@@ -133,6 +133,7 @@ class Coherence:
     template: "Block | None" = field(default=None, compare=False, repr=False)
     gamma: Uses | None = field(default=None, compare=False, repr=False)     # the signals' covariance Gamma it used, if given
     sm: "Block | None" = field(default=None, compare=False, repr=False)     # S M (the template with the Jacobian Gram)
+    rounded: bool = False       # a trace within the entries' rounding read as 0 though not exactly 0 (`_variance`)
 
 
 def dense(u: Uses, batch: int) -> np.ndarray:
@@ -159,16 +160,17 @@ def _exact_block(u: Uses, batch: int, absolute: bool) -> Block:
     return Block(abs(within) + abs(across), abs(across), batch) if absolute else Block(within - across, across, batch)
 
 
-def _variance(trace: float, a: Uses, b: Uses, batch: int, name: str) -> float:
-    """tr(A B), a variance (>= 0) of order K for unit-diagonal structures, decided on the exact rationals of the floats
-    given: a structural zero (sum-zero signals on a constant input, a key bias) is a trace within the entries' rounding
-    (2^-48 of the absolute trace tr(|A||B|): a few dozen ulps, as the structures are themselves computed in floats) of
-    0, and is exactly 0; anything beyond it is its sign, a negative one refused (not covariances)."""
+def _variance(trace: float, a: Uses, b: Uses, batch: int, name: str) -> tuple[float, bool]:
+    """(tr(A B), whether it was read as 0 though not exactly 0): a variance (>= 0) of order K for unit-diagonal
+    structures, decided on the exact rationals of the floats given. A structural zero (sum-zero signals on a constant
+    input, a key bias) reaches here through float-computed structures, so a trace within 2^-48 of the absolute trace
+    tr(|A||B|) (a few dozen ulps) is read as 0: a true variance that small is read as 0 too, a limit the flag reports
+    (`USE_TRACE_ROUNDING`); anything beyond it is its sign, a negative one refused (not covariances)."""
     exact = (_exact_block(a, batch, False) @ _exact_block(b, batch, False)).trace()
     band = (_exact_block(a, batch, True) @ _exact_block(b, batch, True)).trace() / 2 ** 48
     if exact < -band:
         raise ValueError(f"negative variance {name} = {float(exact):g}: the use structures are not covariances")
-    return 0.0 if exact <= band else float(trace)
+    return (0.0, exact != 0) if exact <= band else (float(trace), False)
 
 
 def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: float | None = None,
@@ -190,10 +192,11 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     k = batch * t
     m = g if mixing is None else mixing
     bs, bg, bm = Block.of(s, batch), Block.of(g, batch), Block.of(m, batch)
-    effective = _variance((bg @ bs).trace(), g, s, batch, "tr(Gamma S)")
+    effective, zeroed = _variance((bg @ bs).trace(), g, s, batch, "tr(Gamma S)")
     sm = bs @ bm
     yy, ysy_extra = _spread_terms(s, m, g, batch)
-    tr_sm = _variance(sm.trace(), s, m, batch, "tr(S M)")
+    tr_sm, zeroed_sm = _variance(sm.trace(), s, m, batch, "tr(S M)")
+    rounded = zeroed or zeroed_sm
     tr_smsm = (sm @ sm).trace() + yy
     ysy = (bm @ bs @ bg @ bs).trace() + ysy_extra
     sign_action = float(ysy / (k * effective)) if effective > 0 else 1.0 / k
@@ -203,12 +206,13 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     if gamma is not None:
         bk = Block.of(gamma, batch)
         template = bs @ bk
-        tr_t = _variance(template.trace(), s, gamma, batch, "tr(S Gamma)")
+        tr_t, zeroed_t = _variance(template.trace(), s, gamma, batch, "tr(S Gamma)")
+        rounded = rounded or zeroed_t
         _, kernel_extra = _spread_terms(s, m, gamma, batch)
         # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
         # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above
         shared = float(k * ((bm @ bs @ bk @ bs).trace() + kernel_extra) / tr_t ** 2) if tr_t > 0 else 1.0
-    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, sm)
+    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, sm, rounded)
 
 
 def project(matrix: np.ndarray, batch: int) -> Block:

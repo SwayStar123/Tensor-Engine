@@ -9,6 +9,8 @@ from fractions import Fraction
 
 import numpy as np
 
+from . import certified
+
 # the largest flattened fixed-axes size whose covariance (its square) is built; a larger one is refused
 ALONG_ENTRIES = 1 << 12
 
@@ -111,27 +113,38 @@ def product(a: Along | None, b: Along | None, size: int) -> Along | None:
 
 def summed(parts: list[tuple[Along | None, float]], size: int) -> Along | None:
     """The along of a sum of independent tensors (each part: its along and RMS) over the same ``size`` fixed entries:
-    second moments add, with the cross terms of their means."""
+    second moments add, with the cross terms of their means. The mean ratio and the deterministic case are decided on
+    the exact rationals of the floats (rounded once); a covariance's matrix is summed in floats with the RMS scaled by
+    a common power of 2 (the along is scale-free), so no square underflows or overflows on its own."""
     if any(a is None for a, _ in parts):
         return None
     means = [a.mean for a, _ in parts]
     if None in means:
         return Along() if all(a.cov is None for a, _ in parts) else None
-    mean = sum(m * r for m, (_, r) in zip(means, parts))
+    mean = sum(Fraction(m) * Fraction(r) for m, (_, r) in zip(means, parts))
     if all(a.cov is None for a, _ in parts):
-        total = sum_rms(parts)
-        return Along(mean / total if total > 0 else 0.0)
+        ms = _mean_square(parts)
+        return Along(certified.times(mean, [(ms, Fraction(-1, 2))]) if ms > 0 else 0.0)
     if mean != 0 and all(abs(m) == 1 and (a.cov is None or not a.cov.any()) for m, (a, _) in zip(means, parts)):
         return Along(math.copysign(1.0, mean), np.zeros((size, size)))     # deterministic parts: so is the sum
-    second = sum(r * r * a.second(size) for a, r in parts) + (mean ** 2 - sum((m * r) ** 2 for m, (_, r) in zip(
-        means, parts)))
-    return of_second(second, mean)[1]
+    scale = -max(math.frexp(r)[1] for _, r in parts)
+    rms = [math.ldexp(r, scale) for _, r in parts]
+    shares = [Fraction(m) * Fraction(r) for m, r in zip(means, rms)]
+    second = sum(r * r * a.second(size) for (a, _), r in zip(parts, rms)) + float(sum(shares) ** 2 - sum(
+        s * s for s in shares))
+    return of_second(second, float(sum(shares)))[1]
+
+
+def _mean_square(parts: list[tuple[Along, float]]) -> Fraction:
+    """The exact mean square of a sum of independent tensors with derived means (each part: its along and RMS)."""
+    mean = sum(Fraction(a.mean) * Fraction(r) for a, r in parts)
+    return sum(Fraction(r) ** 2 * (1 - Fraction(a.mean) ** 2) for a, r in parts) + mean ** 2
 
 
 def sum_rms(parts: list[tuple[Along, float]]) -> float:
-    """The RMS of a sum of independent tensors with derived means (each part: its along and RMS)."""
-    mean = sum(a.mean * r for a, r in parts)
-    return math.sqrt(sum(r * r * (1.0 - a.mean ** 2) for a, r in parts) + mean ** 2)
+    """The RMS of a sum of independent tensors with derived means (each part: its along and RMS), rounded once."""
+    ms = _mean_square(parts)
+    return certified.product([(ms, Fraction(1, 2))]) if ms > 0 else 0.0
 
 
 def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float | None, bool]]:
