@@ -244,26 +244,26 @@ def _reclassed(graph, readout: Op, classes: int) -> tuple:
     return g, new.name
 
 
-def _radial(model, group: str, op: Op) -> bool:
-    """Whether ``group``'s b_perp (`_perp`) reads d^2/dc^2 ||z||^2 of the readout's input z along the line: False where
-    it is 0 (z does not depend on ``group``, or z's producer has a fixed radius, `Primitive.fixed_radius`, and a
-    uniform parameter that is not ``group``), True where z is affine in c (``group``'s parameter enters only z's
-    producer, linearly, its inputs fixed: d^2 ||z||^2 = 2 ||zdot||^2, exact from three points); refused otherwise."""
+def _radial(model, group: str, op: Op) -> str:
+    """How ``group``'s step moves the readout's input z, for its b_perp (`_perp`): "unmoved" (z does not depend on
+    ``group``), "sphere" (z's producer has a fixed radius, `Primitive.fixed_radius`, and a uniform parameter that is
+    not ``group``: d^2 ||z||^2 = 0), "affine" (``group``'s parameter enters only z's producer, linearly, its inputs
+    fixed: d^2 ||z||^2 = 2 ||zdot||^2, exact from three points); refused otherwise."""
     graph, z = model.graph, op.inputs[0]
     if group not in upstream_params([z]):
-        return False
+        return "unmoved"
     p = z.producer
     if of(p).fixed_radius(p):
         gains = [] if p.param is None else [v for k, v in model.params.items() if k.rsplit("__", 1)[0] == p.param.name]
         if (p.param is None or p.param.name != group) and all(bool((v == v.reshape(-1)[0]).all()) for v in gains):
-            return False
+            return "sphere"
     if p.param is not None and p.param.name == group and p.attrs.get("parameter_map") is None:
         stream = model.in_block.get(p)
         once = sum(o.param is p.param for o in graph.ops) == 1 and (
             stream is None or model.shape.blocks(graph, stream) == 1)
         linear = PARAM in of(p).linear_inputs(p) or bool(of(p).parameter_multiplied_inputs(p))
         if once and linear and group not in upstream_params(list(p.inputs)):
-            return True
+            return "affine"
     raise LimitRefusal(f"its readout's input {z.name} is neither on a fixed sphere along its step nor affine in it: "
                        "d^2/dc^2 ||z||^2, so the finite-vocabulary term b_perp (`KAPPA_LIMIT_READOUT`), is not derived")
 
@@ -277,25 +277,32 @@ def _damping(limit: LimitModel, group: str) -> str | None:
 
 def _perp(model, group: str, op: Op, classes: _Classes, optimizer, damping: str | None) -> float:
     """b_perp per unit of d^2/dc^2 (||z||^2 / n) (`_Replica.radial`) at the model's own shape (`KAPPA_LIMIT_READOUT`):
-    the readout's self-terms, which the halves' product (`_Line._halves`) drops, (K - 1) v n / (2K), v the readout's
-    entry variance, n its growing fan-in; 0 where `_radial` reads nothing (z unmoved: no self-term; on a fixed sphere:
-    the stated cancellation, not this factorisation). Exact where z's coordinate j moves by one entry of a pure sign
-    step (`Optimizer.column_response` 0, no ``damping``: `_damping`), whose square does not read W:
-    E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E zdot_j^2; refused for any other step (a retained eps's
-    (|g_j| / (|g_j| + eps))^2 reads W_j) and for a producer of fan-in above 1."""
-    if not _radial(model, group, op):
+    the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], which the halves' product (`_Line._halves`) drops. Every path
+    of `_radial` goes through one guard. z unmoved: no self-term under any step, 0. Otherwise both the fixed-sphere
+    zero (its stated cancellation) and the gain's closed form (K - 1) v n / (2K) (v the readout's entry variance, n its
+    growing fan-in) replace W_j^T H0 W_j by its mean v (K - 1) / K, exact only where zdot_j^2 does not read W: one
+    entry of a pure sign step per coordinate (`Optimizer.column_response` 0, no ``damping``: `_damping`). Any other
+    step refuses (a retained eps's (|g_j| / (|g_j| + eps))^2 reads W_j), and so does an affine producer of fan-in
+    above 1."""
+    path = _radial(model, group, op)
+    if path == "unmoved":
         return 0.0
     producer = op.inputs[0].producer
-    p = producer.param
-    fan = math.prod(math.inf if Layout.grows(d) else model.shape.size(model.graph, d.name)
-                    for d in (p.out_dims if producer.attrs.get("transpose") else p.in_dims))
+    p = model.graph.params[group]
     response = optimizer.column_response(p, param_geometry(model.graph)[p.name])
-    if response != 0 or fan != 1:
+    if response != 0:
         raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one "
-                           f"entry of a sign step per coordinate only (here column response {response}, fan-in {fan})")
+                           f"entry of a sign step per coordinate only (here column response {response})")
     if damping is not None:
         raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for a pure "
                            f"sign step only: {damping}, so zdot_j^2 reads W_j through |g_j|")
+    if path == "sphere":
+        return 0.0
+    fan = math.prod(math.inf if Layout.grows(d) else model.shape.size(model.graph, d.name)
+                    for d in (p.out_dims if producer.attrs.get("transpose") else p.in_dims))
+    if fan != 1:
+        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one "
+                           f"entry of a sign step per coordinate only (here fan-in {fan})")
     k = classes.classes
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))

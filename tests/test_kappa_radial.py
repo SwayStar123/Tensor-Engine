@@ -143,7 +143,7 @@ def test_a_moving_readout_input_off_any_sphere_refuses_b_perp():
     op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
     with pytest.raises(kappa.LimitRefusal, match="neither on a fixed sphere"):
         kappa._radial(m, "W", op)
-    assert kappa._radial(m, "out", op) is False
+    assert kappa._radial(m, "out", op) == "unmoved"
     found = kappa.first_steps(m, ADAM, **probe(8), replicas=2, virtual=4, groups={"W"})["W"]
     assert "neither on a fixed sphere" in found.reason, found
 
@@ -176,3 +176,22 @@ def test_a_retained_eps_refuses_the_gains_b_perp():
     assert found.reason == ("its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for a pure "
                             "sign step only: Adam's eps (r^-1) is held at its gradient's width scale (r^-1): the step "
                             "is damped, so zdot_j^2 reads W_j through |g_j|"), found
+
+
+def test_every_b_perp_path_goes_through_the_sign_step_guard():
+    """The fixed-sphere zero (W behind the norm) rests on the same mean W_j^T H0 W_j = v (K - 1) / K as the gain's
+    closed form, so a damped step or a step linear in the gradient refuses it too; an unmoved readout input (out) has
+    no self-term under any step and reads 0."""
+    classes = kappa._classes(torch.tensor(DataLaw.zipf(64).targets), torch.tensor([0, 1, 2, 3]), 4, False,
+                             torch.Generator())
+    m = model(64)
+    op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
+    assert [kappa._radial(m, group, op) for group in ("out", "W", "norm")] == ["unmoved", "sphere", "affine"]
+    assert kappa._perp(m, "W", op, classes, ADAM, None) == 0
+    for group in ("W", "norm"):
+        with pytest.raises(kappa.LimitRefusal, match="derived for a pure sign step only: damped"):
+            kappa._perp(m, group, op, classes, ADAM, "damped")
+        with pytest.raises(kappa.LimitRefusal, match="column response 1"):
+            kappa._perp(m, group, op, classes, SGD, None)
+    assert kappa._perp(m, "out", op, classes, ADAM, "damped") == 0
+    assert kappa._perp(m, "out", op, classes, SGD, None) == 0
