@@ -6,7 +6,6 @@ import math
 from dataclasses import dataclass
 from typing import Callable
 
-import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -17,7 +16,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.sink_softmax import conformance_graph
-from tensor_engine.premise_checks import CHECKS, _mean_margin, spread_attention
+from tensor_engine.premise_checks import ALTERNATIVE, CHECKS, POWER, mean_test, spread_attention
 from tensor_engine.validate import ERROR_RATE, UserModule
 from tests.premise_fixtures import shipped
 from tests.derivation_grid import BASE
@@ -146,19 +145,25 @@ def test_a_non_finite_unmasked_score_refutes_and_a_hidden_one_is_masked(one_laye
     assert spread_attention(Replayed(one_layer, 0.7, edit=_at((0, 5, 9, 0), math.inf))).consistent
 
 
+def _spread(ratios):
+    """`spread_attention`'s test of the seeds' mean ``ratios`` against a mean of at most 1."""
+    return mean_test([r - 1 for r in ratios], [(-1.0, math.inf)] * len(ratios), [ALTERNATIVE - 1] * len(ratios), 1)
+
+
 def test_every_seed_counts():
     """A seed's constant scores (ratio 0) count in the mean: they neither pass the others' excess nor drop out of a
     mean the others alone would refute; constant scores at every seed hold, with power."""
-    assert _mean_margin(np.array([0.0] * SEEDS), ERROR_RATE) == (math.inf, 1.0)
-    assert _mean_margin(np.array([0.0] + [4.0] * (SEEDS - 1)), ERROR_RATE)[0] < 1
-    assert _mean_margin(np.array([1.2] * (SEEDS - 1)), ERROR_RATE)[0] < 1
-    assert _mean_margin(np.array([0.0] + [1.2] * (SEEDS - 1)), ERROR_RATE)[0] >= 1
+    zero = _spread([0.0] * SEEDS)
+    assert zero.p_value(ERROR_RATE) == 1.0 and zero.power(ERROR_RATE) >= POWER
+    assert _spread([0.0] + [4.0] * (SEEDS - 1)).p_value(ERROR_RATE) < ERROR_RATE
+    assert _spread([1.5] * SEEDS).p_value(ERROR_RATE) < ERROR_RATE
+    assert _spread([0.0] + [1.5] * (SEEDS - 1)).p_value(ERROR_RATE) >= ERROR_RATE
 
 
 def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured():
     d = derive_for(M.transformer(n_layers=1), ADAM)
     zero = spread_attention(Replayed(d, 0.0))
-    assert zero.consistent and all(m == (math.inf,) for m in zero.margins.values())
+    assert zero.consistent and zero.margins
     model = shipped(conformance_graph(), SINK_BASE, {}, inputs_are_data=True)
 
     @dataclass(frozen=True)
@@ -175,9 +180,9 @@ def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured():
                                              "recorded") and not found.margins
 
 
-def test_one_seed_cannot_be_read():
-    with pytest.raises(ValueError, match="at least 2 seeds"):
-        spread_attention(shipped(M.transformer(), BASE, {}, inputs_are_data=True), seeds=1)
+def test_no_seed_cannot_be_read():
+    with pytest.raises(ValueError, match="at least 1 seed"):
+        spread_attention(shipped(M.transformer(), BASE, {}, inputs_are_data=True), seeds=0)
 
 
 VOCAB = 64

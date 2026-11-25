@@ -63,7 +63,7 @@ from .torch_ops import ENCODINGS, write_streams
 from .torch_optim import EngineOptimizer
 from .update_norms import DENSE_RANK_ONE_FACTOR, UPDATE_CLIPPING
 from .validate import (BATCH, ERROR_RATE, NO_COPY, SEQ, CheckReading, GradientPass, ShippedModel, Stepped, Use,
-                       UserModule, loss_positions, param_uses, repeats, t_ppf)
+                       UserModule, loss_positions, param_uses, repeats)
 
 
 # what every check shares: the sites it binds and the seeds it reads
@@ -2120,8 +2120,14 @@ ALTERNATIVE = 1.5           # each check's alternative: the second moment its pr
 
 
 # a `mean_test`'s seeds: no valid test of a mean rejects n values at its alternative's ALTERNATIVE - 1 (its stake's
-# range 1) below the chance (1 / ALTERNATIVE)^n that a two-point zero-mean law draws them all; 16 put it near 0.0015
-MEAN_SEEDS = 16
+# range 1) below the chance (1 / ALTERNATIVE)^n that a two-point zero-mean law draws them all; 20 put it near 3e-4,
+# room for `STAKES`' half stake and a family of tests
+MEAN_SEEDS = 20
+
+
+# a `mean_test`'s shares of its largest stake, its capital their mean: the full one grows fastest at a constant
+# alternative, the half one survives a seed at its bound (which the full one bets everything against)
+STAKES = (0.5, 1.0)
 
 
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
@@ -2214,20 +2220,6 @@ def _by_site(margins: Mapping, inconclusive: Mapping, keys: Mapping, units: Mapp
     return out, why, reads
 
 
-def _mean_margin(ratios: np.ndarray, level: float) -> tuple[float, float]:
-    """(b^(-1/2), b the one-sided Student-t lower bound at ``level`` on the mean of the seeds' mean-square ``ratios``,
-    every seed counted: at least 1 where E[ratio] <= 1 is not rejected, inf where b <= 0, 0 for a non-finite ratio;
-    its power at ``level`` against a mean `ALTERNATIVE` at the seeds' own spread, noncentral t). Normal seed means
-    make the bound exact; it is an approximation otherwise."""
-    if not np.isfinite(ratios).all():
-        return 0.0, 1.0
-    n, sd = len(ratios), float(ratios.std(ddof=1))
-    k = t_ppf(1 - level, n - 1)
-    bound = float(ratios.mean()) - k * sd / math.sqrt(n)
-    power = 1.0 if sd == 0 else float(stats.nct.sf(k, n - 1, (ALTERNATIVE - 1) * math.sqrt(n) / sd))
-    return (math.inf if bound <= 0 else bound ** -0.5), power
-
-
 def _signs(rng, *shape) -> np.ndarray:
     return rng.choice((-1.0, 1.0), shape)
 
@@ -2261,19 +2253,21 @@ def _stake(bound: np.ndarray) -> np.ndarray:
 def _betting_p(x: np.ndarray, lower: np.ndarray, upper: np.ndarray, sides: int) -> np.ndarray:
     """Per row of seeds' statistics ``x`` (each within its [``lower``, ``upper``] about 0), `MeanTest`'s p-value."""
     x = np.clip(x, lower, upper)
-    with np.errstate(divide="ignore"):
-        capital = np.log1p(x * _stake(lower)).sum(-1)
-        if sides == 2:
-            capital = np.maximum(capital, np.log1p(x * _stake(upper)).sum(-1))
-    return np.minimum(1.0, sides * np.exp(-capital))
+
+    def capital(stake):         # the mean of the half and the full stake's capitals
+        with np.errstate(divide="ignore", over="ignore"):
+            return np.mean([np.exp(np.log1p(share * x * stake).sum(-1)) for share in STAKES], axis=0)
+    found = capital(_stake(lower)) if sides == 1 else np.maximum(capital(_stake(lower)), capital(_stake(upper)))
+    return np.minimum(1.0, sides / found)
 
 
 class MeanTest(NamedTuple):
     """An exact test that independent seeds' ``values`` have mean at most 0 (``sides`` 1) or exactly 0 (2), each
-    within its structural ``bounds`` (lower <= 0 <= upper): the capital of the largest stake the bounds allow on a
-    positive mean, prod (1 - x / lower), and (two-sided) on a negative one, prod (1 - x / upper), each of mean at
-    most 1 under the null whatever the seeds' laws within their bounds, skewed ones included, so p = sides / the
-    largest capital has size at most its level (Markov). Its alternative: each value's deviation from their mean (the
+    within its structural ``bounds`` (lower <= 0 <= upper): the capital of betting a share s (`STAKES`) of the largest
+    stake the bounds allow on a positive mean, prod (1 - s x / lower), and (two-sided) on a negative one,
+    prod (1 - s x / upper), averaged over the shares, each of mean at most 1 under the null whatever the seeds' laws
+    within their bounds, skewed ones included, so p = sides / the largest capital has size at most its level
+    (Markov). Its alternative: each value's deviation from their mean (the
     seeds' own spread) sign-flipped at random plus its ``shifts``, within its bounds."""
     values: tuple
     bounds: tuple
@@ -2298,7 +2292,7 @@ class MeanTest(NamedTuple):
 
 def mean_test(values, bounds, shifts, sides: int) -> MeanTest:
     """`MeanTest` of ``values`` within ``bounds`` (a (lower, upper) per value, to float64 rounding)."""
-    if any(not lo <= 0 <= hi or not lo - 1e-9 * (hi - lo) <= v <= hi + 1e-9 * (hi - lo)
+    if any(not lo <= 0 <= hi or not lo - 1e-9 * (1 + abs(v)) <= v <= hi + 1e-9 * (1 + abs(v))
            for v, (lo, hi) in zip(values, bounds)):
         raise ValueError(f"seed statistics {values} outside their bounds {bounds} about 0")
     return MeanTest(tuple(values), tuple(bounds), tuple(shifts), sides)
@@ -2493,16 +2487,18 @@ def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list 
 
 
 @checks(SPREAD_SCORES)
-def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
+def spread_attention(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEEDS,
+                     first_seed: int = 0) -> CheckReading:
     """`assumptions.SPREAD_ATTENTION` and `pool.SPREAD_POOLING` checked at init: per op stating either, each seed's
     mean over sampled rows (a pool's: blocks and channels) of the scores' within-row variance over their predicted mean
     square (`_row_variances`; 1 for i.i.d. scores at the predicted RMS, less where rows share a part), against a mean
-    of at most 1 over the seeds, every seed counted (`_mean_margin`; alternative: a mean `ALTERNATIVE`): the seeds are
+    of at most 1 over the seeds, every seed counted (`mean_test`, one-sided, exact for every law of a ratio at least 0;
+    alternative: a mean `ALTERNATIVE`); margin p / level: the seeds are
     the independent units and their own spread the noise, since the engine predicts no finite-width score law beyond
     the mean square. A row with a non-finite unmasked score refutes. Read where the logits are evidence about the
     user's data (`model.undeclared`)."""
-    if seeds < 2:
-        raise ValueError(f"spread_attention compares the seeds' spread: at least 2 seeds, not {seeds}")
+    if seeds < 1:
+        raise ValueError(f"spread_attention reads the scores of at least 1 seed, not {seeds}")
     premises = op_premises(model.derivation, SPREAD_SCORES)
     stating = list(premises)
     normalising = {op: _normaliser(op) for op in stating}
@@ -2526,23 +2522,21 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 8, first_
             else:
                 means[op, i].append(float(rows.mean()))
                 nonfinite[op, i] += int(np.isnan(rows).sum())
-    level = _level(len(ops))
     # the seeds read bound a normaliser some seed left unread too: what they refute stands
-    margins = {found: _mean_margin(np.array(read), level) for found, read in means.items()
-               if len(read) > 1 or nonfinite[found]}
-    spreadless = {found: f"{len(read)} of {seeds} seeds read: no spread to compare" for found, read in means.items()
-                  if found not in margins}
+    margins, inconclusive = _tested({found: mean_test([m - 1 for m in read], [(-1.0, math.inf)] * len(read),
+                                                      [ALTERNATIVE - 1] * len(read), 1)
+                                     for found, read in means.items() if read and not nonfinite[found]})
+    margins |= {found: 0.0 for found in ops if nonfinite[found]}
     for site in sites:
-        for why_not in (why.get(normalising[site]), spreadless.get(normalising[site])):
-            if why_not is not None:
-                unmeasured.setdefault(site.output.name, why_not)
+        if (why_not := why.get(normalising[site])) is not None:
+            unmeasured.setdefault(site.output.name, why_not)
     failures = {site.output.name: f"{nonfinite[normalising[site]]} sampled rows hold a non-finite unmasked score"
                 for site in sites if nonfinite[normalising[site]]}
-    read = {site.output.name: margins[normalising[site]] for site in sites if normalising[site] in margins}
-    return CheckReading(SPREAD_SCORES, _named(premises), {name: (m,) for name, (m, _) in read.items()},
-                        unmeasured, failures=failures, tested=True,
-                        inconclusive={name: _underpowered(power, level) for name, (m, power) in read.items()
-                                      if m >= 1 and power < POWER},
+    return CheckReading(SPREAD_SCORES, _named(premises),
+                        {site.output.name: (margins[normalising[site]],) for site in sites
+                         if normalising[site] in margins}, unmeasured, failures=failures, tested=True,
+                        inconclusive={site.output.name: inconclusive[normalising[site]] for site in sites
+                                      if normalising[site] in inconclusive},
                         reads={site.output.name: len(means[normalising[site]]) for site in sites})
 
 
@@ -3098,13 +3092,14 @@ def _exposure_routes(d: Derivation, premises: Mapping) -> dict[str, list | str]:
 def balanced_exposure(model: ShippedModel | UserModule, *, seeds: int = 48, first_seed: int = 0) -> CheckReading:
     """`assumptions.BALANCED_EXPOSURE` checked at init: per site stating it (a route; a parameter, its uses' routes,
     `_exposure_routes`), each seed's mean over its route's executions of their load dispersion (`load_dispersion` of
-    `route.executed_selection`), against a mean of at most 1 over the seeds, every seed counted (`_mean_margin`): the
+    `route.executed_selection`), against a mean of at most 1 over the seeds, every seed counted (`mean_test`,
+    one-sided, exact for every law of a dispersion at least 0; margin p / level): the
     seed is the unit, its selector drawn with its init, its positions with the data; alternative: a mean
     `ALTERNATIVE`. Unequal selection probabilities given the selector (a finite vocabulary, a shared-mean input) raise
     it, as does a selection shared across a sequence's positions. Read where the scores are evidence about the user's
     data (`model.undeclared`) and the selection is read off them (`_unread_selection`)."""
-    if seeds < 2:
-        raise ValueError(f"balanced_exposure compares the seeds' spread: at least 2 seeds, not {seeds}")
+    if seeds < 1:
+        raise ValueError(f"balanced_exposure reads the selections of at least 1 seed, not {seeds}")
     d = model.derivation
     premises = {**op_premises(d, BALANCED_EXPOSURE.check), **param_premises(d, BALANCED_EXPOSURE.check)}
     routes = _exposure_routes(d, premises)
@@ -3121,22 +3116,22 @@ def balanced_exposure(model: ShippedModel | UserModule, *, seeds: int = 48, firs
         return float(np.mean([load_dispersion(executed_selection(op, xs, ctx), xs[0].shape[-1])
                               for xs, _, ctx in runs]))
     dispersion, unread, _ = _per_seed(model, read, seeds, first_seed, measure)
-    level = _level(len(read))
     # a route some seed left unread is tested on the others: what they refute stands
-    tests = {name: _mean_margin(np.array(found), level) for name, found in dispersion.items() if len(found) > 1}
+    tested, powerless = _tested({name: mean_test([x - 1 for x in found], [(-1.0, math.inf)] * len(found),
+                                                 [ALTERNATIVE - 1] * len(found), 1)
+                                 for name, found in dispersion.items() if found})
     margins, inconclusive, reads = {}, {}, {}
     for site, found in routes.items():
         if site in unmeasured:
             continue
         for name in (op.output.name for op in found):
-            if name in unread or name not in tests:
-                unmeasured.setdefault(site, f"{name}: {unread.get(name, 'fewer than 2 seeds read')}")
-        if tested := [tests[op.output.name] for op in found if op.output.name in tests]:
-            margin, power = min(m for m, _ in tested), min(p for _, p in tested)
-            margins[site] = (margin,)
-            reads[site] = sum(len(dispersion[op.output.name]) for op in found if op.output.name in tests)
-            if margin >= 1 and power < POWER:
-                inconclusive[site] = _underpowered(power, level)
+            if name in unread:
+                unmeasured.setdefault(site, f"{name}: {unread[name]}")
+        if named := [op.output.name for op in found if op.output.name in tested]:
+            margins[site] = (min(tested[name] for name in named),)
+            reads[site] = sum(len(dispersion[name]) for name in named)
+            if causes := [powerless[name] for name in named if name in powerless]:
+                inconclusive[site] = "; ".join(dict.fromkeys(causes))
     return CheckReading(BALANCED_EXPOSURE.check, _named(premises), margins, unmeasured, tested=True,
                         inconclusive=inconclusive, reads=reads)
 
