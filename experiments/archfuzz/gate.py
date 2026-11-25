@@ -3,14 +3,17 @@ outright.
 
 Null: the engine's exponent is the asymptotic slope, so an error is seed noise plus finite-size bias. Three looks of
 `validate.module_conformance`, each on its own seeds:
-  * pilot (`PILOT` seeds): a check whose point estimate leaves the band on a closed side is a suspect; a failed
-    deterministic `validate.Finding` (e.g. an unexpectedly zero row: no slope) is a deterministic suspect; none: pass.
+  * pilot (`PILOT` seeds): a check whose point estimate leaves the band on a closed side is a suspect; a row exactly
+    zero at every ratio where the derivation predicts no structural zero (`validate.Finding.unexpected_zero`) is a
+    zero suspect; none: pass.
   * confirmation (`CONFIRM` held-out seeds): each suspect is tested at ``ALPHA`` over the suspects' tests
     (`Check.failure`: beyond the band plus its Student-t margin).
   * scale-up (`CONFIRM` further seeds, every size times `SCALE_UP`): a miss fails again, on the same side, without
     its error shrinking; a significantly smaller error there is drifting (a decaying bias or a crossover).
-A suspect neither failing nor powered is underpowered; a deterministic one is a miss if it fails again at the
-confirmation seeds (no margin: it is not a test), else it passes. Only slope checks along axes the null covers, and
+A suspect neither failing nor powered is underpowered; a zero suspect is a miss if it is zero again at the
+confirmation seeds (no seed noise makes a nonzero row exactly zero at every size), else it passes. Any other failed
+`validate.Finding` (a signal at rounding residue, a zero at some ratios only) has no calibrated null: reported as a
+finding, never a miss. Only slope checks along axes the null covers, and
 runs under optimizers it covers, are judged (`CALIBRATED_AXES`, `CALIBRATED_OPTIMIZERS`); `BAND` is `null`'s frozen
 selection.
 """
@@ -80,10 +83,11 @@ class Finding:
 
 @dataclass(frozen=True)
 class Failed:
-    """A deterministic suspect's verdict: miss if its `validate.Finding` fails again at the confirmation, else pass."""
+    """A failed `validate.Finding`'s verdict: a zero suspect's miss or pass, any other's finding."""
     key: Key
     verdict: str
     reason: str             # the pilot's `validate.Finding.failed`
+    zero: bool              # its `validate.Finding.unexpected_zero`
 
     def __str__(self) -> str:
         axis, quantity, name = self.key
@@ -104,12 +108,13 @@ class Verdict:
     @property
     def kind(self) -> str:
         """The run's verdict: its worst finding's."""
-        return next((v for v in ("miss", "drifting", "underpowered", "finite_size") if self.of(v)), "pass")
+        return next((v for v in ("miss", "drifting", "underpowered", "finite_size", "finding") if self.of(v)), "pass")
 
 
-def failed(checks: Mapping[Key, Check]) -> list[Key]:
-    """The failed deterministic `validate.Finding`s, along any axis: no band, so nothing to calibrate."""
-    return [k for k, c in checks.items() if isinstance(c, Deterministic) and c.failed is not None]
+def failed(checks: Mapping[Key, Check], zero: bool) -> list[Key]:
+    """The failed `validate.Finding`s, along any axis, that are (``zero``) or are not unexpected zero rows."""
+    return [k for k, c in checks.items()
+            if isinstance(c, Deterministic) and c.failed is not None and c.unexpected_zero == zero]
 
 
 def gated(checks: Mapping[Key, Check]) -> dict[Key, Check]:
@@ -174,15 +179,16 @@ def _verdict(c: Check | None, s: Check | None, band: float, level: float) -> str
 def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Callable[[], Mapping[Key, Check]],
           band: float) -> Verdict:
     """The sequential procedure on its looks; ``confirm`` and ``scaled`` are measured only when read. The level splits
-    over the suspects' tests (`n_tests`: a floored check is two; a deterministic suspect is none)."""
+    over the suspects' tests (`n_tests`: a floored check is two; a zero suspect is none)."""
     live = gated(pilot)
-    keys, zeros = suspects(pilot, band), failed(pilot)
+    keys, zeros = suspects(pilot, band), failed(pilot, zero=True)
     counts = len(live), len(pilot) - len(live), len(pilot.unobservable)
+    deterministic = tuple(Failed(k, "finding", pilot[k].failed, False) for k in failed(pilot, zero=False))
     if not keys and not zeros:
-        return Verdict(*counts, ())
+        return Verdict(*counts, deterministic)
     seen = confirm()
-    again = failed(seen)
-    deterministic = tuple(Failed(k, "miss" if k in again else "pass", pilot[k].failed) for k in zeros)
+    again = failed(seen, zero=True)
+    deterministic += tuple(Failed(k, "miss" if k in again else "pass", pilot[k].failed, True) for k in zeros)
     if not keys:
         return Verdict(*counts, deterministic)
     level = ALPHA / n_tests([pilot[k] for k in keys])
@@ -223,7 +229,7 @@ def referee(case, traced, derivation, rules, optimizer, *, band: float = BAND, f
                     scale=scale)
 
     looks = Looks(run(PILOT, 0))
-    donor = _donor(looks.pilot, suspects(looks.pilot, band) + failed(looks.pilot), earlier or [])
+    donor = _donor(looks.pilot, suspects(looks.pilot, band) + failed(looks.pilot, zero=True), earlier or [])
 
     def confirm():
         looks.confirm = donor.confirm if donor and donor.confirm else run(CONFIRM, PILOT)

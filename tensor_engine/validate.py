@@ -356,11 +356,13 @@ class Check:
 
 @dataclass(frozen=True)
 class Finding:
-    """A deterministic check: no slope, no seeds, so no margin and no power; ``failed``: why it fails (None: passes)."""
+    """A deterministic check: no slope, no seeds, so no margin and no power; ``failed``: why it fails (None: passes);
+    ``unexpected_zero``: it fails as exactly zero at every ratio where the derivation predicts no structural zero."""
     quantity: str
     name: str
     evidence: str
     failed: str | None = None
+    unexpected_zero: bool = False
     floor = expected = bound = undetermined = uncalibrated = side = None
 
     def failure(self, allowance: float, level: float) -> str | None:
@@ -371,6 +373,12 @@ class Finding:
 
     def __str__(self) -> str:
         return f"{self.quantity:7s} {self.name:16s} {self.evidence}" + (f": {self.failed}" if self.failed else "")
+
+
+def zero_seed(quantity: str, name: str, seeds, axis: str) -> UnsupportedMeasurementError:
+    """The refusal of a row one seed of which is exactly zero where the seed mean is not (`_checks`)."""
+    return UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} "
+                                       f"along {axis}")
 
 
 def n_tests(checks: Sequence[Check | Finding]) -> int:
@@ -1329,14 +1337,14 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             if all(y == 0 for y in ys) and structural_zero(quantity, name):
                 continue
             zero = [r for r, y in zip(ratios, ys) if y == 0]
+            everywhere = len(zero) == len(ys)
             checks.append(Finding(quantity, name, f"RMS {ys} along {axis}", (
                 "exactly zero at every ratio where the derivation predicts no structural zero (`onset`)"
-                if len(zero) == len(ys) else f"zero at ratios {zero} only: no log-slope")))
+                if everywhere else f"zero at ratios {zero} only: no log-slope"), everywhere))
             continue
         varying = key in executed.varying
         if not varying and any(y == 0 for v in seeds for y in v):
-            raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: "
-                                              f"{seeds} along {axis}")
+            raise zero_seed(quantity, name, seeds, axis)
         if varying and len(seeds[0]) > 1 and any(sum(y > 0 for y in v) == 1 for v in seeds):
             raise UnsupportedMeasurementError(f"{quantity} {name}: one seed alone is nonzero at a ratio, so the "
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")

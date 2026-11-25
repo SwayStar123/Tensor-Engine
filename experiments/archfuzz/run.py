@@ -6,9 +6,9 @@ optimizer's rules by measurement (`gate.referee`); one JSON line per module.
 
 A record holds an outcome for the model (synth, trace) and for each optimizer (derive, rules, measure, gate): its
 ``kind``, the ``stage`` it ended at and a root-cause ``signature`` that `report` buckets by. Kinds: the referee's
-(pass / miss / drifting / finite_size / underpowered; a miss's signature names a zero row's), uncalibrated (an
-optimizer the null does not cover), zero_row (one seed's measured row exactly zero), refusal, crash, timeout and
-skipped (after a timeout). Each module runs in a child process the parent stops when a stage runs over `LIMIT`.
+(pass / miss / drifting / finite_size / underpowered / finding: `gate`), uncalibrated (an optimizer the null does
+not cover), zero_row (one seed's measured row exactly zero), refusal, crash, timeout and skipped (after a timeout).
+Each module runs in a child process the parent stops when a stage runs over `LIMIT`.
 """
 from __future__ import annotations
 
@@ -120,12 +120,12 @@ def _row(traced, derivation, axis: str, quantity: str, name: str) -> str:
 
 
 def signature(traced, derivation, findings, kind: str = "miss") -> str:
-    """A miss's (or a drift's) root cause: the root finding's row (`_row`) and its error to the nearest half; a failed
-    deterministic finding's row alone, as a zero row if it is one."""
+    """A miss's, a drift's or a finding's root cause: the root finding's row (`_row`) and its error to the nearest
+    half; a failed `validate.Finding`'s (`gate.Failed`) row alone, a zero_row if it is an unexpected zero."""
     root = _root(findings, {name: i for i, name in enumerate(derivation.graph.tensors)})
     row = _row(traced, derivation, *root.key)
     if isinstance(root, gate.Failed):
-        return f"{'zero_row' if 'zero' in root.reason else 'finding'}:{row}"
+        return f"{'zero_row' if root.zero else 'finding'}:{row}"
     size = "nan" if root.error != root.error else f"{round(2 * root.error) / 2:+.1f}"
     return f"{kind}:{row}:{size}"
 
@@ -164,7 +164,7 @@ def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None,
         verdict = gate.referee(case, traced, derivation, rules, optimizer, **referee)
         outcome = {"kind": verdict.kind, "stage": "gate", "checks": verdict.checks, "ungated": verdict.ungated,
                    "unobservable": verdict.unobservable, "findings": [str(f) for f in verdict.findings]}
-        if verdict.kind in ("miss", "drifting"):
+        if verdict.kind in ("miss", "drifting", "finding"):
             outcome["signature"] = signature(traced, derivation, verdict.of(verdict.kind), verdict.kind)
         if name not in gate.CALIBRATED_OPTIMIZERS:
             outcome |= {"kind": "uncalibrated", "verdict": verdict.kind}

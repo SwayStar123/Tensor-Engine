@@ -15,7 +15,7 @@ from experiments.archfuzz import fixtures, gate, metamorphic, null, report, run,
 from tensor_engine import Mono, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import Check, Finding
+from tensor_engine.validate import Check, Finding, zero_seed
 
 # quick modules of the calibration run that pass under every judged optimizer and whose rewrites all agree
 SUBSET = (6, 13, 29, 76, 80, 112, 144, 146, 173, 182, 195, 210)
@@ -33,20 +33,34 @@ def test_a_run_without_a_suspect_passes_on_its_pilot_alone():
     assert verdict.kind == "pass" and verdict.findings == () and verdict.checks == 2
 
 
-def _zero(seeds: int, failed: str | None = "exactly zero") -> gate.Look:
+def _zero(seeds: int, failed: str | None = "exactly zero", everywhere: bool = True) -> gate.Look:
     look = _checks(0.1, seeds=seeds)
-    look["width", "delta", "z"] = Finding("delta", "z", "RMS [0.0, 0.0]", failed)
+    look["width", "delta", "z"] = Finding("delta", "z", "RMS [0.0, 0.0]", failed, everywhere)
     return look
 
 
-def test_a_failed_deterministic_finding_is_a_miss_only_if_it_fails_again_at_the_confirmation():
+def test_an_unexpected_zero_row_is_a_miss_only_if_it_is_zero_again_at_the_confirmation():
     """No slope suspect needed; no scale-up read; a zero the held-out seeds do not repeat passes."""
     verdict = gate.judge(_zero(gate.PILOT), lambda: _zero(gate.CONFIRM), _never, 0.25)
     assert verdict.kind == "miss" and [f.key for f in verdict.of("miss")] == [("width", "delta", "z")]
     assert (verdict.checks, verdict.ungated) == (2, 1)
     assert gate.judge(_zero(gate.PILOT), lambda: _checks(0.1), _never, 0.25).kind == "pass"
-    assert gate.judge(_zero(gate.PILOT), lambda: _zero(gate.CONFIRM, None), _never, 0.25).kind == "pass"
-    assert gate.judge(_zero(gate.PILOT, None), _never, _never, 0.25).kind == "pass"
+    partly = _zero(gate.CONFIRM, "zero at ratios [2] only", everywhere=False)
+    assert gate.judge(_zero(gate.PILOT), lambda: partly, _never, 0.25).kind == "pass"
+    assert gate.judge(_zero(gate.PILOT, None, everywhere=False), _never, _never, 0.25).kind == "pass"
+
+
+def test_any_other_failed_finding_is_reported_as_a_finding_never_a_miss():
+    """A zero at some ratios only (or a signal at rounding residue) has no calibrated null: nothing more is measured."""
+    verdict = gate.judge(_zero(gate.PILOT, "zero at ratios [2] only", everywhere=False), _never, _never, 0.25)
+    assert verdict.kind == "finding" and not verdict.of("miss")
+
+
+def test_a_seed_zero_row_refused_by_validate_is_read_as_a_zero_row():
+    """The message `validate` raises, not a copy of it, through `gate._ZERO`."""
+    error = zero_seed("delta", "blocks.0.fc", [[0.0, 1e-3], [2e-3, 1e-3]], "width")
+    zero = gate._ZERO.match(str(error))
+    assert zero is not None and zero.groups() == ("delta", "blocks.0.fc", "width")
 
 
 def test_a_miss_is_a_suspect_failing_at_both_windows_on_the_same_side():
@@ -151,6 +165,10 @@ def test_the_root_of_a_miss_is_the_earliest_forward_else_the_gradient_nearest_th
     assert run.signature(traced, derivation, grads) == "miss:grad:norm:width:-0.5"
     forward = [*grads, finding("depth", "forward", "b", 1.1), finding("depth", "forward", "c", 0.3)]
     assert run.signature(traced, derivation, forward, "drifting") == "drifting:forward:act:depth:+1.0"
+    zero = gate.Failed(("width", "delta", "b"), "miss", "exactly zero", True)
+    assert run.signature(traced, derivation, [zero]) == "zero_row:delta:act:width"
+    partly = gate.Failed(("width", "forward", "c"), "finding", "zero at ratios [2] only", False)
+    assert run.signature(traced, derivation, [partly], "finding") == "finding:forward:norm:width"
 
 
 def _talk(send, pause):
