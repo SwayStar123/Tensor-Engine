@@ -3,6 +3,33 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
+
+Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's
+own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
+- Over-confident (the derived band is wider than the old literal at the old draws). Draws were raised where affordable:
+  - lineage growth tests at 8 draws (bands up to 2x the 15% literals; now 64);
+  - `test_claims_trained_deep` exponents (per-seed slope sd ~0.8; 2 -> 32 seeds);
+  - `test_tp_primitives` mean squares (8-seed band 0.48 vs 0.2; now 32 seeds);
+  - `test_head_score_tails` growth (3-seed band ~14 vs an effect of 2.2; now 16 seeds);
+  - `test_measurable_controls` (the binomial band ignored the shared router: sd 0.045, not 0.019);
+  - fixed z = 3 on standard errors from 24-64 draws (`test_tp_kappa`, `test_routed_product_rho`, routing);
+  - looser and kept: `test_batch_duration` first-moment rms, `test_init_law` readout anisotropy, `test_muon_rank`
+    plateau (derived rank-cap bound log 3.17 vs the hand log 1.6), `test_two_moment_protocol` skew slopes.
+- Bugs the bands exposed:
+  - `test_transpose_reuse_rectangular` averaged per-draw ratios (biased 2-3% against its own claim): ratio of means;
+  - `test_stall_ratio` compared a simulation at r(1 - 1e-3) with the prediction at r (bias ~ its SE).
+- Engine approximations the old literals hid, now stated or tested exactly:
+  - `GraphModel.predicted_rms` for a layer norm is the mean field c / (c + eps); the exact law sits 2.0% below at
+    d = 8, eps = 4 (the old 2% passed by sampling luck). The test now checks both exactly.
+  - The score-row law's row-energy error (plain 4%, sink 6.5% measured) has no derived bound: `SCORE_ENERGY_BUDGET`
+    (`test_first_step_softmaxes`) states it as a budget.
+  - Finite-size biases beyond the seed band, failing honestly: `test_rule_findings` logit-gain second/first
+    (0.0038 vs band 0.0020) and lerp gap (0.4924 vs 0.5, band 0.0019); `test_update_norms` full-rank entry slope
+    (0.0196 vs band 0.0052); `test_lineage` `_rotated_self` (rope phase, no derived deficit).
+- Open: `gamma_root`'s approximation (-0.45%), the softmax rules' 20000-draw tables (`softmax.SAMPLES`) as an
+  engine-side sampling error, and `test_tp_limit`'s participation slope (finite-size bias +0.065 at the rank-8 null).
+
 ## 2026-11-24 — A static checker for the recurring review classes: calibrated precision and the real bugs it found
 
 `tools/code_check.py` (run by `tests/test_code_check.py`, allowlist `tools/code_check_allow.py`). Opus classifiers read

@@ -665,7 +665,7 @@ SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradi
 # UNVERIFIED: the signal-covariance model's error relative to each measured matrix (`softmax.SCORE_ROWS`). The measured
 # deficit grows with T (1800 seeds, findings 2026-10-24). With three jackknife standard errors added (3-9% of the
 # within-sequence matrix's norm for W_q and W_k), the effective within budget is 20-35% for them, 13-17% for W_v.
-UNVERIFIED_SIGNAL_BUDGET = 0.10  # budget: the signal-covariance model's unverified error (above)
+UNVERIFIED_SIGNAL_BUDGET = 0.10  # budget: the signal-covariance model's error, unverified (findings 2026-11-06)
 SIGNAL_SEEDS = 1800
 SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, SIGNAL_SEED_BLOCK)
 

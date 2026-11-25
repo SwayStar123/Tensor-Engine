@@ -57,27 +57,23 @@ def mean_rel(draws, tests: int = 1, level: float = LEVEL) -> float:
     return _relative(mean(draws, tests, level), float(np.mean(draws)))
 
 
-def _ratio(num, den) -> tuple[float, float, int]:
+def ratio(num, den, tests: int = 1, level: float = LEVEL) -> float:
+    """Half-width for mean(num) / mean(den): the delta method's SE std(num - R den) / (sqrt(n) |mean(den)|) (its
+    sample-covariance form), at t(n - 1). The draws are paired rows of one replicate each, or independent samples of
+    equal length (their sample covariance then ~0). An approximation: the estimator has an O(1/n) bias
+    R (s_y^2 / y^2 - s_xy / (x y)) / n, small beside the SE once mean(den) is many of its SEs from zero; the SE moves
+    with the estimate through 1 / mean(den), which shifts the band's one-sided rates (not the two-sided null) by
+    O(sd(den) / (sqrt(n) mean(den)))."""
     x, y = _draws(num, 2, "num"), _draws(den, 2, "den")
     assert len(x) == len(y), f"paired draws differ in length: num {len(x)}, den {len(y)}"
     assert y.mean() != 0, "ratio of means with a zero denominator mean"
-    r = x.mean() / y.mean()
-    return r, float(np.std(x - r * y, ddof=1)) / math.sqrt(len(x)) / abs(y.mean()), len(x)
-
-
-def ratio(num, den, tests: int = 1, level: float = LEVEL) -> float:
-    """Half-width for mean(num) / mean(den) of paired draws (row i of each from one replicate): the delta method's SE
-    std(num - R den) / (sqrt(n) |mean(den)|) (its sample covariance form), at t(n - 1). An approximation: the estimator
-    has an O(1/n) bias R (s_y^2 / y^2 - s_xy / (x y)) / n, small beside the SE once mean(den) is many of its SEs from
-    zero."""
-    r, se, n = _ratio(num, den)
-    return t(n - 1, tests, level) * se
+    se = float(np.std(x - x.mean() / y.mean() * y, ddof=1)) / math.sqrt(len(x)) / abs(y.mean())
+    return t(len(x) - 1, tests, level) * se
 
 
 def ratio_rel(num, den, tests: int = 1, level: float = LEVEL) -> float:
     """`ratio` relative to |mean(num) / mean(den)|."""
-    r, se, n = _ratio(num, den)
-    return _relative(t(n - 1, tests, level) * se, r)
+    return _relative(ratio(num, den, tests, level), float(np.mean(num) / np.mean(den)))
 
 
 def _count(n: int, least: int = 1) -> None:
@@ -98,12 +94,11 @@ def _abs_moment(q: float) -> float:
     return math.exp(q / 2 * math.log(2) + gammaln((q + 1) / 2) - 0.5 * math.log(math.pi))
 
 
-def moment_rel(n: int, p: float, law: str = "gaussian", tests: int = 1, level: float = LEVEL) -> float:
-    """Relative half-width for mean(|x|**p) of n iid draws of a known law: z sqrt((E|x|^2p / (E|x|^p)^2 - 1) / n) from
-    the law's exact moments (Gaussian only). The CLT's: the two-sided error is O(1/n) and grows with p (p = 3 rejects
+def moment_rel(n: int, p: float, tests: int = 1, level: float = LEVEL) -> float:
+    """Relative half-width for mean(|x|**p) of n iid standard Gaussians: z sqrt((E|x|^2p / (E|x|^p)^2 - 1) / n) from
+    the exact moments. The CLT's: the two-sided error is O(1/n) and grows with p (p = 3 rejects
     at ~1.2x the level at n = 1024, p = 4 at ~1.5x)."""
     _count(n)
-    assert law == "gaussian", f"moment_rel knows the Gaussian law's moments only, got {law!r}"
     assert p > 0, f"moment order must be positive, got {p}"
     return z(tests, level) * math.sqrt((_abs_moment(2 * p) / _abs_moment(p) ** 2 - 1) / n)
 

@@ -30,7 +30,7 @@ from tests.known_misses import listed
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
-SCORE_ENERGY_BUDGET = 0.10  # budget: the score-row law's error on the row energy (plain 4%, sink 6.5% measured)
+SCORE_ENERGY_BUDGET = 0.10  # budget: the score-row law's row-energy error, unbounded (findings 2026-11-25)
 SINK_BASE = {"feats": 16, "vocab": 16, "d": 32, "heads": 8, "head_dim": 2, "classes": 8}
 # Model error per configuration (the sampling margin comes on top). Achieved |predicted / measured - 1| at 100 seeds
 # (theory leaves the first-step model's finite-batch error open, so these are measured bounds just above the worst

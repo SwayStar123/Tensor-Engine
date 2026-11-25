@@ -21,7 +21,7 @@
  "tests/test_backward_chronology.py": 1.2,
  "tests/test_backward_scale.py": 0.8,
  "tests/test_balanced_measured.py": 1.0,
- "tests/test_bands.py": 1.1,
+ "tests/test_bands.py": 1.2,
  "tests/test_batch_duration.py": 0.8,
  "tests/test_batch_norm_statistics.py": 1.8,
  "tests/test_batch_repeated.py": 1.2,

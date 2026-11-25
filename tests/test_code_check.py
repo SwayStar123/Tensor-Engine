@@ -466,9 +466,20 @@ CASES = [
     ("bare-tolerance", "tests/test_a.py",             # a band excuses no slack; a computed-with parameter, a budget
      "from tests import bands\nfrom tensor_engine.sampling import draw\nBAND = 0.05\ndef test_x(xs):\n"
      "    assert abs(draw() - 1) < BAND * xs.mean() + bands.mean(xs)\n    assert abs(draw()) < BAND * xs.max()\n",
-     "import math\nfrom tensor_engine.sampling import draw, step\nB1 = 0.9\nBUDGET = 0.1  # budget: stated engine "
-     "approximation error\ndef test_x(xs):\n    bound = (1 - B1) / math.sqrt(xs.mean())\n    step(B1)\n"
+     "import math\nfrom tensor_engine.sampling import draw, step\nB1 = 0.9\nBUDGET = 0.1  # budget: engine error "
+     "(findings 2026-11-06)\ndef test_x(xs):\n    bound = (1 - B1) / math.sqrt(xs.mean())\n    step(B1)\n"
      "    assert abs(draw()) <= bound\n    assert abs(draw() - 1) <= BUDGET * xs.mean()\n"),
+    ("bare-tolerance", "tests/test_a.py",             # a budget cites its finding; a reversed or joined comparison
+     "from tests import bands\nfrom tensor_engine.sampling import draw\nB = 0.1  # budget: stated engine approximation\n"
+     "def test_x(xs):\n    assert bands.mean(xs) + B * xs.mean() > abs(draw() - 1) and draw() > 0\n",
+     "from tests import bands\nfrom tensor_engine.sampling import draw\nB = 0.1  # budget: engine error (findings 2026-11-06)\n"
+     "def test_x(xs):\n    assert bands.mean(xs) + B * xs.mean() > abs(draw() - 1) and draw() > 0\n"),
+    ("bare-tolerance", "tests/test_a.py",             # 2 x a standard error, a slack factor, divisor or exponent on a band
+     "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, se):\n"
+     "    assert abs(draw() - 1) < 2 * se\n    assert abs(draw() - 1) < 1.5 * bands.mean(xs)\n"
+     "    assert abs(draw() - 1) < bands.mean(xs) / 0.1\n    assert abs(draw() - 1) < bands.mean(xs) ** 0.1\n",
+     "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, n):\n"
+     "    assert abs(draw() - 1) < bands.mean(xs) / 2 + (xs.var() / n) ** 0.5 * bands.z()\n"),
     ("bare-tolerance", "tests/test_a.py",             # a hand z on a band; a unit conversion of a band is derived
      "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
      "    assert abs(draw() - 1) < 3 * bands.mean(xs)\n",

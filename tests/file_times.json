@@ -72,7 +72,7 @@
   "fast": 2.5
  },
  "tests/test_bands.py": {
-  "fast": 10.9
+  "fast": 9.5
  },
  "tests/test_batch_duration.py": {
   "fast": 8.8,

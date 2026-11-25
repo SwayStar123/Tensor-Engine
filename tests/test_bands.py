@@ -1,23 +1,25 @@
-"""Calibration of every band family in `tests.bands`: under its null the band rejects at 1 - LEVEL (each count checked
-against its exact binomial interval at LEVEL), a planted shift of SHIFT standard errors makes it fire with at least
-POWER, and ``tests`` bands Bonferroni-split keep the family-wise rate at the level. Every draw comes from held-out seeds
-(SEED, k), used nowhere else."""
+"""Calibration of every band family in `tests.bands`: under its null the band rejects at 1 - LEVEL, and under a planted
+shift of (q + 1) standard errors (q the band's quantile) it fires at the power its statistic's law gives the
+correctly sized band; each firing count is checked against its exact binomial interval at LEVEL, so a band too wide or
+too narrow fails. ``tests`` bands Bonferroni-split keep the family-wise rate at the level. Every draw comes from
+held-out seeds (SEED, k), used nowhere else."""
 import math
+from dataclasses import dataclass
+from functools import cache
 
 import numpy as np
 import pytest
 from scipy import stats
 
 from tests import bands
-from tests.slope_null import LEVEL, POWER
+from tests.slope_null import LEVEL
 
 SEED = 20261125     # held-out: (SEED, k) seeds no other test draws from
 ALPHA = 1 - LEVEL   # one band's false-reject rate
 NULL = 20000        # analytic-band replicates: 60 expected rejections, an exact interval that tells 0.003 from 0.006
 EMPIRICAL = 10000   # replicates of a band computed from each replicate's draws: tells 0.003 from 0.009
-POWERED = 2000      # replicates of a power check: tells POWER from 0.97
-SHIFT = 6           # planted shift in standard errors: power ~ Phi(SHIFT - z) = 0.9988 > POWER at n >= 64
-# a scale statistic's SE grows with it, so its shift is planted in log: a factor exp(SHIFT x its relative SE)
+Q = stats.norm.isf(ALPHA / 2)       # the normal quantile, derived here apart from `bands.z`
+NORMAL_POWER = float(stats.norm.cdf(1) + stats.norm.cdf(-2 * Q - 1))    # |N(Q + 1, 1)| > Q: ~0.84
 
 
 def rng(k: int) -> np.random.Generator:
@@ -28,19 +30,30 @@ def at_rate(fires, rate: float, checks: int) -> None:
     """The count of ``fires`` lies in its exact binomial interval at ``rate`` (two-sided, LEVEL over ``checks``)."""
     fires = np.asarray(fires)
     lo, hi = stats.binom.interval(1 - ALPHA / checks, fires.size, rate)
-    assert lo <= fires.sum() <= hi, f"{fires.sum()} of {fires.size} fired, {rate} expects [{lo:.0f}, {hi:.0f}]"
+    assert lo <= fires.sum() <= hi, f"{fires.sum()} of {fires.size} fired, {rate:.4f} expects [{lo:.0f}, {hi:.0f}]"
 
 
-def powered(fires, checks: int) -> None:
-    """The count of ``fires`` is not below a POWER detector's (one-sided exact binomial, LEVEL over ``checks``)."""
-    fires = np.asarray(fires)
-    least = stats.binom.ppf(ALPHA / checks, fires.size, POWER)
-    assert fires.sum() >= least, f"{fires.sum()} of {fires.size} fired, power {POWER} expects >= {least:.0f}"
+@dataclass(frozen=True)
+class Case:
+    """Replicates of a statistic's deviation from its truth, the band's reach below and above the truth, and the rate
+    at which the correctly sized band fires (ALPHA under the null, the law's power under a planted shift)."""
+    label: str
+    deviation: np.ndarray
+    below: np.ndarray | float
+    above: np.ndarray | float
+    rate: float
+
+    def fires(self, scale: float = 1.0) -> np.ndarray:
+        return (self.deviation < -scale * self.below) | (self.deviation > scale * self.above)
 
 
-def outside(values, band) -> np.ndarray:
+def symmetric(label, deviation, half, rate) -> Case:
+    return Case(label, deviation, half, half, rate)
+
+
+def around(label, values, truth, band, rate) -> Case:
     lo, hi = band
-    return (values < lo) | (values > hi)
+    return Case(label, values - truth, truth - lo, hi - truth, rate)
 
 
 def per_replicate(band, *draws) -> np.ndarray:
@@ -48,104 +61,154 @@ def per_replicate(band, *draws) -> np.ndarray:
     return np.array([band(*rows) for rows in zip(*draws)])
 
 
+def t_power(n: int) -> tuple[float, float]:
+    """The t band's quantile at n - 1 df and the chance |T| exceeds it at a shift of quantile + 1 SEs (noncentral t:
+    exact for Gaussian draws)."""
+    q = stats.t.isf(ALPHA / 2, n - 1)
+    return q, float(stats.nct.sf(q, n - 1, q + 1) + stats.nct.cdf(-q, n - 1, q + 1))
+
+
+def shifted(label, deviation, half, se, n) -> list[Case]:
+    """A t band's null case and its case at a planted shift of (quantile + 1) ``se`` (`t_power`)."""
+    q, power = t_power(n)
+    return [symmetric(label, deviation, half, ALPHA),
+            symmetric(f"{label} shifted", deviation + (q + 1) * se, half, power)]
+
+
 # laws with known mean and sd: Gaussian (t exact), Student t5 (heavy tails), exponential (skewed)
 LAWS = {"gaussian": (lambda g, shape: g.standard_normal(shape), 0.0, 1.0),
         "t5": (lambda g, shape: g.standard_t(5, shape), 0.0, math.sqrt(5 / 3)),
         "exponential": (lambda g, shape: g.exponential(1.0, shape), 1.0, 1.0)}
-# skewed draws only at n = 1024: `bands.mean`'s CLT error is O(1/n) in their skewness
-MEAN_NULL = [("gaussian", 8), ("t5", 64), ("t5", 1024), ("exponential", 1024)]
-MEAN_POWER = [("t5", 64), ("exponential", 1024)]
 
 
-def test_mean_rejects_at_the_level_and_fires_on_a_shift():
-    for k, (law, n) in enumerate(MEAN_NULL):
-        draw, mu, _ = LAWS[law]
-        x = draw(rng(k), (EMPIRICAL, n))
-        at_rate(np.abs(x.mean(1) - mu) > per_replicate(bands.mean, x), ALPHA, len(MEAN_NULL))
-    for k, (law, n) in enumerate(MEAN_POWER):
+@cache
+def mean_cases() -> list[Case]:
+    """Shifts where the noncentral t holds: Gaussian draws, t5 at large n; skewed draws only at n = 1024, null alone
+    (`bands.mean`'s CLT error is O(1/n) in their skewness)."""
+    cases = []
+    for k, (law, n) in enumerate([("gaussian", 8), ("t5", 64), ("t5", 1024), ("exponential", 1024)]):
         draw, mu, sd = LAWS[law]
-        x = draw(rng(10 + k), (POWERED, n))
-        powered(np.abs(x.mean(1) + SHIFT * sd / math.sqrt(n) - mu) > per_replicate(bands.mean, x), len(MEAN_POWER))
+        x = draw(rng(k), (EMPIRICAL, n))
+        half = per_replicate(bands.mean, x)
+        label = f"{law} n={n}"
+        cases += ([symmetric(label, x.mean(1) - mu, half, ALPHA)] if law == "exponential"
+                  else shifted(label, x.mean(1) - mu, half, sd / math.sqrt(n), n))
+    return cases
 
 
-def test_mean_rel_rejects_at_the_level_and_fires_on_a_shift():
-    n = 1024
-    x = rng(20).exponential(1.0, (EMPIRICAL, n))
-    at_rate(np.abs(x.mean(1) - 1) > per_replicate(bands.mean_rel, x) * x.mean(1), ALPHA, 1)
-    x = rng(21).exponential(1.0, (POWERED, n)) * (1 + SHIFT / math.sqrt(n))
-    powered(np.abs(x.mean(1) - 1) > per_replicate(bands.mean_rel, x) * x.mean(1), 1)
+@cache
+def mean_rel_cases() -> list[Case]:
+    """Gaussian draws of mean 4 (null and shift, at n = 64), exponential draws at n = 1024 (null)."""
+    n = 64
+    x = 4 + rng(20).standard_normal((EMPIRICAL, n))
+    cases = shifted("gaussian n=64", x.mean(1) - 4, per_replicate(bands.mean_rel, x) * x.mean(1), 1 / math.sqrt(n), n)
+    x = rng(21).exponential(1.0, (EMPIRICAL, 1024))
+    return cases + [symmetric("exponential n=1024", x.mean(1) - 1, per_replicate(bands.mean_rel, x) * x.mean(1), ALPHA)]
 
 
 def pair(law: str, g: np.random.Generator, shape) -> tuple[np.ndarray, np.ndarray, float, float]:
-    """Correlated (num, den) draws, their true ratio of means and the ratio's SE times sqrt(n) (delta method, exact
-    moments): a Gaussian pair at correlation 0.6, or exponentials sharing a summand (num = e1 + e2, den = e2 + e3)."""
-    if law == "gaussian":
+    """Correlated (num, den) draws, their true ratio R of means, and sqrt(n) times the ratio's delta-method SE,
+    sd(num - R den) / mean(den), from exact moments."""
+    if law == "gaussian":     # correlation 0.6, R = 2: num - 2 den = 0.1 g1 + 0.4 g2, of variance 0.17
         g1, g2 = g.standard_normal((2, *shape))
-        return 2 + 0.5 * (0.6 * g1 + 0.8 * g2), 1 + 0.5 * g1, 2.0, math.sqrt(0.25 - 2 * 2 * 0.15 + 4 * 0.25)
-    e1, e2, e3 = g.exponential(1.0, (3, *shape))
-    return e1 + e2, e2 + e3, 1.0, math.sqrt(2 - 2 + 2) / 2
+        return 2 + 0.3 * g1 + 0.4 * g2, 1 + 0.1 * g1, 2.0, math.sqrt(0.17)
+    e1, e2, e3 = g.exponential(1.0, (3, *shape))      # num = e1 + e2, den = e2 + e3: R = 1, var(e1 - e3) = 2
+    return e1 + e2, e2 + e3, 1.0, math.sqrt(2) / 2
 
 
-RATIO_NULL = [("gaussian", 256), ("exponential", 1024)]
-
-
-def test_ratio_rejects_at_the_level_and_fires_on_a_shift():
-    for k, (law, n) in enumerate(RATIO_NULL):
-        num, den, r, sd = pair(law, rng(30 + k), (EMPIRICAL, n))
-        at_rate(np.abs(num.mean(1) / den.mean(1) - r) > per_replicate(bands.ratio, num, den), ALPHA, len(RATIO_NULL))
+@cache
+def ratio_cases() -> list[Case]:
+    """A correlated Gaussian pair at n = 256 (null and shift) and an exponential pair at n = 1024 (null). The band's
+    SE moves with 1 / mean(den) as the estimate does, shifting one-sided power by O(sd(den) / (sqrt(n) mean(den))):
+    the noncentral t's power holds for the Gaussian pair's den, whose coefficient of variation is 0.1."""
     n = 256
-    num, den, r, sd = pair("gaussian", rng(33), (POWERED, n))
-    powered(np.abs(num.mean(1) / den.mean(1) + SHIFT * sd / math.sqrt(n) - r) > per_replicate(bands.ratio, num, den), 1)
+    num, den, r, sd = pair("gaussian", rng(30), (EMPIRICAL, n))
+    cases = shifted("gaussian n=256", num.mean(1) / den.mean(1) - r, per_replicate(bands.ratio, num, den),
+                    sd / math.sqrt(n), n)
+    num, den, r, sd = pair("exponential", rng(31), (EMPIRICAL, 1024))
+    return cases + [symmetric("exponential n=1024", num.mean(1) / den.mean(1) - r,
+                              per_replicate(bands.ratio, num, den), ALPHA)]
 
 
-def test_ratio_rel_rejects_at_the_level_and_fires_on_a_shift():
-    n = 1024
-    num, den, r, sd = pair("exponential", rng(40), (EMPIRICAL, n))
-    estimate = num.mean(1) / den.mean(1)
-    at_rate(np.abs(estimate - r) > per_replicate(bands.ratio_rel, num, den) * estimate, ALPHA, 1)
-    num, den, r, sd = pair("exponential", rng(41), (POWERED, n))
-    num = num * (1 + SHIFT * sd / (r * math.sqrt(n)))
-    estimate = num.mean(1) / den.mean(1)
-    powered(np.abs(estimate - r) > per_replicate(bands.ratio_rel, num, den) * estimate, 1)
+@cache
+def ratio_rel_cases() -> list[Case]:
+    """The Gaussian pair at n = 1024 (null and shift), the exponential pair at n = 1024 (null): as `ratio_cases`."""
+    n, cases = 1024, []
+    for k, law in enumerate(("gaussian", "exponential")):
+        num, den, r, sd = pair(law, rng(40 + k), (EMPIRICAL, n))
+        estimate = num.mean(1) / den.mean(1)
+        deviation, half = estimate - r, per_replicate(bands.ratio_rel, num, den) * estimate
+        cases += (shifted(f"{law} n={n}", deviation, half, sd / math.sqrt(n), n) if law == "gaussian"
+                  else [symmetric(f"{law} n={n}", deviation, half, ALPHA)])
+    return cases
 
 
-def test_gaussian_mean_rejects_at_the_level_and_fires_on_a_shift():
+def normal_shifted(label, deviation, half, se) -> list[Case]:
+    """A normal band's null case and its case at a planted shift of (Q + 1) ``se`` (NORMAL_POWER)."""
+    return [symmetric(label, deviation, half, ALPHA),
+            symmetric(f"{label} shifted", deviation + (Q + 1) * se, half, NORMAL_POWER)]
+
+
+@cache
+def gaussian_mean_cases() -> list[Case]:
+    cases = []
     for k, n in enumerate((64, 1024)):
-        m = 2 * rng(50 + k).standard_normal((NULL, n)).mean(1)
-        at_rate(np.abs(m) > bands.gaussian_mean(n, 2.0), ALPHA, 2)
-        powered(np.abs(m[:POWERED] + SHIFT * 2 / math.sqrt(n)) > bands.gaussian_mean(n, 2.0), 2)
+        se = 2 / math.sqrt(n)
+        cases += normal_shifted(f"n={n}", 2 * rng(50 + k).standard_normal((NULL, n)).mean(1),
+                                bands.gaussian_mean(n, 2.0), se)
+    return cases
 
 
-def test_second_moment_rel_rejects_at_the_level_and_fires_on_a_shift():
-    """Gaussian draws (kurtosis 3) at n = 256 and 1024, uniform draws (kurtosis 9/5) at n = 64."""
-    cases = [(lambda g, s: g.standard_normal(s), 3.0, 256), (lambda g, s: g.standard_normal(s), 3.0, 1024),
-             (lambda g, s: g.uniform(-math.sqrt(3), math.sqrt(3), s), 9 / 5, 64)]
-    for k, (draw, kurtosis, n) in enumerate(cases):
-        x = draw(rng(60 + k), (NULL, n))
-        half = bands.second_moment_rel(n, kurtosis)
-        at_rate(np.abs((x ** 2).mean(1) - 1) > half, ALPHA, len(cases))
-        planted = math.exp(SHIFT * math.sqrt((kurtosis - 1) / n))
-        powered(np.abs((planted * x[:POWERED] ** 2).mean(1) - 1) > half, len(cases))
+@cache
+def second_moment_rel_cases() -> list[Case]:
+    """Gaussian draws at n = 256 and 1024, null and shift (n mean(x^2) is chi^2_n: the shifted power is exact);
+    uniform draws (kurtosis 9/5) at n = 64, null."""
+    cases = []
+    for k, n in enumerate((256, 1024)):
+        deviation = (rng(60 + k).standard_normal((NULL, n)) ** 2).mean(1) - 1
+        se = math.sqrt(2 / n)
+        shift, half = (Q + 1) * se, Q * se
+        power = float(stats.chi2.cdf(n * (1 - half - shift), n) + stats.chi2.sf(n * (1 + half - shift), n))
+        band = bands.second_moment_rel(n, 3.0)
+        cases += [symmetric(f"gaussian n={n}", deviation, band, ALPHA),
+                  symmetric(f"gaussian n={n} shifted", deviation + shift, band, power)]
+    x = rng(62).uniform(-math.sqrt(3), math.sqrt(3), (NULL, 64))
+    return cases + [symmetric("uniform n=64", (x ** 2).mean(1) - 1, bands.second_moment_rel(64, 9 / 5), ALPHA)]
 
 
-def test_moment_rel_rejects_at_the_level_and_fires_on_a_shift():
-    """Gaussian |x|^p at p = 1 (n = 64, 1024) and p = 2 (n = 1024)."""
+@cache
+def moment_rel_cases() -> list[Case]:
+    """Gaussian |x|^p at p = 1 (n = 64, null; n = 1024, null and shift) and p = 2 (n = 1024, null and shift); the
+    shift's power is the normal law's (the CLT's skew term vanishes one SE from the band's edge)."""
+    cases = []
     for k, (p, n) in enumerate([(1, 64), (1, 1024), (2, 1024)]):
-        x = np.abs(rng(70 + k).standard_normal((NULL, n))) ** p
         exact = 2 ** (p / 2) * math.gamma((p + 1) / 2) / math.sqrt(math.pi)
+        deviation = (np.abs(rng(70 + k).standard_normal((NULL, n))) ** p).mean(1) / exact - 1
         half = bands.moment_rel(n, p)
-        at_rate(np.abs(x.mean(1) / exact - 1) > half, ALPHA, 3)
-        powered(np.abs(x[:POWERED].mean(1) / exact * math.exp(SHIFT * half / bands.z()) - 1) > half, 3)
+        se = math.sqrt((2 ** p * math.gamma(p + 0.5) / math.sqrt(math.pi) / exact ** 2 - 1) / n)
+        label = f"p={p} n={n}"
+        cases += [symmetric(label, deviation, half, ALPHA)] if n == 64 else normal_shifted(label, deviation, half, se)
+    return cases
 
 
-def test_std_and_variance_ratios_reject_at_the_level_and_fire_on_a_shift():
+@cache
+def scale_cases() -> list[Case]:
+    """s / sigma and s^2 / sigma^2 of Gaussians at n = 8, 64, 1024; their shifts by (Q + 1) asymptotic SEs have exact
+    chi and chi^2 power against the exact quantiles (derived here from scipy)."""
+    cases = []
     for k, n in enumerate((8, 64, 1024)):
         s = rng(80 + k).standard_normal((NULL, n)).std(1, ddof=1)
-        at_rate(outside(s, bands.std_ratio(n)), ALPHA, 6)
-        at_rate(outside(s ** 2, bands.variance_ratio(n)), ALPHA, 6)
-        if n >= 64:     # SEs of s and s^2 over sigma: 1 / sqrt(2 (n - 1)) and sqrt(2 / (n - 1))
-            powered(outside(s[:POWERED] * math.exp(SHIFT / math.sqrt(2 * (n - 1))), bands.std_ratio(n)), 4)
-            powered(outside(s[:POWERED] ** 2 * math.exp(SHIFT * math.sqrt(2 / (n - 1))), bands.variance_ratio(n)), 4)
+        df = n - 1
+        lo, hi = stats.chi2.ppf([ALPHA / 2, 1 - ALPHA / 2], df) / df
+        for name, values, band, se, law, unit in [
+                ("std", s, bands.std_ratio(n), 1 / math.sqrt(2 * df), stats.chi, math.sqrt(df)),
+                ("variance", s ** 2, bands.variance_ratio(n), math.sqrt(2 / df), stats.chi2, df)]:
+            shift = (Q + 1) * se
+            edges = (math.sqrt(lo), math.sqrt(hi)) if name == "std" else (lo, hi)
+            power = float(law.cdf((edges[0] - shift) * unit, df) + law.sf((edges[1] - shift) * unit, df))
+            cases += [around(f"{name} n={n}", values, 1.0, band, ALPHA),
+                      around(f"{name} n={n} shifted", values + shift, 1.0, band, power)]
+    return cases
 
 
 def correlated(g: np.random.Generator, rho: float, n: int, replicates: int) -> np.ndarray:
@@ -156,23 +219,65 @@ def correlated(g: np.random.Generator, rho: float, n: int, replicates: int) -> n
     return (a * b).sum(1) / np.sqrt((a * a).sum(1) * (b * b).sum(1))
 
 
-def test_correlation_rejects_at_the_level_and_fires_on_a_shift():
-    cases = [(0.0, 16), (0.6, 16), (0.0, 256), (0.6, 256)]
-    for k, (rho, n) in enumerate(cases):
-        at_rate(outside(correlated(rng(90 + k), rho, n, NULL), bands.correlation(n, rho)), ALPHA, len(cases))
-        planted = math.tanh(math.atanh(rho) + SHIFT / math.sqrt(n - 3))
-        powered(outside(correlated(rng(95 + k), planted, n, POWERED), bands.correlation(n, rho)), len(cases))
+@cache
+def correlation_cases() -> list[Case]:
+    """rho = 0 and 0.6 at n = 16 (null) and 256 (null, and a shift of Q + 1 Fisher SEs: the normal power)."""
+    cases = []
+    for k, (rho, n) in enumerate([(0.0, 16), (0.6, 16), (0.0, 256), (0.6, 256)]):
+        r = correlated(rng(90 + k), rho, n, NULL)
+        band = bands.correlation(n, rho)
+        cases.append(around(f"rho={rho} n={n}", r, rho, band, ALPHA))
+        if n == 256:
+            planted = np.tanh(np.arctanh(r) + (Q + 1) / math.sqrt(n - 3))
+            cases.append(around(f"rho={rho} n={n} shifted", planted, rho, band, NORMAL_POWER))
+    return cases
 
 
-def test_proportion_rejects_at_the_level_and_fires_on_a_shift():
-    """n p (1 - p) = 2500 and 900: the normal approximation's operating points."""
-    cases = [(0.5, 10000), (0.1, 10000)]
-    for k, (p, n) in enumerate(cases):
-        g = rng(100 + k)
+@cache
+def proportion_cases() -> list[Case]:
+    """n p (1 - p) = 2500 and 900, the normal approximation's operating points; the shifted p + (Q + 1) SE has the
+    exact binomial power against the correctly sized band."""
+    cases = []
+    for k, p in enumerate((0.5, 0.1)):
+        n, g = 10000, rng(100 + k)
+        se = math.sqrt(p * (1 - p) / n)
+        planted = p + (Q + 1) * se
+        power = float(stats.binom.cdf(math.ceil(n * (p - Q * se)) - 1, n, planted)
+                      + stats.binom.sf(math.floor(n * (p + Q * se)), n, planted))
         half = bands.proportion(n, p)
-        at_rate(np.abs(g.binomial(n, p, 5 * NULL) / n - p) > half, ALPHA, len(cases))
-        planted = p + SHIFT * math.sqrt(p * (1 - p) / n)
-        powered(np.abs(g.binomial(n, planted, POWERED) / n - p) > half, len(cases))
+        cases += [symmetric(f"p={p}", g.binomial(n, p, 5 * NULL) / n - p, half, ALPHA),
+                  symmetric(f"p={p} shifted", g.binomial(n, planted, NULL) / n - p, half, power)]
+    return cases
+
+
+FAMILIES = {"mean": mean_cases, "mean_rel": mean_rel_cases, "ratio": ratio_cases, "ratio_rel": ratio_rel_cases,
+            "gaussian_mean": gaussian_mean_cases, "second_moment_rel": second_moment_rel_cases,
+            "moment_rel": moment_rel_cases, "std_and_variance_ratio": scale_cases, "correlation": correlation_cases,
+            "proportion": proportion_cases}
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+def test_band_rejects_at_the_level_and_fires_at_its_power(family):
+    cases = FAMILIES[family]()
+    assert any(c.rate != ALPHA for c in cases), f"{family} has no shifted case"
+    for case in cases:
+        at_rate(case.fires(), case.rate, len(cases))
+
+
+@pytest.mark.parametrize("scale", [1.5, 1 / 1.5])
+@pytest.mark.parametrize("family", FAMILIES)
+def test_a_band_scaled_by_1_5_misses_its_power(family, scale):
+    for case in FAMILIES[family]():
+        if case.rate != ALPHA:
+            with pytest.raises(AssertionError, match="fired"):
+                at_rate(case.fires(scale), case.rate, 1)
+
+
+def mean_band(tests: int):
+    """`bands.mean` at ``tests`` Bonferroni-split bands."""
+    def band(draws):
+        return bands.mean(draws, tests)
+    return band
 
 
 @pytest.mark.parametrize("tests", [2, 5])
@@ -183,10 +288,12 @@ def test_bonferroni_keeps_the_family_wise_rate_at_the_level(tests):
     g = rng(110 + tests)
     n = 64
     x = g.standard_normal((tests, NULL, n))
+    lo, hi = bands.std_ratio(n, tests)
+    s = x.std(2, ddof=1)
     at_rate(np.any(np.abs(x.mean(2)) > bands.gaussian_mean(n, 1.0, tests), axis=0), family, 3)
-    at_rate(np.any(outside(x.std(2, ddof=1), bands.std_ratio(n, tests)), axis=0), family, 3)
+    at_rate(np.any((s < lo) | (s > hi), axis=0), family, 3)
     y = g.standard_normal((tests, EMPIRICAL, n))
-    halves = np.array([per_replicate(lambda row: bands.mean(row, tests), rows) for rows in y])
+    halves = np.array([per_replicate(mean_band(tests), rows) for rows in y])
     at_rate(np.any(np.abs(y.mean(2)) > halves, axis=0), family, 3)
 
 
@@ -201,7 +308,7 @@ def test_bonferroni_keeps_the_family_wise_rate_at_the_level(tests):
     (lambda: bands.correlation(10, 1.0), "|rho| < 1"),
     (lambda: bands.std_ratio(1), ">= 2"),
     (lambda: bands.second_moment_rel(10, 0.5), "at least 1"),
-    (lambda: bands.moment_rel(10, 2, "laplace"), "Gaussian"),
+    (lambda: bands.moment_rel(10, 0), "positive"),
     (lambda: bands.proportion(10, 0.0), "(0, 1)"),
     (lambda: bands.z(0), "positive int"),
     (lambda: bands.z(1, 1.0), "(0, 1)"),
@@ -209,13 +316,3 @@ def test_bonferroni_keeps_the_family_wise_rate_at_the_level(tests):
 def test_malformed_inputs_fail_naming_the_problem(call, problem):
     with pytest.raises(AssertionError, match=problem.replace("(", r"\(").replace(")", r"\)").replace("|", r"\|")):
         call()
-
-
-def test_the_checks_fire_on_a_band_at_another_level_and_on_an_underpowered_shift():
-    for replicates in (NULL, EMPIRICAL):
-        m = rng(120).standard_normal((replicates, 64)).mean(1)
-        for level in (0.99, 0.9995):
-            with pytest.raises(AssertionError, match="fired"):
-                at_rate(np.abs(m) > bands.gaussian_mean(64, 1.0, level=level), ALPHA, 1)
-    with pytest.raises(AssertionError, match="fired"):
-        powered(np.abs(m[:POWERED] + 4 / math.sqrt(64)) > bands.gaussian_mean(64, 1.0), 1)

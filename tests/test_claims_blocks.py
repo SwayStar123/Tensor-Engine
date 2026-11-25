@@ -86,6 +86,7 @@ from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
 from . import bands
+from .slope_null import Mean
 from .gaussian_blocks import randn_blocks
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -385,7 +386,15 @@ def _one_head_samples(dh: int, tau: float, count: int, g: torch.Generator, group
 
 def _difference_band(a, b, tests):
     """Half-width of mean(a) - mean(b), a and b independent samples of independent replicates (SE from the draws)."""
-    return math.hypot(bands.mean(np.asarray(a), tests), bands.mean(np.asarray(b), tests))
+    diff = Mean.of(np.asarray(a)) - Mean.of(np.asarray(b))
+    return bands.t(diff.df, tests) * diff.se
+
+
+def _variance_band(x, tests):
+    """Half-width of np.var(x) over n iid draws: the relative SE sqrt((kurtosis - 1) / n) of a sample variance, the
+    kurtosis estimated from the draws (`bands.second_moment_rel`)."""
+    d = np.asarray(x) - np.mean(x)
+    return np.var(x) * bands.second_moment_rel(len(d), float(np.mean(d ** 4) / np.mean(d ** 2) ** 2), tests)
 
 
 def _head_weights(q, k, tau):
@@ -692,9 +701,9 @@ def test_mqa_random_limit():
     # (2) the conditional limit varies with the keys by a Theta(1) amount: there is no deterministic limit
     assert limits.std() > 0.02
     assert avgs.std() > 0.02
-    # the spreads agree up to the head average's own noise e = avgs - limits (independent of the limits): it adds Var(e)
-    paired = bands.ratio_rel((avgs - avgs.mean()) ** 2, (limits - limits.mean()) ** 2)
-    assert np.var(avgs) / np.var(limits) == pytest.approx(1.0, rel=paired + np.var(avgs - limits) / np.var(limits))
+    # std(avgs) ~ std(limits): the paired variance ratio (delta method on the rows' centred squares)
+    ratio = np.var(avgs) / np.var(limits)
+    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, (limits - limits.mean()) ** 2), ratio
     # tau = 0: all weights exactly 1/2 whatever the keys
     avg0, _ = _mqa_run(dh, m, 0.0, g)
     assert avg0 < 1e-30
@@ -725,14 +734,13 @@ def test_mqa_key_groups_random_limit(groups):
     avgs, limits = np.array(avgs), np.array(limits)
     assert np.abs(avgs - limits).max() < 0.025                               # the average of the conditional limits
     assert limits.std() > 0.01 and avgs.std() > 0.01                         # still random for a fixed number of key heads
-    # the spreads agree up to the head average's own noise e = avgs - limits (independent of the limits): it adds Var(e)
-    paired = bands.ratio_rel((avgs - avgs.mean()) ** 2, (limits - limits.mean()) ** 2, tests=2)
-    assert np.var(avgs) / np.var(limits) == pytest.approx(1.0, rel=paired + np.var(avgs - limits) / np.var(limits))
+    # std(avgs) ~ std(limits): the paired variance ratio (delta method on the rows' centred squares)
+    ratio = np.var(avgs) / np.var(limits)
+    assert abs(ratio - 1) < bands.ratio((avgs - avgs.mean()) ** 2, (limits - limits.mean()) ** 2, tests=2), ratio
     single = np.array([_mqa_conditional_limit(torch.randn(2, dh, generator=g, dtype=D), tau, 20000, g) for _ in range(120)])
-    # Var(h) / G: two independent samples of squared deviations
-    spread = math.hypot(bands.mean((limits - limits.mean()) ** 2, tests=2),
-                        bands.mean((single - single.mean()) ** 2, tests=2) / groups)
-    assert np.var(limits) == pytest.approx(np.var(single) / groups, abs=spread)
+    # Var(h) / G: two independent samples' variances
+    spread = math.hypot(_variance_band(limits, tests=2), _variance_band(single, tests=2) / groups)
+    assert abs(np.var(limits) - np.var(single) / groups) < spread, (np.var(limits), np.var(single) / groups, spread)
 
 
 @pytest.mark.parametrize("opt_name, lr", [("sgd", 0.5), ("adam", 0.02)])
