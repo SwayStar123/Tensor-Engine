@@ -587,6 +587,8 @@ class GraphModel(torch.nn.Module):
         if op.param is not None and applies_ball(op):
             renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
         out = self.execute(op, xs, layer)
+        if any(out is x for x in xs):
+            out = out.view_as(out)      # an op returning its input (eval dropout): its own gradient, not x's
         if (op.output.name, layer) in self.probes:
             out = out + self.probes[op.output.name, layer]
         values[op.output] = out

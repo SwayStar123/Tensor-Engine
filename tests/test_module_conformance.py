@@ -1604,3 +1604,38 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
     stepped = {name for name, rule in rules.items() if rule.lr is not None}
     assert signal == {} and all("random numbers" in unchecked["signal", name] for name in stepped), unchecked
     assert len(checked) == 2 * 2 * 3 and {w.split(", ")[-1] for w in checked} == {"eval mode", "training mode"}
+
+
+class LayerScaleDropoutBlock(nn.Module):
+    """``x + gain * dropout(x)``: the measured steps run it in eval mode, where it returns its input tensor itself."""
+    def __init__(self, width):
+        super().__init__()
+        self.gain = nn.Parameter(torch.full((width,), 0.1))
+        self.branch = nn.Sequential(nn.Dropout(0.1))
+
+    def forward(self, x):
+        return x + self.gain * self.branch(x)
+
+
+class LayerScaleDropoutStack(ReluStack):
+    def __init__(self, width, depth):
+        super().__init__(width, depth, LayerScaleDropoutBlock)
+        self.head = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x)
+
+
+def test_an_op_returning_its_input_has_its_own_gradient_measured_not_its_inputs():
+    """Archfuzz's dropout bucket: the retained gradient of eval dropout's output was x's (the skip path included),
+    measured L^0 against the branch's derived L^-1."""
+    example = lambda model: (torch.randn(2, 4, model.head.in_features),)  # noqa: E731
+    traced = trace(LayerScaleDropoutStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    derivation = derive(traced.graph)
+    checks = module_conformance(LayerScaleDropoutStack, example, traced, derivation, parameterize(derivation, ADAM),
+                                ADAM, ratios={"depth": (2, 4, 8)}, seeds=MODULE_SEEDS)
+    dropped = {op.output.name for op in traced.graph.ops if op.kind == "dropout"}
+    drops = [c for c in checks["depth"] if c.quantity == "grad" and c.name in dropped]
+    assert drops and off(drops, MODULE_SIZES) == []
