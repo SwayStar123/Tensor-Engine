@@ -109,6 +109,7 @@ class Recorder:
         self.files: dict[str, str | None] = {}
         self.found = collections.defaultdict(set)
         self.building = False
+        self.recording = True
         self.running = False    # pytest's own reads, probes and listings before its test loop decide collection
         self.tops = {path.stem if path.suffix == ".py" else path.name  # test-select: names only
                      for path in ROOT.iterdir() if path.suffix == ".py" or (path / "__init__.py").exists()}
@@ -187,11 +188,25 @@ class Recorder:
         return spawn
 
     def spawned(self, what):
-        """A process whose execution is not recorded: the file depends on everything."""
-        if not self.building:
+        """A process whose execution is not recorded: the file depends on everything, unless a module outside the
+        repository started it while being imported (a package finding its libraries: the environment's)."""
+        if not self.building and not self.initializing():
             self.found["everything"].add(what)
 
+    def initializing(self) -> bool:
+        frame = sys._getframe(1)
+        while frame is not None:
+            file = self.file(frame.f_code.co_filename)
+            if file is not None and frame.f_code.co_filename != __file__:
+                return False
+            if file is None and frame.f_code.co_name == "<module>":
+                return True
+            frame = frame.f_back
+        return False
+
     def audit(self, event, args):
+        if not self.recording:      # (audit hooks stay installed until the interpreter ends)
+            return
         if event == "open":
             path, mode, flags = args
             if path is None or (file := self.path(path)) is None or self.machinery():
@@ -272,6 +287,7 @@ class Recorder:
 
     def part(self, status: int) -> dict:
         sys.monitoring.set_events(self.tool, 0)
+        self.recording = False
         found = {kind: sorted(values) for kind, values in self.found.items() if kind in ("functions", "imports",
                                                                                           "written", "trees",
                                                                                           "everything")}
