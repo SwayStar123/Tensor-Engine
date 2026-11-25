@@ -264,9 +264,10 @@ def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
     q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
     scores = g.contract(q, kv, over=hd, name="scores")
     masked = g.keymask(scores, "masked", "blocks", block=block)
-    out = g.attend(g.softmax(masked, "probs", mask="none"), kv, "attn")
+    probs = g.softmax(masked, "probs", mask="none")
+    out = g.attend(probs, kv, "attn")
     g.loss(g.linear(out, g.dim("out"), "head"))
     spans = extents(g)
-    for t in (masked, masked.producer.output, out):
+    for t in (masked, probs, out):
         assert spans[t] == spans[scores] and spans[t].sequence
     assert pulled(g, masked.producer, ALL) == [TOP]

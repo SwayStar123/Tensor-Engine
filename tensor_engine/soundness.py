@@ -195,7 +195,8 @@ def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first, its last;
     the first's first half of its last feature dim), the executed backward (autograd of `run`, at finite inputs: an
     upstream mask's -inf is a value no rule sees) reaches each input only at positions the pulled read ``may`` hold, at
-    every one it ``must`` that exists, and only within the feature parts it reads."""
+    every one it ``must`` that exists, and only within the feature parts it reads. Certainty is checked only where no
+    rule can know an input non-finite: a read through an input an upstream mask may make -inf must be ``unsure``."""
     from .index_maps import Reads, exactly, pulled
     op, out = site.op, site.run()
     if positions(op.output, out) != 2:

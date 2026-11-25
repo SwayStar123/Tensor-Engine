@@ -183,13 +183,18 @@ def layout_lead(t) -> tuple | None:
     if layout is None:
         return None
     lead = list(layout)
-    if "batch" in lead:
-        lead.remove("batch")
+    if (example := next((k for k, entry in enumerate(lead) if _example_axis(entry)), None)) is not None:
+        del lead[example]
     for dim in t.dims:
         if dim not in lead:
             return None
         lead.remove(dim)
     return ("mul", *lead)
+
+
+def _example_axis(entry) -> bool:
+    """Whether a layout entry is the example axis: "batch", or examples joined along it (a batch concat's sum)."""
+    return entry == "batch" or isinstance(entry, tuple) and entry[0] == "add" and all(map(_example_axis, entry[1:]))
 
 
 class Positions(NamedTuple):

@@ -10,7 +10,8 @@ Stage 2 A2 of P0.14: extents, counts and `on_sequence` are a forward pass over `
 `slice` reads are placed through attention (eps two-sided at the measured slopes). The read probe's every-position
 check refuted attention's values read at every key: under a key restriction a row reads only the keys it shows.
 Corrections, no golden moved: a pool's input is read at some positions (its last block may drop); a reduction without
-keepdim has no position axis (`FREE`).
+keepdim has no position axis (`FREE`). A traced batch concat's layout ("add" of batches) was read as a position
+count, so its extents raised an engine-bug mismatch: `counts.layout_lead` now takes it as the example axis.
 
 ## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
 

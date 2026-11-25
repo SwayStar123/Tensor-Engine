@@ -153,10 +153,23 @@ SKIPPED = {
 }
 
 
-def test_every_derived_output_extent_is_compared_with_execution():
-    """`check_extents` leaves out only outputs whose extent is not derived (no claim): none it derives is unprobed."""
-    unchecked = {(site.op.kind, soundness.unchecked_extent(site, site.op.output, site.run())) for site, _ in results()}
-    assert {why for _, why in unchecked} <= {None, "not derived"}, sorted(unchecked, key=str)
+# tensors whose extent `check_extents` cannot compare, by (kind, output or input, why): reported, so none is silent
+UNCHECKED_EXTENTS = {
+    *((kind, "output", "not derived") for kind in ("reshape", "spatial_pool", "spatial_transform", "unfold")),
+    ("linear", "output", "not derived"),            # a convolution's (channel-first) positions
+    *((kind, "input", "not derived") for kind in ("linear", "position_reduce", "reshape", "spatial_pool",
+                                                    "spatial_transform", "unfold")),
+}
+
+
+def test_the_extents_not_compared_with_execution_are_the_listed_ones():
+    unchecked = set()
+    for site, _ in results():
+        out = site.run()
+        for t, x in [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]:
+            if (why := soundness.unchecked_extent(site, t, x)) is not None:
+                unchecked.add((site.op.kind, "output" if t is site.op.output else "input", why))
+    assert unchecked == UNCHECKED_EXTENTS
 
 
 def test_the_skipped_probes_are_the_listed_ones():
@@ -229,6 +242,8 @@ PLANTED = [
         ("take", op.output.dims[0], op.inputs[0].dims[0], Fraction(1, 2), Fraction(1)),)),)))),
     ("index_map", "shortconv", "index_map", _plant(lambda op: IndexMap((Map(),), None))),     # a causal window
     ("index_map", "delta_rule", "index_map", _plant(lambda op: IndexMap((Map("prefix"),) * len(op.inputs), None))),
+    ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) + (Map(detached=True),) * (
+        len(op.inputs) - 1), None))),       # a blocks or top-k row read certain: it may show no key
     ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))),  # a causal
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
     ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks

@@ -7839,6 +7839,8 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == axis
+    # the traced position extents do not grow: a batch concat keeps the parts' 4, a positions one adds 2 and 3
+    assert extents(traced.graph)[concat.output].axis == (4 if axis == 0 else ("add", 2, 3))
     assert traced.graph.return_inputs[0].producer is concat
 
     model = Model(4)
@@ -7863,6 +7865,7 @@ def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
     traced = trace(Model, example, (4, 8), {"top": "BCHW", "bottom": "BCHW"}, check=True)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == 2
+    assert extents(traced.graph)[concat.output].axis is None      # axis 1 is the channels: no position axis derived
 
     model = Model(4)
     inputs = (torch.randn(3, 3, 4, 7), torch.randn(3, 3, 2, 7))
@@ -7883,7 +7886,9 @@ def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
             return torch.cat((y[:1], y[1:]), dim=0)
 
     traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True)
-    assert next(op for op in traced.graph.ops if op.kind == "concat").attrs["physical_axis"] == 0
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == 0
+    assert extents(traced.graph)[concat.output].axis is None      # the batch slices' positions are not derived
 
     model = Model(4)
     inputs = (torch.randn(7, 5, 3),)

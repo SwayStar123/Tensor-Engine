@@ -248,8 +248,8 @@ def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
         if not building:
             raise ValueError(f"{op.output.name}: its {op.kind} rule's position count {rule.scale} is not its recorded "
                              f"layout's {layout.scale} (an engine bug)")
-        count = None
-    elif count is None:
+        return Extent(axis, None, sequence)        # its layout not final: not read
+    if count is None:
         count = recorded
     return Extent(FREE if count == POSITION_FREE else _recorded_axis(op.output) if axis is None else axis, count,
                   sequence)

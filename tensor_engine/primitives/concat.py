@@ -129,10 +129,9 @@ class Concat(Gather, Primitive):
         # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
         n = len(op.inputs)
         if op.attrs["along"] == "positions":
-            axis = _joined_axis(op, _rank(op.inputs[0]))
-            if axis == 1:
+            if _joined_axis(op, _rank(op.inputs[0])) == 1:
                 return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
-            return IndexMap((Map("gather" if axis is None else "identity", "part"),) * n, None)
+            return IndexMap((Map(keys="part"),) * n, None)
         placed = _placed(op)
         if placed is None:
             return IndexMap((Map(),) * n)
@@ -434,13 +433,13 @@ class Concat(Gather, Primitive):
         return out
 
 
-def _joined_axis(op, rank: int | None) -> int | None:
-    """The lead axis a positions concat joins, its parts of ``rank`` axes: recorded, else a pairwise part's keys (2:
-    (batch, queries, keys, *dims)) or the positions (1); None where a negative axis's place is not known."""
+def _joined_axis(op, rank: int) -> int:
+    """The lead axis a positions concat joins, its parts of ``rank`` axes: recorded (a negative one counted from the
+    rank), else a pairwise part's keys (2: (batch, queries, keys, *dims)) or the positions (1)."""
     axis = op.attrs.get("physical_axis")
     if axis is None:
         return 2 if rank == 3 + len(op.output.dims) else 1
-    return axis if axis >= 0 else None if rank is None else axis + rank
+    return axis % rank
 
 
 def _rank(t) -> int:

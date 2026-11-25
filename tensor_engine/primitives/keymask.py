@@ -108,9 +108,10 @@ class Keymask(Primitive):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
     def index_map(self, op):
-        # masks keys of each query by a position table; a blocks mask hides every key from its first block's queries; a
-        # selector sends no gradient (`backward_zero`)
-        scores = Map(unsure=op.attrs["mode"] == "blocks")
+        # masks keys of each query by a position table: only a window always shows a query its own key (a blocks mask
+        # hides every key from its first block's queries, a top-k one every key a selector row holds none finite of);
+        # a selector sends no gradient (`backward_zero`)
+        scores = Map(unsure=op.attrs["mode"] != "window")
         return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
 
     def axis_links(self, op):
