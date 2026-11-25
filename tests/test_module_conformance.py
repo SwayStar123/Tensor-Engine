@@ -12,12 +12,14 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
+from tensor_engine.exponents import ONE
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
                                            usable_roles)
 from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
+from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change, _corresponds,
                                     _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
@@ -388,6 +390,39 @@ def test_a_class_zero_at_init_has_its_decay_listed_unchecked_and_the_others_meas
     traced, result = _conformance(OffsetGain, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
     assert result.unchecked["width"][("decay", "weight")] == "zero at init: the first step has no weight to decay"
     assert {c.name for c in result["width"] if c.quantity == "decay"} == {"up.weight", "down.weight"}
+
+
+class ZeroBiasResidualMLP(nn.Module):
+    """A residual ReLU MLP of fixed hidden width whose biases are zero at init (as `torch_bridge` initialises them)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.stem, self.head = nn.Linear(16, width, bias=False), nn.Linear(width, 2, bias=False)
+        self.up, self.down = nn.Linear(width, 16), nn.Linear(16, width)
+        for bias in (self.up.bias, self.down.bias):
+            nn.init.zeros_(bias)
+
+    def forward(self, x):
+        h = self.stem(x)
+        return self.head(h + self.down(torch.relu(self.up(h))))
+
+
+def test_rows_downstream_of_a_zero_init_bias_are_compared_at_their_first_pass_size():
+    """The derivation reads a zero-init bias at its grown size (O(1) under Adam), above up's n^-1/2 output; the first
+    pass, which the forward and gradient rows measure, has the bias zero: relu and down's output at n^-1/2, down's
+    gradient (relu times its output gradient) at n^-3/2 (`onset.init_reading`)."""
+    traced = trace(ZeroBiasResidualMLP, EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive_for(traced.graph, ADAM)
+    first = init_reading(derivation)
+    assert derivation.forward["relu"] == ONE
+    assert first.forward["relu"] == first.forward["down.weight"] == Mono.of(width="-1/2")
+    assert first.params["down.weight"].grad == Mono.of(width="-3/2")
+    result = module_conformance(ZeroBiasResidualMLP, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                seeds=MODULE_SEEDS)
+    rows = {("forward", "relu"): -0.5, ("forward", "down.weight"): -0.5, ("param", "down.weight"): -1.5}
+    checks = [c for c in result["width"] if (c.quantity, c.name) in rows]
+    assert {(c.quantity, c.name): c.engine for c in checks} == pytest.approx(rows)
+    assert off(checks, MODULE_SIZES) == []
 
 
 class FlooredLM(nn.Module):

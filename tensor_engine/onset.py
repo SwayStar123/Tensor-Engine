@@ -36,7 +36,7 @@ from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward
                               pairwise_contractions, passes)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
-                    InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
+                    InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
 
 
 class NoLimit(DerivationError):
@@ -906,6 +906,29 @@ def init_forward(derivation) -> dict[str, Scale | None]:
     a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
     forward = _forward_at(derivation, now, a, set(zero), {t for t, z in exact.items() if not z})
     return {t: None if exact[t] else v for t, v in forward.items()}
+
+
+def init_reading(derivation):
+    """``derivation``'s forward, gradient and parameter-gradient rows at init under `GradientScale.INIT`: each
+    `zero_init_params` one exactly zero (its grown part times zeta^-1 on a fresh axis of its own), each row its limit
+    zeta -> infinity (`_vanishing`; None where it vanishes: exactly zero at init). Raises `NoLimit` where a row has
+    none."""
+    zero = zero_init_params(derivation)
+    a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
+    if not zero and a == derivation.assumptions:
+        return derivation
+    zetas = {p: f"zero[{p}]" for p in zero}
+    at = {p: replace(s, grown=s.grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
+          for p, s in derivation.scales.items()}
+    with provenance.scoped(provenance.zero_set(derivation)):
+        e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors)
+    axes = set(zetas.values())
+
+    def limit(v):
+        return None if v is None else _vanishing(v, axes)[0]
+    return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
+                   grad={t: limit(v) for t, v in e.grad.items()},
+                   params={p: replace(r, grad=limit(r.grad)) for p, r in e.params.items()})
 
 
 def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict[str, Scale] | None = None) -> Orders:
