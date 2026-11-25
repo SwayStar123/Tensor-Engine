@@ -568,8 +568,13 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
-An integration train runs the full suite once, on its frozen merged head, as twelve machines (I = 1, ..., 12), each
-after `python tools/lean_cache.py build` (warm cache):
+An integration train runs, on its frozen merged head, the test files the newest master dependency map selects (all
+markers; below): the commands below with `--select-from-map MAP` in place of `--write-file-times` and
+`--expect-failure`. Every third train, and a train whose newest map is older than its last full run, runs the full suite
+instead, as do the nightly runs on master, which also refresh the map (`--dep-map map_I.json` per machine, merged with
+`python tools/test_select.py --merge MAP map_1.json ... map_12.json`). Three bounds a miss the stated assumptions let
+through to two trains when trains outpace nightlies. The full suite runs as twelve machines (I = 1, ..., 12), each after
+`python tools/lean_cache.py build` (warm cache):
 
 ```bash
 PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest --shard I/12 -n 4 --dist loadfile --basetemp=<dir> \
@@ -608,6 +613,18 @@ tests, tools and experiments; an engine edit selects nearly every file (imports 
 modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
 preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
 reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
+
+The dependency map (`tests/dep_map.py`) is recorded by an ordinary run on a clean tree with `--dep-map OUT`: per test
+file, the functions it ran, the files it read, checked or listed, the modules it imported, the broad fixtures it used
+and the processes it started (a process other than `lake` / `lean` makes it depend on everything), plus what each
+module's import ran or read; between files, caches and the repository modules' state are reset so no file reads another
+file's results. `--select-from-map MAP` (and `python tools/test_select.py --map MAP`, which prints each file's reason)
+selects, for the change from the map's commit to the working tree: the files that ran a function whose body changed;
+for a change outside function bodies (module-level code, a signature, a class body, a docstring), every file reaching
+the module through module-level imports; the readers of a changed file and the listers of a directory whose members
+changed; changed, new and incompletely mapped test files; and everything when the environment (interpreter,
+distributions, `lake`, PYTHONHASHSEED, TE_*) or a `test_select.EVERYTHING` input changed. Its residual assumptions are
+in `tests/dep_map.py`'s docstring; `tools/dep_map_mutation.py` checks the rule against injected faults.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts

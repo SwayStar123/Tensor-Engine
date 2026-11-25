@@ -235,9 +235,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
 - **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean" --replicas reduced`) plus every touched or
   added test file in full (slow tests included, `--replicas reduced`), at the final head; paste the real summary lines,
-  with the header's `frontier replicas:` line, into the PR. The full suite (`python -m pytest -n auto --dist loadfile`,
-  default `--replicas full`) runs once per integration train, at its final head; a task whose file says to run it, or
-  that changes a frontier replica, does too.
+  with the header's `frontier replicas:` line, into the PR. An integration train runs, at its final head, the test files
+  the newest master dependency map selects (`--select-from-map MAP`, default `--replicas full`); every third train, the
+  nightly master run (which refreshes the map) and a task whose file says so, or that changes a frontier replica, run
+  the full suite (`python -m pytest -n auto --dist loadfile`). README "Running the tests" has the rule.
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**

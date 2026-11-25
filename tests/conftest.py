@@ -22,6 +22,8 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -m "not lean"                           # no Lean toolchain needed
     python -m pytest --shard 2/3 ...                         # machine 2 of 3: whole files balanced by file_times.json
     python -m pytest -n 4 --dist loadfile --write-file-times   # refresh both tables from a complete run or shard
+    python -m pytest -n 4 --dist loadfile --dep-map OUT        # also record the dependency map (tests/dep_map.py)
+    python -m pytest -n 4 --dist loadfile --select-from-map MAP   # only the files a change since MAP's commit reaches
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 `--write-file-times` records durations by test class in `file_times.json` and Linux per-file peak RSS in
 `file_memory.json`. With `--dist loadfile`, files above one worker's share of `--memory-budget GiB` (Linux default:
