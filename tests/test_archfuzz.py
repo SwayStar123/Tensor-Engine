@@ -341,7 +341,7 @@ def test_the_fixed_seed_subset_passes(seed):
 
 
 @pytest.mark.parametrize("fixture", fixtures.FIXTURES, ids=lambda f: f.name)
-def test_a_fixture_is_a_well_typed_module_of_one_stem_and_readout(fixture):
+def test_a_fixture_builds_and_runs_and_its_rewrite_class_exists(fixture):
     """The fix leads' repros build and run; their outcomes are theirs to pin, with their fixes."""
     spec = synth.from_json(fixture.spec)
     case = synth.case(spec)

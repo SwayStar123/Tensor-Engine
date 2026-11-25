@@ -4,7 +4,7 @@
     python -m experiments.archfuzz.null --out results/archfuzz/null --controls results/archfuzz/master
 
 Null: architectures drawn from the model zoo's plain families (`FAMILIES`: MLP, GPT, CNN, whose conformance the
-repository's tests assert at their defaults; Llama is left out, its RoPE miss is listed in `tests/known_misses.py`),
+repository's tests assert at their defaults; Llama is left out: #426 reports a RoPE gradient miss on it),
 each a distinct configuration with its own seeds. The unit of inference is one architecture: the deployed procedure
 (`gate.referee` under every optimizer in the fuzzer's order, later looks conditional and shared as in `run.stages`)
 fires on it if any optimizer's run is a miss. Units alternate between a selection and a holdout half. The band is the
