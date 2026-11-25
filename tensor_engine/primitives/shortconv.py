@@ -42,7 +42,7 @@ TAP_INDEPENDENCE = Stated(
     "a short convolution's random taps are independent of the windows they sum at init: exact for its input (the "
     "taps are drawn independently of the data and of earlier layers), so the window's terms are pairwise "
     "orthogonal. Checked at init at the base build on the sampled rows: the per-tap terms' correlations across "
-    "independent seeds stay within their sign-flip null (`premise_checks.uncorrelated_terms`)",
+    "independent seeds have mean 0 pair by pair, or hold by a row-flip symmetry of the init law (`premise_checks.uncorrelated_terms`)",
     check=UNCORRELATED_TERMS, remainder=TAP_GRADIENT_INDEPENDENCE)
 
 SIGMA, GROWN = linear.SIGMA, linear.GROWN

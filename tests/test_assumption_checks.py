@@ -897,8 +897,35 @@ def test_correlations_of_zero_coordinates_are_not_read():
     unmeasured = {}
     tests, partial = premise_checks._correlation_tests({("zero", 0): [zero, zero], ("one", 0): [one, one]}, unmeasured)
     assert set(unmeasured) == {"zero"} and "no correlation is read" in unmeasured["zero"]
-    assert set(tests) == {("one", 0)} and partial == {"one": "4 of 12 coordinates are zero over a block's sampled "
-                                                             "rows: their correlations are not read"}
+    assert set(tests) == {("one", 0, 0, 1)}
+    assert partial == {"one": "4 of 12 coordinates are zero over a block's sampled rows: their correlations are not read"}
+
+
+def test_a_row_flip_symmetry_is_derived_only_from_a_sign_symmetric_matrix_draw():
+    """A linear output's coordinates along its rows: each row's sign flip is a symmetry of its Gaussian draw, so
+    derived; an expand's copies or a zero-initialised matrix derive nothing."""
+    g = Graph()
+    d_in, n, two = g.dim("in"), g.dim("hidden", width=1), g.dim("two")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "W")
+    copied = g.expand(h, (n, two), "copied", new=(1,))
+    zero = g.linear(h, n, "Z", zero_init=True)
+    g.loss(g.linear(g.add(g.contract(copied, copied, over=(two,), name="c"), zero, "sum"), d_in, "W_out"))
+    assert premise_checks.row_flip(h, [n]).startswith(f"{h.name} = W applied: a row's sign flip")
+    assert premise_checks.row_flip(copied, [two]) is None
+    assert premise_checks.row_flip(zero, [n]) is None
+
+
+def test_a_derived_site_holds_with_no_sample_and_others_are_tested(monkeypatch):
+    """Where every operand's coordinates carry a row-flip symmetry the site is held exactly and nothing is sampled;
+    the copied coordinates, which carry none, are tested and refute."""
+    model = shipped(uncorrelated._copied_along_two(), {"vocab": 32, "d": 16, "half": 8, "two": 2}, {},
+                    inputs_are_data=True)
+    assert uncorrelated_coordinates(model).outcomes == {"scores": Outcome.REFUTED}
+    monkeypatch.setattr(premise_checks, "row_flip", lambda t, dims: f"{t.name}: a row flip")
+    monkeypatch.setattr(ShippedModel, "executions", lambda *args: pytest.fail("a derived site sampled"))
+    found = uncorrelated_coordinates(model)
+    assert found.outcomes == {"scores": Outcome.HELD} and not found.margins
+    assert set(found.derived["scores"].split("; ")) == {"q: a row flip", "k: a row flip"}
 
 
 def test_a_value_mapped_op_with_no_layer_read_is_unmeasured(monkeypatch):

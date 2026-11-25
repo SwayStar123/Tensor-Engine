@@ -861,8 +861,8 @@ UNCORRELATED_COORDINATES = Stated(
     "ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry "
     "at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not "
     "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived. "
-    "Checked at init at the base build on the sampled rows: their correlations across independent seeds do not align "
-    "beyond independent sign-symmetric coordinates (`premise_checks.uncorrelated_coordinates`)",
+    "Checked at init at the base build on the sampled rows: each pair's correlations across independent "
+    "seeds have mean 0, or hold by a row-flip symmetry of the init law (`premise_checks.uncorrelated_coordinates`)",
     check=Check("uncorrelated_coordinates"), remainder=UNCORRELATED_COORDINATES_BEYOND_SAMPLE)
 
 

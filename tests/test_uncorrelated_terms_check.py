@@ -15,7 +15,7 @@ from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.route import MOE_BASE, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
-from tensor_engine.premise_checks import CHECKS, term_sites, correlation_test, uncorrelated_terms
+from tensor_engine.premise_checks import CHECKS, pair_tests, term_sites, uncorrelated_terms
 from tensor_engine.validate import ERROR_RATE, NO_COPY, ShippedModel
 from tests.premise_fixtures import shipped
 
@@ -54,22 +54,25 @@ def test_each_statement_is_checked_and_its_remainder_stated_beside_it():
 
 
 def test_the_null_fires_at_most_at_the_level():
-    """Independent standard normal terms (8 seeds, 4 terms, 16 blocks of 32 rows): refuted at most at the level, three
-    binomial sds over it; a term copying another refutes every trial."""
+    """Independent standard normal terms (the check's seeds, 4 terms, 16 blocks of 32 rows), each pair tested at the
+    level split over the 6 pairs: refuted at most at the level, three binomial sds over it; a term copying another
+    refutes every trial."""
     rng = np.random.default_rng(0)
+    seeds = uncorrelated_terms.__kwdefaults__["seeds"]
+    level = ERROR_RATE / 6
 
-    def correlations(copied):
-        x = rng.standard_normal((8, 16, 32, 4))
+    def refuted(copied):
+        x = rng.standard_normal((seeds, 16, 32, 4))
         if copied:
             x[..., 1] = x[..., 0]
         gram = np.einsum("sbri,sbrj->sbij", x, x)
         scale = np.sqrt(np.einsum("sbii->sbi", gram))
         c = gram / (scale[..., :, None] * scale[..., None, :])
         c[..., range(4), range(4)] = 0
-        return c
-    refuted = sum(correlation_test(correlations(False)).p_value(ERROR_RATE) < ERROR_RATE for _ in range(TRIALS))
-    assert refuted / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert all(correlation_test(correlations(True)).p_value(ERROR_RATE) < ERROR_RATE for _ in range(20))
+        return any(test.p_value(level) < level for test in pair_tests(c, scale > 0).values())
+    fired = sum(refuted(False) for _ in range(TRIALS))
+    assert fired / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
+    assert all(refuted(True) for _ in range(20))
 
 
 @pytest.mark.parametrize("kind", sorted(DEFAULTS))
@@ -106,8 +109,8 @@ def test_members_drawn_alike_refute_exactly_their_route(monkeypatch):
 def test_undeclared_inputs_and_too_few_seeds_are_unmeasured_or_inconclusive():
     found = uncorrelated_terms(_shipped("position_reduce", declared=False))
     assert not found.margins and set(found.unmeasured) == {"mean"}
-    with pytest.raises(ValueError, match="at least 2"):
-        uncorrelated_terms(_shipped("route"), seeds=1)
+    with pytest.raises(ValueError, match="at least 1 seed"):
+        uncorrelated_terms(_shipped("route"), seeds=0)
     two = uncorrelated_terms(_shipped("route"), seeds=2)
     assert set(two.inconclusive) == {"routed"} and not two.refuted
 

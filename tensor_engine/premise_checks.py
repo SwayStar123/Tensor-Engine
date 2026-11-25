@@ -43,7 +43,8 @@ from .param_geometry import LOOKUP_ENCODINGS, is_lookup_input, slice_bounds
 from .parts import GRADIENT_FREE_SLICE, LOSS_INVARIANT_SLICE, gradient_free_parts, slices_of
 from .precision.rounding import NORMAL_RANGE, rounding_noise
 from .primitives import of
-from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, mapped_parameter, weight_std, weights_logits
+from .primitives.base import (OUTPUT, PARAM, Sums, UndeclaredSums, mapped_parameter, sign_symmetric_draw,
+                              weight_std, weights_logits)
 from .primitives.delta_rule import gate_laws
 from .primitives.hyper_residual import FIXED_MIXING
 from .primitives.norm import NORM_STATISTIC_AT_MEAN, attenuated_rows, needed_entries
@@ -2676,64 +2677,59 @@ def _unread_pairs(live: np.ndarray) -> tuple[str, bool] | None:
             "correlations are not read"), False
 
 
-def correlation_test(correlations) -> Randomisation:
-    """The `Randomisation` of sum_b ||sum_s C_sb||_F^2 over off-diagonal correlation matrices C_sb of K coordinates
-    (seed s, block b: an execution's entry of the other axes) under independent sign flips of each seed's coordinates,
-    one per coordinate over all its seed's blocks (they share the seed's sources, so they flip together): the null of
-    independent seeds whose law is invariant under flipping a coordinate. Its cross-seed products have mean ||E
-    C_b||_F^2: a correlation of either sign raises it. Its alternative: the seeds' correlations under random flips, one
-    pair (uniform over the pairs) correlated ALTERNATIVE - 1 more in every block (the pair's sum's second moment times
-    ALTERNATIVE), each sample tested against its own flips: flipping its seeds by g sums them as the null flip g, the
-    planted pair weighted by the agreement of g's and its own flips of the pair."""
-    c = np.asarray(correlations, dtype=np.float64)
-    seeds, blocks, k = c.shape[0], c.shape[1], c.shape[-1]
-    cross, summed, rho = np.einsum("sbij,rbij->srij", c, c), c.sum(1), ALTERNATIVE - 1
-    chunk = max(1, 2 ** 22 // (seeds * k * k))
+def pair_tests(correlations, live) -> dict:
+    """Per coordinate pair (i < j) of K nonzero over every seed's blocks (``live``, per seed, block and coordinate),
+    the `mean_test` of its per-seed correlation (``correlations`` (seeds, blocks, K, K): its blocks' mean, within
+    [-1, 1]) against a mean of 0, two-sided, the seed the unit (its blocks share its init); alternative: a correlation
+    `ALTERNATIVE` - 1, the pair's sum's second moment times ALTERNATIVE."""
+    c, read = np.asarray(correlations, dtype=np.float64), np.asarray(live).all((0, 1))
+    per_seed, seeds = c.mean(1), c.shape[0]
+    return {(i, j): mean_test(per_seed[:, i, j], [(-1.0, 1.0)] * seeds, [ALTERNATIVE - 1] * seeds, 2)
+            for i, j in itertools.combinations(range(c.shape[-1]), 2) if read[i] and read[j]}
 
-    def statistics(signs):      # per flip (n, seeds, K): sum_b ||sum_s C_sb||^2 and sum_b sum_s C_sb, flipped
-        found = []
-        for start in range(0, len(signs), chunk):
-            part = signs[start:start + chunk]
-            f = part[:, :, :, None] * part[:, :, None, :]
-            found.append((np.einsum("nsij,nrij,srij->n", f, f, cross), np.einsum("nsij,sij->nij", f, summed)))
-        return tuple(np.concatenate(part) for part in zip(*found))
 
-    def power(level):
-        rng = np.random.default_rng(1)
-        flips, drawn = _signs(rng, _null_draws(level, 0), seeds, k), _signs(rng, POWER_DRAWS, seeds, k)
-        first = rng.integers(0, k, POWER_DRAWS)
-        second = (first + rng.integers(1, k, POWER_DRAWS)) % k
-        (t_null, y_null), (t_drawn, y_drawn) = statistics(flips), statistics(drawn)
-        rejected = 0
-        for r, (i, j) in enumerate(zip(first, second)):
-            agree = (flips[:, :, i] * flips[:, :, j]) @ (drawn[r, :, i] * drawn[r, :, j])
-            null = t_null + 4 * rho * agree * y_null[:, i, j] + 2 * blocks * (rho * agree) ** 2
-            observed = t_drawn[r] + 4 * rho * seeds * y_drawn[r, i, j] + 2 * blocks * (rho * seeds) ** 2
-            rejected += _p_value(observed, null) < level
-        return rejected / POWER_DRAWS
-    return Randomisation(float(cross.sum()), lambda rng, n: statistics(_signs(rng, n, seeds, k))[0],
-                         seeds * seeds * k * k, power)
+def row_flip(t, dims: Sequence[Dim]) -> str | None:
+    """Why flipping one entry of tensor ``t`` along ``dims`` is an exact symmetry of the init law, negating that
+    entry alone (None: not derived): its producer applies a matrix (`Primitive.applies_matrix`, linear in it) whose
+    rows those dims index, drawn sign-symmetric and independent per row (`sign_symmetric_draw`: Gaussian, uniform or
+    orthogonal, each invariant under a row's sign flip), and which no input of the producer reads."""
+    op = t.producer
+    if op is None or not of(op).applies_matrix(op) or not sign_symmetric_draw(op) or op.value_mapped:
+        return None
+    rows = op.param.in_dims if of(op).param_transposed(op) else op.param.out_dims
+    if not set(dims) <= set(rows) or op.param.name in upstream_params(list(op.inputs)):
+        return None
+    return (f"{t.name} = {op.param.name} applied: a row's sign flip, a symmetry of its sign-symmetric draw, negates "
+            f"its entries along {', '.join(d.name for d in dims)} alone, so their cross moments vanish exactly")
+
+
+# a coordinate or term pair's seeds (`pair_tests`): at the alternative (a correlation 1/2, no spread) the mean of the
+# half and full stakes' capitals is (1.25^n + 1.5^n) / 2, 2.2e5 at 32, a level down to 1e-5 (two-sided); a copy
+# (correlation 1) reaches (1.5^n + 2^n) / 2 > 2e9
+PAIR_SEEDS = 32
 
 
 @checks(UNCORRELATED_COORDINATES.check)
-def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = 8,
+def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = PAIR_SEEDS,
                              first_seed: int = 0) -> CheckReading:
     """`provenance.UNCORRELATED_COORDINATES` checked at init: per op stating it, per operand it reads so
-    (`provenance.rotated_reads`), its coordinates' correlation matrices along the read axis over the sampled rows, per
-    seed and per execution and entry of its other feature axes (`_coordinate_correlations`), against independent seeds
-    whose law is invariant under flipping a coordinate (`correlation_test`; a copy correlates two coordinates fully in
-    every seed); margin p / level, an op's the least of its operands'. Within one seed rows and blocks share the init,
-    so correlations are compared only across seeds. Read where the inputs are evidence about the user's data
-    (`model.undeclared`)."""
-    if seeds < 2:
-        raise ValueError(f"uncorrelated_coordinates compares correlations across seeds: at least 2, not {seeds}")
+    (`provenance.rotated_reads`), held exactly where a row's sign flip is a symmetry of the operand's init law
+    (`row_flip`), else its coordinates' correlation matrices along the read axis over the sampled rows, per seed and
+    per execution and entry of its other feature axes (`_coordinate_correlations`), each pair's seed means of mean 0
+    (`pair_tests`; a copy correlates two coordinates fully at every seed); margin p / level over every pair tested, an
+    op's the least of its operands'. Read where the inputs are evidence about the user's data (`model.undeclared`)."""
+    if seeds < 1:
+        raise ValueError(f"uncorrelated_coordinates reads the correlations of at least 1 seed, not {seeds}")
     d, graph = model.derivation, model.derivation.graph
     stated = _of(d.stated, UNCORRELATED_COORDINATES.check)
     with scoped(zero_set(d)):
         reads = provenance.rotated_reads(graph, zero_set(d)) if stated else []
     ops = {r.op: graph.tensors[r.op].producer for r in reads}
     unmeasured = {name: why for name, op in ops.items() if (why := model.undeclared(op)) is not None}
-    reads = [r for r in reads if r.op not in unmeasured]
+    flips = {r: row_flip(ops[r.op].inputs[r.operand], [ops[r.op].inputs[r.operand].dims[r.axis]]) for r in reads}
+    derived = {name: "; ".join(why for r, why in flips.items() if r.op == name) for name in ops
+               if all(flips[r] for r in reads if r.op == name)}
+    reads = [r for r in reads if r.op not in unmeasured and not flips[r]]
     blocks: dict = {(r.op, r.operand): [] for r in reads}
     for seed in _seeds(first_seed, seeds, reads):
         executed = _executions(model, [ops[r.op] for r in reads], seed)
@@ -2745,16 +2741,17 @@ def uncorrelated_coordinates(model: ShippedModel | UserModule, *, seeds: int = 8
                 read = [_coordinate_correlations(xs[r.operand], t, r.axis) for xs, _, _ in runs]
                 blocks[r.op, r.operand].append(tuple(np.concatenate(found) for found in zip(*read)))
     tests, partial_reads = _correlation_tests(blocks, unmeasured)
-    margins, inconclusive, reads = _by_site(*_tested(tests), _keys(tests), {key: len(blocks[key]) for key in tests})
+    margins, inconclusive, reads = _by_site(*_tested(tests), _keys(tests), {key: tests[key].units for key in tests})
     return CheckReading(UNCORRELATED_COORDINATES.check, dict.fromkeys(ops, stated), margins, unmeasured,
-                        partial_reads, tested=True, inconclusive=inconclusive, reads=reads)
+                        partial_reads, tested=True, inconclusive=inconclusive, reads=reads,
+                        derived={name: why for name, why in derived.items() if name not in unmeasured})
 
 
 def _correlation_tests(blocks: Mapping, unmeasured: dict) -> tuple[dict, dict]:
-    """(per (site, key) of ``blocks`` (its seeds' (correlations, nonzero coordinates), `_correlations`), its
-    `correlation_test` over the seeds read; per site some of whose correlations are not read (`_unread_pairs`), why). A
-    site some seed left unread is tested on the others (what they refute stands); one with no correlation read, or
-    seeds of different shapes, is not: ``unmeasured`` gets why."""
+    """(per (site, key, i, j) of ``blocks`` (per (site, key) its seeds' (correlations, nonzero coordinates),
+    `_correlations`), its pair's `pair_tests` over the seeds read; per site some of whose correlations are not read
+    (`_unread_pairs`), why). A site some seed left unread is tested on the others (what they refute stands); one with no
+    correlation read, or seeds of different shapes, is not: ``unmeasured`` gets why."""
     tests, partial_reads = {}, {}
     for (name, key), found in blocks.items():
         if not found:
@@ -2768,15 +2765,15 @@ def _correlation_tests(blocks: Mapping, unmeasured: dict) -> tuple[dict, dict]:
             continue
         if unread is not None:
             partial_reads.setdefault(name, unread[0])
-        tests[name, key] = correlation_test(c)
+        tests |= {(name, key, *pair): test for pair, test in pair_tests(c, live).items()}
     return tests, partial_reads
 
 
 def _keys(tests: Mapping) -> dict[str, list]:
-    """Per site of ``tests`` (by (site, key)), its keys."""
+    """Per site of ``tests`` (keyed by site first), its keys."""
     out: dict[str, list] = {}
-    for name, key in tests:
-        out.setdefault(name, []).append((name, key))
+    for key in tests:
+        out.setdefault(key[0], []).append(key)
     return out
 
 
@@ -3003,8 +3000,27 @@ def _term_correlations(terms: torch.Tensor, t) -> tuple[np.ndarray, np.ndarray]:
         math.prod(terms.shape[a] for a in axes), -1, terms.shape[0]))
 
 
+def _term_flip(op, located) -> str | None:
+    """Why flipping one term of ``op``'s sum (`Primitive.summed_terms`: (slot, axes)) is an exact symmetry of the init
+    law: its terms are the output from one slice of its matrix parameter (linear in it, its draw invariant under a
+    row's or column's sign flip) or of an input (`row_flip`) along the summed axes; None: not derived (its output's own
+    entries, or no such draw)."""
+    slot, axes = located
+    if slot == OUTPUT:
+        return None
+    if slot != PARAM:
+        t = op.inputs[slot]
+        return row_flip(t, [t.dims[len(t.dims) + a] for a in axes])
+    if (not of(op).applies_matrix(op) or not sign_symmetric_draw(op)
+            or op.param.name in upstream_params(list(op.inputs))):
+        return None
+    return (f"{op.output.name} is linear in {op.param.name}, a sign-symmetric draw no input reads: a slice's sign flip "
+            "negates its term alone, so the terms' cross moments vanish exactly")
+
+
 @checks(UNCORRELATED_TERMS)
-def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, first_seed: int = 0) -> CheckReading:
+def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = PAIR_SEEDS,
+                       first_seed: int = 0) -> CheckReading:
     """The init orthogonality of a sum's terms checked at init (`term_sites`): per op stating it, the terms its
     primitive locates (`Primitive.summed_terms`) executed through the shipped op (`_executed_terms`), their correlation
     matrices over the sampled rows per seed, execution and output entry (`_term_correlations`), against independent
@@ -3014,11 +3030,11 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
     later terms read earlier ones (a depth stack's entries). An op read coherent at init along every summed dim
     (`rules.coherent_dims`) takes nothing orthogonal, and along some its orthogonal part is not separated: either is
     unmeasured. Read on the forward alone, where the inputs are evidence about the user's data (`model.undeclared`)."""
-    if seeds < 2:
-        raise ValueError(f"uncorrelated_terms compares correlations across seeds: at least 2, not {seeds}")
+    if seeds < 1:
+        raise ValueError(f"uncorrelated_terms reads the correlations of at least 1 seed, not {seeds}")
     d = model.derivation
     premises = term_sites(d)
-    sites, unmeasured = {}, {}
+    sites, unmeasured, derived = {}, {}, {}
     for op in premises:
         coherent = set(coherent_dims(op, d.assumptions)) - {AVERAGED}
         located = of(op).summed_terms(op)
@@ -3030,7 +3046,9 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
             why = "its primitive locates no terms (`Primitive.summed_terms`)"
         if why is None and located[0] == PARAM and op.value_mapped:
             why = "its parameter is read through a value-changing map: the output is not linear in it"
-        if why is None:
+        if why is None and (flip := _term_flip(op, located)):
+            derived[op.output.name] = flip
+        elif why is None:
             sites[op] = located
         else:
             unmeasured[op.output.name] = why
@@ -3054,9 +3072,9 @@ def uncorrelated_terms(model: ShippedModel | UserModule, *, seeds: int = 8, firs
         for key, found_blocks in drawn.items():
             blocks.setdefault(key, []).append(tuple(np.concatenate(part) for part in zip(*found_blocks)))
     tests, partial_reads = _correlation_tests(blocks, unmeasured)
-    margins, inconclusive, reads = _by_site(*_tested(tests), _keys(tests), {key: len(blocks[key]) for key in tests})
+    margins, inconclusive, reads = _by_site(*_tested(tests), _keys(tests), {key: tests[key].units for key in tests})
     return CheckReading(UNCORRELATED_TERMS, _named(premises), margins, unmeasured, partial_reads, tested=True,
-                        inconclusive=inconclusive, reads=reads)
+                        inconclusive=inconclusive, reads=reads, derived=derived)
 
 
 def load_dispersion(index: torch.Tensor, members: int) -> float:

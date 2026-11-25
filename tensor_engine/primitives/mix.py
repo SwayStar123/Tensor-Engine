@@ -50,7 +50,7 @@ ORTHOGONAL_TERMS = Stated(
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be. Checked at init at the base build on the sampled "
-    "rows: the terms' correlations across independent seeds stay within their sign-flip null "
+    "rows: the terms' correlations across independent seeds have mean 0 pair by pair, or hold by a row-flip symmetry of the init law "
     "(`premise_checks.uncorrelated_terms`)", check=UNCORRELATED_TERMS, remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
 
 STREAM_MOMENTS = Stated(

@@ -266,8 +266,8 @@ def test_undeclared_inputs_and_too_few_seeds_are_unmeasured_or_inconclusive(mode
         found = check(model)
         assert not found.margins and set(found.unmeasured) == _sites(modern, check)
     assert all("not declared" in why for why in uncorrelated_copy_gradients(model).unmeasured.values())
-    with pytest.raises(ValueError, match="at least 2"):
-        uncorrelated_coordinates(model, seeds=1)
+    with pytest.raises(ValueError, match="at least 1 seed"):
+        uncorrelated_coordinates(model, seeds=0)
     one = uncorrelated_copy_gradients(ShippedModel(modern, ADAM, BASE, STACK, inputs_are_data=True), seeds=1)
     read = _read_sites(modern, uncorrelated_copy_gradients)
     assert set(one.inconclusive) == read and all(why.startswith("not rejected at power 0.00")

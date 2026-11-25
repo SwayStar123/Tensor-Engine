@@ -179,11 +179,13 @@ CASES = {
 }
 POWERED = [statistic for statistic in LAW_TESTS if statistic != "anisotropy"]     # anisotropy's is `CASES`'
 # per check reading its seeds by `mean_test`: its sides and a seed's bounds (a copy excess's: two executions of two
-# copies; a coherence's: 16 units per example; a ratio's or dispersion's excess over 1: unbounded above)
+# copies; a coherence's: 16 units per example; a ratio's or dispersion's excess over 1: unbounded above; a
+# coordinate or term pair's correlation, `pair_tests`)
 MEAN_SITES = {"uncorrelated_writes": (2, (-1.0, 1.0)), "writes_across_blocks": (2, (-1.0, 1.0)),
               "uncorrelated_copy_gradients": (2, (-2.0, 2.0)), "common_copy_part": (1, (-2.0, 2.0)),
               "use_sum_noncancellation": (1, (-1.0, 15.0)), "spread_attention": (1, (-1.0, math.inf)),
-              "balanced_exposure": (1, (-1.0, math.inf))}
+              "balanced_exposure": (1, (-1.0, math.inf)), "uncorrelated_coordinates": (2, (-1.0, 1.0)),
+              "uncorrelated_terms": (2, (-1.0, 1.0))}
 # zero-mean laws on [-0.9, 0.9], in units of a seed's lower bound: a two-point one (+0.1 w.p. 0.9, -0.9 otherwise),
 # a centred Beta(2, 5), and their mirrors
 SKEWED = {"two-point": lambda rng, shape: np.where(rng.random(shape) < 0.9, 0.1, -0.9),
