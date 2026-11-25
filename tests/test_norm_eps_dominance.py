@@ -705,3 +705,30 @@ def test_a_normalised_delta_read_leaves_out_its_declared_rows_and_bounds_every_o
                                         f"producer declares vanishing, read under {EPS_ATTENUATED_ROWS.name!r}"}
     planted = _delta_read(2 * min(later))
     assert set(planted.refuted) == {"o_norm"} and planted.excluded.keys() == {"o_norm"}
+
+
+def _delta_replayed(kept):
+    """The delta read's norm reading its seed-0 executions with ``kept`` (an index) applied to each input."""
+    model = _shipped(_normalised_delta_read(1.0), DELTA, batch=DELTA_BATCH, seq=4, inputs_are_data=True)
+    op = next(op for op in model.derivation.graph.ops if op.output.name == "o_norm")
+    runs = [([xs[0][kept]], w, ctx) for xs, w, ctx in model.executions([op], 0)[op]]
+    return norm_eps_dominance(Replayed(model.derivation, lambda ops, seed: {o: runs for o in ops}), seeds=1)
+
+
+def test_a_read_whose_every_row_is_declared_vanishing_is_reported_under_them():
+    """Only position 0 executed: every row is read under `EPS_ATTENUATED_ROWS`, the site unmeasured as such with its
+    rows counted, not read as one with no row above its rounding floor."""
+    found = _delta_replayed((slice(None), slice(0, 1)))
+    assert found.unmeasured == {"o_norm": "every sampled row lies at the leading positions its input's producer "
+                                          f"declares vanishing, read under {EPS_ATTENUATED_ROWS.name!r}"}
+    assert found.excluded == {"o_norm": f"{DELTA_BATCH * DELTA['heads']} rows at the leading positions its input's "
+                                        f"producer declares vanishing, read under {EPS_ATTENUATED_ROWS.name!r}"}
+
+
+def test_declared_vanishing_rows_are_located_on_the_executed_position_axis_or_refused():
+    """With the position axis dropped from the executed input, no axis leads the declared rows: refused (unmeasured),
+    never read off another axis (the heads)."""
+    found = _delta_replayed((slice(None), 0))
+    assert "o_norm" not in found.margins and not found.excluded
+    assert found.unmeasured == {"o_norm": "o: its executed layout ('batch', 'heads', 'dv') places no single "
+                                          "position axis to lead its vanishing rows"}

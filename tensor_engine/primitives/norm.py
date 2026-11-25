@@ -10,7 +10,8 @@ from typing import Literal, get_args
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
                            EPS_ATTENUATED_ROWS, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
-                           NORMALISER_TAIL, SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, Unverifiable)
+                           NORMALISER_TAIL, SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Check, Coherence, Stated,
+                           Unverifiable)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -32,15 +33,22 @@ NORM_PROFILE_FLOOR = Stated(
     "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
     "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
     "product of Gaussians at one use) are read with the gradient's own shape law", unverifiable=Unverifiable.IDEALISED)
-NORM_STATISTIC_AT_MEAN = Stated(
-    "normalisation statistic at its mean",
+NORM_STATISTIC_AT_MEAN_BEYOND_SAMPLE = Stated(
+    "normalisation statistic at its mean beyond the sample",
     "a normalisation's backward reads 1/(m + eps) at the mean of its statistic m over a growing group of n entries, "
     "neither Gaussian nor of a fixed statistic, independent along the group (the premise `Stat.gated` enforces): m's "
     "Jensen gap Var m / (E m + eps)^2 = (kurt - 1) / n (E m / (E m + eps))^2 is derived, the O(1/n) covariance of each "
     "entry's backward factor with its own square is not; entries with an atom of floor f (0 for a LayerNorm, which "
     "centres a constant row) are read only where eps + f >= E m, which bounds that factor (E m / (E m + eps + f))^2 by "
     "1/4, and rows at an atom with probability q (q^fan_in after a linear map of independent entries) only where the "
-    "relative error q E m / (eps + f) they add is within that Jensen gap", unverifiable=Unverifiable.LIMIT)
+    "relative error q E m / (eps + f) they add is within that Jensen gap, at every size and on rows the init check "
+    "does not sample", unverifiable=Unverifiable.LIMIT)
+NORM_STATISTIC_AT_MEAN = Stated(
+    "normalisation statistic at its mean",
+    "at init on the base build, a normalisation whose first-step backward reads 1/(m + eps) at the mean of its "
+    "statistic m has its sampled rows at the zero atom (m at most its rounding floor, a share q) add a relative error "
+    "q E m / eps within the rows' Jensen gap Var m / (E m + eps)^2",
+    check=Check("norm_statistic_at_mean"), remainder=NORM_STATISTIC_AT_MEAN_BEYOND_SAMPLE)
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
@@ -133,7 +141,7 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
-def attenuated_rows(op, ctx=None) -> float:
+def attenuated_rows(op, ctx=None) -> int | float:
     """How many leading positions of a feature-wise normaliser's input its producer declares vanishing
     (`Primitive.vanishing_rows`, at ``ctx``'s sizes), where its eps is positive: those rows are read under
     `EPS_ATTENUATED_ROWS`."""
@@ -442,21 +450,29 @@ class Norm(Primitive):
         return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
 
     def tangential_fraction(self, op, use):
-        if op.attrs.get("norm_kind", "rms") == "layer":
-            return None                     # a centred norm states `bounded centred share` instead
         import torch
 
         def total(t):                       # per statistic, broadcast back
             return _per_statistic(op, t, lambda g, axes: g.sum(axes, keepdim=True))
         x = use.inputs[0].double()
+        entries = total(torch.ones_like(x))
+        centred = op.attrs.get("norm_kind", "rms") == "layer"
+        # the op at a probe input: its gain times one positive factor per statistic, which the fraction cancels; a
+        # centred norm's at a checkerboard of signs (centred: nonzero entries wherever a statistic spans two)
+        probe = torch.ones_like(use.inputs[0])
+        if centred:
+            probe = probe - 2 * (sum(torch.meshgrid(*map(torch.arange, x.shape), indexing="ij")) % 2).to(probe.dtype)
         with torch.no_grad():
-            # the op at a constant input: its gain times one positive factor per statistic, which the fraction cancels
-            u = use.run([torch.ones_like(use.inputs[0])]).double() * use.grad.double()
-        norm_u, norm_x = total(u * u), total(x * x)
-        fraction = (total((u - total(u * x) / norm_x * x) ** 2) / norm_u).sqrt()
-        # a zero input leaves nothing radial to remove: u passes whole
-        fraction = torch.where(norm_x > 0, fraction, 1.0)
-        return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
+            gain = use.run([probe]).double() / (probe.double() - total(probe.double()) / entries if centred else 1.0)
+        u = gain * use.grad.double()
+        norm_u, rest, sums = total(u * u), u, 2
+        if centred:                         # its share in span{1, y}: y is the centred input's direction
+            x, rest, sums = x - total(x) / entries, u - total(u) / entries, 4
+        norm_x = total(x * x)
+        fraction = (total((rest - total(rest * x) / norm_x * x) ** 2) / norm_u).sqrt()
+        # a zero input leaves nothing radial to remove: u passes whole (less its constant part, centred)
+        fraction = torch.where(norm_x > 0, fraction, (total(rest * rest) / norm_u).sqrt())
+        return torch.where(norm_u > 0, fraction, torch.nan), int(entries.flatten()[0]), sums
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x

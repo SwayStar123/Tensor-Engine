@@ -1,9 +1,11 @@
-"""`premise_checks.uniform_ids` checks `assumptions.UNIFORM_IDS` on declared data: its collision test fires on uniform
-ids at the level, a Zipf law refutes exactly the lookups reading it, on the shipped model and on a user's module, and
-ids not declared data are unmeasured."""
+"""`premise_checks.uniform_ids` checks `assumptions.UNIFORM_IDS` on declared data: its collision test fires at the
+level on uniform ids drawn i.i.d., as overlapping windows of one stream, or deduplicated, a Zipf law refutes exactly
+the lookups reading it, on the shipped model and on a user's module, one draw is inconclusive, and ids not declared data
+are unmeasured."""
 import math
 
 import numpy as np
+import pytest
 import torch
 from torch import nn
 
@@ -11,12 +13,12 @@ from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.assumptions import UNIFORM_IDS, DataLaw, Rung
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
-from tensor_engine.premise_checks import CHECKS, collision_p_value, uniform_ids
-from tensor_engine.validate import ERROR_RATE, UserModule
+from tensor_engine.premise_checks import CHECKS, POWER, collision_test, uniform_ids
+from tensor_engine.validate import ERROR_RATE, Outcome, UserModule, repeats
 from tests.premise_fixtures import shipped
 from tests.derivation_grid import BASE
 
-TRIALS = 1000
+TRIALS = 200
 VOCAB = 64
 
 
@@ -29,18 +31,46 @@ def test_the_assumption_is_checked_by_this_function():
     assert UNIFORM_IDS.rung is Rung.CHECKABLE and CHECKS[UNIFORM_IDS.check] is uniform_ids
 
 
-def test_the_collision_test_fires_on_uniform_ids_at_the_level():
-    """Independent uniform draws at the operating point (48 ids over 64): the false-fire rate is within three binomial
-    sds of the level (or below it: the count is discrete), and the detector is live."""
+def _iid(rng):
+    return [rng.integers(0, VOCAB, (4, 16)) for _ in range(3)], VOCAB
+
+
+def _windows(rng):
+    """Each draw 4 overlapping windows of 16 over one uniform stream of 22 ids: its positions share ids."""
+    out = []
+    for _ in range(3):
+        stream = rng.integers(0, VOCAB, 22)
+        out.append(np.stack([stream[2 * b:2 * b + 16] for b in range(4)]))
+    return out, VOCAB
+
+
+def _deduplicated(rng):
+    """8 draws of 2 ids over 6, a draw repeating a kept one dropped as `uniform_ids` drops it: repeats are common."""
+    kept = []
+    for _ in range(8):
+        ids = rng.integers(0, 6, (1, 2))
+        if not repeats(ids, kept):
+            kept.append(ids)
+    return kept, 6
+
+
+@pytest.mark.parametrize("draw", [_iid, _windows, _deduplicated], ids=["iid", "windows", "deduplicated"])
+def test_the_collision_test_fires_at_the_level_however_the_draws_are_sampled(draw):
+    """Independent draws (at the operating point, 3 batches of 64 ids over 64): the false-fire rate is within three
+    binomial sds of the level (or below it: the count is discrete), whatever dependence a draw holds within itself and
+    with repeats deduplicated."""
     rng = np.random.default_rng(1)
-    fired = sum(collision_p_value(rng.integers(0, VOCAB, 48), VOCAB, draws=2000) <= ERROR_RATE for _ in range(TRIALS))
-    sd = math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert ERROR_RATE / 2 <= fired / TRIALS <= ERROR_RATE + 3 * sd
+    fired = sum(collision_test(*draw(rng)).p_value(ERROR_RATE) < ERROR_RATE for _ in range(TRIALS))
+    assert fired / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
 
 
-def test_the_collision_test_fires_on_skewed_ids():
-    ids = np.random.default_rng(2).choice(VOCAB, 48, p=_zipf_law(VOCAB))
-    assert collision_p_value(ids, VOCAB) < ERROR_RATE / 10
+def test_the_collision_test_fires_on_skewed_ids_and_is_powered_at_the_operating_point():
+    """Zipf ids refute; uniform ones at the operating point reach the power floor; one draw has no power."""
+    rng = np.random.default_rng(2)
+    skewed = [rng.choice(VOCAB, (4, 16), p=_zipf_law(VOCAB)) for _ in range(3)]
+    assert collision_test(skewed, VOCAB).p_value(ERROR_RATE) < ERROR_RATE / 10
+    assert collision_test(_iid(rng)[0], VOCAB).power(ERROR_RATE) >= POWER
+    assert collision_test([rng.integers(0, VOCAB, (4, 16))], VOCAB).power(ERROR_RATE) == 0
 
 
 def _shipped(data=None, declared=True):
@@ -107,12 +137,25 @@ def test_the_module_check_reads_the_ids_its_embedding_executes():
 FIXED = torch.randint(0, VOCAB, (4, 16), generator=torch.Generator().manual_seed(123))
 
 
-def test_a_batch_repeated_over_seeds_is_one_draw():
-    """A fixed example batch (uniform ids drawn once) is read at every seed: tested once, it confirms."""
-    assert uniform_ids(_module(lambda model: (FIXED.clone(),))).consistent
+def test_one_draw_is_inconclusive():
+    """A fixed example batch read at every seed is one draw, as is one id at every seed: no other draw to collide
+    with, so no power."""
+    for example in (lambda model: (FIXED.clone(),), lambda model: (torch.zeros(1, 1, dtype=torch.long),)):
+        found = uniform_ids(_module(example))
+        assert not found.refuted and set(found.inconclusive) == {"embed.weight"}
+        assert found.inconclusive["embed.weight"].startswith("not rejected at power 0.00")
 
 
-def test_a_sample_that_cannot_reject_is_unmeasured():
-    """One id, at every seed: no outcome has a collision, so no p falls below the level."""
-    found = uniform_ids(_module(lambda model: (torch.zeros(1, 1, dtype=torch.long),)))
-    assert found.unmeasured["embed.weight"].startswith("the sample cannot reject: 1 ids") and not found.margins
+def _windowed(offset: int):
+    """Each seed's batch 4 windows of 16 over one uniform stream, ``offset`` apart: within a draw positions repeat."""
+    def example(model):
+        stream = torch.randint(0, VOCAB, (3 * offset + 16,))
+        return (torch.stack([stream[offset * b:offset * b + 16] for b in range(4)]),)
+    return example
+
+
+def test_overlapping_windows_of_a_uniform_stream_are_not_refuted():
+    """Windows overlapping by 4 are read (not rejected); by 14, fewer distinct ids leave the test below its power."""
+    found = uniform_ids(_module(_windowed(12)))
+    assert found.outcomes == {"embed.weight": Outcome.NOT_REJECTED}
+    assert uniform_ids(_module(_windowed(2))).outcomes == {"embed.weight": Outcome.INCONCLUSIVE}

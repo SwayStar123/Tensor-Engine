@@ -14,7 +14,7 @@ from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import DecayRadius
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
-                               parameterize, unit_rules)
+                               parameterize, rendered_derivation, unit_rules)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import BoundedCopySum, CertificateValidationError, DerivationError
@@ -495,7 +495,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "verification": _links(rule.verification),
             "entries": entries,
         }
-    rests_on = [_stated(item) for item in charged(derivation, rules)]
+    rests_on = [_stated(item) for item in charged(rendered_derivation(derivation, optimizer), rules)]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read

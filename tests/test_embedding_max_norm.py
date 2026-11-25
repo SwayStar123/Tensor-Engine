@@ -525,8 +525,9 @@ def test_a_ball_that_clips_less_as_some_axis_grows_states_that_tuned_constants_d
              (_w(-1, depth=-1), False))     # the last is inactive, the others clip at most O(1)
     for sigma, transfers in cases:
         (stated,) = ball_effects(graph, {"W": ParamScales(sigma, None, None)})[1]
-        assert "the graph's scaling axes" in stated.statement
-        assert ("do not transfer" not in stated.statement) is transfers
+        text = (stated.remainder or stated).statement      # inactive: its init check leaves the axes to the remainder
+        assert "the graph's scaling axes" in text
+        assert ("do not transfer" not in text) is transfers
 
 
 def test_an_update_part_that_dominates_the_init_raises_the_norm():

@@ -1,6 +1,7 @@
 """`premise_checks.nonnegative_terms` checks a fixed-size mix's terms for a non-negative sum of raw cross moments at
 init: its one-sided null fires at most at its level, on a negative summed cross moment and not on a positive one, also
-where unequal terms cancel with positive summed correlations; mHC's mixes state it in place of orthogonal terms and do
+where unequal terms cancel with positive summed correlations; its power is high at its alternative on eight seeds, low
+on one seed of two terms, and tracks the rejection rate there; mHC's mixes state it in place of orthogonal terms and do
 not reject it (and have no predicted init RMS); a mix over a growing dim, or over dims whose powers only cancel in
 their product, keeps orthogonal terms."""
 import math
@@ -19,7 +20,7 @@ from tensor_engine.primitives.mix import (FIXED_OVER, NONNEGATIVE_TERMS, ORTHOGO
                                           _conformance_graph)
 from tensor_engine.rulelang import semantics
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.premise_checks import CHECKS, negative_term_p_value, nonnegative_terms
+from tensor_engine.premise_checks import CHECKS, POWER, negative_term_test, nonnegative_terms
 from tensor_engine.validate import ERROR_RATE, ShippedModel
 from tests.first_step_mhc_cases import BASE as MHC_BASE
 
@@ -35,23 +36,45 @@ def test_the_statement_is_checked_and_its_remainder_stated_beside_it():
 
 
 def _moments(rng, sign=0):
-    """Off-diagonal raw cross moments (8 seeds, 16 blocks of 32 rows, 4 terms) of standard normal terms, the second
+    """Raw second-moment matrices (8 seeds, 16 blocks of 32 rows, 4 terms) of standard normal terms, the second
     ``sign`` times the first plus its own noise."""
     x = rng.standard_normal((8, 16, 32, 4))
     x[..., 1] += sign * 2 * x[..., 0]
-    m = np.einsum("sbri,sbrj->sbij", x, x) / 32
-    m[..., range(4), range(4)] = 0
-    return m
+    return np.einsum("sbri,sbrj->sbij", x, x) / 32
+
+
+def _refutes(moments) -> bool:
+    return negative_term_test(moments).p_value(ERROR_RATE) < ERROR_RATE
 
 
 def test_the_null_fires_at_most_at_the_level_and_only_on_a_negative_cross_moment():
     """Independent terms: refuted at most at the level, three binomial sds over it; a term anti-correlated with another
     refutes every trial, a positively correlated one none."""
     rng = np.random.default_rng(0)
-    refuted = sum(negative_term_p_value(_moments(rng), 999) < ERROR_RATE for _ in range(TRIALS))
+    refuted = sum(_refutes(_moments(rng)) for _ in range(TRIALS))
     assert refuted / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert all(negative_term_p_value(_moments(rng, -1), 999) < ERROR_RATE for _ in range(20))
-    assert not any(negative_term_p_value(_moments(rng, 1), 999) < ERROR_RATE for _ in range(20))
+    assert all(_refutes(_moments(rng, -1)) for _ in range(20))
+    assert not any(_refutes(_moments(rng, 1)) for _ in range(20))
+
+
+def test_the_power_is_high_on_eight_seeds_and_low_on_one_seed_of_two_terms():
+    """One seed of two terms has two distinct flips: its smallest p-value is 1/2, so it can reject nothing."""
+    m = _moments(np.random.default_rng(1))
+    assert negative_term_test(m).power(ERROR_RATE) >= POWER
+    assert negative_term_test(m[:1, :, :2, :2]).power(ERROR_RATE) < POWER
+
+
+def test_the_power_tracks_the_rejection_rate_at_the_alternative():
+    """Four equal terms at pairwise correlation -1/9 (E y^2 = sum_i E u_i^2 / 1.5, the alternative), 8 seeds of 2
+    blocks of 4 rows: the rate refuted over 100 trials and the mean computed power over 5 agree within 0.15."""
+    rng = np.random.default_rng(5)
+    mix = np.linalg.cholesky(np.full((4, 4), -1 / 9) + 10 / 9 * np.eye(4))
+
+    def moments():
+        x = rng.standard_normal((8, 2, 4, 4)) @ mix.T
+        return np.einsum("sbri,sbrj->sbij", x, x) / 4
+    rate = np.mean([_refutes(moments()) for _ in range(100)])
+    assert abs(rate - np.mean([negative_term_test(moments()).power(ERROR_RATE) for _ in range(5)])) < 0.15
 
 
 def _streams(coefficients, monkeypatch) -> tuple:

@@ -33,7 +33,9 @@ DOMINANT_PART = Stated("dominant weight part",
 BASE_PHASE = Stated("weight binade phase at base",
                     "The stalled-fraction crossing holds the weight's position within its binade at the base RMS; "
                     "the exact fraction moves with log2 of the weight scale (a staircase for a constant-magnitude "
-                    "law).", unverifiable=Unverifiable.IDEALISED)
+                    "law). The base build's own phase is the one the fraction is computed at; what is held is the "
+                    "phase at the other sizes the crossing extrapolates to, which no base-build read fixes.",
+                    unverifiable=Unverifiable.IDEALISED)
 STEP_SCALE = Stated("stationary step RMS", "The base step RMS is the stationary one at peak lr (not a first step: "
                     "Adam's is sign-like, RMS lr).", unverifiable=Unverifiable.TRAINING)
 KAHAN_BOUND = Stated("Kahan stall bound",

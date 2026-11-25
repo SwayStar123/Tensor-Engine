@@ -231,16 +231,19 @@ class InitStructure:
             self._met[op] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
         return self._met[op]
 
-    def readings(self) -> tuple:
-        """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
-        prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
-        (`positivity.SYMMETRIC_READS`)."""
+    def readings(self) -> dict:
+        """What attained entries rest on (`positivity.READINGS`), each with the ops it is stated at: those of the
+        entry's kind and role prefix (an activation's function) meeting all of its structural conditions whose input
+        does not discharge it (`positivity.SYMMETRIC_READS`)."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
-        return tuple(dict.fromkeys(
-            reading for key, reading in READINGS.items()
-            if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
-                   and set(STRUCTURAL.get(key, {})) <= self.met(o)
-                   and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
+        out: dict = {}
+        for key, reading in READINGS.items():
+            for o in self.graph.ops:
+                if (o.kind == key[0] and key[4].startswith(role_prefix(o))
+                        and set(STRUCTURAL.get(key, {})) <= self.met(o)
+                        and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o))):
+                    out.setdefault(reading, {})[o] = None
+        return {reading: tuple(ops) for reading, ops in out.items()}
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:

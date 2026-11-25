@@ -2843,7 +2843,7 @@ def test_parameter_probing_preserves_global_rng_state():
     output = F.dropout(source, p=0.5, training=True)
     torch.manual_seed(123)
     before = torch.random.get_rng_state().clone()
-    with pytest.raises(FrontendError, match="not an elementwise map"):
+    with pytest.raises(FrontendError, match="dropout of parameter 'weight' requires a nonzero f'"):   # a dropped entry
         _parameter_operation(node, {source_node.name: source}, source_node, source, output, {}, "weight")
     assert torch.equal(torch.random.get_rng_state(), before)
 

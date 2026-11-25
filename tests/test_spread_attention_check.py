@@ -17,9 +17,9 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.sink_softmax import conformance_graph
-from tensor_engine.premise_checks import CHECKS, _log_mean_margin, spread_attention
+from tensor_engine.premise_checks import CHECKS, _mean_margin, spread_attention
 from tensor_engine.validate import ERROR_RATE, UserModule
-from tests.premise_fixtures import shipped, trial_refuted
+from tests.premise_fixtures import shipped
 from tests.derivation_grid import BASE
 
 TRIALS = 400
@@ -77,16 +77,16 @@ def one_layer():
 
 @pytest.mark.parametrize("spread", [0.0, 0.3], ids=["fixed_scale", "seed_scales"])
 def test_the_null_fires_at_most_at_the_level(one_layer, spread):
-    """The softmax and the attend read one normaliser, tested once at ERROR_RATE: a model is refuted with chance at
-    most that (three binomial sds); a factor 3 on the scores refutes them every trial at a fixed scale, most trials
-    under seed scales (whose spread is the test's noise)."""
+    """The softmax and the attend read one normaliser, tested once at ERROR_RATE: a model at the predicted mean
+    square is refuted with chance at most that (three binomial sds); a factor 3 on the scores refutes them every trial
+    at a fixed scale, most trials under seed scales (whose spread is the test's noise)."""
     def refuted(factor):
         return [spread_attention(Replayed(one_layer, 0.7, spread, factor), first_seed=SEEDS * t).refuted
                 for t in range(TRIALS)]
     level = ERROR_RATE
-    null = [trial_refuted(spread_attention(Replayed(one_layer, 0.7, spread), first_seed=SEEDS * t), {"probs0", "attn0"})
-            for t in range(TRIALS)]
-    assert sum(null) / TRIALS <= level + 3 * math.sqrt(level * (1 - level) / TRIALS)
+    null = [spread_attention(Replayed(one_layer, 0.7, spread), first_seed=SEEDS * t) for t in range(TRIALS)]
+    assert all(set(found.margins) == {"probs0", "attn0"} for found in null)
+    assert sum(bool(found.refuted) for found in null) / TRIALS <= level + 3 * math.sqrt(level * (1 - level) / TRIALS)
     sharp = refuted(3.0)
     assert set(sharp) <= {(), ("probs0", "attn0")}
     assert sharp.count(("probs0", "attn0")) / TRIALS > (0.5 if spread else 1 - 1 / TRIALS)
@@ -146,10 +146,13 @@ def test_a_non_finite_unmasked_score_refutes_and_a_hidden_one_is_masked(one_laye
     assert spread_attention(Replayed(one_layer, 0.7, edit=_at((0, 5, 9, 0), math.inf))).consistent
 
 
-def test_one_seeds_constant_scores_do_not_pass_the_rest():
-    assert _log_mean_margin(np.array([0.0] * SEEDS), ERROR_RATE) == math.inf
-    assert _log_mean_margin(np.array([0.0] + [4.0] * (SEEDS - 1)), ERROR_RATE) < 1
-    assert "constant scores" in _log_mean_margin(np.array([0.0, 4.0]), ERROR_RATE)
+def test_every_seed_counts():
+    """A seed's constant scores (ratio 0) count in the mean: they neither pass the others' excess nor drop out of a
+    mean the others alone would refute; constant scores at every seed hold, with power."""
+    assert _mean_margin(np.array([0.0] * SEEDS), ERROR_RATE) == (math.inf, 1.0)
+    assert _mean_margin(np.array([0.0] + [4.0] * (SEEDS - 1)), ERROR_RATE)[0] < 1
+    assert _mean_margin(np.array([1.2] * (SEEDS - 1)), ERROR_RATE)[0] < 1
+    assert _mean_margin(np.array([0.0] + [1.2] * (SEEDS - 1)), ERROR_RATE)[0] >= 1
 
 
 def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured():

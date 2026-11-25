@@ -7,6 +7,7 @@ import torch
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine.graph import Graph
+from tensor_engine.premise_checks import ALTERNATIVE
 from tensor_engine.validate import CheckReading, Outcome, ShippedModel
 from tests.test_liveness import FUSED
 
@@ -25,6 +26,27 @@ class Edited(ShippedModel):
                 self.edit(model)
             run(model, inputs)
         return super()._taped(seed, edited, dtype)
+
+
+@dataclass(frozen=True)
+class Drawn(ShippedModel):
+    """The shipped model with each seed's drawn inputs mapped by ``law`` (input name, value) -> value: data of another
+    law than the drawn one."""
+    law: Callable = lambda name, x: x
+
+    def _built(self, seed, dtype=None):
+        built = super()._built(seed, dtype)
+        if isinstance(built, str):
+            return built
+        model, inputs = built
+        return model, {name: self.law(name, x) for name, x in inputs.items()}
+
+
+def anisotropic(name, x):
+    """Half the features (the first, at least one) at `premise_checks.ALTERNATIVE` times their variance."""
+    x = x.clone()
+    x[..., :max(x.shape[-1] // 2, 1)] *= ALTERNATIVE ** 0.5
+    return x
 
 
 def shipped(graph: Graph, base=None, depth=None, *, optimizer=ADAM, init_independent_of: tuple[str, ...] = (),

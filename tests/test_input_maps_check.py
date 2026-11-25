@@ -11,8 +11,7 @@ from torch import nn
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import Rung, Unverifiable
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import trace
-from tensor_engine.frontend import REGULAR_PARAMETER_MAP
+from tensor_engine.frontend import REGULAR_PARAMETER_MAP, trace
 from tensor_engine.premise_checks import regular_parameter_map
 from tensor_engine.primitives.base import init_start, init_value, mapped_parameter
 from tensor_engine.torch_model import param_groups

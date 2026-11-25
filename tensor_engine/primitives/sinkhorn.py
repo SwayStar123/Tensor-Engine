@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..capture import Law
-from ..assumptions import Stated, Unverifiable
+from ..assumptions import Check, Stated, Unverifiable
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
@@ -20,13 +20,19 @@ from .base import POSITION_WISE, Dependence, MixingBound, Primitive, same_axes
 
 ROWS = Var("rows_size")
 
+BOUNDED_LOGITS_BEYOND_BASE = Stated(
+    "bounded sinkhorn logits beyond the base build",
+    "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1 at every size, row and step: "
+    "entries are Theta(1/n) uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's "
+    "constant is 4^iters-type; the column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real "
+    "arithmetic); a growing logit range (sharpening) makes these rules under-estimates",
+    unverifiable=Unverifiable.LIMIT)
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
-    "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
-    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
-    "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
-    "range (sharpening) makes these rules under-estimates",
-    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"), unverifiable=Unverifiable.LIMIT)
+    "at init on the base build, each sampled logit matrix's largest |Z_ij| = H has 4 exp(8 H) eps <= 1 "
+    "(claims.SINKHORN_EXECUTED's hypothesis at that size; at eps = 0, finite logits)",
+    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"), check=Check("bounded_sinkhorn_logits"),
+    remainder=BOUNDED_LOGITS_BEYOND_BASE)
 
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",
@@ -194,7 +200,8 @@ class Sinkhorn(Primitive):
                    "SINKHORN_EXECUTED gives eps + change" if fixed_size else
                    "the matrix size scales, so SINKHORN_EXECUTED supplies no eps-tightened change exponent and the "
                    "whole-change bound is used")
-        text = ("Under bounded logits and 4 exp(8H) eps <= 1, entries are uniformly Theta(1/n), deviations contract "
+        text = ("Under bounded logits and 4 exp(8H) eps <= 1 (its finite part checked at init on the Sinkhorn, "
+                "`BOUNDED_LOGITS`; the rest a limit), entries are uniformly Theta(1/n), deviations contract "
                 "geometrically, and SINKHORN_EXECUTED's defect-sensitivity bound makes the column-defect variation "
                 "eps times an iters-fixed function of the logit change "
                 f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")

@@ -26,6 +26,7 @@ from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scope
 class Part:
     param: str      # the parameter it is a part of
     reader: str     # the slice reading its rows
+    root: str       # the sliced parameter whose use the slice's path starts at
 
 
 @dataclass(frozen=True)
@@ -206,8 +207,30 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
     return steps
 
 
+def row_steps_for(d, optimizer):
+    """``d`` with its sliced parameters' row-block steps under ``optimizer``: ``d`` where derived with an optimizer or
+    where the steps move a slice, size an eps or are not derived (coefficients `derive_for` gives, `row_steps_mismatch`
+    refuses); else a copy stating their premises, as `solve.eps_sized_for` sizes an optimizer-free derivation's eps."""
+    if d.row_steps is not None:
+        return d
+    with scoped(zero_set(d)):
+        steps = row_block_steps(d, optimizer)
+    if steps.shifts or steps.eps_gradients or steps.issues:
+        return d
+    out = copy.copy(d)
+    out.row_steps = optimizer, steps
+    out.stated = d.stated + steps.stated
+    out.param_stated = dict(d.param_stated)
+    for name, items in steps.param_stated.items():
+        out.param_stated[name] = out.param_stated.get(name, ()) + items
+    solve.reported(out)
+    return out
+
+
 def row_steps_mismatch(d, optimizer) -> str | None:
-    """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises)."""
+    """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises); an
+    optimizer-free derivation whose steps only add premises is rendered with them (`row_steps_for`)."""
+    d = row_steps_for(d, optimizer)
     if d.row_steps is not None and d.row_steps[0] == optimizer:
         return None
     with scoped(zero_set(d)):
@@ -273,13 +296,11 @@ def dead_rows(graph: Graph, slices: Slices) -> dict[str, tuple[tuple[Fraction, F
     if not free:
         return {}
     read = init_provenance(graph).lineage
-    roots = {s.param: graph.params[s.param].out_dims for s in slices.found if s.reason is None}
     found: dict[str, tuple] = {}
     for name in free:
         part = slices.parts[name]
-        root = next(r for r in roots if f"{r}@{part.reader}" in slices.parts)
-        rows = _rows(read[part.reader].get(root))
-        if rows is not None and graph.params[part.param].out_dims == roots[root]:
+        rows = _rows(read[part.reader].get(part.root))
+        if rows is not None and graph.params[part.param].out_dims == graph.params[part.root].out_dims:
             found[part.param] = found.get(part.param, ()) + (rows,)
     return found
 
@@ -552,7 +573,7 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                     if op.param is not None:
                         new = made[id(op), i].param = replace(op.param, name=f"{op.param.name}@{reader}")
                         g.params[new.name] = new
-                        parts[new.name] = Part(op.param.name, reader)
+                        parts[new.name] = Part(op.param.name, reader, root.param.name)
                         copies.params.setdefault(op.param.name, []).append(new.name)
                     copies.tensors.setdefault(op.output.name, []).append(made[id(op), i].output.name)
                 previous = made[id(op), i].output

@@ -1,7 +1,8 @@
 """`premise_checks.term_moments` checks a fixed-size mix's term second moments at two widths: its slope statistic
-fires at most at its level at the allowance's edge under independent operands and always at a planted slope, a
-planted product shrinking with width while its operands hold refutes, independent operands and mHC's mixes do not,
-and a user's module, read at its base build only, is unmeasured."""
+fires at most at its level at the allowance's edge under independent operands and always at a planted slope, its
+power is low on three seeds and high at the default, a planted product shrinking with width while its operands hold
+refutes, independent operands and mHC's mixes do not, and a user's module, read at its base build only, is
+unmeasured."""
 import math
 
 import numpy as np
@@ -10,7 +11,7 @@ import pytest
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import Rung
 from tensor_engine.model_zoo.models import multi_stream
-from tensor_engine.premise_checks import CHECKS, WIDER, op_margin, term_moments, term_slopes
+from tensor_engine.premise_checks import CHECKS, POWER, WIDER, op_margin, term_moments, term_slopes
 from tensor_engine.primitives import of
 from tensor_engine.primitives.mix import TERM_MOMENTS
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, Outcome, ShippedModel, UserModule
@@ -27,9 +28,11 @@ def test_the_statement_is_checked_and_its_remainder_stated_beside_it():
     assert d.stated[d.stated.index(TERM_MOMENTS) + 1] == TERM_MOMENTS.remainder
 
 
-def _errors(rng, shift: float, seeds: int = 8, terms: int = 2, rows: int = 64, width: int = 16) -> np.ndarray:
+def _errors(rng, shift: float, terms: int = 2, rows: int = 64, width: int = 16) -> np.ndarray:
     """Per seed and term, `term_slopes` of independent standard normal operands w (rows, terms) and x (rows, terms,
-    width) at ``width`` and `WIDER` times it, the wider product scaled by WIDER^shift: a true slope error ``shift``."""
+    width) at ``width`` and `WIDER` times it, the wider product scaled by WIDER^shift: a true slope error ``shift``;
+    the check's own seed count."""
+    seeds = term_moments.__kwdefaults__["seeds"]
     def moments(n, factor):
         w, x = rng.standard_normal((seeds, rows, terms, 1)), rng.standard_normal((seeds, rows, terms, n))
         return ((factor * w * x) ** 2).mean((1, 3))
@@ -38,7 +41,7 @@ def _errors(rng, shift: float, seeds: int = 8, terms: int = 2, rows: int = 64, w
 
 def _fired(errors: np.ndarray) -> bool:
     """Whether the check's margins refute, the level split over the terms as it splits it."""
-    return op_margin(errors, ERROR_RATE / errors.shape[1]) < 1
+    return op_margin(errors, ERROR_RATE / errors.shape[1])[0] < 1
 
 
 def test_the_null_fires_at_most_at_the_level_at_the_allowance_and_always_at_a_planted_slope():
@@ -50,6 +53,13 @@ def test_the_null_fires_at_most_at_the_level_at_the_allowance_and_always_at_a_pl
         assert fired / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS), (edge, fired)
     assert sum(_fired(_errors(rng, 0.0)) for _ in range(TRIALS)) <= 1
     assert all(_fired(_errors(rng, -0.5)) for _ in range(20))
+
+
+def test_the_power_is_low_on_three_seeds_and_high_at_the_default():
+    """On the derived slope (two terms, the level split over them), against `SLOPE_ALTERNATIVE` beyond the
+    allowance: three seeds are inconclusive, the default's are not."""
+    errors, level = _errors(np.random.default_rng(1), 0.0), ERROR_RATE / 2
+    assert op_margin(errors[:3], level)[1] < POWER <= op_margin(errors, level)[1]
 
 
 def _graph() -> Graph:

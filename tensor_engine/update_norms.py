@@ -221,12 +221,15 @@ class UnitRMS(Wrapper):
         return self.gamma
 
 
+UPDATE_CLIPPING_BEYOND_SAMPLE = Stated(
+    "update clipping changes no exponent beyond the sample",
+    "U / max(1, RMS(U) / d) is read as U at every step and size: the clip inactive at the base stays so. A "
+    "gradient-free inner (Adam, sign, Muon) is bounded, so this is that constant; one growing with the gradient (SGD) "
+    "is refused where RMS(U) grows along an axis (`Chain.lr`, `sde.schedule`).", unverifiable=Unverifiable.TRAINING)
 UPDATE_CLIPPING = Stated(
     "update clipping changes no exponent",
-    "U / max(1, RMS(U) / d) is read as U: the clip is inactive at the base (RMS(U) <= d, a constant the engine is not "
-    "given) and stays so. A gradient-free inner (Adam, sign, Muon) is bounded, so this is that constant; one growing "
-    "with the gradient (SGD) is refused where RMS(U) grows along an axis (`Chain.lr`, `sde.schedule`).",
-    unverifiable=Unverifiable.TRAINING)
+    "U / max(1, RMS(U) / d) is read as U: on the first executed step from init at the base build, the clip is "
+    "inactive, RMS(U) <= d.", check=Check("clip_inactive"), remainder=UPDATE_CLIPPING_BEYOND_SAMPLE)
 
 
 @dataclass(frozen=True)
@@ -479,7 +482,8 @@ SIGN_SHARED_INPUT = Stated(
     "sign_shared_input",
     "The spread Sign step acts coherently on an input part its terms share (a nonzero mean, e.g. relu's), which the "
     "flat rule undercounts (measured on relu inputs, not on zero-mean sin; tests/test_update_norms.py); Muon's "
-    "action-ratio correction is not derived for Sign.", unverifiable=Unverifiable.IDEALISED)
+    "action-ratio correction is not derived for Sign. It records an underived action, not a premise a run could "
+    "read.", unverifiable=Unverifiable.IDEALISED)
 SIGN_CORRELATION_MAP = Stated(
     "sign_correlation_map",
     "The step correlation reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid "
@@ -596,7 +600,8 @@ BLOCK_MOMENTS_COMPARABLE = Stated(
     "block_moments_comparable",
     "Normalising a flat update Q by its output coordinates' running RMS, D Q with D diagonal, keeps Q's flat spectrum "
     "(to a constant) when those RMS values are comparable: exact for an exactly orthogonal Q with fan_out <= fan_in "
-    "(unit rows), otherwise its rows' leverage must be spread.", unverifiable=Unverifiable.LIMIT)
+    "(unit rows), otherwise its rows' leverage must be spread. Comparable is a size-uniform constant: any finite "
+    "spread at one build is consistent with it.", unverifiable=Unverifiable.LIMIT)
 ENTRY_MOMENTS_SPREAD = Stated(
     "entry_moments_spread",
     "Q / sqrt(V) per entry of a flat Q is sign-like: O(1) entries over min(fan_in, fan_out) directions, its part "
@@ -604,7 +609,8 @@ ENTRY_MOMENTS_SPREAD = Stated(
     "with the fans). It fails for Newton-Schulz of Sign(M) at a fixed term count (`SIGN_TERM_COUNT`): at two terms "
     "sgn Q is Sign(M) for the exact polar factor and has its sigma_1 ~ (2/pi) n to 2% after Newton-Schulz, so the step "
     "is sqrt(n) above the flat rule "
-    "(tests/test_update_norms.py).", unverifiable=Unverifiable.LIMIT)
+    "(tests/test_update_norms.py). A stable rank growing with the fans is a rate, which no one build reads.",
+    unverifiable=Unverifiable.LIMIT)
 UNIT_ROW_MOMENT = Stated(
     "unit_row_moment",
     "Newton-Schulz output of full row rank (counted rank min(R, fan_in, fan_out) literally fan_out) has rows of norm "

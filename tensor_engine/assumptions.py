@@ -185,6 +185,8 @@ class Check:
 
 
 UNCORRELATED_TERMS = Check("uncorrelated_terms")    # shared by the primitives stating their sums' terms uncorrelated
+GAUSSIAN_INPUTS = Check("gaussian_inputs")     # shared by the premises reading a dense input as i.i.d. Gaussian
+SPREAD_SCORES = Check("spread_attention")   # shared by the premises reading exp-normalised weights as spread
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -312,8 +314,8 @@ class Stated:
 def beside(items) -> tuple:
     """``items`` as reported, each once, each statement's `Stated.remainder` right after it where not already stated:
     the one place remainders are placed, where a report collects its statements (a returned `Derivation`,
-    `solve.reported`; `Rule`; `Finding`; the precision records `RoundingNoise` and `AccumulationError`; a gauge's
-    text in `linting`)."""
+    `solve.reported`; `Rule`; `Finding`; the precision records `RoundingNoise` and `AccumulationError`;
+    `StepConstants.stated`; a gauge's text in `linting`)."""
     items = tuple(dict.fromkeys(items))
     out = []
     for item in items:
@@ -612,7 +614,9 @@ ACTIVATION_ALIGNMENT = Stated(
     "A change of an activation contracts with another activation or change over a growing count K with the coherence "
     "`Assumptions.activation_alignment` declares (`rules.sum_gains`): aligned, gain K (LLN: training correlates them, "
     "the muP reading behind 1/d attention), an upper bound that overstates the change where they are unrelated; "
-    "independent, gain K/2 (CLT), which understates it where training aligns them.", unverifiable=Unverifiable.LIMIT)
+    "independent, gain K/2 (CLT), which understates it where training aligns them."
+    " A declared reading of a growing count's coherence: no finite build fixes its exponent.",
+    unverifiable=Unverifiable.LIMIT)
 
 
 VALUE_CHANGE_COHERENCE = Stated(
@@ -620,7 +624,8 @@ VALUE_CHANGE_COHERENCE = Stated(
     "A change of the values an average reads (attention over keys, pooling over a block) is read as carrying the "
     "values' common part over the positions and no more (`rules.value_change_gains`). A typical reading, not a "
     "bound: a position-shared value change (a value bias, an input shift common to every position) averages "
-    "without shrinking, so the change is under-estimated; activation_alignment=\"aligned\" covers that case.",
+    "without shrinking, so the change is under-estimated; activation_alignment=\"aligned\" covers that case."
+    " A reading's exponent over the positions: no finite build fixes it.",
     unverifiable=Unverifiable.LIMIT)
 
 
@@ -659,7 +664,8 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "summed CLT parts nor adding coherently past a constant, at init and at training gradient scale: "
     "`random backward independence` for the sum, which claims.TRANSPOSE_EVENT_PROGRAM does not give (it bounds each "
     "vector, with probability >= 1 - delta and only at d_w >= 64 ln 9 (1 + rho) cap / eps^2 or more; task 129, P51 "
-    "Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.",
+    "Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`."
+    " Its constant is uniform along the axes: no finite build bounds it.",
     unverifiable=Unverifiable.LIMIT
 )
 
@@ -673,7 +679,8 @@ PRODUCT_SCALE_COEFFICIENT = Stated(
     "`backward_scale.band`. In training that Q counts the stated run length (`Assumptions.steps`): the premise is that "
     "the run length is fixed, the certificate does not hold across a duration or batch transfer, which the engine does "
     "not check. "
-    "The skip-branch cross moment is not covered (`attained change not cancelled`).",
+    "The skip-branch cross moment is not covered (`attained change not cancelled`). The coefficient is a limit: one "
+    "build's ratio carries a finite-size error no theory bands.",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
     unverifiable=Unverifiable.LIMIT
 )
@@ -720,7 +727,8 @@ KAPPA_STEP_EXPANSION = Stated(
     "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
     "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Likewise for a paired ratio of two models' "
     "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
-    "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived.",
+    "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived."
+    " It is about the calculator's series in h, not about an execution of the user's model.",
     unverifiable=Unverifiable.IDEALISED
 )
 
@@ -829,16 +837,23 @@ BACKWARD_ALIGNMENT = Stated(
     unverifiable=Unverifiable.TRAINING
 )
 
-MULTIPLIER_SCALE_BOUNDS = Stated(
-    "multiplier scale bounds",
+MULTIPLIER_SCALE_BOUNDS_ALONG_AXES = Stated(
+    "multiplier scale bounds along the axes",
     "For every vector to which the multiplier exponent sigma is applied (activations, input changes and "
     "backward gradients), its entrywise multiplier w satisfies c N^(2 sigma) <= w_i^2 <= C N^(2 sigma), "
-    "with 0 < c <= C < infinity independent of coordinate and scale N. These bounds give the claimed "
+    "with 0 < c <= C < infinity independent of coordinate, scale N and step. These bounds give the claimed "
     "two-sided RMS scale. The multiplier's own RMS does not establish them: zeros can erase a vector's "
-    "support. Stated for learned gains, loaded tables, and a zero or non-finite factor or recorded entry; a "
-    "constant or derived factor times nonzero finite recorded entries meets them by construction (`Scale.stated`).",
-    consequence=("gain_forward", "gain_backward"),
+    "support. No finite build bounds c and C along an axis, and a learned gain moves in training.",
     unverifiable=Unverifiable.LIMIT
+)
+MULTIPLIER_SCALE_BOUNDS = Stated(
+    "multiplier scale bounds",
+    "at init on the base build, every entry of each multiplier it is stated on (a learned gain as used, a loaded "
+    "table times its factor, a zero or non-finite factor or recorded entry) is nonzero and finite: a zero entry "
+    "erases the vector's support at every c (`premise_checks.nonzero_multipliers`). A constant or derived factor "
+    "times nonzero finite recorded entries meets the bounds by construction (`Scale.stated`).",
+    consequence=("gain_forward", "gain_backward"),
+    check=Check("nonzero_multipliers"), remainder=MULTIPLIER_SCALE_BOUNDS_ALONG_AXES
 )
 
 CONTRACT_FORWARD_PRODUCT_LAW = Stated(
@@ -868,7 +883,8 @@ CONTRACT_GRADIENT_INDEPENDENCE = Stated(
     "a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated "
     "content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square "
     "(T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr "
-    "overstated, Adam / Muon eps understated",
+    "overstated, Adam / Muon eps understated"
+    ". Independence of laws, which samples test but no finite run establishes.",
     consequence=("contract_backward_keys", "contract_backward_queries"), unverifiable=Unverifiable.IDEALISED)
 
 COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
@@ -933,7 +949,8 @@ ONSET_EPS_SCHEDULE = Stated(
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
     "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
-    "RMS classes^-1/2 (l1 at most 2)", unverifiable=Unverifiable.LIMIT)
+    "RMS classes^-1/2 (l1 at most 2)"
+    ". A Theta along the class axis: no finite build fixes its constant.", unverifiable=Unverifiable.LIMIT)
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
@@ -941,7 +958,10 @@ AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "objective. Cross-entropy with a visibility-conditioned, parameter-independent target reads at that scale "
     "for fixed visible counts with nonzero gradient. FAILED flags a singleton, growing or unknown visible count. "
     "KL to detached attention weights has the same order at fixed counts for nondegenerate error, with different "
-    "first-step constants.", unverifiable=Unverifiable.LIMIT)
+    "first-step constants."
+    " Its visible count is derived; what remains is the order along the axes at fixed counts, which no finite build "
+    "fixes.",
+    unverifiable=Unverifiable.LIMIT)
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
@@ -1020,7 +1040,8 @@ RANDOM_READER_CLT = Stated(
 
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
-    "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained.",
+    "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained."
+    " Attainment of a sum over depth, along L: no finite build fixes it.",
     unverifiable=Unverifiable.LIMIT
 )
 
@@ -1034,7 +1055,8 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
     "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
     "coherence the per-block deviation is L^-(1 - beta/2), outside the claim, and the check is not applied. An update "
-    "without the applied check states `grown response unchecked`.",
+    "without the applied check states `grown response unchecked`. One build's deviation fixes no K uniform over "
+    "depth and training.",
     consequence=("forced_response_near_identity",),
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
     unverifiable=Unverifiable.LIMIT
@@ -1076,10 +1098,17 @@ RETRACTED_UPDATE_OPERATOR = Stated(
     "grown update operator: retraction",
     "A constrained step's executed change adds its retraction's term (a sphere's: a multiple of W), whose RMS operator "
     "is assumed within the transform's tested gain: along a spectrally coherent W it can exceed it by ~sqrt(n). "
-    "A raw sphere also needs its iterates to stay on the fixed-radius set; the executed zero-vector handling does not "
-    "establish this invariant. A raw Stiefel step also needs equal singular values at the previous iterate; "
-    "post-step coordinate scaling can break this invariant even when the stored radius is reset to its new norm.",
+    "A raw sphere also needs its iterates to stay on the fixed-radius set at every later step and size (its first "
+    "steps: `raw sphere iterates on their radius`); the executed zero-vector handling does not establish this "
+    "invariant. A raw Stiefel step also needs equal singular values at the previous iterate; post-step coordinate "
+    "scaling can break this invariant even when the stored radius is reset to its new norm.",
     unverifiable=Unverifiable.LIMIT)
+RAW_SPHERE_ON_RADIUS = Stated(
+    "raw sphere iterates on their radius",
+    "on the base build over the check's first steps at the user's stepping, a raw sphere step's stored iterate keeps "
+    "its init norm (per matrix or per row, as retracted) at each step, to rounding: the fixed-radius set "
+    "`grown update operator: retraction` reads.", check=Check("sphere_iterates_on_radius"),
+    remainder=RETRACTED_UPDATE_OPERATOR)
 
 DECAYED_UPDATE_OPERATOR = Stated(
     "grown update operator: decay",
@@ -1190,15 +1219,21 @@ UNIT_BASE_RATIOS = Stated(
     "effective-weight units proportional to a, its eps to 1 / a): a choice of O(1) constants, not derived.",
     unverifiable=Unverifiable.IDEALISED)
 
+EXACT_COPIES_IN_TRAINING = Stated(
+    "bitwise copies in training",
+    "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step, shape, "
+    "kernel and device, not only at the checked init. Executed, they stay bitwise identical only if every copy is "
+    "computed by the same operations in the same order: nondeterministic reduction order (GPU atomics), stochastic "
+    "rounding, or a kernel whose summation order depends on the copy's position makes them differ by ~u, a seed that "
+    "an unstable symmetric state amplifies. Determinism is not permutation-equivariance, and is kernel-dependent: "
+    "measured on MKL AVX512 CPU kernels, identical rows and columns stayed identical at every probed shape while a "
+    "weight gradient over identical neurons broke at tile remainders; under MKL AVX2 / SSE4_2 some forward products "
+    "broke too.", unverifiable=Unverifiable.TRAINING)
 EXACT_COPIES = Stated(
     "bitwise copies",
-    "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step. Executed, "
-    "they stay bitwise identical only if every copy is computed by the same operations in the same order: "
-    "nondeterministic reduction order (GPU atomics), stochastic rounding, or a kernel whose summation order depends "
-    "on the copy's position makes them differ by ~u, a seed that an unstable symmetric state amplifies. Determinism "
-    "is not permutation-equivariance, and is kernel-dependent: measured on MKL AVX512 CPU kernels, identical rows "
-    "and columns stayed identical at every probed shape while a weight gradient over identical neurons broke at "
-    "tile remainders; under MKL AVX2 / SSE4_2 some forward products broke too.", unverifiable=Unverifiable.TRAINING)
+    "at init on the base build, as executed, each tensor computed from identical copies (`copies.computed`) is "
+    "bitwise identical along its copy axes (`premise_checks.bitwise_copies`).",
+    check=Check("bitwise_copies"), remainder=EXACT_COPIES_IN_TRAINING)
 
 # Seeded escape (`seeded`): the rounding seed and the saddle it grows from.
 ROUNDING_POSITION = Stated(
@@ -1250,7 +1285,8 @@ DENSE_GRADIENT_SUPPORT = Stated(
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
     "Gaussian gradient entries",
     "Each gradient entry is a centred Gaussian of the stated variance, independent across steps and across the entries "
-    "one second-moment statistic adds (`ratchet_drift`, `flushed_fraction`).", unverifiable=Unverifiable.IDEALISED)
+    "one second-moment statistic adds (`ratchet_drift`, `flushed_fraction`)."
+    " A law's form, which samples test but do not establish.", unverifiable=Unverifiable.IDEALISED)
 
 MEAN_FIELD_RATCHET = Stated(
     "mean-field ratchet",
@@ -1260,12 +1296,14 @@ MEAN_FIELD_RATCHET = Stated(
 GAUSSIAN_WEIGHTS = Stated(
     "Gaussian weight entries at init scale",
     "Weight entries are centred Gaussians at the rule's init RMS: the updates have not moved them off it "
-    "(`update_bias`, the update condition of `exponents`).", unverifiable=Unverifiable.IDEALISED)
+    "(`update_bias`, the update condition of `exponents`)."
+    " A law's form over training, which samples test but do not establish.", unverifiable=Unverifiable.IDEALISED)
 
 STRUCTURED_STEP = Stated(
     "structured step",
     "An entry's step keeps its value (and sign) across steps, as a sign-like or normalised step of a steady gradient "
-    "does; noise in it dithers the rounding (`rounded_mean`).", unverifiable=Unverifiable.TRAINING)
+    "does; noise in it dithers the rounding (`rounded_mean`)."
+    " A property of every step, which a few executed steps do not establish.", unverifiable=Unverifiable.TRAINING)
 
 MEAN_FIELD_SUM = Stated(
     "mean-field sum",
@@ -1307,7 +1345,8 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "O(1) on every axis, taken to persist through training (a cap holds it at every step). M is the Lipschitz "
         "certificate's max-norm bound of the input; that certificate refuses a constant M reaching the activation's "
         "overflow at the execution dtype (exp: 88.72 in float32, 11.09 in float16), while the derived exponents, which "
-        "read no constant, still hold M = O(1).",
+        "read no constant, still hold M = O(1). The graph derives the init bound, so an init read adds nothing: what "
+        "is stated is M uniform over sizes and steps, which no finite build fixes.",
         consequence=claims, unverifiable=Unverifiable.LIMIT)
 
 
@@ -1318,7 +1357,8 @@ def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"positive input floor at {op}",
         f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on inputs at least a positive m. The graph floors its "
         "input's entries at every size and step (`primitives.base.entry_floor`, e.g. var + eps), with m fixed by the "
-        "graph but not derived.",
+        "graph but not derived. Its positivity is the graph's; what is stated is m uniform over sizes and steps, "
+        "which no finite build fixes.",
         consequence=claims, unverifiable=Unverifiable.LIMIT)
 
 
@@ -1388,7 +1428,9 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
     "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
     "and state dtype: stated, not derived (a base-betas eps floor does not establish it after the clock transfer) and "
     "not checked: `premise_checks.normal_range` reads the stepped stored values' range on one step, not the "
-    "second-moment state.",
+    "second-moment state."
+    " It fails at the betas rendered at the transferred scale and as gradients shrink in training, which no "
+    "base-build step executes.",
     unverifiable=Unverifiable.TRAINING
 )
 
@@ -1435,7 +1477,7 @@ DECAY_EQUILIBRIUM = Stated(
     "counterexamples, unformalised): each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at "
     "a = 1 - Theta(1/N)) or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous "
     "|<W_t,u_t>| / (|W_t| |u_t|) is not the criterion; c_eff (expectations) or the signed radius-weighted time "
-    "average is.",
+    "average is. It forms over the decay's memory 1 / (1 - a) steps, far beyond a check's few.",
     consequence=("weight_decay_equilibrium",),
     special_cases=("decay_tangent_momentum",),
     unverifiable=Unverifiable.TRAINING
@@ -1453,13 +1495,21 @@ DECAY_EQUILIBRIUM_TANGENT = Stated(
     unverifiable=Unverifiable.TRAINING
 )
 
+DECAY_PRODUCT = Check("decay_product")     # shared by the premises on a rendered group's lr wd
+
+DECAY_STEP_STATIONARITY_IN_TRAINING = Stated(
+    "decay step stationarity in training",
+    "A derived decay's equilibrium reads a stationary update size: E|u_t|^2 -> U^2 at the step's derived scale, "
+    "at a constant lr over the decay's memory 1 / (1 - a) (`weight_decay_equilibrium`, `decay_tangent_momentum`). "
+    "U is a fixed-point self-consistency, not an input: scale-invariant gradients scale like 1 / R, so a linear "
+    "step's U depends on the radius it sets. A check's few steps are far shorter than that memory.",
+    unverifiable=Unverifiable.TRAINING
+)
 DECAY_STEP_STATIONARITY = Stated(
     "decay step stationarity",
-    "A derived decay's equilibrium reads a stationary update size: E|u_t|^2 -> U^2 at the step's derived scale, "
-    "at a constant lr over the decay's memory 1 / (1 - a), and 0 < lr wd < 1 at the base constants "
-    "(`weight_decay_equilibrium`, `decay_tangent_momentum`). U is a fixed-point self-consistency, not an input: "
-    "scale-invariant gradients scale like 1 / R, so a linear step's U depends on the radius it sets.",
-    unverifiable=Unverifiable.TRAINING
+    "at the base constants, every param group rendered for a derived decay has 0 < lr wd < 1, so a = 1 - lr wd is "
+    "the contraction its equilibrium reads (`weight_decay_equilibrium`; `premise_checks.decay_product`).",
+    check=DECAY_PRODUCT, remainder=DECAY_STEP_STATIONARITY_IN_TRAINING
 )
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
@@ -1556,8 +1606,8 @@ USE_POSITIONS = Stated(
     "are equal (`premise_checks.use_positions`).", check=Check("use_positions"), remainder=USE_POSITIONS_ELSEWHERE)
 
 
-BALANCED_EXPOSURE = Stated(
-    "balanced exposure",
+BALANCED_EXPOSURE_BEYOND_SAMPLE = Stated(
+    "balanced exposure beyond the sample",
     "Conditional on the realised selector, each member of a top-k selection (a router's expert, a key mask's "
     "selected key) has selection probability k / N, independently across positions (queries), so its gradient "
     "sums over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives "
@@ -1567,8 +1617,14 @@ BALANCED_EXPOSURE = Stated(
     "population calibration, or a rule without the sign obstruction (not shipped), can). Symmetry gives only E p_e = k / N. "
     "Selectors that specialise by sequence or domain, or pick the same keys for every query, raise that count (up "
     "to P); unbalanced selection gives members different exposures (each its own lr / eps requirement), not "
-    "modelled.",
-    consequence=("routed_effective_positions",), unverifiable=Unverifiable.IDEALISED)
+    "modelled.", unverifiable=Unverifiable.IDEALISED)
+BALANCED_EXPOSURE = Stated(
+    "balanced exposure",
+    "at init on the base build, on the declared data, a top-k route selects each member with probability k / N "
+    "independently across positions: its realised loads' dispersion sum_e (c_e - P k / N)^2 / (P k (1 - k / N)) has "
+    "mean at most 1 over the seeds (`premise_checks.load_dispersion`). Training's balance and other sizes are the "
+    "remainder's.", consequence=("routed_effective_positions",), check=Check("balanced_exposure"),
+    remainder=BALANCED_EXPOSURE_BEYOND_SAMPLE)
 
 ROUTED_SELECTION = Stated(
     "routed member selected every step",
@@ -1601,8 +1657,8 @@ RESCALED_ROUTED_UPDATE = Stated(
     "Never stated: its coefficients are refused (`NotDerived`) and the obligation recorded failed "
     "(`Derivation.decided`)", unverifiable=Unverifiable.IDEALISED)
 
-ROUTER_OWN_DESCENT = Stated(
-    "router's own descent",
+ROUTER_OWN_DESCENT_BEYOND_SAMPLE = Stated(
+    "router's own descent beyond the sample",
     "at the init reading the weights' change of a route on member-private values takes its exponents from the "
     "router's own per-position descent step, the case that attains them: each member's dw_e <g^, v_e - u> is one-"
     "signed across the selected members (dw_e = -c_e <g, v_e - u>, c_e >= 0; its k^2 leading term needs the rates "
@@ -1610,9 +1666,15 @@ ROUTER_OWN_DESCENT = Stated(
     "independence). claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values: raw values (u = 0) "
     "with per-member rates, and values centred at their mean under uniform weights (k - 1 members' worth). Other "
     "router updates read the same exponents as a bound (`summed router update`, `fixed-count router update`) or not "
-    "at all (their coefficients not derived)",
+    "at all (their coefficients not derived)", unverifiable=Unverifiable.IDEALISED)
+ROUTER_OWN_DESCENT = Stated(
+    "router's own descent",
+    "on the base build over the first executed step from init at the user's stepping, at every sampled position "
+    "keeping its selection, each selected member's dw_e <g^, v_e - u> (u the route's weighted output where its weights "
+    "are normalised, else 0) is one-signed across the selected members (`premise_checks.router_own_descent`). The "
+    "rates' comparability, the CLT over the value coordinates and later steps are the remainder's.",
     consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
-    unverifiable=Unverifiable.IDEALISED)
+    check=Check("router_own_descent"), remainder=ROUTER_OWN_DESCENT_BEYOND_SAMPLE)
 
 # decided, never stated (`Derivation.decided`): the flip term's lower sides, which no rule reads
 ROUTE_CROSSING = Stated(
@@ -1675,14 +1737,19 @@ TWO_SCALE_SELECTION = Stated(
     "selection bias equal across the members. Its lr -> 0 limit differs (Propositions 17-18)",
     consequence=("route_two_scale",), unverifiable=Unverifiable.IDEALISED)
 
+RESONANT_TRAINED_CONSTANTS = Stated(
+    "resonant trained constants",
+    "boundary avoidance, two-scale selection and the margin reading take the base constants off p25's resonances of "
+    "trained components (an unverified gpt-pro answer), each a choice of base constants of codimension one, not of "
+    "exponents, so stated, not refused: a router lr at which a trained contrast is identically zero (p25's G4A), and "
+    "a base lr at which another trained component sends the stream the scores read to 0 (every score then vanishes "
+    "at every router lr). Where these lie depends on the trajectory, which no finite run locates.",
+    unverifiable=Unverifiable.TRAINING)
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",
-    "boundary avoidance, two-scale selection and the margin reading take the base constants off p25's resonances (an "
-    "unverified gpt-pro answer), each a choice of base "
-    "constants of codimension one, not of exponents, so stated, not refused: lr * lambda = 1 where decoupled weight "
-    "decay is on (1 - lr lambda annihilates the scores' initial random component), a router lr at which a trained "
-    "contrast is identically zero (p25's G4A), and a base lr at which another trained component sends the stream the "
-    "scores read to 0 (every score then vanishes at every router lr)", unverifiable=Unverifiable.TRAINING)
+    "at the base constants, no param group rendered with decoupled weight decay for a parameter the ranked scores "
+    "are computed from has lr wd = 1 (1 - lr wd annihilates the scores' initial random component; "
+    "`premise_checks.decay_product`).", check=DECAY_PRODUCT, remainder=RESONANT_TRAINED_CONSTANTS)
 
 POLAR_ROUTER_ROWS = Stated(
     "polar router rows",
@@ -1712,7 +1779,8 @@ FIXED_COUNT_ROUTER_UPDATE = Stated(
     "fixed-count router update",
     "a router with an independent, fractional or whole-step rescaled sign or aligned update selecting a fixed k of "
     "a fixed N members. The weights' change is read at the coherent sum over k, the members' term up to a constant. "
-    "The bound is attained only without cancellation", unverifiable=Unverifiable.IDEALISED)
+    "The bound is attained only without cancellation"
+    ". A reading's exponent at every size: no finite build fixes it.", unverifiable=Unverifiable.IDEALISED)
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",
@@ -1750,7 +1818,7 @@ SPREAD_ATTENTION = Stated(
     "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "
     "is at most the derivation's predicted score mean square in expectation over the init draw (a one-sided bound "
     "over seeds at the check's level), and every unmasked score is finite.",
-    check=Check("spread_attention"),
+    check=SPREAD_SCORES,
     remainder=SPREAD_ATTENTION_BEYOND_SAMPLE)
 
 KEY_COUNT_SCORE_RATE = Stated(
@@ -1804,7 +1872,9 @@ HEAD_AVERAGED_SCORES = Stated(
     "sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens, so no per-head softmax constant is uniform; after t steps it is "
     "at least (p + 1)^-1 exp(-O_P(ln^k_t H)), and in the attaining examples -log P_min = Theta_P(ln^3 H) at t = 1 and "
     "Theta_P(ln^5 H) at t = 2. P43's results hold at fixed positions S, d and T, on frozen tokens of Gram C, under "
-    "canonical-rate SGD with Lipschitz loss derivatives", unverifiable=Unverifiable.LIMIT)
+    "canonical-rate SGD with Lipschitz loss derivatives. The rules read head mean squares; a base build's max over "
+    "its fixed head count is one constant, which no exponent along the growing axis reads",
+    unverifiable=Unverifiable.LIMIT)
 
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",
@@ -1818,7 +1888,8 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
     "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it; "
-    "stated where `solve._concat_built` does not decide those slices", unverifiable=Unverifiable.TRAINING)
+    "stated where `solve._concat_built` does not decide those slices"
+    ". It reads the training backward, which a check's few steps do not reach.", unverifiable=Unverifiable.TRAINING)
 
 
 # stated by `Concat.upstream_stated` (the concat's backward at any gradient scale)
@@ -1852,7 +1923,9 @@ SHIFTED_ZEROS = Stated(
     "shifted zero weights",
     "a bias, or a summand that is not itself restricted, added to attention weights that are zero outside their "
     "visible keys is nonzero at the hidden keys, so every key counts as visible (a bias still at its zero init shifts "
-    "nothing: the count is then an upper bound)", unverifiable=Unverifiable.IDEALISED)
+    "nothing: the count is then an upper bound)"
+    ". A reading convention (every key visible), not a premise one execution can witness.",
+    unverifiable=Unverifiable.IDEALISED)
 
 # stated by the offset and scale primitives
 LOADED_TABLE_ENTRIES = Stated(
@@ -1883,11 +1956,11 @@ NORM_EPS_DOMINANCE = Stated(
 # A normaliser reading rows whose norm has a density at zero (`Primitive.vanishing_rows`): those rows leave the bound
 EPS_ATTENUATED_ROWS = Stated(
     "eps-attenuated rows",
-    "the leading positions of a normaliser's input whose rows have a density at zero at init (`Primitive.vanishing_rows`: "
-    "the delta rule's first read o_0 = beta_0 (q_0 . k_0) v_0) are not read under `norm eps dominance`: there eps "
-    "dominates a fixed share of rows at every size, so the output is attenuated below its unit RMS and the gradient "
-    "bounded by eps^-1/2 times its cotangent (the fallback `integrable normalised read` states). The finite-size rule is "
-    "conditional on those positions being a vanishing share of the rows (their count over the sequence); "
+    "the leading positions of a normaliser's input whose rows have a density at zero at init "
+    "(`Primitive.vanishing_rows`: the delta rule's first read o_0 = beta_0 (q_0 . k_0) v_0) are not read under "
+    "`norm eps dominance`: there eps dominates a fixed share of rows at every size, so the output is attenuated below "
+    "its unit RMS and the gradient bounded by eps^-1/2 times its cotangent (the fallback `integrable normalised read` "
+    "states). The finite-size rule is conditional on those positions being a vanishing share of the rows (their count over the sequence); "
     "`norm_eps_dominance` leaves them out of its per-row bound and reports how many it read.",
     unverifiable=Unverifiable.LIMIT)
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
@@ -1899,13 +1972,15 @@ NORMALISER_TAIL = Stated(
     "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
     "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
     "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.", unverifiable=Unverifiable.IDEALISED)
-# `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the threshold
+# `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the
+# threshold
 FIXED_EPS_PARTICLES = Stated(
     "fixed-eps particles",
     "a normaliser over a fixed statistic whose rows are particles, at width order 0, keeps its executed eps in the "
     "limit: eps bounds its derivatives (||DF|| <= eps^-1/2), so the pulled-back gradient's moments "
     "are finite; where its input's vanishing order is at most 4 (8 under a step linear in the gradient) or underived "
-    "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). Its "
+    "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). "
+    "Its "
     "particle error is read as the replicas' t-interval plus the `kappa particle bias` bound, uncertified at the run's "
     "N, screened (not certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling "
     "of V. Not derived.", unverifiable=Unverifiable.LIMIT)
@@ -1957,24 +2032,34 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "loss, one Adam step, fixed large L). That answer's section 9 plausibility discussion covers only a depth-first "
     "limit with bounded phi' and phi'' "
     "and a final-output loss; it establishes no transport bound and gives no plausibility argument for ReLU or "
-    "joint width-depth limits. The engine enforces none of these restrictions",
+    "joint width-depth limits. The engine enforces none of these restrictions. Any build's finite norms meet some "
+    "K: no finite build shows one free of depth.",
     special_cases=("ngpt_transport_local",), unverifiable=Unverifiable.LIMIT)
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "init stream/branch orthogonality",
     "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
-    "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)",
+    "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`). The "
+    "reading is the width-before-depth limit, which no build reaches; the per-layer init cosine is "
+    "`uncorrelated_writes`'s where stated",
     unverifiable=Unverifiable.LIMIT)
 
-SYMMETRIC_ACT_INPUT = Stated(
-    "symmetric activation input",
+SYMMETRIC_ACT_INPUT_BEYOND_SAMPLE = Stated(
+    "symmetric activation input beyond the sample",
     "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
     "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
     "put the output below the bound; relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
     "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
     "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)",
-    consequence=("act_hardsigmoid_forward",), unverifiable=Unverifiable.IDEALISED)
+    unverifiable=Unverifiable.IDEALISED)
+SYMMETRIC_ACT_INPUT = Stated(
+    "symmetric activation input",
+    "at init on the base build, at each activation whose lower bound pairs phi(z) with phi(-z), the seeds' "
+    "(E phi(z)^2 - E phi(-z)^2) / (E phi(z)^2 + E phi(-z)^2) are sign-symmetric about 0 "
+    "(`premise_checks.paired_asymmetry`). Other sizes and relu6's E z^4 = 3 v^2 are the remainder's.",
+    consequence=("act_hardsigmoid_forward",), check=Check("symmetric_act_input"),
+    remainder=SYMMETRIC_ACT_INPUT_BEYOND_SAMPLE)
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
@@ -2005,14 +2090,19 @@ BOUNDED_RADIAL_SHARE = Stated(
     check=Check("bounded_radial_share"),
     remainder=BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE)
 
+BOUNDED_CENTRED_SHARE_BEYOND_SAMPLE = Stated(
+    "bounded centred share beyond the sample",
+    "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 along the "
+    "scaling axes and in training (1 the constant over the centred entries, y the normalised output; "
+    "`layer_norm_backward` annihilates the first exactly and shrinks the second by eps / (ms + eps), negligible under "
+    "`norm eps dominance`), so the input gradient is u over the centred input's RMS (exact in exponent); a consumer "
+    "summing or averaging the output over the centred entries, or reading its magnitude (a loss on it), breaks this: "
+    "over-estimate, stable", unverifiable=Unverifiable.LIMIT)
 BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",
-    "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
-    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
-    "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
-    "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
-    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable",
-    unverifiable=Unverifiable.LIMIT)
+    "at init, on the statistics sampled at the base build, a centred norm's output gradient times the gain is not in "
+    "span{1, y}: its part orthogonal to both exceeds the rounding floor (`premise_checks.bounded_radial_share`).",
+    check=BOUNDED_RADIAL_SHARE.check, remainder=BOUNDED_CENTRED_SHARE_BEYOND_SAMPLE)
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",

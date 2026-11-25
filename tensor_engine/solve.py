@@ -84,7 +84,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
-                          PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
+                          PEAK_STEP_ONSET, RANDOM_READER_CLT, RAW_SPHERE_ON_RADIUS, RETRACTED_UPDATE_OPERATOR,
+                          SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_POSITIONS,
                           USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Check, Checked, Coherence, Decided, Decision,
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
@@ -368,7 +369,7 @@ class Derivation(DesiderataReport):
     own_fractions: dict[str, OwnFraction] = field(default_factory=dict)   # by use output (`_own_fractions`)
     # by stream update, the scale of its writes' part identical in every block (`_write_means`)
     write_means: dict[str, Mono] = field(default_factory=dict)
-    # by stream update whose coherent reading rests on per-layer buffers coinciding (`_buffered_updates`), the scale of
+    # by stream update whose coherent reading rests on per-layer buffers coinciding (`buffered_updates`), the scale of
     # its writes' part identical in every block with the buffers read as differing (None: none, `_write_means`)
     buffered_means: dict[str, Mono | None] = field(default_factory=dict)
     factors: dict[str, Mono | Envelope] = field(default_factory=dict)  # derived free multipliers, by tensor name
@@ -3439,7 +3440,9 @@ def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
         if bounded_retraction:
             decide(d, RETRACTED_UPDATE_OPERATOR, Decision.DERIVED, f"{op.output.name}: a raw step under the Frobenius "
                    f"ceiling, retracted nonexpansively ({manifold.constraint}: ||P(x) - W||_F <= ||x - W||_F)")
-        parts = ((RETRACTED_UPDATE_OPERATOR,) if manifold is not None and not bounded_retraction else ()) + (
+        sphere = raw and manifold is not None and manifold.fixed_radius and manifold.constraint is None
+        parts = ((RAW_SPHERE_ON_RADIUS if sphere else RETRACTED_UPDATE_OPERATOR,)
+                 if manifold is not None and not bounded_retraction else ()) + (
             (DECAYED_UPDATE_OPERATOR,) if manifold is None or not manifold.fixed_radius else ())
         d.param_stated[p.name] = tuple(dict.fromkeys(d.param_stated.get(p.name, ()) + reading + parts))
     _decide_grown_operators(d, bounded)
@@ -5999,7 +6002,7 @@ def _report_balls(graph: Graph, derivation: Derivation) -> None:
     scales, never read by the solver's own evaluations."""
     issues, stated = ball_effects(graph, derivation.scales)
     derivation.issues.extend(issues)
-    derivation.stated += tuple(stated)
+    derivation.stated += beside(stated)
 
 
 class Unsettled(DerivationError):
@@ -6727,7 +6730,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         means = _write_means(graph, op, fwd, OwnExponents(scales, ctx), buffers_differ)
         return None if means is None else mono_max(t for terms in means.values() for t in terms)
     write_means = {op.output.name: mean for op in graph.ops if (mean := mean_scale(op)) is not None}
-    buffered_means = {op.output.name: mean_scale(op, True) for op in _buffered_updates(graph, assumptions)}
+    buffered_means = {op.output.name: mean_scale(op, True) for op in buffered_updates(graph, assumptions)}
     ctx.issues.extend(own_issues.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op, assumptions))
     ctx.issues.extend(_across_issues(graph, fwd, assumptions))
@@ -6953,7 +6956,7 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     return gains
 
 
-def _buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
+def buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
     """The stream updates whose writes are read coherently over depth, whole (`Assumptions.depth_tied`,
     `roles.buffered_writes`) or in part (`_write_means`, `roles.buffered_parts`), only because their per-layer buffers
     are read as coinciding."""
@@ -6969,12 +6972,12 @@ def _buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
 
 
 def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
-    """`_buffered_updates`: their coherent sum bounds the stability rows, maximal only if the values coincide; the
+    """`buffered_updates`: their coherent sum bounds the stability rows, maximal only if the values coincide; the
     parameters are those the writes are computed from and those reading the stream they write (their scale sets the
     sum's, and the rows it bounds)."""
     from .roles import depends_on
     out, tied = [], a.depth_tied or ()
-    for update in _buffered_updates(graph, a):
+    for update in buffered_updates(graph, a):
         writes = update.inputs[1:]
         params = tuple(dict.fromkeys(o.param.name for o in graph.ops
                                      if o.param is not None and (any(depends_on(w, o.output) for w in writes)
@@ -7001,7 +7004,7 @@ BUFFERS_COINCIDE_DEEPER = Stated(
 
 
 def _buffers_coincide(updates: list[Op]) -> Stated:
-    """The coherent sum of `_buffered_updates`' writes read as attained (by a rule dividing by a tensor computed from the
+    """The coherent sum of `buffered_updates`' writes read as attained (by a rule dividing by a tensor computed from the
     stream they write, a requested nondegenerate / non-lazy row, or a reading an evaluation cannot see): attained only
     if the buffers' values coincide."""
     return Stated("per-layer buffers coincide",
@@ -7018,7 +7021,7 @@ def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, .
     """`_buffers_coincide` where the solve reads the coherent sum as attained: a rule dividing by a tensor computed
     from the stream the buffered updates write (``divided``), or a requested nondegenerate / non-lazy row."""
     from .roles import depends_on
-    updates = _buffered_updates(d.graph, d.assumptions)
+    updates = buffered_updates(d.graph, d.assumptions)
     divisors = [name for name in divided for op in updates if depends_on(d.graph.tensors[name], op.output)]
     rows = [f for f in ("nondegenerate", "non_lazy") if f in d.assumptions.desiderata]
     return (_buffers_coincide(updates),) if updates and (divisors or rows) else ()
@@ -7060,15 +7063,24 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
 COPY_COMMON_PREFIX = "common part of copy sum at "
 
 
+COMMON_COPY_PART = Check("common_copy_part")      # `_copy_stated`'s premise check
+
+
 def _copy_stated(site: str) -> Stated:
-    """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum."""
-    return Stated(f"{COPY_COMMON_PREFIX}{site}",
+    """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum: its
+    first steps' part checked, the rest stated."""
+    rest = Stated(f"{COPY_COMMON_PREFIX}{site} after the first steps",
                   "the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is "
                   "taken nonzero once a trainable weight on or after their consumers has moved (its update, built "
                   "from the copies' values, gives the downstream gradient a part common to them; measured in "
                   "experiments/copy_gradient.py), so "
-                  "the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's "
-                  f"size is not derived{UPPER_BOUND_MEAN}", unverifiable=Unverifiable.TRAINING)
+                  "the sum is read as coherent at the training gradient scale, at every later step and size; "
+                  f"necessary, not sufficient: the mean's size is not derived{UPPER_BOUND_MEAN}",
+                  unverifiable=Unverifiable.TRAINING)
+    return Stated(f"{COPY_COMMON_PREFIX}{site}",
+                  f"on the base build after the check's first steps at the user's stepping, the copies' gradients at "
+                  f"{site} share a common part: ||sum_k g_k||^2 / sum_k ||g_k||^2 above its sign-flip null",
+                  check=COMMON_COPY_PART, remainder=rest)
 
 
 def _copies_stated(a: Assumptions) -> tuple:
@@ -7247,7 +7259,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     if "nondegenerate" in assumptions.desiderata and grown:
         stated.append(GROWN_MAP_ATTAINMENT)
     # an evaluation does not see which readings take the buffered writes' coherent sum as attained: any may
-    if buffered := _buffered_updates(graph, assumptions):
+    if buffered := buffered_updates(graph, assumptions):
         stated.append(_buffers_coincide(buffered))
     return tuple(dict.fromkeys(stated))
 
@@ -7263,7 +7275,7 @@ def _latent_decided(graph: Graph, a: Assumptions, change: dict[Tensor, dict], re
     `_bounds_grown_response`) and of `per-layer buffers differ` (the coherent bound read, `_buffer_issues`)."""
     applied = [op.output.name for op in _growing_updates(graph)
                if change[op.output][Channel.PROP_GROWN] is not None and _bounds_grown_response(op, required)]
-    bounded = [op.output.name for op in _buffered_updates(graph, a)]
+    bounded = [op.output.name for op in buffered_updates(graph, a)]
     return (((Decided("grown response unchecked", Decision.DERIVED, f"{', '.join(applied)}: the near-identity row "
                       "(per-block grown action at most L^-1 of the incoming change) applied"),) if applied else ())
             + ((Decided("per-layer buffers differ", Decision.BOUNDED, f"{', '.join(bounded)}: the buffers read as "

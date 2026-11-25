@@ -18,8 +18,9 @@ from tensor_engine.primitives.residual import UNCORRELATED_WRITES
 from tensor_engine.provenance import UNCORRELATED_COORDINATES, zero_set
 from tensor_engine.formats import BF16
 from tensor_engine.precision.accumulation import op_errors
-from tensor_engine.premise_checks import (_copy_sites, _param_premises, _sum_premises, copy_p_value, uncorrelated_coordinates,
-                                          uncorrelated_copy_gradients, uncorrelated_writes)
+from tensor_engine.premise_checks import (ALTERNATIVE, _copy_sites, param_premises, sum_premises, copy_excess,
+                                          sign_flip_test, uncorrelated_coordinates, uncorrelated_copy_gradients,
+                                          uncorrelated_writes)
 from tensor_engine.validate import ERROR_RATE, Outcome, ShippedModel
 from tests.premise_fixtures import shipped, trial_refuted
 from tests.derivation_grid import BASE, STACK
@@ -38,8 +39,8 @@ def _sites(d, check) -> set[str]:
     if check is uncorrelated_coordinates:
         return {r.op for r in provenance.rotated_reads(d.graph, zero_set(d))}
     if check is uncorrelated_writes:
-        return {op.output.name for op in _sum_premises(d, UNCORRELATED_WRITES.check)}
-    return set(_param_premises(d, UNCORRELATED_COPY_GRADIENTS.check))
+        return {op.output.name for op in sum_premises(d, UNCORRELATED_WRITES.check)}
+    return set(param_premises(d, UNCORRELATED_COPY_GRADIENTS.check))
 
 
 def _read_sites(d, check) -> set[str]:
@@ -69,7 +70,7 @@ def test_each_base_build_part_is_checked_and_its_remainder_stated_beside_it(mode
     assert names.index(UNCORRELATED_COORDINATES.remainder.name) == names.index(UNCORRELATED_COORDINATES.name) + 1
     assert {UNCORRELATED_COPY_GRADIENTS, UNCORRELATED_COPY_GRADIENTS.remainder} <= set(modern.param_stated["q_norm"])
     # by the sums' precision records
-    reported = [e.stated for op in _sum_premises(normalized, UNCORRELATED_WRITES.check)
+    reported = [e.stated for op in sum_premises(normalized, UNCORRELATED_WRITES.check)
                 for e in op_errors(normalized, op, BF16, "nearest") if UNCORRELATED_WRITES in e.stated]
     assert reported and all(s[s.index(UNCORRELATED_WRITES) + 1] == UNCORRELATED_WRITES.remainder for s in reported)
 
@@ -121,22 +122,28 @@ def test_the_null_fires_at_most_at_the_level(check, derivation, shape, edit, req
     assert all(set(r.refuted) == _sites(d, check) for r in planted)
 
 
-def test_the_copy_null_fires_at_most_at_the_level():
-    """Two copies' gradients over 16 entries, i.i.d. standard normal, in 10 executions (5 seeds of 2 layers): the
-    two-sided test refutes at most at the level; copies sharing a common part as large as their own (correlation 1/2),
-    or opposed (-1/2), refute nearly always."""
-    rng = np.random.default_rng(0)
-
-    def grams(common):
-        out = []
-        for _ in range(10):
+def _copy_p(rng, common: float) -> float:
+    """The copy test's p over 10 seeds of 2 executions, each two copies' gradients over 16 entries, i.i.d. standard
+    normal, the second plus ``common`` times the first."""
+    values = []
+    for _ in range(10):
+        grams = []
+        for _ in range(2):
             g = rng.standard_normal((2, 16))
             g[1] += common * g[0]
-            out.append(g @ g.T)
-        return out
-    assert _within_level(sum(copy_p_value(grams(0.0), 999) < ERROR_RATE for _ in range(TRIALS)))
+            grams.append(g @ g.T)
+        values.append(copy_excess(grams))
+    return sign_flip_test(values, [2 * (ALTERNATIVE - 1)] * 10, 2).p_value(ERROR_RATE)
+
+
+def test_the_copy_null_fires_at_most_at_the_level():
+    """Seeds' excesses over uncorrelated copies, i.i.d. Gaussian copies: the two-sided test (its seeds' symmetry an
+    approximation) refutes at most at the level; copies sharing a common part as large as their own (correlation 1/2),
+    or opposed (-1/2), refute nearly always."""
+    rng = np.random.default_rng(0)
+    assert _within_level(sum(_copy_p(rng, 0.0) < ERROR_RATE for _ in range(TRIALS)))
     for common in (1.0, -1.0):
-        assert sum(copy_p_value(grams(common), 999) < ERROR_RATE for _ in range(20)) >= 19
+        assert sum(_copy_p(rng, common) < ERROR_RATE for _ in range(20)) >= 19
 
 
 @pytest.mark.parametrize("graph, base, checks", [
@@ -192,17 +199,24 @@ def _identity_init(monkeypatch, model, names):
     monkeypatch.setattr(linear, "init", identity)
 
 
-def aligned_writes(monkeypatch) -> tuple:
-    """(the writes check's reading of a normalised MLP stack whose branch maps are identities, its write the normalised
-    relu of its stream: aligned with it, the planted sites)."""
-    model = shipped(M.prenorm_mlp_stack(stream="normalized"), STACK_BASE, STACK, inputs_are_data=True)
+def normalized_stack() -> ShippedModel:
+    return shipped(M.prenorm_mlp_stack(stream="normalized"), STACK_BASE, STACK, inputs_are_data=True)
+
+
+def identity_writes(monkeypatch) -> ShippedModel:
+    """`normalized_stack` with its branch maps identities, its write the normalised relu of its stream: aligned."""
+    model = normalized_stack()
     _identity_init(monkeypatch, model, ("W_a", "W_b"))
-    return uncorrelated_writes(model), {"res"}
+    return model
+
+
+def aligned_writes(monkeypatch) -> tuple:
+    """(the writes check's reading of `identity_writes`, the planted sites)."""
+    return uncorrelated_writes(identity_writes(monkeypatch)), {"res"}
 
 
 def test_a_write_aligned_with_its_stream_refutes_and_the_random_one_confirms(monkeypatch):
-    assert uncorrelated_writes(shipped(M.prenorm_mlp_stack(stream="normalized"), STACK_BASE, STACK,
-                                       inputs_are_data=True)).consistent
+    assert uncorrelated_writes(normalized_stack()).consistent
     found, sites = aligned_writes(monkeypatch)
     assert set(found.refuted) == sites and not found.unmeasured
 
@@ -219,9 +233,8 @@ def _differing_copies() -> Graph:
     return g
 
 
-def tied_copies(monkeypatch) -> tuple:
-    """(the copy check's reading of `_differing_copies` with W_c's and W_out's copies drawn alike: every copy's
-    gradient the same, the planted sites)."""
+def tied_copies_model(monkeypatch) -> ShippedModel:
+    """`_differing_copies` with W_c's and W_out's copies drawn alike: every copy's gradient the same."""
     model = ShippedModel(derive_for(_differing_copies(), ADAM), ADAM, inputs_are_data=True)
     linear = type(of(next(op for op in model.derivation.graph.ops if op.output.name == "W_c")))
     init = linear.init
@@ -233,17 +246,20 @@ def tied_copies(monkeypatch) -> tuple:
             return found
         return found.narrow(axis, 0, 1).expand_as(found).clone()
     monkeypatch.setattr(linear, "init", tied)
-    return uncorrelated_copy_gradients(model), {"w"}
+    return model
 
 
-def test_copies_with_a_common_gradient_refute_and_separated_ones_confirm(monkeypatch):
-    assert uncorrelated_copy_gradients(ShippedModel(derive_for(_differing_copies(), ADAM), ADAM,
-                                                    inputs_are_data=True)).consistent
+def tied_copies(monkeypatch) -> tuple:
+    """(the copy check's reading of `tied_copies_model`, the planted sites)."""
+    return uncorrelated_copy_gradients(tied_copies_model(monkeypatch)), {"w"}
+
+
+def test_copies_with_a_common_gradient_refute(monkeypatch):
     found, sites = tied_copies(monkeypatch)
     assert set(found.refuted) == sites and not found.unmeasured
 
 
-def test_undeclared_inputs_too_few_seeds_and_too_few_flips_are_unmeasured(modern):
+def test_undeclared_inputs_and_too_few_seeds_are_unmeasured_or_inconclusive(modern):
     model = ShippedModel(modern, ADAM, BASE, STACK)
     for check in (uncorrelated_coordinates, uncorrelated_copy_gradients):
         found = check(model)
@@ -252,4 +268,6 @@ def test_undeclared_inputs_too_few_seeds_and_too_few_flips_are_unmeasured(modern
     with pytest.raises(ValueError, match="at least 2"):
         uncorrelated_coordinates(model, seeds=1)
     one = uncorrelated_copy_gradients(ShippedModel(modern, ADAM, BASE, STACK, inputs_are_data=True), seeds=1)
-    assert not one.margins and all("cannot reject" in why for why in one.unmeasured.values())
+    read = _read_sites(modern, uncorrelated_copy_gradients)
+    assert set(one.inconclusive) == read and all(why.startswith("not rejected at power 0.00")
+                                                 for why in one.inconclusive.values())

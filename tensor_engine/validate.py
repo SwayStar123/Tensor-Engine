@@ -523,7 +523,7 @@ def _expected_objective(t, y, law: torch.Tensor, batch: int):
     return -(torch.log_softmax(y, -1)[..., :len(law)] * law.to(y.dtype)).sum() / batch
 
 
-def _loss_positions(t, y, batch: int) -> int:
+def loss_positions(t, y, batch: int) -> int:
     """The positions T of loss input ``t`` (executed value ``y``) the mean runs over: a pairwise input's queries, else
     its lead (non-feature) entries per sequence (1 without a position axis, e.g. after a `position_reduce`)."""
     lead = y.dim() - len(t.dims)
@@ -531,10 +531,10 @@ def _loss_positions(t, y, batch: int) -> int:
 
 
 def _mean(graph, logits, batch: int, objective):
-    """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
+    """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`loss_positions`),
     so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different position counts
     raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
-    counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
+    counts = {loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                           "the count rescaling tensor gradients to the summed loss is ambiguous")
@@ -673,7 +673,7 @@ def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float
             for name, g in counted.items()}
 
 
-def _repeats(value, seen) -> bool:
+def repeats(value, seen) -> bool:
     """Whether ``value`` (a tensor or array, or a tuple of them) equals one of ``seen`` exactly, shape included."""
     def same(a, b):
         if isinstance(a, tuple):
@@ -697,7 +697,7 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
         raise UnsupportedMeasurementError(reason + f"{len(xs)} recorded inputs for {executions} executions")
     distinct = []
     for value in xs:
-        if not _repeats(value, distinct):
+        if not repeats(value, distinct):
             distinct.append(value)
     return len(distinct)
 
@@ -830,7 +830,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         "step than declared for every step, the layers' inputs coinciding at init "
                         "(`roles.init_coincident`); measure a later step")
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
-                count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
+                count = batch * loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
                     acc.setdefault(("forward", name), []).append(_rms(xs))
                     if all(x.grad is not None for x in xs):
@@ -1593,6 +1593,7 @@ class Outcome(StrEnum):
     NOT_REJECTED = "not rejected"   # a statistical test did not reject: consistent with the premise, not a confirmation
     REFUTED = "refuted"             # a margin below 1 at some read seed, whatever the other seeds read
     PARTIAL = "partial"             # read, but not on every sampled row
+    INCONCLUSIVE = "inconclusive"   # a statistical test did not reject, at a power below `premise_checks.POWER`
     UNMEASURED = "unmeasured"       # not read (at some seed), and nothing read refutes it
 
 
@@ -1604,8 +1605,10 @@ class CheckReading:
     ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of whose
     sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
     ``excluded``: rows a statement takes out of the premise at a measured site (read under it instead), and how many;
-    ``tested``: its margins are a statistical test's, so one at least 1 is a non-rejection, not a read that held. A
-    site given no margin is unmeasured. Read-only once built."""
+    ``tested``: its margins are a statistical test's, so one at least 1 is a non-rejection, not a read that held;
+    ``inconclusive``: sites a test read whose non-rejection is below its stated power (`premise_checks.POWER`), and
+    why. A site given
+    no margin is unmeasured. Read-only once built."""
     check: PremiseCheck
     premises: Mapping[str, tuple[Stated, ...]]
     margins: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
@@ -1614,6 +1617,7 @@ class CheckReading:
     failures: Mapping[str, str] = field(default_factory=dict)
     excluded: Mapping[str, str] = field(default_factory=dict)
     tested: bool = False
+    inconclusive: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         if not isinstance(self.check, PremiseCheck):
@@ -1622,17 +1626,20 @@ class CheckReading:
         if wrong := [site for site, items in premises.items()
                      if not items or any(s.check != self.check for s in items)]:
             raise ValueError(f"{self.check}: sites {wrong} name no premise of this check")
-        if stray := sorted({*self.margins, *self.unmeasured, *self.partial, *self.failures, *self.excluded}
-                           - premises.keys()):
+        if stray := sorted({*self.margins, *self.unmeasured, *self.partial, *self.failures, *self.excluded,
+                            *self.inconclusive} - premises.keys()):
             raise ValueError(f"{self.check}: sites {stray} are read but bound to no premise")
         margins = {site: tuple(found) for site, found in self.margins.items() if found}
         unread = {site: "no observation" for site in premises if site not in margins and site not in self.unmeasured}
         frozen = {"premises": premises, "margins": margins, "unmeasured": {**self.unmeasured, **unread},
-                  "partial": dict(self.partial), "failures": dict(self.failures), "excluded": dict(self.excluded)}
+                  "partial": dict(self.partial), "failures": dict(self.failures), "excluded": dict(self.excluded),
+                  "inconclusive": dict(self.inconclusive)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
         if unrefuted := sorted(self.failures.keys() - set(self.refuted)):
             raise ValueError(f"{self.check}: failures at {unrefuted}, which no margin refutes")
+        if untested := sorted(self.inconclusive.keys() - margins.keys()):
+            raise ValueError(f"{self.check}: inconclusive at {untested}, which no test read")
 
     @property
     def observations(self) -> int:
@@ -1646,11 +1653,12 @@ class CheckReading:
 
     @property
     def outcomes(self) -> dict[str, Outcome]:
-        """Per site: refuted at any read seed, else unmeasured, partial, then held or (``tested``) not rejected."""
+        """Per site: refuted at any read seed, else unmeasured, partial, inconclusive, then held or (``tested``) not
+        rejected."""
         refuted = set(self.refuted)
         return {site: Outcome.REFUTED if site in refuted else Outcome.UNMEASURED if site in self.unmeasured
-                else Outcome.PARTIAL if site in self.partial else Outcome.NOT_REJECTED if self.tested else Outcome.HELD
-                for site in self.premises}
+                else Outcome.PARTIAL if site in self.partial else Outcome.INCONCLUSIVE if site in self.inconclusive
+                else Outcome.NOT_REJECTED if self.tested else Outcome.HELD for site in self.premises}
 
     @property
     def consistent(self) -> bool:
@@ -1670,7 +1678,7 @@ class CheckReading:
         def at(mapping):
             return {site: value for site, value in mapping.items() if site in premises}
         return CheckReading(self.check, premises, at(self.margins), at(self.unmeasured), at(self.partial),
-                            at(self.failures), at(self.excluded), self.tested)
+                            at(self.failures), at(self.excluded), self.tested, at(self.inconclusive))
 
 
 NO_COPY = "the model holds no copy of it (zero at init, its op dropped)"     # an empty stored copy list's reason
@@ -1731,6 +1739,15 @@ class Stepped(NamedTuple):
     grad: torch.Tensor | None
     state: dict
     group: dict | None
+
+
+def _trained(groups: list[dict], steps: int, backward: Callable) -> None:
+    """``steps`` `EngineOptimizer` steps of ``groups``, each on the gradients ``backward()`` leaves."""
+    optimizer = EngineOptimizer(groups)
+    for _ in range(steps):
+        backward()
+        optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
 
 
 def _step(groups: list[dict], stored: Mapping) -> dict:
@@ -1828,14 +1845,27 @@ class ShippedModel:
         return {op: [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
                      for found, layer, xs, _ in tape if found is op] for op in ops}
 
-    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None) -> GradientPass:
-        """The `GradientPass` at ``seed`` (in ``dtype``; None: float64), on random targets from ``data``: a use runs
-        `GraphModel.execute`; a parameter's stored copies are the model's, one per layer (one for a depth-tied one)."""
-        graph, drawn = self.derivation.graph, {}
+    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None, steps: int = 0,
+                  backward: bool = True) -> GradientPass:
+        """The `GradientPass` at ``seed`` (in ``dtype``; None: float64), on random targets from ``data``, after
+        ``steps`` `EngineOptimizer` steps at ``stepping`` on the seed's inputs (fresh targets each, `_trained`): a use
+        runs `GraphModel.execute`; a parameter's stored copies are the model's, one per layer (one for a depth-tied
+        one). Without ``backward`` the pass is the forward alone: no use or copy carries a gradient."""
+        graph, drawn, s = self.derivation.graph, {}, self.stepping
 
         def run(model, inputs):
+            if steps:
+                groups = param_groups(model, s.base_lr, s.base_eps, optimizer=self.optimizer,
+                                      base_weight_decay=s.base_weight_decay, base_betas=s.base_betas)
+                _trained(groups, steps, lambda: _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq,
+                                                             data=self.data))
+                model.tape = []
             drawn.update(inputs)
-            _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq, data=self.data)
+            if backward:
+                _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq, data=self.data)
+            else:
+                with torch.no_grad():
+                    model(None, inputs=inputs)
         taped = self._taped(seed, run, dtype)
         if isinstance(taped, str):
             return GradientPass({op: taped for op in ops}, {name: taped for name in params})
@@ -1907,19 +1937,26 @@ class ShippedModel:
         from ``data``)."""
         return None
 
+    @property
+    def rules(self) -> dict:
+        """The rendered rules (`parameterize`) its groups are rendered by, as `UserModule.rules`."""
+        return parameterize(self.derivation, self.optimizer)
+
     def transform(self, name: str):
         """The transform parameter ``name``'s updates run (`Optimizer.transform_for`)."""
         r = self.derivation.params[name]
         return self.optimizer.transform_for(r.param, r.geometry)
 
-    def predicted_rms(self, seq: int, batch: int) -> dict:
-        """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
+    def engine_model(self, seq: int) -> GraphModel:
+        """The `GraphModel` at its build (``ratios``; read after `executions` found one)."""
         base, base_depth = self._base_build()
         d = self.derivation
-        model = GraphModel(d.graph, d, parameterize(d, self.optimizer), Shape(base, _ratios_of(self.ratios or {}),
-                                                                              base_depth),
-                           init_law=self.init_law)
-        return model.predicted_rms(seq, batch=batch)
+        return GraphModel(d.graph, d, parameterize(d, self.optimizer),
+                          Shape(base, _ratios_of(self.ratios or {}), base_depth), init_law=self.init_law)
+
+    def predicted_rms(self, seq: int, batch: int) -> dict:
+        """`GraphModel.predicted_rms` at its build (read after `executions` found one)."""
+        return self.engine_model(seq).predicted_rms(seq, batch=batch)
 
 
 @dataclass(frozen=True)
@@ -1963,11 +2000,14 @@ class UserModule:
             return f"the module returns {found[0]} with feature axes: the backward reads a surrogate, not its loss"
         return None if self.traced.loss_roles else "no returned value is located: the backward reads no loss"
 
+    def engine_model(self, seq: int):
+        """The traced graph's `GraphModel` at the trace's base build (`Traced.engine_model`)."""
+        return self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
+
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
-        model = self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
-        found = model.predicted_rms(seq, batch=batch)
+        found = self.engine_model(seq).predicted_rms(seq, batch=batch)
         kept, graph = self.traced.kept_init(), self.traced.graph
         for name in found if kept else ():
             producer = graph.tensors[name].producer
@@ -2064,26 +2104,51 @@ class UserModule:
             with torch.enable_grad():
                 return model, _tensors(model(*inputs))
 
-    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None):
+    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None, steps: int = 0,
+                  keep: bool = False):
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
-        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
+        why not, where its loss is not located); with it or ``keep`` every node keeps its value
+        (`_ModuleRecorder.rerun`); first ``steps`` `EngineOptimizer` steps at ``stepping`` on the example (`_trained`;
+        why not, with no optimizer)."""
         with _held_multipliers():
             model, inputs = self._instance(seed, dtype)
             multipliers = dict(_MULTIPLIERS)
-            recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside, keep_values=backward)
-            with torch.set_grad_enabled(backward):
-                recorder.run(*inputs)
-            if backward:
-                if unlocated := sorted(set(self.traced.loss_roles) - set(self._base_positions)):
-                    return f"no loss located on the module: its loss nodes {unlocated} are not in the executed trace"
-                roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
-                try:
-                    loss = recorder.loss(roles_at)
-                except (ValueError, NotImplementedError) as error:
-                    return f"no loss located on the module: {error}"
-                loss.backward()
+            if steps:
+                if self.optimizer is None:
+                    return "no optimizer given: the module's steps are not executed"
+                s, failed = self.stepping, []
+                groups = self.traced.param_groups(model, self.rules, dict(self.traced.bases), s.base_lr, s.base_eps,
+                                                  optimizer=self.optimizer, base_weight_decay=s.base_weight_decay,
+                                                  base_betas=s.base_betas)
+                _trained(groups, steps,
+                         lambda: failed.append(self._backward(self._run(model, inputs, False, True))))
+                if why := next((why for why in failed if why is not None), None):
+                    return why
+            recorder = self._run(model, inputs, backward or keep, backward)
+            if backward and (why := self._backward(recorder)) is not None:
+                return why
         return model, recorder, multipliers
+
+    def _run(self, model, inputs, keep: bool, grad: bool):
+        """A `_ModuleRecorder` of ``model`` run on ``inputs``, keeping every node's value where ``keep``, with autograd
+        where ``grad``."""
+        recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside, keep_values=keep)
+        with torch.set_grad_enabled(grad):
+            recorder.run(*inputs)
+        return recorder
+
+    def _backward(self, recorder) -> str | None:
+        """The mean loss's backward on ``recorder`` (`_ModuleRecorder.loss`), or why its loss is not located."""
+        if unlocated := sorted(set(self.traced.loss_roles) - set(self._base_positions)):
+            return f"no loss located on the module: its loss nodes {unlocated} are not in the executed trace"
+        roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
+        try:
+            loss = recorder.loss(roles_at)
+        except (ValueError, NotImplementedError) as error:
+            return f"no loss located on the module: {error}"
+        loss.backward()
+        return None
 
     @staticmethod
     def _nodes(recorder, tensors, found) -> list[tuple[str, ...]] | str:
@@ -2128,13 +2193,14 @@ class UserModule:
                  None, None) for names in nodes]
         return out
 
-    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None) -> GradientPass:
+    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None, steps: int = 0,
+                  backward: bool = True) -> GradientPass:
         """The `GradientPass` at ``seed`` (in ``dtype``; None: as built) on the module's mean loss over its returned
-        values (`_ModuleRecorder.loss`): a use reruns the FX nodes from its inputs' to its output's
-        (`_ModuleRecorder.rerun`); a parameter's stored copies are the module's parameters the trace maps to it
-        (`Traced.engine_name`), one per block in a stack."""
+        values (`_ModuleRecorder.loss`), after ``steps`` steps (`_recorded`): a use reruns the FX nodes from its
+        inputs' to its output's (`_ModuleRecorder.rerun`); a parameter's stored copies are the module's parameters the
+        trace maps to it (`Traced.engine_name`), one per block in a stack. Without ``backward``, the forward alone."""
         located = {op: self._located((*op.inputs, op.output)) for op in ops}
-        recorded = self._recorded(seed, backward=True, dtype=dtype)
+        recorded = self._recorded(seed, backward=backward, dtype=dtype, steps=steps, keep=True)
         if isinstance(recorded, str):
             return GradientPass({op: recorded for op in ops}, {name: recorded for name in params})
         model, recorder, multipliers = recorded

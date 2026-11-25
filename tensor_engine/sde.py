@@ -199,7 +199,9 @@ DECLARED_RESPONSE = Stated(
 )
 COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
-    "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width) times the trained scale along batch and duration, so lambda * theta scales as the first-moment scale.",
+    "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width) times the "
+    "trained scale along batch and duration, so lambda * theta scales as the first-moment scale. The balance is "
+    "training's equilibrium, which the first steps from init have not reached: no finite run from init reads it.",
     unverifiable=Unverifiable.TRAINING
 )
 SLOW_MEMORY_RESPONSE = Stated(
@@ -457,7 +459,9 @@ class TrainingScale:
                             "scaled axes (not derived along width and depth). In run terms (the root second moment's "
                             "comparison): B on one side of B_simple = Sigma / G^2 per entry (below it: noise dominant) "
                             "on the base and the transferred run alike; "
-                            f"{ends}.", unverifiable=Unverifiable.LIMIT)
+                            f"{ends}. A and sigma are the run's along its horizon (A falls as it trains), not "
+                            "the init gradient's, so no read at init or over the first steps fixes the side.",
+                            unverifiable=Unverifiable.LIMIT)
         return a, b, assumption, (error_a if require_first else None) or error_b
 
 
@@ -627,7 +631,8 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
                        f"versus sqrt(D) condition ({_claim_names(data.centring_claims)}).",
                        unverifiable=Unverifiable.IDEALISED),
                 CertificateStatus.PASSED)
-    base = "Centred limit requires b_B=o(sqrt(h));"
+    base = ("Centred limit requires b_B=o(sqrt(h)): an order along the run's duration D, whose innovations (their "
+            "rho3) are the run's, so no read at init or over the first steps fixes it;")
     if not data.entrywise:
         return (Stated("fixed-memory offset condition", base + " control of joint third cumulants is required.",
         unverifiable=Unverifiable.LIMIT),
@@ -1228,7 +1233,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                 assumptions.append(Stated(
                     "transform response degree",
                     f"The executed step's grade {grade} is read as its centred response degree {grade.gradient}: "
-                    "assumed, homogeneity alone does not fix it (`CENTRED_RESPONSE_LAW`).",
+                    "assumed, homogeneity alone does not fix it (`CENTRED_RESPONSE_LAW`). A first step's response "
+                    "to a scaled gradient reads that homogeneity only, not the mean response to a small force at "
+                    "the stationary states the rule reads.",
                     unverifiable=Unverifiable.IDEALISED
                 ))
             gaussian_response = (memory is MemoryClass.FIXED and scope is not None and scale.innovations is not None

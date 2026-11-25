@@ -2065,7 +2065,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
-- **Every premise checked or labelled (2026-11-24).** `Stated` takes a `validate` check or an `Unverifiable` label
-  (limit / unsampled / training / idealised), never neither (construction and a meta-test over every call site);
-  the label is exported (rules schema 23). Each check fires on a planted violation and confirms a clean control
-  (`tests/test_assumption_checks.py`). Refutations found: findings 2026-11-24.
+- **Every premise checked or labelled (2026-11-24).** A `Stated` carries a premise check (`premise_checks`) or an
+  `Unverifiable` label; each check has a planted violation, a clean control and a binding. Findings 2026-11-24.

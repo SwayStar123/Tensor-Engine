@@ -529,9 +529,10 @@ class Primitive:
         return None
 
     def tangential_fraction(self, op: Op, use) -> tuple | None:
-        """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE`: (per input entry, its statistic's
-        |u orthogonal to the input| / |u|, u the gain times the output gradient, in float64: 1 for a zero input, NaN
-        for a zero u; the entries per statistic); None for an op stating none."""
+        """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE` or `BOUNDED_CENTRED_SHARE`: (per
+        input entry, its statistic's |u orthogonal to the input| / |u| (to the centred input and the constant, centred),
+        u the gain times the output gradient, in float64: 1 for a zero input, NaN for a zero u; the entries per
+        statistic; the sums over them it forms, `premise_checks.radial_floor`'s); None for an op stating none."""
         return None
 
     def floored(self, op: Op) -> bool | None:
@@ -787,11 +788,12 @@ class Primitive:
         order, entry counts); None: not derived (the normaliser's backward is refused)."""
         return None
 
-    def vanishing_rows(self, op: Op, ctx=None) -> float:
-        """How many leading positions (the executed axis after the batch) of the output have rows whose norm has a
-        density at zero at init (vanishing order 1, `vanishing_order`) at ``ctx``'s sizes, or at every build without
-        one: a normaliser reading them is eps-attenuated on a fixed share of them at every size (`EPS_ATTENUATED_ROWS`);
-        math.inf: every position. Default none."""
+    def vanishing_rows(self, op: Op, ctx=None) -> int | float:
+        """How many leading positions of the output (its layout's position axis) have rows whose norm has a density at
+        zero at init (vanishing order 1, `vanishing_order`) at ``ctx``'s sizes, or at every build without one: a
+        normaliser reading them is eps-attenuated on a fixed share of them at every size (`EPS_ATTENUATED_ROWS`);
+        math.inf: every position. Default none. A rule of its own, not `vanishing_order`: that bounds an order over
+        feature entries at every position, this counts the positions where the op's own recurrence starts degenerate."""
         return 0
 
     def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:

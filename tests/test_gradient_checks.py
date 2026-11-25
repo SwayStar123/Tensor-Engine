@@ -12,8 +12,8 @@ from scipy.special import betainc
 from torch import nn
 
 from tensor_engine import ADAM, derive, derive_for, parameterize
-from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
-                                       DENSE_GRADIENT_SUPPORT, Rung)
+from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
+                                       BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE, DENSE_GRADIENT_SUPPORT, Rung)
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import deep_transformer, mlp, readout_into_stack, transformer
 from tensor_engine.primitives import of
@@ -168,23 +168,25 @@ def test_an_exactly_radial_gradient_sits_below_its_floor(dtype, entries):
     x = torch.randn(256, entries, generator=generator, dtype=dtype)
     scale = torch.rsqrt(x.pow(2).mean(-1, keepdim=True)) * torch.randn(256, 1, generator=generator, dtype=dtype)
     use = Use((x,), x * scale, lambda xs: torch.ones_like(xs[0]))
-    fraction, n = of(op).tangential_fraction(op, use)
-    assert n == entries and float(fraction.max()) < radial_floor(entries, dtype)
+    fraction, n, sums = of(op).tangential_fraction(op, use)
+    assert n == entries and float(fraction.max()) < radial_floor(entries, dtype, sums)
 
 
 @pytest.mark.parametrize("graph, depth", DEFAULTS, ids=DEFAULT_IDS)
 def test_a_random_gradient_falls_below_the_floor_with_negligible_chance(graph, depth):
-    """For an isotropic u the squared tangential share is Beta((n - 1) / 2, 1 / 2): its chance of a fraction below
-    the floor (float32: the larger), summed over a default model's statistics and seeds, stays below the error rate."""
+    """For an isotropic u the squared tangential share is Beta((n - k) / 2, k / 2), k the directions removed (the
+    input's; a centred norm's and the constant): its chance of a fraction below the floor (float32: the larger),
+    summed over a default model's statistics and seeds, stays below the error rate."""
     model = shipped(graph(), TRANSFORMER, depth)
     d = model.derivation
-    ops = [op for op in d.graph.ops if BOUNDED_RADIAL_SHARE in of(op).stated(op, d.assumptions)]
+    shares = {BOUNDED_RADIAL_SHARE, BOUNDED_CENTRED_SHARE}
+    ops = [op for op in d.graph.ops if shares & set(of(op).stated(op, d.assumptions))]
     chance = 0.0
     for op, uses in model.gradients(ops, (), 0).uses.items():
         for use in uses:
-            fraction, entries = of(op).tangential_fraction(op, use)
-            floor = radial_floor(entries, torch.float32)
-            chance += fraction.numel() // entries * betainc((entries - 1) / 2, 0.5, floor ** 2)
+            fraction, entries, sums = of(op).tangential_fraction(op, use)
+            floor = radial_floor(entries, torch.float32, sums)
+            chance += fraction.numel() // entries * betainc((entries - sums / 2) / 2, sums / 4, floor ** 2)
     assert ops and chance * SEEDS < ERROR_RATE
 
 

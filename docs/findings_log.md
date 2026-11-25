@@ -41,25 +41,18 @@ steps, seed blocks 0 / 8 / 16):
   slope within 0.25 of the derived one): zoo `multi_stream` margins 3.2-5.4; V4.1 unmeasured (its module is located
   at the base build only).
 
-## 2026-11-24 — Premise checks refute stated assumptions on release and zoo models
+## 2026-11-24 — Premise checks refute stated assumptions on zoo models
 
-Every `Stated` now has a `validate` check or an `Unverifiable` label (403 sites: 32 checked by 28 checks, 371 labelled;
-`tools/assumption_reach.py` over 212 grid / rank / corpus models: 474 checked, 8 refuted, 25 partial, 780 unmeasured
-of 11069 instances). Refuted, on the shipped path, unfixed:
-- `norm eps dominance` on the Llama GDN and KDA proxies (`rms_norm`, `rms_norm_1`, `rms_norm_2`), with their drawn
-  ids declared data; the dense Llama confirms.
-- `orthogonal mixed terms` and `uncorrelated selected members` on DeepSeek V4.1 (6 of 8 mixes, declared data) and the
-  zoo mHC `multi_stream` (all 7 mixes): the streams are copies at init. Init constants only, not exponents.
-- `dense gradient support` on HF GPT-2 and timm ViT: the fused qkv bias's key slice has a zero gradient (softmax is
-  invariant to a key-wide shift).
-- `full_rank_gradient` on every Shampoo rank model's head: a cross-entropy readout's gradient sums to zero over
-  classes, so its rank is classes - 1.
-- `orthogonal linear Newton-Schulz branch` refutes at any base build with counted rank below a^(2K) ~ 2.4e5.
-- `regular map of a constant parameter`: `cos(g - 1)` at g = 0 traces (f' = sin 1) but the shipped model holds the
-  parameter at 1, where f' = 0.
-Data-dependent checks are unmeasured on the release models until a data law is declared. Pre-existing on master:
-`spread_attention` on the DeepSeek V4.1 module raises a `DerivationError` (a mix reading `embed.weight` at two
-coordinates).
+431 statement sites: 58 checked by 49 premise checks (`premise_checks`), 373 labelled unverifiable. Over 212 zoo models
+(`tools/assumption_reach.py`): 595 held, 20 not rejected, 21 refuted (4 more were a check bug, fixed), 1030 unmeasured of 11493. Refuted, unfixed:
+balanced exposure on the MoE grid (a finite vocabulary fixes unequal loads), full rank behind unit-bias ReLU on one-hot
+inputs (~6% of units dead at init, every width), bounded Sinkhorn logits and orthogonal
+mixed terms on the mHC stack (copied streams), centred-gradient remainder dominance behind GELU / ReLU, Adafactor's
+clip (first-step RMS 1.01-1.03 > d = 1), AdEMAMix's slow-moment bound at its default and paper betas. Resolved at the
+source: the fused key bias (derived dead), the CE head's rank (C - 1), GDN / KDA first-position rows (read under the
+integrable fallback), a mapped constant's traced value. Release models: Llama dense / GDN / KDA nothing refuted; the
+DeepSeek V4.1 proxy (126 sites) refutes orthogonal mixed terms at 6 of 8 mHC mixes, as the zoo mHC stack does. Loss-reading
+checks are unmeasured there (the module returns logits), as is DeepSeek's biased routing (the bias is not recorded).
 
 ## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 

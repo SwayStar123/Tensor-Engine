@@ -341,7 +341,7 @@ def _preferred_dual(cert: sc.Certificate, fixed: dict[int, Fraction], target: in
     return {r: y for r, y in exact.items() if y != 0}
 
 
-def _zero(derivation: solve.Derivation) -> list[str]:
+def zero_scale_params(derivation: solve.Derivation) -> list[str]:
     """A derivation's parameters with no init scale."""
     return [name for name, r in derivation.params.items() if r.sigma is None]
 
@@ -354,7 +354,8 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     penalty = {**PENALTY, **(penalty or {})}
     result = {}
     calls, builds = _capture(lambda: result.setdefault("d", run()))
-    init = attainment.InitStructure(result["d"].graph, *zero_at_init(result["d"].graph, _zero(result["d"])))
+    graph = result["d"].graph
+    init = attainment.InitStructure(graph, *zero_at_init(graph, zero_scale_params(result["d"])))
     sets, cache, symbolic = [], {}, attainment.Symbolic()
     infos_of = [_row_infos(call, builds[id(call.rows)], init, symbolic, cache) for call in calls]
     for k, (call, infos) in enumerate(zip(calls, infos_of)):
@@ -449,7 +450,7 @@ class ParamReport:
 
 def onset_of(derivation: solve.Derivation, strict: bool = True) -> Onset:
     """`onset` for a derivation's graph with its zero-initialised parameters."""
-    return onset(derivation.graph, _zero(derivation), strict=strict)
+    return onset(derivation.graph, zero_scale_params(derivation), strict=strict)
 
 
 def _row_onset(row: RowInfo, on: Onset) -> int | None:

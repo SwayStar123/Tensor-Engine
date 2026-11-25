@@ -150,7 +150,7 @@ def group_states(opt, group) -> tuple[list, list]:
     for p in group["params"]:
         if p not in opt.state:
             continue
-        members, rows = opt._members(group, p)
+        members, rows = opt.members(group, p)
         own = opt.state[p].get("members") or [opt.state[p]]
         states += own
         grads += list(p.grad.reshape(members, rows, -1))

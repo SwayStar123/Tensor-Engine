@@ -27,6 +27,9 @@
  "tests/test_adam_uniform_constants.py": {
   "fast": 0.1
  },
+ "tests/test_assumption_checks.py": {
+  "fast": 163.4
+ },
  "tests/test_assumption_reach.py": {
   "fast": 59.3
  },
@@ -537,6 +540,9 @@
  "tests/test_demos_seeds.py": {
   "fast": 7.8
  },
+ "tests/test_dense_gradient_support_check.py": {
+  "fast": 4.3
+ },
  "tests/test_depth.py": {
   "fast": 22.3
  },
@@ -618,6 +624,9 @@
  "tests/test_exact_arithmetic.py": {
   "fast": 125.9
  },
+ "tests/test_exact_base_build_check.py": {
+  "fast": 4.5
+ },
  "tests/test_exchange.py": {
   "fast": 265.1
  },
@@ -636,6 +645,9 @@
  "tests/test_filter_transforms.py": {
   "fast": 22.2,
   "slow": 0.1
+ },
+ "tests/test_first_step_check.py": {
+  "fast": 11.3
  },
  "tests/test_first_step_concat_slice.py": {
   "fast": 181.6
@@ -852,6 +864,9 @@
   "fast": 9.6,
   "slow": 12.3
  },
+ "tests/test_gradient_spectrum_check.py": {
+  "fast": 14.6
+ },
  "tests/test_grown_map.py": {
   "fast": 167.3
  },
@@ -912,6 +927,12 @@
  },
  "tests/test_init_law.py": {
   "fast": 23.2
+ },
+ "tests/test_init_uncorrelated_check.py": {
+  "fast": 79.6
+ },
+ "tests/test_input_maps_check.py": {
+  "fast": 1.3
  },
  "tests/test_input_set.py": {
   "fast": 0.7
@@ -1590,6 +1611,9 @@
  "tests/test_stated_hypotheses.py": {
   "fast": 0.1
  },
+ "tests/test_statistical_calibration.py": {
+  "slow": 1424.9
+ },
  "tests/test_step_constants_1.py": {
   "fast": 52.0,
   "slow": 31.9
@@ -1623,6 +1647,9 @@
  },
  "tests/test_structural.py": {
   "fast": 7.1
+ },
+ "tests/test_structural_premise_checks.py": {
+  "fast": 2.0
  },
  "tests/test_symbolic_betas.py": {
   "fast": 3.9
@@ -1746,6 +1773,9 @@
  "tests/test_typed_refusals.py": {
   "fast": 586.1,
   "slow": 317.1
+ },
+ "tests/test_uncorrelated_terms_check.py": {
+  "fast": 31.5
  },
  "tests/test_uniform_ids.py": {
   "fast": 6.8
