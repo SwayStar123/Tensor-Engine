@@ -2113,3 +2113,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
+- **Fuzzer buckets: ReLU MLP, normalised stream before an MLP, Conv1d layout (2), concat certificate (2026-11-25).**
+  The non-lazy row reads an op's grown-map change; the referee compares the first pass at init and finds zero reaches
+  through zero-init weights; the graph check draws dropout row-major (findings 2026-11-25 "Fuzzer buckets").
