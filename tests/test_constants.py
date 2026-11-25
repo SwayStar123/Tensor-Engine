@@ -471,3 +471,18 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
             patched.setattr(constants, name, value)
             assert misses(), name
     assert not misses()
+
+
+@pytest.mark.parametrize("bound", [constants.NORMALS_CACHE_BYTES, 0], ids=["kept", "drawn"])
+def test_cross_entropy_gradient_ms_is_the_fresh_draw_scaled_whether_its_normals_are_kept_or_not(monkeypatch, bound):
+    monkeypatch.setattr(constants, "NORMALS_CACHE_BYTES", bound)
+    constants.cross_entropy_gradient_ms.cache_clear()
+    classes, samples, rms = 7, 500, 1.3
+    s = np.random.default_rng(0).standard_normal((samples, classes)) * rms
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
+    assert constants.cross_entropy_gradient_ms(classes, rms, samples) == expected
+    assert constants.cross_entropy_gradient_ms(classes, 0.4, samples) == constants.cross_entropy_gradient_ms.__wrapped__(
+        classes, 0.4, samples)
+    assert (constants._normals(classes, samples).flags.writeable is False) == (bound > 0)

@@ -333,12 +333,24 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
                                    feature=1.0 / r, breaks=breaks))
 
 
+NORMALS_CACHE_BYTES = 64 << 20      # a draw above this is not kept: a large vocabulary's would hold gigabytes
+
+
+def _draw(classes: int, samples: int) -> np.ndarray:
+    return np.random.default_rng(0).standard_normal((samples, classes))
+
+
 @functools.lru_cache(maxsize=2)
-def _normals(classes: int, samples: int) -> np.ndarray:
-    """The fixed-seed standard normals `cross_entropy_gradient_ms` scales (read-only: one draw serves every logit_rms)."""
-    z = np.random.default_rng(0).standard_normal((samples, classes))
+def _kept(classes: int, samples: int) -> np.ndarray:
+    z = _draw(classes, samples)
     z.flags.writeable = False
     return z
+
+
+def _normals(classes: int, samples: int) -> np.ndarray:
+    """The fixed-seed standard normals `cross_entropy_gradient_ms` scales: read-only and shared across logit_rms up to
+    ``NORMALS_CACHE_BYTES``, else drawn afresh."""
+    return (_kept if 8 * samples * classes <= NORMALS_CACHE_BYTES else _draw)(classes, samples)
 
 
 @functools.lru_cache(maxsize=64)

@@ -1,5 +1,7 @@
 """Kappa's first-step estimates, refusal paths, and statistical controls."""
+import gc
 import math
+import weakref
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -814,3 +816,32 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
         found.append(lines[1].readout.classes.curvature(f[0], f[1], 0, 0).item())
     gap = torch.tensor(found) - torch.tensor(exact)
     assert abs(gap.mean().item()) <= Z * gap.std().item() / math.sqrt(len(gap)), (found, exact)
+
+
+def test_a_replica_run_is_freed_by_refcount_when_its_replica_returns(monkeypatch):
+    """No two runs are alive at once without a collection: with the collector off, the run's LimitModel is dead as soon
+    as `kappa._run` returns (a reference cycle through the run would keep it)."""
+    limits, alive = [], []
+    stepped, run = kappa._stepped, kappa._run
+
+    def record(*args):
+        line = stepped(*args)
+        limits.append(weakref.ref(line.limit))
+        return line
+
+    def check(*args):
+        replica = run(*args)
+        alive.append(limits[-1]() is not None)
+        return replica
+
+    model = _model(mlp(), SGD, MLP_BASE)
+    first_steps(model, SGD, **PROBE, replicas=2, groups={"W_h"})       # first use builds caches that hold cycles
+    monkeypatch.setattr(kappa, "_stepped", record)
+    monkeypatch.setattr(kappa, "_run", check)
+    gc.collect()
+    gc.disable()
+    try:
+        first_steps(model, SGD, **PROBE, replicas=2, groups={"W_h"})
+    finally:
+        gc.enable()
+    assert alive and not any(alive)
