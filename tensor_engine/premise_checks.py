@@ -53,7 +53,10 @@ from .newton_schulz import SATURATED_BRANCH, orthogonal_saturated_branch
 from .filter_transforms import ADEMAMIX_SLOW_BOUND
 from .relative import RELATIVE_WEIGHT_SCALE
 from .update_norms import UPDATE_CLIPPING
-from .assumptions import BALANCED_EXPOSURE, RAW_SPHERE_ON_RADIUS
+from .assumptions import BALANCED_EXPOSURE, RAW_SPHERE_ON_RADIUS, SYMMETRIC_ACT_INPUT
+from .claims.attainment import InitStructure
+from .nondegeneracy import _zero
+from .onset import zero_at_init
 from .graph import Op
 from .primitives.route import Route, carried_selections, executed_selection
 from .validate import (ERROR_RATE, NO_COPY, CheckReading, GradientPass, ShippedModel, Stepped, Use, UserModule,
@@ -2771,3 +2774,45 @@ def balanced_exposure(model: ShippedModel | UserModule, *, seeds: int = 48, firs
                 inconclusive[site] = _underpowered(power, level)
     return CheckReading(BALANCED_EXPOSURE.check, _named(premises), margins, unmeasured, tested=True,
                         inconclusive=inconclusive)
+
+
+def paired_asymmetry(op, executions) -> float:
+    """(E phi(z)^2 - E phi(-z)^2) / (E phi(z)^2 + E phi(-z)^2) over the executions of the activation ``op`` at its
+    sampled inputs z: what a lower bound pairing phi(z) with phi(-z) reads; odd under z -> -z (0 where both vanish)."""
+    sides = [sum(of(op).run(op, [sign * xs[0].double()], w, ctx).pow(2).sum().item() for xs, w, ctx in executions)
+             for sign in (1.0, -1.0)]
+    total = sum(sides)
+    return 0.0 if total == 0 else (sides[0] - sides[1]) / total
+
+
+@checks(SYMMETRIC_ACT_INPUT.check)
+def symmetric_act_input(model: ShippedModel | UserModule, *, seeds: int = 10, first_seed: int = 0) -> CheckReading:
+    """`assumptions.SYMMETRIC_ACT_INPUT` checked at init: per activation the derivation states it at
+    (`attainment.InitStructure.readings`), each seed's `paired_asymmetry`, against seeds sign-symmetric about 0
+    (`sign_flip_test`, two-sided): a pre-activation symmetric in law over the init and data negates the seed's whole
+    sample alike, exactly so for a sign-symmetric weight's output; margin p / level. Family: its activations read on one
+    model, `ERROR_RATE` Bonferroni-split (`_level`); below `POWER` against an asymmetry (`ALTERNATIVE` - 1) /
+    (`ALTERNATIVE` + 1) (one side's second moment `ALTERNATIVE` times the other's) a non-rejection is inconclusive.
+    Read where the inputs are evidence about the user's data (`model.undeclared`)."""
+    if seeds < 1:
+        raise ValueError(f"symmetric_act_input reads the activations of at least 1 seed, not {seeds}")
+    d = model.derivation
+    ops = (InitStructure(d.graph, *zero_at_init(d.graph, _zero(d))).readings().get(SYMMETRIC_ACT_INPUT, ())
+           if SYMMETRIC_ACT_INPUT in d.stated else ())
+    premises = {op.output.name: (SYMMETRIC_ACT_INPUT,) for op in ops}
+    unmeasured = {op.output.name: why for op in ops if (why := model.undeclared(op)) is not None}
+    read = [op for op in ops if op.output.name not in unmeasured]
+    asymmetry: dict[str, list[float]] = {op.output.name: [] for op in read}
+    for seed in range(first_seed, first_seed + seeds) if read else ():
+        executed = _executions(model, read, seed)
+        for op in read:
+            if isinstance(runs := executed[op], str) or not runs:
+                unmeasured.setdefault(op.output.name, runs or "not executed")
+            else:
+                asymmetry[op.output.name].append(paired_asymmetry(op, runs))
+    shift = (ALTERNATIVE - 1) / (ALTERNATIVE + 1)
+    # a site some seed left unread is tested on the others: what they refute stands
+    margins, inconclusive = _tested({name: sign_flip_test(found, [shift] * len(found), 2)
+                                     for name, found in asymmetry.items() if found})
+    return CheckReading(SYMMETRIC_ACT_INPUT.check, premises, {name: (m,) for name, m in margins.items()}, unmeasured,
+                        tested=True, inconclusive=inconclusive)

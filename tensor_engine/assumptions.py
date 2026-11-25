@@ -2033,14 +2033,21 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "`uncorrelated_writes`'s where stated",
     unverifiable=Unverifiable.LIMIT)
 
-SYMMETRIC_ACT_INPUT = Stated(
-    "symmetric activation input",
+SYMMETRIC_ACT_INPUT_BEYOND_SAMPLE = Stated(
+    "symmetric activation input beyond the sample",
     "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
     "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
     "put the output below the bound; relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
     "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
     "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)",
-    consequence=("act_hardsigmoid_forward",), unverifiable=Unverifiable.IDEALISED)
+    unverifiable=Unverifiable.IDEALISED)
+SYMMETRIC_ACT_INPUT = Stated(
+    "symmetric activation input",
+    "at init on the base build, at each activation whose lower bound pairs phi(z) with phi(-z), the seeds' "
+    "(E phi(z)^2 - E phi(-z)^2) / (E phi(z)^2 + E phi(-z)^2) are sign-symmetric about 0 "
+    "(`premise_checks.paired_asymmetry`). Other sizes and relu6's E z^4 = 3 v^2 are the remainder's.",
+    consequence=("act_hardsigmoid_forward",), check=Check("symmetric_act_input"),
+    remainder=SYMMETRIC_ACT_INPUT_BEYOND_SAMPLE)
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",

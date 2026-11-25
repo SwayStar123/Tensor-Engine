@@ -12,7 +12,7 @@ import pytest
 from scipy import stats
 
 from tensor_engine import premise_checks
-from tensor_engine.assumptions import DataLaw
+from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, DataLaw
 from tensor_engine.model_zoo import models as M
 from tensor_engine.premise_checks import (ALTERNATIVE, POWER, _op_premises, _param_premises, _term_sites,
                                           spread_attention, uncorrelated_coordinates, uncorrelated_copy_gradients,
@@ -63,6 +63,8 @@ def _sites(check, d) -> set[str]:
         return set(_param_premises(d, check.check))
     if check is premise_checks.uncorrelated_terms:
         return {op.output.name for op in _term_sites(d)}
+    if check is premise_checks.symmetric_act_input:
+        return planted.reading_sites(d, SYMMETRIC_ACT_INPUT.name)
     if check is premise_checks.balanced_exposure:
         return {op.output.name for op in _op_premises(d, check.check)} | set(_param_premises(d, check.check))
     if check is premise_checks.common_copy_part:
@@ -97,6 +99,9 @@ CASES = {
                                         uncorrelated.tied_copies_model),
     "uncorrelated_terms": Case(premise_checks.uncorrelated_terms, lambda mp: terms._shipped("position_reduce"),
                                terms.tied_members_model),
+    # relu6 on a sign-symmetric map's output; silu on it shifted by -1
+    "symmetric_act_input": Case(premise_checks.symmetric_act_input, lambda mp: planted.paired_act(0.0),
+                                lambda mp: planted.paired_act(-1.0)),
     # a vocabulary far above a seed's positions: the selector's per-token imbalance averages out (a P / V excess)
     "balanced_exposure": Case(premise_checks.balanced_exposure, lambda mp: planted.routed(),
                               lambda mp: planted.routed(planted.shared_mean_tokens)),

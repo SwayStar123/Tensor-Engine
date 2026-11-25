@@ -886,3 +886,48 @@ def test_load_dispersion_is_one_in_mean_for_independent_balanced_selections():
     stuck = premise_checks.load_dispersion(torch.zeros(64, 1, dtype=torch.long), 4)    # c = (64, 0, 0, 0)
     assert stuck == (48 ** 2 + 3 * 16 ** 2) / (16 * 4 * 0.75)
     assert premise_checks.load_dispersion(torch.arange(4).expand(8, 4), 4) == 0.0
+
+
+from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT  # noqa: E402
+from tensor_engine.claims.attainment import InitStructure  # noqa: E402
+from tensor_engine.nondegeneracy import _zero  # noqa: E402
+from tensor_engine.onset import zero_at_init  # noqa: E402
+from tests.test_claims_positivity import _act, _divided  # noqa: E402
+
+DIVIDED = {"in": 16, "d": 16, "flat": 16, "out": 8}
+
+
+def paired_act(shift: float) -> ShippedModel:
+    """silu on a width-sized linear map's output shifted by ``shift`` (stated: no flip negates it), or relu6 unshifted
+    (stated for its Gaussian fourth moment; its input symmetric)."""
+    graph = (_divided(lambda g, h: g.act(g.offset(h, "shift", value=shift), "silu", "act")) if shift else
+             _act("relu6"))
+    return shipped(graph, DIVIDED, inputs_are_data=True)
+
+
+PLANTED |= {premise_checks.symmetric_act_input: (
+    lambda monkeypatch: (premise_checks.symmetric_act_input(paired_act(-1.0)), {"act"}),
+    lambda monkeypatch: (premise_checks.symmetric_act_input(paired_act(0.0)), {"act"}), True)}
+
+
+def reading_sites(d, name) -> set[str]:
+    """The ops derivation ``d``'s attainment readings state premise ``name`` at (`InitStructure.readings`)."""
+    readings = InitStructure(d.graph, *zero_at_init(d.graph, _zero(d))).readings()
+    return {op.output.name for reading, ops in readings.items() if reading.name == name and reading in d.stated
+            for op in ops}
+
+
+def _stated_at_readings(model, name):
+    return reading_sites(model.derivation, name)
+
+
+BINDINGS |= {SYMMETRIC_ACT_INPUT: (premise_checks.symmetric_act_input, lambda: paired_act(-1.0), _stated_at_readings)}
+
+
+def test_paired_asymmetry_is_odd_and_reads_a_shift():
+    model = paired_act(-1.0)
+    op = next(op for op in model.derivation.graph.ops if op.output.name == "act")
+    z = torch.randn(64, 16, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    runs = [([z - 1], None, None)]
+    flipped = [([1 - z], None, None)]
+    assert premise_checks.paired_asymmetry(op, runs) == -premise_checks.paired_asymmetry(op, flipped) < -0.5
