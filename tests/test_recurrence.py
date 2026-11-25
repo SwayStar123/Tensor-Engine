@@ -1547,6 +1547,23 @@ def test_a_pools_own_bias_sums_over_its_blocks(positions):
     assert USE_EFFECTIVE_POSITIONS not in derive_for(g, ADAM).param_stated.get(pool.param.name, ())
 
 
+def test_a_stated_use_keeps_its_prefix_dims():
+    """A head over (heads, d) after a pool whose blocks' P_eff is not derived (coherent positions, a growing count):
+    the premise is stated and the use is read at the stored P_eff, the heads it is applied along included."""
+    from tensor_engine.assumptions import USE_EFFECTIVE_POSITIONS
+    from tensor_engine.primitives.base import use_positions
+    g = Graph(seq=Mono.of(width=1), positions=Mono.of(width=Fraction(1, 2)))
+    d, heads = g.dim("d", width=1), g.dim("heads", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.pool(g.linear(x, d, "W"), g.linear(x, d, "W_z"), g.dim("block", width=Fraction(1, 2)), "pooled",
+               bias=False)
+    head = g.linear(g.linear(h, (heads, d), "W_heads"), g.dim("out"), "head", over=(d,))
+    g.loss(g.linear(head, g.dim("o"), "readout"))
+    op = head.producer
+    assert op.attrs.get("positions_stated") and use_positions(op, g) == Mono.of(width=Fraction(3, 2))
+    assert USE_EFFECTIVE_POSITIONS in derive_for(g, ADAM).param_stated["head"]
+
+
 def test_an_omitted_use_positions_is_the_inputs_not_the_graph_default():
     """A head after the pool executes T / r positions: its omitted P_eff is theirs (one), not the graph's default T; a
     declared one is kept as declared."""

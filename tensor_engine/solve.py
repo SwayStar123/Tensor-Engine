@@ -71,7 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
                rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import loss_key_count, pairwise_contractions, unknown_value, use_positions
+from .primitives.base import loss_key_count, pairwise_contractions, unknown_value, positions_stated, use_positions
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchRows, enforce as _enforce,
@@ -3760,13 +3760,13 @@ def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
 
 def _use_positions_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """`USE_POSITIONS` on each parameter with a use reached by a gradient whose `mean_shares` is not derived;
-    `USE_EFFECTIVE_POSITIONS` on one whose use's P_eff is not derived (`Primitive.gradient_positions` None)."""
+    `USE_EFFECTIVE_POSITIONS` on one whose use's P_eff is not derived (`primitives.base.positions_stated`)."""
     shares, found = mean_shares(graph), {}
     for op in graph.ops:
         if op.param is None or not op.param.trainable or d.grad.get(op.output.name) is None:
             continue
         stated = ((USE_POSITIONS,) if shares[op.output.name] is None else ()) + (
-            (USE_EFFECTIVE_POSITIONS,) if primitives.of(op).gradient_positions(op, graph) is None else ())
+            (USE_EFFECTIVE_POSITIONS,) if positions_stated(op, graph) else ())
         if stated:
             found[op.param.name] = tuple(dict.fromkeys(found.get(op.param.name, ()) + stated))
     return found

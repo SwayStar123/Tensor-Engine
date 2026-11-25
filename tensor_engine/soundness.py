@@ -775,7 +775,7 @@ def _axes_sum_to_one(out) -> list[int]:
 def _shared_divisor_axes(site: Site, xs, w, out) -> list[int]:
     """The axes along which ``out`` is a distribution less a hidden mass (a sink's): nonnegative, summing to at most
     one, and divided by one shared sum, so raising an input entry (of the output's shape) of the row with the most
-    positive entries rescales its row's other positive entries alike."""
+    positive entries rescales its row's other positive entries alike. Logits of another shape are not probed."""
     if not torch.isfinite(out).all() or (out < 0).any():
         return []
     found = []

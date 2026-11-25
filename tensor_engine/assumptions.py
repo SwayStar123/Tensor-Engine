@@ -1435,9 +1435,8 @@ USE_SUM_NONCANCELLATION = Stated(
 USE_EFFECTIVE_POSITIONS = Stated(
     "use effective positions",
     "A parameter use whose positions are neither the sequence's, a fixed count, nor declared independent "
-    "(`counts.positions_at`) sums its weight gradient over the graph's P_eff (`Graph.positions`) independent "
-    "positions, capped by its count where that is smaller (correlated positions in contiguous groups): not derived "
-    "(after a growing pool, a traced conv), so its batch and duration coherence rests on it.")
+    "(`counts.positions_at`) sums its weight gradient over the graph's P_eff (`Graph.positions`), capped by its count "
+    "(correlated positions in contiguous groups): not derived, so its batch and duration coherence rests on it.")
 
 USE_POSITIONS = Stated(
     "use positions",

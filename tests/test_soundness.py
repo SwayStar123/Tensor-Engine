@@ -223,8 +223,9 @@ def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):
     """Every recorded execution is checked: a linear map bent only at a later layer's weight is refuted there, and at
     no first-layer site."""
     cls = type(PRIMITIVES["linear"])
+    first = {site.op: site.w for site in _all_sites() if site.layer == 0 and site.w is not None}
     later = next(site for site in _all_sites() if site.op.kind == "linear" and site.layer > 0
-                 and site.xs[0].is_floating_point() and site.op.param.trainable)
+                 and site.xs[0].is_floating_point() and not torch.equal(site.w, first[site.op]))
     op = later.op
     run = cls.run
 
@@ -234,7 +235,7 @@ def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):
     monkeypatch.setattr(cls, "run", bent)
     refuted = [site.layer for site in _all_sites() if site.op is op
                and soundness.check(site, ("linear_inputs",))["linear_inputs"]]
-    assert refuted and min(refuted) > 0
+    assert later.layer in refuted and 0 not in refuted
 
 
 # ----- calibration: valid identities pass, small local violations do not ---------------------------------------------

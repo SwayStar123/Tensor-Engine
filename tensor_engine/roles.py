@@ -781,7 +781,7 @@ def role_writes(graph: Graph) -> tuple[dict[str, ParamRole], dict[str, dict[str,
     return result, reached_writes
 
 
-def _pure_factors(op: Op) -> set[int]:
+def _pure_factors(op: Op) -> set[int | str]:
     """The operands that only multiply another (`Primitive.multiplicative_inputs`): a gate, a routing or mixing
     weight."""
     pairs = of(op).multiplicative_inputs(op)
