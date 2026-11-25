@@ -13,3 +13,4 @@ seed 315: a_out 36.6363 b_out 99.0127 a_norm 0.102033 b_norm_coh 1.45764e-05 b_p
 seed 320: a_out 35.3946 b_out 101.38 a_norm 0.0956696 b_norm_coh 1.45075e-05 b_perp 0.336544  (479 s)
 seed 321: a_out 37.0872 b_out 97.1127 a_norm 0.0991241 b_norm_coh 1.56562e-05 b_perp 0.336546  (498 s)
 seed 322: a_out 37.2147 b_out 101.075 a_norm 0.101047 b_norm_coh 1.36053e-05 b_perp 0.336542  (512 s)
+seed 323: a_out 36.7551 b_out 101.592 a_norm 0.103169 b_norm_coh 1.47711e-05 b_perp 0.336546  (480 s)
