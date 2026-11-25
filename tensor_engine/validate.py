@@ -872,19 +872,19 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
                 damped.append(damped_sizes(opt, _layer_name))
-                sizes, roundoff = smallest_damped(damped, blocks)
-                if any(roundoff.values()):
-                    wide = _damped_float64(graph, d, rules, shape, init_law, seed, step, batch, T, single, optimizer,
-                                           base_lr, base_eps / seq, base_betas, blocks)
-                    for name, unit in resolved_roundoff(sizes, roundoff, wide):
-                        unread.setdefault(name, set()).add((ratio, unit))
-                for name, size in sizes.items():
-                    acc.setdefault(("damped", name), []).append(tuple(size))
-                keyed |= row_keyed(damped)
                 _set_rng_states(masks)
                 held.rewind()
                 with torch.no_grad():
                     _, rec2 = model(None, record=True, inputs=inputs)
+            sizes, roundoff = smallest_damped(damped, blocks)
+            if any(roundoff.values()):          # outside the held selections: its passes select afresh
+                wide = _damped_float64(graph, d, rules, shape, init_law, seed, step, batch, T, single, optimizer,
+                                       base_lr, base_eps / seq, base_betas, blocks)
+                for name, unit in resolved_roundoff(sizes, roundoff, wide):
+                    unread.setdefault(name, set()).add((ratio, unit))
+            for name, size in sizes.items():
+                acc.setdefault(("damped", name), []).append(tuple(size))
+            keyed |= row_keyed(damped)
             for name, xs in rec2.items():
                 # entries masked (-inf) before or after the step are left out of the change
                 diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
@@ -1038,16 +1038,18 @@ def _at_roundoff(unread: dict[str, set[tuple[float, int]]]) -> dict[str, str]:
 
 
 def limiting_unit(per_seed: list[tuple[float, ...]]) -> list[float]:
-    """A parameter's damped statistic per seed: its limiting unit's, the smallest on the other seeds' mean (held out
-    from the value it selects; a per-seed min would be an order statistic of the units' noise, moving with their
-    count); 0 where no unit damped anything."""
+    """A parameter's damped statistic per seed: its limiting unit's, of those it damps the smallest on the other seeds'
+    mean (held out from the value it selects; a per-seed min would be an order statistic of the units' noise, moving
+    with their count); 0 where no unit damped anything."""
     if len({len(units) for units in per_seed}) != 1:
         raise UnsupportedMeasurementError(f"a different number of damped units per seed: {per_seed}")
     values = np.array(per_seed)
     found = []
     for seed, units in enumerate(per_seed):
         others = np.delete(values, seed, axis=0) if len(per_seed) > 1 else values
-        means = others.mean(axis=0)
+        live = np.where(np.isinf(others), np.nan, others)       # each unit's mean over the seeds it damps in
+        counts = (~np.isnan(live)).sum(axis=0)
+        means = np.where(np.isinf(units) | (counts == 0), math.inf, np.nansum(live, axis=0) / np.maximum(counts, 1))
         unit = int(np.argmin(means))
         found.append(0.0 if means[unit] == math.inf else units[unit])
     return found

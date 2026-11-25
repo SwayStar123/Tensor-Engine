@@ -2610,7 +2610,8 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
     calls = []
     with monkeypatch.context() as patch:
-        _watch_routes(patch, lambda call: calls.append(_route_snapshot(call)))
+        # the measured passes only: a seed's float64 rerun of a unit at roundoff (`validate.resolved_roundoff`) is not
+        _watch_routes(patch, lambda call: call[0].dtype == torch.float64 or calls.append(_route_snapshot(call)))
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
                              assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step

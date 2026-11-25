@@ -1996,7 +1996,8 @@ def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
     entries of identically zero outputs differ, or every exponent it moved is a derived bound open on the side it
     moved to, in the baseline as well. A changed derivation moving no checked exponent is a coverage gap."""
     base = {(c.quantity, c.name): c for c in baseline}
-    moved = {(c.quantity, c.name): c for c in checks if c.engine != base[c.quantity, c.name].engine}
+    moved = {(c.quantity, c.name): c for c in checks if c.undetermined is None is base[c.quantity, c.name].undetermined
+             and c.engine != base[c.quantity, c.name].engine}
     def shape(c):
         return c.engine, c.bound, c.floor, c.undetermined
     differences = _differences(base_d, d)
@@ -2032,7 +2033,9 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
         except DerivationError:
             return True, None
     assert measured(checks) == measured(base_checks)
-    if validate.fired(checks, allowance):
+    # a row the unmutated run already leaves undetermined fails either way: it detects nothing
+    open_rows = {(c.quantity, c.name) for c in base_checks if c.undetermined is not None}
+    if validate.fired([c for c in checks if (c.quantity, c.name) not in open_rows], allowance):
         return True, None
     label = f"{kind} {rule} {sign:+d}/2"
     return False, _unexplained(label, base_checks, base_d, checks, d, allowance)

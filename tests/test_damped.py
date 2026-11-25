@@ -177,15 +177,18 @@ def test_the_records_hold_each_use_to_the_declaration():
 
 def test_the_limiting_unit_is_kept():
     """The damped statistic is the limiting unit's, not a pool: each independently executed unit keeps its own reading
-    (a zero gradient damps nothing: None; one below what its dtype resolves is AT_ROUNDOFF, reported, never dropped),
-    and the unit kept is the smallest, each seed's chosen on the other seeds' mean (held out from the value it reports;
-    a per-seed min would be an order statistic of the units' noise)."""
+    (a zero gradient damps nothing: None; one below what its dtype resolves is `AtRoundoff`, read again), and the
+    unit kept is the smallest of those a seed damps, chosen on the other seeds' mean (held out from the value it
+    reports; a per-seed min would be an order statistic of the units' noise)."""
     def layer(value):
         return (True, ((Sizes(torch.tensor([value ** 2]), torch.tensor([value]), False, 2.0 ** -23),),))
     units = validate.damped_units([layer(1.0), layer(1e-3), layer(0.0), layer(1e-5)], None)
     assert units[:3] == pytest.approx([1.0, 1e-3, None]) and isinstance(units[3], validate.AtRoundoff)
     sizes, roundoff = validate.smallest_damped([{"w": [layer(1.0), layer(1e-5)]}], {})
     assert sizes == {"w": [1.0, math.inf]} and roundoff == {"w": {1: {0: pytest.approx(1e-5)}}}
+    assert validate.limiting_unit([(1.0, 1e-3, math.inf), (0.9, 2e-3, math.inf)]) == [1e-3, 2e-3]
+    assert validate.limiting_unit([(1.0, 0.5), (0.4, 0.6)]) == [1.0, 0.6]
+    assert validate.limiting_unit([(1.0, math.inf), (0.9, 0.1), (0.8, 0.2)]) == [1.0, 0.1, 0.2]     # its live units
 
 
 @pytest.mark.parametrize("wide, size, unmeasured", [
