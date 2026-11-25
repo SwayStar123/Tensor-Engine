@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 from .graph import Graph, Op
 from .primitives import of
-from .primitives.base import ANY, FEATURES, LOCAL, SCALE, SHIFTS
+from .primitives.base import ANY, FEATURES, LOCAL, PARAM, SCALE, SHIFTS
 from .rules import operands
 
 
@@ -86,8 +86,9 @@ def _through(op: Op, ins: list[dict[str, Kinds]], streams: dict[str, frozenset])
         return (all(_ignores(c[s].proved, slots[i]) for i, c in enumerate(ins) if s in c)
                 and (s != own or _ignores(frozenset({ANY}), slots[-1])))
 
-    # a factor's change constant along the features multiplies its value by one number per position: a rescaling
-    factors = {j for _, j in of(op).multiplicative_inputs(op)}
+    # a factor operand's change constant along the features multiplies its value by one number per position: a
+    # rescaling (a `PARAM` factor is no operand)
+    factors = {j for _, j in of(op).multiplicative_inputs(op) if j != PARAM}
 
     def part(s, kind) -> bool:
         slots = invariant[kind]

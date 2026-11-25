@@ -26,8 +26,8 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
 from . import linear
-from .linear import Linear, spatial
 from .base import declared_positions
+from .linear import Linear, spatial
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")

@@ -498,8 +498,7 @@ class Linear(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def gradient_positions(self, op, graph):
-        stated = op.attrs.get("positions_stated") and "action_positions" not in op.attrs
-        return None if stated else semantics.quantity(POSITIONS, op)
+        return semantics.quantity(POSITIONS, op)
 
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the

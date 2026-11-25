@@ -791,7 +791,7 @@ class Primitive:
         (`Graph.automorphism`)."""
         return ()
 
-    def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
+    def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int | str], ...]:
         """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``, or
         by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor)."""
         return ()
@@ -1291,6 +1291,13 @@ def use_positions(op: Op, graph: Graph) -> Mono:
     return positions_at(graph, op.output)[0] if found is None else found
 
 
+def positions_stated(op: Op, graph: Graph) -> bool:
+    """Whether ``op``'s P_eff rests on `assumptions.USE_EFFECTIVE_POSITIONS`: not derived, or derived from a use's
+    positions a builder could not derive (`declared_positions`)."""
+    from . import of
+    return of(op).gradient_positions(op, graph) is None or bool(op.attrs.get("positions_stated"))
+
+
 def effective_positions(op: Op, graph: Graph) -> Mono | None:
     """The P_eff of ``op``'s output where `counts.positions_at` derives it; None otherwise."""
     from ..counts import positions_at
@@ -1302,9 +1309,11 @@ def declared_positions(graph: Graph, x: Tensor, positions: Mono | None, prefix=(
     """A parameter use's P_eff attributes for input ``x``: ``positions`` declared, else ``x``'s (`counts.positions_at`
     on the graph built so far), flagged ``positions_stated`` where not derived; times the ``prefix`` dims it is
     applied along."""
-    from ..counts import position_counts, positions_at
-    stated = positions is None and not (found := positions_at(graph, x, position_counts(graph)))[1]
-    positions = found[0] if positions is None else positions
+    from ..counts import positions_at
+    stated = False
+    if positions is None:
+        positions, derived = positions_at(graph, x, building=True)
+        stated = not derived
     for dim in prefix:
         positions += dim.size
     return {"positions": positions, "positions_stated": True} if stated else {"positions": positions}
