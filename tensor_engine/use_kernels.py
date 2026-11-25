@@ -154,9 +154,11 @@ def finite_width(s: Uses, n: float) -> Uses:
     return Uses(s.within, s.across_matrix, spread, (1.0 + s.across_matrix ** 2) / n + s.spread_across_matrix)
 
 
-def _exact_block(u: Uses, batch: int, absolute: bool) -> Block:
-    """`Block.of` over the exact rationals of the floats; ``absolute``: the bound (|within| + |across|, |across|)."""
-    within, across = (np.vectorize(Fraction, otypes=[object])(x) for x in (u.within, u.across_matrix))
+def _block(u: Uses, batch: int, absolute: bool, exact: bool) -> Block:
+    """`Block.of`, over the exact rationals of the floats where ``exact``; ``absolute``: the bound (|within| +
+    |across|, |across|)."""
+    read = np.vectorize(Fraction, otypes=[object]) if exact else np.asarray
+    within, across = read(u.within), read(u.across_matrix)
     return Block(abs(within) + abs(across), abs(across), batch) if absolute else Block(within - across, across, batch)
 
 
@@ -165,9 +167,15 @@ def _variance(trace: float, a: Uses, b: Uses, batch: int, name: str) -> tuple[fl
     structures, decided on the exact rationals of the floats given. A structural zero (sum-zero signals on a constant
     input, a key bias) reaches here through float-computed structures, so a trace within 2^-48 of the absolute trace
     tr(|A||B|) (a few dozen ulps) is read as 0: a true variance that small is read as 0 too, a limit the flag reports
-    (`USE_TRACE_ROUNDING`); anything beyond it is its sign, a negative one refused (not covariances)."""
-    exact = (_exact_block(a, batch, False) @ _exact_block(b, batch, False)).trace()
-    band = (_exact_block(a, batch, True) @ _exact_block(b, batch, True)).trace() / 2 ** 48
+    (`USE_TRACE_ROUNDING`); anything beyond it is its sign, a negative one refused (not covariances). The float trace
+    decides where it lies outside the band by more than its rounding bound (gamma_m tr(|A||B|), m a generous count
+    of the products each entry sums); only the rest is computed exactly."""
+    absolute = float((_block(a, batch, True, False) @ _block(b, batch, True, False)).trace())
+    gamma = 16 * (len(a.within) + 2) * np.finfo(float).eps      # >= gamma_m, relative, for m u < 1/2
+    if trace - gamma * absolute * (1 + gamma) > absolute * (1 + gamma) / 2 ** 48:     # certainly past the band
+        return float(trace), False
+    exact = (_block(a, batch, False, True) @ _block(b, batch, False, True)).trace()
+    band = (_block(a, batch, True, True) @ _block(b, batch, True, True)).trace() / 2 ** 48
     if exact < -band:
         raise ValueError(f"negative variance {name} = {float(exact):g}: the use structures are not covariances")
     return (0.0, exact != 0) if exact <= band else (float(trace), False)
