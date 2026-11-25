@@ -1803,17 +1803,27 @@ def _exact_record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
     return recorder.values
 
 
+# the dropout family as a torch function mode sees it: the functional forms and the torch functions
+_MASKED = (F.dropout, F.dropout1d, F.dropout2d, F.dropout3d, F.alpha_dropout, F.feature_alpha_dropout,
+           torch.dropout, torch.alpha_dropout, torch.feature_dropout, torch.feature_alpha_dropout)
+_MASKED_INPLACE = (torch.dropout_, torch.alpha_dropout_, torch.feature_dropout_, torch.feature_alpha_dropout_)
+
+
 class _RowMajorDropout(torch.overrides.TorchFunctionMode):
     """Draw each dropout mask over a row-major copy of its input: torch fills a mask in its input's memory order, which
     the graph's executed strides need not share with the module's (a fused norm returns a contiguous tensor, the
     graph's entrywise norm keeps its input's strides), so the same draw would land on other coordinates."""
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
-        kwargs = kwargs or {}
-        if func not in (torch.nn.functional.dropout, torch.dropout) or args[0].is_contiguous():
+        kwargs = dict(kwargs or {})
+        if func not in _MASKED and func not in _MASKED_INPLACE:
             return func(*args, **kwargs)
-        output = func(args[0].contiguous(), *args[1:], **kwargs)
-        return args[0].copy_(output) if kwargs.get("inplace") else output     # F.dropout passes its options by name
+        x, rest = (args[0], args[1:]) if args else (kwargs.pop("input"), ())
+        if x.is_contiguous():
+            return func(x, *rest, **kwargs)
+        output = func(x.contiguous(), *rest, **kwargs)
+        # the functional forms' `inplace` arrives as a keyword (handle_torch_function passes their options by name)
+        return x.copy_(output) if func in _MASKED_INPLACE or kwargs.get("inplace") else output
 
 
 class _FloatDtype(torch.overrides.TorchFunctionMode):

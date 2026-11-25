@@ -1174,6 +1174,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
                                                       else frozenset())
         if p is not None and p.sigma is None:       # a weight zero at init passes a gradient only once grown
+            # a deliberate second backward call (grown=ONE), outside `claims_used`: its claims are not attributed
             grown = rules.backward(op, ones, ONE, replace(p, grown=ONE), ONE if op.has_factor else None, a)
             cut |= {i for i, (gx, gg) in enumerate(zip(gxs, grown)) if gx is None and gg is not None}
         edges |= {(id(op), i) for i in cut}

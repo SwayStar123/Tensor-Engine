@@ -304,10 +304,13 @@ def test_a_gradient_led_by_a_zero_init_weights_grown_part_is_not_attained():
         branch = g.linear(g.act(g.linear(h, n, "W_up"), "relu", name="a"), n, "W_down", zero_init=True)
         g.loss(g.linear(g.add(h, branch, "y"), g.dim("out", base_size=2), "W_out"))
         d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
-        assert ("W_in" in d.unattained_grads[0], "h" in d.unattained_grads[1]) == (bounded, bounded)
         one_sided = set(bounds(d, d, "width", None))
-        assert ({("grad", "h"), ("param", "W_in")} <= one_sided, ("grad", "h") in one_sided) == (bounded, bounded)
-        assert not {"W_out", "W_down"} & d.unattained_grads[0]         # their own gradients are attained
+        want = "a bound" if bounded else "attained"
+        assert ("W_in" in d.unattained_grads[0]) == bounded, f"{kind}: W_in's gradient should be {want}"
+        assert ("h" in d.unattained_grads[1]) == bounded, f"{kind}: h's gradient should be {want}"
+        for key in (("grad", "h"), ("param", "W_in")):
+            assert (key in one_sided) == bounded, f"{kind}: the {key} row should be {want} (`bounds`)"
+        assert not {"W_out", "W_down"} & d.unattained_grads[0], f"{kind}: W_out's and W_down's own gradients attained"
 
 
 def test_a_parameter_reaching_the_copies_through_a_stop_gradient_does_not_read_their_sum():
