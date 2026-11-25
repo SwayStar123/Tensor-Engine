@@ -1545,7 +1545,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
 
     def compose(latent=None) -> _Composition:
         sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,
-                         token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs)
+                         token_probs=data.laws[0], facts=facts, overridden_inputs=overridden_inputs)
         return _compose(model, instances, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
     try:
         composed = compose()
@@ -1661,7 +1661,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     sc.loss_rows = sc.batch * (sc.seq_len if logit_stat.positions is None else logit_stat.positions)
     loss_ms = raw / sc.loss_rows ** 2
     # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
-    seed = _loss_stat(classes, loss_ms, sc.loss_rows, logit_stat.positions, data.targets, classes * raw, logit_stat,
+    seed = _loss_stat(classes, loss_ms, sc.loss_rows, logit_stat.positions, data.laws[1], classes * raw, logit_stat,
                       sc.uses_of(logit_stat))
     sc.loss_energy = classes * raw
 

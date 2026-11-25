@@ -15,7 +15,8 @@ from .tp_kappa_helpers import PROBE, REPLICAS, Z, _model, readout
 
 BASE = {"vocab": 8, "d_model": 16}
 PERIODIC = DataLaw(stream=(0, 1, 2) * 20, vocab=8)      # each token determines the next
-WALK = DataLaw(stream=tuple(torch.randint(0, 8, (40,), generator=torch.Generator().manual_seed(1)).tolist()), vocab=8)
+WALK = DataLaw(stream=torch.randint(0, 8, (40,), generator=torch.Generator().manual_seed(1)), vocab=8)
+SEQ = PROBE["seq_len"]
 
 
 def _lookup_net() -> Graph:
@@ -27,43 +28,55 @@ def _lookup_net() -> Graph:
     return g
 
 
-def _a(data: DataLaw, group: str) -> FirstStep:
-    (found,) = first_steps(_model(_lookup_net(), ADAM, BASE), ADAM, **{**PROBE, "data": data}, replicas=REPLICAS,
-                           groups={group}).values()
+def _limit(optimizer, data: DataLaw, group: str) -> FirstStep:
+    (found,) = first_steps(_model(_lookup_net(), optimizer, BASE), optimizer, **{**PROBE, "data": data},
+                           replicas=REPLICAS, groups={group}).values()
     assert isinstance(found, FirstStep), found
     return found
 
 
 def _independent(data: DataLaw) -> DataLaw:
     """The stream's own unigram laws with the targets drawn independently of the inputs."""
-    return DataLaw(tokens=data.tokens, targets=data.targets)
+    return DataLaw(*data.laws)
 
 
 def test_a_stream_batch_is_windows_whose_targets_are_the_inputs_shifted():
-    stream = torch.tensor(WALK.stream)
-    windows = torch.stack([stream[(s + torch.arange(PROBE["seq_len"] + 1)) % len(stream)] for s in range(len(stream))])
-    tokens, targets, _ = kappa.probe(_lookup_net(), BASE, 64, PROBE["seq_len"], WALK, torch.Generator().manual_seed(0))
+    stream = torch.tensor(WALK.stream.ids)
+    windows = torch.stack([stream[(s + torch.arange(SEQ + 1)) % len(stream)] for s in range(len(stream))])
+    tokens, targets, _ = kappa.probe(_lookup_net(), BASE, 64, SEQ, WALK, torch.Generator().manual_seed(0))
     assert torch.equal(targets[:, :-1], tokens[:, 1:])
     rows = torch.cat((tokens, targets[:, -1:]), 1)
     assert all(bool((windows == row).all(1).any()) for row in rows)        # each row a window of the circular stream
-    assert len(kappa._controls(_lookup_net(), BASE, WALK, [(tokens, targets, {})] * 2)) == 2   # no dispersion
     with pytest.raises(ValueError, match="not the probe's"):
         kappa.probe(_lookup_net(), {**BASE, "vocab": 16}, 2, 2, WALK, torch.Generator())
     with pytest.raises(UnsupportedMeasurementError, match="stream"):
         draw_targets(WALK, 2, 2, 8)
 
 
+def test_a_streams_controls_have_mean_zero_exactly_under_window_sampling():
+    """Every pair of one-row step and held-out windows enumerated: each kept control's mean is 0 to rounding (the
+    multinomial dispersion is dropped: a window's positions are dependent)."""
+    stream = torch.tensor(WALK.stream.ids)
+    windows = [stream[(s + torch.arange(SEQ + 1)) % len(stream)][None] for s in range(len(stream))]
+    batches = [(w[:, :-1], w[:, 1:], {}) for w in windows]
+    controls = torch.stack([kappa._controls(_lookup_net(), BASE, WALK, [step, held])
+                            for step in batches for held in batches])
+    assert controls.shape[1] == 2 and controls.abs().max() > 1e-3
+    assert torch.allclose(controls.mean(0), torch.zeros(2, dtype=torch.float64), rtol=0, atol=1e-15)
+
+
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_the_limit_kappa_bounds_the_executed_one_on_a_stream_at_width_16(optimizer):
-    """The executed first step on the stream's windows (held-out loss on the drawn next tokens) at width ratio 16 lies
-    within the limit's error bound plus Z of its own standard errors."""
+def test_the_limit_bounds_the_executed_first_step_on_a_periodic_stream_and_an_independent_law_does_not(optimizer):
+    """On the periodic stream the executed first step (held-out loss on the drawn next tokens) at width ratio 16 lies
+    within the limit's error bounds plus Z of its own standard errors, in a and kappa. Negative control: the limit
+    under the same unigram laws with independent targets puts a outside that band."""
     for group in ("W", "unembed"):
-        (found,) = first_steps(_model(_lookup_net(), optimizer, BASE), optimizer, **{**PROBE, "data": WALK},
-                               replicas=REPLICAS, groups={group}).values()
-        assert isinstance(found, FirstStep), found
-        run = executed(_model(_lookup_net(), optimizer, BASE, 16.0), optimizer, group, **{**PROBE, "data": WALK},
+        found, independent = (_limit(optimizer, data, group) for data in (PERIODIC, _independent(PERIODIC)))
+        run = executed(_model(_lookup_net(), optimizer, BASE, 16.0), optimizer, group, **{**PROBE, "data": PERIODIC},
                        seeds=range(64))
+        assert abs(run.a - found.a) <= Z * run.a_se + found.a_error, (group, run, found)
         assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (group, run, found)
+        assert abs(run.a - independent.a) > Z * run.a_se + independent.a_error, (group, run, independent)
 
 
 def test_a_stream_whose_tokens_determine_the_next_moves_the_held_out_gain_and_an_iid_one_does_not():
@@ -72,7 +85,7 @@ def test_a_stream_whose_tokens_determine_the_next_moves_the_held_out_gain_and_an
     within them."""
     drawn = torch.multinomial(torch.tensor([0.3, 0.2, 0.15, 0.1, 0.1, 0.05, 0.05, 0.05]), 20000, True,
                               generator=torch.Generator().manual_seed(2))
-    iid = DataLaw(stream=tuple(drawn.tolist()), vocab=8)
+    iid = DataLaw(stream=drawn, vocab=8)
     for data, apart in ((PERIODIC, True), (iid, False)):
-        stream, law = _a(data, "unembed"), _a(_independent(data), "unembed")
+        stream, law = _limit(ADAM, data, "unembed"), _limit(ADAM, _independent(data), "unembed")
         assert (abs(stream.a - law.a) > Z * math.hypot(stream.a_se, law.a_se)) is apart, (stream, law)

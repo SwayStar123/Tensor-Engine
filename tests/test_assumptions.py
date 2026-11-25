@@ -287,20 +287,26 @@ def test_negative_control_an_undeclared_target_law_is_stated():
     assert DataLaw.from_counts(tokens=(3, 1), targets=(1, 1)).statements()[0].rung is Rung.IRREDUCIBLE
 
 
-
 def test_a_stream_states_its_windows_and_derives_its_laws_without_independence():
     from tensor_engine.assumptions import DataLaw, Rung
-    law = DataLaw(stream=(0, 1, 1, 2), vocab=4)
-    assert law.tokens == law.targets == (0.25, 0.5, 0.25, 0.0)      # the stream's unigram law, exactly
+    law = DataLaw(stream=[0, 1, 1, 2], vocab=4)
+    assert law.laws == ((0.25, 0.5, 0.25, 0.0),) * 2 and law.tokens is law.targets is None   # derived, not stored
     (stream,) = law.statements()                                     # no `INDEPENDENT_TOKENS`
     assert stream.name == "data stream" and stream.rung is Rung.IRREDUCIBLE and "shifted" in stream.statement
-    assert replace(law) == law and replace(law, stream=(2, 1, 1, 0)) == DataLaw(stream=(2, 1, 1, 0), vocab=4)
+    assert "seam" in stream.statement and "document boundaries" in stream.statement
+    record = law.stream.record
+    assert stream.irreducible.values == (("stream", record), ("vocab", 4)) and record.endswith(":4")   # a digest
+    assert law == DataLaw(stream=(0, 1, 1, 2), vocab=4) != DataLaw(stream=(2, 1, 1, 0), vocab=4)  # content, not law
+    assert DataLaw(stream=record, vocab=4) == law and repr(law.stream) == f"TokenStream({record!r})"
+    with pytest.raises(ValueError, match="recorded stream"):
+        DataLaw(stream=record, vocab=4).laws
+    changed = replace(law, stream=(3, 3, 3, 0))                      # a stream of another unigram law
+    assert changed.laws == ((0.25, 0.0, 0.0, 0.75),) * 2 and changed.stream != law.stream
     for wrong in ({"stream": (0, 4), "vocab": 4}, {"stream": (0,), "vocab": 4}, {"vocab": 4},
-                  {"stream": (0, 1), "vocab": 2, "tokens": (0.25, 0.75)}, {"stream": (0, True), "vocab": 2},
-                  {"stream": (0, 1), "vocab": 2, "targets_filled": True}):
+                  {"stream": (0, 1), "vocab": 2, "tokens": (0.25, 0.75)}, {"stream": (0, 1.5), "vocab": 2},
+                  {"stream": (0, 1), "vocab": 2, "targets_filled": True}, {"stream": "sha256:00:4", "vocab": 2}):
         with pytest.raises(ValueError, match="DataLaw.stream"):
             DataLaw(**wrong)
-
 
 FINDINGS_LOG = Path(__file__).resolve().parents[1] / "docs" / "findings_log.md"
 # P42 open §1 (external derivation P42): the hypotheses and quantifiers of the sharp first-step threshold

@@ -44,7 +44,7 @@ def data_law(model, stream=None) -> DataLaw:
     """``stream``'s next-token windows over ``model``'s loss classes (`DataLaw.stream`), or without one `TARGET_LAW`'s
     Zipf stand-in (uniform targets refuse in `tp.kappa`)."""
     classes = min(model.shape.base[t.dims[-1].name] for t in model.graph.loss_inputs if t.dims)
-    return DataLaw.zipf(classes) if stream is None else DataLaw(stream=tuple(map(int, stream)), vocab=classes)
+    return DataLaw.zipf(classes) if stream is None else DataLaw(stream=stream, vocab=classes)
 
 
 def graph_model(cfg):

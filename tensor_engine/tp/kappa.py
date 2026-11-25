@@ -143,17 +143,24 @@ def _sizes(graph, base: dict) -> tuple[int, int]:
 def _laws(graph, base: dict, data: DataLaw) -> tuple[torch.Tensor, torch.Tensor]:
     """The probe's (token, target) laws (`probe`; uniform where ``data`` declares none)."""
     return tuple(torch.full((size,), 1 / size, dtype=torch.float64) if law is None else
-                 torch.tensor(law, dtype=torch.float64) for law, size in zip((data.tokens, data.targets),
-                                                                              _sizes(graph, base)))
+                 torch.tensor(law, dtype=torch.float64) for law, size in zip(data.laws, _sizes(graph, base)))
 
 
 def _windows(data: DataLaw, sizes: tuple[int, int], batch: int, seq_len: int, gen: torch.Generator) -> torch.Tensor:
     """``batch`` windows of seq_len + 1 tokens of ``data``'s stream read circularly, at i.i.d. uniform starts."""
     if sizes != (data.vocab, data.vocab):
         raise ValueError(f"DataLaw.stream: its vocab {data.vocab} is not the probe's (ids, classes) {sizes}")
-    stream = torch.tensor(data.stream)
+    if data.stream.ids is None:
+        raise ValueError("DataLaw.stream: a recorded stream holds only its digest, not the ids a probe draws")
+    stream = _ids(data.stream)
     starts = torch.randint(0, len(stream), (batch, 1), generator=gen)
     return stream[(starts + torch.arange(seq_len + 1)) % len(stream)]
+
+
+@functools.lru_cache(maxsize=2)
+def _ids(stream) -> torch.Tensor:
+    """A `TokenStream`'s ids as a tensor, converted once."""
+    return torch.tensor(stream.ids)
 
 
 def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch.Generator):
@@ -317,10 +324,10 @@ class _Classes:
     a and b as maps of the logits' first-order change F (held-out rows x m; b of two independent particle halves')."""
     seeds: torch.Tensor
     scales: torch.Tensor
-    pi2: float          # ||pi||^2 of the targets' law
+    pi2: float          # integrated only: ||pi||^2 of the targets' law
     classes: int        # K
     labels: torch.Tensor | None     # sampled: the training classes C (D of them); None: integrated (SGD)
-    held: torch.Tensor | None       # sampled: the held-out targets' law on C, a stream's per row (one-hot), else pi's
+    held: torch.Tensor | None       # sampled: pi on C (D), or a stream's held-out targets one-hot on C (rows x D)
     rest: bool                      # sampled: a last row stands for the K - D classes outside C
 
     def gain(self, f: torch.Tensor, beta: torch.Tensor) -> torch.Tensor:
@@ -329,7 +336,9 @@ class _Classes:
         if self.labels is None:
             return -(self.pi2 - 1 / self.classes) * f[:, 0].mean()
         x = self._shifted(f, beta)
-        return ((x * self.held).sum(1) - x.sum(1) / self.classes).mean()
+        if self.held.dim() == 2 and self.held.shape[0] != x.shape[0]:
+            raise ValueError(f"{self.held.shape[0]} held-out targets for {x.shape[0]} held-out rows")
+        return ((x * self.held).sum(-1) - x.sum(1) / self.classes).mean()
 
     def curvature(self, f: torch.Tensor, g: torch.Tensor, beta_f: torch.Tensor, beta_g: torch.Tensor) -> torch.Tensor:
         """b = sum_a v_a fdot_a^T H0 fdot_a, H0 = I/K - 1 1^T / K^2, its square read as the product of ``f`` and ``g``,
@@ -372,12 +381,14 @@ def _classes(law: torch.Tensor, targets: torch.Tensor, rows: int, integrated: bo
         return _Classes(seeds, torch.ones(2, dtype=torch.float64), pi2, k, None, None, False)
     labels = torch.unique(y)
     d, rest = len(labels), len(labels) < k
+
     def onehot(x):
         return (x.reshape(-1, 1) == labels[None]).to(torch.float64)
+
     seeds = torch.cat((1 / k - onehot(y), torch.full((rows, int(rest)), 1 / k, dtype=torch.float64)), 1) / rows
     scales = torch.cat((torch.ones(d, dtype=torch.float64), torch.full((int(rest),), math.sqrt(k - d),
                                                                        dtype=torch.float64)))
-    return _Classes(seeds, scales, pi2, k, labels, law[labels][None] if held is None else onehot(held), rest)
+    return _Classes(seeds, scales, pi2, k, labels, law[labels] if held is None else onehot(held), rest)
 
 
 @dataclass
@@ -858,8 +869,8 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, run, replicas,
     kappa, psi, _ = _delta(lambda m: at(m, 2), y)
     bias, _ = _particle(y, at, z)
     step_error = _delta(lambda m: _step(m[8:]), y)[0]
-    stated = tuple(dict.fromkeys((*stated, KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS,
-                                  KAPPA_SAMPLING_NORMAL)))
+    stated = tuple(dict.fromkeys((*stated, *data.statements(), KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION,
+                                  KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL)))
     error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
     doubling = _doubling(x) if FIXED_EPS_PARTICLES in stated else None
     found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, bias, step_error, error, stated, reach, seeds,
@@ -1043,7 +1054,8 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
     if value <= 0:
         return Undetermined(f"the ratio estimate {value:.4g} is not positive")
     return Estimate(value, _se(psi), len(kept),
-                    tuple(dict.fromkeys((*stated, *more, KAPPA_LIMIT_READOUT, KAPPA_SAMPLING_NORMAL))))
+                    tuple(dict.fromkeys((*stated, *more, *data.statements(), KAPPA_LIMIT_READOUT,
+                                         KAPPA_SAMPLING_NORMAL))))
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,

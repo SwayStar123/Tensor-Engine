@@ -552,7 +552,9 @@ def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
                                 "special_cases": [], "references": [], "check": "",
                                 "irreducible": {"owner": "DataLaw", "values": {"tokens": (0.5, 0.5),
                                                                                "targets": (0.25, 0.75)}}}
-    stream = DataLaw(stream=(0, 1, 1), vocab=3).statements()[0]     # its stream and vocab recorded, re-validated
+    stream = DataLaw(stream=(0, 1, 1), vocab=3).statements()[0]     # its digest and vocab recorded, re-validated
+    assert _stated(stream)["irreducible"]["values"] == {"stream": DataLaw(stream=(0, 1, 1), vocab=3).stream.record,
+                                                         "vocab": 3}
     for item in (replace(DECAY_EQUILIBRIUM, references=("a", "b")), checked, decided, stream, DECAY_EQUILIBRIUM):
         assert _load_stated(json.loads(json.dumps(_stated(item))), "test") == item
     law = _stated(decided)

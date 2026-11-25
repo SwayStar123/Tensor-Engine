@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
+from functools import cached_property
 from enum import StrEnum
 from fractions import Fraction
 from statistics import NormalDist
@@ -197,13 +198,18 @@ def _declared(owner: type, name: str) -> tuple[str, ...]:
     return owner.declares[name]
 
 
+def _recorded(value):
+    """A supplied value as an `Irreducible` keeps it: an object with a ``record`` (a `TokenStream`) by that record."""
+    return getattr(value, "record", value)
+
+
 def supplied(source, stated: "Stated") -> "Stated":
     """``stated`` at a use whose input ``source`` declares it: irreducible where every field deciding it is
     supplied, unchanged otherwise; ValueError if ``source``'s type does not declare it."""
     defaults = {f.name: f.default for f in fields(source)}
     names = _declared(type(source), stated.name)
     if all(_supplied(getattr(source, name), defaults[name]) for name in names):
-        mark = Irreducible(type(source), tuple((name, getattr(source, name)) for name in names))
+        mark = Irreducible(type(source), tuple((name, _recorded(getattr(source, name))) for name in names))
         object.__setattr__(mark, "token", _SUPPLIED)
         return replace(stated, irreducible=mark)
     return stated
@@ -705,8 +711,9 @@ KAPPA_LIMIT_READOUT = Stated(
     "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width to "
     "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
     "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
-    "vanishes in the limit (given, not derived); the tangent lies in the span of the step targets' residuals. The data "
-    "law draws targets i.i.d., independently of the inputs. At the model's own width n and vocabulary K the readout's "
+    "vanishes in the limit (given, not derived; it holds fddot_y, the held-out target's own logit, so for targets "
+    "dependent on the inputs, a `DataLaw` stream's, its vanishing is the same given); the tangent lies in the span of "
+    "the step targets' residuals. At the model's own width n and vocabulary K the readout's "
     "self-terms, which the two particle halves' product drops, add b_perp = (K - 1) v / (2K) d^2/dc^2 ||z||^2 (z the "
     "readout's input, v its entry variance: E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E zdot_j^2 where zdot_j^2 does not "
     "read W; refereed kappaexact §2, findings 2026-11-19 and 2026-11-25). The limit is accurate at K >> n only because "
@@ -1960,7 +1967,47 @@ UNIFORM_IDS = Stated(
 INDEPENDENT_TOKENS = Stated(
     "independent tokens and targets",
     "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the "
-    "data, approximate for text, whose next token depends on its context (a `DataLaw` stream models it)")
+    "data, an approximation wherever the next token depends on its context (text; a `DataLaw` stream, whose "
+    "dependence only `tp.kappa` reads)")
+
+
+class TokenStream:
+    """A token stream held once as a read-only int64 array, identified (equality, hash, repr, the record an
+    `Irreducible` keeps) by ``record``, its content digest "sha256:<hex>:<length>". Built from ids (`of`) or from a
+    record alone (`DataLaw` read back from an export), which holds no ids."""
+
+    def __init__(self, ids, record: str):
+        self.ids, self.record = ids, record
+
+    @classmethod
+    def of(cls, ids) -> "TokenStream":
+        import hashlib
+        import numpy as np
+        source = np.asarray(ids)
+        if source.ndim != 1 or len(source) < 2 or source.dtype.kind not in "iu":
+            raise ValueError("DataLaw.stream: a 1-D sequence of at least two int token ids")
+        array = source.astype(np.int64)     # a copy: the caller's ids cannot change it
+        array.setflags(write=False)
+        return cls(array, f"sha256:{hashlib.sha256(array.tobytes()).hexdigest()}:{len(array)}")
+
+    @classmethod
+    def recorded(cls, record: str) -> "TokenStream":
+        kind, digest, length = record.split(":") if record.count(":") == 2 else ("", "", "")
+        if kind != "sha256" or len(digest) != 64 or not length.isdigit() or int(length) < 2:
+            raise ValueError(f"DataLaw.stream: {record!r} is not a stream record (sha256:<hex>:<length>)")
+        return cls(None, record)
+
+    def __len__(self) -> int:
+        return int(self.record.rsplit(":", 1)[1])
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, TokenStream) and other.record == self.record
+
+    def __hash__(self) -> int:
+        return hash(self.record)
+
+    def __repr__(self) -> str:
+        return f"TokenStream({self.record!r})"
 
 
 @dataclass(frozen=True)
@@ -1975,20 +2022,20 @@ class DataLaw:
     docs/findings_log.md). Both independent of the inputs (`INDEPENDENT_TOKENS`). ``targets_filled``: the targets' law
     is the tokens' (`from_counts` without target counts), not declared.
 
-    ``stream`` (with ``vocab``): next-token prediction, its targets structurally the inputs shifted. A batch row is a
-    window w of seq_len + 1 consecutive tokens of the stream read circularly, its start uniform and i.i.d. across rows:
-    inputs w[:-1], targets w[1:]. Every position's token and target are then exactly the stream's unigram law over
-    ``vocab``, which ``tokens`` and ``targets`` hold (derived, for the readers that model only laws)."""
+    ``stream`` (token ids, a `TokenStream` or its record, with ``vocab``): next-token prediction, its targets
+    structurally the inputs shifted. A batch row is a window w of seq_len + 1 consecutive tokens of the stream read
+    circularly, its start uniform and i.i.d. across rows: inputs w[:-1], targets w[1:]. Every position's token and
+    target are then exactly the stream's unigram law over ``vocab`` (`laws`)."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
-    stream: tuple[int, ...] | None = field(default=None, repr=False)
+    stream: TokenStream | None = None
     vocab: int | None = None
     declares: ClassVar = {"data law": ("tokens", "targets"), "data stream": ("stream", "vocab")}   # `supplied`
 
     def __post_init__(self):
         if self.stream is not None or self.vocab is not None:
-            self._derive_laws()
+            self._check_stream()
         for name in ("tokens", "targets"):
             law = getattr(self, name)
             if law is not None and not (type(law) is tuple and law
@@ -1996,20 +2043,28 @@ class DataLaw:
                                         and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
                 raise ValueError(f"DataLaw.{name}: not a probability vector (a tuple of finite nonnegative floats summing to 1)")
 
-    def _derive_laws(self):
-        """A stream's ``tokens`` and ``targets``: its unigram law over ``vocab`` (given ones must equal it)."""
-        stream, vocab = self.stream, self.vocab
-        if not (type(vocab) is int and vocab > 0 and type(stream) is tuple and len(stream) > 1
-                and all(type(t) is int and 0 <= t < vocab for t in stream)):
-            raise ValueError("DataLaw.stream: a tuple of at least two int token ids below an int vocab")
-        counts = [0] * vocab
-        for t in stream:
-            counts[t] += 1
-        law = tuple(c / len(stream) for c in counts)
-        if self.targets_filled or any(given not in (None, law) for given in (self.tokens, self.targets)):
+    def _check_stream(self):
+        stream = self.stream
+        if not isinstance(stream, TokenStream):
+            stream = TokenStream.recorded(stream) if isinstance(stream, str) else TokenStream.of(stream)
+            object.__setattr__(self, "stream", stream)
+        if not (type(self.vocab) is int and self.vocab > 0):
+            raise ValueError("DataLaw.stream: an int vocab above 0")
+        if stream.ids is not None and not (0 <= int(stream.ids.min()) and int(stream.ids.max()) < self.vocab):
+            raise ValueError(f"DataLaw.stream: a token id outside the vocab {self.vocab}")
+        if self.tokens is not None or self.targets is not None or self.targets_filled:
             raise ValueError("DataLaw.stream: its token and target laws are the stream's own, not given")
-        object.__setattr__(self, "tokens", law)
-        object.__setattr__(self, "targets", law)
+
+    @cached_property
+    def laws(self) -> tuple[tuple[float, ...] | None, tuple[float, ...] | None]:
+        """(the tokens' law, the targets' law); a stream's both its unigram law over ``vocab`` (exact under windows)."""
+        if self.stream is None:
+            return self.tokens, self.targets
+        if self.stream.ids is None:
+            raise ValueError("DataLaw.stream: a recorded stream holds only its digest, not its ids")
+        import numpy as np
+        law = tuple(float(c) / len(self.stream) for c in np.bincount(self.stream.ids, minlength=self.vocab))
+        return law, law
 
     @classmethod
     def zipf(cls, classes: int) -> "DataLaw":
@@ -2034,9 +2089,11 @@ class DataLaw:
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
         if self.stream is not None:
             return (supplied(self, Stated("data stream", (
-                f"a token stream of {len(self.stream)} tokens over a vocabulary of {self.vocab} "
-                f"({describe(self.tokens)}), read circularly: each row a window at a uniform start, i.i.d. across "
-                "rows, its targets its inputs shifted by one"))),)
+                f"the token stream {self.stream.record} over a vocabulary of {self.vocab}, read circularly: each row "
+                "a window at a uniform start, i.i.d. across rows, its targets its inputs shifted by one. Its "
+                "artefacts: the seam (the one transition from its last token to its first, in a fraction seq_len / n "
+                "of windows) and windows crossing document boundaries, as packed training without a boundary mask "
+                "reads them"))),)
         targets = "the tokens' law (filled in)" if self.targets_filled else describe(self.targets)
         stated = Stated("data law", f"token inputs {describe(self.tokens)}; targets {targets}")
         return (stated if self.targets_filled else supplied(self, stated)), INDEPENDENT_TOKENS
