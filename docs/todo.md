@@ -388,8 +388,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       (`onset.orders` step 0);
     - the graph check's budget does not bound a recurrence's roundoff (full Kimi K3 KDA, 2e-10 relative on some
       draws: the deeper build is seeded);
-    - unshrunk single-module candidates: seed 204 (Lion param row); seed 430 after the `non_lazy` fix, k's
-      gradient along depth +0.51 on one pilot seed set of two (unconfirmed);
+    - a gainless pre-norm stack (seed 430): its grown-start crossover is stated along width only; derive it along
+      depth (findings 2026-11-25; reading `non_lazy`'s whole change breaks mean-zero gated writes);
+    - an unshrunk single-module candidate: seed 204 (Lion param row);
     - archfuzz seed 10: a block with a dropout and a post-norm layer is refused by the deeper-build graph
       check (output 0.012 off at depth 2; either part alone traces): likely the dropout draws' alignment, unverified.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;

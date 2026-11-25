@@ -2135,5 +2135,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Archfuzz depth and stream buckets (2026-11-25).** #421 restored on v44 with its three failures fixed (the
   deeper-build check's example seeded, `stream_map`'s TP value check, its rule arm in the differential queries); an
   op returning its input is measured through its own view; a stream member's violation is unsound along its stream's
-  depth; `non_lazy` reads a parameter-free op's whole change, so a gainless pre-norm stack's embedding gets init 1
-  (findings 2026-11-25).
+  depth (findings 2026-11-25).

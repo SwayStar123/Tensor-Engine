@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
+## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains were an engine miss; a gainless pre-norm's is open
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated
 on cl-train-v44 with #421 restored.
@@ -25,10 +25,13 @@ on cl-train-v44 with #421 restored.
 - **A sphere layer before a zero-init MLP** (4, along width): a step-0 crossover the engine's onset orders predict
   (`onset.orders`: n^-1, n^-3/2 at step 0, then the steady init reading); the fuzzer compares with the steady one.
   A referee reading, not a coefficient.
-- **A gainless pre-norm stack** (seed 430; Adam / Lion / Adafactor): the norm's change along depth +0.6 to +0.8.
-  `non_lazy` read a parameter-free op's own change without PROP_GROWN, so the norm's saturated change capped the
-  embedding's init at L^-1/2. With the whole change (as `Derivation.lazy` reads it) it gets init 1; no golden moves.
-  The shrunk module conforms; on seed 430 itself (pilot, two seed sets) the norm's row falls to +0.28.
+- **A gainless pre-norm stack** (seed 430; Adam / Lion / Adafactor; open): the norm's change along depth +0.6 to
+  +0.8 over three seed sets, at widths 16 and 64 alike. The embedding's init is L^-1/2 against a Theta(1) change (a
+  grown start), so the norm's change rule takes its saturated cap; one step at a realistic lr is in the linear
+  regime, L^1/2. The binding row is `non_lazy` reading a parameter-free op's own change as PROP alone. Reading the
+  whole change (PROP_GROWN too) gives init 1 here but lets a mean-zero gate's writes go lazy (`test_claims_linear`'s
+  gated rows: the embedding L^-1 against the CLT's L^-1/2), so it was reverted. The stated grown-start crossover is
+  named along width only; deriving it along each axis the gap grows on is the open fix.
 Fresh runs of the 50 seeds of these buckets: the other depth / stream misses are seed 204's Lion param row (single,
 unshrunk) and sphere stacks; most other outcomes are the fuzzer referee's crashes on v44's `validate` (zero first-step
 RMS, KeyErrors outside the engine).
