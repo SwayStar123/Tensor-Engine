@@ -14,8 +14,8 @@ one-sided 95% Clopper–Pearson upper bound, the unconditional pass rate and the
 
 `generate` refuses unless this environment is the recorded one (``--reference``: this machine becomes the reference),
 and on uncommitted code. `rekey` runs the generator here at the generating revision and at the current code and
-stamps only on identical results (else: generate on the reference machine); the generating side is cached in
-results/ (once per train). `check` compares the code key alone.
+stamps only on identical results (else: generate on the reference machine), at one committed revision; the
+generating side is cached in results/ (once per train). `check` compares the code key alone.
 """
 from __future__ import annotations
 
@@ -253,12 +253,13 @@ def rekey(args, data):
         if key(Path(old), generated["inputs"]) != generated["inputs"]:
             raise SystemExit("the generation's revision does not match its recorded code key")
         theirs = generating_results(old, generated["revision"], data, args.workers)
+    revision = provenance.head(ROOT, list(data["inputs"]))
     before = key(ROOT, data["inputs"])
     ours = execute(ROOT, data["reps"], data["seed"], args.workers)
     if ours["results"] != theirs:
         raise SystemExit("the results changed with the code: generate on the reference machine")
     after = key(ROOT, ours["files"])
-    if {path: after.get(path) for path in before} != before:
+    if provenance.head(ROOT, list(after)) != revision or {path: after.get(path) for path in before} != before:
         raise SystemExit("the sources changed during the check: rerun it")
     return {**data, "inputs": after}
 

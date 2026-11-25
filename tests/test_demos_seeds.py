@@ -346,6 +346,7 @@ def stamped(checkout, tmp_path, monkeypatch):
     results.write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setattr(seed_design, "ROOT", current)
     monkeypatch.setattr(seed_design, "RESULTS", results)
+    monkeypatch.setattr(provenance, "head", lambda *_: "1" * 40)
     monkeypatch.setattr(provenance, "checkout", lambda _, revision, destination: shutil.copytree(
         root, destination, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__")))
     real = seed_design.execute
@@ -470,6 +471,22 @@ def test_generate_refuses_sources_that_change_while_the_pool_runs(mini, monkeypa
     with pytest.raises(SystemExit, match="sources changed during the generation"):
         seed_design.main(["generate", "--reference"])
     assert json.loads(seed_design.RESULTS.read_text(encoding="utf-8")) == data
+
+
+def test_rekey_needs_a_clean_tree_and_an_unchanged_head(stamped, monkeypatch):
+    current, results, data = stamped
+
+    def dirty(*_):
+        raise SystemExit("tracked files are modified")
+
+    monkeypatch.setattr(provenance, "head", dirty)
+    with pytest.raises(SystemExit, match="tracked files are modified"):
+        seed_design.main(["rekey", "--workers", "2"])
+    heads = iter("12")
+    monkeypatch.setattr(provenance, "head", lambda *_: next(heads) * 40)
+    with pytest.raises(SystemExit, match="sources changed during the check"):
+        seed_design.main(["rekey", "--workers", "2"])
+    assert json.loads(results.read_text(encoding="utf-8")) == data
 
 
 def test_rekey_leaves_protocol_alone(stamped, tmp_path, monkeypatch):
