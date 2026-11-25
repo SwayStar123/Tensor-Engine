@@ -1302,7 +1302,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         _check_stack_edges(models[0], examples[0], stack_members, streams)
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
         for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
-            inputs = example(model)
+            with _fixed_rng(3):         # the example its stream positions were read on
+                inputs = example(model)
             _check_stack_edges(model, inputs, stack_members, streams)     # (widths are the base's)
             gm = _symbolic_trace(model, inputs, use_export=use_export)
             try:

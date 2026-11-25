@@ -2065,6 +2065,18 @@ def test_dropout_limit(per):
         assert [i.split(": ", 1)[1] for i in saturated.refusals] == [SATURATED]
 
 
+
+def test_stream_map_limit():
+    """A post-norm stack (`stream_map.conformance_graph`, its matrices stepping too): the limit's network against
+    finite width, the norms' maps of the stream included."""
+    from tensor_engine.primitives.stream_map import conformance_graph
+    gen = torch.Generator().manual_seed(0)
+    x = torch.randn(4, 1, 8, generator=gen)
+    tokens, targets = torch.zeros(4, 1, dtype=torch.long), torch.randint(0, 8, (4, 1), generator=gen)
+    cmp = limit_vs_finite(conformance_graph(weights=True), ADAM, {"in": 8, "d_model": 16, "d_ff": 32, "out": 8},
+                          tokens, targets, 2, ratios=(32,), inputs={"x": x}, base_depth={"stream": 2})
+    assert_matches(cmp, 32, names={"map1", "map2"}, at_least=4, slack=0.05)
+
 # ----- routing (stacks of matrices and routed experts: tests/test_tp_grouped.py) ----------------------------------------
 
 @pytest.mark.parametrize("normalize", [False, True])
@@ -2497,6 +2509,7 @@ VALUE_CHECKED = {
     "feature_softmax": "test_feature_softmax_limit; test_group_softmax_joint_series_values_and_vjp",
     "scan": "test_scan_limit_values_and_vjps",
     "score_bias": "test_score_bias_limit_training",
+    "stream_map": "test_stream_map_limit",
 }
 def test_every_primitive_has_a_limit():
     from tensor_engine.primitives import PRIMITIVES, Primitive
