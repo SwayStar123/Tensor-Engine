@@ -5,7 +5,9 @@ read. It is no premise of a coefficient."""
 from dataclasses import dataclass
 from fractions import Fraction
 import math
+import statistics
 
+import mpmath
 import pytest
 import torch
 from torch import nn
@@ -747,8 +749,8 @@ def _slope_failures(op, passes, derived: tuple[float, float]) -> list[str]:
     forward = [[_rms(y) for _, _, y, _ in seeds] for seeds in passes]
     gain = [[_rms(xbar) / _rms(u) for _, xbar, _, u in seeds] for seeds in passes]
     checks = [Check(quantity, op.output.name, engine, f.slope, f.se, SEEDS)
-              for quantity, engine, f in (("forward", derived[0], fit(x, forward, 1)),
-                                          ("gain", derived[1], fit(x, gain, 1)))]
+              for quantity, engine, f in (("forward", derived[0], fit(x, forward, 1, varying=False)),
+                                          ("gain", derived[1], fit(x, gain, 1, varying=False)))]
     return off(checks, SMALL_SIZES)
 
 
@@ -1030,7 +1032,6 @@ FEEDS = {
 def test_a_declared_base_value_is_the_executed_rms_or_not_derived(feed):
     """`declared_base` holds a value only through ops whose rule gives it, and it is then the RMS the base build
     executes; elsewhere it is not derived and the norm's moment has no known ratio to its eps."""
-    from tensor_engine.validate import backward_pass
     build, derived = FEEDS[feed]
     d = derive_for(_through(build, 1e-2), ADAM)
     op = _norm(d, "norm")
@@ -1038,13 +1039,39 @@ def test_a_declared_base_value_is_the_executed_rms_or_not_derived(feed):
     assert (base is not None) is derived
     assert (of(op).eps_moment(op, [d.forward["mid"]], [base])[2] != UNIT) is derived
     if derived:
-        squares = [_rms(_rows(backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                                            base_depth={}, data=None, derivation=d, init_independent_of=())[-2]["mid"])
-                        .detach()) ** 2 for seed in range(16)]   # a mean over draws: one has 32 features
-        executed = (sum(squares) / len(squares)) ** 0.5
         assert base.side == (AT_MOST if feed == "floor_bound_norm" else EXACT)     # a floored norm's: Jensen's bound
-        assert executed == pytest.approx(base.value, rel=0.05)
+        assert _within(base, _executed_squares(d, "mid"))      # a mean over draws: one has 32 features
 
+
+BAND_SEEDS, BAND_TAIL = 16, 1e-4    # draws per executed RMS; one comparison's two-sided false-failure rate
+
+
+def _t_quantile(dof: int, tail: float) -> float:
+    """The Student t quantile with two-sided tail ``tail`` at ``dof`` degrees of freedom."""
+    return float(mpmath.findroot(lambda t: mpmath.betainc(dof / 2, 0.5, 0, dof / (dof + t * t), regularized=True)
+                                 - tail, 4.0))
+
+
+def _executed_squares(d, name: str) -> list[float]:
+    """Per seed, ``name``'s mean square in one float64 backward pass of the shipped base build (BAND_SEEDS draws)."""
+    from tensor_engine.validate import backward_pass
+    return [_rms(_rows(backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+                                     base_depth={}, data=None, derivation=d, init_independent_of=())[-2][name])
+                 .detach()) ** 2 for seed in range(BAND_SEEDS)]
+
+
+def _rms_band(squares: list[float]) -> tuple[float, float]:
+    """(the RMS of the draws' mean square, its band): the t quantile at BAND_TAIL of the mean square's standard error
+    over the draws, through d sqrt(m) = dm / 2 sqrt(m)."""
+    mean = statistics.fmean(squares)
+    error = statistics.stdev(squares) / math.sqrt(len(squares))
+    return math.sqrt(mean), _t_quantile(len(squares) - 1, BAND_TAIL) * error / (2 * math.sqrt(mean))
+
+
+def _within(base, squares: list[float]) -> bool:
+    """The executed RMS of ``squares`` against ``base``: equal within its band (`EXACT`), at most it (`AT_MOST`)."""
+    executed, band = _rms_band(squares)
+    return executed <= base.value + band if base.side == AT_MOST else abs(executed - base.value) <= band
 
 def _ids_through(direct: bool, vocab: int | None = 1024) -> Graph:
     """One-hot ids read by a lookup (``direct``) or, through a fixed multiplier 1, by a dense map; then a multiplier
@@ -1066,10 +1093,9 @@ def test_a_graph_inputs_base_value_is_its_encodings(direct):
     op = _norm(d, "norm")
     base = declared_base(op.inputs[0])
     assert base[:2] == (pytest.approx(1.0 if direct else 1024 ** -0.5), EXACT) and floor_bound(op) is not direct
-    passes = _passes(d, op, batch=4, seq=4)
-    assert all(_rms(x) == pytest.approx(base.value, rel=0.05) for x, *_ in passes[0])
+    assert _within(base, _executed_squares(d, op.inputs[0].name))
     if not direct:      # the lookup's eps-free branch ends inside WIDTHS
-        assert not _slope_failures(op, passes, _derived(d, op))
+        assert not _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
     assert (declared_base(_ids_through(direct, vocab=None).tensors["s"]) is None) is not direct
 
 
@@ -1181,7 +1207,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
         d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=4, seq=4, seed=seed, base_depth={"s": 4}, data=None,
         derivation=d, init_independent_of=("depth",))[-2]["pre"][1:]).detach()) for seed in range(SEEDS)]
         for ratio in WIDTHS]
-    f = fit(np.log(np.array(WIDTHS, dtype=float)), rms, 1)
+    f = fit(np.log(np.array(WIDTHS, dtype=float)), rms, 1, varying=False)
     assert not off([Check("forward", "pre", engine_slope(d.forward["pre"], "width", WIDTHS), f.slope, f.se, SEEDS)],
                    SMALL_SIZES)
     renormalised = next(op for op in deep_transformer(stream="normalized").ops if op.kind == "residual")
@@ -1225,7 +1251,7 @@ def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrat
     g.loss(g.linear(g.norm(g.linear(z, n, "W"), "norm", eps=1.0, gain=False), d_out, "U"))
     d = derive_for(g, ADAM)
     base = declared_base(d.graph.tensors["norm"])
-    assert base.side == AT_MOST and base.value == pytest.approx(0.5 ** 0.5, rel=0.02)
+    assert base.side == AT_MOST and base.value == pytest.approx(0.5 ** 0.5, rel=1e-12)
     squares = [_rms(_rows(backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
                                         base_depth={}, data=None, derivation=d, init_independent_of=())[-2]["norm"])
                     .detach()) ** 2 for seed in range(64)]       # each seed one draw of Z: its law over seeds
@@ -1315,9 +1341,8 @@ def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_
     base = declared_base(op.inputs[0])
     assert base[:2] == (pytest.approx(1e-4 * 0.5 ** 0.5), EXACT) and floor_bound(op)
     assert parameterize(d, ADAM)["norm"] == parameterize(derive_for(_relu_feed(False), ADAM), ADAM)["norm"]
-    passes = _passes(d, op, batch=4, seq=4)
-    assert _rms(passes[0][0][0]) == pytest.approx(base.value, rel=0.1)
-    assert not _slope_failures(op, passes, _derived(d, op))
+    assert _within(base, _executed_squares(d, op.inputs[0].name))
+    assert not _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
 
 
 def test_an_underived_base_value_leaves_its_crossover_location_unknown():
@@ -1589,7 +1614,7 @@ def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
     d = derive_for(traced.graph, ADAM)
     (name,) = [op.output.name for op in d.graph.ops if op.kind == "norm"]
     assert floor_bound(_norm(d, name))
-    _, module = _module_measure(build, example, traced, d, parameterize(d, ADAM), ADAM, "width", (1, 2, 4),
+    _, module, *_ = _module_measure(build, example, traced, d, parameterize(d, ADAM), ADAM, "width", (1, 2, 4),
                                 base_lr=lr, base_eps=1e-8, base_betas=(0.9, 0.95), seeds=2, steps=1, device="cpu",
                                 stack_sizes={})
     assert (name in module.on_branch) is stays

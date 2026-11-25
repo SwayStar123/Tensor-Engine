@@ -697,6 +697,14 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)
+- [Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate](findings_log.md#2026-11-25--random-architecture-fuzzing-on-master-14-minimal-repros-counts-are-coverage-not-a-defect-rate)
+- [Float edge cases decided coefficients, crossovers and LP verdicts on master](findings_log.md#2026-11-24--float-edge-cases-decided-coefficients-crossovers-and-lp-verdicts-on-master)
+- [κ's rounding is an estimated component; replica locality is proved from the graph](findings_log.md#2026-11-24--κs-rounding-is-an-estimated-component-replica-locality-is-proved-from-the-graph)
+- [The three-width particle bias is refuted as a bound; embedding replicas off the shared-id event are exact zeros](findings_log.md#2026-11-24--the-three-width-particle-bias-is-refuted-as-a-bound-embedding-replicas-off-the-shared-id-event-are-exact-zeros)
+- [Probe (one seed): GDN's R3 refusal came from the pilot step; the piloted step is now shrunk into the smooth region](findings_log.md#2026-11-24--probe-one-seed-gdns-r3-refusal-came-from-the-pilot-step-the-piloted-step-is-now-shrunk-into-the-smooth-region)
+- [Blind wave 7's eps classes: cancelling paths, SOAP's fused share, pre-stack depth](findings_log.md#2026-11-24--blind-wave-7s-eps-classes-cancelling-paths-soaps-fused-share-pre-stack-depth)
+- [A static checker for the recurring review classes: calibrated precision and the real bugs it found](findings_log.md#2026-11-24--a-static-checker-for-the-recurring-review-classes-calibrated-precision-and-the-real-bugs-it-found)
 - [The floored divisor's limit row moved its own branch; coefficients past the crossover are undetermined](findings_log.md#2026-11-24--the-floored-divisors-limit-row-moved-its-own-branch-coefficients-past-the-crossover-are-undetermined)
 - [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)
 - [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)

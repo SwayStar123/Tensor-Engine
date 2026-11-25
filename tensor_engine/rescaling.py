@@ -96,32 +96,34 @@ def scale_invariant(graph: Graph, optimizer) -> set[str]:
             if len(g.params) == 1 and not g.stated and STREAM not in g.scopes}
 
 
-def absorbed(graph: Graph, constants: Mapping[tuple[Op, int], float]) -> dict[tuple[Op, int], float]:
+def absorbed(graph: Graph, constants: Mapping[tuple[Op, int], float]) -> dict[tuple[Op, int], Fraction]:
     """Constants on op outputs, (op, layer) -> c, moved exactly into parameter uses' multipliers by the ops' rules
     (`Primitive.rescaling`): an op of degree one in its own free parameter takes c there; otherwise each reader's free
-    slot of degree k passes c^k on, into the reader's parameter where it takes it, else onto its output. The loss as a
+    slot of degree k passes c^k on, into the reader's parameter where it takes it, else onto its output. Carried as
+    exact rationals (`Fraction(c)`: the float's binary value), so a product is 1 only where it is exactly. The loss as a
     function of the stored parameters is unchanged, so are its gradients and every step. Refused where no exact move
-    exists: a tied or pinned slot, one resting on a premise, a returned or loss tensor, a reader in another block."""
+    exists: a tied or pinned slot, a non-integer degree, one resting on a premise, a returned or loss tensor, a reader
+    in another block."""
     in_block = {op: stream for stream, block in blocks(graph).items() for op in block.ops}
     observed = set(graph.loss_inputs) | set(graph.return_inputs)
-    out: dict[tuple[Op, int], float] = {}
-    carried: dict[tuple[Tensor, int], float] = {}     # an output carrying a constant on to its readers
+    out: dict[tuple[Op, int], Fraction] = {}
+    carried: dict[tuple[Tensor, int], Fraction] = {}     # an output carrying a constant on to its readers
 
-    def place(op: Op, layer: int, c: float) -> None:
+    def place(op: Op, layer: int, c: Fraction) -> None:
         rule = of(op).rescaling(op)
         if PARAM in rule.homogeneous and not rule.stated.get(PARAM):
-            out[op, layer] = out.get((op, layer), 1.0) * c
+            out[op, layer] = out.get((op, layer), 1) * c
         elif op.output in observed:
             raise DerivationError(f"{op.output.name}: a constant on a returned or loss tensor has no parameter to move "
                                   "into")
         else:
-            carried[op.output, layer] = carried.get((op.output, layer), 1.0) * c
+            carried[op.output, layer] = carried.get((op.output, layer), 1) * c
 
     for (op, layer), c in constants.items():
-        place(op, layer, c)
+        place(op, layer, Fraction(c))
     for op in graph.ops:
         for layer in sorted({layer for t, layer in carried if t in op.inputs}):
-            rule, c = of(op).rescaling(op), 1.0
+            rule, c = of(op).rescaling(op), Fraction(1)
             for slot, t in enumerate(op.inputs):
                 if (t, layer) not in carried:
                     continue
@@ -133,8 +135,11 @@ def absorbed(graph: Graph, constants: Mapping[tuple[Op, int], float]) -> dict[tu
                 if rule.stated.get(slot):
                     raise DerivationError(f"{op.output.name}: moving {t.name}'s constant through it rests on "
                                           f"{rule.stated[slot][0].name}")
+                if rule.degrees[slot].denominator != 1:
+                    raise DerivationError(f"{op.output.name}: the slot reading {t.name} has degree "
+                                          f"{rule.degrees[slot]}, whose power of a constant is not rational")
                 c *= carried[t, layer] ** rule.degrees[slot]
-            if c != 1.0:
+            if c != 1:
                 place(op, layer, c)
     return out
 

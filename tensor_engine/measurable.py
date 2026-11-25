@@ -300,10 +300,12 @@ class Rows:
 
     def of(self, t: Tensor, over: tuple) -> str | None:
         from .primitives import of
+        from .primitives.base import InitRows
         key = (t.name, tuple(over))
         if key not in self._found:
             rows = bool(over) and t.producer is not None and not self.zeros[t.name] and t.dims[-len(over):] == key[1]
-            self._found[key] = of(t.producer).init_rows(t.producer, key[1], self) if rows else None
+            rule = of(t.producer) if rows else None     # an op without a row rule (`InitRows`): none derived
+            self._found[key] = rule.init_rows(t.producer, key[1], self) if isinstance(rule, InitRows) else None
         return self._found[key]
 
     def kept(self, t: Tensor, over: tuple, level: str | None, steps: list[Tensor]) -> str | None:
@@ -322,10 +324,12 @@ class Rows:
     def fresh(self, b: Tensor, others: list[Tensor], over: tuple) -> str | None:
         """Whether ``b`` is a fresh write beside ``others``: a certified flip W the others are independent of negates
         its entries one index at a time along a dim of ``over`` (through producers keeping each row's direction,
-        `Primitive.row_multiple`). The signs along that dim are then independent and symmetric given the others, so E
+        `RowMultiple`). The signs along that dim are then independent and symmetric given the others, so E
         cos^2(x, b) <= 1 / the dim's size and P(x . b >= 0) >= 1/2: EVERY (the dim grows), SOME (a fixed one)."""
         from .primitives import of
-        while b.producer is not None and of(b.producer).row_multiple(b.producer, over):
+        from .primitives.base import RowMultiple
+        while b.producer is not None and isinstance(rule := of(b.producer), RowMultiple) and rule.row_multiple(
+                b.producer, over):
             b = b.producer.inputs[0]
         found = {EVERY if provenance.count_grows(b.dims[k].size) else SOME
                  for k in range(len(b.dims) - len(over), len(b.dims))

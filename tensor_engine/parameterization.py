@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 
+from . import certified
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNREACHED_PARAMETER, Decided, Decision, Stated)
@@ -98,14 +99,18 @@ class PastCrossover:
 
     def excludes(self, ratios: Mapping[str, float]) -> bool:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch: the
-        ratio along ``axis`` moving the moment as far as ``ratios`` do, against the crossover."""
+        ratio along ``axis`` moving the moment as far as ``ratios`` do, against the crossover, decided exactly on the
+        floats (`certified`)."""
         own = dict(self.orders)[self.axis]
-        ratio = math.exp(sum(order * math.log(ratios.get(axis, 1.0)) for axis, order in self.orders) / own)
-        if math.isclose(ratio, 1.0, rel_tol=1e-12):
-            return False
-        if self.side == "past":
-            return ratio >= (1.0 if self.at is None else self.at)
-        return self.at is None or ratio < self.at
+        moved = [(Fraction(ratios.get(axis, 1)), order / own) for axis, order in self.orders]
+        if certified.product_is_one(moved):
+            return False        # the base build: the branch's own
+        if self.at is None:
+            return self.side != "past" or certified.sign_of_log(moved) > 0
+        if math.isinf(self.at):  # boundary: float — an unbounded branch end
+            return self.side != "past"
+        beyond = certified.sign_of_log([*moved, (Fraction(self.at), Fraction(-1))])
+        return beyond >= 0 if self.side == "past" else beyond < 0
 
     def __str__(self) -> str:
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"

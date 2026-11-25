@@ -32,7 +32,7 @@ def _l2_graph():
 
 def _norm_ops(kind):
     graphs = [transformer(n_layers=1), hdit_graph(), _l2_graph()]
-    ops = [op for g in graphs for op in g.ops if op.kind == "norm" and op.attrs.get("norm_kind", "rms") == kind]
+    ops = [op for g in graphs for op in g.ops if op.kind == "norm" and op.attrs["norm_kind"] == kind]
     assert ops
     return ops
 

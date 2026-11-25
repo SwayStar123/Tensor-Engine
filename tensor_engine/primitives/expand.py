@@ -17,12 +17,12 @@ from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
+from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, BaseValue, Dependence,
+                   Primitive, Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
 
-class Expand(Gather, Primitive):
+class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
     sums = Sums.DECLARED
     equivariant = True
@@ -168,7 +168,7 @@ class Expand(Gather, Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, gaussian_read, varies
+        from ..step_constants import UNPROJECTED, StepRule, gaussian_read, varies
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
         coherent = op.output.name in sc.coherent
         x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
@@ -194,8 +194,9 @@ class Expand(Gather, Primitive):
         def backward(g):
             # the gradient of a feature sums over its copies' gradients (claim BROADCAST_BACKWARD_SUM): read coherent,
             # K^2 s^2 (the derivation's `Assumptions.init_coherent`: identical copies, or an upper bound, `sc.bounded`),
-            # else independent ones add in mean square, those along fixed axes as their covariance says, read Gaussian;
-            # its radial share follows from g_in . c = g . x
+            # else independent ones add in mean square, those along fixed axes as their covariance says, read Gaussian.
+            # Its radial share follows from g_in . c = g . x: g's times K s^2 / out.rms^2, exactly g's (``kept``) where
+            # the copies' gradients add in mean square, out.rms^2 = K s^2 (independent copies, or unrepeated entries)
             if copies == 1:
                 return (g,)
             if g.along is None and repeats and not coherent:
@@ -204,12 +205,14 @@ class Expand(Gather, Primitive):
             if sc.reads(op.inputs[0], g) and (not coherent or op.output.name in sc.bounded):
                 sc.state(sc.bounded[op.output.name] if coherent else UNCORRELATED_COPY_GRADIENTS)
             if coherent:
-                out = replace(g, rms=g.rms * copies, along=None)
-            elif projects and g.radial != 1.0:
-                out = _projected(op, g, x, entries, repeats, size, sc.ctx.numel(op.output.dims), copies)
+                out, kept = replace(g, rms=g.rms * copies, along=None), False
+            elif projects and g.projected:
+                out, kept = _projected(op, g, x, entries, repeats, size, sc.ctx.numel(op.output.dims), copies), False
             elif g.along is None or g.along.cov is None:
                 out = replace(g, rms=g.rms * copies ** 0.5, along=None if structured(g.along) else INDEPENDENT)
+                kept = True
             else:
+                kept = not repeats
                 summed = np.zeros((size, size))
                 for k in entries.T:                 # each index of the axes copied into growing ones: its own entries
                     gathered = np.zeros((len(entries), size))
@@ -217,14 +220,15 @@ class Expand(Gather, Primitive):
                     summed += gathered.T @ g.along.second(len(entries)) @ gathered
                 per = float(np.mean(np.diag(summed)))
                 growing = copies * size / entries.size      # the copies along growing axes, independent
-                out = replace(g, rms=g.rms * math.sqrt(growing * per), along=Along(0.0, summed / per))
-            if g.radial is None:
-                radial = None
-            elif out.rms > 0:
-                radial = g.radial * copies * g.rms ** 2 / out.rms ** 2
-            else:
-                radial = 1.0
-            return (gaussian_read(sc, op.inputs[0], replace(out, radial=radial)),)
+                # unrepeated entries: growing per = copies tr(S) / len(entries), S of unit mean diagonal (`Along`)
+                ms = copies if kept else growing * per
+                out = replace(g, rms=g.rms * math.sqrt(ms), along=Along(0.0, summed / per))
+            if out.rms <= 0:
+                out = replace(out, **UNPROJECTED)
+            elif not kept:
+                out = replace(out, radial=None if g.radial is None else g.radial * copies * g.rms ** 2 / out.rms ** 2,
+                              projected=True)
+            return (gaussian_read(sc, op.inputs[0], out),)
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,

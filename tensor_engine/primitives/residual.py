@@ -18,10 +18,11 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, POSITION_WISE, UNIT, Accumulation,
-                   Base, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, centred_write,
-                   constant_start, derived_factor, equal, floor_read, identical_share, mix, param_axes, passes,
-                   per_entry_support, rescaled, same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value,
+from .base import (AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, POSITION_WISE, UNIT,
+                   Accumulation, Base, BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment,
+                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start,
+                   derived_factor, equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support,
+                   rescaled, same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions,
                    weight_gradient)
 
 
@@ -117,7 +118,7 @@ class _DerivedScales(dict):
     """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
 
 
-class Residual(Primitive):
+class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     kind = "residual"
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     sums = Sums.DECLARED
@@ -183,7 +184,7 @@ class Residual(Primitive):
         if d.grad.get(op.output.name) is not None:
             sums += (Accumulation("depth gradient", memory, gain, stated), backward_sum("radial gradient", size, d))
         if op.param.trainable:
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
+            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
     def netsor(self, op, ctx):
@@ -332,6 +333,11 @@ class Residual(Primitive):
 
     def capture_write_inputs(self, op, laws, scales):
         return (0, 1) if _normalized(op) else (1,)
+
+    def eps_dominated(self, op, z):
+        # it divides by sqrt(ms((1 - c) x + c b) + eps): a zero stream may leave it eps-set (its step c may be zero; the
+        # conservative side, which drops invariances), a zero branch over a nonzero stream does not
+        return _normalized(op) and z[0]
 
     def eps_moment(self, op, ins, bases):
         """The interpolated row h = (1 - c) x + c b's moment, of order at least the smaller input's at every step c:

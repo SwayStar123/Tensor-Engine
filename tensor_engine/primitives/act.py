@@ -22,9 +22,9 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
-from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Base, Dependence, Primitive,
-                   Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
-                   sign_symmetric_draw, subgaussian, same_axes)
+from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, BaseValue,
+                   Dependence, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first,
+                   passes, rescaled, same_axes, sign_symmetric_draw, subgaussian)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -158,7 +158,7 @@ def _registered() -> rulelang.RuleSet:
     return _Registry.rules
 
 
-class Act(Primitive):
+class Act(BaseValue, Primitive):
     kind = "act"
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     elementwise = True
@@ -292,6 +292,9 @@ class Act(Primitive):
 
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
+
+    def jet(self, op, xs):
+        return xs[0].composed(ACTIVATIONS[op.attrs["fn"]].taylor)
 
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
@@ -454,8 +457,8 @@ class Act(Primitive):
             # (g o f'(x)) . x = g . f(x) for a positively homogeneous f, whose f'^2 and x^2 are independent (f' reads
             # the sign): the share is kept exactly, its lost direction now f(x)'s (oblique) unless f is the identity;
             # another activation's share is not derived
-            if g.radial == 1.0:
-                return {"radial": 1.0, "oblique": False}
+            if not g.projected:
+                return {}
             if activation.scale != "homogeneous":
                 return {"radial": None}
             return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}

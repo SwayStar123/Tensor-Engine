@@ -11,8 +11,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   every_entry, loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
+from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, BaseValue, Dependence, InitRows, OwnGains, PositionMap,
+                   Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail, passes, rescaled,
+                   same_axes)
 from .offset import _constant, table_rows
 
 
@@ -35,7 +36,7 @@ def _known_scale(op) -> bool:
                                             for key in ("base_factor", "table_value"))
 
 
-class Scale(Primitive):
+class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     elementwise = True
@@ -171,6 +172,10 @@ class Scale(Primitive):
 
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
+
+    def jet(self, op, xs):
+        # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
+        return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
 
     def run(self, op, xs, w, ctx):
         if "buffer" in op.attrs or "table_value" in op.attrs:

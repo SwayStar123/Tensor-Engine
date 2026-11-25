@@ -6,11 +6,11 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from .base import (AT_LEAST, CARRIES, EXACT, POSITION_WISE, Base, Dependence, Primitive, Sums, centred_write, own_first,
-                   rescaled, same_axes)
+from .base import (AT_LEAST, CARRIES, EXACT, POSITION_WISE, Base, BaseValue, Dependence, InitRows, KeepsStreamMoment,
+                   Primitive, Sums, centred_write, own_first, rescaled, same_axes)
 
 
-class Stream(Primitive):
+class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
     first_step_profile = CARRIES  # `Stat.profile`: the identity
     layout_preserving = True
@@ -56,7 +56,7 @@ class Stream(Primitive):
         if graph is None or start is None or start.side not in (EXACT, AT_LEAST):
             return None
         updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
-        if not all(of(o).keeps_stream_moment(o) for o in updates):
+        if not all(isinstance(rule := of(o), KeepsStreamMoment) and rule.keeps_stream_moment(o) for o in updates):
             return None
         centred = start.centred.intersection(*(centred_write(o.inputs[1], o.inputs[0]) for o in updates))
         return Base(start.value, AT_LEAST, centred=centred)

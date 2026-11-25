@@ -8,11 +8,12 @@ from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, Base, Dependence, Primitive, Sums, centred_write, equal, heavier, mix, own_sum, passes,
-                   released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions, visible_keys, zero_write)
+                   SHIFTS, ZERO, Base, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
+                   mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
+                   visible_keys, zero_write)
 
 
-class Add(Primitive):
+class Add(BaseValue, InitRows, Primitive):
     kind = "add"
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
@@ -141,6 +142,9 @@ class Add(Primitive):
 
     def scalar_function(self, op):
         return ()
+
+    def jet(self, op, xs):
+        return xs[0] + xs[1]
 
     def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]

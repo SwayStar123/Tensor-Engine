@@ -29,7 +29,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     class space, SGD's targets integrated, particle halves for b; no K / V bias, no K-sized array); ratios are paired
     across the models. Open: the hidden kernel exactly where `cl-kappa-exact-a`'s recursion has it (`tp.kernel.
     row_kernels`, zero particle bias) once it lands; degree-4 U-statistics for two-mean kernels (P115 §6.2, open gap 4);
-    attention / delta-rule layer statistics at finite T stay three-width extrapolated (`KAPPA_PARTICLE_BIAS`, open gap 1);
+    attention / delta-rule layer statistics at finite T leave the particle bias uncertified (`KAPPA_PARTICLE_BIAS`, open
+    gap 1) unless a derived width certificate bounds a mean (`tp.width`, `first_steps(certificates=)`: no caller; lead
+    16385d90's limit-direct derivation from the graph, PR #453, feeds it; no hand-entered intervals);
     `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
     `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
     attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
@@ -121,7 +123,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
   - **Certified κ for arm (d)** (future work; arm (d) runs on estimated κ, owner 2026-11-24). Needs a derived
-    width-limit remainder bound in place of `KAPPA_PARTICLE_BIAS`'s comparison (P410 §6.4), the sampling interval of
+    width certificate per mean (`tp.width`; `KAPPA_PARTICLE_BIAS` bounds nothing, P410 §6.4), the sampling interval of
     #430, an operating point past the hybrids' gate saturation (1 sequence at V = 64, P411), freed stencil values and a fast
     `ShortConv.limit`.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
@@ -279,6 +281,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   0, a tensor null no derivation gives. A varying-copy row's mean-square reading runs above its level: 1.05-1.4x at
   0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that
   spread on the depth rows. `seeds_needed` holds Kish's share fixed in n, though it falls with n under a seed scale.
+- **Float decisions not yet certified (findings 2026-11-24 'Float edge cases decided coefficients, crossovers and LP
+  verdicts on master').** Enclose `constants.act_rms` / `act_moment` (unit constants by quadrature); certify
+  `calculus._lifted_crossings` and `precision.rounding.crossings`; build use structures exactly so
+  `USE_TRACE_ROUNDING` goes; round unit-gauge factors once; an exact simplex for the LP's undecided cases.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
@@ -367,6 +373,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   and 0.14 (findings 2026-11-24).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
+  - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
+    `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.18); not shrunk.
+- **Architecture fuzzer (`experiments/archfuzz`).** Random plain-PyTorch modules through the library path, refereed
+  per optimizer; equivalent rewrites must get equal rules. Confirmed buckets: 14 fixtures
+  (`experiments/archfuzz/fixtures.py`); findings 2026-11-25.
+  - Each fixture lands as a passing test with its fix: 64ef9156 (post-norm and normalised-stream stacks along depth),
+    1976ea9b (attention scores, GLU, zero first steps, the MHA KeyError, MHA / fused qkv rules), 3a058f61 (the ReLU
+    MLP forward, the normalised-stream layer before an MLP, Conv1d layout (2), the concat certificate).
+  - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
+  - Switch `gate.measure` to `validate.verify` when #426 lands.
+  - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and
+    experts axes have no null. 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic
@@ -515,6 +533,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver, each analysis a domain; migrate
+  index maps and vanishing order first (a `Jet` through forward and the executed pullback, replacing
+  `Act.vanishing_order`'s float grid of zeros and slopes): a top distinct from "all read", sound transfer through
+  broadcasts, every rejection a stated premise; regression cases from #442's third review: `[patches, cls]` read by
+  `h[:, -16:-1].mean(1)`; a residual broadcasting a one-position stream, read `:3`; z = tanh(u), u = n^-1/2 v, loss
+  (u - z).sum(-1) + n^-1 z.sum(-1); on the feature axis, `cat([p, q], -1)[..., :w] + w^-1 q.sum(1)` (q's eps read
+  O(1), its live gradient n^-1): concats sliced alike on feature and position axes, an unknown read never in an eps
+  lower bound (#442's `unproven_edges`). Base it on #442 (07b8dfe) once on master. Stage 3: results carry provenance. Open defaults: `research/primitive_defaults.md`
+  (lerp's gate is its parameter's, declared); Grouped and ScoreBias subclass Linear and Bias.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
   decay run beside batch / duration schedules (refused: the schedules hold lr wd steps, not (1 - lr wd)^steps); step

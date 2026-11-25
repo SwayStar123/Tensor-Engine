@@ -6,10 +6,10 @@ from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCOR
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
-                   Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along,
-                   passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
-                   unit_start, weight_gradient)
+from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
+                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
+                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
+                   sign_symmetric_draw, unit_start, use_positions, weight_gradient)
 
 
 def aligned(op, w):
@@ -25,7 +25,7 @@ def aligned(op, w):
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
 
-class Gain(Primitive):
+class Gain(BaseValue, Primitive):
     kind = "gain"
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
@@ -55,7 +55,7 @@ class Gain(Primitive):
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, self.gradient_positions(op, d.graph)),) if op.param.trainable else ()
+        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return laws[0]

@@ -58,9 +58,3 @@ def rms_truncation(series: Series, width_ratios, *, include_clt: bool = True) ->
         tuple(retained),
         max(omitted) if omitted else None,
     )
-
-
-def clt_coefficient_rms(series: Series) -> float:
-    """Return the represented first CLT correction's RMS coefficient."""
-    exponent, _ = _clt_correction(series)
-    return series.rms()[exponent]
