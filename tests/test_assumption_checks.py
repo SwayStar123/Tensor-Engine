@@ -129,8 +129,10 @@ def _random_writes(monkeypatch):
 
 
 def _separated_copies(monkeypatch):
-    model = shipped(uncorrelated._differing_copies(), inputs_are_data=True)
-    return uncorrelated_copy_gradients(model), {"w"}
+    """The deep modern transformer's norm gains, read over their heads' copies (`_differing_copies`' one gain, its
+    copies coupled through a 4-copy loss at this build, is no clean control at seed-level power)."""
+    model = shipped(M.deep_transformer(modern=True), BASE, STACK, inputs_are_data=True)
+    return uncorrelated_copy_gradients(model), {"q_norm", "k_norm"}
 
 
 def _group(size):
@@ -497,8 +499,7 @@ def test_correlations_of_zero_coordinates_are_not_read():
     one = premise_checks._correlations(torch.cat([torch.randn(2, 5, 2, dtype=torch.float64),
                                                   torch.zeros(2, 5, 1, dtype=torch.float64)], -1))
     unmeasured = {}
-    tests, partial = premise_checks._correlation_tests({("zero", 0): [zero, zero], ("one", 0): [one, one]}, unmeasured,
-                                                       lambda c: c.size, premise_checks.coordinate_p_value)
+    tests, partial = premise_checks._correlation_tests({("zero", 0): [zero, zero], ("one", 0): [one, one]}, unmeasured)
     assert set(unmeasured) == {"zero"} and "no correlation is read" in unmeasured["zero"]
     assert set(tests) == {("one", 0)} and partial == {"one": "4 of 12 coordinates are zero over a block's sampled "
                                                              "rows: their correlations are not read"}

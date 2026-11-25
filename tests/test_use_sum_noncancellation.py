@@ -1,8 +1,8 @@
 """`premise_checks.use_sum_noncancellation` checks `assumptions.USE_SUM_NONCANCELLATION` on declared data and loss: its
-sign-flip null fires at the level on independent symmetric contributions and not beyond, a shared part confirms and
-cancelling uses (alternating, or odd zero-mean contributions) are not shown aligned (partial, never refuted), on the
-shipped model and on a user's module, in its recorded layout; repeated data is pooled once; undeclared data and a
-surrogate loss are unmeasured, and the remainder is stated beside it."""
+seeds' sign-flip null fires at the level on independent symmetric contributions and not beyond, a shared part confirms
+and cancelling uses (alternating, or odd zero-mean contributions) are not shown aligned (partial, never refuted), on the
+shipped model and on a user's module, in its recorded layout; repeated data is pooled once, too few seeds are
+inconclusive; undeclared data and a surrogate loss are unmeasured, and the remainder is stated beside it."""
 import math
 
 import numpy as np
@@ -16,26 +16,30 @@ from tensor_engine.assumptions import (USE_SUM_NONCANCELLATION, USE_SUM_NONCANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
-from tensor_engine.premise_checks import (CHECKS, _unit_axes, _unit_cotangents, coherence_p_value,
-                                          use_sum_noncancellation)
+from tensor_engine.premise_checks import (ALTERNATIVE, CHECKS, POWER, _unit_axes, _unit_cotangents, coherence,
+                                          sign_flip_test, use_sum_noncancellation)
 from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule
-from tests.premise_fixtures import MLP, shipped
+from tests.premise_fixtures import MLP, p_value, shipped
 
-TRIALS = 1000
-EXAMPLES, UNITS, ENTRIES = 12, 16, 32       # the operating point: batch 4 x 3 seeds, 16 positions
+TRIALS = 400
+SEEDS, EXAMPLES, UNITS, ENTRIES = 8, 4, 16, 32       # the operating point: 8 seeds of batch 4, 16 positions
 
 
-def _grams(rng, shared: float = 0.0) -> list[np.ndarray]:
-    """Per example, the Gram matrix of its units: independent Gaussian vectors at unequal scales plus ``shared``
-    times one common unit vector (0: sign-symmetric, the null)."""
-    common = rng.standard_normal(ENTRIES)
-    common /= np.linalg.norm(common)
-    out = []
-    for _ in range(EXAMPLES):
-        v = rng.standard_normal((UNITS, ENTRIES)) / math.sqrt(ENTRIES) * rng.uniform(0.2, 2.0, (UNITS, 1))
-        v += shared * common
-        out.append(v @ v.T)
-    return out
+def _test(rng, shared: float = 0.0) -> tuple[float, float]:
+    """(p, power) over seeds whose examples' units are independent Gaussian vectors at unequal scales plus ``shared``
+    times one common unit vector per seed (0: sign-symmetric, the null)."""
+    values = []
+    for _ in range(SEEDS):
+        common = rng.standard_normal(ENTRIES)
+        common /= np.linalg.norm(common)
+        grams = []
+        for _ in range(EXAMPLES):
+            v = rng.standard_normal((UNITS, ENTRIES)) / math.sqrt(ENTRIES) * rng.uniform(0.2, 2.0, (UNITS, 1))
+            v += shared * common
+            grams.append(v @ v.T)
+        values.append(coherence(grams))
+    test = sign_flip_test(values, [ALTERNATIVE - 1] * SEEDS, 1)
+    return p_value(test, ERROR_RATE), test.power(ERROR_RATE)
 
 
 def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
@@ -51,16 +55,17 @@ def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
 
 
 def test_the_sign_flip_null_fires_at_the_level_on_independent_symmetric_units():
-    """The false confirmation rate under the null of the failure is within three binomial sds of the level (or below
-    it: a randomisation test is exact or conservative)."""
+    """The false confirmation rate under the null of the failure is within three binomial sds of the level (the seeds'
+    coherence is only approximately symmetric), and the test is powered at the operating point."""
     rng = np.random.default_rng(1)
-    fired = sum(coherence_p_value(_grams(rng), draws=999) <= ERROR_RATE for _ in range(TRIALS))
+    found = [_test(rng) for _ in range(TRIALS)]
     sd = math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert ERROR_RATE / 2 <= fired / TRIALS <= ERROR_RATE + 3 * sd
+    assert sum(p < ERROR_RATE for p, _ in found) / TRIALS <= ERROR_RATE + 3 * sd
+    assert all(power >= POWER for _, power in found)
 
 
 def test_a_shared_part_a_fraction_of_one_units_is_detected():
-    assert coherence_p_value(_grams(np.random.default_rng(2), shared=0.5)) < ERROR_RATE / 100
+    assert _test(np.random.default_rng(2), shared=0.5)[0] < ERROR_RATE
 
 
 def _dense_mlp(act: str) -> Graph:
@@ -85,7 +90,7 @@ def test_a_shared_target_aligns_through_relu_and_is_not_shown_through_tanh():
     assert relu.confirmed and set(relu.margins) == {"W_in", "W_out"}
     tanh = use_sum_noncancellation(_shipped("tanh"))
     assert not tanh.refuted and not tanh.unmeasured and set(tanh.partial) == {"W_in", "W_out"}
-    assert all(p.startswith("alignment not shown on 12 examples of 3 seeds") for p in tanh.partial.values())
+    assert all(p.startswith("alignment not shown on 8 seeds with distinct data") for p in tanh.partial.values())
 
 
 def test_undeclared_data_is_unmeasured_and_seeds_are_required():
@@ -153,13 +158,14 @@ def test_a_module_returning_its_outputs_reads_a_surrogate_loss():
 
 
 def test_seeds_repeating_the_examples_pool_them_once():
-    """A fixed example at every seed: seeds 1 and 2 add no independent examples, so three seeds read as one."""
-    once, thrice = (use_sum_noncancellation(_module("independent", fixed=True), seeds=n) for n in (1, 3))
-    assert set(thrice.partial) == PARAMS and dict(once.partial) == dict(thrice.partial)
-    assert all(p.startswith("alignment not shown on 8 examples of 1 seeds") for p in thrice.partial.values())
-    fresh = use_sum_noncancellation(_module("independent"), seeds=3)
-    assert set(fresh.partial) == PARAMS
-    assert all(p.startswith("alignment not shown on 24 examples of 3 seeds") for p in fresh.partial.values())
+    """A fixed example at every seed: the later seeds add no independent unit, so eight seeds read as one, which can
+    show nothing (inconclusive); eight fresh seeds are powered."""
+    once, repeated = (use_sum_noncancellation(_module("independent", fixed=True), seeds=n) for n in (1, 8))
+    assert set(repeated.inconclusive) == PARAMS and dict(once.inconclusive) == dict(repeated.inconclusive)
+    assert all(why.startswith("not rejected at power 0.00") for why in repeated.inconclusive.values())
+    fresh = use_sum_noncancellation(_module("independent"))
+    assert set(fresh.partial) == PARAMS and not fresh.inconclusive
+    assert all(p.startswith("alignment not shown on 8 seeds") for p in fresh.partial.values())
 
 
 def test_the_units_partition_each_use_and_their_contributions_sum_to_the_gradient():

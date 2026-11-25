@@ -31,7 +31,7 @@ from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  #
 from tools.formalization_map import PREFIX_MARK, decided_only, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
-STATUSES = ("stated", "referenced", "unmeasured", "partial", "not rejected", "refuted", "checked",
+STATUSES = ("stated", "referenced", "unmeasured", "partial", "inconclusive", "not rejected", "refuted", "checked",
             "irreducible")     # `describe`
 DISCHARGED = ("checked", "irreducible")     # the statuses not counted unchecked
 RECORDS = tuple(f"{d.value} records" for d in Decision)    # `Decided` records by outcome: records, not assumptions
@@ -107,12 +107,13 @@ class CheckRun:
 
     @property
     def status(self) -> str:
-        """refuted at any site; else unmeasured (no site, or one unread), partial, not rejected (a test's
-        non-rejection somewhere) or checked (held at every site)."""
+        """refuted at any site; else unmeasured (no site, or one unread), partial, inconclusive (an underpowered
+        non-rejection), not rejected (a test's non-rejection somewhere) or checked (held at every site)."""
         outcomes = set(self.verdict.outcomes.values())
         return ("refuted" if Outcome.REFUTED in outcomes else
                 "unmeasured" if not outcomes or Outcome.UNMEASURED in outcomes else
                 "partial" if Outcome.PARTIAL in outcomes else
+                "inconclusive" if Outcome.INCONCLUSIVE in outcomes else
                 "not rejected" if Outcome.NOT_REJECTED in outcomes else "checked")
 
 
@@ -151,6 +152,7 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
             if run is not None:
                 v = run.verdict
                 entry.update(refuted=list(v.refuted), unmeasured=dict(v.unmeasured), partial=dict(v.partial),
+                             inconclusive=dict(v.inconclusive),
                              failures=dict(v.failures), excluded=dict(v.excluded), not_rejected=[site for site, outcome in v.outcomes.items()
                                                                       if outcome is Outcome.NOT_REJECTED])
     return out
@@ -298,7 +300,7 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
                 failures = a.get("failures", {})
                 unconfirmed[name, "refuted", ", ".join(f"{op} ({failures[op]})" if op in failures else op
                                                        for op in a["refuted"])] += 1
-            for status in ("unmeasured", "partial"):
+            for status in ("unmeasured", "partial", "inconclusive"):
                 for op, reason in a.get(status, {}).items():
                     unconfirmed[name, status, f"{op}: {reason}"] += 1
             if a.get("not_rejected"):

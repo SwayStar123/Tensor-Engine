@@ -1593,6 +1593,7 @@ class Outcome(StrEnum):
     NOT_REJECTED = "not rejected"   # a statistical test did not reject: consistent with the premise, not a confirmation
     REFUTED = "refuted"             # a margin below 1 at some read seed, whatever the other seeds read
     PARTIAL = "partial"             # read, but not on every sampled row
+    INCONCLUSIVE = "inconclusive"   # a statistical test did not reject, at a power below `premise_checks.POWER`
     UNMEASURED = "unmeasured"       # not read (at some seed), and nothing read refutes it
 
 
@@ -1604,8 +1605,10 @@ class CheckReading:
     ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of whose
     sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
     ``excluded``: rows a statement takes out of the premise at a measured site (read under it instead), and how many;
-    ``tested``: its margins are a statistical test's, so one at least 1 is a non-rejection, not a read that held. A
-    site given no margin is unmeasured. Read-only once built."""
+    ``tested``: its margins are a statistical test's, so one at least 1 is a non-rejection, not a read that held;
+    ``inconclusive``: sites a test read whose non-rejection is below its stated power (`premise_checks.POWER`), and
+    why. A site given
+    no margin is unmeasured. Read-only once built."""
     check: PremiseCheck
     premises: Mapping[str, tuple[Stated, ...]]
     margins: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
@@ -1614,6 +1617,7 @@ class CheckReading:
     failures: Mapping[str, str] = field(default_factory=dict)
     excluded: Mapping[str, str] = field(default_factory=dict)
     tested: bool = False
+    inconclusive: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         if not isinstance(self.check, PremiseCheck):
@@ -1622,17 +1626,20 @@ class CheckReading:
         if wrong := [site for site, items in premises.items()
                      if not items or any(s.check != self.check for s in items)]:
             raise ValueError(f"{self.check}: sites {wrong} name no premise of this check")
-        if stray := sorted({*self.margins, *self.unmeasured, *self.partial, *self.failures, *self.excluded}
-                           - premises.keys()):
+        if stray := sorted({*self.margins, *self.unmeasured, *self.partial, *self.failures, *self.excluded,
+                            *self.inconclusive} - premises.keys()):
             raise ValueError(f"{self.check}: sites {stray} are read but bound to no premise")
         margins = {site: tuple(found) for site, found in self.margins.items() if found}
         unread = {site: "no observation" for site in premises if site not in margins and site not in self.unmeasured}
         frozen = {"premises": premises, "margins": margins, "unmeasured": {**self.unmeasured, **unread},
-                  "partial": dict(self.partial), "failures": dict(self.failures), "excluded": dict(self.excluded)}
+                  "partial": dict(self.partial), "failures": dict(self.failures), "excluded": dict(self.excluded),
+                  "inconclusive": dict(self.inconclusive)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
         if unrefuted := sorted(self.failures.keys() - set(self.refuted)):
             raise ValueError(f"{self.check}: failures at {unrefuted}, which no margin refutes")
+        if untested := sorted(self.inconclusive.keys() - margins.keys()):
+            raise ValueError(f"{self.check}: inconclusive at {untested}, which no test read")
 
     @property
     def observations(self) -> int:
@@ -1646,11 +1653,12 @@ class CheckReading:
 
     @property
     def outcomes(self) -> dict[str, Outcome]:
-        """Per site: refuted at any read seed, else unmeasured, partial, then held or (``tested``) not rejected."""
+        """Per site: refuted at any read seed, else unmeasured, partial, inconclusive, then held or (``tested``) not
+        rejected."""
         refuted = set(self.refuted)
         return {site: Outcome.REFUTED if site in refuted else Outcome.UNMEASURED if site in self.unmeasured
-                else Outcome.PARTIAL if site in self.partial else Outcome.NOT_REJECTED if self.tested else Outcome.HELD
-                for site in self.premises}
+                else Outcome.PARTIAL if site in self.partial else Outcome.INCONCLUSIVE if site in self.inconclusive
+                else Outcome.NOT_REJECTED if self.tested else Outcome.HELD for site in self.premises}
 
     @property
     def consistent(self) -> bool:
@@ -1670,7 +1678,7 @@ class CheckReading:
         def at(mapping):
             return {site: value for site, value in mapping.items() if site in premises}
         return CheckReading(self.check, premises, at(self.margins), at(self.unmeasured), at(self.partial),
-                            at(self.failures), at(self.excluded), self.tested)
+                            at(self.failures), at(self.excluded), self.tested, at(self.inconclusive))
 
 
 NO_COPY = "the model holds no copy of it (zero at init, its op dropped)"     # an empty stored copy list's reason
