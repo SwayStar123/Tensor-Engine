@@ -1,1 +1,536 @@
-{}
+{
+ "llama dense": {
+  "release conformance": {
+   "[\"width\", \"delta\", \"out.weight\"]": [
+    "miss",
+    "delta   out.weight       engine +0.00 measured -0.35 se 0.006"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mixer.wk.weight\"]": [
+    "miss",
+    "own     blocks.3.mixer.wk.weight engine +0.00 measured -0.26 se 0.002"
+   ]
+  },
+  "release first step": {
+   "[\"width\", \"finite law\", \"blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight engine -0.26 measured -0.26 se 0.002: its null resolves LAW_POWER in 0.207 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight engine -0.19 measured -0.20 se 0.002: premise shift -0.0132, p 0.00031"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight engine -0.25 measured -0.25 se 0.001: its null resolves LAW_POWER in 0.328 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight engine -0.18 measured -0.19 se 0.001: premise shift +0.0165, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight engine -0.28 measured -0.28 se 0.002: its null resolves LAW_POWER in 0.028 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight engine -0.18 measured -0.19 se 0.003: premise shift -0.0147, p 0.0015"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight engine -0.25 measured -0.25 se 0.001: its null resolves LAW_POWER in 0.071 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight engine -0.20 measured -0.20 se 0.001: premise shift +0.0193, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight engine -0.28 measured -0.28 se 0.001: its null resolves LAW_POWER in 0.007 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight engine -0.17 measured -0.18 se 0.003: its null resolves LAW_POWER in 0.000 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.wq.weight -> blocks.2.mixer.wq.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.wq.weight -> blocks.2.mixer.wq.weight engine -0.26 measured -0.26 se 0.001: its null resolves LAW_POWER in 0.846 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight engine -0.23 measured -0.24 se 0.002: its null resolves LAW_POWER in 0.007 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight engine -0.21 measured -0.21 se 0.002: premise shift +0.0269, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight engine -0.28 measured -0.28 se 0.002: its null resolves LAW_POWER in 0.002 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight engine -0.16 measured -0.17 se 0.003: its null resolves LAW_POWER in 0.001 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight engine -0.24 measured -0.24 se 0.002: its null resolves LAW_POWER in 0.842 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight engine -0.20 measured -0.20 se 0.002: its null resolves LAW_POWER in 0.001 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mlp.w1.weight -> blocks.3.mlp.w1.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mlp.w1.weight -> blocks.3.mlp.w1.weight engine -0.23 measured -0.23 se 0.001: its null resolves LAW_POWER in 0.954 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight engine -0.20 measured -0.20 se 0.002: premise shift +0.0223, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mlp.w3.weight -> blocks.3.mlp.w3.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mlp.w3.weight -> blocks.3.mlp.w3.weight engine -0.23 measured -0.23 se 0.001: its null resolves LAW_POWER in 0.984 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"out.weight -> out.weight\"]": [
+    "underpowered",
+    "delta   out.weight -> out.weight engine -0.16 measured -0.16 se 0.002: its null resolves LAW_POWER in 0.414 of resamples"
+   ]
+  }
+ },
+ "llama gdn": {
+  "release conformance": {
+   "[\"width\", \"delta\", \"out.weight\"]": [
+    "miss",
+    "delta   out.weight       engine +0.00 measured -0.45 se 0.007"
+   ],
+   "[\"width\", \"own\", \"blocks.0.mixer.wo.weight\"]": [
+    "miss",
+    "own     blocks.0.mixer.wo.weight engine +0.00 measured -0.30 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.0.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.0.mlp.w1.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.0.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.0.mlp.w3.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.g_proj.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.g_proj.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.wk.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.wk.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.wo.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.wo.weight engine +0.00 measured -0.30 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.wq.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.wq.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.wv.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.wv.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.1.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.1.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.a_proj.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.a_proj.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.b_proj.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.b_proj.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.g_proj.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.g_proj.weight engine +0.00 measured -0.27 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.wk.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.wk.weight engine +0.00 measured -0.27 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.wo.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.wo.weight engine +0.00 measured -0.29 se 0.003"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.wq.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.wq.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.wv.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.wv.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.2.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.2.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mixer.wk.weight\"]": [
+    "miss",
+    "own     blocks.3.mixer.wk.weight engine +0.00 measured -0.27 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mixer.wq.weight\"]": [
+    "miss",
+    "own     blocks.3.mixer.wq.weight engine +0.00 measured -0.27 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.3.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+   ]
+  },
+  "release first step": {
+   "[\"width\", \"finite law\", \"blocks.0.mixer.a_proj.weight -> blocks.0.mixer.a_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.a_proj.weight -> blocks.0.mixer.a_proj.weight engine -0.25 measured -0.25 se 0.002: its null resolves LAW_POWER in 0.004 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight engine -0.25 measured -0.25 se 0.003: its null resolves LAW_POWER in 0.001 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.g_proj.weight -> blocks.0.mixer.g_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.g_proj.weight -> blocks.0.mixer.g_proj.weight engine -0.25 measured -0.25 se 0.001: its null resolves LAW_POWER in 0.949 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight engine -0.25 measured -0.25 se 0.001: its null resolves LAW_POWER in 0.984 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight\"]": [
+    "miss",
+    "delta   blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight engine -0.30 measured -0.31 se 0.002: error / se -5.24 outside [-3.77, +4.09]"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.wv.weight -> blocks.0.mixer.wv.weight engine -0.25 measured -0.25 se 0.001: its null resolves LAW_POWER in 0.977 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight engine -0.18 measured -0.19 se 0.004: its null resolves LAW_POWER in 0.141 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.a_proj.weight -> blocks.1.mixer.a_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.a_proj.weight -> blocks.1.mixer.a_proj.weight engine -0.28 measured -0.27 se 0.004: its null resolves LAW_POWER in 0.005 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight engine -0.28 measured -0.28 se 0.003: its null resolves LAW_POWER in 0.001 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.g_proj.weight -> blocks.1.mixer.g_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.g_proj.weight -> blocks.1.mixer.g_proj.weight engine -0.28 measured -0.28 se 0.001: its null resolves LAW_POWER in 0.966 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight\"]": [
+    "miss",
+    "delta   blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight engine -0.30 measured -0.31 se 0.001: error / se -5.27 outside [-3.39, +4.49]"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight engine -0.28 measured -0.28 se 0.001: its null resolves LAW_POWER in 0.985 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight engine -0.20 measured -0.20 se 0.002: premise shift +0.0143, p 9.2e-05"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.a_proj.weight -> blocks.2.mixer.a_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.a_proj.weight -> blocks.2.mixer.a_proj.weight engine -0.28 measured -0.29 se 0.003: its null resolves LAW_POWER in 0.015 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight engine -0.29 measured -0.29 se 0.003: its null resolves LAW_POWER in 0.004 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight engine -0.30 measured -0.30 se 0.001: premise shift +0.0082, p 0.00058"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight engine -0.20 measured -0.20 se 0.001: premise shift +0.0206, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight engine -0.29 measured -0.30 se 0.002: its null resolves LAW_POWER in 0.100 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight\"]": [
+    "miss",
+    "delta   blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight engine -0.25 measured -0.26 se 0.003: error / se -3.78 outside [-3.77, +3.70]"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight engine -0.29 measured -0.29 se 0.001: its null resolves LAW_POWER in 0.238 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight engine -0.21 measured -0.21 se 0.001: premise shift +0.0216, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"out.weight -> out.weight\"]": [
+    "underpowered",
+    "delta   out.weight -> out.weight engine -0.26 measured -0.26 se 0.001: its null resolves LAW_POWER in 0.978 of resamples"
+   ]
+  }
+ },
+ "llama kda": {
+  "release conformance": {
+   "[\"width\", \"delta\", \"blocks.0.mixer.decay_bias\"]": [
+    "miss",
+    "delta   blocks.0.mixer.decay_bias engine +0.00 measured -0.29 se 0.003"
+   ],
+   "[\"width\", \"delta\", \"blocks.0.mixer.f_up.weight\"]": [
+    "miss",
+    "delta   blocks.0.mixer.f_up.weight engine +0.00 measured -0.32 se 0.003"
+   ],
+   "[\"width\", \"delta\", \"blocks.1.mixer.decay_bias\"]": [
+    "miss",
+    "delta   blocks.1.mixer.decay_bias engine +0.00 measured -0.42 se 0.009"
+   ],
+   "[\"width\", \"delta\", \"blocks.1.mixer.f_down.weight\"]": [
+    "miss",
+    "delta   blocks.1.mixer.f_down.weight engine +0.00 measured -0.44 se 0.010"
+   ],
+   "[\"width\", \"delta\", \"blocks.1.mixer.f_up.weight\"]": [
+    "miss",
+    "delta   blocks.1.mixer.f_up.weight engine +0.00 measured -0.44 se 0.009"
+   ],
+   "[\"width\", \"delta\", \"blocks.2.mixer.decay_bias\"]": [
+    "miss",
+    "delta   blocks.2.mixer.decay_bias engine +0.00 measured -0.47 se 0.010"
+   ],
+   "[\"width\", \"delta\", \"blocks.2.mixer.f_down.weight\"]": [
+    "miss",
+    "delta   blocks.2.mixer.f_down.weight engine +0.00 measured -0.48 se 0.009"
+   ],
+   "[\"width\", \"delta\", \"blocks.2.mixer.f_up.weight\"]": [
+    "miss",
+    "delta   blocks.2.mixer.f_up.weight engine +0.00 measured -0.48 se 0.010"
+   ],
+   "[\"width\", \"delta\", \"bounded_decay\"]": [
+    "miss",
+    "delta   bounded_decay    engine +0.00 measured -0.34 se 0.004"
+   ],
+   "[\"width\", \"delta\", \"bounded_decay_1\"]": [
+    "miss",
+    "delta   bounded_decay_1  engine +0.00 measured -0.45 se 0.009"
+   ],
+   "[\"width\", \"delta\", \"bounded_decay_2\"]": [
+    "miss",
+    "delta   bounded_decay_2  engine +0.00 measured -0.50 se 0.011"
+   ],
+   "[\"width\", \"delta\", \"out.weight\"]": [
+    "miss",
+    "delta   out.weight       engine +0.00 measured -0.43 se 0.006"
+   ],
+   "[\"width\", \"delta\", \"view_13\"]": [
+    "miss",
+    "delta   view_13          engine +0.00 measured -0.50 se 0.011"
+   ],
+   "[\"width\", \"delta\", \"view_3\"]": [
+    "miss",
+    "delta   view_3           engine +0.00 measured -0.34 se 0.004"
+   ],
+   "[\"width\", \"delta\", \"view_8\"]": [
+    "miss",
+    "delta   view_8           engine +0.00 measured -0.45 se 0.009"
+   ],
+   "[\"width\", \"own\", \"blocks.0.mixer.wo.weight\"]": [
+    "miss",
+    "own     blocks.0.mixer.wo.weight engine +0.00 measured -0.30 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.0.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.0.mlp.w1.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.0.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.0.mlp.w3.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.b_proj.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.b_proj.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.g_proj.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.g_proj.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.wk.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.wk.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.wo.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.wo.weight engine +0.00 measured -0.30 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.wq.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.wq.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.1.mlp.w1.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.1.mlp.w3.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.b_proj.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.b_proj.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.f_down.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.f_down.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.g_proj.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.g_proj.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.wk.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.wk.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.wo.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.wo.weight engine +0.00 measured -0.29 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.wq.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.wq.weight engine +0.00 measured -0.27 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.wv.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.wv.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.2.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.2.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mixer.wk.weight\"]": [
+    "miss",
+    "own     blocks.3.mixer.wk.weight engine +0.00 measured -0.27 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mixer.wq.weight\"]": [
+    "miss",
+    "own     blocks.3.mixer.wq.weight engine +0.00 measured -0.27 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.3.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+   ]
+  },
+  "release first step": {
+   "[\"width\", \"finite law\", \"blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.b_proj.weight -> blocks.0.mixer.b_proj.weight engine -0.25 measured -0.25 se 0.002: its null resolves LAW_POWER in 0.009 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.f_down.weight -> blocks.0.mixer.f_down.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.f_down.weight -> blocks.0.mixer.f_down.weight engine -0.25 measured -0.25 se 0.002: its null resolves LAW_POWER in 0.010 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.f_up.weight -> blocks.0.mixer.f_up.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mixer.f_up.weight -> blocks.0.mixer.f_up.weight engine -0.51 measured -0.52 se 0.003: its null resolves LAW_POWER in 0.013 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight\"]": [
+    "miss",
+    "delta   blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight engine -0.30 measured -0.31 se 0.001: error / se -11.25 outside [-4.06, +3.41]"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mlp.w1.weight -> blocks.0.mlp.w1.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mlp.w1.weight -> blocks.0.mlp.w1.weight engine -0.27 measured -0.27 se 0.001: its null resolves LAW_POWER in 0.982 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight\"]": [
+    "underpowered",
+    "delta   blocks.0.mlp.w2.weight -> blocks.0.mlp.w2.weight engine -0.18 measured -0.19 se 0.003: its null resolves LAW_POWER in 0.239 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.b_proj.weight -> blocks.1.mixer.b_proj.weight engine -0.28 measured -0.28 se 0.002: its null resolves LAW_POWER in 0.000 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.f_down.weight -> blocks.1.mixer.f_down.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.f_down.weight -> blocks.1.mixer.f_down.weight engine -0.28 measured -0.28 se 0.002: its null resolves LAW_POWER in 0.053 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.f_up.weight -> blocks.1.mixer.f_up.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.f_up.weight -> blocks.1.mixer.f_up.weight engine -0.53 measured -0.53 se 0.003: its null resolves LAW_POWER in 0.004 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight\"]": [
+    "underpowered",
+    "delta   blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight engine -0.28 measured -0.28 se 0.001: its null resolves LAW_POWER in 0.985 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight engine -0.30 measured -0.31 se 0.001: premise shift +0.0088, p 0.00021"
+   ],
+   "[\"width\", \"finite law\", \"blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.1.mlp.w2.weight -> blocks.1.mlp.w2.weight engine -0.21 measured -0.21 se 0.003: premise shift +0.0185, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight engine -0.29 measured -0.29 se 0.002: its null resolves LAW_POWER in 0.000 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.f_down.weight -> blocks.2.mixer.f_down.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.f_down.weight -> blocks.2.mixer.f_down.weight engine -0.29 measured -0.29 se 0.001: its null resolves LAW_POWER in 0.032 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.f_up.weight -> blocks.2.mixer.f_up.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.f_up.weight -> blocks.2.mixer.f_up.weight engine -0.52 measured -0.53 se 0.002: its null resolves LAW_POWER in 0.009 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.g_proj.weight -> blocks.2.mixer.g_proj.weight\"]": [
+    "underpowered",
+    "delta   blocks.2.mixer.g_proj.weight -> blocks.2.mixer.g_proj.weight engine -0.29 measured -0.29 se 0.001: its null resolves LAW_POWER in 0.987 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight\"]": [
+    "miss",
+    "delta   blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight engine -0.30 measured -0.31 se 0.001: error / se -6.42 outside [-3.67, +4.32]"
+   ],
+   "[\"width\", \"finite law\", \"blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.2.mlp.w2.weight -> blocks.2.mlp.w2.weight engine -0.20 measured -0.20 se 0.001: premise shift +0.0173, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight engine -0.30 measured -0.30 se 0.001: its null resolves LAW_POWER in 0.069 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight engine -0.24 measured -0.25 se 0.002: premise shift -0.0133, p 9.2e-05"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight engine -0.29 measured -0.29 se 0.001: its null resolves LAW_POWER in 0.963 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight\"]": [
+    "underpowered",
+    "delta   blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight engine -0.29 measured -0.29 se 0.002: its null resolves LAW_POWER in 0.023 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight engine -0.21 measured -0.21 se 0.001: premise shift +0.0206, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"out.weight -> out.weight\"]": [
+    "underpowered",
+    "delta   out.weight -> out.weight engine -0.26 measured -0.26 se 0.001: its null resolves LAW_POWER in 0.969 of resamples"
+   ]
+  }
+ }
+}

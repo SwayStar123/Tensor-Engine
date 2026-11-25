@@ -22,9 +22,104 @@ _ALPHA_PRE = ("PR #473's comment on #384: subleading at STACK_RATIOS' depths (bl
               "reaches -2.09 between depths 16 and 32)")
 _LAW = ("todo R6 (finite width past a token-mixing op): the matrix reads its delta-rule mixer's output, its first step "
         "below the finite law with the law's premise not refuted on its cells")
+_OWN = ("todo R6 (validate and release checks compare change rows with the finite law): conformance's `own` row reads "
+        "a matrix's own change against its limit exponent, where the sign step's finite-width law (the first steps' "
+        "LAW rows) sits about 0.26-0.30 below it at these widths")
+
+
+def _owned(owner: str, model: str, group: str, kind: str, names: tuple) -> dict:
+    return {(model, group, ("width", kind, name)): owner for name in names}
+
+
 # "miss" rows' owners, by (model, group, check key): a miss with none fails
 # `test_every_release_status_row_is_a_release_models_and_every_miss_has_an_owner`
-OWNERS = {}
+OWNERS = {
+    **_owned(_JOINT, 'llama dense', 'release conformance', 'delta', (
+        'out.weight',
+    )),
+    **_owned(_JOINT, 'llama gdn', 'release conformance', 'delta', (
+        'out.weight',
+    )),
+    **_owned(_JOINT, 'llama kda', 'release conformance', 'delta', (
+        'out.weight',
+    )),
+    **_owned(_KDA_GATE, 'llama kda', 'release conformance', 'delta', (
+        'blocks.0.mixer.decay_bias',
+        'blocks.0.mixer.f_up.weight',
+        'blocks.1.mixer.decay_bias',
+        'blocks.1.mixer.f_down.weight',
+        'blocks.1.mixer.f_up.weight',
+        'blocks.2.mixer.decay_bias',
+        'blocks.2.mixer.f_down.weight',
+        'blocks.2.mixer.f_up.weight',
+        'bounded_decay',
+        'bounded_decay_1',
+        'bounded_decay_2',
+        'view_13',
+        'view_3',
+        'view_8',
+    )),
+    **_owned(_LAW, 'llama gdn', 'release first step', 'finite law', (
+        'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight',
+        'blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight',
+        'blocks.3.mixer.wo.weight -> blocks.3.mixer.wo.weight',
+    )),
+    **_owned(_LAW, 'llama kda', 'release first step', 'finite law', (
+        'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight',
+        'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight',
+    )),
+    **_owned(_OWN, 'llama dense', 'release conformance', 'own', (
+        'blocks.3.mixer.wk.weight',
+    )),
+    **_owned(_OWN, 'llama gdn', 'release conformance', 'own', (
+        'blocks.0.mixer.wo.weight',
+        'blocks.0.mlp.w1.weight',
+        'blocks.0.mlp.w3.weight',
+        'blocks.1.mixer.g_proj.weight',
+        'blocks.1.mixer.wk.weight',
+        'blocks.1.mixer.wo.weight',
+        'blocks.1.mixer.wq.weight',
+        'blocks.1.mixer.wv.weight',
+        'blocks.1.mlp.w1.weight',
+        'blocks.1.mlp.w3.weight',
+        'blocks.2.mixer.a_proj.weight',
+        'blocks.2.mixer.b_proj.weight',
+        'blocks.2.mixer.g_proj.weight',
+        'blocks.2.mixer.wk.weight',
+        'blocks.2.mixer.wo.weight',
+        'blocks.2.mixer.wq.weight',
+        'blocks.2.mixer.wv.weight',
+        'blocks.2.mlp.w1.weight',
+        'blocks.2.mlp.w3.weight',
+        'blocks.3.mixer.wk.weight',
+        'blocks.3.mixer.wq.weight',
+        'blocks.3.mlp.w1.weight',
+    )),
+    **_owned(_OWN, 'llama kda', 'release conformance', 'own', (
+        'blocks.0.mixer.wo.weight',
+        'blocks.0.mlp.w1.weight',
+        'blocks.0.mlp.w3.weight',
+        'blocks.1.mixer.b_proj.weight',
+        'blocks.1.mixer.g_proj.weight',
+        'blocks.1.mixer.wk.weight',
+        'blocks.1.mixer.wo.weight',
+        'blocks.1.mixer.wq.weight',
+        'blocks.1.mlp.w1.weight',
+        'blocks.1.mlp.w3.weight',
+        'blocks.2.mixer.b_proj.weight',
+        'blocks.2.mixer.f_down.weight',
+        'blocks.2.mixer.g_proj.weight',
+        'blocks.2.mixer.wk.weight',
+        'blocks.2.mixer.wo.weight',
+        'blocks.2.mixer.wq.weight',
+        'blocks.2.mixer.wv.weight',
+        'blocks.2.mlp.w1.weight',
+        'blocks.2.mlp.w3.weight',
+        'blocks.3.mixer.wk.weight',
+        'blocks.3.mixer.wq.weight',
+        'blocks.3.mlp.w1.weight',
+    )),
+}
 
 
 def status(complete: bool = True) -> dict:

@@ -393,7 +393,7 @@ def test_every_release_status_row_is_a_release_models_and_every_miss_has_an_owne
 
 def _miss_params() -> list:
     return [pytest.param(model, group, key, id=f"{model}-{group}-{key[-1]}", marks=pytest.mark.xfail(
-                strict=True, reason=f"owner: {release_status.OWNERS[model, group, key]}"))
+                strict=True, reason=f"owner: {release_status.OWNERS.get((model, group, key))}"))
             for (model, group), rows in sorted(release_status.status(complete=False).items())
             for key, (state, _) in rows.items() if state == "miss"]
 
