@@ -29,6 +29,9 @@ Null failures after: the release Llama proxy's own rows (below), zoo Llama's lis
   hidden matrices' own rows read −0.32 ± 0.005 vs 0 while their update rows read −1.00 ± 0.000 vs −1 (Adam). The lr
   matches the derivation; the first-step maximal-update premise (alignment of a step with B·T rows below the fans)
   does not hold on this proxy. Not a known miss before; open.
+- `FIRST_STEP_ALIGNMENT` (rows' overlaps nu) explains ≈ −0.27 of that −0.33 (8 seeds), at the allowance: 11 own rows
+  refuted, 15 undecided, 3 pass, none missing; the rest is uncovered (the update's stable rank, coherent output
+  gradients).
 - ±¼ sits at the `SMALL_SIZES` allowance (0.25): not detectable by design.
 - Muon (preset and DeepSeek-V4.1's UnitRMS): the rules read the full rank, the executed first step below the fans has
   rank B·T, so its entry is n^-1 vs the steady n^-1/2. The lr is rank-free for the output change (polar), so not an lr

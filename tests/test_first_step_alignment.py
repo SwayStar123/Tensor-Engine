@@ -100,14 +100,24 @@ def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
         assert checks["update", name].undetermined is None
 
 
+def _narrow_input():
+    """A fixed 16-dim dense input mapped linearly to the width, then a width matrix: the latter's rows span the fixed
+    input's subspace whatever the width."""
+    g = Graph()
+    width = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    g.loss(g.linear(g.linear(h, width, "W"), g.dim("out"), "W_out"))
+    return g
+
+
 def test_large_overlaps_that_stay_flat_hold():
-    """512 rows per step on the MLP: the hidden matrix's rows span the fixed 16-dim input (through W_in), so their
-    overlaps lead (nu > 10) but barely move along width: it holds, the own row two-sided and stating it."""
-    kwargs = dict(batch=512, seq=1, seeds=4)
-    _, _, _, executed = validate.measure(mlp(), ADAM, "width", (1, 2, 4), BASE, {}, **kwargs)
-    assert min(map(min, executed.alignment[HIDDEN])) > 10
-    own = next(c for c in conformance(mlp(), ADAM, "width", (1, 2, 4), BASE, gradient_scale="init", **kwargs)
-               if (c.quantity, c.name) == ("own", HIDDEN))
+    """256 rows per step on a 16-dim input: W's rows lead their overlaps (nu > 10) at every width, but nu does not move
+    along width, so the premise is confirmed and W's own row stays two-sided, stating it."""
+    base, kwargs = {"in": 16, "d": 16, "out": 16}, dict(batch=256, seq=1, seeds=8)
+    _, _, _, executed = validate.measure(_narrow_input(), ADAM, "width", (1, 2, 4), base, {}, **kwargs)
+    assert min(map(min, executed.alignment["W"])) > 10
+    own = next(c for c in conformance(_narrow_input(), ADAM, "width", (1, 2, 4), base, gradient_scale="init",
+                                      **kwargs) if (c.quantity, c.name) == ("own", "W"))
     assert own.undetermined is None and FIRST_STEP_ALIGNMENT in own.stated
 
 
@@ -117,11 +127,11 @@ def test_an_unread_premise_leaves_the_own_row_undetermined():
     for c in conformance(_wide_input(), ADAM, "width", (1, 2, 4), {"d": 16, "out": 16}, batch=4, seq=1, seeds=1,
                          gradient_scale="init"):
         if c.quantity == "own" and c.name in ("W", "W_out"):
-            assert f"`{FIRST_STEP_ALIGNMENT.name}`, unmeasured" in c.undetermined and "one seed" in c.undetermined
+            assert f"`{FIRST_STEP_ALIGNMENT.name}`, undecided" in c.undetermined and "one seed" in c.undetermined
     own = validate.Check("own", "W", 0.0, 0.0, 0.01, 4)
     executed = validate.Executed((0.0, 1.0), ADAM, alignment={"W": "its use is not recorded"})
-    (found,), reading = validate.aligned_rows([own], executed, validate.ERROR_RATE)
-    assert "unmeasured on its first steps: its use is not recorded" in found.undetermined
+    (found,), reading = validate.aligned_rows([own], executed, validate.ERROR_RATE, validate.SMALL_SIZES)
+    assert "undecided on its first steps: its use is not recorded" in found.undetermined
     assert dict(reading.unmeasured) == {"W": "its use is not recorded"} and not reading.margins
 
 
@@ -152,10 +162,10 @@ def _executed_overlaps(case, traced, d, rules, stating, ratios, seeds):
 
 @pytest.mark.slow
 def test_the_release_proxy_s_own_rows_read_through_it():
-    """The release Llama-dense proxy under Adam (128 rows per step, fans 32 to 352): the own rows undetermined on the
-    alignment are those of the stating classes whose nu, computed independently on their executed inputs, moves their
-    action beyond the allowance at the result's level, and the result records them. The rows it does not refute are
-    gated as before."""
+    """The release Llama-dense proxy under Adam (128 rows per step, fans 32 to 352): the alignment verdicts, read from nu
+    computed independently on each stating class's executed inputs at the result's level, are the result's: the own
+    rows it refutes and those its seeds leave undecided are undetermined, naming it, the result records the refuted;
+    the rows it confirms are gated as before."""
     from experiments.lr_power import release_cases
     case = release_cases(["rel_llama_dense"])[0]
     traced, d, rules, optimizer = case.freeze(ADAM)
@@ -166,8 +176,11 @@ def test_the_release_proxy_s_own_rows_read_through_it():
     ratios = result.ratios["width"]
     nus = _executed_overlaps(case, traced, d, rules, stating, ratios, seeds)
     x = tuple(np.log(ratios))
-    expected = {name for name in stating if validate._alignment_verdict(nus[name], x, result.level)[1]}
+    verdicts = {name: validate._alignment_verdict(nus[name], x, result.level, validate.SMALL_SIZES) for name in stating}
+    refuted = {name for name, (margin, why) in verdicts.items() if margin is not None and why}
+    undecided = {name for name, (margin, _) in verdicts.items() if margin is None}
     own = {c.name: c for c in result["width"] if c.quantity == "own"}
-    refuted = {name for name, c in own.items() if c.undetermined}
-    assert expected and refuted == set(result.alignment["width"].refuted) == expected
-    assert all(f"`{FIRST_STEP_ALIGNMENT.name}`, refuted" in own[name].undetermined for name in refuted)
+    assert refuted and set(result.alignment["width"].refuted) == refuted
+    assert {name for name, c in own.items() if c.undetermined} == refuted | undecided
+    assert all(f"`{FIRST_STEP_ALIGNMENT.name}`, {'refuted' if name in refuted else 'undecided'}"
+               in own[name].undetermined for name in refuted | undecided)

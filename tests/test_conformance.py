@@ -7,6 +7,7 @@ are listed one-sided with the reason (`validate.Deviation`) and must be seen; an
 missing sum, or drift between the rules and the executor shows up here.
 """
 import dataclasses
+from collections import Counter
 import math
 import re
 from contextlib import contextmanager
@@ -1737,9 +1738,6 @@ MEMBER_CHANGE = lr_miss("routed W_gate / W_up / W_down own rows ≈ -0.42 vs 0: 
 CASE_MISSES = {
     ("depth_push", "depth", "adam"): QUERY_UPDATE,
     ("depth_stack", "depth", "muon"): QUERY_UPDATE,
-    ("grouped", "width", "adam"): lr_miss("W_block own row: its declared P_eff is read without its base count, so "
-                                          "B·T=128 ≥ fans puts the sign gain in its diluted branch (conforms at "
-                                          "B·T=2)"),
     ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL),
     ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL),
     ("feature_softmax", "experts", "muon"): MEMBER_CHANGE,
@@ -1864,6 +1862,65 @@ def test_primitive_case(kind, axis, opt):
                  and c.undetermined and f"`{FIRST_STEP_ALIGNMENT.name}`" in c.undetermined}
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unaligned
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
+
+
+def _plain_overlaps(d, case, axis, opt, names) -> dict:
+    """Per class of ``names`` (each one plain matrix use contracting all its input's dims), nu per ratio and seed from
+    its use's input on each executed first step (the explicit overlap matrix, its mean removed), the graph built and
+    fed as `validate.measure` builds it."""
+    kwargs = dict(case.kwargs)
+    graph, rules = d.graph, parameterize(d, _optimizer(opt))
+    found = {name: [] for name in names}
+    for ratio in kwargs.get("ratios", validate.DEFAULT_RATIOS):
+        shape = validate.Shape(kwargs["base"], validate._ratios(axis, ratio), kwargs.get("base_depth", {}))
+        batch, seq = kwargs.get("batch", validate.BATCH), kwargs.get("seq", validate.SEQ)
+        T = validate._positions(seq, kwargs.get("positions", ONE), shape.ratios)
+        by_seed = {name: [] for name in names}
+        for seed in range(kwargs.get("seeds", 3)):
+            torch.manual_seed(seed)
+            model = validate.GraphModel(graph, d, rules, shape)
+            inputs = validate._inputs(graph, shape, batch, T)
+            with torch.no_grad():
+                _, rec = model(None, record=True, inputs=inputs)
+            for name in names:
+                (op,) = validate.param_uses(graph, name)
+                x = op.inputs[0]
+                rows = torch.cat([v.reshape(-1, math.prod(v.shape[v.dim() - len(x.dims):])).double()
+                                  for v in ([inputs[x.name]] if x.producer is None else rec[x.name])])
+                overlaps = rows @ rows.T
+                cross = overlaps[~torch.eye(len(rows), dtype=torch.bool)]
+                by_seed[name].append(((cross - cross.mean()).pow(2).sum() / overlaps.diagonal().pow(2).sum()).item())
+        for name in names:
+            found[name].append(tuple(by_seed[name]))
+    return found
+
+
+@pytest.mark.parametrize("kind,axis,opt", [("pool", "compression", "adam"), ("grouped", "width", "adam"),
+                                           ("delta_rule", "width", "adam")])
+def test_primitive_case_alignment_verdicts_are_the_executed_inputs(kind, axis, opt):
+    """The own rows' `FIRST_STEP_ALIGNMENT` verdicts (refuted, undecided, held) of a case's plain-matrix classes are
+    those read from nu recomputed on the executed first steps' inputs at the gate's level and the case's allowance:
+    pool-compression refutes W_out, the others hold or leave rows undecided."""
+    checks, d = _case_run(kind, axis, opt)
+    case = _cases()[kind]
+    own = {c.name: c for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
+    names = [name for name in own if len(validate.param_uses(d.graph, name)) == 1 and Counter(
+        (op := validate.param_uses(d.graph, name)[0]).inputs[0].dims) == Counter(
+        dim for dim, role in zip(op.param.shape, of(op).param_roles(op)) if role == "in")]
+    ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
+    nus = _plain_overlaps(d, case, axis, opt, names)
+    level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
+
+    def verdict(name):
+        margin, why = validate._alignment_verdict(nus[name], tuple(np.log(ratios)), level, case.allowance)
+        return "undecided" if margin is None else "refuted" if why else "held"
+
+    def engine(c):
+        return "held" if c.undetermined is None else next(
+            v for v in ("refuted", "undecided") if f"`{FIRST_STEP_ALIGNMENT.name}`, {v}" in c.undetermined)
+    expected = {name: verdict(name) for name in names}
+    assert names and {name: engine(own[name]) for name in names} == expected
+    assert ("refuted" in expected.values()) is (kind == "pool")
 
 
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations is not tuple))

@@ -298,9 +298,9 @@ def test_own_reads_first_step_mu():
     """At the first step the own change reads the first step's update (`first_scales`): here SGD's query step, sized
     at the training gradient, is read at the init one, which moves its own change's exponent."""
     base = {"vocab": 32, "d_model": 16, "d_ff": 32, "heads": 2, "kv_heads": 1, "head_dim": 8}
-    checks = conformance(parallel_block(), SGD, "width", (1, 2, 4), base, gradient_scale="init", batch=2, seq=8,
-                         seeds=2)
-    graph = validate.at_measurement(parallel_block(), base, {}, batch=2, seq=8)
+    checks = conformance(parallel_block(), SGD, "width", (1, 2, 4), base, gradient_scale="init", batch=1, seq=4,
+                         seeds=12)    # 4 rows below the fan: `FIRST_STEP_ALIGNMENT` is confirmed, not undecided
+    graph = validate.at_measurement(parallel_block(), base, {}, batch=1, seq=4)
     d = derive_for(graph, SGD, init_independent_of=("depth",))
     alpha = parameterize(d, SGD)["W_q"].multiplier
     uses = [op.output.name for op in param_uses(d.graph, "W_q")]
