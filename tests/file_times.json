@@ -664,6 +664,9 @@
  "tests/test_finite_width_executed.py": {
   "slow": 573.5
  },
+ "tests/test_first_step_changes.py": {
+  "fast": 6.6
+ },
  "tests/test_first_step_concat_slice.py": {
   "fast": 181.6
  },
@@ -685,6 +688,9 @@
  },
  "tests/test_first_step_pool.py": {
   "fast": 108.4
+ },
+ "tests/test_first_step_reading.py": {
+  "fast": 10.0
  },
  "tests/test_first_step_softmaxes.py": {
   "fast": 4.1,
@@ -783,7 +789,7 @@
  },
  "tests/test_fused_slices.py": {
   "fast": 100.7,
-  "slow": 48.2
+  "slow": 328.7
  },
  "tests/test_fuzz.py": {
   "fast": 33.3,
@@ -804,6 +810,9 @@
  "tests/test_fuzz_graphs.py": {
   "fast": 5.5,
   "slow": 66.7
+ },
+ "tests/test_fuzz_open_misses.py": {
+  "slow": 305.3
  },
  "tests/test_fuzz_ops.py": {
   "fast": 31.2
