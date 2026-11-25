@@ -74,8 +74,8 @@ from .crossover import Crossover, Rise
 from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
-from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchRows, enforce as _enforce,
-                         violates as _violates)
+from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
+                         enforce as _enforce, violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
@@ -2442,7 +2442,7 @@ def _solve_axis_unlogged(rows, variables: list[Var], order: list[Var], axis: str
                     for item in desiderata if len(item.alternatives) > 1
                 ]
                 certificate.disjunction_whys = [item.why for item in desiderata if len(item.alternatives) > 1]
-                certificate.levels = [_desideratum_level(rows, certificate.point) for rows in certificate.disjunctions]
+                certificate.levels = [desideratum_level(rows, certificate.point) for rows in certificate.disjunctions]
             expected = {index: result[var] for index, var in enumerate(variables) if var in order or var in pinned}
             if expected and not desiderata and not any(all(certificate.point[i] == value for i, value in expected.items())
                                     for certificate in emitted):
@@ -2512,12 +2512,6 @@ def _require_result_coordinates(result, order, pinned, axis):
     for variable in dict.fromkeys([*order, *pinned]):
         if variable not in result:
             raise CertificateValidationError(f"[{axis}] solver result missing requested coordinate {variable}")
-
-
-def _desideratum_level(alternatives, point):
-    """Largest residual of a desideratum's alternatives (exact rows) at a certified point (nonnegative means it
-    holds)."""
-    return max(bound - dot(form, point) for form, bound in alternatives)
 
 
 def _row_entries(rows, index: dict[Var, int], weights) -> list[tuple[tuple, Row]]:
@@ -2597,7 +2591,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                     certificate.point = completion
                 groups = projected.groups_left(projected.alternatives(remaining))
                 chosen = next((group for group in groups
-                               if any(_desideratum_level(alternatives[d], certificate.point) < 0 for d in group)), None)
+                               if any(desideratum_level(alternatives[d], certificate.point) < 0 for d in group)), None)
         except Infeasible:
             return SearchNode(leaf=empty_certificate(solve_rows, path)), None
         finally:
@@ -2635,7 +2629,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
         raise CertificateValidationError(f"[{axis}] invalid search certificate: solver result violates a requested pin")
     search = SearchCertificate(str(axis), _names(variables), list(_whys(rows + plain)), exact_base, objectives,
                                requested_pins, alternatives, [item.why for item in disjunctions], tree, result_point,
-                               ([_desideratum_level(exact, result_point) for exact in alternatives]
+                               ([desideratum_level(exact, result_point) for exact in alternatives]
                                 if result_point is not None else []), dict(weights))
     problems = verify_certificate(search, rows=exact_base, objectives=objectives, pins=requested_pins)
     if problems:

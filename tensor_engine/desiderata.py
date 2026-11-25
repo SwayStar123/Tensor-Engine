@@ -6,6 +6,12 @@ from fractions import Fraction
 
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
 from .errors import CaseSplitLimitError
+from .lp import Inexact, Polyhedron, dot, merged, rational_point
+
+
+def desideratum_level(alternatives, point):
+    """Largest residual of a desideratum's alternatives (exact rows) at a certified point (nonnegative: it holds)."""
+    return max(bound - dot(form, point) for form, bound in alternatives)
 
 
 @dataclass(frozen=True)
@@ -213,7 +219,6 @@ class SearchRows:
         return options
 
     def groups_left(self, alternatives):
-        from .lp import merged
         # The first split sees every choice. Children remove whole equivalence classes in the original order.
         if self._groups is None:
             self._groups = merged([[row for _, row in entries] for entries in alternatives.values()])
@@ -246,13 +251,11 @@ class SearchRows:
         """``point`` (the piece's exact attaining point) where an alternative of every remaining desideratum holds there
         exactly; else an exact point of the piece and the alternatives nearest to holding at ``point``, at the same
         objectives; None where HiGHS finds none or its point is not made exact (the split goes on)."""
-        from .lp import Inexact, Polyhedron, rational_point
-        from .solve import _desideratum_level
         alternatives = self.alternatives(remaining)
         if all(_held(entries, point) for entries in alternatives.values()):
             return point
         base = self.entries_at(path)
-        selected = [max(entries, key=lambda entry: _desideratum_level([entry[1]], point))
+        selected = [max(entries, key=lambda entry: desideratum_level([entry[1]], point))
                     for entries in alternatives.values()]
         exact = [row for _, row in base + selected]
         fixed = {self.index[v]: x for v, x in solution.items() if v in self.index and (v in order or v in pinned)}
@@ -355,8 +358,7 @@ def _vanishing_ray(scale) -> dict[str, Fraction] | None:
 
 def _held(entries, point) -> bool:
     """Whether an alternative of a projected desideratum (`SearchRows.alternatives`) holds exactly at ``point``."""
-    from .solve import _desideratum_level
-    return _desideratum_level([row for _, row in entries], point) >= 0
+    return desideratum_level([row for _, row in entries], point) >= 0
 
 
 def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> tuple[str, ...]:
