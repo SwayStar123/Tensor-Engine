@@ -998,7 +998,7 @@ class Traced:
         graph._graph_namespace._used_names, graph._graph_namespace._base_count = set(used), dict(counts)
         folded = fx.GraphModule(_deep_copy(root, memo), graph)
         folded.tensor_engine_buffer_families = {rename(key): family for key, family in
-                                                vars(isolated).get("tensor_engine_buffer_families", {}).items()}
+                                                getattr(isolated, "tensor_engine_buffer_families", {}).items()}
         for module in folded.modules():     # hooks on a called module are no part of the traced graph
             for hooks in (module._forward_hooks, module._forward_pre_hooks, module._forward_hooks_with_kwargs,
                           module._forward_pre_hooks_with_kwargs, module._forward_hooks_always_called):
@@ -1464,28 +1464,42 @@ def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> Non
                             f"and keys {sorted(declared & buffers - attached)} are read by no traced op")
 
 
+def _sharing_key(outside: Mapping[str, frozenset[str]], name: str) -> str:
+    """Parameter ``name`` with its stack block's index elided."""
+    member = stack_member(outside, name)
+    return name if member is None else child_path(member[0], "*") + name[len(child_path(*member)):]
+
+
+def _sharing(model: nn.Module, outside: Mapping[str, frozenset[str]]) -> dict[str, set[tuple[str, ...]]]:
+    """Each parameter name (`_sharing_key`) -> the name tuples of the tensors it names."""
+    tensors: dict[tuple, list[str]] = {}
+    for name, parameter in model.named_parameters(remove_duplicate=False):
+        tensors.setdefault(parameter_identity(parameter), []).append(_sharing_key(outside, name))
+    out: dict[str, set[tuple[str, ...]]] = {}
+    for names in tensors.values():
+        for name in names:
+            out.setdefault(name, set()).add(tuple(sorted(names)))
+    return out
+
+
+def _parameter_fact(model: nn.Module, outside: Mapping[str, frozenset[str]], name: str, fact: str):
+    """``model``'s parameter ``name``'s ``fact`` (`Reads.parameter`): its requires_grad, or the names sharing its tensor
+    (`_sharing`)."""
+    if fact == "requires_grad":
+        return model.get_parameter(name).requires_grad
+    return sorted(_sharing(model, outside)[_sharing_key(outside, name)])
+
+
 def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
     """Every build reads the same parameter names as one tensor (aliases and owners are derived from the base build);
     names in a stack block are compared with the block index elided."""
-    def sharing(model: nn.Module) -> dict[str, set[tuple[str, ...]]]:
-        tensors: dict[tuple, list[str]] = {}
-        for name, parameter in model.named_parameters(remove_duplicate=False):
-            member = stack_member(outside, name)
-            key = name if member is None else child_path(member[0], "*") + name[len(child_path(*member)):]
-            tensors.setdefault(parameter_identity(parameter), []).append(key)
-        out: dict[str, set[tuple[str, ...]]] = {}
-        for names in tensors.values():
-            for name in names:
-                out.setdefault(name, set()).add(tuple(sorted(names)))
-        return out
-
     def shown(tensor: tuple[str, ...]) -> str:
         return "its own tensor" if len(tensor) == 1 else f"one tensor with {', '.join(tensor)}"
 
     (base_label, base), *others = builds.items()
-    reference = sharing(base)
+    reference = _sharing(base, outside)
     for label, model in others:
-        found = sharing(model)
+        found = _sharing(model, outside)
         name = next((n for n in sorted(reference.keys() & found.keys()) if reference[n] != found[n]), None)
         if name is not None:
             raise FrontendError(f"parameter {name!r} is {' and '.join(map(shown, sorted(reference[name])))} in "
@@ -2293,7 +2307,7 @@ def _isolated(model: nn.Module) -> nn.Module:
 
 
 def _state_digest(model: nn.Module, contents: list | None = None) -> bytes:
-    """Bytes equal for equal buffers and parameter dtypes, shapes, layouts and grad flags (parameter values aside)."""
+    """Bytes equal for equal buffers and parameter dtypes, shapes, layouts, grad flags and sharing (values aside)."""
     digest = hashlib.sha256()
     for name, buffer in model.named_buffers(remove_duplicate=False):
         digest.update(repr((name, buffer.dtype, tuple(buffer.shape), _entries(buffer, contents))).encode())
@@ -2302,6 +2316,7 @@ def _state_digest(model: nn.Module, contents: list | None = None) -> bytes:
                                                   parameter.storage_offset(), parameter.is_contiguous())
                   for name, parameter in model.named_parameters(remove_duplicate=False)}
     digest.update(repr(sorted(parameters.items())).encode())
+    digest.update(repr(sorted((name, sorted(tensors)) for name, tensors in _sharing(model, {}).items())).encode())
     return digest.digest()
 
 
@@ -2309,12 +2324,16 @@ _MODULE_REGISTRIES = frozenset(vars(nn.Module())) - {"training", "_forward_hooks
 
 
 def _refuse_hooks(model: nn.Module) -> None:
-    """Hooks run code the trace does not see: refuse a target with any but setup's own (`_FactorHook`)."""
+    """Hooks run code the trace does not see: refuse a target with any but setup's own (`_FactorHook`), on a module
+    or on a parameter's or buffer's tensor (a gradient hook can mask its gradient)."""
     hooks = ("_forward_hooks", "_forward_pre_hooks", "_backward_hooks", "_backward_pre_hooks")
     for path, module in model.named_modules():
         if any(not isinstance(hook, _FactorHook) for name in hooks for hook in getattr(module, name).values()):
             raise FrontendError(f"{path or 'model'}: module hooks run code the trace does not see; register them "
                                 "after setup")
+    for name, tensor in itertools.chain(model.named_parameters(remove_duplicate=False), model.named_buffers()):
+        if tensor._backward_hooks or tensor._post_accumulate_grad_hooks:
+            raise FrontendError(f"{name}: tensor hooks run code the trace does not see; register them after setup")
     registry = torch.nn.modules.module
     if any((registry._global_forward_hooks, registry._global_forward_pre_hooks, registry._global_backward_hooks,
             registry._global_backward_pre_hooks)):
@@ -2441,8 +2460,11 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
         return "callable", qualified(value)
     if isinstance(value, functools.partial):
         return "partial", encode((value.func, value.args, value.keywords))
-    if hasattr(value, "__dict__"):
-        return qualified(type(value)), encode(vars(value))
+    if hasattr(value, "__dict__"):      # its class's attributes too (a method reads them through ``self``)
+        kind = type(value)
+        attributes = {key: item for cls in reversed(kind.__mro__[:-1]) for key, item in vars(cls).items()
+                      if not key.startswith("__")}
+        return qualified(kind), encode(attributes), encode(vars(value))
     return qualified(type(value)), repr(value)
 
 
@@ -3665,14 +3687,25 @@ class _Builder:
         self.reads.append((self.current_node, probes, law))
         for build, ((label, point), actual) in enumerate(zip(self.targets, values[self.probe_count:]),
                                                          self.probe_count):
-            where = {axis: self.rounded_extents[axis][rounded.extent] for axis, rounded in law.rounded.items()}
-            observed = {axis: self.records[build][name].shape[dim] for axis, (name, dim) in where.items()}
+            observed = {axis: self.observed_extent(axis, rounded.extent, build, label)
+                        for axis, rounded in law.rounded.items()}
             if not law.holds(actual, points, point, observed):
                 traced = "; ".join(f"{axis} = {', '.join(f'{v:g}' for v in along)}"
                                    for axis, along in self.axes.items())
                 raise FrontendError(f"{self.current_node}: {label} reads {actual!r}, where the trace predicts "
                                     f"{law.predicted(points, point):.6g} ({', '.join(map(repr, probes))} at {traced})")
         return law
+
+    def observed_extent(self, axis: str, extent: tuple, build: int, label: str) -> int:
+        """``build``'s own value of the rounded extent ``extent`` along ``axis``: refused where the places the probes
+        read it at hold different values (which one a law rounds is then undetermined)."""
+        values = {self.records[build][name].shape[dim]: f"{name} dim {dim}"
+                  for name, dim in self.rounded_extents[axis][extent]}
+        if len(values) > 1:
+            raise FrontendError(f"{self.current_node}: {label} holds {extent} (the extent its law rounds at the "
+                                f"probes) as {', '.join(f'{v} at {at}' for v, at in values.items())}: which one it "
+                                "reads is ambiguous")
+        return next(iter(values))
 
     def probe_law(self, probes: tuple) -> Law:
         """A quantity's `Law` from its value in each probe build: each axis's exponent read from its pair and checked
@@ -3728,10 +3761,10 @@ class _Builder:
         return None
 
     @functools.cached_property
-    def rounded_extents(self) -> dict[str, dict[tuple[int, int, int], tuple[str, int]]]:
+    def rounded_extents(self) -> dict[str, dict[tuple[int, int, int], list[tuple[str, int]]]]:
         """Per axis, the traced integer extents (base, pair, third) that are one rounding of a power law but not an
         exact one, the integers a scalar the third build reads as off its law may be a power of, each with where it
-        is read (node, axis): a target build's own extent there (`law`)."""
+        is read (node, axis): a target build's own extent there (`law`), one at every such place."""
         out = {}
         for k, (axis, values_along) in enumerate(self.axes.items()):
             builds = (self.records[0], self.records[1 + k], self.records[self.third_builds[axis]])
@@ -3747,7 +3780,7 @@ class _Builder:
                     f = _exponent_reading(pair / base, values_along[1] / values_along[0])
                     exact = math.isclose((values_along[2] / values_along[0]) ** float(f), third / base, rel_tol=1e-6)
                     if not exact and rounds_power_law(triple, [v ** float(f) for v in values_along]):
-                        out[axis].setdefault(triple, (name, dim))
+                        out[axis].setdefault(triple, []).append((name, dim))
         return out
 
     def dim(self, *sizes: int) -> Dim:
@@ -4202,6 +4235,8 @@ class _Builder:
     def frozen(self, name: str) -> bool:
         """A torch parameter that is not trained (requires_grad=False)."""
         p = self.params[0].get(name)
+        if p is not None:
+            self.read_log.parameter(name, "requires_grad")
         return p is not None and not p.requires_grad
 
     def dropped(self, name: str) -> bool:
@@ -4944,8 +4979,13 @@ class _Builder:
             found.setdefault((kind, where, slot), set()).add(build)
         for (kind, where, slot), read in sorted(found.items(), key=repr):
             if 0 in read and len(read) < builds:
-                name = f"{where}.{slot}" if kind == "setting" else f"{where} {'.'.join(map(str, slot))}"
-                self.compare(name, [self.read_log.value(kind, where, slot, k, self.raw_modules) for k in range(builds)])
+                name = {"setting": f"{where}.{slot}", "parameter": f"{where} {slot}"}.get(
+                    kind, f"{where} {'.'.join(map(str, slot))}")
+                outside = self.traced.stack_outside
+                self.compare(name, [_parameter_fact(self.raw_modules[k][""], outside, where, slot)
+                                    if kind == "parameter"
+                                    else self.read_log.value(kind, where, slot, k, self.raw_modules)
+                                    for k in range(builds)])
 
     def compare(self, name: str, values: list) -> None:
         if all(isinstance(value, fx.Node) for value in values):
@@ -5182,10 +5222,22 @@ class _Builder:
         """An activation module at its non-default options."""
         kind = kind_of(mod)
         default = kind()
-        options = tuple(sorted((key, getattr(mod, key)) for key in vars(mod) if not key.startswith("_")
-                               and key not in ("training", "inplace") and getattr(mod, key) != getattr(default, key)))
-        fn, params = _activation(n, ACTIVATION_MODULES[kind], options)
+        fn, params = self.activation(n, ACTIVATION_MODULES[kind], [
+            tuple(sorted((key, getattr(module, key)) for key in vars(module) if not key.startswith("_")
+                         and key not in ("training", "inplace") and getattr(module, key) != getattr(default, key)))
+            for module in (modules[path] for modules in self.modules)])
         return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
+
+    def activation(self, n, names: Mapping[tuple, str], options: list) -> tuple[str, dict]:
+        """The registry activation and parameters (`_activation`) the base build's ``options`` select, each build's
+        selecting the same member (a value at a family's endpoint selects another function) with its parameters on
+        the probes' laws (`compare`)."""
+        selected = [_activation(n, names, build) for build in options]
+        self.compare(f"{n.name} activation", [(fn, tuple(sorted(params))) for fn, params in selected])
+        for option in selected[0][1]:
+            self.compare(f"{n.name} {option}", [params[option] for _, params in selected])
+        self.current_node = n.name
+        return selected[0]
 
     def dropout_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Dropout` at each build's rate and mode."""
@@ -5540,6 +5592,7 @@ class _Builder:
             feature_axes = tuple(range(-len(out_dims), 0))
         counts = self.use_counts(trace_node or node, feature_axis=feature_axes)
         uses, base_uses = self.factor(*counts), counts[0]
+        self.read_log.parameter(name, "tied")
         owner = self.param_owner.get(parameter_identity(weight))
         if owner is not None and owner not in self.g.params:      # read directly before any op: it names the parameter
             name, owner = self.parameter_owner(name, weight), None
@@ -5657,6 +5710,7 @@ class _Builder:
 
     def parameter_owner(self, name: str, p: torch.Tensor) -> str:
         """The engine name of tensor ``p`` read as ``name``: its first reader's (a tied tensor is one parameter)."""
+        self.read_log.parameter(name, "tied")
         owner = self.param_owner.setdefault(parameter_identity(p), name)
         if owner != name:
             self.traced.aliases[name] = owner
@@ -5706,12 +5760,12 @@ class _Builder:
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
             signature = inspect.signature(_testing_overrides().get(t, t))   # operator.abs: its own
-            bound = signature.bind(*n1.args, **n1.kwargs).arguments
             first = next(iter(signature.parameters))
-            options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
-                                   and value != signature.parameters[key].default))
-            x = self.val(bound[first])
-            fn, params = _activation(n1, ACTIVATION_FUNCTIONS[t], options)
+            bound = [signature.bind(*node.args, **node.kwargs).arguments for node in self.groups[n1.name]]
+            fn, params = self.activation(n1, ACTIVATION_FUNCTIONS[t], [
+                tuple(sorted((key, value) for key, value in arguments.items() if key not in (first, "inplace", "out")
+                             and value != signature.parameters[key].default)) for arguments in bound])
+            x = self.val(bound[0][first])
             return replace(x, tensor=self.g.act(x.tensor, fn, n1.name, **params))
         if n1.op == "call_method" and t in ACTIVATION_METHODS:
             return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))

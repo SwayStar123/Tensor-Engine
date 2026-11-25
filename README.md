@@ -121,12 +121,15 @@ forward is not the traced graph at its scale (`Traced.check_forward`), naming th
 reads module settings and FX arguments only through logged views (`read_log`) and tensor values through each build's
 recorded run, so the check replays what the coefficients rest on; `Traced.reads` logs each reading with its law.
 
-- Checked: module parameters' shapes and layouts, buffers, attributes (private ones too) as the rules read them;
-  FX-visible operations, their wiring and arguments; every registered block run once; the globals the module's code
-  names directly.
-- Refused: hooks, tensors on the meta device, a reading with no power law over the probes.
-- Premise, not checked: Python side effects the forward reaches transitively, state behind closures, branches on
-  parameter values or on input shapes other than the example's.
+- Checked: module parameters' shapes, layouts, sharing and trainability, buffers, attributes (private ones too) as
+  the rules read them, and the primitive member a setting selects; FX-visible operations, their wiring and arguments;
+  every registered block run once; the globals the module's code names directly.
+- Refused: module and tensor hooks, tensors on the meta device, a reading with no power law over the probes, a
+  rounded extent the target holds differently at two places the probes read it.
+- Premise, not checked: Python side effects the forward reaches transitively, state behind closures or a fingerprint
+  cannot encode (a slotted callback receiver's), writes to storage a class shares, branches on parameter values or on
+  input shapes other than the example's (the slotted receiver and class storage are strict-xfail plants in
+  `tests/test_forward_check.py`).
 
 ### 1. Export the coefficients
 
