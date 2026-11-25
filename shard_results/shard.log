@@ -1,0 +1,81 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2089 items]
+
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [ 10%]
+....................................................xxxxxx.............. [ 13%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+.........................x.x............................................ [ 31%]
+...........................xx........................................... [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+.                                                                        [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_fuzz_clocks.py: 32 warnings
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=25260) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_claims_blocks.py::test_tp_limit_with_expansion_matches_finite_width[sgd-0.5]
+tests/test_normalized_stream_transport.py::test_transport_measurement_measures_the_init_and_the_interpolated_adam_path
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_lineage.py::test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct
+  /home/user/Tensor-Engine/tests/test_lineage.py:1473: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return math.sqrt(sum(squares) / len(squares))
+
+tests/test_normalized_stream_transport.py::test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path
+  /home/user/Tensor-Engine/tests/test_normalized_stream_transport.py:361: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return float(loss), [state.detach() for state in states], [u.reshape(-1) for u in cotangents]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+926.73s call     tests/test_tp_kappa_conformance.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[sgd]
+793.01s call     tests/test_tp_kappa_conformance.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[adam]
+699.19s call     tests/test_tp_kappa_conformance.py::test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance
+474.48s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step
+463.64s call     tests/test_fuzz_clocks.py::test_a_reduced_measurement_calibrates_its_own_null_then_reads_the_clocks
+369.95s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[adam]
+349.51s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[sgd]
+63.15s call     tests/test_route_flips.py::test_the_schedule_shrinks_the_score_step_over_a_fixed_gap
+50.61s setup    tests/test_coord_check_axes.py::test_tiny_run_writes_one_schema_checked_file_per_run_with_its_provenance
+47.33s call     tests/test_fuzz_graphs.py::test_derive_rate
+46.71s setup    tests/test_hdit_transfer.py::test_the_real_derivation_passes_the_refusals_and_is_pinned_by_its_report
+46.61s call     tests/test_route_flips.py::test_width_rules_set_the_gap
+43.79s call     tests/test_route_flips.py::test_top1_router_logits_change_as_derived
+42.63s call     tests/test_lipschitz.py::test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_parameter_at_zero
+38.16s call     tests/test_lipschitz.py::test_primitive_bounds_hold[multi_stream]
+========== 2079 passed, 10 xfailed, 36 warnings in 3647.20s (1:00:47) ==========
