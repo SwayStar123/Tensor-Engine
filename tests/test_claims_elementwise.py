@@ -30,6 +30,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.act import Act
 from tensor_engine.rulelang import Claim, walk
+from tests import bands
 from tests.lean_runner import FORMAL, executed_activations
 from tests.patching import patch_claim
 from tests.rule_quantities import l2_shift as _l2_shift
@@ -628,7 +629,10 @@ def test_sigmoid_output_is_order_one_numerically():
                 for s in (1.0, 0.1, 0.01)]
            for fn, torch_fn in (("sigmoid", torch.sigmoid), ("tanh", torch.tanh), ("silu", torch.nn.functional.silu))}
     assert all(0.49 < r < 0.56 for r in rms["sigmoid"])            # does not shrink with s
-    assert rms["tanh"][-1] == pytest.approx(1.0, abs=0.01) and rms["silu"][-1] == pytest.approx(0.5, abs=0.01)
+    n, small = z.numel(), 0.01
+    rel = bands.second_moment_rel(n, 3, tests=2) / 2 + small ** 2     # rms of a Gaussian sample; tanh, silu bias O(s^2)
+    assert rms["tanh"][-1] == pytest.approx(1.0, rel=rel)
+    assert rms["silu"][-1] == pytest.approx(0.5, rel=rel)
 
 
 def test_gain_and_lerp_delta_keep_second_order_terms():
@@ -721,14 +725,18 @@ def test_concat_without_a_dominant_part_is_refused_by_the_builder_and_read_only_
 def test_relu_second_moment_half():
     gen = torch.Generator().manual_seed(1)
     z = torch.randn(1000000, generator=gen, dtype=torch.float64) * 3.0
-    assert (torch.relu(z).pow(2).mean() / z.pow(2).mean()).item() == pytest.approx(0.5, abs=0.01)
+    relu_sq = torch.relu(z).pow(2)
+    assert (relu_sq.mean() / z.pow(2).mean()).item() == pytest.approx(0.5, abs=bands.ratio(relu_sq, z.pow(2)))
 
 
 def test_mul_second_moment_product_of_second_moments():
     gen = torch.Generator().manual_seed(2)
     a = torch.randn(1000000, generator=gen, dtype=torch.float64) * 2.0 + 0.7       # not mean zero: independence only
     b = torch.randn(1000000, generator=gen, dtype=torch.float64) * 0.5
-    assert ((a * b).pow(2).mean() / (a.pow(2).mean() * b.pow(2).mean())).item() == pytest.approx(1.0, abs=0.02)
+    a2, b2 = a.pow(2), b.pow(2)
+    ratio = (a2 * b2).mean() / (a2.mean() * b2.mean())
+    linearised = a2 * b2 / (a2.mean() * b2.mean()) - a2 / a2.mean() - b2 / b2.mean() + 1    # mean = ratio - 1
+    assert ratio.item() == pytest.approx(1.0, abs=bands.mean(linearised))
 
 
 def test_residual_stack_second_moment():
@@ -737,7 +745,9 @@ def test_residual_stack_second_moment():
     L, a, s, x0 = 64, 0.25, 0.8, 1.0
     b = torch.randn(20000, L, generator=gen, dtype=torch.float64) * s
     out = x0 + a * b.sum(1)
-    assert out.pow(2).mean().item() == pytest.approx(x0 ** 2 + L * a * a * s * s, rel=0.03)
+    var = L * a * a * s * s                                 # out ~ N(x0, var): E out^4 = x0^4 + 6 x0^2 var + 3 var^2
+    kurtosis = (x0 ** 4 + 6 * x0 ** 2 * var + 3 * var ** 2) / (x0 ** 2 + var) ** 2
+    assert out.pow(2).mean().item() == pytest.approx(x0 ** 2 + var, rel=bands.second_moment_rel(out.numel(), kurtosis))
 
 
 def test_normalized_residual_unit_rms():
@@ -763,7 +773,7 @@ def _uncorrelated_dependent(samples, K, seed, s=1.0):
     xi = signs * z * s
     # the family is dependent (equal squares) yet uncorrelated (the hypothesis of the weakened claims)
     assert torch.equal(xi[:, 0].pow(2), xi[:, 1].pow(2))
-    assert abs((xi[:, 0] * xi[:, 1]).mean().item()) < 0.02 * s * s
+    assert abs((xi[:, 0] * xi[:, 1]).mean().item()) < bands.mean(xi[:, 0] * xi[:, 1])
     return xi
 
 
@@ -789,7 +799,7 @@ def test_broadcast_backward_sum_uncorrelated_dependent_copies():
     x = torch.zeros(samples, K, 1, dtype=torch.float64)
     b = torch.zeros(samples, 1, 1, dtype=torch.float64, requires_grad=True)    # one bias per sample, K rows
     torch_ops.bias(x, b).backward((m + xi).unsqueeze(-1))
-    assert b.grad.pow(2).mean().item() == pytest.approx(K * K * m * m + K * s * s, rel=0.02)
+    assert b.grad.pow(2).mean().item() == pytest.approx(K * K * m * m + K * s * s, abs=bands.mean(b.grad.pow(2).flatten()))
 
 
 def test_gain_param_gradient_uncorrelated_dependent_copies():
@@ -801,7 +811,7 @@ def test_gain_param_gradient_uncorrelated_dependent_copies():
     w = torch.ones(samples, 1, 1, dtype=torch.float64, requires_grad=True)
     torch_ops.gain(x, w).backward((m + xi).unsqueeze(-1))
     expected = xc.sum().item() ** 2 * m * m + xc.pow(2).sum().item() * s * s
-    assert w.grad.pow(2).mean().item() == pytest.approx(expected, rel=0.02)
+    assert w.grad.pow(2).mean().item() == pytest.approx(expected, abs=bands.mean(w.grad.pow(2).flatten()))
 
 
 def test_residual_stack_uncorrelated_dependent_branches():
@@ -811,7 +821,7 @@ def test_residual_stack_uncorrelated_dependent_branches():
     h = torch.full((samples,), x0, dtype=torch.float64)
     for layer in range(L):
         h = torch_ops.residual(h, b[:, layer], a)
-    assert h.pow(2).mean().item() == pytest.approx(x0 ** 2 + L * a * a * s * s, rel=0.02)
+    assert h.pow(2).mean().item() == pytest.approx(x0 ** 2 + L * a * a * s * s, abs=bands.mean(h.pow(2)))
 
 
 def test_add_and_lerp_uncorrelated_dependent_parts():
@@ -819,9 +829,11 @@ def test_add_and_lerp_uncorrelated_dependent_parts():
     xi = _uncorrelated_dependent(400000, 2, seed=14)
     X, Y = xi[:, 0] * 1.3, xi[:, 1] * 0.6 + 0.5          # Y not even mean zero: only E[XY] = 0 is used
     ex2, ey2 = X.pow(2).mean().item(), Y.pow(2).mean().item()
-    assert torch_ops.bias(X, Y).pow(2).mean().item() == pytest.approx(ex2 + ey2, rel=0.02)
+    cross = X * Y                                         # the sum's square exceeds ex2 + ey2 by 2 mean(XY)
+    assert torch_ops.bias(X, Y).pow(2).mean().item() == pytest.approx(ex2 + ey2, abs=bands.mean(2 * cross, tests=2))
     w = 0.3
-    assert torch.lerp(X, Y, w).pow(2).mean().item() == pytest.approx((1 - w) ** 2 * ex2 + w * w * ey2, rel=0.02)
+    assert torch.lerp(X, Y, w).pow(2).mean().item() == pytest.approx(
+        (1 - w) ** 2 * ex2 + w * w * ey2, abs=bands.mean(2 * w * (1 - w) * cross, tests=2))
 
 
 def test_mul_needs_more_than_uncorrelated():
@@ -860,10 +872,12 @@ def test_residual_stack_of_mlp_blocks(prenorm):
     cross = torch.einsum("nld,nmd->lm", b, b) / (nets * d)
     off = cross - torch.diag(torch.diagonal(cross))
     assert off.abs().max().item() < 0.05 * moments.max().item()        # pairwise uncorrelated
-    assert out.pow(2).mean().item() == pytest.approx(1.0 + a * a * moments.sum().item(), rel=0.03)
+    per_net = out.pow(2).mean(1)                                          # one draw per independent network
+    gap = per_net - a * a * b.pow(2).mean(2).sum(1)                       # E = x0^2 = 1
+    assert out.pow(2).mean().item() == pytest.approx(1.0 + a * a * moments.sum().item(), abs=bands.mean(gap, tests=2))
     if prenorm:
         assert moments.sub(0.5).abs().max().item() < 0.03                 # equal moments: E[relu(z)^2] = 1/2
-        assert out.pow(2).mean().item() == pytest.approx(1.0 + a * a * L / 2, rel=0.03)
+        assert out.pow(2).mean().item() == pytest.approx(1.0 + a * a * L / 2, abs=bands.mean(per_net, tests=2))
     else:
         assert moments[-1].item() > 1.3 * moments[0].item()              # unequal: grow with depth
 
@@ -985,14 +999,15 @@ def test_exp_subgaussian_claims_hold_on_gaussian_samples():
     mean = x.mean().item()
     assert mean >= -w
     forward = torch_ops.act(x, "exp").pow(2).mean().item()
-    assert forward == pytest.approx(math.exp(2 * mu + 2 * v), rel=0.02)
+    assert forward == pytest.approx(math.exp(2 * mu + 2 * v), rel=bands.second_moment_rel(n, math.exp(4 * v), tests=2))
     assert math.exp(2 * mean) <= forward <= math.exp(2 * w)
     change = (torch_ops.act(x + d, "exp") - torch_ops.act(x, "exp")).pow(2).mean().item()
     change_in = d.pow(2).mean().item()
     assert change_in <= 2 * k * math.exp(4 * w_change) * change
     assert change <= 4 * k * math.exp(4 * w_change) * change_in
     backward = (g * torch_ops.act(x, "exp")).pow(2).mean().item()
-    assert backward == pytest.approx(g.pow(2).mean().item() * math.exp(2 * mu + 2 * v), rel=0.03)
+    centred = g.pow(2) * (torch_ops.act(x, "exp").pow(2) - math.exp(2 * mu + 2 * v))    # backward minus its target
+    assert backward == pytest.approx(g.pow(2).mean().item() * math.exp(2 * mu + 2 * v), abs=bands.mean(centred, tests=2))
     assert backward >= math.exp(2 * mean) * g.pow(2).mean().item()
 
 

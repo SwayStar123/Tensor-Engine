@@ -36,6 +36,7 @@ from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_CLAIMS_SPREAD, ATTE
                                   ATTEND_RANDOM_WEIGHTS, ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL,
                                   RESIDUAL_CLAIMS_LAST_MATRIX, RESIDUAL_CLAIMS_REAL, RESIDUAL_DEPTH_SUMS,
                                   RESIDUAL_STACK_FORWARD_REAL, FORCED_RESPONSE_EXACT, FORCED_RESPONSE_NEAR_IDENTITY)
+from tests import bands
 
 D = torch.float64
 ROOT = Path(__file__).resolve().parent.parent
@@ -268,7 +269,7 @@ def test_attend_linear_values_gram_and_exact_second_moment(kind):
     cov = torch.einsum("bkj,blj->kl", v, v) / (B * d)
     tol = 8 * kv ** 2 * n * math.sqrt(2.0 / (B * d))
     assert (cov - kv ** 2 * gram).abs().max() < tol
-    assert cov.diagonal().mean().item() == pytest.approx(kv ** 2 * n, rel=0.02)
+    assert cov.diagonal().mean().item() == pytest.approx(kv ** 2 * n, rel=bands.second_moment_rel(B * d, 3, tests=2))
     # the weights: softmax of scores independent of W (scores from their own draws), spread attention
     s = torch.randn(B, T, T, dtype=D, generator=g) * 0.8
     p = probs(s)
@@ -277,7 +278,8 @@ def test_attend_linear_values_gram_and_exact_second_moment(kind):
     lhs = z_out.pow(2).mean().item()
     epp = torch.einsum("bk,bl->kl", p[:, q], p[:, q]) / B                # E[P_k P_k']
     rhs = (epp * kv ** 2 * gram).sum().item()                            # exact identity, sd^2 = 1
-    assert lhs == pytest.approx(rhs, rel=0.04)
+    var = kv ** 2 * torch.einsum("bk,kl,bl->b", p[:, q], gram, p[:, q])  # Var(z_out | p) per draw
+    assert lhs == pytest.approx(rhs, abs=bands.mean((z_out.pow(2).mean(-1) - var).numpy(), tests=2))
     # the P-weighted off-diagonal mass relative to the second moment: the engine's common part qm / qv
     off = epp * (1 - torch.eye(T, dtype=D))
     common = (off * kv ** 2 * gram).sum().item() / (kv ** 2 * n)
@@ -391,10 +393,11 @@ def test_residual_forward_and_orthogonality_at_init():
             assert abs(_cross(branches[l], branches[l2]).item()) < err * scale * 4
     lhs = ms(z).mean().item()
     rhs = ms(x0).mean().item() + factor ** 2 * sum(ms(b).mean().item() for b in branches)
-    assert lhs == pytest.approx(rhs, rel=1e-2)
+    cross = ms(z) - ms(x0) - factor ** 2 * sum(ms(b) for b in branches)      # zero-mean cross terms, one per draw
+    assert lhs == pytest.approx(rhs, abs=bands.mean(cross.numpy(), tests=2))
     # the three depth-sum readings are consistent: orthogonal blocks give E ms(sum b) = sum E ms b
-    total = ms(sum(branches)).mean().item()
-    assert total == pytest.approx(sum(ms(b).mean().item() for b in branches), rel=2e-2)
+    off = ms(sum(branches)) - sum(ms(b) for b in branches)
+    assert off.mean().item() == pytest.approx(0, abs=bands.mean(off.numpy(), tests=2))
 
 
 def test_depth_sums_coherent_bound_every_draw():

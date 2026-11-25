@@ -33,6 +33,7 @@ from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
+from tests import bands
 from tests.cached import cache, copied
 from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
@@ -95,18 +96,20 @@ def _differing_copies(readout: bool) -> Graph:
     return g
 
 
-def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: bool = True, of: str = "E") -> float:
-    """The width slope of the gradient RMS of ``of`` (E: at its output; a broadcast parameter: its own; GraphModel
-    float64; loss |y - t|^2 / 2 summed over the loss inputs, t a fixed Gaussian target over y's last dim, alike in
-    every copy, or zero; a dense input "d" standard Gaussian) between ratios 4 and 64, the RMS over four seeds at each;
-    run at the derivation under ``at``, or with ``rules`` and no derivation."""
+def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: bool = True, of: str = "E",
+                     tests: int = 1) -> tuple[float, float]:
+    """The width slope of the gradient RMS of ``of`` and its band (E: at its output; a broadcast parameter: its own;
+    GraphModel float64; loss |y - t|^2 / 2 summed over the loss inputs, t a fixed Gaussian target over y's last dim, alike in
+    every copy, or zero; a dense input "d" standard Gaussian) between ratios 4 and 64, the RMS over eight seeds at each;
+    run at the derivation under ``at``, or with ``rules`` and no derivation. The band is the delta method's on the ratio
+    of the two mean squares (``tests``: the bands asserted in the calling test)."""
     d = None if rules is not None else derive_for(graph, SGD, at)
     rules = rules if rules is not None else parameterize(d, SGD)
     base = {"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}
     rms = []
     for ratio in (4, 64):
         runs = []
-        for seed in range(4):
+        for seed in range(8):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, Shape(base, {"width": ratio}, {})).double()
             data = {"d": torch.randn(1, 1, *(base[k.name] * ratio ** int(k.size.get("width")) for k in
@@ -116,8 +119,9 @@ def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: b
                 .pow(2).sum() / 2 for y in ys).backward()
             grad = rec[of][0].grad if of == "E" else dict(model.named_parameters())[f"params.{of}__0"].grad
             runs.append(float(grad.pow(2).mean()))
-        rms.append(np.sqrt(np.mean(runs)))
-    return float(np.log(rms[1] / rms[0]) / np.log(16))
+        rms.append(runs)
+    slope = 0.5 * np.log(np.mean(rms[1]) / np.mean(rms[0])) / np.log(16)
+    return float(slope), 0.5 / np.log(16) * bands.ratio_rel(rms[1], rms[0], tests)
 
 
 @pytest.mark.parametrize("separated", [None, *SEPARATIONS])
@@ -143,8 +147,8 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
     shape = Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}, {"width": 4}, {})
     rules = parameterize(engine, SGD)
     assert GraphModel(g, None, rules, shape).init_coherent == GraphModel(g, engine, rules, shape).init_coherent
-    measured = _executed_growth(g, at)
-    assert measured == pytest.approx(expected, abs=0.1), (measured, expected)
+    measured, band = _executed_growth(g, at)
+    assert measured == pytest.approx(expected, abs=band), (measured, expected)
 
 
 def _readout_by(weight: str, residual: bool = False) -> Graph:
@@ -232,7 +236,8 @@ def test_copies_apart_only_by_data_are_mean_zero_only_through_a_readout_executed
     assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is readout
     expected = float(d.grad["E"].get("width"))
     assert expected == (0 if readout else 1)
-    assert _executed_growth(g, at, target=readout) == pytest.approx(expected, abs=0.1)
+    measured, band = _executed_growth(g, at, target=readout)
+    assert measured == pytest.approx(expected, abs=band)
 
 
 def _gated_copies(stopped: bool) -> Graph:
@@ -264,8 +269,8 @@ def test_copy_gradients_through_a_stop_gradient_or_a_positive_mix_executed(stopp
     d = derive_for(g, SGD, at)
     assert ("coherent copies at x_c" in {s.name for s in d.param_stated["E"]}) is not stopped
     assert ("E" in d.unattained_grads[0]) is not stopped
-    expected, measured = float(d.grad["E"].get("width")), _executed_growth(g, at)
-    assert measured == pytest.approx(expected, abs=0.1)
+    expected, (measured, band) = float(d.grad["E"].get("width")), _executed_growth(g, at)
+    assert measured == pytest.approx(expected, abs=band)
     if not stopped:
         assert measured - (expected - 0.5) > 0.3       # the CLT reading, half an order below, under-states it
 
@@ -288,7 +293,7 @@ def test_a_bound_beside_a_lower_order_attained_path_is_not_attained_executed():
     assert {("grad", "E"), ("param", "E"), ("delta", "E")} <= set(bounds(d, d, "width", None))
     expected = float(d.grad["E"].get("width"))
     for target in (True, False):
-        assert _executed_growth(g, at, target=target) < expected        # the bound holds, not attained
+        assert _executed_growth(g, at, target=target)[0] < expected        # the bound holds, not attained
 
 
 def test_a_parameter_reaching_the_copies_through_a_stop_gradient_does_not_read_their_sum():
@@ -332,8 +337,8 @@ def test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_e
     graph = _identical_copies(separated="direct")
     d = derive_for(graph, SGD, Assumptions(gradient_scale="init"))
     assert "coherent copies at x_c" in {s.name for s in d.stated} and d.grad["E"] == Mono.of(width=1)
-    slope = _executed_growth(graph, None, {name: rules[name] for name in ("E", "W_c")}, target=False)
-    assert slope == pytest.approx(1, abs=0.1), slope
+    slope, band = _executed_growth(graph, None, {name: rules[name] for name in ("E", "W_c")}, target=False)
+    assert slope == pytest.approx(1, abs=band), slope
 
 
 def test_copies_apart_in_the_forward_are_mean_zero_only_through_a_readout_executed():
@@ -350,7 +355,8 @@ def test_copies_apart_in_the_forward_are_mean_zero_only_through_a_readout_execut
         assert ("broadcast gradient mean at w" in stated) is not readout
         expected = float(d.params["w"].grad.get("width"))
         assert expected == (-0.5 if readout else 1)
-        assert _executed_growth(graph, at, of="w") == pytest.approx(expected, abs=0.1)
+        measured, band = _executed_growth(graph, at, of="w", tests=2)
+        assert measured == pytest.approx(expected, abs=band)
 
 
 def test_a_sum_no_trained_gradient_reads_is_no_sum():
@@ -458,12 +464,14 @@ def _series_setup(trainable, optimizer, grow_slot=False):
     return graph, d, parameterize(d, optimizer)
 
 
+GRADIENT_V = (1, ("grad V", 0))
+
+
 def _limit(trainable, optimizer, lr, virtual):
     graph, d, _ = _series_setup(trainable, optimizer)
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
-    cmp = limit_vs_finite(graph, optimizer, BASE, tokens, targets, 2, ratios=(16, 64), virtual=virtual,
-                          limit_seeds=2, finite_seeds=4, derivation=d, gradient_row=(1, ("V", 0)), lr=lr)
-    return cmp.rows[(1, ("grad V", 0))]
+    return limit_vs_finite(graph, optimizer, BASE, tokens, targets, 2, ratios=(16, 64), virtual=virtual,
+                           limit_seeds=2, finite_seeds=8, derivation=d, gradient_row=(1, ("V", 0)), lr=lr)
 
 
 class _GradientSummary(NamedTuple):
@@ -504,11 +512,15 @@ def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(opti
     # the copies' common part is a sum of identical terms and their Gaussian parts an exact CLT sum (`GaussianMatrix.parts`):
     # no entry is left to the null test's resolution
     assert trained.unresolved == 0
-    trainable, frozen = _limit(True, optimizer, lr, virtual), _limit(False, optimizer, lr, virtual)
-    assert trainable["fin"][64] == pytest.approx(4.0 ** float(coherent) * trainable["fin"][16], rel=0.2)
-    assert trainable["fin"][64] == pytest.approx(trainable["lim"][64], rel=0.3)
+    trained_cmp, frozen_cmp = _limit(True, optimizer, lr, virtual), _limit(False, optimizer, lr, virtual)
+    trainable, frozen = trained_cmp.rows[GRADIENT_V], frozen_cmp.rows[GRADIENT_V]
+    # the finite RMS ratio is the limit's (the coherent order times its r^-1/2 correction) up to the seeds' sampling
+    correction = abs(trainable["lim"][64] / trainable["lim"][16] / 4.0 ** float(coherent) - 1)
+    sampling = 0.5 * bands.ratio_rel(trainable["squares"][64][1], trainable["squares"][16][1])
+    assert trainable["fin"][64] == pytest.approx(4.0 ** float(coherent) * trainable["fin"][16], rel=correction + sampling)
+    assert trainable["fin"][64] == pytest.approx(trainable["lim"][64], rel=trained_cmp.tolerance(GRADIENT_V, 64))
     assert frozen["lim"][64] == pytest.approx(4.0 ** float(frozen_clt) * frozen["lim"][16], rel=0.01)   # exactly CLT
-    assert frozen["fin"][64] == pytest.approx(frozen["lim"][64], rel=0.3)
+    assert frozen["fin"][64] == pytest.approx(frozen["lim"][64], rel=frozen_cmp.tolerance(GRADIENT_V, 64))
 
 
 @pytest.mark.slow
@@ -545,26 +557,27 @@ def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
     """With a growing slot z = W_c v_rep is r^-1/2 at init (coefficient ~0.96) and its step-1 change r^0 (~0.14), so the
     limit's relu mask is that of the change alone; the init part still dominates until r ~ 50 and relu has no Taylor
     correction to carry it. The limit's step-1 gradient at W_c's output matches the finite network's gradient taken
-    with the change's mask (1{z1 - z0 > 0} dL/dz) within 10% at r = 16 and 64; the finite gradient itself (mask
-    1{z1 > 0}) is 0.75-0.85 of it there (W_c^T of it, the shared value's gradient, follows): a known pre-asymptotic
-    gap, not a rule."""
+    with the change's mask (1{z1 - z0 > 0} dL/dz) within its seed bands (eight seeds each) at r = 16 and 64; the
+    finite gradient itself (mask 1{z1 > 0}) is 0.75-0.85 of it there (W_c^T of it, the shared value's gradient,
+    follows): a known pre-asymptotic gap, not a rule."""
     graph = M.copy_sum(True, True)
     d = derive_for(graph, SGD, init_independent_of=("depth",))
     rules = parameterize(d, SGD)
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     traces = [LimitModel(graph, d, rules, SGD, BASE, base_lr=0.5, virtual=16, seed=s, base_eps=None)
-              .train(tokens, targets, 2) for s in range(2)]
+              .train(tokens, targets, 2) for s in range(8)]
     for r in (16, 64):
         assert not any(converged(t.values[1][("W_c", 0)], r) for t in traces)
-        limit = np.sqrt(np.mean([visible_rms(series_at(t.grads[1][("W_c", 0)], r))[0] ** 2 for t in traces]))
+        limits = [visible_rms(series_at(t.grads[1][("W_c", 0)], r))[0] ** 2 for t in traces]
+        limit = np.sqrt(np.mean(limits))
         masked, actual = [], []
-        for s in range(4):
+        for s in range(8):
             f = finite_trace(graph, d, rules, SGD, BASE, {"width": float(r)}, tokens, targets, 2, base_lr=0.5, seed=s,
                              base_eps=None)
             change = f["values"][1][("W_c", 0)] - f["values"][0][("W_c", 0)]
             masked.append(((change > 0) * f["grads"][1][("z", 0)]).double().pow(2).mean().item())
             actual.append(f["grads"][1][("W_c", 0)].double().pow(2).mean().item())
-        assert np.sqrt(np.mean(masked)) / limit == pytest.approx(1, abs=0.1)
+        assert np.sqrt(np.mean(masked)) / limit == pytest.approx(1, rel=0.5 * bands.ratio_rel(masked, limits, tests=2))
         assert 0.75 < np.sqrt(np.mean(actual)) / limit < 0.85
 
 

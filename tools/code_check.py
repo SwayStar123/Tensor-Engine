@@ -58,6 +58,7 @@ MODULE_READS = {"get_submodule", "named_modules", "modules", "state_dict", "name
                 "parameters", "buffers", "children", "named_children"}
 FX_READS = {"args", "kwargs", "_args", "_kwargs"}
 TIGHT = 1e-4                                      # tolerances at or below this are round-off bands, not statistical
+BANDS = "tests.bands."                            # the calibrated bands a statistical tolerance comes from
 TOL_KEYS = {"rel", "abs", "rtol", "atol", "rel_tol", "abs_tol"}
 TOL_POSITIONS = {"approx": {1: "rel", 2: "abs"}, "allclose": {2: "rtol", 3: "atol"}, "isclose": {2: "rtol", 3: "atol"},
                  "assert_allclose": {2: "rtol", 3: "atol"}}
@@ -120,7 +121,7 @@ RULES = {r.name: r for r in (
     Rule("count-only-test", "a test asserting only counts does not test what it claims (CLAUDE.md)"),
     Rule("unconditional-skip", "an unconditional skip is a silent opt-out (CLAUDE.md)"),
     Rule("xfail-not-strict", "a non-strict xfail passes silently once the bug is fixed or changes"),
-    Rule("bare-tolerance", "a loose tolerance literal names no calibrated band (CLAUDE.md, 'Experiment protocol')"),
+    Rule("bare-tolerance", "a tolerance on a sampled statistic comes from no calibrated band (CLAUDE.md, 'Experiment protocol')"),
     Rule("semicolon", "CLAUDE.md: no `;`-chained lines"),
     Rule("dead-code", "CLAUDE.md: no dead code (a def no live resolved reference reaches)"),
     Rule("duplicate-function", "CLAUDE.md: no duplication (functions equal up to renaming)"),
@@ -1352,8 +1353,7 @@ def bare_comparison(project: Project, src: Source, node: ast.Assert):
     test = node.test
     if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], (ast.Lt, ast.LtE)) \
             and isinstance(test.left, ast.Call) and project.qualified(src, test.left.func) == "builtins.abs":
-        value = tolerance(project, src, test.comparators[0])
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > TIGHT:
+        if bare(project, src, test.comparators[0], []):
             yield src.at("bare-tolerance", node, normalised(test))
 
 
@@ -1377,12 +1377,62 @@ def test_call(project: Project, src: Source, node: ast.Call, fn, random: set):
     positions = TOL_POSITIONS.get(call_name(node), {})
     given = {key: v for key, v in kwargs.items() if key in TOL_KEYS} | {
         key: node.args[i] for i, key in positions.items() if i < len(node.args)}
+    compared = [a for i, a in enumerate(node.args) if i not in positions]
     for key in sorted(given):
-        value = tolerance(project, src, given[key])
-        compared = [a for i, a in enumerate(node.args) if i not in positions]
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > TIGHT \
-                and not rounding_of(compared, value):
-            yield src.at("bare-tolerance", node, f"{dotted(node.func)}({key}={value!r})")
+        if bare(project, src, given[key], compared):
+            value = tolerance(project, src, given[key])
+            shown = ast.unparse(given[key])[:40] if value is UNKNOWN else repr(value)
+            yield src.at("bare-tolerance", node, f"{dotted(node.func)}({key}={shown})")
+
+
+def bare(project: Project, src: Source, node, compared: list) -> bool:
+    """A tolerance not derived: a constant above TIGHT (not the rounding of a compared literal), or an expression
+    holding a float literal above TIGHT outside a `tests.bands` call (a hand-picked factor)."""
+    value = tolerance(project, src, node)
+    if value is UNKNOWN:
+        return hand_picked(project, src, node)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > TIGHT \
+        and not rounding_of(compared, value)
+
+
+def hand_picked(project: Project, src: Source, node) -> bool:
+    """A non-constant tolerance whose own arithmetic sets a number by hand: a fractional literal above TIGHT, an integer
+    factor of 2 or more (a hand-set z), or a fractional literal in an operand call's arguments (a hand-set level);
+    accepted when it reaches a `tests.bands` call or is a round-off band (a constant scale at or below TIGHT, finfo)."""
+    terms = list(arithmetic(project, src, node, None))
+    if any(isinstance(leaf, ast.Call) and (project.qualified(s, leaf.func) or "").startswith(BANDS)
+           or isinstance(leaf, ast.Attribute) and leaf.attr in ("eps", "epsilon")
+           or isinstance(value, (int, float)) and 0 < abs(value) <= TIGHT for s, leaf, value, _ in terms):
+        return False
+    return any(isinstance(value, (int, float)) and not isinstance(value, bool) and (
+        abs(value) > TIGHT and value != int(value) or isinstance(op, ast.Mult) and abs(value) >= 2)
+        or isinstance(leaf, ast.Call) and any(fractional(a) for a in [*leaf.args, *(k.value for k in leaf.keywords)])
+        for _, leaf, value, op in terms)
+
+
+def arithmetic(project: Project, src: Source, node, op, depth=0):
+    """(source, operand, folded value or UNKNOWN, enclosing operator) for the operands of ``node``'s arithmetic, names
+    followed through their assignments; a call, attribute or subscript is one operand."""
+    value = project.fold(src, node)
+    found = project.resolve(src, node) if isinstance(node, ast.Name) and value is UNKNOWN else None
+    if depth < 8 and found and found[1].kind == "assign":
+        yield from arithmetic(project, found[0], found[1].value, op, depth + 1)
+    elif value is UNKNOWN and isinstance(node, ast.BinOp):
+        yield from arithmetic(project, src, node.left, node.op, depth)
+        if not isinstance(node.op, ast.Pow):                         # an exponent (``** 0.5``) is no factor
+            yield from arithmetic(project, src, node.right, node.op, depth)
+    elif value is UNKNOWN and isinstance(node, (ast.UnaryOp, ast.IfExp, ast.BoolOp)):
+        for child in [node.operand] if isinstance(node, ast.UnaryOp) else \
+                [node.body, node.orelse] if isinstance(node, ast.IfExp) else node.values:
+            yield from arithmetic(project, src, child, op, depth)
+    else:
+        yield src, node, value, op
+
+
+def fractional(node) -> bool:
+    """A fractional float literal above TIGHT anywhere in ``node`` (names not followed)."""
+    return any(isinstance(n, ast.Constant) and type(n.value) is float and abs(n.value) > TIGHT
+               and n.value != int(n.value) for n in ast.walk(node))
 
 
 def rounding_of(compared: list, tol: float) -> bool:

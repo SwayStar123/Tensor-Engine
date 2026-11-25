@@ -74,6 +74,7 @@ from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
                                      powered_seeds)
+from tests import bands
 from tests import references as ref
 from tests import slope_null
 from tests.patching import patch_claim
@@ -2975,13 +2976,14 @@ def _rising(check, rise: float, seeds: int, ratios=(1, 2, 4)) -> bool:
 def test_routed_weights_factor(optimizer):
     """At the base (k = 2, N = 4, 32 positions; router-only, normalised, along width x granularity, 12 seeds) the
     routed change and the scores' rise toward the rules from below by the same weights' factor under all three (their
-    errors within TOL of each other), by no more than the finite-size factors the derivation reads allow (`_rise`: the
-    selected-mean centering and, under Muon, the router update's row-space share). Muon's scores need the row-space
-    share: without it the bound fails. The next test removes both factors."""
+    errors within the band of their standard errors in quadrature), by no more than the finite-size factors the
+    derivation reads allow (`_rise`: the selected-mean centering and, under Muon, the router update's row-space share).
+    Muon's scores need the row-space share: without it the bound fails. The next test removes both factors."""
     d, _, checks = _router_only_measured(optimizer, True, seeds=12)
     routed, scores = checks["delta", "routed"], checks["delta", "scores"]
     rise = _rise(d, "t", MOE_BASE, 2 * 16)
-    assert abs(routed.error - scores.error) < TOL, (routed, scores)
+    band = bands.t(routed.seeds - 1) * math.hypot(routed.se, scores.se)
+    assert abs(routed.error - scores.error) < band, (routed, scores)
     assert _rising(routed, rise, 12) and _rising(scores, rise, 12), (routed, scores, rise)
     if optimizer is MUON:
         assert not _rising(scores, _rise(d, "t", MOE_BASE, 2 * 16, without=(ROW_SPACE_SHARE,)), 12), scores

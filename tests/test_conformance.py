@@ -299,7 +299,7 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
         b = next(op for op in d.graph.ops if op.output.name == "B")
         (check,) = (c for c in conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8),
                                            base={"vocab": 16, "d_model": 64, "code": 8},
-                                           base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=3)
+                                           base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=MLP_SEEDS)
                     if (c.quantity, c.name) == ("forward", "B"))
         facts = measurable.analyse(d.graph)
         stated = VANISHING_Z_DOT in measurable.stated(b, facts) and VANISHING_Z_DOT in d.stated
@@ -308,7 +308,7 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
     assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
     assert start[2].engine == update[2].engine and all(c.measured < c.engine + MLP_SIZES for c in (start[2], update[2]))
     assert crossed or start[2].measured == update[2].measured
-    assert abs(control[2].measured - control[2].engine) < MLP_SIZES, control[2]
+    assert control[2].failure(MLP_SIZES, LEVEL) is None, control[2]       # the allowance plus the seeds' t-margin
 
 
 class _ConstantMiddle(nn.Module):

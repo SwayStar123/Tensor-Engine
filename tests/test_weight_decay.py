@@ -10,6 +10,7 @@ import re
 from fractions import Fraction
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
@@ -27,6 +28,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.relative import Relative
+from tests import bands
 from tests.patching import patch_claim
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -515,7 +517,8 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
 
     radii, steps = [], []
     burn = max(1000, round(10 / (1 - momentum)))
-    for t in range(burn + 2000):
+    blocks = 16         # post-burn-in blocks one burn-in long (ten memories: independent), the replicates of the ratio
+    for t in range(burn * (1 + blocks)):
         old = weight.detach().clone()
         weight.grad = torch.randn_like(weight)
         opt.step()
@@ -523,8 +526,10 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
         if t >= burn:
             radii.append(float(weight.detach().square().sum()))
             steps.append(float(update.square().sum()))
-    measured = sum(radii) / len(radii) / (eta ** 2 * (sum(steps) / len(steps)) / (1 - a ** 2))
-    assert measured == pytest.approx(K, rel=0.03)
+    radius = np.reshape(radii, (blocks, burn)).mean(1)
+    moved = eta ** 2 * np.reshape(steps, (blocks, burn)).mean(1) / (1 - a ** 2)
+    measured = radius.mean() / moved.mean()
+    assert measured == pytest.approx(K, rel=bands.ratio_rel(radius, moved))
     if direction == "adam" and momentum == 0.9:
         assert measured > 10
 

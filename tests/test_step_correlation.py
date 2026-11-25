@@ -12,10 +12,15 @@ from tensor_engine.calculus import transform_named
 from tensor_engine.dual import Dual
 from tensor_engine.linear_filter import Filter
 from tensor_engine.torch_optim import EngineOptimizer
+from tests import bands
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 DECAY = 0.98        # the contraction of `decay_correlation_factor` checked: a memory of 50 steps
+REPLICATES = 8      # independent simulations a statistic's standard error is read from (>= 8 for a Student-t band)
+CHUNKS = 10         # independent chunks one orthogonal-map simulation is split into for the same reason
+TABLE_SAMPLES = 1500        # the stored higher-chaos tables' draws per rho (`newton_schulz.ORTHOGONAL_HIGHER`)
+TABLE_DIGITS = 4        # the stored values' decimals: each is rounded to within half a unit of the last
 
 
 @pytest.mark.parametrize("filt", [(0.1, 0.1, 0.9), (1.0, 1.0, 0.9), (1.95, 0.95, 0.95), (0.1, 0.0909, 0.99)])
@@ -51,31 +56,40 @@ def test_orthogonal_linear_fraction_matches_simulation(shape, orthogonaliser):
     singular-value map. It depends on the aspect ratio and, through the quintic's unconverged small singular values,
     on the size."""
     gen = torch.Generator().manual_seed(0)
-    samples = max(2, 200_000 // (shape[0] * shape[1]))
-    dot = norm = 0.0
+    samples = max(REPLICATES, 200_000 // (shape[0] * shape[1]))
+    dots, norms = [], []
     for _ in range(samples):
         a = torch.randn(*shape, generator=gen)
         o = orthogonaliser(a)
-        dot += (o * a).sum().item()
-        norm += (o * o).sum().item()
-    measured = (dot / samples) ** 2 / (a.numel() * norm / samples)
-    assert newton_schulz.orthogonal_linear_fraction(*shape, orthogonaliser) == pytest.approx(measured, abs=0.015)
+        dots.append((o * a).sum().item())
+        norms.append((o * o).sum().item())
+    dots, norms = np.array(dots), np.array(norms)
+    measured = dots.mean() ** 2 / (a.numel() * norms.mean())
+    # delta method: measured / true - 1 is the mean of the influence 2 dot / E dot - norm / E norm (its own mean is 1)
+    influence = 2 * dots / dots.mean() - norms / norms.mean()
+    band = measured * bands.mean_rel(influence)
+    assert newton_schulz.orthogonal_linear_fraction(*shape, orthogonaliser) == pytest.approx(measured, abs=band)
 
 
 @pytest.mark.parametrize("orthogonaliser", list(newton_schulz.Orthogonaliser))
 def test_orthogonal_table_regenerates(orthogonaliser):
     table = orthogonaliser.rules.higher_chaos
     rhos = [r for r, _ in table if 0 < r < 1]
-    regenerated = newton_schulz.orthogonal_map(newton_schulz.ORTHOGONAL_TABLE_SHAPE, rhos, samples=150, seed=1,
-                                               orthogonaliser=orthogonaliser)
-    for (rho, _, h), (_, stored) in zip(regenerated, table[1:-1]):
-        assert h == pytest.approx(stored, abs=0.01), rho
+    chunk = 150 // CHUNKS
+    runs = [newton_schulz.orthogonal_map(newton_schulz.ORTHOGONAL_TABLE_SHAPE, rhos, samples=chunk, seed=seed,
+                                         orthogonaliser=orthogonaliser) for seed in range(1, CHUNKS + 1)]
+    # the stored value carries the noise of TABLE_SAMPLES draws, the regenerated mean that of CHUNKS * chunk
+    stored_noise = math.sqrt(1 + CHUNKS * chunk / TABLE_SAMPLES)
+    for i, (rho, stored) in enumerate(table[1:-1]):
+        draws = [run[i][2] for run in runs]
+        band = bands.mean(draws, tests=len(rhos)) * stored_noise + 0.5 * 10 ** -TABLE_DIGITS
+        assert np.mean(draws) == pytest.approx(stored, abs=band), rho
 
 
-def executed_decay_factor(transform, shape, betas, steps=1000, burn=200, lags=200):
+def executed_decay_factor(transform, shape, betas, seed, steps=1000, burn=200, lags=200):
     """1 + 2 sum_d a^d rho_d (a = `DECAY`) with rho_d the lag-d correlation of the shipped optimizer's unit steps on
     i.i.d. Gaussian gradients, after ``burn`` steps. Each FFT lag is checked against explicit products."""
-    gen = torch.Generator().manual_seed(0)
+    gen = torch.Generator().manual_seed(seed)
     # a nonzero weight (the weight-relative wrappers' step is a multiple of its RMS); a small lr keeps it near the init
     w = torch.nn.Parameter(torch.randn(*shape, generator=gen, dtype=torch.float64))
     opt = EngineOptimizer([{"params": [w], "lr": 1e-3, "transform": transform, "sphere": False, "step": "raw",
@@ -117,8 +131,8 @@ def test_decay_correlation_factor_matches_the_executed_steps(direction, shape, b
     is what the executed steps' correlations give; b1 = 0 is the memoryless case (Muon's momentum is its own)."""
     transform = transform_named(direction)
     derived = step_correlation.decay_correlation_factor(transform, betas, DECAY, *shape)
-    executed = executed_decay_factor(transform, shape, betas)
-    assert executed == pytest.approx(derived, rel=0.025)
+    executed = [executed_decay_factor(transform, shape, betas, seed) for seed in range(REPLICATES)]
+    assert np.mean(executed) == pytest.approx(derived, abs=bands.mean(executed))
 
 
 # Dual's vector kinds: length-4 columns and rows, whose stated linear map is off; and a spectral matrix
@@ -129,14 +143,15 @@ DUAL_CASES = [(Dual(kind="columns"), (4, 1024)), (Dual(kind="rows"), (1024, 4)),
 def test_dual_decay_correlation_factor_matches_the_executed_steps(transform, shape, monkeypatch):
     """The derived K_a matches the executed steps; for the vector kinds only through the map measured from their
     stateless step (`Dual.stateless_step`): the stated linear map alone misses it."""
-    executed = executed_decay_factor(transform, shape, (0.9, 0.99))
+    executed = [executed_decay_factor(transform, shape, (0.9, 0.99), seed) for seed in range(REPLICATES)]
     derived = step_correlation.decay_correlation_factor(transform, (0.9, 0.99), DECAY, *shape)
-    assert executed == pytest.approx(derived, rel=0.025)
+    band = bands.mean(executed, tests=2)
+    assert np.mean(executed) == pytest.approx(derived, abs=band)
     if transform.kind != "spectral":
         monkeypatch.setattr(step_correlation, "_MEASURED", {})          # the maps are cached per transform and shape
         monkeypatch.setattr(Dual, "stateless_step", lambda self: None)
         stated = step_correlation.decay_correlation_factor(transform, (0.9, 0.99), DECAY, *shape)
-        assert abs(executed / stated - 1) > 0.025
+        assert abs(np.mean(executed) - stated) > band
 
 
 def test_orthogonal_map_is_measured_at_the_matrix_shape():
@@ -144,10 +159,16 @@ def test_orthogonal_map_is_measured_at_the_matrix_shape():
     simulation of the executed orthogonalisation there (`newton_schulz.orthogonal_map`). Stated maps are used as
     they are."""
     muon = transform_named("muon")
-    measured = step_correlation.shape_map(muon, 32, 96, error=1e-3)
-    simulated = newton_schulz.orthogonal_map((32, 96), (0.5, 0.9), samples=400, seed=1)
-    for rho, f, _ in simulated:
-        assert measured(rho) == pytest.approx(f, abs=5e-3), rho
+    error = 1e-3
+    measured = step_correlation.shape_map(muon, 32, 96, error=error)
+    chunk = 400 // CHUNKS
+    runs = [newton_schulz.orthogonal_map((32, 96), (0.5, 0.9), samples=chunk, seed=seed)
+            for seed in range(1, CHUNKS + 1)]
+    for i, rho in enumerate((0.5, 0.9)):
+        simulated = [run[i][1] for run in runs]
+        # two independent estimates: the measured map (standard error ``error``) and the simulation (chunk spread)
+        band = math.hypot(bands.mean(simulated, tests=2), bands.z(tests=2) * error)
+        assert measured(rho) == pytest.approx(np.mean(simulated), abs=band), rho
     assert abs(measured(0.9) - muon.correlation_map(32, 96)(0.9)) > 0.01
     assert step_correlation.measured_map(transform_named("adam"), 32, 96) is None
     assert step_correlation.shape_map(transform_named("adam"), 32, 96)(0.5) == 0.5

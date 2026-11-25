@@ -320,9 +320,9 @@ def _buffered_branch() -> Graph:
     return g
 
 
-def _buffered_sum_slope(g: Graph, d, coincide: bool) -> float:
+def _buffered_sum_slope(g: Graph, d, coincide: bool, seed: int = 0) -> float:
     """The executed blocks' write sum's RMS, its log-slope along depth (L = 16 .. 256), per-layer buffers drawn per
-    block (sign-symmetric) or one draw shared by every block."""
+    block (sign-symmetric) or one draw shared by every block, from ``seed``."""
     import math
     import torch
     from tensor_engine import parameterize
@@ -330,7 +330,7 @@ def _buffered_sum_slope(g: Graph, d, coincide: bool) -> float:
     from tensor_engine.validate import _inputs
     rms = []
     for depth in (16, 256):
-        torch.manual_seed(0)
+        torch.manual_seed(seed)
         shape = Shape({"in": 8, "d": 256, "cond": 8, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
         model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
         shared = torch.randn(256, dtype=torch.float64)
@@ -446,19 +446,19 @@ def _buffer_weighed_writes() -> Graph:
     return g
 
 
-def _weighed_sum_slope(g: Graph, d, coincide: bool) -> float:
-    """The executed blocks' write sum's RMS over 4 seeds, its log-slope along depth (L = 16 .. 256), the write weights'
-    buffers (one value over the streams: the uniform mixing keeps only their mean) drawn per block (sign-symmetric) or
-    one draw shared by every block."""
+def _weighed_sum_slopes(g: Graph, d, coincide: bool, seeds) -> list[float]:
+    """One log-slope per seed of the executed blocks' write sum's mean square along depth (L = 16 .. 256), the write
+    weights' buffers (one value over the streams: the uniform mixing keeps only their mean) drawn per block
+    (sign-symmetric) or one draw shared by every block."""
     import math
     import torch
     from tensor_engine import parameterize
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     from tensor_engine.validate import _inputs
-    ms = []
-    for depth in (16, 256):
-        total = 0.0
-        for seed in range(4):
+    slopes = []
+    for seed in seeds:
+        ms = []
+        for depth in (16, 256):
             torch.manual_seed(seed)
             shape = Shape({"vocab": 16, "d": 256, "n": 4, "ein": 8, "rin": 8}, AxisRatios({"depth": depth}),
                           {"stream": 1})
@@ -470,9 +470,9 @@ def _weighed_sum_slope(g: Graph, d, coincide: bool) -> float:
                         shared if coincide else torch.randn(1, dtype=torch.float64, generator=draws).expand(4))
             inputs = {k: v.double() if v.is_floating_point() else v for k, v in _inputs(g, shape, 4, 2).items()}
             _, recorded = model(None, record=True, inputs=inputs)
-            total += (recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().item()
-        ms.append(total)
-    return math.log(ms[1] / ms[0]) / 2 / math.log(16)
+            ms.append((recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().item())
+        slopes.append(math.log(ms[1] / ms[0]) / 2 / math.log(16))
+    return slopes
 
 
 def test_a_buffer_in_the_write_weights_makes_the_coherent_part_a_bound_and_is_reported():

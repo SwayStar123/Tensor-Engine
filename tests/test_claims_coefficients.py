@@ -19,6 +19,7 @@ import torch.nn.functional as F
 from tensor_engine.claims import AREAS, CLAIMS, FORMAL, act_lower, coefficients
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterization import parameterize
+from tests import bands
 from tests.test_coefficient_certificates import _certified
 from tools.coefficient_certificates import certify, optimizers
 from tools.coefficient_certificates import CERTIFIED, SHIPPED
@@ -408,9 +409,9 @@ def test_relu_shift_orthant_formula(v, tau):
     """E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent a ~ N(0, v), w ~ N(0, tau^2):
     the SGD readout's coherent factor (c = 1, E u^2 = tau^2)."""
     a, w = _gauss(4_000_000, 1, v ** 0.5), _gauss(4_000_000, 2, tau)
-    got = (w * torch.minimum(w, a) * (a > 0)).mean().item()
+    draws = w * torch.minimum(w, a) * (a > 0)
     want = tau ** 2 * (0.25 + math.atan(math.sqrt(v) / tau) / (2 * math.pi))
-    assert got == pytest.approx(want, rel=6e-3)
+    assert draws.mean().item() == pytest.approx(want, rel=bands.mean_rel(draws.numpy()))
 
 
 def test_adam_readout_bound_formula():
@@ -583,9 +584,10 @@ def test_sgd_taylor_readout_bound_formula(fn, rho):
     n = 3_000_000
     s, u = _gauss(n, 11, v ** 0.5).numpy(), _gauss(n, 12, tau).numpy()
     d1 = FIRST_DERIVATIVES[fn](s)
-    measured = -(u * (FUNCTIONS[fn](s - c * d1 * u) - FUNCTIONS[fn](s))).mean()
-    stein = c * tau ** 2 * (d1 * FIRST_DERIVATIVES[fn](s - c * d1 * u)).mean()
-    assert measured == pytest.approx(stein, rel=0.02, abs=2e-4)
+    taylor = -(u * (FUNCTIONS[fn](s - c * d1 * u) - FUNCTIONS[fn](s)))
+    stein_draws = c * tau ** 2 * d1 * FIRST_DERIVATIVES[fn](s - c * d1 * u)
+    measured, stein = taylor.mean(), stein_draws.mean()
+    assert measured == pytest.approx(stein, abs=bands.mean(taylor - stein_draws))     # equal means (Stein's lemma)
     moment = (d1 ** 2).mean()
     bound = c * moment * (tau ** 2 - float(cc.TAYLOR_OR_SUP[fn]) * math.sqrt(2 / math.pi) * c * tau ** 3)
     assert bound <= measured * (1 + 0.01) + 2e-4

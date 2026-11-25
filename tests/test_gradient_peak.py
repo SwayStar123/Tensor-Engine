@@ -28,8 +28,9 @@ from tensor_engine.provenance import gradient_premises, nonlinear_gradients
 from tensor_engine.solve import above_somewhere, evaluate_resolved
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import SMALL_SIZES, conformance, fired
+from tests import bands
 from tests.known_misses import listed
-from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
+from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, log_slope, predicted, shifted
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
 
@@ -361,20 +362,29 @@ def test_init_scale_steps_state_their_over_step_where_training_grows_the_gradien
     assert (measured > delta + 0.3) if over else abs(measured - delta) < 0.15, measured
 
 
-def _later_step_slope(d, quantity: str, step: int, ratios=(1, 4, 16, 64), seeds: int = 4) -> float:
-    """Log-log width slope of the RMS change of ``quantity`` over step ``step`` of SGD on one batch (`finite_trace`)."""
-    g, rules, changes = d.graph, parameterize(d, SGD, GAUGE), []
-    for ratio in ratios:
-        runs = []
+def _later_step_changes(d, quantity: str, step: int, ratios, seeds: int) -> np.ndarray:
+    """RMS change of ``quantity`` over step ``step`` of SGD on one batch (`finite_trace`), by seed then ratio."""
+    g, rules = d.graph, parameterize(d, SGD, GAUGE)
+    changes = np.empty((seeds, len(ratios)))
+    for i, ratio in enumerate(ratios):
         for seed in range(seeds):
             gen = torch.Generator().manual_seed(seed)
             tokens, targets = (torch.randint(0, 16, (2, 4), generator=gen) for _ in range(2))
             values = finite_trace(g, d, rules, SGD, {"vocab": 16, "d_model": 16, "k": 8}, {"width": float(ratio)},
                                   tokens, targets, step, base_lr=0.2, seed=seed)["values"]
-            runs.append((values[step][(quantity, 0)] - values[step - 1][(quantity, 0)]).double().pow(2).mean()
-                        .sqrt().item())
-        changes.append(sum(runs) / seeds)
-    return float(np.polyfit([math.log(r) for r in ratios], [math.log(c) for c in changes], 1)[0])
+            changes[seed, i] = (values[step][(quantity, 0)] - values[step - 1][(quantity, 0)]).double().pow(2).mean() \
+                .sqrt().item()
+    return changes
+
+
+def _later_step_slope(d, quantity: str, step: int, ratios=(1, 4, 16, 64), seeds: int = 4) -> float:
+    """Log-log width slope of the seed-averaged RMS change (`_later_step_changes`)."""
+    return log_slope(ratios, _later_step_changes(d, quantity, step, ratios, seeds).mean(0))
+
+
+def _later_step_slopes(d, quantity: str, step: int, ratios=(1, 4, 16, 64), seeds: int = SETS) -> list[float]:
+    """The log-log width slope of each seed's RMS change (`_later_step_changes`): independent draws of the slope."""
+    return [log_slope(ratios, row) for row in _later_step_changes(d, quantity, step, ratios, seeds)]
 
 
 def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_update(monkeypatch):
@@ -404,7 +414,8 @@ def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_up
                                  d.evaluated_factors, unsettled=True)
     gap = width(d.params["W_r"].grad) - width(training.params["W_r"].grad)      # the step falls by up to n^-gap
     assert gap == 0.5
-    assert abs(_later_step_slope(d, "W_r", 1) - delta) < 0.15
+    first = _later_step_slopes(d, "W_r", 1)
+    assert abs(np.mean(first) - delta) < bands.mean(first), first
     assert delta - gap - 0.15 < _later_step_slope(d, "W_r", 12) < delta - 0.15
 
 

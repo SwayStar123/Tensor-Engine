@@ -48,6 +48,7 @@ from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_
                                   ATTENTION_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 
+from . import bands
 from .lean_runner import build_exe, decode, failure, floats, requires_lean
 from .tp_helpers import _limit_exact, _limit_m, _moment
 
@@ -266,6 +267,14 @@ class AttnProgram:
         return mat, tr, (1.0,) * self.K, self.inputs, self.moments
 
 
+def _moment_draws(ap, z, m, tag):
+    """The per-sample terms whose mean is the limit moment at ``tag`` (the draws ``_limit_m`` ran on)."""
+    b = ap.idx[tag]
+    draws = ap.moments(z[:b], m[:b], b, np)
+    ap.m = m
+    return draws
+
+
 def _setup(S, d, T, seed=0):
     gen = torch.Generator().manual_seed(seed)
     x = torch.randn(S, d, generator=gen, dtype=D).numpy()
@@ -456,10 +465,16 @@ def test_init_scores_vanish():
     ap = AttnProgram(S, d, T, x, ETA, y)
     c, L, z, m = _limit_m(ap.prog(), samples=40_000)
     ap.m = m
+    tests = S * S + sum(range(2, S + 1))        # every score, and the entries of each attention row (row 0 is exactly 1)
     for p in range(S):
+        draws = [_moment_draws(ap, z, m, ("sc", 0, p, q)) for q in range(S)]
         for q in range(S):
-            assert abs(m[ap.idx[("sc", 0, p, q)]]) < 0.08, (p, q, m[ap.idx[("sc", 0, p, q)]])
-        assert np.allclose(ap.pw(0, p)[: p + 1], 1 / (p + 1), atol=0.04)
+            assert abs(m[ap.idx[("sc", 0, p, q)]]) < bands.mean(draws[q], tests), (p, q, m[ap.idx[("sc", 0, p, q)]])
+        # softmax of scores that are 0 +- their SE: the delta method's covariance of the p + 1 unmasked scores
+        uniform = 1 / (p + 1)
+        jacobian = uniform * (np.eye(p + 1) - uniform)
+        se = np.sqrt(np.diag(jacobian @ np.atleast_2d(np.cov(draws[: p + 1])) @ jacobian.T) / len(draws[0]))
+        assert np.all(np.abs(ap.pw(0, p)[: p + 1] - uniform) <= bands.z(tests) * se)
     # the executed scores at init are O(n^-1/2) (variance |H_p|^2 |H_q|^2 / n): their rms shrinks like the root of the width
     rms = []
     for width in (64, 512):

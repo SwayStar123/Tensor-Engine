@@ -9,6 +9,7 @@
   its gradient sums over the blocks (`solve._repeated_reads`), measured along depth;
 * `roles.blocks`: per-layer ops inside a block that do not read the stream are repeated with the block.
 """
+import math
 import re
 
 import pytest
@@ -24,6 +25,7 @@ from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, ATTNRES_SIZES, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import EARLY_READS, DepthStack, depth_stack
 
+from . import bands
 from .cached import copied
 from .patching import patch_depth_coherence
 from .slope_null import Mean
@@ -476,6 +478,7 @@ def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
     g, d = attnres_adam()
     rules_ = parameterize(d, ADAM)
     reads = {}
+    tests = 3       # each run's read against its prediction, and the two runs' ratio
     for blocks in (2, 8):
         torch.manual_seed(0)
         model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), {"width": 1, "depth": blocks / 2}, {"stack": 2}))
@@ -483,10 +486,14 @@ def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
         _, rec = model(tokens, record=True)
         assert [t.shape[2] for t in rec["push"]] == list(range(2, blocks + 2))
         predicted = model.predicted_rms(16)
-        measured = [t.pow(2).mean().sqrt().item() for t in rec["read_out"]]
-        assert measured[0] == pytest.approx(predicted["read_out"][0], rel=0.15)
-        reads[blocks] = (measured[0], predicted["read_out"][0])
-    assert reads[8][0] / reads[2][0] == pytest.approx(reads[8][1] / reads[2][1], rel=0.1)
+        read = rec["read_out"][0].detach().double()
+        measured = read.pow(2).mean().sqrt().item()
+        units = read.pow(2).mean(dim=(0, 1)).numpy()        # per width coordinate: the weights are shared over positions
+        rel = bands.mean_rel(units, tests) / 2              # an RMS's relative band is half its mean square's
+        assert measured == pytest.approx(predicted["read_out"][0], rel=rel)
+        reads[blocks] = (measured, predicted["read_out"][0], rel)
+    ratio_rel = math.hypot(reads[8][2], reads[2][2])        # independent runs: the shared seed's correlation would only narrow it
+    assert reads[8][0] / reads[2][0] == pytest.approx(reads[8][1] / reads[2][1], rel=ratio_rel)
     assert reads[8][0] < 0.75 * reads[2][0]
 
 

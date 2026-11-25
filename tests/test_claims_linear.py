@@ -17,6 +17,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang.vocabulary import read_share
 from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
+from tests import bands
 from tests.cached import cache, deepcopy
 from tests.coherence import coherent
 from tests.patching import patch_claim
@@ -212,8 +213,8 @@ def test_coherent_init_identity_on_the_executed_linear():
     y = k * (W[:, i, :] * x).sum(-1)                                              # same formula, all samples
     mean = k * c * n * s ** 2
     second = k ** 2 * (c ** 2 * (n * 3 * s ** 4 + n * (n - 1) * s ** 4) + s ** 2 * n * sz ** 2)
-    assert abs(y.mean().item() - mean) < 0.01 * second ** 0.5
-    assert abs((y ** 2).mean().item() / second - 1) < 0.02
+    assert abs(y.mean().item() - mean) < bands.mean(y.numpy(), tests=2)
+    assert abs((y ** 2).mean().item() / second - 1) < bands.mean_rel((y ** 2).numpy(), tests=2)
 
 
 class _CoherentCtx(_Ctx):

@@ -448,6 +448,21 @@ CASES = [
     ("bare-tolerance", "tests/test_a.py",
      "from tensor_engine.sampling import draw\ndef test_x():\n    assert abs(draw() - 1) < 0.05\n",
      "from tensor_engine.sampling import draw\ndef test_x():\n    assert abs(draw() - 1) < 1e-9\n"),
+    # bare-tolerance: a hand-set z, relative slack or level inside a non-constant band; bands and round-off pass
+    ("bare-tolerance", "tests/test_a.py",
+     "import math\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n    se = xs.std() / math.sqrt(len(xs))\n"
+     "    assert abs(draw() - 1) < 5 * se\n",
+     "import math\nfrom tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
+     "    se = xs.std() / math.sqrt(len(xs))\n    assert abs(draw() - 1) < bands.z(2) * se\n"),
+    ("bare-tolerance", "tests/test_a.py",
+     "from tensor_engine.sampling import draw\ndef test_x(want):\n    assert abs(draw() - want) < 0.02 * want\n",
+     "from tests.bands import mean\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
+     "    assert abs(draw() - xs.mean()) < mean(xs)\n"),
+    ("bare-tolerance", "tests/test_a.py",
+     "from scipy import stats\nfrom tensor_engine.sampling import draw\nZ = stats.norm.isf(0.0015)\n"
+     "def test_x(se):\n    assert abs(draw() - 1) < Z * se\n",
+     "import sys\nfrom tensor_engine.sampling import draw\nEPS = sys.float_info.epsilon\ndef test_x(x):\n"
+     "    assert abs(draw() - x) < 8 * EPS * max(1.0, abs(x)) and abs(draw() - x) < 1e-12 * x ** 0.5\n"),
     # float-equality: folded constants, membership, the absence default only in a single comparison
     ("float-equality", "tensor_engine/a.py",
      "import math\ndef f(x):\n    return x == float(1) or x == math.pi or x == 2 * 0.5 or x in (0.5, 1.0)\n",

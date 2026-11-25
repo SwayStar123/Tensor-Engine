@@ -20,6 +20,7 @@ from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES,
                                   CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph, total_size
+from tests import bands
 from tests.patching import patch_claim
 from tests.coherence import coherent
 
@@ -409,7 +410,7 @@ def test_coherent_contract_identity_on_the_executed_contract():
     assert torch.allclose(scores, factor * (a * b).sum(-1), rtol=1e-12)
     rho = gq * gk * s ** 2 * din                            # E[a_c b_c] = gq gk s^2 E||x||^2
     mean = factor * d * rho
-    assert abs(scores.mean().item() / mean - 1) < 0.02
+    assert abs(scores.mean().item() / mean - 1) < bands.mean_rel(scores)
     assert (scores ** 2).mean().item() >= mean ** 2
 
 
@@ -545,7 +546,9 @@ def test_self_contraction_second_moment_and_cauchy_schwarz():
             z = (torch.randint(0, 2, (N, 1, d), generator=gen).double() * 2 - 1) * s
         Sqq = contract(z, z, 1, factor)[:, 0, 0]
         exact = factor ** 2 * (d ** 2 * s ** 4 + d * (kappa - 1) * s ** 4)
-        assert math.isclose(Sqq.pow(2).mean().item(), exact, rel_tol=2e-2), kind
+        sq = Sqq.pow(2)
+        rounding = N * torch.finfo(sq.dtype).eps        # the constant Rademacher square has no sampling spread
+        assert math.isclose(sq.mean().item(), exact, rel_tol=bands.mean_rel(sq, tests=2) + rounding), kind
 
 
 # ----- `contract_init_forward`, conditional on the block's input (T14 part C) --------------------------------------
@@ -609,7 +612,7 @@ def test_conditional_contract_identity_reduces_to_independent_rows(seed):
     S, nq, nk = _gaussian_scores(n, d, seed, f=f, same_input=False)
     mean, se = _mean_and_se(S ** 2)
     assert abs(mean - f ** 2 * d * n ** 2) < 4 * se
-    assert abs(_correlation(nq, nk)) < 0.015
+    assert abs(_correlation(nq, nk)) < bands.correlation(nq.numel(), 0.0)[1]
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])

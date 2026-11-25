@@ -7,6 +7,7 @@ import itertools
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -24,12 +25,14 @@ from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.torch_model import GraphModel, Shape
+from tests import bands
 from tests.cached import cache
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
 
 
 VOCAB = 4096
+SEEDS = 8       # draws of the weights behind an executed statistic: its band is read from their spread
 # the executed growths a lineage reading misses, by graph (tests/known_misses.py)
 GROWTH_MISSES = listed("lineage growth")
 
@@ -312,6 +315,11 @@ def _measured_rms(model, batch: int = 512, positions: int = 8) -> dict[str, list
     return out
 
 
+def _agrees(errors, tests: int = 1, bias: float = 0.0) -> None:
+    """The mean of the per-draw relative errors of a mean square is ``bias`` within its band."""
+    assert abs(np.mean(errors) - bias) <= bands.mean(errors, tests), errors
+
+
 def _gelu(x: float) -> float:
     return 0.5 * x * (1 + math.erf(x / math.sqrt(2)))
 
@@ -350,8 +358,11 @@ def test_a_scalar_function_of_one_tensor_has_its_gaussian_init_moment(body, op, 
     rms_c, rho_c = scalar.moments((1.3, 0.4), model.ctx, lambda o: 1.0)
     assert rms_c == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, 1.3, kinks + (0.0,))), rel=1e-12)
     assert rho_c == pytest.approx(_gaussian_pair(f, 1.3, 0.4, kinks + (0.0,)), rel=1e-5)
-    measured = _measured_rms(model)[op][0]
-    assert abs(measured / rms - 1) < 0.1, (measured, rms)
+    measured = []
+    for seed in range(SEEDS):
+        torch.manual_seed(seed)
+        measured.append((_measured_rms(_model(traced, derivation).double())[op][0] / rms) ** 2 - 1)
+    _agrees(measured)
     with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
@@ -394,6 +405,12 @@ def _relu_squared_transformer():
     return g
 
 
+def _relu_squared_model(graph, derivation):
+    return GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                      Shape({"vocab": 64, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256},
+                            {"width": 1.0, "depth": 1.0}, {"stream": 2})).double()
+
+
 def test_relu_squared_as_a_product_has_the_exact_init_moment():
     """mul(relu(u), relu(u)) is relu(u)^2: E[relu(z)^4] = 3/2 r^4 for z ~ N(0, r^2) (claims.MUL_FORWARD's E[u^2]^2 would
     give 1/4 r^4), per layer, as executed (its first-step rejection is tested on a traced relu(a) * relu(a))."""
@@ -402,15 +419,18 @@ def test_relu_squared_as_a_product_has_the_exact_init_moment():
     assert str(found) == _correlated("act_squared", "mul", "act", "act", "W_up")
     derivation = derive_for(graph, ADAM)
     torch.manual_seed(0)
-    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
-                       Shape({"vocab": 64, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256},
-                             {"width": 1.0, "depth": 1.0}, {"stream": 2})).double()
+    model = _relu_squared_model(graph, derivation)
     assert model.scalar_maps["act_squared"].source.name == "W_up"
     predicted = model.predicted_rms(8)
-    measured = _measured_rms(model)
-    for layer, (z, rms) in enumerate(zip(predicted["W_up"], predicted["act_squared"])):
+    for z, rms in zip(predicted["W_up"], predicted["act_squared"]):
         assert rms == pytest.approx(math.sqrt(1.5) * z ** 2, rel=1e-12)
-        assert abs(measured["act_squared"][layer] / rms - 1) < 0.1, (layer, measured["act_squared"][layer], rms)
+    errors = []
+    for seed in range(SEEDS):
+        torch.manual_seed(seed)
+        measured = _measured_rms(_relu_squared_model(graph, derivation))["act_squared"]
+        errors.append([(m / rms) ** 2 - 1 for m, rms in zip(measured, predicted["act_squared"])])
+    for layer_errors in zip(*errors):
+        _agrees(layer_errors, tests=len(predicted["act_squared"]))
 
 
 @pytest.mark.parametrize("build", [

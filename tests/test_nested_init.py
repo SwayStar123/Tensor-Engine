@@ -14,6 +14,7 @@ from experiments.release.config import RunConfig
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
+from tests import bands
 from tests.test_init_law import Convolutions
 
 SEED = 5
@@ -96,11 +97,11 @@ def test_tile_generators_use_the_full_key_and_tiles_are_independent():
     big = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED, "w")
     other = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED + 1, "w")
     tiles = [big[i * TILE:(i + 1) * TILE, j * TILE:(j + 1) * TILE].flatten() for i in range(4) for j in range(4)]
-    bound = 4 / TILE
     pairs = [(a, b) for a, b in zip(tiles, tiles[1:])] + [(tiles[0], other[:TILE, :TILE].flatten())]
+    pairs.append((big.flatten(), other.flatten()))
     for a, b in pairs:
-        assert abs(torch.corrcoef(torch.stack([a, b]))[0, 1]) <= bound
-    assert abs(torch.corrcoef(torch.stack([big.flatten(), other.flatten()]))[0, 1]) <= 4 / big.numel() ** 0.5
+        low, high = bands.correlation(a.numel(), tests=len(pairs))     # independent tiles: r over n iid pairs, rho = 0
+        assert low <= torch.corrcoef(torch.stack([a, b]))[0, 1] <= high
 
 
 @pytest.mark.parametrize("law", ["gaussian", "uniform"])

@@ -6,6 +6,7 @@ import torch
 from tensor_engine import latent as latent_module
 from tensor_engine.latent import TOLERANCE, mixed_law
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
+from tests import bands
 from tests.first_step_mhc_cases import _assert_listed_misses, _predict
 
 
@@ -43,6 +44,7 @@ def test_mixed_law_reads_a_shared_sigmoid_gate_scale():
         return GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(value), k, True, x)
     mixed = mixed_law([law(float(v)) for v in scale for _ in range(group)])
     rng = np.random.default_rng(2)
-    sampled = float(np.mean(scale) * np.abs((rng.standard_normal((100000, k))
-                                             * rng.standard_normal((100000, k))).sum(1)).mean())
-    assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.01)
+    sums = np.abs((rng.standard_normal((100000, k)) * rng.standard_normal((100000, k))).sum(1))
+    sampled = float(np.mean(scale) * sums.mean())
+    # `scale` is common to both sides: the Monte Carlo spread is that of the iid |sums|
+    assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=bands.mean_rel(sums))

@@ -795,16 +795,22 @@ def test_executed_soap_first_step_counts_rotated_entries():
         S = transform_named("soap").execute(G, {}, 1, (0.9, 0.99), 1e-9)
         assert abs(S.pow(2).sum().item() - r) < 1e-4
     # flat spectrum of rank r: G = U V^T, a repeated singular value; between r and r^2 rotated entries
-    many = 0
+    many, flat_eps = 0, 1e-9
     for r in (2, 3, 4):
         U, V = _semi_orthogonal(m, r, 30 + r), _semi_orthogonal(n, r, 40 + r)
         G = U @ V.T
         state = {}
-        S = transform_named("soap").execute(G, state, 1, (0.9, 0.99), 1e-9)
+        S = transform_named("soap").execute(G, state, 1, (0.9, 0.99), flat_eps)
         R = state["QL"].T @ G @ state["QR"]
-        count = int((R.abs() > 1e-6).sum())
+        magnitude = R.abs()
+        counted = magnitude > 1e-6
+        count = int(counted.sum())
         assert r <= count <= r * r
-        assert abs(S.pow(2).sum().item() - count) < 1e-3
+        # Phi(R)^2 = (|R| / (|R| + eps))^2 lies within 2 eps / |R| of 1, and below min(1, (|R| / eps)^2) on the uncounted ones;
+        # the rotated product S = QL Phi QR^T adds float64 round-off of (m + n) ulps per squared entry
+        truncation = (2 * flat_eps / magnitude[counted]).sum() + ((magnitude[~counted] / flat_eps) ** 2).clamp(max=1.0).sum()
+        roundoff = 2 * (m + n) * count * torch.finfo(torch.float64).eps
+        assert abs(S.pow(2).sum().item() - count) <= truncation.item() + roundoff
         many = max(many, count - r)
     assert many > 0                                           # unpaired bases occur: more than r entries
 

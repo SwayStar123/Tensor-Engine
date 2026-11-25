@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import DerivationError, Mono
+from tests import bands
 from .patching import patch_depth_coherence
 from .prenorm_scaffolding import PrenormStack, adam_rules, derive_adam, loglog_slope, mean_square
 
@@ -65,7 +66,11 @@ def test_prop_alignment_alpha_statement(monkeypatch):
         derive_adam("1/2")
 
 
+SEEDS = 8       # replicates of each measured slope (seeds 0 and 1 are the committed pair)
+
+
 def _measure(n, L, alpha, seeds=2, steps=3, tied=False):
+    """One row of statistics per seed."""
     rows = []
     for seed in range(seeds):
         net = PrenormStack(n, L, alpha, seed, tied=tied)
@@ -79,7 +84,7 @@ def _measure(n, L, alpha, seeds=2, steps=3, tied=False):
                      "db1": np.mean([mean_square(db[1]) for db in dec["db"]]),
                      "db2": np.mean([mean_square(p) for p in P]),
                      "cross": (mean_square(sum(P)) - diag) / diag})
-    return {k: float(np.mean([r[k] for r in rows])) for k in rows[0]}
+    return rows
 
 
 @pytest.mark.parametrize("alpha", ["1", "1/2"])
@@ -88,15 +93,23 @@ def test_trained_stack_has_the_engine_exponents(alpha):
     blocks and final), the base-point stream and the blocks' prop changes are O(1) in width and in depth; the blocks' own
     (shared, local) changes are O(1) at alpha = 1 and O(L^-1) in mean square at alpha = 1/2."""
     widths, depths = (32, 64, 128), (2, 4, 8, 16)
-    by_w = [_measure(n, 4, alpha) for n in widths]
-    by_d = [_measure(64, L, alpha) for L in depths]
+    by_w = [_measure(n, 4, alpha, seeds=SEEDS) for n in widths]
+    by_d = [_measure(64, L, alpha, seeds=SEEDS) for L in depths]
+    keys = ("sL", "s_avg", "xL", "db2", "s_max", "x_max", "db0", "db1")
+    tests = len(keys) * 2                                       # one banded slope per key and axis
+
+    def slopes(xs, rows, key):          # one slope per seed (seed k of every size is one replicate)
+        return np.array([loglog_slope(xs, [r[k][key] for r in rows]) for k in range(SEEDS)])
+
+    def conforms(values, exponent):
+        return abs(values.mean() - exponent) < bands.mean(values, tests=tests)
     for key in ("sL", "s_avg", "xL", "db2", "s_max", "x_max"):
-        assert abs(loglog_slope(widths, [r[key] for r in by_w])) < 0.5, (key, by_w)
-        assert abs(loglog_slope(depths, [r[key] for r in by_d])) < 0.5, (key, by_d)
+        assert conforms(slopes(widths, by_w, key), 0), key
+        assert conforms(slopes(depths, by_d, key), 0), key
     own_depth = -1.0 if alpha == "1/2" else 0.0
     for key in ("db0", "db1"):
-        assert abs(loglog_slope(widths, [r[key] for r in by_w])) < 0.5, (key, by_w)
-        assert abs(loglog_slope(depths, [r[key] for r in by_d]) - own_depth) < 0.4, (key, by_d)
+        assert conforms(slopes(widths, by_w, key), 0), key
+        assert conforms(slopes(depths, by_d, key), own_depth), key
 
 
 def test_propagated_change_cross_terms():
@@ -105,8 +118,8 @@ def test_propagated_change_cross_terms():
     blocks and of order L - 1 (the coherent reading) for tied blocks."""
     L = 8
     for alpha in ("1", "1/2"):
-        indep = _measure(64, L, alpha)["cross"]
-        tied = _measure(64, L, alpha, tied=True)["cross"]
+        indep = np.mean([r["cross"] for r in _measure(64, L, alpha)])
+        tied = np.mean([r["cross"] for r in _measure(64, L, alpha, tied=True)])
         assert abs(indep) < 0.25 * (L - 1), (alpha, indep)
         assert tied > 0.5 * (L - 1), (alpha, tied)
         assert tied > 4 * abs(indep), (alpha, indep, tied)

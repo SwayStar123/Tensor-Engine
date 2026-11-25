@@ -33,6 +33,7 @@ from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
+from tests import bands
 from tests.cached import cache
 from tests.gaussian_blocks import randn_blocks
 from .quadrature import normal_grid
@@ -216,7 +217,9 @@ def test_tp4_limit_by_monte_carlo_matches_quadrature():
     # `rowZ_cov`: covariance of (Z^h, Z^h̄, Z^v) is [[|ξ|²/d, ⟨ξ,ξ̄⟩/d, 0], [., |ξ̄|²/d, 0], [0, 0, 1]]
     cov = cross / k
     want = torch.tensor([[_gram(XI, XI), c, 0], [c, _gram(XI_BAR, XI_BAR), 0], [0, 0, 1]], dtype=D)
-    assert torch.allclose(cov, want, atol=5e-3)
+    # Gaussian rows: Var(Z_i Z_j) = want_ii want_jj + want_ij^2 per sample, six distinct entries
+    band = bands.z(tests=6) * torch.sqrt((want.diagonal()[:, None] * want.diagonal()[None, :] + want ** 2) / k)
+    assert ((cov - want).abs() <= band).all()
 
 
 # ----- training_step_ntk_contrast ----------------------------------------------------------------------------
@@ -226,13 +229,17 @@ def test_ntk_feature_change_vanishes():
     seeds = range(20)
     ntk, mup = [], []
     for n in WIDTHS:
-        ntk.append(np.mean([float(((r["hb1"] - r["hb0"]) ** 2).mean()) for r in
-                            (_ntk(n, 7000 * n + s, "tanh") for s in seeds)]))
-        mup.append(np.mean([float(((r["hb1"] - r["hb0"]) ** 2).mean()) for r in
-                            (_mup(n, 7000 * n + s, "tanh") for s in seeds)]))
+        ntk.append(np.array([float(((r["hb1"] - r["hb0"]) ** 2).mean()) for r in
+                             (_ntk(n, 7000 * n + s, "tanh") for s in seeds)]))
+        mup.append(np.array([float(((r["hb1"] - r["hb0"]) ** 2).mean()) for r in
+                             (_mup(n, 7000 * n + s, "tanh") for s in seeds)]))
     ns = np.array(WIDTHS, dtype=float)
-    assert -1.15 < _slope(ns, ntk) < -0.85, ntk
-    assert abs(_slope(ns, mup)) < 0.05, mup
+    assert -1.15 < _slope(ns, [d.mean() for d in ntk]) < -0.85, ntk
+    # the slope is linear in log of the width means: its spread is the weighted spread of their relative bands
+    x = np.log(ns)
+    weights = (x - x.mean()) / np.sum((x - x.mean()) ** 2)
+    band = math.sqrt(sum((w * bands.mean_rel(d)) ** 2 for w, d in zip(weights, mup)))
+    assert abs(_slope(ns, [d.mean() for d in mup])) < band, mup
 
 
 # ----- the engine ---------------------------------------------------------------------------------------------

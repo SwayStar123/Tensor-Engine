@@ -27,11 +27,14 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.probes import tested_use_noncancellation as action_noncancellation
 from tensor_engine.calculus import Elementwise
 
+from tests import bands
+
 from .gaussian_blocks import randn_blocks
 
 D = torch.float64
 BETAS = (0.9, 0.999)
 SEEDS = (0, 1, 2)
+DRAWS = 32      # independent tested vectors of the Gaussian joint law's action (its replicates)
 
 
 # ----- the model's quantities (mirrors Proofs/AdamPositions/Defs.lean) ---------------------------------------------
@@ -121,8 +124,9 @@ def test_average_over_coordinates_converges_with_the_exact_error(kind):
         acts, _ = run_actions(A, gs, q, n, trials=3000, eps=1e-13, seed=seed)
         mu = np.array([math.sqrt(2 / math.pi) * pos_gamma(A, g, q) / math.sqrt(pos_var(A, g)) for g in gs])
         want = (gram(A)[q, q] - mu ** 2) / n
-        errs.append((((acts / n - mu) ** 2).mean(0) / want).mean())
-    assert abs(np.mean(errs) - 1) < 0.06, errs
+        errs.append((((acts / n - mu) ** 2) / want).mean(1))      # per trial (independent), rows averaged
+    errs = np.concatenate(errs)
+    assert abs(errs.mean() - 1) < bands.mean(errs), errs.mean()
 
 
 # ----- Adam with damping ---------------------------------------------------------------------------------------------
@@ -139,16 +143,17 @@ def test_damped_adam_is_below_the_sign_and_matches_its_exact_form(eps_rel):
     g = gs[0]
     w, gam, S = pos_var(A, g), pos_gamma(A, g, q), gram(A)[q, q]
     eps = eps_rel * math.sqrt(w)
-    ratios = []
+    squares, forms = [], []
     for seed in SEEDS:
         acts, terms = run_actions(A, g[None, :], q, n, trials=3000, eps=eps, seed=seed)
         mu = gam / w * coherent_mean(eps, w)
-        want = n * (n - 1) * mu ** 2 + n * terms.mean()       # exact form with the measured E (x s)^2
-        ratios.append((acts ** 2).mean() / want)
+        squares.append(acts[:, 0] ** 2)
+        forms.append(n * (n - 1) * mu ** 2 + n * terms[:, 0])   # exact form with the measured E (x s)^2
         assert (acts ** 2).mean() <= 1.04 * sign_second_moment(A, g, q, n)         # the sign is the most coherent
         assert mu >= 0 and abs(mu) <= math.sqrt(2 / math.pi) * abs(gam) / math.sqrt(w) + 1e-12
         assert coherent_mean(eps, w) >= math.sqrt(2 / math.pi) * math.sqrt(w) - eps - 1e-12
-    assert abs(np.mean(ratios) - 1) < 0.06, ratios
+    squares, forms = np.concatenate(squares), np.concatenate(forms)
+    assert abs(squares.mean() / forms.mean() - 1) < bands.ratio(squares, forms), squares.mean() / forms.mean()
 
 
 @pytest.mark.parametrize("input_scale", [1.0, 3.0])
@@ -186,8 +191,9 @@ def test_linear_step_exact_second_moment_scales_with_inputs_and_epsilon(a_scale,
         x = rng.standard_normal((8000, n, A.shape[1])) @ A.T
         G = x @ g
         linear_action = (x[:, :, q] * (G / eps)).sum(axis=1)
-        ratios.append(np.mean(linear_action ** 2) / want)
-    assert np.mean(ratios) == pytest.approx(1, rel=0.04)
+        ratios.append(linear_action ** 2 / want)
+    ratios = np.concatenate(ratios)
+    assert abs(ratios.mean() - 1) < bands.mean(ratios), ratios.mean()
 
 
 def test_linear_step_scale_laws_and_engine_epsilon_cancel_gradient_scale():
@@ -228,19 +234,18 @@ def test_shipped_adam_action_matches_summed_outer_product_reference():
 
 def test_equicorrelated_peff_saturates():
     rho, n = 0.1, 256
-    measured, formula = [], []
+    measured, formula, rtol = [], [], []
     for K in (2, 8, 32, 128):
         A = equicorr(K, rho)
         g = np.ones((1, K))
-        mus = []
-        for seed in SEEDS:
-            acts, _ = run_actions(A, g, 0, n, trials=1500, eps=1e-13, seed=seed, chunk=100)
-            mus.append(acts.mean() / n)
-        mu = np.mean(mus)
+        actions = np.concatenate([run_actions(A, g, 0, n, trials=1500, eps=1e-13, seed=seed, chunk=100)[0][:, 0]
+                                  for seed in SEEDS]) / n
+        mu = actions.mean()
         measured.append((2 / math.pi) * gram(A)[0, 0] / mu ** 2)      # P_eff = (2/pi) S_qq / mu^2
         formula.append(K / (1 + (K - 1) * rho))
+        rtol.append((1 - bands.mean_rel(actions, tests=4)) ** -2 - 1)  # mu's relative band h through mu^-2: worst case
         assert abs(peff(A, g[0], 0) - formula[-1]) < 1e-9
-    assert np.allclose(measured, formula, rtol=0.12), (measured, formula)
+    assert np.allclose(measured, formula, rtol=rtol, atol=0), (measured, formula)
     assert formula[-1] < 1 / rho and formula[-1] > 0.9 / rho * (1 - 0.1)       # K = 128 is within ~7% of the cap
 
 
@@ -254,14 +259,20 @@ def test_engine_exponent_reading_matches_measured_gain(p):
     fi = Mono.of(width=1)
     terms = rules.update_gains(fi, fi, "sign", Mono.of(width=p))
     engine = max(t.get("width") for t in terms)
-    rms = []
+    rms, exact, half = [], [], []
     for n in widths:
         K = max(1, round(n ** float(p)))
         A, gs = np.eye(K), np.ones((2, K))
         acts, _ = run_actions(A, gs, 0, n, trials=400, eps=1e-13, seed=0, chunk=100)
-        rms.append(math.sqrt((acts ** 2).mean()))
-    slope = np.polyfit(np.log(widths), np.log(rms), 1)[0]
-    assert abs(slope - float(engine)) < 0.12, (slope, engine)
+        squares = (acts ** 2).mean(1)                                  # per trial (independent), rows averaged
+        rms.append(math.sqrt(squares.mean()))
+        exact.append(math.sqrt(sign_second_moment(A, gs[0], 0, n)))
+        half.append(bands.mean_rel(squares) / 2)                       # of log rms
+    x = np.log(widths)
+    weight = (x - x.mean()) / ((x - x.mean()) ** 2).sum()              # the slope as a combination of the log rms
+    slope = np.polyfit(x, np.log(rms), 1)[0]
+    finite_size = abs(np.polyfit(x, np.log(exact), 1)[0] - float(engine))   # the exact formula's slope at these widths
+    assert abs(slope - float(engine)) < math.hypot(*(weight * half)) + finite_size, (slope, engine)
 
 
 # ----- structure: Cauchy-Schwarz and the size certificate ---------------------------------------------------------
@@ -300,10 +311,11 @@ def test_tested_use_action_can_cancel_despite_positive_adam_pairing():
 
 def test_gaussian_joint_law_retains_a_quantitative_tested_use_action():
     """The independent-Gaussian action follows n + n^2/P, including its fluctuation floor."""
-    ratios = []
-    for seed in SEEDS:
+    configs = ((8, 512), (128, 2048), (2048, 4096))
+    ratios, measured = [], {config: [] for config in configs}
+    for seed in range(DRAWS):                       # the tested vector is shared by a draw's trials: one replicate
         generator = torch.Generator().manual_seed(seed)
-        for positions_count, width in ((8, 512), (128, 2048), (2048, 4096)):
+        for positions_count, width in configs:
             trials = 256
             tested = torch.randn(width, dtype=D, generator=generator)
             other_sum = math.sqrt(positions_count - 1) * torch.randn(
@@ -311,11 +323,13 @@ def test_gaussian_joint_law_retains_a_quantitative_tested_use_action():
             gradient = tested + other_sum
             update = gradient.sign()
             actions = update @ tested
-            empirical = actions.square().mean()
             theoretical = (width * (1 - 2 / (math.pi * positions_count))
                            + (2 / math.pi) * width**2 / positions_count)
-            assert empirical == pytest.approx(theoretical, rel=0.2)
-            ratios.append(float(action_noncancellation(update, tested, positions_count)))
+            measured[positions_count, width].append(float(actions.square().mean()) / theoretical)
+            if seed in SEEDS:
+                ratios.append(float(action_noncancellation(update, tested, positions_count)))
+    for config, values in measured.items():
+        assert abs(np.mean(values) - 1) < bands.mean(values, tests=len(configs)), config
     assert min(ratios) > 0.55
     assert max(ratios) < 1.15
 

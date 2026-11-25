@@ -31,6 +31,7 @@ from tensor_engine import SGD, Graph, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (NORM_L2_GAUGE, NORM_MLP_INIT_EPS0, NORM_MLP_EXECUTED_LIMITS, NORM_MLP_GRADIENT_IS_DERIVATIVE,
                                   NORM_MLP_INIT_SCALE, NORM_MLP_T_STEPS_EXECUTED, NORM_MLP_T_STEPS_LIMIT, NORM_MLP_TANH_LOGISTIC, NORM_MLP_INIT_BACKWARD_ATTAINED)
 
+from tests import bands
 from .quadrature import gauss_avg
 from .tp_helpers import _limit_m
 
@@ -378,12 +379,13 @@ def test_norm_output_scale_in_the_limit():
 def test_init_scale():
     """`norm_mlp_init_scale`: mu*_0 = E tanh(Z)², Z ~ N(0, 1) (Gauss-Hermite), against the Monte Carlo limit and a wide run."""
     exact = gauss_avg(lambda z: np.tanh(z) ** 2, 1.0, nodes=80)
-    T = 1
+    sigma = math.sqrt(gauss_avg(lambda z: np.tanh(z) ** 4, 1.0, nodes=80) - exact ** 2)
+    T, samples, width, seeds = 1, 40_000, 1024, 12
     L = Lay(T)
-    lim = _limit(T)
-    assert abs(lim[L.mu(0)] - exact) < 0.01
-    vals = [_run(T, 1024, torch.Generator().manual_seed(s))[1][L.mu(0)] for s in range(4)]
-    assert abs(np.mean(vals) - exact) < 0.01
+    lim = _limit(T, samples=samples)
+    assert abs(lim[L.mu(0)] - exact) < bands.gaussian_mean(samples, sigma, tests=2)
+    vals = [_run(T, width, torch.Generator().manual_seed(s))[1][L.mu(0)] for s in range(seeds)]
+    assert abs(np.mean(vals) - exact) < bands.gaussian_mean(seeds * width, sigma, tests=2)    # rows of A 1 are iid N(0, 1)
 
 
 def test_l2_norm_is_rms_over_sqrt_n():

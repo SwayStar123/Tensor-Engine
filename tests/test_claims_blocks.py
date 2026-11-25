@@ -85,6 +85,7 @@ from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEAD
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
+from . import bands
 from .gaussian_blocks import randn_blocks
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -150,16 +151,17 @@ def test_ratio_limit_and_chebyshev(d):
     ms, avg = np.array(ms), np.array(avg)
     # E (ms - 1)^2 = 2/(d m): the Lean statement `Limits.layer_concentration`, rectangular
     var = np.mean((ms - 1) ** 2)
-    assert var == pytest.approx(2 / (d * m), rel=0.08)
-    assert avg.mean() == pytest.approx(d, rel=0.02)            # the limit is d, the independent-matrix prediction is 0
+    # ms - 1 is chi^2_(d m) / (d m) - 1: kurtosis 3 + 12 / (d m); avg = d ms exactly, ms the mean of d m iid chi^2_1
+    assert var == pytest.approx(2 / (d * m), rel=bands.second_moment_rel(trials, 3 + 12 / (d * m), tests=4))
+    assert avg.mean() == pytest.approx(d, rel=bands.second_moment_rel(trials * d * m, 3, tests=4))  # not 0 (independent)
     for eps in (0.5, 1.0):
         bound = 2 * d / (eps ** 2 * m)                         # proved: P(|avg - d| >= eps) <= 2 d / (eps^2 m)
-        assert np.mean(np.abs(avg - d) >= eps) <= bound + 3 * math.sqrt(bound / trials)
+        assert np.mean(np.abs(avg - d) >= eps) <= bound + bands.proportion(trials, bound, tests=4)
 
 
 @pytest.mark.parametrize("rho", [0.25, 1.0, 4.0])
 def test_tp_gaussian_matrix_ratio(rho):
-    n_in, seeds = 3000, 8
+    n_in, seeds = 3000, 16
     n_out = int(rho * n_in)
     mean, second, hidden = [], [], []
     for s in range(seeds):
@@ -177,11 +179,13 @@ def test_tp_gaussian_matrix_ratio(rho):
         del w
         fm.append(z.mean().item())
         fs.append((z ** 2).mean().item())
-    assert np.mean(hidden) == pytest.approx(1.0, rel=0.05)
-    assert np.mean(mean) == pytest.approx(rho, rel=0.05)               # the Ż coefficient is the ratio
-    assert np.mean(second) == pytest.approx(rho + rho ** 2, rel=0.08)  # Ż part rho, Gaussian part rho (1 + rho) ...
-    assert np.mean(fm) == pytest.approx(np.mean(mean), rel=0.06)
-    assert np.mean(fs) == pytest.approx(np.mean(second), rel=0.1)
+    # y has n_out iid N(0, 1) entries per seed; the other statistics' spread is read off the seeds (independent draws)
+    assert np.mean(hidden) == pytest.approx(1.0, rel=bands.second_moment_rel(seeds * n_out, 3, tests=5))
+    assert np.mean(mean) == pytest.approx(rho, rel=bands.mean_rel(np.array(mean), tests=5))        # the Ż coefficient is the ratio
+    # Ż part rho, Gaussian part rho (1 + rho) ...
+    assert np.mean(second) == pytest.approx(rho + rho ** 2, rel=bands.mean_rel(np.array(second), tests=5))
+    assert np.mean(fm) == pytest.approx(np.mean(mean), abs=bands.mean(np.array(fm) - np.array(mean), tests=5))
+    assert np.mean(fs) == pytest.approx(np.mean(second), abs=bands.mean(np.array(fs) - np.array(second), tests=5))
 
 
 @pytest.mark.parametrize("m,p", [(16, 64), (64, 16), (32, 32)])
@@ -189,13 +193,16 @@ def test_transpose_reuse_rectangular(m, p):
     # z = W W^T dy, W p x m iid N(0, 1): E ms(z) / ms(dx) = m^2/p + m + (mu4/s^4 - 2) m / p with mu4 = 3
     g = gen(m * 1000 + p)
     dy = torch.randn(p, generator=g, dtype=D)
-    ratios = []
+    ms_z, ms_dx = [], []
     for _ in range(3000):
         w = torch.randn(p, m, generator=g, dtype=D)
         dx = w.T @ dy
         z = w @ dx
-        ratios.append(((z ** 2).mean() / (dx ** 2).mean()).item())
-    assert np.mean(ratios) == pytest.approx(m * m / p + m + m / p, rel=0.1)
+        ms_z.append((z ** 2).mean().item())
+        ms_dx.append((dx ** 2).mean().item())
+    # the ratio of the expectations: a mean of per-draw ratios carries the O(1/m) Jensen bias of the random ms(dx)
+    ms_z, ms_dx = np.array(ms_z), np.array(ms_dx)
+    assert ms_z.mean() / ms_dx.mean() == pytest.approx(m * m / p + m + m / p, rel=bands.ratio_rel(ms_z, ms_dx))
     # the engine's exponents: the coherent part fan_in - fan_out/2 and the CLT part fan_in/2 (one width axis n; the
     # ratio p/m is a constant and does not enter the exponent)
     n = Mono.of(n=1)
@@ -222,6 +229,10 @@ def test_class_adjoint_identity_exact_general_program(d_out, d_in):
 def _gauss_expect(f) -> float:
     nodes, weights = normal_nodes(80)
     return float(np.sum(weights * f(nodes)))
+
+
+def _torch_gauss_expect(f) -> float:
+    return _gauss_expect(lambda x: f(torch.as_tensor(x)).numpy())
 
 
 @pytest.mark.parametrize("name,act,dact", [
@@ -271,9 +282,11 @@ def test_rect_witness_attains_the_coherent_gain(d_out, d_in):
         built.append((y ** 2).mean().item())
     fan_in, fan_out = m * d_in, m * d_out
     gain = kappa ** 2 * fan_in * (fan_in / fan_out) * np.mean(built)
-    assert np.mean(built) == pytest.approx(d_out / d_in, rel=0.05)            # ms of the transposed input
-    assert gain == pytest.approx(1.0, rel=0.05)                               # the bound's constant, exact
-    assert np.mean(means) == pytest.approx(1.0, rel=0.05)                     # the executed Ż term is 1 (independence: 0)
+    # y has m dI iid N(0, dO / dI) entries per trial and mean(z) = (dI / dO) ms(y) exactly: one relative band for all three
+    band = bands.second_moment_rel(trials * m * d_in, 3, tests=3)
+    assert np.mean(built) == pytest.approx(d_out / d_in, rel=band)            # ms of the transposed input
+    assert gain == pytest.approx(1.0, rel=band)                               # the bound's constant, exact
+    assert np.mean(means) == pytest.approx(1.0, rel=band)                     # the executed Ż term is 1 (independence: 0)
 
 
 @pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
@@ -282,7 +295,7 @@ def test_rect_transposed_use_attains_the_coherent_gain(d_out, d_in):
     matrix's factor kappa = 1/sqrt(m dI). The transposed use has n_in = m dO, n_out = m dI and Ż term dO / dI, so its mean
     square equals kappa^2 n_in (n_in / n_out) ms(built part); dropping either factor (kappa^2 n_in = dO / dI, or
     n_in / n_out = dO / dI) changes the constant for dO != dI."""
-    m, trials = 150, 40
+    m, trials = 150, 120
     g = gen(23 * d_out + d_in)                                       # fixed seed
     n_in, n_out = m * d_out, m * d_in                                # of the transposed use
     kappa = 1 / math.sqrt(n_out)
@@ -294,11 +307,13 @@ def test_rect_transposed_use_attains_the_coherent_gain(d_out, d_in):
         means.append(z.mean().item())
         built.append((y ** 2).mean().item())
     gain = kappa ** 2 * n_in * (n_in / n_out) * np.mean(built)
-    assert np.mean(means) ** 2 == pytest.approx(gain, rel=0.05)
-    assert gain == pytest.approx((d_out / d_in) ** 2, rel=0.05)
+    # y has n_in iid N(0, 1) entries per trial and mean(z) = (dO / dI) ms(y) exactly: both claims reduce to ms(y) = 1
+    band = bands.second_moment_rel(trials * n_in, 3, tests=2)
+    assert np.mean(means) ** 2 == pytest.approx(gain, rel=band)
+    assert gain == pytest.approx((d_out / d_in) ** 2, rel=band)
     if d_out != d_in:
         for dropped in (kappa ** 2 * n_in * np.mean(built), (n_in / n_out) * np.mean(built)):
-            assert np.mean(means) ** 2 != pytest.approx(dropped, rel=0.05)
+            assert np.mean(means) ** 2 != pytest.approx(dropped, rel=band)          # the same band is shown to detect
 
 
 @pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
@@ -308,7 +323,7 @@ def test_rect_mixed_input_stays_under_the_coherent_gain(d_out, d_in):
     (the coordinate means of kappa W x over the two halves, the noise contributing none) is mean(s) v, mean square
     mean(s)^2 ms(v) = 4 ms(v), strictly below the bound kappa^2 n_in (n_in / n_out) ms(built part) = mean(s^2) ms(v)
     = 5 ms(v) (Cauchy-Schwarz over the input coordinates is strict for a non-constant s)."""
-    m, trials = 150, 40
+    m, trials = 150, 160
     g = gen(17 * d_out + d_in)
     n_in, n_out = m * d_in, m * d_out
     kappa = 1 / math.sqrt(n_in)
@@ -326,8 +341,10 @@ def test_rect_mixed_input_stays_under_the_coherent_gain(d_out, d_in):
         built.append((y ** 2).mean().item())
     ms_v = half / n_out
     bound = kappa ** 2 * n_in * (n_in / n_out) * np.mean(built)
-    assert bound == pytest.approx(5 * ms_v, rel=0.1)
-    assert np.mean(zdot) == pytest.approx(4 * ms_v, rel=0.1)
+    # y_j = s_j kappa u_j, u_j ~ N(0, half) independent: the relative variance of mean(y^2) is 2 mean(s^4) / mean(s^2)^2 / n
+    kurtosis = 1 + 2 * (scale ** 4).mean().item() / (scale ** 2).mean().item() ** 2
+    assert bound == pytest.approx(5 * ms_v, rel=bands.second_moment_rel(trials * n_in, kurtosis, tests=2))
+    assert np.mean(zdot) == pytest.approx(4 * ms_v, rel=bands.mean_rel(np.array(zdot), tests=2))
     assert np.mean(zdot) < 0.9 * bound
 
 
@@ -347,7 +364,9 @@ def test_rect_ray_witness_on_inexact_sizes(ratio):
         exact_gap.append(abs(lhs - n_out / n_in * (torch.tanh(g1) * g1).mean().item()))
         means.append(lhs)
     assert max(exact_gap) < 1e-10
-    assert np.mean(means) == pytest.approx(ratio * _gauss_expect(lambda x: x * np.tanh(x)), rel=0.03)
+    # the trials are iid; n_out / n_in differs from the irrational ratio by the rounding of n_out
+    rel = bands.mean_rel(np.array(means)) + abs(n_out / n_in / ratio - 1)
+    assert np.mean(means) == pytest.approx(ratio * _gauss_expect(lambda x: x * np.tanh(x)), rel=rel)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -382,7 +401,9 @@ def test_attention_witness_matches_limit(dh, tau):
             for _ in range(2))
     # per-head rows are iid N(0, 1)
     rows = torch.cat([q.reshape(2, m, dh), k.reshape(2, m, dh)], 0).reshape(-1)
-    assert abs(rows.mean().item()) < 0.03 and rows.var().item() == pytest.approx(1.0, rel=0.03)
+    lo, hi = bands.variance_ratio(rows.numel(), tests=2)
+    assert abs(rows.mean().item()) < bands.gaussian_mean(rows.numel(), 1.0, tests=2)
+    assert lo < rows.var().item() < hi
     pw = _head_weights(q.reshape(1, 2, m, dh), k.reshape(1, 2, m, dh), tau)   # (1, S, S, m)
     stat = (pw[0, 1, 0, :] - 0.5) ** 2
     # the limit: one-head Gaussian expectation (Monte Carlo)
@@ -433,7 +454,10 @@ def test_random_stream_matches_limit(rho):
     runs = [_random_stream_run(dh, m, tau, rho, g) for _ in range(12)]
     stat = torch.cat([r[0] for r in runs])
     gram = torch.stack([r[1] for r in runs]).mean(0)
-    assert gram[0, 1].item() == pytest.approx(rho, abs=0.05) and gram[0, 0].item() == pytest.approx(1.0, abs=0.05)
+    # the Gram averages n iid products per run: Var(x0 x1) = 1 + rho^2 and Var(x0^2) = 2 (x0, x1 jointly N, corr rho)
+    entries = len(runs) * m * dh
+    assert gram[0, 1].item() == pytest.approx(rho, abs=bands.gaussian_mean(entries, math.sqrt(1 + rho ** 2), tests=2))
+    assert gram[0, 0].item() == pytest.approx(1.0, abs=bands.gaussian_mean(entries, math.sqrt(2), tests=2))
     lim = _random_stream_limit(dh, tau, rho, 600000, gen(71))
     # one run has m heads, but the runs share nothing: the 12 averages are independent
     avgs = torch.stack([r[0].mean() for r in runs])
@@ -574,7 +598,8 @@ def test_moe_expert_average():
     se = math.sqrt(stat.var().item() / m + lim.var().item() / 500000)
     assert abs(stat.mean().item() - lim.mean().item()) < 5 * se
     # the down projection reads every expert: ms(y) = ms(hidden) (down iid N(0, 1/h), ms of hat = mean over experts)
-    assert (y ** 2).mean().item() == pytest.approx((hat ** 2).mean().item() * 1.0, rel=0.15)
+    # given hat the n entries of y are iid N(0, ms(hat))
+    assert (y ** 2).mean().item() == pytest.approx((hat ** 2).mean().item() * 1.0, rel=bands.second_moment_rel(n, 3))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -607,15 +632,18 @@ def test_tp_limit_with_expansion_matches_finite_width(opt, lr):
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer)
     eps = 1e-12
+    seeds = 8
     traces = [LimitModel(g, d, rules, optimizer, base, base_lr=lr, base_eps=eps, virtual=256, sample=1024, seed=s)
-              .train(tokens, targets, 2) for s in range(2)]
+              .train(tokens, targets, 2) for s in range(seeds)]
     fins = [finite_trace(g, d, rules, optimizer, base, {"width": 64.0}, tokens, targets, 2, base_lr=lr,
                          base_eps=eps, seed=s)
-            for s in range(3)]
-    for key in [("h0", 0), ("h1", 0), ("h2", 0), ("W_out", 0)]:
-        lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)
-        fin = math.sqrt(sum(rms(f["values"][2][key] - f["values"][0][key]) ** 2 for f in fins) / 3)
-        assert abs(fin / lim - 1) < 0.08, (key, fin, lim)
+            for s in range(seeds)]
+    keys = [("h0", 0), ("h1", 0), ("h2", 0), ("W_out", 0)]
+    for key in keys:
+        lim = np.array([(t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces])
+        fin = np.array([rms(f["values"][2][key] - f["values"][0][key]) ** 2 for f in fins])
+        # the mean squares of the independent seeds: their ratio is 1 when the finite model follows the limit
+        assert abs(fin.mean() / lim.mean() - 1) < bands.ratio(fin, lim, tests=len(keys)), (key, fin.mean(), lim.mean())
 
 
 def _mqa_run(dh, m, tau, g):
@@ -657,7 +685,9 @@ def test_mqa_random_limit():
     # (2) the conditional limit varies with the keys by a Theta(1) amount: there is no deterministic limit
     assert limits.std() > 0.02
     assert avgs.std() > 0.02
-    assert avgs.std() == pytest.approx(limits.std(), rel=0.35)
+    # the spreads agree up to the head average's own noise e = avgs - limits (independent of the limits): it adds Var(e)
+    paired = bands.ratio_rel((avgs - avgs.mean()) ** 2, (limits - limits.mean()) ** 2)
+    assert np.var(avgs) / np.var(limits) == pytest.approx(1.0, rel=paired + np.var(avgs - limits) / np.var(limits))
     # tau = 0: all weights exactly 1/2 whatever the keys
     avg0, _ = _mqa_run(dh, m, 0.0, g)
     assert avg0 < 1e-30
@@ -688,9 +718,14 @@ def test_mqa_key_groups_random_limit(groups):
     avgs, limits = np.array(avgs), np.array(limits)
     assert np.abs(avgs - limits).max() < 0.025                               # the average of the conditional limits
     assert limits.std() > 0.01 and avgs.std() > 0.01                         # still random for a fixed number of key heads
-    assert avgs.std() == pytest.approx(limits.std(), rel=0.4)
+    # the spreads agree up to the head average's own noise e = avgs - limits (independent of the limits): it adds Var(e)
+    paired = bands.ratio_rel((avgs - avgs.mean()) ** 2, (limits - limits.mean()) ** 2, tests=2)
+    assert np.var(avgs) / np.var(limits) == pytest.approx(1.0, rel=paired + np.var(avgs - limits) / np.var(limits))
     single = np.array([_mqa_conditional_limit(torch.randn(2, dh, generator=g, dtype=D), tau, 20000, g) for _ in range(120)])
-    assert limits.std() == pytest.approx(single.std() / math.sqrt(groups), rel=0.4)   # Var(h) / G
+    # Var(h) / G: two independent samples of squared deviations
+    spread = math.hypot(bands.mean((limits - limits.mean()) ** 2, tests=2),
+                        bands.mean((single - single.mean()) ** 2, tests=2) / groups)
+    assert np.var(limits) == pytest.approx(np.var(single) / groups, abs=spread)
 
 
 @pytest.mark.parametrize("opt_name, lr", [("sgd", 0.5), ("adam", 0.02)])
@@ -773,14 +808,15 @@ def test_backward_head_average_converges():
     """Mean square of the gradient at the stream (a head average of a quadratic backward statistic) over m heads:
     its spread across draws shrinks like 1/sqrt(m) (a deterministic limit), consistent with `block_attention_backward`."""
     dh, tau = 3, 1.0
-    spreads, means = [], []
+    spreads, draws = [], []
     for m in (8, 128, 512):
         vals = np.array([_backward_stat(1, dh, m, tau, gen(100 * m + i))[0] for i in range(24)])
         spreads.append(vals.std() / vals.mean())
-        means.append(vals.mean())
+        draws.append(vals)
     assert spreads[2] < 0.3 * spreads[0]
     assert spreads[2] < 0.15
-    assert means[2] == pytest.approx(means[1], rel=0.2)
+    # two independent means of 24 draws; their O(1/m) bias difference is far below their spread
+    assert draws[2].mean() == pytest.approx(draws[1].mean(), abs=math.hypot(bands.mean(draws[2]), bands.mean(draws[1])))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -877,7 +913,7 @@ def test_training_limit_numeric_and_nondegenerate():
     S, dh, tau, eta, T = 2, 3, 1.0, 0.8, 0
     ys = torch.tensor([0.9, -0.6], dtype=D)
     g = gen(81)
-    vals = []
+    sq = []
     for _ in range(6):
         m = 600
         n = m * dh
@@ -886,7 +922,7 @@ def test_training_limit_numeric_and_nondegenerate():
             x[p, :, p] = math.sqrt(dh)
         x = x.reshape(S, n)
         xs, w0, ex = _executed_training(S, dh, m, tau, eta, ys, 1, g, stream=x)
-        vals.append(((ex[1]["v"][0, S - 1, :, 0] - ex[0]["v"][0, S - 1, :, 0]) ** 2).mean().item())
+        sq.append((ex[1]["v"][0, S - 1, :, 0] - ex[0]["v"][0, S - 1, :, 0]) ** 2)       # one value per head
     # Monte Carlo of the limit: rows iid N(0, 1); f*_p = E <u, o_p>_n = 0 for independent u
     N = 200000
     rq, rk, rv_ = (torch.randn(N, S, dh, generator=gen(5 + i), dtype=D) for i in range(3))
@@ -897,9 +933,13 @@ def test_training_limit_numeric_and_nondegenerate():
     ell = 0.0 - ys                                                              # f* = 0
     go = ell[None, :, None] * ru[:, None, :]
     gv = torch.einsum("npc,npq->nqc", go, pm)                                   # headDV
-    lim = ((eta * gv[:, S - 1, 0]) ** 2).mean().item()
+    lim_draws = (eta * gv[:, S - 1, 0]) ** 2
+    lim = lim_draws.mean().item()
     assert lim > 1e-3
-    assert np.mean(vals) == pytest.approx(lim, rel=0.2)
+    # the heads are asymptotically independent draws of one law, the limit is a Monte Carlo of the same law
+    heads = torch.cat(sq).detach().numpy()
+    band = math.hypot(bands.mean(heads), bands.mean(lim_draws.detach().numpy()))
+    assert heads.mean() == pytest.approx(lim, abs=band)
 
 
 def test_training_witness_attention_moves():
@@ -910,7 +950,7 @@ def test_training_witness_attention_moves():
     S, dh, tau, eta = 3, 3, 1.2, 0.9
     ys = torch.tensor([0.4, -0.7, 1.1], dtype=D)
     g = gen(83)
-    vals = []
+    heads = []
     for _ in range(5):
         m = 500
         n = m * dh
@@ -923,7 +963,7 @@ def test_training_witness_attention_moves():
         def last_w(st):
             sc = torch.einsum("jc,kjc->jk", st["q"][0, S - 1], st["k"][0]) * tau
             return torch.softmax(sc, dim=-1)[:, 0]
-        vals.append(((last_w(ex[1]) - last_w(ex[0])) ** 2).mean().item())
+        heads.append((last_w(ex[1]) - last_w(ex[0])) ** 2)                       # one value per head
     N = 100000
     rows = {nm: torch.randn(N, S, dh, generator=gen(20 + i), dtype=D) for i, nm in enumerate("qkv")}
     ru = torch.randn(N, dh, generator=gen(24), dtype=D)
@@ -939,9 +979,13 @@ def test_training_witness_attention_moves():
     gq, gk, gv = torch.autograd.grad(o, (q0, k0, v0), grad_outputs=go)
     q1, k1 = rows["q"] - eta * gq, rows["k"] - eta * gk                       # identity stream Gram
     w1 = torch.softmax(torch.einsum("nc,nqc->nq", q1[:, S - 1], k1) * tau, dim=-1)[:, 0]
-    lim = ((w1 - pm0[:, S - 1, 0].detach()) ** 2).mean().item()
+    lim_draws = (w1 - pm0[:, S - 1, 0].detach()) ** 2
+    lim = lim_draws.mean().item()
     assert lim > 1e-3
-    assert np.mean(vals) == pytest.approx(lim, rel=0.2)
+    # the heads are asymptotically independent draws of one law, the limit is a Monte Carlo of the same law
+    head_values = torch.cat(heads).detach().numpy()
+    band = math.hypot(bands.mean(head_values), bands.mean(lim_draws.detach().numpy()))
+    assert head_values.mean() == pytest.approx(lim, abs=band)
     # the probe point of `twAttnStat_at`
     q = torch.zeros(1, S, dh, dtype=D, requires_grad=True)
     k = torch.zeros(1, S, dh, dtype=D)
@@ -1102,13 +1146,13 @@ def test_moe_normalised_gate_energy():
     ds, df = 2, 3
     gate, act = torch.sigmoid, torch.tanh
     vals = []
-    for s in range(6):
+    for s in range(12):
         r, u, y = _moe_executed(ds, df, 1500, gen(90 + s), gate, act)
         vals.append(((y[:, 0] ** 2).mean() / gate(r).mean() ** 2).item())
-    z = torch.randn(400000, generator=gen(91), dtype=D)
-    w = torch.randn(400000, generator=gen(92), dtype=D)
-    lim = (gate(z) ** 2).mean() * (act(w) ** 2).mean() / gate(z).mean() ** 2
-    assert np.mean(vals) == pytest.approx(lim.item(), rel=0.1)
+    # the limit by quadrature: exact, so the band is the seeds' spread alone
+    lim = (_torch_gauss_expect(lambda x: gate(x) ** 2) * _torch_gauss_expect(lambda x: act(x) ** 2)
+           / _torch_gauss_expect(gate) ** 2)
+    assert np.mean(vals) == pytest.approx(lim, abs=bands.mean(np.array(vals)))
     assert np.std(vals) / np.mean(vals) < 0.2
 
 
@@ -1176,8 +1220,11 @@ def test_moe_topk_selection_frequency():
     assert abs(stat.mean().item() - lim_routed.mean().item()) < 5 * se
     # output energy: E y_0^2 -> E[sum_e gate_e^2] E[tanh(u)^2] / N
     lim_y = (zgate ** 2).sum(-1).mean().item() * (torch.tanh(w) ** 2).mean().item() / N
-    ys = [(_topk_groups(ds, df, N, k, 1500, gen(210 + s))[2][:, 0] ** 2).mean().item() for s in range(4)]
-    assert np.mean(ys) == pytest.approx(lim_y, rel=0.1)
+    ys = [(_topk_groups(ds, df, N, k, 1500, gen(210 + s))[2][:, 0] ** 2).mean().item() for s in range(10)]
+    # the seeds' spread (the groups of one run share ms of the hidden vector), and the limit's two independent means
+    lim_rel = math.hypot(bands.mean_rel((zgate ** 2).sum(-1).numpy()),
+                         bands.mean_rel((torch.tanh(w) ** 2).reshape(-1).numpy()))
+    assert np.mean(ys) == pytest.approx(lim_y, abs=math.hypot(bands.mean(np.array(ys)), lim_y * lim_rel))
 
 
 def _sr_stat(R, x, k, e0=0):
@@ -1207,7 +1254,7 @@ def test_moe_shared_router_random_limit():
     e0[0] = 1.0
     r_star = torch.stack([e0, -e0, -e0])
     r_star2 = torch.stack([e0, 2 * e0, 2 * e0])
-    assert _sr_stat(r_star, xs, k).mean().item() == pytest.approx(0.5, abs=0.01)
+    assert _sr_stat(r_star, xs, k).mean().item() == pytest.approx(0.5, abs=bands.proportion(len(xs), 0.5))
     assert _sr_stat(r_star2, xs, k).mean().item() == 0.0
 
 
@@ -1216,12 +1263,11 @@ def test_moe_expert_energy_positive():
     zero: the executed output energy y_0^2 tends to E[gate(z)^2] E[act(w)^2] > 0 (iid N(0, 1) z, w)."""
     ds, df = 2, 3
     gate, act = torch.sigmoid, torch.tanh
-    vals = [(_moe_executed(ds, df, 2000, gen(700 + s), gate, act)[2][:, 0] ** 2).mean().item() for s in range(5)]
-    z = torch.randn(400000, generator=gen(701), dtype=D)
-    w = torch.randn(400000, generator=gen(702), dtype=D)
-    lim = ((gate(z) ** 2).mean() * (act(w) ** 2).mean()).item()
+    vals = [(_moe_executed(ds, df, 2000, gen(700 + s), gate, act)[2][:, 0] ** 2).mean().item() for s in range(10)]
+    # the limit by quadrature: exact, so the band is the seeds' spread alone
+    lim = _torch_gauss_expect(lambda x: gate(x) ** 2) * _torch_gauss_expect(lambda x: act(x) ** 2)
     assert lim > 0.05
-    assert np.mean(vals) == pytest.approx(lim, rel=0.1)
+    assert np.mean(vals) == pytest.approx(lim, abs=bands.mean(np.array(vals)))
 
 
 # ---------------------------------------------------------------------------------------------------------------------

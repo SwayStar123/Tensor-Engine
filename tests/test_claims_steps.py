@@ -23,6 +23,7 @@ from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM,
                                   SIGN_RANK_ONE_ACTION, SIGN_UPDATE_COHERENCE, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.model_zoo.models import transformer
+from tests import bands
 from tests.patching import patch_claim
 
 F = Fraction
@@ -98,22 +99,25 @@ def test_transpose_reuse_scaling_in_fan_in():
     """|W W^T dy| grows like m^2 / p + m in mean square (coherent: linear in m s^2 per coordinate), the CLT
     reading of an independent input only like m (`linear_init_forward`). Fixed p, s = 1, m = 64 .. 4096."""
     g = torch.Generator().manual_seed(1)
-    p, reps = 16, 8
+    p, reps = 16, 64
     dy = torch.randn(p, generator=g, dtype=DT)
     dy2 = (dy * dy).sum()
-    ratios = []
-    for m in [64, 256, 1024, 4096]:
+    ratios, bands_rel = [], []
+    sizes = [64, 256, 1024, 4096]
+    for m in sizes:
         W = torch.randn(reps, p, m, generator=g, dtype=DT)
         z = torch.einsum("bpm,bqm,q->bp", W, W, dy)
         ms = (z * z).sum(1).mean()
         exact = m * (m + p + 1) * dy2                           # the claim with mu4 = 3 (Gaussian), k = s = 1
-        assert abs(ms / exact - 1) < 0.15
+        # the independent draws are the reps; the ratio below is the same statistic, so it shares the band
+        bands_rel.append(bands.mean_rel((z * z).sum(1).numpy(), tests=len(sizes)))
+        assert abs(ms / exact - 1) < bands_rel[-1]
         # the mean part: E z = m dy (coherent), relative error of the sample mean shrinks like sqrt(p / m)
         assert ((z.mean(0) / m - dy).norm() / dy.norm()) < 2 * math.sqrt(p / m) + 0.05
         ratios.append(ms / (m * p * dy2))                       # actual / CLT prediction for an independent input
     # the excess over the CLT prediction grows linearly in m (ratio ~ (m + p + 1) / p)
-    for r, m in zip(ratios, [64, 256, 1024, 4096]):
-        assert abs(r / ((m + p + 1) / p) - 1) < 0.15
+    for r, m, band in zip(ratios, sizes, bands_rel):
+        assert abs(r / ((m + p + 1) / p) - 1) < band
 
 
 # ----- (a) sgd_step_correlation: after one step W2 and layer 1's output are correlated ------------------
