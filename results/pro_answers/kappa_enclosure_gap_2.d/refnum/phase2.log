@@ -1,0 +1,75 @@
+== layer 1: n = 50 (Z2), 400 (Z1, Z: zmoments); rho = 7.3413e-04, theta = 0.4113, V1* = 1.6216e-04 (= 300.88 rho^2)
+  SS: E Z1 2.756e-04/5.300e-04; E Z 2.763e-04/5.312e-04 (this n: E Z1 2.753e-04/5.272e-04)
+      E Z2K_rho   mean/max 1.313e-06/5.132e-06 (rel se max 0.034); /rho^2 mean/max 2.44/9.52; sqrt(E Z2^2)/E Z2 mean 1.005
+      E Z2K_entry mean/max 4.431e-07/2.466e-06 (rel se max 0.043); /rho^2 mean/max 0.82/4.58; sqrt(E Z2^2)/E Z2 mean 1.010
+      E Z2Q       mean/max 9.907e-08/5.421e-07 (rel se max 0.361); /rho^2 mean/max 0.18/1.01; sqrt(E Z2^2)/E Z2 mean 0.963
+      E Z2_rho    mean/max 1.412e-06/5.132e-06 (rel se max 0.034); /rho^2 mean/max 2.62/9.52; sqrt(E Z2^2)/E Z2 mean 1.005
+      E Z2_entry  mean/max 5.421e-07/2.466e-06 (rel se max 0.043); /rho^2 mean/max 1.01/4.58; sqrt(E Z2^2)/E Z2 mean 1.009
+      [Z2_rho] z_old 3.901e-04/7.500e-04; z_sampled 2.766e-04/5.322e-04; z_analytic 3.567e-04/6.111e-04; excess over E Z1 (block means): old 0.4154, sampled 0.0036, analytic 0.2942; min over entries of (1/2)E Z2 / max|R| = 12.9
+      [Z2_entry] z_old 3.901e-04/7.500e-04; z_sampled 2.760e-04/5.312e-04; z_analytic 3.567e-04/6.111e-04; excess over E Z1 (block means): old 0.4154, sampled 0.0014, analytic 0.2942; min over entries of (1/2)E Z2 / max|R| = 6.3
+  HH: E Z1 2.758e-04/5.327e-04; E Z 2.765e-04/5.334e-04 (this n: E Z1 2.761e-04/5.441e-04)
+      E Z2K_rho   mean/max 1.322e-06/5.266e-06 (rel se max 0.029); /rho^2 mean/max 2.45/9.77; sqrt(E Z2^2)/E Z2 mean 1.004
+      E Z2K_entry mean/max 4.481e-07/2.514e-06 (rel se max 0.037); /rho^2 mean/max 0.83/4.66; sqrt(E Z2^2)/E Z2 mean 1.009
+      E Z2Q       mean/max 9.959e-08/5.643e-07 (rel se max 0.566); /rho^2 mean/max 0.18/1.05; sqrt(E Z2^2)/E Z2 mean 0.965
+      E Z2_rho    mean/max 1.422e-06/5.266e-06 (rel se max 0.029); /rho^2 mean/max 2.64/9.77; sqrt(E Z2^2)/E Z2 mean 1.004
+      E Z2_entry  mean/max 5.477e-07/2.514e-06 (rel se max 0.037); /rho^2 mean/max 1.02/4.66; sqrt(E Z2^2)/E Z2 mean 1.008
+      [Z2_rho] z_old 3.904e-04/7.536e-04; z_sampled 2.768e-04/5.339e-04; z_analytic 3.569e-04/6.138e-04; excess over E Z1 (block means): old 0.4154, sampled 0.0036, analytic 0.2940; min over entries of (1/2)E Z2 / max|R| = 14.7
+      [Z2_entry] z_old 3.904e-04/7.536e-04; z_sampled 2.762e-04/5.333e-04; z_analytic 3.569e-04/6.138e-04; excess over E Z1 (block means): old 0.4154, sampled 0.0014, analytic 0.2940; min over entries of (1/2)E Z2 / max|R| = 7.3
+  HS: E Z1 2.442e-05/1.082e-04; E Z 2.498e-05/1.084e-04 (this n: E Z1 2.430e-05/1.096e-04)
+      E Z2K_rho   mean/max 1.060e-06/1.885e-06 (rel se max 0.030); /rho^2 mean/max 1.97/3.50; sqrt(E Z2^2)/E Z2 mean 1.003
+      E Z2K_entry mean/max 2.851e-08/1.255e-07 (rel se max 0.118); /rho^2 mean/max 0.05/0.23; sqrt(E Z2^2)/E Z2 mean 0.548
+      E Z2Q       mean/max 6.925e-09/2.083e-08 (rel se max 0.048); /rho^2 mean/max 0.01/0.04; sqrt(E Z2^2)/E Z2 mean 0.521
+      E Z2_rho    mean/max 1.067e-06/1.885e-06 (rel se max 0.030); /rho^2 mean/max 1.98/3.50; sqrt(E Z2^2)/E Z2 mean 1.003
+      E Z2_entry  mean/max 3.543e-08/1.442e-07 (rel se max 0.083); /rho^2 mean/max 0.07/0.27; sqrt(E Z2^2)/E Z2 mean 0.544
+      [Z2_rho] z_old 3.542e-05/1.533e-04; z_sampled 2.518e-05/1.085e-04; z_analytic 1.055e-04/1.893e-04; excess over E Z1 (block means): old 0.4503, sampled 0.0309, analytic 3.3196; min over entries of (1/2)E Z2 / max|R| = 85.8
+      [Z2_entry] z_old 3.542e-05/1.533e-04; z_sampled 2.445e-05/1.082e-04; z_analytic 1.055e-04/1.893e-04; excess over E Z1 (block means): old 0.4503, sampled 0.0010, analytic 3.3196; min over entries of (1/2)E Z2 / max|R| = 8.6
+== layer 2: n = 50 (Z2), 400 (Z1, Z: zmoments); rho = 1.1011e-03, theta = 0.9375, V1* = 3.6510e-04 (= 301.16 rho^2)
+  SS: E Z1 6.582e-04/9.338e-04; E Z 6.607e-04/9.375e-04 (this n: E Z1 6.591e-04/9.359e-04)
+      E Z2K_rho   mean/max 4.929e-06/1.449e-05 (rel se max 0.031); /rho^2 mean/max 4.07/11.95; sqrt(E Z2^2)/E Z2 mean 1.004
+      E Z2K_entry mean/max 2.495e-06/8.350e-06 (rel se max 0.041); /rho^2 mean/max 2.06/6.89; sqrt(E Z2^2)/E Z2 mean 1.006
+      E Z2Q       mean/max 6.395e-07/1.948e-06 (rel se max 1.000); /rho^2 mean/max 0.53/1.61; sqrt(E Z2^2)/E Z2 mean 0.984
+      E Z2_rho    mean/max 5.569e-06/1.449e-05 (rel se max 0.031); /rho^2 mean/max 4.59/11.95; sqrt(E Z2^2)/E Z2 mean 1.003
+      E Z2_entry  mean/max 3.134e-06/8.350e-06 (rel se max 0.041); /rho^2 mean/max 2.59/6.89; sqrt(E Z2^2)/E Z2 mean 1.005
+      [Z2_rho] z_old 1.280e-03/1.817e-03; z_sampled 6.636e-04/9.436e-04; z_analytic 8.407e-04/1.116e-03; excess over E Z1 (block means): old 0.9455, sampled 0.0082, analytic 0.2774; min over entries of (1/2)E Z2 / max|R| = 12.0
+      [Z2_entry] z_old 1.280e-03/1.817e-03; z_sampled 6.612e-04/9.401e-04; z_analytic 8.407e-04/1.116e-03; excess over E Z1 (block means): old 0.9455, sampled 0.0046, analytic 0.2774; min over entries of (1/2)E Z2 / max|R| = 6.2
+  HH: E Z1 6.569e-04/9.299e-04; E Z 6.595e-04/9.335e-04 (this n: E Z1 6.579e-04/9.388e-04)
+      E Z2K_rho   mean/max 4.902e-06/1.459e-05 (rel se max 0.031); /rho^2 mean/max 4.04/12.03; sqrt(E Z2^2)/E Z2 mean 1.004
+      E Z2K_entry mean/max 2.477e-06/8.320e-06 (rel se max 0.041); /rho^2 mean/max 2.04/6.86; sqrt(E Z2^2)/E Z2 mean 1.006
+      E Z2Q       mean/max 6.332e-07/2.010e-06 (rel se max 1.000); /rho^2 mean/max 0.52/1.66; sqrt(E Z2^2)/E Z2 mean 0.984
+      E Z2_rho    mean/max 5.535e-06/1.459e-05 (rel se max 0.031); /rho^2 mean/max 4.57/12.03; sqrt(E Z2^2)/E Z2 mean 1.003
+      E Z2_entry  mean/max 3.111e-06/8.320e-06 (rel se max 0.041); /rho^2 mean/max 2.57/6.86; sqrt(E Z2^2)/E Z2 mean 1.005
+      [Z2_rho] z_old 1.278e-03/1.809e-03; z_sampled 6.623e-04/9.397e-04; z_analytic 8.395e-04/1.112e-03; excess over E Z1 (block means): old 0.9455, sampled 0.0082, analytic 0.2779; min over entries of (1/2)E Z2 / max|R| = 14.0
+      [Z2_entry] z_old 1.278e-03/1.809e-03; z_sampled 6.600e-04/9.361e-04; z_analytic 8.395e-04/1.112e-03; excess over E Z1 (block means): old 0.9455, sampled 0.0046, analytic 0.2779; min over entries of (1/2)E Z2 / max|R| = 7.2
+  HS: E Z1 3.718e-05/1.580e-04; E Z 3.911e-05/1.587e-04 (this n: E Z1 3.691e-05/1.608e-04)
+      E Z2K_rho   mean/max 3.792e-06/5.370e-06 (rel se max 0.026); /rho^2 mean/max 3.13/4.43; sqrt(E Z2^2)/E Z2 mean 1.002
+      E Z2K_entry mean/max 1.101e-07/4.049e-07 (rel se max 0.089); /rho^2 mean/max 0.09/0.33; sqrt(E Z2^2)/E Z2 mean 1.016
+      E Z2Q       mean/max 1.676e-08/5.007e-08 (rel se max 0.053); /rho^2 mean/max 0.01/0.04; sqrt(E Z2^2)/E Z2 mean 0.948
+      E Z2_rho    mean/max 3.809e-06/5.370e-06 (rel se max 0.026); /rho^2 mean/max 3.14/4.43; sqrt(E Z2^2)/E Z2 mean 1.002
+      E Z2_entry  mean/max 1.269e-07/4.537e-07 (rel se max 0.078); /rho^2 mean/max 0.10/0.37; sqrt(E Z2^2)/E Z2 mean 1.013
+      [Z2_rho] z_old 7.630e-05/3.084e-04; z_sampled 4.087e-05/1.595e-04; z_analytic 2.197e-04/3.406e-04; excess over E Z1 (block means): old 1.0523, sampled 0.0994, analytic 4.9099; min over entries of (1/2)E Z2 / max|R| = 116.8
+      [Z2_entry] z_old 7.630e-05/3.084e-04; z_sampled 3.730e-05/1.582e-04; z_analytic 2.197e-04/3.406e-04; excess over E Z1 (block means): old 1.0523, sampled 0.0033, analytic 4.9099; min over entries of (1/2)E Z2 / max|R| = 3.4
+== layer 3: n = 50 (Z2), 400 (Z1, Z: zmoments); rho = 1.6994e-03, theta = 3.4315, V1* = 8.7100e-04 (= 301.61 rho^2)
+  SS: E Z1 1.264e-03/1.499e-03; E Z 1.272e-03/1.509e-03 (this n: E Z1 1.265e-03/1.500e-03)
+      E Z2K_rho   mean/max 1.509e-05/3.661e-05 (rel se max 0.023); /rho^2 mean/max 5.22/12.68; sqrt(E Z2^2)/E Z2 mean 1.002
+      E Z2K_entry mean/max 9.328e-06/2.312e-05 (rel se max 0.029); /rho^2 mean/max 3.23/8.01; sqrt(E Z2^2)/E Z2 mean 1.003
+      E Z2Q       mean/max 2.675e-06/5.548e-06 (rel se max 1.000); /rho^2 mean/max 0.93/1.92; sqrt(E Z2^2)/E Z2 mean 0.990
+      E Z2_rho    mean/max 1.776e-05/3.661e-05 (rel se max 0.023); /rho^2 mean/max 6.15/12.68; sqrt(E Z2^2)/E Z2 mean 1.002
+      E Z2_entry  mean/max 1.200e-05/2.312e-05 (rel se max 0.029); /rho^2 mean/max 4.16/8.01; sqrt(E Z2^2)/E Z2 mean 1.003
+      [Z2_rho] z_old 5.637e-03/6.687e-03; z_sampled 1.303e-03/1.558e-03; z_analytic 1.700e-03/1.934e-03; excess over E Z1 (block means): old 3.4599, sampled 0.0312, analytic 0.3445; min over entries of (1/2)E Z2 / max|R| = 12.5
+      [Z2_entry] z_old 5.637e-03/6.687e-03; z_sampled 1.291e-03/1.541e-03; z_analytic 1.700e-03/1.934e-03; excess over E Z1 (block means): old 3.4599, sampled 0.0211, analytic 0.3445; min over entries of (1/2)E Z2 / max|R| = 6.1
+  HH: E Z1 1.266e-03/1.502e-03; E Z 1.274e-03/1.513e-03 (this n: E Z1 1.266e-03/1.498e-03)
+      E Z2K_rho   mean/max 1.503e-05/3.535e-05 (rel se max 0.031); /rho^2 mean/max 5.21/12.24; sqrt(E Z2^2)/E Z2 mean 1.004
+      E Z2K_entry mean/max 9.298e-06/2.242e-05 (rel se max 0.040); /rho^2 mean/max 3.22/7.77; sqrt(E Z2^2)/E Z2 mean 1.005
+      E Z2Q       mean/max 2.705e-06/5.455e-06 (rel se max 1.000); /rho^2 mean/max 0.94/1.89; sqrt(E Z2^2)/E Z2 mean 1.006
+      E Z2_rho    mean/max 1.774e-05/3.535e-05 (rel se max 0.031); /rho^2 mean/max 6.14/12.24; sqrt(E Z2^2)/E Z2 mean 1.003
+      E Z2_entry  mean/max 1.200e-05/2.242e-05 (rel se max 0.040); /rho^2 mean/max 4.16/7.77; sqrt(E Z2^2)/E Z2 mean 1.004
+      [Z2_rho] z_old 5.648e-03/6.704e-03; z_sampled 1.306e-03/1.561e-03; z_analytic 1.702e-03/1.938e-03; excess over E Z1 (block means): old 3.4599, sampled 0.0311, analytic 0.3439; min over entries of (1/2)E Z2 / max|R| = 15.1
+      [Z2_entry] z_old 5.648e-03/6.704e-03; z_sampled 1.293e-03/1.544e-03; z_analytic 1.702e-03/1.938e-03; excess over E Z1 (block means): old 3.4599, sampled 0.0211, analytic 0.3439; min over entries of (1/2)E Z2 / max|R| = 7.2
+  HS: E Z1 4.892e-05/2.063e-04; E Z 5.460e-05/2.087e-04 (this n: E Z1 4.939e-05/2.091e-04)
+      E Z2K_rho   mean/max 1.124e-05/1.379e-05 (rel se max 0.027); /rho^2 mean/max 3.89/4.78; sqrt(E Z2^2)/E Z2 mean 1.001
+      E Z2K_entry mean/max 3.074e-07/1.035e-06 (rel se max 0.104); /rho^2 mean/max 0.11/0.36; sqrt(E Z2^2)/E Z2 mean 1.014
+      E Z2Q       mean/max 3.038e-08/9.525e-08 (rel se max 0.046); /rho^2 mean/max 0.01/0.03; sqrt(E Z2^2)/E Z2 mean 0.947
+      E Z2_rho    mean/max 1.127e-05/1.379e-05 (rel se max 0.027); /rho^2 mean/max 3.90/4.78; sqrt(E Z2^2)/E Z2 mean 1.001
+      E Z2_entry  mean/max 3.378e-07/1.130e-06 (rel se max 0.096); /rho^2 mean/max 0.12/0.39; sqrt(E Z2^2)/E Z2 mean 1.013
+      [Z2_rho] z_old 2.442e-04/9.293e-04; z_sampled 7.393e-05/2.177e-04; z_analytic 4.844e-04/6.418e-04; excess over E Z1 (block means): old 3.9916, sampled 0.5113, analytic 8.9028; min over entries of (1/2)E Z2 / max|R| = 131.8
+      [Z2_entry] z_old 2.442e-04/9.293e-04; z_sampled 4.968e-05/2.078e-04; z_analytic 4.844e-04/6.418e-04; excess over E Z1 (block means): old 3.9916, sampled 0.0155, analytic 8.9028; min over entries of (1/2)E Z2 / max|R| = 3.6

@@ -29,7 +29,11 @@ BL = {"SS": (slice(0, P), slice(0, P)), "HH": (slice(P, T), slice(P, T)), "HS": 
       "SH": (slice(0, P), slice(P, T))}
 states = [torch.load(os.path.join(HERE, f"state_{mode}_l{i}.pt")) for i in range(4)]
 final_k = torch.load(os.path.join(HERE, f"run_state_{mode}.pt"))["k"]
-zmom = {}
+zmom, phase2 = {}, {}
+for i in (1, 2, 3):
+    f = os.path.join(HERE, f"phase2_l{i}.pt")
+    if mode == "rope" and os.path.exists(f):
+        phase2[i] = torch.load(f)
 for i in (1, 2, 3):
     f = os.path.join(HERE, f"zmoments_state_{mode}_l{i}.pt")
     if os.path.exists(f):
@@ -45,7 +49,8 @@ def causal_max(c):
 
 
 def theta_of(alpha):
-    return math.sqrt(math.expm1(160 * alpha ** 2 / (1 - alpha ** 2))) if alpha < 1 else math.inf
+    x = 160 * alpha ** 2 / (1 - alpha ** 2) if alpha < 1 else math.inf
+    return math.sqrt(math.expm1(x)) if x < 700 else math.inf
 
 
 def scale(e, e_ref):
@@ -76,6 +81,13 @@ def zfun(st, e, rule, theta, c_ab):
         return ez + 3 * s * se
     if rule == "oldx":
         return ez * (1 + theta * ratio)
+    if rule in ("sampled_rho", "sampled_entry", "analytic"):
+        if rule == "analytic":          # phase 2: closed-form V1* of kcalc + qcalc, no theta
+            return s * z1 + 0.5 * (242.84 * rho ** 2 + 654.11 * rho ** 3 + rho ** 2 * (57.48 + 105.71 * rho))
+        acc = phase2[i]                 # degree-2 functional: scaled by s * rho / rho_ref
+        key = rule.replace("sampled", "Z2")
+        m1, m2 = acc[f"s1_{key}"] / acc["n"], (acc[f"s2_{key}"] / acc["n"]).sqrt()
+        return s * z1 + 0.5 * s * (rho / st["rho"]) * (m1 + theta * m2)
     c_a, c_b = c_ab
     return s * z1 + 0.5 * (c_a + theta * c_b) * rho ** 2
 
@@ -135,6 +147,8 @@ def recursion(n, rule, c_ab=(0.0, 0.0)):
             second = 0.5 * (c_ab[0] + theta * c_ab[1]) * rho ** 2
             row.update(rho=rho, fro=fro, theta=theta, u1_ss=u1[BL["SS"]].mean().item(), u1_hs=u1[BL["HS"]].mean().item(),
                        second=second)
+            for b in ("SS", "HH", "HS"):        # block-mean excess of z over the first-order part, relative
+                row[f"excess_{b}"] = ((z - u1)[BL[b]].mean() / u1[BL[b]].mean()).item()
         rows.append(row)
         k = k + st["att_mean"]
         post = post + z + r
@@ -166,6 +180,8 @@ def ok(n, rule, c_ab, test):
         return False
     if test == "theta":
         return max(row["theta"] for row in rows[1:]) <= 0.1
+    if test.startswith("exc_"):
+        return all(row[f"excess_{test[4:]}"] <= 0.1 for row in rows[1:])
     if test in ("2nd_SS", "2nd_HS"):
         key = "u1_ss" if test == "2nd_SS" else "u1_hs"
         return all(row["second"] <= 0.1 * row[key] for row in rows[1:])
@@ -184,6 +200,19 @@ def smallest_n(rule, c_ab, test, lo=1e4, hi=1e10):
 
 
 if __name__ == "__main__":
+    if sys.argv[2:] == ["phase2"]:
+        print(f"== mode {mode}: phase-2 rules; excess = block mean of (z - E Z1) / block mean of E Z1 (widening + "
+              f"coverage / second order); smallest N with excess <= 10% at every layer, and a_out radius 5%, 1%")
+        for rule in ("oldx", "sampled_rho", "sampled_entry", "analytic"):
+            show(400000, rule)
+            rows, _ = recursion(400000, rule)
+            print("   excess at N = 4e5: " + "; ".join(f"l{r['layer']} " + ", ".join(
+                f"{b} {r[f'excess_{b}']:.4f}" for b in ("SS", "HH", "HS")) for r in rows[1:]))
+            res = [smallest_n(rule, (0.0, 0.0), t) for t in ("exc_SS", "exc_HH", "exc_HS", "0.05", "0.01")]
+            print(f"   {rule}: excess<=10% SS {res[0]:.2e}, HH {res[1]:.2e}, HS {res[2]:.2e}; a_out 5% {res[3]:.2e},"
+                  f" 1% {res[4]:.2e}", flush=True)
+        print(f"   oldx smallest N with theta <= 0.1 at every layer: {smallest_n('oldx', (0.0, 0.0), 'theta'):.3e}")
+        sys.exit()
     print(f"== mode {mode}; zsampler moments for layers {sorted(zmom)}")
     for rule in ("old", "old0", "oldx"):
         show(400000, rule)

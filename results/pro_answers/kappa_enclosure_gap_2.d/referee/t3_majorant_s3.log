@@ -1,0 +1,11 @@
+seed 3 r=4 D=4 H=1 budget 300.0s
+runs 155 in 303s
+  total   [claimed] max ratio 0.9411749566   at x=scales C^=pd e=cross rho=0.001 (u,v)=(1,6) optX=True run=55 num=1.234e-07 den=1.311e-07
+  totalT  [claimed] max ratio 0.8978680855   at x=dup C^=pd e=rand rho=0.05 (u,v)=(4,3) optX=True run=65 num=7.989e-06 den=8.898e-06
+  K       [claimed] max ratio 0.9957218217   at x=tinyq C^=pd e=pair rho=0.3 (u,v)=(6,3) optX=True run=30 num=3.018e-06 den=3.031e-06
+  Q       [claimed] max ratio 0.9943112066   at x=dup C^=sym e=const rho=0.001 (u,v)=(3,6) optX=True run=58 num=5.954e-05 den=5.989e-05
+  QQh     [claimed] max ratio 0.9983380361   at x=peaked C^=sym e=const rho=0.001 (u,v)=(5,1) optX=True run=131 num=1.214e-09 den=1.216e-09
+  QKh     [claimed] max ratio 0.8000160829   at x=gauss C^=pd e=const rho=0.001 (u,v)=(1,3) optX=True run=141 num=3.472e-07 den=4.340e-07
+  Qdh     [claimed] max ratio 1.0000000000   at x=peaked C^=pd e=const rho=1.0 (u,v)=(6,5) optX=True run=7 num=1.005e-02 den=1.005e-02
+  Kc      [diag   ] max ratio 0.9844646099   at x=gauss C^=sing e=inrow rho=0.05 (u,v)=(7,0) optX=True run=26 num=2.155e-01 den=2.189e-01
+  Kw      [diag   ] max ratio 0.9848337651   at x=peaked C^=pd e=rand rho=0.001 (u,v)=(3,7) optX=True run=144 num=1.213e-08 den=1.231e-08

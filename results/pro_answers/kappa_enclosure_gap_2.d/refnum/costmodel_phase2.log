@@ -1,0 +1,14 @@
+== mode rope: phase-2 rules; excess = block mean of (z - E Z1) / block mean of E Z1 (widening + coverage / second order); smallest N with excess <= 10% at every layer, and a_out radius 5%, 1%
+N = 4.00e+05 oldx: l1 rho 7.341e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.100e-03 |e|_F 2.221e-02 theta 0.932; l3 rho 1.686e-03 |e|_F 4.744e-02 theta 3.349; a_out radius 1.082e-04 = 4.80% (centre 2.2521e-03)
+   excess at N = 4e5: l1 SS 0.4154, HH 0.4154, HS 0.4503; l2 SS 0.9397, HH 0.9397, HS 1.0460; l3 SS 3.3769, HH 3.3769, HS 3.8947
+   oldx: excess<=10% SS 1.99e+07, HH 1.99e+07, HS 2.40e+07; a_out 5% 3.98e+05, 1% 1.51e+06
+N = 4.00e+05 sampled_rho: l1 rho 7.341e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.033e-03 |e|_F 1.951e-02 theta 0.787; l3 rho 1.267e-03 |e|_F 3.202e-02 theta 1.448; a_out radius 5.788e-05 = 2.57% (centre 2.2521e-03)
+   excess at N = 4e5: l1 SS 0.0036, HH 0.0036, HS 0.0309; l2 SS 0.0071, HH 0.0071, HS 0.0860; l3 SS 0.0129, HH 0.0128, HS 0.2105
+   sampled_rho: excess<=10% SS 1.63e+05, HH 1.63e+05, HS 7.81e+05; a_out 5% 2.05e+05, 1% 1.24e+06
+N = 4.00e+05 sampled_entry: l1 rho 7.341e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.033e-03 |e|_F 1.950e-02 theta 0.786; l3 rho 1.265e-03 |e|_F 3.195e-02 theta 1.443; a_out radius 5.588e-05 = 2.48% (centre 2.2521e-03)
+   excess at N = 4e5: l1 SS 0.0014, HH 0.0014, HS 0.0010; l2 SS 0.0040, HH 0.0040, HS 0.0029; l3 SS 0.0087, HH 0.0086, HS 0.0063
+   sampled_entry: excess<=10% SS 1.47e+05, HH 1.47e+05, HS 1.39e+05; a_out 5% 1.82e+05, 1% 1.22e+06
+N = 4.00e+05 analytic: l1 rho 7.341e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.069e-03 |e|_F 2.165e-02 theta 0.900; l3 rho 1.389e-03 |e|_F 3.860e-02 theta 2.049; a_out radius 1.543e-04 = 6.85% (centre 2.2521e-03)
+   excess at N = 4e5: l1 SS 0.2942, HH 0.2940, HS 3.3196; l2 SS 0.2722, HH 0.2724, HS 3.3161; l3 SS 0.2911, HH 0.2909, HS 3.5043
+   analytic: excess<=10% SS 5.75e+06, HH 5.75e+06, HS 5.83e+09; a_out 5% 5.35e+05, 1% 2.78e+06
+   oldx smallest N with theta <= 0.1 at every layer: 1.963e+07

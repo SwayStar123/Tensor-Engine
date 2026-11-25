@@ -1,0 +1,12 @@
+seed 1 r=3 D=6 H=2
+  lemma-level D=4: max |<b|a|c>|_bar / (k3 r_a^2 r_b r_c) = 1.0000000000;  max |tr Hess Hess| / (t4 r_a^2 r_b^2) = 1.0000000000
+  lemma-level D=6: max |<b|a|c>|_bar / (k3 r_a^2 r_b r_c) = 1.0000000000;  max |tr Hess Hess| / (t4 r_a^2 r_b^2) = 1.0000000000
+  lemma-level D=64: max |<b|a|c>|_bar / (k3 r_a^2 r_b r_c) = 1.0000000000;  max |tr Hess Hess| / (t4 r_a^2 r_b^2) = 1.0000000000
+  F-facts (own autograd, D=6): eta_u/((2+c_f)p^2) 0.292347; tau_u/p^2 0.796828; alpha_u/p 0.877832; ||B||_op/(c_beta p r) 1.0000000000; ||B||_F/(c_f p r) 0.9999999831; qcalc eta vs autograd rel 7.99e-16
+runs 55 in 300s
+  Z2_K / norm-only bound, PSD correlation C^: max ratio 0.53993829   at rho=0.1 const_e=True (u,v)=(2,1) lambda_min(C^)=0.000 norms in [1.41e+00,1.33e+01] run=3
+  Z2_K / norm-only bound, alt/base (entry<=rho, tight<=fast): max ratio 0.74917319   at rho=0.1 const_e=True (u,v)=(2,1) lambda_min(C^)=0.000 norms in [8.63e-01,1.23e+01] run=51
+  Z2_K / norm-only bound, non-PSD C^ (not claimed): max ratio 0.55812618   at rho=0.001 const_e=True (u,v)=(5,5) lambda_min(C^)=-0.542 norms in [9.16e-01,1.19e+01] run=49
+  Z2_Q / norm-only bound, PSD correlation C^: max ratio 0.62666905   at rho=0.001 const_e=True (u,v)=(2,5) lambda_min(C^)=0.000 norms in [8.05e-01,5.63e+01] run=2
+  Z2_Q / norm-only bound, alt/base (entry<=rho, tight<=fast): max ratio 1.00000000   at rho=0.001 const_e=True (u,v)=(2,5) lambda_min(C^)=0.000 norms in [8.05e-01,5.63e+01] run=2
+  Z2_Q / norm-only bound, non-PSD C^ (not claimed): max ratio 0.53398778   at rho=0.001 const_e=True (u,v)=(2,5) lambda_min(C^)=-1.394 norms in [1.36e+00,2.26e+01] run=50

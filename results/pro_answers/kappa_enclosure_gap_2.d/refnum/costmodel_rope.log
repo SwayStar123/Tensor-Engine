@@ -1,0 +1,30 @@
+== mode rope; zsampler moments for layers [1, 2, 3]
+N = 4.00e+05 old: l1 rho 7.341e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.104e-03 |e|_F 2.227e-02 theta 0.935; l3 rho 1.694e-03 |e|_F 4.766e-02 theta 3.391; a_out radius 1.096e-04 = 4.87% (centre 2.2521e-03)
+N = 4.00e+05 old0: l1 rho 7.341e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.038e-03 |e|_F 1.956e-02 theta 0.789; l3 rho 1.271e-03 |e|_F 3.210e-02 theta 1.454; a_out radius 5.731e-05 = 2.54% (centre 2.2521e-03)
+N = 4.00e+05 oldx: l1 rho 7.341e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.100e-03 |e|_F 2.221e-02 theta 0.932; l3 rho 1.686e-03 |e|_F 4.744e-02 theta 3.349; a_out radius 1.082e-04 = 4.80% (centre 2.2521e-03)
+-- old rule (exact means, oldx): theta and a_out radius against N
+N = 4.00e+05 oldx: l1 rho 7.341e-04 |e|_F 8.726e-03 theta 0.411; l2 rho 1.100e-03 |e|_F 2.221e-02 theta 0.932; l3 rho 1.686e-03 |e|_F 4.744e-02 theta 3.349; a_out radius 1.082e-04 = 4.80% (centre 2.2521e-03)
+N = 1.00e+06 oldx: l1 rho 4.490e-04 |e|_F 4.710e-03 theta 0.216; l2 rho 6.337e-04 |e|_F 1.118e-02 theta 0.414; l3 rho 8.193e-04 |e|_F 2.067e-02 theta 0.774; a_out radius 3.273e-05 = 1.45% (centre 2.2521e-03)
+N = 4.00e+06 oldx: l1 rho 2.180e-04 |e|_F 2.028e-03 theta 0.092; l2 rho 2.945e-04 |e|_F 4.552e-03 theta 0.163; l3 rho 3.443e-04 |e|_F 7.766e-03 theta 0.261; a_out radius 1.005e-05 = 0.45% (centre 2.2521e-03)
+N = 1.00e+07 oldx: l1 rho 1.363e-04 |e|_F 1.211e-03 theta 0.055; l2 rho 1.815e-04 |e|_F 2.660e-03 theta 0.095; l3 rho 2.055e-04 |e|_F 4.430e-03 theta 0.147; a_out radius 5.192e-06 = 0.23% (centre 2.2521e-03)
+N = 2.00e+07 oldx: l1 rho 9.586e-05 |e|_F 8.314e-04 theta 0.038; l2 rho 1.267e-04 |e|_F 1.806e-03 theta 0.064; l3 rho 1.414e-04 |e|_F 2.974e-03 theta 0.099; a_out radius 3.283e-06 = 0.15% (centre 2.2521e-03)
+N = 4.00e+07 oldx: l1 rho 6.751e-05 |e|_F 5.758e-04 theta 0.026; l2 rho 8.878e-05 |e|_F 1.240e-03 theta 0.044; l3 rho 9.868e-05 |e|_F 2.027e-03 theta 0.067; a_out radius 2.133e-06 = 0.09% (centre 2.2521e-03)
+N = 1.00e+08 oldx: l1 rho 4.254e-05 |e|_F 3.575e-04 theta 0.016; l2 rho 5.571e-05 |e|_F 7.642e-04 theta 0.027; l3 rho 6.169e-05 |e|_F 1.240e-03 theta 0.041; a_out radius 1.246e-06 = 0.06% (centre 2.2521e-03)
+   oldx smallest N with theta: 1.963e+07
+   oldx smallest N with 0.05: 3.977e+05
+   oldx smallest N with 0.01: 1.512e+06
+-- new rule z = E Z1 + (1/2)(c_a + theta c_b) rho^2: smallest N with the second-order part <= 10% of the block-mean U1 (SS, HS) at every layer, and with a_out radius <= 5%, 1%
+   c_a = 0, c_b = 0: 2nd<=10% SS 2.10e+04, HS 2.10e+04; a_out 5% 1.79e+05, 1% 1.22e+06
+   c_a = 1, c_b = 1: 2nd<=10% SS 1.15e+05, HS 2.45e+05; a_out 5% 1.87e+05, 1% 1.24e+06
+   c_a = 10, c_b = 0: 2nd<=10% SS 2.19e+04, HS 2.53e+06; a_out 5% 1.95e+05, 1% 1.27e+06
+   c_a = 0, c_b = 10: 2nd<=10% SS 1.82e+05, HS 8.94e+05; a_out 5% 2.14e+05, 1% 1.24e+06
+   c_a = 10, c_b = 10: 2nd<=10% SS 1.92e+05, HS 4.39e+06; a_out 5% 2.26e+05, 1% 1.30e+06
+   c_a = 100, c_b = 0: 2nd<=10% SS 3.77e+05, HS 6.04e+08; a_out 5% 3.08e+05, 1% 1.75e+06
+   c_a = 0, c_b = 100: 2nd<=10% SS 5.00e+05, HS 8.39e+06; a_out 5% 3.38e+05, 1% 1.41e+06
+   c_a = 100, c_b = 100: 2nd<=10% SS 9.69e+05, HS 6.21e+08; a_out 5% 4.26e+05, 1% 1.90e+06
+   c_a = 1000, c_b = 1000: 2nd<=10% SS 7.99e+07, HS inf; a_out 5% 1.78e+06, 1% 6.76e+06
+   c_a = 10000, c_b = 10000: 2nd<=10% SS 8.28e+09, HS inf; a_out 5% 1.67e+07, 1% 5.62e+07
+N = 1.00e+06 new c_a = 100 c_b = 100: l1 rho 4.490e-04 |e|_F 4.710e-03 theta 0.216 2nd/U1(SS mean) 0.084 (HS 1.08); l2 rho 6.205e-04 |e|_F 1.074e-02 theta 0.396 2nd/U1(SS mean) 0.086 (HS 1.44); l3 rho 7.416e-04 |e|_F 1.802e-02 theta 0.654 2nd/U1(SS mean) 0.097 (HS 1.82); a_out radius 4.151e-05 = 1.84% (centre 2.2521e-03)
+N = 4.00e+06 new c_a = 100 c_b = 100: l1 rho 2.180e-04 |e|_F 2.028e-03 theta 0.092 2nd/U1(SS mean) 0.042 (HS 0.67); l2 rho 2.923e-04 |e|_F 4.482e-03 theta 0.160 2nd/U1(SS mean) 0.038 (HS 0.82); l3 rho 3.321e-04 |e|_F 7.362e-03 theta 0.247 2nd/U1(SS mean) 0.036 (HS 0.90); a_out radius 1.189e-05 = 0.53% (centre 2.2521e-03)
+N = 1.00e+06 new c_a = 1000 c_b = 1000: l1 rho 4.490e-04 |e|_F 4.710e-03 theta 0.216 2nd/U1(SS mean) 0.838 (HS 10.82); l2 rho 6.690e-04 |e|_F 1.375e-02 theta 0.519 2nd/U1(SS mean) 0.859 (HS 8.04); l3 rho 9.432e-04 |e|_F 2.931e-02 theta 1.255 2nd/U1(SS mean) 1.365 (HS 10.31); a_out radius 2.803e-04 = 12.45% (centre 2.2521e-03)
+N = 4.00e+06 new c_a = 1000 c_b = 1000: l1 rho 2.180e-04 |e|_F 2.028e-03 theta 0.092 2nd/U1(SS mean) 0.424 (HS 6.67); l2 rho 3.026e-04 |e|_F 5.077e-03 theta 0.182 2nd/U1(SS mean) 0.369 (HS 4.89); l3 rho 3.682e-04 |e|_F 9.257e-03 theta 0.314 2nd/U1(SS mean) 0.373 (HS 4.42); a_out radius 3.987e-05 = 1.77% (centre 2.2521e-03)

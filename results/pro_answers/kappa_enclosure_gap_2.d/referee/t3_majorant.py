@@ -38,6 +38,7 @@ qg = types.ModuleType("qcalc_grad")
 qg.__file__ = qcalc.__file__
 exec(compile(src.replace("sq.clamp_min(0).sqrt()", "(sq.clamp_min(0) + 1e-30).sqrt()"), qcalc.__file__, "exec"), qg.__dict__)
 
+FLOOR = 1e-12            # rounding floor relative to the largest entry of the numerator matrix
 TESTS = ["total", "totalT", "K", "Q", "QQh", "QKh", "Qdh", "Kc", "Kw"]
 CLAIMED = {"total", "totalT", "K", "Q", "QQh", "QKh", "Qdh"}
 
@@ -134,18 +135,21 @@ def ascend(case, test, u, v, r, H, gen, steps, optimise_x=True, head=0):
 
     def pristine(x, Dl, E):
         num, den = evaluate(test, x, Ch, e, Dl, E, r, H, qcalc, head)
+        # absolute floor relative to the scale of the numerator matrix: entries that vanish identically (first position
+        # of a row: A_u = e_u) come out as rounding noise on both sides (seed 1, run 94: 4.5e-17 / 2.4e-18)
+        floor = FLOOR * num.max().item() + 1e-300
+        if num[u, v] <= floor:
+            return 0.0, num[u, v].item(), den[u, v].item()
         if den[u, v] > 0:
             return (num[u, v] / den[u, v]).item(), num[u, v].item(), den[u, v].item()
-        # den = 0 exactly (e.g. first position of a row): a violation only if num is not rounding noise
-        noise = 1e-9 * num.max().item() + 1e-300
-        return (0.0 if num[u, v] <= noise else math.inf), num[u, v].item(), den[u, v].item()
+        return math.inf, num[u, v].item(), den[u, v].item()
 
     for it in range(steps):
         opt.zero_grad()
         x = torch.exp(lam)[..., None] * y
         Dl, E = e * torch.tanh(sym0(al)), e * torch.tanh(sym0(be))
         num, den = evaluate(test, x, Ch, e, Dl, E, r, H, qg, head)
-        if not (den[u, v] > 0 and num[u, v] > 0):
+        if not (den[u, v] > 0 and num[u, v] > FLOOR * num.max()):
             break
         obj = torch.log(num[u, v]) - torch.log(den[u, v])
         (-obj).backward()
@@ -204,6 +208,10 @@ if __name__ == "__main__":
         if ru[2] < 0.5:
             u, v = v, u
         optimise_x = bool(ru[3] < 0.75)
+        # structural zeros (A_u = e_u at the first position of a row): h_Q[u, .] = 0, and h_K[u, v] = 0 if both are first
+        fu, fv = u % r == 0, v % r == 0
+        if (fu and fv) or ((fu or fv) and test in ("Q", "QQh", "QKh", "Qdh")):
+            u, v = r - 1 + r * int(ru[0] * 2), r - 2 + r * int(ru[1] * 2)
         best = ascend(case, test, u, v, r, H, gen, steps=60 if optimise_x else 40, optimise_x=optimise_x, head=n % H)
         n += 1
         if best[1] is None:

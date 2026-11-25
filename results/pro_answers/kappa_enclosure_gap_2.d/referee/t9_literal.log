@@ -1,0 +1,29 @@
+== L-g: differential of k -> P_k y / |k|
+  dimension 2: max ratio 1.154700538379   2/sqrt(3) = 1.154700538379
+  dimension 3: max ratio 1.154700538379   2/sqrt(3) = 1.154700538379
+  dimension 8: max ratio 1.154700538379   2/sqrt(3) = 1.154700538379
+== L-U2: W = rho |x_0 - x_1|, C^_01 = 1 - lambda, Delta_01 = -rho, alpha = sqrt(2) rho / lambda
+  channels  1 lambda 1e-01 alpha 0.5: exact change 0.0020616911  claimed lower bound 0.0019168908  ratio 1.0755391  change/rho^2 = 1.64935
+  channels  1 lambda 1e-03 alpha 0.5: exact change 2.0616911e-6  claimed lower bound 1.9168908e-6  ratio 1.0755391  change/rho^2 = 16.4935
+  channels  1 lambda 1e-05 alpha 0.5: exact change 2.0616911e-9  claimed lower bound 1.9168908e-9  ratio 1.0755391  change/rho^2 = 164.935
+  channels  1 lambda 1e-03 alpha 0.9: exact change 6.3405132e-6  claimed lower bound 5.6485356e-6  ratio 1.1225057  change/rho^2 = 15.6556
+  channels  1 lambda 1e-03 alpha 0.05: exact change 2.2107841e-8  claimed lower bound 2.1917467e-8  ratio 1.008686  change/rho^2 = 17.6863
+  channels 64 lambda 1e-01 alpha 0.5: exact change 0.020590986  claimed lower bound 0.0019168908  ratio 10.741867  change/rho^2 = 16.4728
+  channels 64 lambda 1e-03 alpha 0.5: exact change 2.0590986e-5  claimed lower bound 1.9168908e-6  ratio 10.741867  change/rho^2 = 164.728
+  channels 64 lambda 1e-05 alpha 0.5: exact change 2.0590986e-8  claimed lower bound 1.9168908e-9  ratio 10.741867  change/rho^2 = 1647.28
+  channels 64 lambda 1e-03 alpha 0.9: exact change 6.33254e-5  claimed lower bound 5.6485356e-6  ratio 11.210941  change/rho^2 = 156.359
+  channels 64 lambda 1e-03 alpha 0.05: exact change 2.2080041e-7  claimed lower bound 2.1917467e-8  ratio 10.074175  change/rho^2 = 176.64
+== L-T (i),(ii): r = 2, D = 10, H = 2
+  (i) max |<grad Z, (1/2) Delta C_t^-1 X>| / Z2^T over 12 boxes x 3 t x 4 entries x 400 samples: 0.370437
+  (ii) (1,1): E_C1 Z - E_C^ Z = +0.004145 +- 0.000026;  int E<grad Z, v> dt = +0.004215 +- 0.000031  [midpoint rule, 20 nodes];  E Z = 0.20179;  sup_t E Z2^T ~ 0.50438
+  (ii) (3,1): E_C1 Z - E_C^ Z = +0.005126 +- 0.000022;  int E<grad Z, v> dt = +0.005125 +- 0.000019  [midpoint rule, 20 nodes];  E Z = 0.33206;  sup_t E Z2^T ~ 0.26991
+  (ii) (3,2): E_C1 Z - E_C^ Z = -0.000807 +- 0.000034;  int E<grad Z, v> dt = -0.000820 +- 0.000020  [midpoint rule, 20 nodes];  E Z = 0.16600;  sup_t E Z2^T ~ 0.33241
+== L-T (iii): Lemma-D bounds, worst weights (om_k[a] = 1/r_a one position at a time; om_q one (h, position) at a time)
+  max sum_a om_a |grad_k_a Z| / bk = 0.121012;  max |grad_q_(h,pos) Z| / bq = 0.145189   (<= 1 required)
+== L-T (iv): on G, D = 64, H = 4, r = 4: Z2^T against the claimed pathwise bound
+  max Z2^T / bound on G (max_a over the positions of rows(u), (v) up to u, v): 0.016790
+[173s]
+
+real	2m54.597s
+user	2m1.098s
+sys	0m46.719s
