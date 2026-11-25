@@ -818,7 +818,12 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
     assert abs(gap.mean().item()) <= Z * gap.std().item() / math.sqrt(len(gap)), (found, exact)
 
 
-def test_a_replica_run_is_freed_by_refcount_when_its_replica_returns(monkeypatch):
+@pytest.mark.parametrize("graph, optimizer, base, group", [
+    (mlp, SGD, MLP_BASE, "W_h"),
+    (mlp, ADAM, MLP_BASE, "W_h"),
+    (_delta_readout, ADAM, DELTA_BASE, "W_v"),
+], ids=["mlp-sgd", "mlp-adam", "delta-adam"])
+def test_a_replica_run_is_freed_by_refcount_when_its_replica_returns(monkeypatch, graph, optimizer, base, group):
     """No two runs are alive at once without a collection: with the collector off, the run's LimitModel is dead as soon
     as `kappa._run` returns (a reference cycle through the run would keep it)."""
     limits, alive = [], []
@@ -834,14 +839,14 @@ def test_a_replica_run_is_freed_by_refcount_when_its_replica_returns(monkeypatch
         alive.append(limits[-1]() is not None)
         return replica
 
-    model = _model(mlp(), SGD, MLP_BASE)
-    first_steps(model, SGD, **PROBE, replicas=2, groups={"W_h"})       # first use builds caches that hold cycles
+    model = _model(graph(), optimizer, base)
+    first_steps(model, optimizer, **PROBE, replicas=2, groups={group}, virtual=16)    # first use builds caches (cycles)
     monkeypatch.setattr(kappa, "_stepped", record)
     monkeypatch.setattr(kappa, "_run", check)
     gc.collect()
     gc.disable()
     try:
-        first_steps(model, SGD, **PROBE, replicas=2, groups={"W_h"})
+        first_steps(model, optimizer, **PROBE, replicas=2, groups={group}, virtual=16)
     finally:
         gc.enable()
     assert alive and not any(alive)

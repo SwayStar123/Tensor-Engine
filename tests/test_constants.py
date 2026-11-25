@@ -483,6 +483,9 @@ def test_cross_entropy_gradient_ms_is_the_fresh_draw_scaled_whether_its_normals_
     p /= p.sum(axis=1, keepdims=True)
     expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
     assert constants.cross_entropy_gradient_ms(classes, rms, samples) == expected
-    assert constants.cross_entropy_gradient_ms(classes, 0.4, samples) == constants.cross_entropy_gradient_ms.__wrapped__(
-        classes, 0.4, samples)
+    s = np.random.default_rng(0).standard_normal((samples, classes)) * 0.4
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
+    assert constants.cross_entropy_gradient_ms(classes, 0.4, samples) == expected
     assert (constants._normals(classes, samples).flags.writeable is False) == (bound > 0)

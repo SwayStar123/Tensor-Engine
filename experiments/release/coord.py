@@ -533,7 +533,7 @@ def polar_support(c, fit, budget, limit):
             monomials = {(): iv.mpf(1)}
 
             def monomial(key):
-                """The product of steps[k] ** key[k] over k, in order (each prefix of it computed once per box)."""
+                """steps[k] ** key[k] over k (prefixes computed once per box)."""
                 if key not in monomials:
                     monomials[key] = monomial(key[:-1]) * step_power(len(key) - 1, key[-1])
                 return monomials[key]
@@ -759,15 +759,16 @@ def _integers(samples):
 
 @cache
 def _annihilator(ratios, exponents, bits):
-    """`exact_hotelling`'s B (rows of Bᵀ) at ``bits`` (the caller's `iv_precision`), None where X₁'s enclosure is singular:
-    the sample does not enter it."""
-    k = len(exponents)
-    logs = [iv.log(_interval(Fraction(r))) for r in ratios]
-    rows = [[iv.exp(_interval(Fraction(x)) * log) for x in exponents] for log in logs]
-    lead = _gauss_jordan([list(column) for column in zip(*rows[:k])], rows[k:])
-    if lead is None:
-        return None
-    return [[-c for c in solved] + [iv.mpf(int(i == j)) for j in range(len(lead))] for i, solved in enumerate(lead)]
+    """`exact_hotelling`'s B (rows of Bᵀ) enclosed at ``bits``, None where X₁'s enclosure is singular."""
+    with iv_precision(bits):
+        k = len(exponents)
+        logs = [iv.log(_interval(Fraction(r))) for r in ratios]
+        rows = [[iv.exp(_interval(Fraction(x)) * log) for x in exponents] for log in logs]
+        lead = _gauss_jordan([list(column) for column in zip(*rows[:k])], rows[k:])
+        if lead is None:
+            return None
+        return tuple(tuple([-c for c in solved] + [iv.mpf(int(i == j)) for j in range(len(lead))])
+                     for i, solved in enumerate(lead))
 
 
 def exact_hotelling(fit):

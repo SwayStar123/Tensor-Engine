@@ -333,7 +333,8 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
                                    feature=1.0 / r, breaks=breaks))
 
 
-NORMALS_CACHE_BYTES = 64 << 20      # a draw above this is not kept: a large vocabulary's would hold gigabytes
+# A draw above this is not kept (a large vocabulary's would hold gigabytes): above ~400 classes at the default samples.
+NORMALS_CACHE_BYTES = 64 << 20
 
 
 def _draw(classes: int, samples: int) -> np.ndarray:
