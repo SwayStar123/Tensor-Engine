@@ -90,8 +90,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
                           Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
                           Verdict, attained_change_uncancelled, attained_divisors, beside, entry_name, held,
-                          joint_rule, floor_rows_above_eps, name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
+                          joint_rule, floor_rows_above_eps, name_fields, nested_share, non_lazy_tensors,
+                          nondegenerate_reads, one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,

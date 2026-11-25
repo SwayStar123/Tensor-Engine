@@ -450,7 +450,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name], step_share=share,
-                           past_crossover=past_crossovers(d, name),                            decay_reading=reading, decay_readings=alternatives)
+                           past_crossover=past_crossovers(d, name), decay_reading=reading,
+                           decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}
 
 

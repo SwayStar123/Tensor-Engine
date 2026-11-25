@@ -1040,6 +1040,21 @@ def test_normalized_residual_side_conditions_follow_the_graph():
     assert _residual_conditions(_normalized_stream(zero_fed)) == {"res1": frozenset({"constant step"})}
 
 
+@pytest.mark.parametrize("base_factor, renormalised", [(1.0, True), (1e-4, False)])
+def test_a_floor_bound_branch_norm_gives_no_renormalised_input(base_factor, renormalised):
+    """A branch norm(s W tokens) at eps 1e-6: at s = 1e-4 its input moment 1e-8 sits below eps (`floor_bound`), so its
+    output ms is m / eps with no lower bound by construction; at s = 1 the condition holds."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    tokens = g.input("tokens", vocab)
+    h = g.stream(g.norm(g.linear(tokens, d, "embed"), "n0", gain=False), "stream", depth=Mono.of(depth=1))
+    scaled = g.scale(g.linear(tokens, d, "W1"), Mono.of(), "scaled", base_factor=base_factor)
+    h = g.residual(h, g.norm(scaled, "W1_norm", gain=False, eps=1e-6), "res1", normalized="step1")
+    g.loss(g.linear(h, vocab, "unembed"))
+    expected = ALL_MET if renormalised else ALL_MET - {"renormalised inputs"}
+    assert _residual_conditions(g) == {"res1": expected}
+
+
 def test_an_underived_update_blocks_the_updates_after_it():
     """res1 (relu branch) is not derived, so res2's stream input (res1's output) has no derived lower bound."""
     g = _normalized_stream(_normed("relu"), _normed("tanh"))

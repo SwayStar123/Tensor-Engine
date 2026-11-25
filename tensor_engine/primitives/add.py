@@ -25,9 +25,11 @@ class Add(Primitive):
     def base_value(self, op, bases, graph):
         """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
         write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
+        if len(op.inputs) != 2:
+            return None
         for i, base in enumerate(bases):
             other = op.inputs[1 - i]
-            if base is None or len(op.inputs) != 2 or other.dims != op.output.dims:
+            if base is None or other.dims != op.output.dims:
                 continue
             if zero_write(other):
                 return base

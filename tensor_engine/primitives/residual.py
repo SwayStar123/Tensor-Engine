@@ -336,8 +336,8 @@ class Residual(Primitive):
     def eps_moment(self, op, ins, bases):
         """The interpolated row h = (1 - c) x + c b's moment, of order at least the smaller input's at every step c:
         |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|) and min_c (1 - c)^2 X + c^2 B = X B / (X + B) >=
-        min(X, B) / 2 (cos bounded below 1: `UNCORRELATED_WRITES`), at least their per-axis minimum on every ray. Its
-        base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
+        min(X, B) / 2 (cos bounded below 1: `UNCORRELATED_WRITES`), at least their per-axis minimum as the axis
+        grows. Its base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
         from ..torch_ops import NORMALIZED_EPS
         if not _normalized(op):
             return None
