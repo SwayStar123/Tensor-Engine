@@ -370,7 +370,8 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
             if held != needed:
                 raise Unexecuted(f"the module buffer {name!r} is held at the trace's base shape {held}, not at its "
                                  f"shape {needed} at these sizes")
-            setattr(model, storage, value.double() if value.is_floating_point() else value.clone())
+            setattr(model, storage, value.to(model._dtype_anchor.device, copy=True,       # a trace's device may differ
+                                             dtype=torch.float64 if value.is_floating_point() else value.dtype))
     seq = seq or 2 * max((shape.size(graph, d) for d in graph.dims), default=2) + 1
 
     def extent(t, axis: int, entry) -> int:

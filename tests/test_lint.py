@@ -667,6 +667,23 @@ def test_a_loaded_buffer_is_held_at_its_base_value_and_shape_only(write):
         "sizes")
 
 
+DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA"))]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.int64, torch.bool])
+def test_liveness_loads_a_held_buffer_on_its_executor_keeping_integer_and_bool_dtypes(device, dtype):
+    from tensor_engine.liveness import executed
+    traced = _shifted()
+    (name, (value, extents)), = traced.buffers.items()
+    held = value.to(device, dtype)
+    model, _ = executed(traced.graph, traced.base_sizes, buffers={name: (held, extents)})
+    loaded = model.fixed_buffer(name, 0)
+    assert loaded.device == model._dtype_anchor.device and torch.equal(loaded.cpu(), held.cpu().to(loaded.dtype))
+    assert loaded.dtype == (torch.float64 if dtype.is_floating_point else dtype)
+    assert loaded.untyped_storage().data_ptr() != held.untyped_storage().data_ptr()
+
+
 def test_positions_exceed_every_block():
     """Blocks of 16 positions are complete at the default executed length, so no pooled branch looks dead."""
     assert [f for f in lint(window_blocks_graph(), sizes={"d": 16, "block": 16, "half": 2}) if f.kind == "dead"] == []
