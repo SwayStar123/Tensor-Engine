@@ -1,0 +1,67 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1836 items]
+
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+................................................................x....... [ 19%]
+........................................................................ [ 23%]
+........................................................................ [ 27%]
+.......................................................x................ [ 31%]
+........................................................................ [ 35%]
+........................................................................ [ 39%]
+........................................................................ [ 43%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+...................................................x....x............... [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 82%]
+........................................................................ [ 86%]
+........................................................................ [ 90%]
+......x................................................................. [ 94%]
+...............x........................................................ [ 98%]
+....................................                                     [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+tests/test_tp_kappa.py::test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing[False-mlp]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+  /home/user/Tensor-Engine/tensor_engine/activations.py:443: RuntimeWarning: overflow encountered in exp
+    "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+746.40s call     tests/test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects
+507.28s call     tests/test_tp_kappa_rescale_adam.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[adam]
+398.47s call     tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role
+393.99s call     tests/test_frontier_replicas_kimi_k3_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-hyperp]
+355.66s call     tests/test_fuzz_understate_planted_controls.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[data_mean_clt]
+303.94s call     tests/test_fuzz_gate.py::test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds
+141.55s call     tests/test_min_width_residual_tight.py::test_reported_width_holds_on_the_executed_residual_mlp_at_the_tight_setting[relu]
+141.00s call     tests/test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_topk_changes_the_exported_exposure_constant
+139.50s call     tests/test_frontier_replicas_deepseek_v41_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41-adam]
+89.05s call     tests/test_rule_memo.py::test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches
+88.87s call     tests/test_tp_kappa.py::test_the_value_path_over_sub_eps_particles_matches_the_executed_step
+87.38s call     tests/test_tp_kappa.py::test_the_first_order_gain_matches_the_step_constants_across_groups
+83.92s call     tests/test_tp_kappa.py::test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated
+81.73s call     tests/test_fuzz_understate_planted_controls.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[broadcast_bias]
+80.25s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[sgd-written_two]
+=========== 1830 passed, 6 xfailed, 3 warnings in 2178.97s (0:36:18) ===========
