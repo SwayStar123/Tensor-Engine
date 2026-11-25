@@ -482,7 +482,7 @@ def collection(out: str):
     for file in test_files():
         before = fingerprint()
         try:
-            importlib.import_module(file.removesuffix(".py").replace("/", "."))
+            importlib.import_module(file.removesuffix(".py").replace("/", "."))  # test-select: test modules
         except (Exception, pytest.skip.Exception):     # its own process reports it
             continue
         if changed := side_effects(before, fingerprint()):
@@ -494,7 +494,7 @@ def child(out: str, file: str, args: list[str]):
     recorder = Recorder()
     for flagged in filter(None, os.environ.get(PREIMPORT, "").split(",")):
         if flagged != file:
-            importlib.import_module(flagged.removesuffix(".py").replace("/", "."))
+            importlib.import_module(flagged.removesuffix(".py").replace("/", "."))  # test-select: test modules
     status = pytest.main([file, "-p", "no:xdist", "-p", "no:cacheprovider", *args],  # test-select: this child's file
                          plugins=[recorder])
     Path(out).write_text(json.dumps(recorder.part(int(status))))
