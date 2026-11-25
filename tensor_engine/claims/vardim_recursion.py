@@ -17,7 +17,7 @@ class Instruction:
     mat: int
     tr: bool
     sigma: float
-    phi: Callable[[np.ndarray], np.ndarray]
+    phi: Callable[[np.ndarray], np.ndarray]  # boundary: float — numeric quadrature evaluator
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ class Program:
 class Recursion:
     """The Z_VarDim recursion at class sizes rho (`VardimReal.Spec.stage`), expectations by quadrature."""
 
-    def __init__(self, program: Program, rho: dict, nodes: int):
+    def __init__(self, program: Program, rho: dict, nodes: int):  # boundary: float — numeric quadrature evaluator
         self.p, self.rho = program, rho
         self.T = len(program.instructions)
         self.cov, self.coef = np.zeros((self.T, self.T)), np.zeros((self.T, self.T))
@@ -61,7 +61,7 @@ class Recursion:
         a, b = self.p.instructions[k], self.p.instructions[i]
         return i < k and a.mat == b.mat and a.tr != b.tr
 
-    def _hats(self, k):
+    def _hats(self, k):  # boundary: float — numeric quadrature evaluator
         """Quadrature points of the first k hats and their weights."""
         if k == 0:
             return np.zeros((1, 0)), np.ones(1)
@@ -70,20 +70,20 @@ class Recursion:
         values, vectors = np.linalg.eigh(self.cov[:k, :k])
         return grid @ (vectors * np.sqrt(np.clip(values, 0, None))).T, weight
 
-    def _input(self, z: np.ndarray, i: int) -> np.ndarray:
+    def _input(self, z: np.ndarray, i: int) -> np.ndarray:  # boundary: float — numeric quadrature evaluator
         """X_i from the rows Z_0.. (columns of z): the history of i's input class, zero elsewhere."""
         ins = self.p.instructions[i]
         history = np.stack([z[:, t] if self.p.output_class(t) == self.p.input_class(i) else np.zeros(len(z))
                             for t in range(i)], -1) if i else np.zeros((len(z), 0))
         return ins.sigma * ins.phi(history)
 
-    def _row(self, h: np.ndarray, length: int) -> np.ndarray:
+    def _row(self, h: np.ndarray, length: int) -> np.ndarray:  # boundary: float — numeric quadrature evaluator
         z = np.zeros((len(h), length))
         for j in range(length):
             z[:, j] = h[:, j] + sum(self.coef[j, i] * self._input(z, i) for i in range(j))
         return z
 
-    def _step(self, k):
+    def _step(self, k):  # boundary: float — numeric quadrature evaluator
         h, w = self._hats(k)
         z = self._row(h, k)
         x = [self._input(z, i) for i in range(k)]
@@ -98,7 +98,7 @@ class Recursion:
                 xj = x_k if j == k else x[j]
                 self.cov[k, j] = self.cov[j, k] = self._hat_scale(k) * (w @ (x_k * xj))
 
-    def limit(self, c, psi) -> float:
+    def limit(self, c, psi) -> float:  # boundary: float — numeric quadrature evaluator
         """E psi(class-c row of the T instructions) over the hats."""
         h, w = self._hats(self.T)
         row = self._row(h, self.T)
