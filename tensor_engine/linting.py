@@ -100,12 +100,13 @@ FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
     "detached": "remove the detach at {op}, or freeze the parameter",
     "parameter": "remove what {op} never reads of it (where it reads none: the parameter at that use)",
     "zeroed": "check whether {op}'s forward reads them (the interpreter refused it); drop them if it does not",
-    "stops": "deliberate in {op}'s own definition (e.g. an embedding's padding_idx keeps that row at its init): accept "
-             "it, or drop that option to train those entries"}
+    "stops": "deliberate in {op}'s own definition (e.g. an embedding's padding_idx stops that row's lookup gradient; "
+             "weight decay still moves a nonzero row): accept it, or drop that option to train those entries"}
 # how a `liveness.Cut.kind` leaves the gradient zero; a blocked, stopped or detached value still reaches the loss
 EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss", "parameter": "never reaches the loss",
            "blocks": "gets no gradient from the loss", "detached": "gets no gradient from the loss",
            "stops": "gets no gradient from the loss", "zeroed": "gets no gradient from the loss"}
+SCHEDULED = ("lr", "eps", "weight_decay")     # the coefficients `sde.schedule` sets from B*E and D*E
 
 
 def _unused(model) -> list[Finding]:
@@ -379,16 +380,18 @@ def _gauge_fix(gauge, rules) -> str:
 
 
 def _starved(graph, rules, training) -> list[Finding]:
-    """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray: ``starved`` without ``training``
-    (the rules then miss the exposure's factor on lr, eps and weight decay), the informational ``exposure`` with it (the
-    schedule reads it). A constant exposure below 1 is silent: the rules carry it as an O(1) constant."""
+    """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray: ``starved`` where the rules do
+    not follow it (no ``training``, or a schedule that leaves the parameter's lr, eps or weight decay undetermined), the
+    informational ``exposure`` where the resolved schedule reads it. A constant exposure below 1 is silent: the rules
+    carry it as an O(1) constant."""
     from .primitives.route import support_stated
-    by_exposure: dict = {}
+    groups: dict = {}
     for name, rule in rules.items():
         if rule.lr is not None:         # stepped: not frozen or untrained
-            by_exposure.setdefault(rule.exposure, []).append(name)
+            open_ = tuple(f for f in SCHEDULED if isinstance(getattr(rule, f), Undetermined))
+            groups.setdefault((rule.exposure, training is not None and not open_, open_), []).append(name)
     found = []
-    for exposure, names in by_exposure.items():
+    for (exposure, follows, open_), names in groups.items():
         ray = witness(ONE, exposure.scale)
         if ray is None:
             continue
@@ -396,24 +399,27 @@ def _starved(graph, rules, training) -> list[Finding]:
                         for a in support_stated(op)}.values())
         falls = f"their data exposure E = {exposure.constant} at the base sizes falls as {exposure.scale}"
         axes = ", ".join(repr(axis) for axis in sorted(exposure.scale.axes))
-        if training is None:
-            found.append(Finding(
-                "starved", tuple(sorted(names)),
-                f"{falls}, and these rules do not follow it: without `training=` they hold at fixed batch and tokens, "
-                "E entering only the derived gradient sizes",
-                f"each member's batch B*E and tokens D*E vanish on the ray {ray_label(ray)}; lr, eps and weight decay "
-                "keep their fixed-B, D values",
-                f"pass `training=` (e.g. `TrainingScale.noise_dominated({axes}, duration_exponent=...)`, "
-                "the exposure's axes) so `sde.schedule` reads B*E and D*E; or keep E fixed (grow the number selected "
-                "with the group)",
-                stated))
-        else:
+        if follows:
             found.append(Finding(
                 "exposure", tuple(sorted(names)), f"{falls}: fine-grained sparsity, by design, often beneficial",
                 f"the batch and duration clocks already follow it (`sde.schedule` reads B*E and D*E: lr, eps, weight "
                 f"decay and betas), vanishing on the ray {ray_label(ray)}",
                 "none needed; more total tokens (D*E per member) may be needed if per-member sample efficiency matters",
                 stated))
+            continue
+        why = ("without `training=` they hold at fixed batch and tokens" if training is None else
+               f"`training=` leaves their {', '.join(open_)} undetermined")
+        found.append(Finding(
+            "starved", tuple(sorted(names)),
+            f"{falls}, and these rules do not follow it: {why}, E entering only the derived gradient sizes",
+            f"each member's batch B*E and tokens D*E vanish on the ray {ray_label(ray)}; "
+            + ("lr, eps and weight decay keep their fixed-B, D values" if training is None else
+               f"their {', '.join(open_)} have no value there"),
+            (f"pass `training=` (e.g. `TrainingScale.noise_dominated({axes}, duration_exponent=...)`, the exposure's "
+             "axes) so `sde.schedule` reads B*E and D*E" if training is None else
+             "state what the schedule needs (the `undetermined` findings name it) so `sde.schedule` reads B*E and D*E")
+            + "; or keep E fixed (grow the number selected with the group)",
+            stated))
     return found
 
 

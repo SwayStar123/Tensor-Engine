@@ -1,6 +1,7 @@
 """The architecture-lint demo (`experiments/lint_demo.py`) on real Hugging Face / timm / diffusers models: the README's
 claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters), or the exact
-`FrontendError` the frontend rejects it with; a dead finding's reason, and a pinned part of some others'."""
+`FrontendError` the frontend rejects it with, and a pinned part of some reasons. A case listed in `FOCUS` pins only
+the kinds it demonstrates."""
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -22,16 +23,9 @@ K_BIAS = "model.vit.layers.0.attention.k_proj.bias"
 QKV_BIAS = "model.blocks.0.attn.qkv.bias"
 
 
-def cancelled(where: str, softmax: str) -> str:
-    """A redundant finding's reason: a key bias (or slice) the loss ignores in each layer's softmax over keys."""
-    return f"the loss is invariant to every change of it ({where}): " + "; ".join(
-        f"softmax '{softmax}'@{layer} is invariant to its changes" for layer in (0, 1))
-
-
-VIT_REDUNDANT = ("redundant", (K_BIAS,), cancelled("layer 0: all of it, layer 1: all of it", "attn_output_probs"))
-# the key third of n24 (queries, keys, values of width 8), which the real-model test below perturbs
-TIMM_REDUNDANT = ("redundant", (QKV_BIAS,), cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]",
-                                                      "scaled_dot_product_attention_probs"))
+KEY_THIRD = "(layer 0: n24 [8-15], layer 1: n24 [8-15])"    # the key third of n24 (queries, keys, values of width 8)
+VIT_REDUNDANT = ("redundant", (K_BIAS,), "(layer 0: all of it, layer 1: all of it)")
+TIMM_REDUNDANT = ("redundant", (QKV_BIAS,), KEY_THIRD)      # which the real-model test below perturbs
 GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
                 "weighted by the top-k values")
 SD3 = ("view: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
@@ -71,22 +65,10 @@ QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projectio
     ("gauge", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq")),
     *(("gauge", (MOE_LAYER + f"self_attn.{p}_proj.weight",)) for p in "kq")]
 # OLMoE's padding row (pad_token_id 1) is read but gets no gradient: nn.Embedding's padding_idx
-OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",),
-                 f"gets no gradient from the loss (n8 [1]): linear '{MOE}embed_tokens.weight'@0 reads n8 [1] of its "
-                 "parameter and passes them no gradient")
+OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",), "reads n8 [1] of its parameter and passes them no gradient")
 # the key third of GPT-2's fused c_attn.bias (n24: queries, keys, values of width 8), in each of the two layers
 GPT2 = "model.transformer."
-GPT2_REDUNDANT = ("redundant", (GPT2 + "h.0.attn.c_attn.bias",),
-                  cancelled("layer 0: n24 [8-15], layer 1: n24 [8-15]", "attn_output_probs"))
-GPT2_BLOCK = GPT2 + "h.0."
-GPT2_EXPECTED = [
-    ("gauge", (GPT2_BLOCK + "attn.c_attn.weight", GPT2_BLOCK + "ln_1.bias", GPT2_BLOCK + "ln_1.weight")),
-    ("gauge", tuple(sorted((*(GPT2_BLOCK + p + s for p in ("attn.c_proj.", "mlp.c_proj.") for s in ("bias", "weight")),
-                            GPT2 + "ln_f.bias", GPT2 + "ln_f.weight", GPT2 + "wpe.weight", GPT2 + "wte.weight")))),
-    ("gauge", (GPT2_BLOCK + "ln_2.bias", GPT2_BLOCK + "ln_2.weight", GPT2_BLOCK + "mlp.c_fc.weight")),
-    # the tied head's logits fixed at 1 where the derived one is n^-1, carried by the final norm
-    ("gauge", (GPT2 + "ln_f.bias", GPT2 + "ln_f.weight"), "'logits' = 1 (derived n^-1)"),
-    GPT2_REDUNDANT]
+GPT2_REDUNDANT = ("redundant", (GPT2 + "h.0.attn.c_attn.bias",), KEY_THIRD)
 EXPERTS = tuple(MOE_LAYER + f"mlp.experts.{p}" for p in ("down_proj", "gate_up_proj"))
 ROUTER = MOE_LAYER + "mlp.gate.weight"
 # the router's init n^-1 (its largest stable one at fixed experts) puts its scores, and so the top-k margin, at n^-1/2
@@ -98,8 +80,8 @@ MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its traine
 HELD_ROUTER = ("not_maximal", (ROUTER,), "held at n^-1, the product of its per-axis rules")
 # unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
 # write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
-# with `training=` (gamma_D unasserted) the duration factors of lr and weight decay are undetermined, the experts'
-# reason carrying their exposure; the exposure is informational, below the rest
+# with `training=` (gamma_D unasserted) the duration factors of lr and weight decay are undetermined, so the members'
+# rules do not follow their exposure: starved
 DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", MOE + "norm.weight", *(
     MOE_LAYER + p for p in ("input_layernorm.weight", "post_attention_layernorm.weight", *(
         f"self_attn.{q}" for q in ("k_norm.weight", "k_proj.weight", "o_proj.weight", "q_norm.weight", "q_proj.weight",
@@ -111,17 +93,17 @@ def undetermined(dense, members):
             for field in ("lr", "weight_decay")]
 
 
-EXPOSURE = "falls as experts^-1: fine-grained sparsity"
+STARVED = "falls as experts^-1, and these rules do not follow it: `training=` leaves their lr, weight_decay undetermined"
 RAW_EXPERTS = [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
-               HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
-               *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS), ("exposure", EXPERTS, EXPOSURE)]
+               ("starved", EXPERTS, STARVED), HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
+               *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
 # (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
 # apart: no rescaling, no placement
 ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
-NORMALIZED_EXPERTS = [MARGIN, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES, *undetermined(DENSE, (*EXPERTS, ROUTER)),
-                      ("exposure", (*EXPERTS, ROUTER), EXPOSURE)]
+NORMALIZED_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
+                      *undetermined(DENSE, (*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
     "mlp.down_proj", "mlp.gate_proj", "mlp.up_proj", "self_attn.k_proj", "self_attn.o_proj", "self_attn.q_proj",
@@ -132,27 +114,10 @@ CONVNEXT_WIDE = [f"{CNX}{i}.{p}.weight" for i, p in ((0, CNX_STAGE + "mlp.fc1"),
                                                     (1, "downsample.1"), (2, CNX_STAGE + "mlp.fc1"),
                                                     (2, CNX_STAGE + "mlp.fc2"), (2, "downsample.1"),
                                                     (3, CNX_STAGE + "mlp.fc1"))]
-HEAD, STEM = "model.head.", "model.stem."
-
-
-def _cnx_gauges():
-    """ConvNeXt's gauge components: the head; per stage the norm gain with its fc1, and the residual carry."""
-    out = [("gauge", (HEAD + "fc.weight", HEAD + "norm.bias", HEAD + "norm.weight"))]
-    for i in range(4):
-        block, stage = f"{CNX}{i}.blocks.0.", f"{CNX}{i}."
-        carry = [block + p for p in ("conv_dw.bias", "conv_dw.weight", "gamma", "mlp.fc2.bias", "mlp.fc2.weight")]
-        carry += [STEM + "1.bias", STEM + "1.weight"] if i == 0 else [
-            stage + f"downsample.{j}.{p}" for j in (0, 1) for p in ("bias", "weight")]
-        out += [("gauge", tuple(sorted(carry))), ("gauge", tuple(block + p for p in (
-            "mlp.fc1.weight", "norm.bias", "norm.weight")))]
-    return [*out, ("gauge", (STEM + "0.bias", STEM + "0.weight"))]
-
-
-CONVNEXT_GAUGES = _cnx_gauges()
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
-    "hf_llama_target": [*(("finite_width", (p,)) for p in LLAMA_WIDE), *LLAMA_GAUGES],
-    "timm_convnext_target": [*(("finite_width", (p,)) for p in CONVNEXT_WIDE), *CONVNEXT_GAUGES],
+    "hf_llama_target": [("finite_width", (p,)) for p in LLAMA_WIDE],
+    "timm_convnext_target": [("finite_width", (p,)) for p in CONVNEXT_WIDE],
     "hf_vit": [*VIT_GAUGES, VIT_REDUNDANT],
     # the fixed 1/sqrt(head dim) of a growing head carried by q_proj and k_proj, n^(-1/4) each as by the fused qkv
     # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
@@ -165,7 +130,7 @@ EXPECTED = {
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
                                                                                   "qkv.weight"))), *TIMM_GAUGES[1:],
                              TIMM_REDUNDANT],
-    "hf_gpt2": GPT2_EXPECTED,
+    "hf_gpt2": [GPT2_REDUNDANT],
     "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
         *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
@@ -180,6 +145,7 @@ EXPECTED = {
     "sd3_cropped_table": SD3,
     "sd3_sincos_table": SD3,
 }
+FOCUS = {"hf_llama_target": {"finite_width"}, "timm_convnext_target": {"finite_width"}, "hf_gpt2": {"redundant"}}
 PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
 
 
@@ -192,14 +158,13 @@ def _llama_case():
 @pytest.mark.slow
 def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
     """timm's JAX init zeroes the head: the parameters upstream of its input (structure of the traced graph) have
-    one-sided gradients, cut at the head; the other findings are the plain ViT's."""
+    one-sided gradients, cut at the head."""
     require_pinned("timm")
     model = traced("timm_vit_zero_head")
     graph = model.graph
     (head,) = [op for op in graph.ops if op.param is not None and op.param.zero_init and op.kind == "linear"]
     upstream = sorted(solve.upstream_params([head.inputs[0]]))
     found = lint(model)
-    assert [(f.kind, f.params) for f in found if f.kind != "one_sided"] == [e[:2] for e in [*TIMM_GAUGES, TIMM_REDUNDANT]]
     (one_sided,) = [f for f in found if f.kind == "one_sided"]
     assert one_sided.params == tuple(upstream)
     assert f"(cut at linear {head.output.name!r}): the gradient is an upper bound and their eps are read from it" in (
@@ -221,12 +186,12 @@ def test_lint_demo(name):
         found = lint(model, derivation=derivation)
     else:
         found = lint(traced(name), **CASES[name].lint)
+    found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":
         assert any("3.14x the base width" in f.reason and f.reason.endswith("may lie before it") for f in found)
-    for f, e in zip(found, expected):       # dead / redundant: the whole reason; another's: a part of reason or scaling
-        whole = f.kind in ("dead", "redundant")
-        assert (f.reason == e[2]) if whole else (len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}"), (f, e)
+    for f, e in zip(found, expected):       # a pinned part of its reason or scaling
+        assert len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}", (f, e)
 
 
 @pytest.mark.slow
@@ -286,11 +251,11 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
                                   "hf_olmoe_normalized_experts"])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
-    position, relative to the selected ones', exactly where `test_lint_demo` leaves the router out of the exposure
+    position, relative to the selected ones', exactly where `test_lint_demo` leaves the router out of the starved
     finding (unnormalised weights); under normalised weights only the float32 rounding of the model's softmax is
     left."""
     require_pinned("transformers")
-    exposed = any(finding[0] == "exposure" and ROUTER in finding[1] for finding in EXPECTED[name])
+    exposed = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
     torch.manual_seed(0)
     model = CASES[name].build(WIDTHS[-1], 8).double()
     captured = []

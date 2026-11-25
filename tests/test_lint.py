@@ -27,6 +27,7 @@ from tensor_engine.rules import _present, aligned_gain
 from tensor_engine import effective_positions, finite_width, solve, structural
 from tensor_engine.parameterization import parameterize
 from tensor_engine.errors import CaseSplitLimitError, DerivationError
+from tensor_engine.sde import Undetermined
 from tensor_engine.solve import evaluate
 from tests.cached import cache, copied
 from tests.patching import patch_depth_coherence
@@ -887,6 +888,22 @@ def test_exposure_with_training_is_informational_and_the_rules_follow_it():
         return rules["expert_up"].lr - rules["shared_up"].lr     # exponents add
 
     assert lr_ratio(scheduled) - lr_ratio(plain) == plain["expert_up"].exposure.scale
+
+
+def test_exposure_under_an_unresolved_schedule_stays_starved():
+    """With ``training`` but no duration exponent the schedule leaves the members' lr and weight decay undetermined:
+    their rules do not follow the exposure, so they stay starved (never the informational kind), naming the open
+    coefficients; the rules carry exactly those as `Undetermined`."""
+    training = TrainingScale.noise_dominated("experts", duration_exponent=None)
+    graph = routed_experts_graph(False)
+    found = lint(graph, sizes=EXPERT_SIZES, training=training)
+    assert "exposure" not in {f.kind for f in found}
+    (starved,) = [f for f in found if f.kind == "starved"]
+    assert starved.params == ("expert_down", "expert_up", "router")
+    assert "`training=` leaves their lr, weight_decay undetermined" in starved.reason
+    rules = parameterize(derive_for(graph, ADAM), ADAM, training=training)
+    assert {f for f in ("lr", "eps", "weight_decay") if isinstance(getattr(rules["expert_up"], f), Undetermined)} == {
+        "lr", "weight_decay"}
 
 
 def test_a_frozen_routed_parameter_is_not_starved():

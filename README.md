@@ -334,8 +334,8 @@ checked against autograd; a forward read the backward stops, e.g. `padding_idx`,
 module's parameters its forward never reads, or the derivation does not step; stated desiderata that stability makes
 infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
-whose data exposure vanishes along a ray (routed experts as N grows with k fixed: `starved` without `training=`,
-`exposure` with it); sign-like reads before
+whose data exposure vanishes along a ray (routed experts as N grows with k fixed: `starved` unless a `training=` schedule
+resolves their lr, eps and weight decay, then the informational `exposure`, ranked last); sign-like reads before
 their finite-width coherence crossover at the target (`scale=`, `finite_width`); coefficients read from a gradient that is only an upper bound (`one_sided`:
 no attained backward path, e.g. behind a zero-init readout); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
@@ -370,7 +370,7 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's q and k each cancelled by their norm. The router's top-k
   margin is `vanishing` against its trained scale (n^-1/2 at init, Θ(1) per step: the first steps re-rank;
   `docs/findings.md`, routing). With the experts growing at k = 2 the experts'
-  exposure falls as k/N (`starved` without `training=`, `exposure` with it, as the demo passes); the router's too under
+  exposure falls as k/N (`starved`: the demo's `training=` leaves the duration exponent, so lr and weight decay, open); the router's too under
   normalised weights, not under the default raw softmax weights (checked on the real models; its routed write, ~k/N of
   an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's init stays at its per-axis product, below
   its joint stable bound (`not_maximal`), because the joint-ray derivation's stream sweep does not settle. DeepSeek-V3,
