@@ -206,8 +206,30 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
     return steps
 
 
+def row_steps_for(d, optimizer):
+    """``d`` with its sliced parameters' row-block steps under ``optimizer``: ``d`` where derived with an optimizer or
+    where the steps move a slice, size an eps or are not derived (coefficients `derive_for` gives, `row_steps_mismatch`
+    refuses); else a copy stating their premises, as `solve.eps_sized_for` sizes an optimizer-free derivation's eps."""
+    if d.row_steps is not None:
+        return d
+    with scoped(zero_set(d)):
+        steps = row_block_steps(d, optimizer)
+    if steps.shifts or steps.eps_gradients or steps.issues:
+        return d
+    out = copy.copy(d)
+    out.row_steps = optimizer, steps
+    out.stated = d.stated + steps.stated
+    out.param_stated = dict(d.param_stated)
+    for name, items in steps.param_stated.items():
+        out.param_stated[name] = out.param_stated.get(name, ()) + items
+    solve.reported(out)
+    return out
+
+
 def row_steps_mismatch(d, optimizer) -> str | None:
-    """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises)."""
+    """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises); an
+    optimizer-free derivation whose steps only add premises is rendered with them (`row_steps_for`)."""
+    d = row_steps_for(d, optimizer)
     if d.row_steps is not None and d.row_steps[0] == optimizer:
         return None
     with scoped(zero_set(d)):

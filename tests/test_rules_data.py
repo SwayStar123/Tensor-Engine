@@ -10,7 +10,7 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
-from tensor_engine.solve import eps_sized_for, evaluate
+from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
@@ -19,7 +19,7 @@ from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
-from tensor_engine.parameterization import Status
+from tensor_engine.parameterization import Status, rendered_derivation
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
@@ -42,9 +42,9 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists exactly the Adam-sized derivation's statements then the decay's (Adam derives every decay)."""
+    """The export lists exactly the Adam-rendered derivation's statements, then the decay's (Adam derives each)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
-    sized = eps_sized_for(derivation, ADAM).stated
+    sized = rendered_derivation(derivation, ADAM).stated
     assert loaded.derivation_rests_on == (*sized, DECAY_STEP_STATIONARITY, DECAY_STEP_STATIONARITY.remainder,
                                           DECAY_EQUILIBRIUM)
 

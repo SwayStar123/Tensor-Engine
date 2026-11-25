@@ -442,21 +442,29 @@ class Norm(Primitive):
         return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
 
     def tangential_fraction(self, op, use):
-        if op.attrs.get("norm_kind", "rms") == "layer":
-            return None                     # a centred norm states `bounded centred share` instead
         import torch
 
         def total(t):                       # per statistic, broadcast back
             return _per_statistic(op, t, lambda g, axes: g.sum(axes, keepdim=True))
         x = use.inputs[0].double()
+        entries = total(torch.ones_like(x))
+        centred = op.attrs.get("norm_kind", "rms") == "layer"
+        # the op at a probe input: its gain times one positive factor per statistic, which the fraction cancels; a
+        # centred norm's at a checkerboard of signs (centred: nonzero entries wherever a statistic spans two)
+        probe = torch.ones_like(use.inputs[0])
+        if centred:
+            probe = probe - 2 * (sum(torch.meshgrid(*map(torch.arange, x.shape), indexing="ij")) % 2).to(probe.dtype)
         with torch.no_grad():
-            # the op at a constant input: its gain times one positive factor per statistic, which the fraction cancels
-            u = use.run([torch.ones_like(use.inputs[0])]).double() * use.grad.double()
-        norm_u, norm_x = total(u * u), total(x * x)
-        fraction = (total((u - total(u * x) / norm_x * x) ** 2) / norm_u).sqrt()
-        # a zero input leaves nothing radial to remove: u passes whole
-        fraction = torch.where(norm_x > 0, fraction, 1.0)
-        return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
+            gain = use.run([probe]).double() / (probe.double() - total(probe.double()) / entries if centred else 1.0)
+        u = gain * use.grad.double()
+        norm_u, rest, sums = total(u * u), u, 2
+        if centred:                         # its share in span{1, y}: y is the centred input's direction
+            x, rest, sums = x - total(x) / entries, u - total(u) / entries, 4
+        norm_x = total(x * x)
+        fraction = (total((rest - total(rest * x) / norm_x * x) ** 2) / norm_u).sqrt()
+        # a zero input leaves nothing radial to remove: u passes whole (less its constant part, centred)
+        fraction = torch.where(norm_x > 0, fraction, (total(rest * rest) / norm_u).sqrt())
+        return torch.where(norm_u > 0, fraction, torch.nan), int(entries.flatten()[0]), sums
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x

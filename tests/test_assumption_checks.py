@@ -271,9 +271,11 @@ PLANTED = {
 # ----- sweep A: the checks split from labelled premises --------------------------------------------------------------
 from dataclasses import replace  # noqa: E402
 
-from tensor_engine.assumptions import (DECAY_STEP_STATIONARITY, MULTIPLIER_SCALE_BOUNDS,  # noqa: E402
-                                       RESONANT_BASE_CONSTANTS)
+from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, DECAY_STEP_STATIONARITY, EXACT_COPIES,  # noqa: E402
+                                       MULTIPLIER_SCALE_BOUNDS, RESONANT_BASE_CONSTANTS)
+from tensor_engine.copies import computed  # noqa: E402
 from tensor_engine.graph import Graph  # noqa: E402
+from tensor_engine.primitives.hyper_residual import conformance_graph  # noqa: E402
 
 
 def _routed_decay(**stepping):
@@ -305,12 +307,55 @@ def _gain(edit):
     return lambda monkeypatch: (premise_checks.nonzero_multipliers(shipped(gained_mlp(), MLP, edit=edit)), {"gain"})
 
 
+HYPER = {"vocab": 8, "d": 16, "n": 4, "d_ff": 32}
+
+
+def hyper_streams():
+    return shipped(conformance_graph(eps=0.0), HYPER, {"stream": 1})
+
+
+def _hyper_copies(broken):
+    """mHC's stream copies (and the norm of them) as executed; ``broken``: the stream's kernel moves one entry by one
+    ulp, as a position-dependent summation order does."""
+    def read(monkeypatch):
+        if broken:
+            primitive = type(of(next(op for op in conformance_graph(eps=0.0).ops if op.output.name == "stream")))
+            run = primitive.run
+
+            def nudged(self, op, xs, w, ctx):
+                out = run(self, op, xs, w, ctx).clone()
+                out.view(-1)[-1] = torch.nextafter(out.view(-1)[-1], torch.tensor(math.inf, dtype=out.dtype))
+                return out
+            monkeypatch.setattr(primitive, "run", nudged)
+        return premise_checks.bitwise_copies(hyper_streams()), {"stream", "xh"}
+    return read
+
+
 PLANTED.update({
     # lr wd = 1 exactly at the base build (ratios 1): no stationary decay, and the router's resonance
     premise_checks.decay_product: (_routed_decay(base_lr=0.5, base_weight_decay=2.0),
                                    _routed_decay(base_weight_decay=0.1), True),
     premise_checks.nonzero_multipliers: (_gain(_zero_first_gain), _gain(None), True),
+    premise_checks.bitwise_copies: (_hyper_copies(True), _hyper_copies(False), True),
 })
+
+
+def layer_mlp() -> Graph:
+    """Dense x -> W_in -> LayerNorm -> W_out: a centred norm read by a linear readout."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "norm", kind="layer"), d_out,
+                    "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("planted", [True, False], ids=["constant", "clean"])
+def test_bounded_radial_share_reads_a_centred_norms_share_in_span_one_y(planted):
+    """`BOUNDED_CENTRED_SHARE` through `bounded_radial_share`: a readout reading every centred entry alike (equal
+    W_out columns) makes u constant, in span{1, y}, refuted; a generic readout held."""
+    reading = bounded_radial_share(shipped(layer_mlp(), MLP, edit=grad._columns_equal if planted else None))
+    assert {s.name for found in reading.premises.values() for s in found} == {BOUNDED_CENTRED_SHARE.name}
+    assert reading.outcomes == {"norm": Outcome.REFUTED if planted else Outcome.HELD}
 
 
 def test_decay_product_reads_stationarity_and_resonance_apart():
@@ -514,6 +559,9 @@ BINDINGS.update({
     RESONANT_BASE_CONSTANTS: (premise_checks.decay_product, _routed_decayed, _stated_by_rules),
     MULTIPLIER_SCALE_BOUNDS: (premise_checks.nonzero_multipliers, lambda: shipped(gained_mlp(), MLP),
                               _stated_by_rules),
+    BOUNDED_CENTRED_SHARE: (bounded_radial_share, lambda: shipped(layer_mlp(), MLP), _stated_by_rules),
+    EXACT_COPIES: (premise_checks.bitwise_copies, hyper_streams,
+                   lambda model, _: set(computed(model.derivation.graph))),
 })
 
 
@@ -535,7 +583,7 @@ def _checked_statements() -> set[str]:
 
 
 def test_every_checked_statement_has_a_binding():
-    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 36
+    assert {_name(p) for p in BINDINGS} == _checked_statements() and len(BINDINGS) == 38
 
 
 @pytest.mark.parametrize("premise", BINDINGS, ids=_name)

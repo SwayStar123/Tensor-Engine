@@ -5,16 +5,18 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SHAMPOO2, Sphere, SOAP, TrainingScale, derive, derive_for, onset, parameterize, parts, solve
-from tensor_engine.assumptions import (EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, ONSET_EPS_SCHEDULE, Assumptions,
-                                       GradientScale)
+from tensor_engine import ADAM, MUON, SGD, SHAMPOO2, Sphere, SOAP, TrainingScale, derive, derive_for, onset, parameterize, parts, solve
+from tensor_engine.assumptions import (EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION,
+                                       ONSET_EPS_SCHEDULE, Assumptions, GradientScale)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import hourglass, transformer
+from tensor_engine.parts import LOSS_INVARIANT_SLICE
 from tensor_engine.solve import InvalidState
 from tests.test_delta_mixers_gate import mixer, smallest_readings
 from tests.test_fused_slices import Attention, derived
 from tests.test_gradient_peak import normalised_projection
+from tests.test_liveness import fused_attention_graph
 from tests.tp_models import attention_graph
 
 
@@ -215,6 +217,19 @@ def test_a_copied_derivation_keeps_the_sizes_of_its_own_optimizer():
     assert parts.row_steps_mismatch(copied, ADAM) is None
     assert parameterize(copied, copy.deepcopy(ADAM)) == parameterize(d, ADAM)
     assert solve.eps_mismatch(copied, SHAMPOO2) is not None
+
+
+@pytest.mark.parametrize("optimizer, cancels", [(ADAM, True), (SGD, False)], ids=["adam", "sgd"])
+def test_an_optimizer_free_derivation_states_its_slices_premises_where_rendered(optimizer, cancels):
+    """A fused bias's loss-invariant key slice moves no slice, so `derive` without an optimizer renders under any
+    (`parts.row_steps_for`, as eps are sized): at `derive_for`'s coefficients, the slice's premises stated, exact
+    cancellation only under a step not linear in the gradient."""
+    rules = parameterize(derive(fused_attention_graph()), optimizer)
+    held = parameterize(derive_for(fused_attention_graph(), optimizer), optimizer)
+    assert {name: (r.lr, r.init_std, r.eps) for name, r in rules.items()} == {
+        name: (r.lr, r.init_std, r.eps) for name, r in held.items()}
+    assert LOSS_INVARIANT_SLICE in rules["b_qkv"].assumes
+    assert (EXACT_CANCELLATION in rules["b_qkv"].assumes) is cancels
 
 
 @pytest.mark.parametrize("optimizer, name", [(ADAM, "W_b"), (Sphere(MUON, edge=ADAM, exclude_input=True), "merge")],

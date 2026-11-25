@@ -546,15 +546,23 @@ def test_sign_descent_moves_every_slice_at_the_rule():
                                                  (lambda w: Attention(w), example, {"tokens": "BT"})],
                          ids=["unequal", "balanced"])
 def test_parameterize_refuses_a_derivation_lacking_its_row_block_steps(build, inputs, dims, optimizer):
-    """A derivation made without the optimizer (or for another) renders only where the optimizer's step over its row
-    slices adds nothing to it (then as the one made with it); otherwise it is refused, naming what the step adds."""
+    """A derivation made for another optimizer renders only where the optimizer's step over its row slices adds nothing
+    to it (then as the one made with it); one made without an optimizer also where the step only adds premises
+    (`parts.row_steps_for`: at the coefficients of the one made with it, the premises stated); otherwise either is
+    refused, naming what the step adds."""
     graph = trace(build, inputs, (8, 16), dims).graph
     plain, stepped = solve.derive(graph), solve.derive(graph, optimizer=optimizer)
     if build is Pooled:
         hidden, summed = slices(stepped, "fused.weight")
         assert stepped.grad[hidden] != stepped.grad[summed]
-    if _adds_nothing(stepped.row_steps[1], parts.RowBlockSteps(), plain):
+    steps = stepped.row_steps[1]
+    if _adds_nothing(steps, parts.RowBlockSteps(), plain):
         assert parameterize(plain, optimizer) == parameterize(stepped, optimizer)
+    elif not (steps.shifts or steps.eps_gradients or steps.issues):
+        rules, held = parameterize(plain, optimizer), parameterize(stepped, optimizer)
+        assert {name: (r.lr, r.init_std, r.eps) for name, r in rules.items()} == {
+            name: (r.lr, r.init_std, r.eps) for name, r in held.items()}
+        assert all(set(items) <= set(rules[name].assumes) for name, items in steps.param_stated.items())
     else:
         with pytest.raises(ValueError, match=f"derived with no optimizer, .* not {optimizer.name}'s: .*derive_for"):
             parameterize(plain, optimizer)

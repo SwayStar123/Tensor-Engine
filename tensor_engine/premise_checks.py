@@ -442,11 +442,12 @@ def _proof(live: Liveness | str | None, param, rows: tuple) -> tuple[int, int, s
                                        + (f"; assumes: {EXACT_CANCELLATION.name}" if cancelled else ""))
 
 
-def radial_floor(entries: int, dtype: torch.dtype) -> float:
+def radial_floor(entries: int, dtype: torch.dtype, sums: int = 2) -> float:
     """The rounding floor of an exactly radial u's tangential fraction over ``entries`` recorded in ``dtype`` (unit
-    roundoff r): the projection's two dot products (2n r, Higham), its quotient, scaling and difference (3 r), and u's
-    entrywise formation (input over statistic, gain, consumer's backward: 3 r)."""
-    return (2 * entries + 6) * torch.finfo(dtype).eps / 2
+    roundoff r): its ``sums`` sums over the statistic (the projection's two dot products, a centred one's two means
+    too: sums n r, Higham), its quotient, scaling and difference (3 r), and u's entrywise formation (input over
+    statistic, gain, consumer's backward: 3 r)."""
+    return (sums * entries + 6) * torch.finfo(dtype).eps / 2
 
 
 def _radial_margin(op, uses) -> float | str:
@@ -460,10 +461,10 @@ def _radial_margin(op, uses) -> float | str:
         if found is None:
             raise NotImplementedError(f"{op.output.name}: op kind {op.kind!r} states bounded radial share but executes "
                                       "no tangential fraction (`Primitive.tangential_fraction`)")
-        fraction, entries = found
+        fraction, entries, sums = found
         read = fraction[~fraction.isnan()]
         if len(read):
-            smallest = min(smallest, read.min().item() / radial_floor(entries, use.grad.dtype))
+            smallest = min(smallest, read.min().item() / radial_floor(entries, use.grad.dtype, sums))
     return "no statistic with a nonzero output gradient executed" if smallest == math.inf else smallest
 
 
@@ -2072,7 +2073,8 @@ def exact_zero_products(model: ShippedModel | UserModule, *, seeds: int = 3, fir
 
 
 # ----- sweep A: finite parts split from labelled premises -----------------------------------------------------------
-from .assumptions import DECAY_PRODUCT, DECAY_STEP_STATIONARITY, MULTIPLIER_SCALE_BOUNDS  # noqa: E402
+from .assumptions import DECAY_PRODUCT, DECAY_STEP_STATIONARITY, EXACT_COPIES, MULTIPLIER_SCALE_BOUNDS  # noqa: E402
+from .copies import computed  # noqa: E402
 from .rules import ranked  # noqa: E402
 
 
@@ -2149,3 +2151,38 @@ def nonzero_multipliers(model: ShippedModel | UserModule, *, seed: int = 0) -> C
             if broken:
                 failures[name] = broken[0]
     return CheckReading(MULTIPLIER_SCALE_BOUNDS.check, _named(premises), margins, unmeasured, failures=failures)
+
+
+def _copy_break(x: torch.Tensor, tensor, axes) -> str | None:
+    """Why the executed ``tensor`` ``x`` is not bitwise one copy along its copy ``axes`` (positions in its dims; None:
+    it is)."""
+    x = features_last(x, tensor)
+    for k in sorted(axes):
+        axis = x.dim() - len(tensor.dims) + k
+        if not torch.equal(x, x.narrow(axis, 0, 1).expand_as(x)):
+            return f"its copies along {tensor.dims[k].name} differ"
+    return None
+
+
+@checks(EXACT_COPIES.check)
+def bitwise_copies(model: ShippedModel | UserModule, *, seed: int = 0) -> CheckReading:
+    """`EXACT_COPIES` read exactly at init on the base build: per tensor computed from identical copies
+    (`copies.computed`), its every execution, read as an input of an op reading it, bitwise one copy along its copy
+    axes (`_copy_break`). Other steps, shapes and kernels are its remainder's."""
+    d = model.derivation
+    stated = _of(d.stated, EXACT_COPIES.check)
+    found = computed(d.graph) if stated else {}
+    readers = {name: next((op for op in d.graph.ops if d.graph.tensors[name] in op.inputs), None) for name in found}
+    executed = _executions(model, list(dict.fromkeys(op for op in readers.values() if op is not None)), seed)
+    margins, unmeasured, failures = {}, {}, {}
+    for name, axes in found.items():
+        tensor, op = d.graph.tensors[name], readers[name]
+        runs = "no op reads it" if op is None else executed[op]
+        if isinstance(runs, str) or not runs:
+            unmeasured[name] = runs or "not executed"
+            continue
+        broken = [why for xs, _, _ in runs if (why := _copy_break(xs[op.inputs.index(tensor)], tensor, axes))]
+        margins[name] = _exact(not broken)
+        if broken:
+            failures[name] = broken[0]
+    return CheckReading(EXACT_COPIES.check, dict.fromkeys(found, stated), margins, unmeasured, failures=failures)
