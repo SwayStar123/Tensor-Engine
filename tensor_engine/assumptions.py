@@ -2008,7 +2008,7 @@ class TokenStream:
         source = np.asarray(ids)
         if source.ndim != 1 or len(source) < 2 or source.dtype.kind not in "iu":
             raise ValueError("DataLaw.stream: a 1-D sequence of at least two int token ids")
-        data = source.astype("<i8").tobytes()
+        data = np.ascontiguousarray(source, dtype="<i8").tobytes()     # the one held copy
         return cls._made(data, f"sha256:{hashlib.sha256(data).hexdigest()}:{len(source)}")
 
     @classmethod

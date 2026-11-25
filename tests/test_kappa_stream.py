@@ -28,8 +28,8 @@ def _lookup_net() -> Graph:
     return g
 
 
-def _limit(optimizer, data: DataLaw, group: str, seed: int = 0) -> FirstStep:
-    (found,) = first_steps(_model(_lookup_net(), optimizer, BASE), optimizer, **{**PROBE, "data": data},
+def _limit(optimizer, data: DataLaw, group: str, seed: int = 0, probe: dict = PROBE) -> FirstStep:
+    (found,) = first_steps(_model(_lookup_net(), optimizer, BASE), optimizer, **{**probe, "data": data},
                            replicas=REPLICAS, groups={group}, seed=seed).values()
     assert isinstance(found, FirstStep), found
     return found
@@ -94,10 +94,17 @@ def test_a_streams_controls_have_mean_zero_exactly_under_window_sampling():
 def test_the_limit_bounds_the_executed_first_step_on_a_periodic_stream_and_an_independent_law_does_not(optimizer):
     """On the periodic stream the executed first step (held-out loss on the drawn next tokens) at width ratio 16 lies
     within the limit's error bounds plus Z of its own standard errors, in a and kappa. Negative control: the limit
-    under the same unigram laws with independent targets puts a outside that band."""
-    for group in ("W", "unembed"):     # three disjoint seed ranges: the three estimates are independent
-        found, independent = _limit(optimizer, PERIODIC, group), _limit(optimizer, _independent(PERIODIC), group, 2000)
-        run = executed(_model(_lookup_net(), optimizer, BASE, 16.0), optimizer, group, **{**PROBE, "data": PERIODIC},
+    under the same unigram laws with independent targets puts a outside that band. W sits behind the spherical
+    readout's norm, whose b_perp zero is derived under a pure sign step only (`kappa._perp`): Adam at eps 0."""
+    probe = {**PROBE, "run": kappa.Run(eps=0.0)}
+    if optimizer is SGD:
+        (refused,) = first_steps(_model(_lookup_net(), SGD, BASE), SGD, **{**probe, "data": PERIODIC},
+                                 replicas=2, groups={"W"}).values()
+        assert "column response 1" in refused.reason, refused
+    for group in ("W", "unembed") if optimizer is ADAM else ("unembed",):     # disjoint seeds: independent estimates
+        found = _limit(optimizer, PERIODIC, group, probe=probe)
+        independent = _limit(optimizer, _independent(PERIODIC), group, 2000, probe)
+        run = executed(_model(_lookup_net(), optimizer, BASE, 16.0), optimizer, group, **{**probe, "data": PERIODIC},
                        seeds=range(1000, 1064))
         assert abs(run.a - found.a) <= Z * run.a_se + found.a_error, (group, run, found)
         assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (group, run, found)
@@ -116,4 +123,5 @@ def test_a_stream_whose_tokens_determine_the_next_moves_the_held_out_gain_and_an
         assert (abs(stream.a - law.a) > Z * math.hypot(stream.a_se, law.a_se)) is apart, (stream, law)
         m = stream.replicas.mean(0)     # per stratum the weight and the 2V contributions, summing to a, b
         assert stream.strata[:, 0].sum().item() == pytest.approx(1, abs=1e-12) and law.strata is None
-        assert stream.strata[:, 1:].sum(0).tolist() == pytest.approx([(4 * m[10] - m[8]) / 3, (4 * m[11] - m[9]) / 3])
+        assert stream.strata[:, 1:].sum(0).tolist() == pytest.approx([((4 * m[10] - m[8]) / 3).item(),
+                                                                      ((4 * m[11] - m[9]) / 3).item()])
