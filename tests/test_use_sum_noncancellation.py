@@ -3,7 +3,7 @@ sign-flip null fires at the level on independent symmetric contributions and not
 cancelling uses (alternating, or odd zero-mean contributions) are not shown aligned (partial, never refuted), on the
 shipped model and on a user's module, in its recorded layout; repeated data is pooled once; undeclared data and a
 surrogate loss are unmeasured, and the remainder is stated beside it."""
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 import math
 
 import numpy as np
@@ -124,7 +124,9 @@ def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bo
         if positions == "alternating":
             x = x * torch.tensor([(-1.0) ** t for t in range(model.seq)]).view(1, -1, 1)
         return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
-    traced = trace(build, example, None, {"x": layout}, axes={"width": (16, 32), "seq": (8, 16)})
+    # per-position losses (their traced value) or outputs, both meaned over the growing positions
+    objective = CROSS_ENTROPY if logits else Objective(positions="mean", batch="mean")
+    traced = trace(build, example, None, {"x": layout}, axes={"width": (16, 32), "seq": (8, 16)}, objective=objective)
     d = derive_for(traced.graph, ADAM)
     return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
 

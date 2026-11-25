@@ -1,4 +1,5 @@
 """`lint`'s precision checks (`precision.lint`): the four analyses' exponents against a run's formats, as findings."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 
 import pytest
@@ -524,7 +525,7 @@ def batch_norm_graph(uses: Mono = Mono.of(seq=1)) -> Graph:
     g = Graph(seq=Mono.of(seq=1), uses=uses)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in")
     over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
-    g.loss(g.linear(g.norm(h, "nrm", kind="layer", over=over), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(h, "nrm", kind="layer", over=over), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 

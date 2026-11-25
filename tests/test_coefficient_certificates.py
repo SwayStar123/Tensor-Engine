@@ -551,7 +551,7 @@ def _attention_graph(probabilities, own_values=True):
     v = g.linear(values, (heads, head_dim), "W_v")
     scores = g.contract(q, k, over=head_dim, name="scores")
     out = g.reshape(g.attend(probabilities(g, scores), v, "attn"), (d,), "merge")
-    g.loss(g.linear(out, vocab, "unembed"))
+    g.loss(g.linear(out, vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

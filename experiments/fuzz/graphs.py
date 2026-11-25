@@ -602,7 +602,7 @@ def _pool(w: Writer, h: Value, D: DimRef, ctx) -> None:
     P = w.width_dim("pv", w.bases[D.name])
     pooled = w("pool", w.lin(h, P), w("linear", h, P, w.name("W_z"), zero_init=True), w.dim("block", 2),
                w.name("pooled"))
-    w("loss", w("linear", pooled, w.dim("classes", 8), w.name("W_out")))
+    w("loss", w("linear", pooled, w.dim("classes", 8), w.name("W_out")), CROSS_ENTROPY)
 
 
 def _laid_out(w: Writer, h: Value, out: DimRef, ctx) -> Value:
@@ -616,7 +616,7 @@ def _position_mean(w: Writer, h: Value, D: DimRef, ctx) -> None:
     if w.p(0.5):        # a prefix sum or product over the fixed positions
         laid = w("scan", laid, w.name("prefix"), w.rng.choice(("sum", "prod")), 1)
     mean = w("position_reduce", laid, w.name("mean"), keepdim=True)
-    w("loss", w("linear", mean, w.dim("classes", 8), w.name("W_out")))
+    w("loss", w("linear", mean, w.dim("classes", 8), w.name("W_out")), CROSS_ENTROPY)
 
 
 def _spatial(w: Writer, h: Value, D: DimRef, ctx) -> None:
@@ -633,7 +633,7 @@ def _spatial(w: Writer, h: Value, D: DimRef, ctx) -> None:
                    input_sizes=(batch, base, 2, 2))
         tokens = w("reshape", pooled, (D,), w.name("tokens"), attrs={"physical_shape": ("batch", 1, D),
                                                                      "source_batch_axis": 0})
-        w("loss", w("linear", tokens, out, w.name("W_out")))
+        w("loss", w("linear", tokens, out, w.name("W_out")), CROSS_ENTROPY)
         return
     if kind == "transform":
         t = w("spatial_transform", spatial, w.name("nearest"), ("interpolate", (2, 3)),
@@ -648,7 +648,8 @@ def _spatial(w: Writer, h: Value, D: DimRef, ctx) -> None:
             "kind": "spatial", "kernel_size": (2, 2), "dilation": (1, 1), "padding": (0, 0), "stride": (1, 1),
             "split_taps": True})
         tokens = w("reshape", windows, (D, taps), w.name("tokens"), order=(0, 3, 1, 2), layout=("batch", ONE, D, taps))
-    w("loss", w("linear", w("position_reduce", tokens, w.name("mean"), keepdim=True), out, w.name("W_out")))
+    w("loss", w("linear", w("position_reduce", tokens, w.name("mean"), keepdim=True), out, w.name("W_out")),
+      CROSS_ENTROPY)
 
 
 # (motif, weight, keeps the position count: auxiliary losses may join it, fixed executed positions)
@@ -659,7 +660,7 @@ HEADS = {"readout": (_readout, 8, True, None), "pool": (_pool, 1, False, None),
 def _probe(w: Writer, h: Value, D: DimRef, ctx) -> None:
     """An auxiliary head on the detached trunk with an objective of its own."""
     u = w.act(w.lin(w("stop_gradient", h, w.name("detached")), w.width_dim("probe", w.bases[D.name])))
-    w("loss", w("linear", u, w.dim("probe_out", 4), w.name("W_probe_out")))
+    w("loss", w("linear", u, w.dim("probe_out", 4), w.name("W_probe_out")), CROSS_ENTROPY)
 
 
 def _feature_reduce(w: Writer, h: Value, D: DimRef, ctx) -> None:
@@ -667,7 +668,7 @@ def _feature_reduce(w: Writer, h: Value, D: DimRef, ctx) -> None:
     P = w.width_dim("fr", w.bases[D.name])
     r = w("feature_reduce", _laid_out(w, h, P, ctx), P, w.dim("one", 1, exact=True), w.name(how), how, (2,),
           True)
-    w("loss", w("linear", r, w.dim("red_out", 4), w.name("W_red")))
+    w("loss", w("linear", r, w.dim("red_out", 4), w.name("W_red")), CROSS_ENTROPY)
 
 
 AUX = (_probe, _feature_reduce)

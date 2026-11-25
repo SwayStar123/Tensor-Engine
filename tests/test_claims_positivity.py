@@ -500,7 +500,7 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
                                 if isinstance(v, _Derived) else v for name, v in overrides.items()})
         out = original(*bound.args, **bound.kwargs)
         g = next(iter(bound.arguments.values()))
-        g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"))
+        g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"), CROSS_ENTROPY)
         return out
 
     with _patched(builder, call):

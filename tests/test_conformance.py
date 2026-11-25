@@ -448,7 +448,7 @@ def _growing():
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")
-    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g, {"in": 8, "d": 16, "out": 8}
 
 
@@ -1089,7 +1089,7 @@ def _l2_norm(traced):
 def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
     """A traced physical-axis L2 norm has one entry scale as the reduced count to -1/2."""
     module, example = _physical_l2(dim)
-    traced = trace(module, example, None, {"x": "BTF"}, axes={axis: (4, 8)}, check=True)
+    traced = trace(module, example, None, {"x": "BTF"}, axes={axis: (4, 8)}, check=True, objective=CROSS_ENTROPY)
     checks = _l2_checks(module, example, traced, axis)
     name = _l2_norm(traced).output.name
     assert checks["forward", name].engine == pytest.approx(-0.5)
@@ -1103,7 +1103,7 @@ def test_frontend_l2_conformance_detects_wrong_reduction_count(axis, dim, wrong_
     """The measured scale exposes a count taken from the other axis (swapped reduced axis), not an arbitrary one."""
     module, example = _physical_l2(dim)
     traced = trace(module, example, None, {"x": "BTF"},
-                   axes={"batch": (4, 8), "position": (4, 8)}, check=True)
+                   axes={"batch": (4, 8), "position": (4, 8)}, check=True, objective=CROSS_ENTROPY)
     normalized = _l2_norm(traced)
     correct_count = Mono.of(batch=1) if axis == "batch" else Mono.of(position=1)
     assert normalized.attrs["over"].size == correct_count
@@ -1141,7 +1141,7 @@ def learned_positions() -> Graph:
     h = g.stream(g.add(g.linear(g.input("tokens", vocab), d, "embed"), table, "embed+pos"), "stream",
                  depth=Mono.of(depth=1))
     h = g.residual(h, g.linear(g.act(g.norm(h, "ln", gain=False), "tanh", name="a"), d, "W"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed"), CROSS_ENTROPY)
     return g
 
 
@@ -1169,7 +1169,7 @@ def position_mean_loss() -> Graph:
     g = Graph(seq=seq, positions=seq, uses=seq)
     table = g.linear(g.input("positions", g.dim("ctx", seq=1), encoding="position_index"), g.dim("d", width=1),
                      "pos_embed")
-    g.loss(g.linear(table, g.dim("out"), "head"))
+    g.loss(g.linear(table, g.dim("out"), "head"), CROSS_ENTROPY)
     return g
 
 

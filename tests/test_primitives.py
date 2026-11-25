@@ -776,7 +776,7 @@ def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(ca
     v = g.linear(g.input("values", d_in, encoding="dense"), (heads, head_dim), "W_v")
     scores = g.contract(q, k, over=head_dim, name="scores", **counts)
     probs = (probabilities or (lambda g, s: g.softmax(s, "probs", mask="none", **counts)))(g, scores)
-    g.loss(g.linear(g.attend(probs, v, "attn"), out, "R"))
+    g.loss(g.linear(g.attend(probs, v, "attn"), out, "R"), CROSS_ENTROPY)
     assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == contract_carriers
     assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == values_carriers
 

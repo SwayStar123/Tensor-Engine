@@ -78,7 +78,7 @@ def _block(self_contract: bool = False) -> Graph:
     scores = g.contract(q, q if self_contract else k, over=head_dim, name="scores", scale=None)
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
     h = g.add(h, g.linear(o, d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

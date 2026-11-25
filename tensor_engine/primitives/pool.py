@@ -27,6 +27,7 @@ weight gradient sums over) is the graph's over the ratio, which the builder of t
 """
 from __future__ import annotations
 
+from ..objectives import CROSS_ENTROPY
 import collections
 import functools
 import math
@@ -469,7 +470,7 @@ def conformance_graph() -> Graph:
     plain = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), block, "pooled")
     overlapped = g.pool(g.linear(h, d2, "W_v2"), g.linear(h, d2, "W_z2", zero_init=True), block, "pooled_overlap",
                         overlap=True, out=(d,))
-    g.loss(g.linear(g.add(plain, overlapped, "pooled_sum"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.add(plain, overlapped, "pooled_sum"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 

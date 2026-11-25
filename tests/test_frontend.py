@@ -1048,7 +1048,8 @@ def test_multihead_attention_need_weights_false(batch_first, widths):
 
     layout = "BTF" if batch_first else "TBF"
     traced = trace(Attention, example, widths=None,
-                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
+                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout},
+                   objective=CROSS_ENTROPY)
     # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound)
     assert [issue.split(" across ")[0] for issue in derive(traced.graph).issues] == [
         "attn_attended: attend reads attn_probs and attn_v_heads"]
@@ -2925,7 +2926,7 @@ def test_traced_l2_prediction_matches_execution_at_a_scaled_position_count(dim):
             return F.normalize(self.projection(x), dim=dim)
 
     traced = trace(Projected, lambda m: (torch.randn(2, m.position, 3),), None, {"x": "BTF"},
-                   axes={"position": (4, 8)}, check=True)
+                   axes={"position": (4, 8)}, check=True, objective=CROSS_ENTROPY)
     from tensor_engine.torch_model import GraphModel, Shape
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
@@ -4757,7 +4758,7 @@ def _projected_causal_model(query, key, own_values=True, build=None):
         return inputs + ((torch.randn(2, key * m.length, m.width),) if own_values else ())
     layouts = {"query": "BTF", "memory": "BTF"} | ({"values": "BTF"} if own_values else {})
     traced = trace(build or (ProjectedCausal if own_values else SharedProjectedCausal), example, widths=None,
-                   axes={"width": (8, 16), "length": (1, 2)}, layouts=layouts)
+                   axes={"width": (8, 16), "length": (1, 2)}, layouts=layouts, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, traced.ratios({"width": 8, "length": 1}), {})

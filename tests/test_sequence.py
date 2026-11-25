@@ -306,7 +306,7 @@ def _unit_scaled_attention(free_axes: tuple | None) -> Graph:
     o = g.scale(g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge"), name="attn_scale",
                 **({} if free_axes is None else {"free_axes": free_axes}))
     g.require_unit(o)
-    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -453,7 +453,7 @@ def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features
     if score_order is not None:
         scores = g.reshape(scores, scores.dims, "permuted_scores", order=score_order)
     o = g.attend(g.softmax(scores, "probs"), v, "o")
-    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -582,7 +582,7 @@ def _slotted_lookup_attention(encoding: str, norm_axis: int | None = None) -> Gr
     h = g.norm(e, "ln", over=over)
     q, k, v = (g.linear(h, hd, f"W_{c}") for c in "qkv")
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")
-    g.loss(g.linear(o, g.dim("out"), "head"))
+    g.loss(g.linear(o, g.dim("out"), "head"), CROSS_ENTROPY)
     return g
 
 
@@ -658,7 +658,7 @@ def _residual_mixed_attention() -> Graph:
     h = g.residual(stream, scalar, "mixed", normalized="a")
     q, k, v = (g.linear(h, hd, f"W_{c}") for c in "qkv")
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")
-    g.loss(g.linear(o, vocab, "unembed"))
+    g.loss(g.linear(o, vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

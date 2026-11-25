@@ -134,7 +134,7 @@ def _shared_pool_graph(own_values: bool) -> Graph:
     h = stream("x")
     pooled = g.pool(g.linear(stream("y") if own_values else h, d, "W_v"), g.linear(h, d, "W_z"),
                     g.dim("block", compression=1), "pooled", bias=False)
-    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -399,7 +399,8 @@ def _masked_then(op, weights=lambda g, p: p):
     h = g.input("x", g.dim("feats"), encoding="dense")
     q, k, v = (g.linear(h, hd, name) for name in ("W_q", "W_k", "W_v"))
     masked = g.keymask(g.contract(q, k, over=hd, name="scores"), "masked", "window", count=4)
-    g.loss(g.linear(g.attend(weights(g, g.softmax(op(g, masked), "probs", mask="none")), v, "att"), g.dim("c"), "out"))
+    g.loss(g.linear(g.attend(weights(g, g.softmax(op(g, masked), "probs", mask="none")), v, "att"), g.dim("c"), "out"),
+           CROSS_ENTROPY)
     return g, {o.output.name: o for o in g.ops}
 
 
@@ -873,7 +874,7 @@ def test_zero_weights_shifted_by_a_bias_or_a_summand_state_the_assumption():
         g, masked, other, v, heads = _window_graph()
         window = g.softmax(masked, "window", mask="none")
         weights = g.bias(window, "b") if shift == "bias" else window
-        g.loss(g.linear(g.attend(weights, v, "att"), g.dim("c"), "out"))
+        g.loss(g.linear(g.attend(weights, v, "att"), g.dim("c"), "out"), CROSS_ENTROPY)
         stated[shift] = SHIFTED_ZEROS in derive(g).stated
     assert stated == {"bias": True, "plain": False}
 
@@ -1057,7 +1058,7 @@ def _selector_boundary_graph(seq=Mono(), window=None, auxiliary=True, *, score_w
         index = g.keymask(index, "index_window", "window", count=window)
     if auxiliary:
         objective_scores = g.keymask(index, "index_top1", "topk", count=1, selector=index) if objective_top1 else index
-        g.loss(objective_scores)
+        g.loss(objective_scores, CROSS_ENTROPY)        # a pairwise cross-entropy over its keys
     scores = g.contract(q, v, over=h, name="scores")
     masked = g.keymask(scores, "score_window", "window", count=1) if score_window else scores
     count = g.dim("topk", seq=1) if growing_topk else (1 if score_window else 2)

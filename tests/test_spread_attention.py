@@ -299,7 +299,7 @@ def test_non_attention_softmax_states_the_rate():
     h = g.linear(g.input("tokens", vocab), d, "embed")
     weights = g.softmax(g.linear(h, heads, "W_score"), "probs")            # trained per-key logits, no q . k
     pooled = g.attend(weights, g.linear(h, (heads, head_dim), "W_v"), "pool")
-    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
+    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"), CROSS_ENTROPY)
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
 
 
@@ -409,7 +409,7 @@ def _keys_softmax(logits: str):
     pooled = g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, head_dim), "W_v"), "pool")
     if logits == "shared":
         pooled = g.gain(pooled, "trained_gain", (heads,), param_name="G")
-    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
+    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"), CROSS_ENTROPY)
     if logits == "frozen":
         g.freeze("W_score")
     return g
@@ -427,7 +427,7 @@ def test_pool_states_the_rate():
     block = g.dim("block", compression=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     pooled = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z"), block, "pooled", bias=False)
-    g.loss(g.linear(pooled, vocab, "W_out"))
+    g.loss(g.linear(pooled, vocab, "W_out"), CROSS_ENTROPY)
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
 
 

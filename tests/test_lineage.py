@@ -932,7 +932,7 @@ def test_an_average_of_correlated_operands_over_a_growing_count_is_coherent():
 
     def traced(lengths):
         return trace(Shared, lambda m: (torch.randn(2, 4 * m.length, m.a.in_features),), None, {"x": "BTF"},
-                     axes={"width": (8, 16), "length": lengths})
+                     axes={"width": (8, 16), "length": lengths}, objective=CROSS_ENTROPY)
     growing = traced((1, 2))
     derivation = derive_for(growing.graph, ADAM)
     assert coherent_average_names(derivation.assumptions) == ("scaled_dot_product_attention",)
@@ -2182,7 +2182,7 @@ def _recurrence():
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
     o = g.delta_rule(q, k, v, decay, beta, "o", memory=Mono.of(seq=1), erase=False)
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2261,7 +2261,7 @@ def _weighted_read(kind: str, zero_logits: bool = False, shared: bool = True):
     else:
         read = g.pool(v, g.linear(h, d, "W_z", zero_init=zero_logits), g.dim("block", compression=1), "read",
                       bias=False)
-    g.loss(g.linear(read, out, "W_out"))
+    g.loss(g.linear(read, out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2335,7 +2335,7 @@ def _mla(*zero: str, own_values: bool = False):
     v = g.linear(cv, (heads, hd), "W_vb", zero_init="W_vb" in zero)
     q = g.linear(h, (heads, hd), "W_q", zero_init="W_q" in zero)
     probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs", mask="none" if own_values else "causal")
-    g.loss(g.linear(g.add(x, g.linear(g.attend(probs, v, "o"), width, "W_o"), "res"), g.dim("out"), "R"))
+    g.loss(g.linear(g.add(x, g.linear(g.attend(probs, v, "o"), width, "W_o"), "res"), g.dim("out"), "R"), CROSS_ENTROPY)
     return g
 
 

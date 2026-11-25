@@ -1056,7 +1056,7 @@ def _indexer_graph():
     w = g.linear(x, (heads,), "W_w")
     index = g.mix(w, scores, heads, "index", scale=None, keys=g.seq)
     o = g.attend(g.softmax(index, "probs"), g.linear(x, (d,), "W_v"), "attn")
-    g.loss(g.linear(o, vocab, "head"))
+    g.loss(g.linear(o, vocab, "head"), CROSS_ENTROPY)
     return g
 
 
