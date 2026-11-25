@@ -59,7 +59,7 @@ import numpy as np
 
 from . import constants
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated,
-                          Unverifiable)
+                          Unverifiable, beside)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -833,10 +833,13 @@ class StepContext:
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
     overridden_inputs: frozenset[str] = frozenset()      # graph inputs supplied through input_stats
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
+    current: str | None = None                          # the op whose rule runs (its output's name; `_compose` sets it)
+    sites: dict = field(default_factory=dict)           # assumption -> the ops whose rules applied it (`state`)
 
     def state(self, assumption: Stated) -> None:
-        """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
+        """Record an assumption a rule applied (reported by `StepConstants.stated`) at the op whose rule runs."""
         self.stated[assumption] = None
+        self.sites.setdefault(assumption, {})[self.current] = None
 
     def reads(self, to, g: Stat) -> bool:
         """Whether a trained parameter's gradient reads ``g``, a nonzero gradient formed for the tensor ``to``."""
@@ -1382,6 +1385,7 @@ class StepConstants:
     loss_rows: int = field(kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
+    rules_sites: Mapping[Stated, tuple[str, ...]] = field(default_factory=dict)    # each one's ops (`StepContext.sites`)
 
     @property
     def quadrature_error(self) -> dict[tuple[str, int], float]:
@@ -1390,8 +1394,9 @@ class StepConstants:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        """What the constants were computed under: the data's laws, the first-step rules' assumptions, the input laws,
-        the init law, the betas (always stated: any transform's first step may read them)."""
+        """What the constants were computed under: the data's laws, the first-step rules' assumptions (their remainders
+        beside them), the input laws, the init law, the betas (always stated: any transform's first step may read
+        them)."""
         def summary(value, correlation=False):
             if value is None or np.ndim(value) == 0:
                 return str(value)
@@ -1419,7 +1424,8 @@ class StepConstants:
         betas = Stated("first-step betas",
                        f"base betas={self.betas}, rendered per group by its clock rules; a momentum filter's first "
                        "step reads them", unverifiable=Unverifiable.IDEALISED)
-        return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
+        return beside(self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated
+                      + (betas,))
 
     @property
     def uses(self) -> float:
@@ -1557,8 +1563,10 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     sc = composed.sc
     for key, entry in composed.entries.items():
         _law_entries(entry.op, laws[key], entry.transform.entrywise)
-    out = {key: replace(entry.step(key, laws[key], sc), quadrature_error=errors.get(key))
-           for key, entry in composed.entries.items()}
+    out = {}
+    for key, entry in composed.entries.items():
+        sc.current = entry.op.output.name
+        out[key] = replace(entry.step(key, laws[key], sc), quadrature_error=errors.get(key))
     reported_inputs = {t.name: stat for t, stat in composed.inputs.items()
                        if not is_lookup_input(t) or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
@@ -1566,7 +1574,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     return StepConstants(out, composed.forward, composed.backward, composed.loss_ms, batch, seq_len, composed.classes,
                          data, reported_inputs, probe is not None, theory, overridden_inputs=overridden_inputs,
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
-                         betas=tuple(betas), loss_rows=sc.loss_rows)
+                         rules_sites={s: tuple(found) for s, found in sc.sites.items()}, betas=tuple(betas), loss_rows=sc.loss_rows)
 
 
 @dataclass(frozen=True)
@@ -1631,6 +1639,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for iid, (op, layer, ins) in enumerate(instances):
+        sc.current = op.output.name
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         row = model.own_rows.get(op.output.name)
         if row is not None:
@@ -1678,6 +1687,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             totals.append(g)
             if g.rms == 0.0:
                 continue
+            sc.current = op.output.name
             for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
                 if i is not None:
                     grads[i].append(gi if rules_[iid].structured else
@@ -1698,6 +1708,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         if g.rms == 0.0:
             continue
         rule = rules_[iid]
+        sc.current = op.output.name
         if op.param is not None and rule.gradient is not None:
             key = (op.param.name, layer)
             if key in entries:

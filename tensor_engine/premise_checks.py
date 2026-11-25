@@ -35,15 +35,18 @@ from .precision.rounding import NORMAL_RANGE, rounding_noise
 from .primitives import of
 from .primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums, weights_logits
 from .primitives.residual import UNCORRELATED_WRITES
+from .primitives.norm import NORM_STATISTIC_AT_MEAN
+from .primitives.sinkhorn import BOUNDED_LOGITS
 from .primitives.softmax import plain_rows
 from .provenance import UNCORRELATED_COORDINATES, scoped, zero_set
 from .rules import coherent_dims, summed_dims
 from .sde import TrainingScale
-from .solve import BUFFERS_COINCIDE, Derivation, _buffered_updates, upstream_params
+from .solve import (BUFFERS_COINCIDE, COMMON_COPY_PART, COPY_COMMON_PREFIX, Derivation, _buffered_updates,
+                    upstream_params)
 from .torch_optim import EngineOptimizer
 from .update_norms import DENSE_RANK_ONE_FACTOR
-from .validate import (ERROR_RATE, NO_COPY, CheckReading, GradientPass, ShippedModel, Stepped, Use, UserModule,
-                       _loss_positions, _repeats, t_ppf)
+from .validate import (BATCH, ERROR_RATE, NO_COPY, SEQ, CheckReading, GradientPass, ShippedModel, Stepped, Use,
+                       UserModule, _loss_positions, _repeats, t_ppf)
 
 CHECKS: dict[Check, Callable] = {}      # each premise check's function, bound by `checks`
 
@@ -2149,3 +2152,162 @@ def nonzero_multipliers(model: ShippedModel | UserModule, *, seed: int = 0) -> C
             if broken:
                 failures[name] = broken[0]
     return CheckReading(MULTIPLIER_SCALE_BOUNDS.check, _named(premises), margins, unmeasured, failures=failures)
+
+
+# ----- sweep C: init reads of primitives' premises (`model.executions`) ---------------------------------------------
+
+def _sinkhorn_margin(op, executions) -> float | str:
+    """1 / (4 exp(8 H) eps) over ``executions`` of the Sinkhorn ``op``, H its largest sampled |logit| (inf at eps = 0,
+    0 for a non-finite logit), or why none is read."""
+    if not executions:
+        return "not executed"
+    eps = op.attrs["eps"]
+    h = max(xs[0].double().abs().max().item() for xs, _, _ in executions)
+    if not math.isfinite(h):
+        return 0.0
+    return math.inf if eps == 0 else math.exp(-(math.log(4 * eps) + 8 * h))
+
+
+@checks(BOUNDED_LOGITS.check)
+def bounded_sinkhorn_logits(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`sinkhorn.BOUNDED_LOGITS` checked at init: per Sinkhorn stating it, each seed's `_sinkhorn_margin` (claims.
+    SINKHORN_EXECUTED's 4 exp(8 H) eps <= 1 at 1). Exact on the sampled logits: no statistic. Read where the logits are
+    evidence about the user's data (`model.undeclared`)."""
+    premises = _op_premises(model.derivation, BOUNDED_LOGITS.check)
+    unmeasured = {op.output.name: why for op in premises if (why := model.undeclared(op)) is not None}
+    ops = [op for op in premises if op.output.name not in unmeasured]
+    margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        executed = _executions(model, ops, seed)
+        for op in ops:
+            found = executed[op] if isinstance(executed[op], str) else _sinkhorn_margin(op, executed[op])
+            if isinstance(found, str):
+                unmeasured.setdefault(op.output.name, found)
+            else:
+                margins[op.output.name].append(found)
+    return CheckReading(BOUNDED_LOGITS.check, _named(premises), margins, unmeasured)
+
+
+def first_step_premises(model: ShippedModel | UserModule, check: Check) -> dict[str, tuple[Stated, ...]] | str:
+    """Per op whose first-step rule states a premise ``check`` checks (`StepConstants.rules_sites`, at the base build,
+    `BATCH` x `SEQ`), by its output's name, those premises; or why the first step states none (its constants refused,
+    no optimizer given)."""
+    from .errors import FirstStepRefused
+    from .step_constants import step_constants
+    if model.optimizer is None:
+        return "no optimizer given: the first step is not composed"
+    try:
+        constants = step_constants(model.engine_model(SEQ), model.optimizer, betas=model.stepping.base_betas,
+                                   batch=BATCH, seq_len=SEQ)
+    except FirstStepRefused as error:
+        return f"the first-step constants are refused: {error}"
+    found: dict[str, tuple[Stated, ...]] = {}
+    for stated, sites in constants.rules_sites.items():
+        if stated.check == check:
+            for site in sites:
+                found[site] = found.get(site, ()) + (stated,)
+    return found
+
+
+def _first_step_reading(model: ShippedModel | UserModule, check: Check, measure: Callable, seeds: int,
+                        first_seed: int) -> CheckReading:
+    """Per op whose first-step rule states ``check``'s premise (`first_step_premises`), each seed's ``measure(op,
+    executions)`` of its executions at init: a margin, or why none is read. Read where its inputs are evidence about
+    the user's data (`model.undeclared`)."""
+    premises = first_step_premises(model, check)
+    if isinstance(premises, str):
+        return CheckReading(check, {})
+    ops = {op.output.name: op for op in model.derivation.graph.ops if op.output.name in premises}
+    unmeasured = {name: why for name, op in ops.items() if (why := model.undeclared(op)) is not None}
+    read = [op for name, op in ops.items() if name not in unmeasured]
+    margins: dict[str, list[float]] = {op.output.name: [] for op in read}
+    for seed in range(first_seed, first_seed + seeds) if read else ():
+        executed = _executions(model, read, seed)
+        for op in read:
+            runs = executed[op]
+            found = runs if isinstance(runs, str) else measure(op, runs) if runs else "not executed"
+            if isinstance(found, str):
+                unmeasured.setdefault(op.output.name, found)
+            else:
+                margins[op.output.name].append(found)
+    return CheckReading(check, premises, margins, unmeasured)
+
+
+def _zero_row_margin(op, executions) -> float:
+    """gap eps / (q E m) over the sampled rows of the norm ``op``'s ``executions``: q the share whose statistic m is
+    at most its rounding floor (a row at the zero atom), gap = Var m / (E m + eps)^2 its Jensen gap; inf with no such
+    row, 0 at eps = 0 with one, NaN for a non-finite statistic."""
+    found = [of(op).eps_statistic(op, xs, w, ctx) for xs, w, ctx in executions]
+    m = torch.cat([moment.flatten() for moment, _, _ in found])
+    zero = torch.cat([(moment <= floor).flatten() for moment, _, floor in found])
+    eps = found[0][1]
+    if not torch.isfinite(m).all():
+        return math.nan
+    q, mean = zero.double().mean().item(), m.mean().item()
+    if q == 0:
+        return math.inf
+    gap = m.var().item() / (mean + eps) ** 2
+    return gap * eps / (q * mean)
+
+
+@checks(NORM_STATISTIC_AT_MEAN.check)
+def norm_statistic_at_mean(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`norm.NORM_STATISTIC_AT_MEAN` checked at init: per norm whose first-step rule states it, each seed's
+    `_zero_row_margin` over its sampled rows (the statement's q E m / (eps + f) <= Jensen gap for the zero atom, f =
+    0). Exact on the sampled rows: no statistic."""
+    return _first_step_reading(model, NORM_STATISTIC_AT_MEAN.check, _zero_row_margin, seeds, first_seed)
+
+
+# ----- sweep C: reads over the first steps (`model.gradients` after `steps`) -----------------------------------------
+
+FIRST_STEPS = 2         # the steps a first-steps check takes before its read
+
+
+def common_p_value(grams: Sequence, draws: int = NULL_DRAWS) -> float:
+    """The one-sided p-value of sum_b (1' G_b 1 / tr G_b - 1) over per-execution Gram matrices ``grams`` of copies'
+    gradients under independent sign flips of every copy (as `copy_p_value`): small where they share a part."""
+    grams = [np.asarray(g, dtype=np.float64) / np.trace(g) for g in grams]
+
+    def draw(rng, n):
+        return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) - 1 for g in grams)
+    return _p_value(sum(g.sum() - 1 for g in grams), draw, sum(map(len, grams)), draws)
+
+
+@checks(COMMON_COPY_PART)
+def common_copy_part(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0,
+                     steps: int = FIRST_STEPS) -> CheckReading:
+    """`solve._copy_stated` checked after ``steps`` steps at the user's stepping: per sum over copies stating it, each
+    seed's and execution's Gram matrix of the copies' contributions to the summed gradient (`_copy_grams`), against
+    independent sign-symmetric copies (`common_p_value`); margin level / p, `ERROR_RATE` split over the sums read. Its
+    null is the premise's failure, so a rejection shows the common part (held, at the level); where it is not
+    rejected the part is not shown (partial), not refuted. The copies' law is the data's and the loss's: read only
+    where inputs and targets are declared data and the loss is the user's (`model.surrogate`)."""
+    d = model.derivation
+    with scoped(zero_set(d)):
+        axes = {c.site: c.axes for c in provenance.copy_sums(d.graph)}
+    premises = {s.name[len(COPY_COMMON_PREFIX):]: (s,) for s in _of(d.stated, COMMON_COPY_PART)}
+    ops = {op.output.name: op for op in d.graph.ops if op.output.name in premises}
+    why = "inputs and targets are not declared data" if not model.inputs_are_data else model.surrogate()
+    unmeasured = dict.fromkeys(premises, why) if why is not None else {}
+    read = [op for name, op in ops.items() if name not in unmeasured]
+    grams: dict[str, list[np.ndarray]] = {op.output.name: [] for op in read}
+    params = sorted({op.param.name for op in read if op.param is not None})
+    for seed in range(first_seed, first_seed + seeds) if read else ():
+        found = model.gradients(read, params, seed, steps=steps)
+        for op in read:
+            reading = _copy_grams(found, op, axes[op.output.name])
+            if isinstance(reading, str):
+                unmeasured.setdefault(op.output.name, reading)
+            else:
+                grams[op.output.name] += reading
+    tested = [name for name, found in grams.items() if found and name not in unmeasured]
+    level = ERROR_RATE / max(len(tested), 1)
+    draws = max(NULL_DRAWS, math.ceil(20 / level))
+    margins, partial_reads = {}, {}
+    for name in tested:
+        p = common_p_value(grams[name], draws)
+        margins[name] = (max(level / p, 1.0),)
+        if p > level:
+            partial_reads[name] = (f"common part not shown after {steps} steps on {len(grams[name])} executions: "
+                                   f"p = {p:.3g} above the level {level:.3g}")
+    return CheckReading(COMMON_COPY_PART, premises, margins, unmeasured, partial_reads)

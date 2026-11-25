@@ -1733,6 +1733,15 @@ class Stepped(NamedTuple):
     group: dict | None
 
 
+def _trained(groups: list[dict], steps: int, backward: Callable) -> None:
+    """``steps`` `EngineOptimizer` steps of ``groups``, each on the gradients ``backward()`` leaves."""
+    optimizer = EngineOptimizer(groups)
+    for _ in range(steps):
+        backward()
+        optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+
+
 def _step(groups: list[dict], stored: Mapping) -> dict:
     """Per parameter of ``stored`` (its copies as (label, leaf) with their loss gradients, or why none is read), its
     copies over one `EngineOptimizer` step of ``groups``, or the reason."""
@@ -1820,12 +1829,20 @@ class ShippedModel:
         return {op: [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
                      for found, layer, xs, _ in tape if found is op] for op in ops}
 
-    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None) -> GradientPass:
-        """The `GradientPass` at ``seed`` (in ``dtype``; None: float64), on random targets from ``data``: a use runs
-        `GraphModel.execute`; a parameter's stored copies are the model's, one per layer (one for a depth-tied one)."""
-        graph, drawn = self.derivation.graph, {}
+    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None, steps: int = 0) -> GradientPass:
+        """The `GradientPass` at ``seed`` (in ``dtype``; None: float64), on random targets from ``data``, after
+        ``steps`` `EngineOptimizer` steps at ``stepping`` on the seed's inputs (fresh targets each, `_trained`): a use
+        runs `GraphModel.execute`; a parameter's stored copies are the model's, one per layer (one for a depth-tied
+        one)."""
+        graph, drawn, s = self.derivation.graph, {}, self.stepping
 
         def run(model, inputs):
+            if steps:
+                groups = param_groups(model, s.base_lr, s.base_eps, optimizer=self.optimizer,
+                                      base_weight_decay=s.base_weight_decay, base_betas=s.base_betas)
+                _trained(groups, steps, lambda: _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq,
+                                                             data=self.data))
+                model.tape = []
             drawn.update(inputs)
             _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq, data=self.data)
         taped = self._taped(seed, run, dtype)
@@ -1909,13 +1926,16 @@ class ShippedModel:
         r = self.derivation.params[name]
         return self.optimizer.transform_for(r.param, r.geometry)
 
-    def predicted_rms(self, seq: int, batch: int) -> dict:
-        """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
+    def engine_model(self, seq: int) -> GraphModel:
+        """The `GraphModel` at the base build (read after `executions` found one)."""
         base, base_depth = self._base_build()
         d = self.derivation
-        model = GraphModel(d.graph, d, parameterize(d, self.optimizer), Shape(base, _ratios_of({}), base_depth),
-                           init_law=self.init_law)
-        return model.predicted_rms(seq, batch=batch)
+        return GraphModel(d.graph, d, parameterize(d, self.optimizer), Shape(base, _ratios_of({}), base_depth),
+                          init_law=self.init_law)
+
+    def predicted_rms(self, seq: int, batch: int) -> dict:
+        """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
+        return self.engine_model(seq).predicted_rms(seq, batch=batch)
 
 
 @dataclass(frozen=True)
@@ -1954,11 +1974,14 @@ class UserModule:
             return f"the module returns {found[0]} with feature axes: the backward reads a surrogate, not its loss"
         return None if self.traced.loss_roles else "no returned value is located: the backward reads no loss"
 
+    def engine_model(self, seq: int):
+        """The traced graph's `GraphModel` at the trace's base build (`Traced.engine_model`)."""
+        return self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
+
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
-        model = self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
-        found = model.predicted_rms(seq, batch=batch)
+        found = self.engine_model(seq).predicted_rms(seq, batch=batch)
         kept, graph = self.traced.kept_init(), self.traced.graph
         for name in found if kept else ():
             producer = graph.tensors[name].producer
@@ -2055,26 +2078,49 @@ class UserModule:
             with torch.enable_grad():
                 return model, _tensors(model(*inputs))
 
-    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None):
+    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None, steps: int = 0):
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
-        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
+        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`); first
+        ``steps`` `EngineOptimizer` steps at ``stepping`` on the example (`_trained`; why not, with no optimizer)."""
         with _held_multipliers():
             model, inputs = self._instance(seed, dtype)
             multipliers = dict(_MULTIPLIERS)
-            recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside, keep_values=backward)
-            with torch.set_grad_enabled(backward):
-                recorder.run(*inputs)
-            if backward:
-                if unlocated := sorted(set(self.traced.loss_roles) - set(self._base_positions)):
-                    return f"no loss located on the module: its loss nodes {unlocated} are not in the executed trace"
-                roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
-                try:
-                    loss = recorder.loss(roles_at)
-                except (ValueError, NotImplementedError) as error:
-                    return f"no loss located on the module: {error}"
-                loss.backward()
+            if steps:
+                if self.optimizer is None:
+                    return "no optimizer given: the module's steps are not executed"
+                s, failed = self.stepping, []
+                groups = self.traced.param_groups(model, self.rules, dict(self.traced.bases), s.base_lr, s.base_eps,
+                                                  optimizer=self.optimizer, base_weight_decay=s.base_weight_decay,
+                                                  base_betas=s.base_betas)
+                _trained(groups, steps,
+                         lambda: failed.append(self._backward(self._run(model, inputs, False, True))))
+                if why := next((why for why in failed if why is not None), None):
+                    return why
+            recorder = self._run(model, inputs, backward, backward)
+            if backward and (why := self._backward(recorder)) is not None:
+                return why
         return model, recorder, multipliers
+
+    def _run(self, model, inputs, keep: bool, grad: bool):
+        """A `_ModuleRecorder` of ``model`` run on ``inputs``, keeping every node's value where ``keep``, with autograd
+        where ``grad``."""
+        recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside, keep_values=keep)
+        with torch.set_grad_enabled(grad):
+            recorder.run(*inputs)
+        return recorder
+
+    def _backward(self, recorder) -> str | None:
+        """The mean loss's backward on ``recorder`` (`_ModuleRecorder.loss`), or why its loss is not located."""
+        if unlocated := sorted(set(self.traced.loss_roles) - set(self._base_positions)):
+            return f"no loss located on the module: its loss nodes {unlocated} are not in the executed trace"
+        roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
+        try:
+            loss = recorder.loss(roles_at)
+        except (ValueError, NotImplementedError) as error:
+            return f"no loss located on the module: {error}"
+        loss.backward()
+        return None
 
     @staticmethod
     def _nodes(recorder, tensors, found) -> list[tuple[str, ...]] | str:
@@ -2119,13 +2165,13 @@ class UserModule:
                  None, None) for names in nodes]
         return out
 
-    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None) -> GradientPass:
+    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None, steps: int = 0) -> GradientPass:
         """The `GradientPass` at ``seed`` (in ``dtype``; None: as built) on the module's mean loss over its returned
-        values (`_ModuleRecorder.loss`): a use reruns the FX nodes from its inputs' to its output's
+        values (`_ModuleRecorder.loss`), after ``steps`` steps (`_recorded`): a use reruns the FX nodes from its inputs' to its output's
         (`_ModuleRecorder.rerun`); a parameter's stored copies are the module's parameters the trace maps to it
         (`Traced.engine_name`), one per block in a stack."""
         located = {op: self._located((*op.inputs, op.output)) for op in ops}
-        recorded = self._recorded(seed, backward=True, dtype=dtype)
+        recorded = self._recorded(seed, backward=True, dtype=dtype, steps=steps)
         if isinstance(recorded, str):
             return GradientPass({op: recorded for op in ops}, {name: recorded for name in params})
         model, recorder, multipliers = recorded
