@@ -415,6 +415,26 @@ def mini(tmp_path, monkeypatch):
     return root, data, calls
 
 
+def test_rekey_runs_the_generating_side_once_per_revision_and_environment(stamped, monkeypatch):
+    current, results, data = stamped
+    ran = []
+
+    def execute(where, *args):
+        ran.append(where)
+        return {"results": {"cell": 1}, "files": list(data["inputs"])}
+
+    monkeypatch.setattr(seed_design, "execute", execute)
+    for _ in range(2):
+        assert seed_design.main(["rekey", "--workers", "2"]) == 0
+    assert ran.count(current) == 2 and len(ran) == 3
+    monkeypatch.setattr(provenance, "environment", lambda: {"numpy": {"version": "0.0.0"}})
+    assert seed_design.main(["rekey", "--workers", "2"]) == 0 and len(ran) == 5
+    stored = json.loads(results.read_text(encoding="utf-8"))
+    stored["generated"]["revision"] = "1" * 40
+    results.write_text(json.dumps(stored), encoding="utf-8")
+    assert seed_design.main(["rekey", "--workers", "2"]) == 0 and len(ran) == 7
+
+
 def test_a_different_environment_does_not_fail_the_freshness_check(mini):
     """The recorded environment names where the numbers were generated; the check is on the code key only."""
     assert provenance.environment() != mini[1]["environment"]

@@ -14,12 +14,14 @@ one-sided 95% Clopper–Pearson upper bound, the unconditional pass rate and the
 
 `generate` refuses unless this environment is the recorded one (``--reference``: this machine becomes the reference),
 and on uncommitted code. `rekey` runs the generator here at the generating revision and at the current code and
-stamps only on identical results (else: generate on the reference machine). `check` compares the code key alone.
+stamps only on identical results (else: generate on the reference machine); the generating side is cached in
+results/ (once per train). `check` compares the code key alone.
 """
 from __future__ import annotations
 
 import argparse
 from fractions import Fraction
+import hashlib
 from functools import cache
 import json
 from multiprocessing import get_context
@@ -167,7 +169,7 @@ sys.addaudithook(lambda event, args: opened.add(args[0]) if event == "open" and 
 from experiments.demos import seed_design
 seed_design.OPENED = opened
 found = seed_design.run(*map(int, sys.argv[1:]))
-print(json.dumps({"results": found["results"], "files": found.get("files", [])}))
+print(json.dumps({"results": found["results"], "files": found.get("files", [])}))    # revisions before `files`: none
 """
 
 
@@ -230,18 +232,30 @@ def generate(args, data):
             "inputs": after, "environment": provenance.environment(), "results": found["results"]}
 
 
+def generating_results(old, revision, data, workers):
+    """The results of the code at ``revision`` (checked out in ``old``) on this machine, run once per (revision,
+    environment, draws, seed) and kept in results/seed_design (untracked)."""
+    name = hashlib.sha256(json.dumps([revision, provenance.environment(), data["reps"], data["seed"]]).encode())
+    path = ROOT / "results" / "seed_design" / f"{name.hexdigest()[:16]}.json"
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(execute(Path(old), data["reps"], data["seed"], workers)["results"]), encoding="utf-8")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def rekey(args, data):
     """The code key of the current code, stamped only when the generator gives bitwise the same results here as the
-    code the numbers were generated from (``generated``'s revision): neutral changes need no regeneration."""
+    code the numbers were generated from (``generated``'s revision): neutral changes need no regeneration. The
+    generating side runs once per train (`generating_results`)."""
     generated = data["generated"]
     with tempfile.TemporaryDirectory() as old:
         provenance.checkout(ROOT, generated["revision"], old)
         if key(Path(old), generated["inputs"]) != generated["inputs"]:
             raise SystemExit("the generation's revision does not match its recorded code key")
-        theirs = execute(Path(old), data["reps"], data["seed"], args.workers)
+        theirs = generating_results(old, generated["revision"], data, args.workers)
     before = key(ROOT, data["inputs"])
     ours = execute(ROOT, data["reps"], data["seed"], args.workers)
-    if ours["results"] != theirs["results"]:
+    if ours["results"] != theirs:
         raise SystemExit("the results changed with the code: generate on the reference machine")
     after = key(ROOT, ours["files"])
     if {path: after.get(path) for path in before} != before:
