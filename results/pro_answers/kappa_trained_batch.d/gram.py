@@ -108,24 +108,32 @@ class DenseRecursion:
     def attention(self, k: Blocks, rows: tuple, p: int, cls: torch.Tensor, block: int, gen):
         """(sum over ``samples`` draws of A C A^T as Blocks, C = N(k); the Cholesky jitter): S's draw from the root of
         C_SS over its distinct prefixes, each held row's from its conditional law given S's draw."""
-        c = k.normalised(F32_EPS)
         rows_s, rows_h = rows
         n_s, n_h = rows_s * p, rows_h * p
+        d_s, d_h = k.scales(F32_EPS)
+        dh = d_h.view(rows_h, p)
         first = torch.zeros(int(cls.max()) + 1, dtype=torch.long).scatter_(0, cls, torch.arange(n_s))
-        cu = c.ss[first][:, first]
+        cu = (k.ss[first][:, first] * d_s[first, None] * d_s[None, first]).double()   # C_SS, distinct prefixes
         jitter = 0.0
         while True:
-            root, info = torch.linalg.cholesky_ex(cu + jitter * torch.eye(len(cu), dtype=cu.dtype))
+            root, info = torch.linalg.cholesky_ex(cu)
             if int(info) == 0:
                 break
-            jitter = max(1e-12, 10 * jitter)
+            step = max(1e-12, 9 * jitter)
+            cu.diagonal().add_(step)
+            jitter += step
+            del root
         del cu
-        w = torch.linalg.solve_triangular(root, c.hs[:, first].T, upper=False)                  # L W = C_uH
-        cond = c.hh - torch.einsum("urp,urq->rpq", w.view(-1, rows_h, p), w.view(-1, rows_h, p))
-        cond_root = _root(cond).float()
-        root, w = root.float(), w.float()
-        css, chs, chh = c.ss.float(), c.hs.float(), c.hh.float()
-        del c
+        w = torch.linalg.solve_triangular(root, (k.hs[:, first] * dh.reshape(-1, 1) * d_s[None, first]).T.double(),
+                                          upper=False)                                    # L W = C_uH
+        chh = (k.hh * dh[:, :, None] * dh[:, None, :]).double()
+        cond_root = _root(chh - torch.einsum("urp,urq->rpq", w.view(-1, rows_h, p), w.view(-1, rows_h, p))).float()
+        root, w, chh = root.float(), w.float(), chh.float()
+        css = torch.empty(n_s, n_s)
+        chs = torch.empty(n_h, n_s)
+        for big, out, left in ((k.ss, css, d_s), (k.hs, chs, d_h)):
+            for i in range(0, len(big), CHUNK):
+                out[i:i + CHUNK] = big[i:i + CHUNK] * left[i:i + CHUNK, None] * d_s[None]
         acc = Blocks(torch.zeros(n_s, n_s), torch.zeros(n_h, n_s), torch.zeros(rows_h, p, p))
         mask = torch.ones(p, p, dtype=torch.bool).tril()
         scale = torch.tensor([self.law["s_q"][block], self.law["s_k"][block]]).sqrt().reshape(1, 2, 1, 1, 1)
@@ -158,18 +166,26 @@ class DenseRecursion:
         fs, fh = ids_step.reshape(-1), ids_held.reshape(-1)
         cls = prefix_classes(ids_step)
         s_tok = self.law["s_tok"]
-        k = Blocks(s_tok * (fs[:, None] == fs[None]).double(), s_tok * (fh[:, None] == fs[None]).double(),
-                   s_tok * (ids_held[:, :, None] == ids_held[:, None, :]).double())
+        k = Blocks(s_tok * (fs[:, None] == fs[None]).float(), s_tok * (fh[:, None] == fs[None]).float(),
+                   s_tok * (ids_held[:, :, None] == ids_held[:, None, :]).float())    # float32 state (memory)
         info = {"distinct_step_prefixes": int(cls.max()) + 1, "jitter": []}
         for block, f_att in enumerate(self.law["f_att"]):
             acc, jitter = self.attention(k, (rows_s, rows_h), p, cls, block, gen)
             for name in ("ss", "hs", "hh"):
-                getattr(k, name).add_(getattr(acc, name).double(), alpha=f_att / self.samples)
+                getattr(k, name).add_(getattr(acc, name), alpha=f_att / self.samples)
             del acc
             info["jitter"].append(jitter)
             k.add_map(self.g(block), F32_EPS)
-        kt = k.normalised(F32_EPS)
-        return {"ss": kt.ss, "hs": kt.hs, "hh_diag": kt.hh.diagonal(dim1=1, dim2=2).reshape(-1)}, info
+        d_s, d_h = (d.double() for d in k.scales(F32_EPS))
+        out = {}
+        for name, left in (("ss", d_s), ("hs", d_h)):
+            big = getattr(k, name)
+            out[name] = torch.empty(big.shape, dtype=torch.float64)
+            for i in range(0, len(big), CHUNK):
+                out[name][i:i + CHUNK] = big[i:i + CHUNK].double() * left[i:i + CHUNK, None] * d_s[None]
+            setattr(k, name, None)
+        out["hh_diag"] = k.hh.diagonal(dim1=1, dim2=2).reshape(-1).double() * d_h * d_h
+        return out, info
 
 
 def law_from_base(base: dict, width: int, depth: int, hidden: int) -> dict:

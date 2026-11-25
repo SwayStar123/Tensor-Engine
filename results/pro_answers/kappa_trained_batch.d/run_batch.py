@@ -7,6 +7,7 @@ measured FineWeb-Edu unigram law, `DataLaw.from_counts`): B step rows and H held
 import argparse
 import json
 import math
+import resource
 import time
 from pathlib import Path
 
@@ -51,7 +52,8 @@ def evaluate(ids_step, y_step, ids_held, law, recursion, const, gen, norm_sample
     kt_aa = gram["hh_diag"]
     a_n, b_c, b_p, d_n = fn.norm_weight(con, k, n_step, law, const["eta"], const["sigma_w"], const["vn"],
                                         const["lam_decay"], const["eps"], kt_aa, norm_samples, gen, held)
-    info.update(out=d_o, norm=d_n, total_s=time.time() - t0)
+    info.update(out=d_o, norm=d_n, total_s=time.time() - t0,
+                maxrss_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
     count = torch.bincount(ids_step.reshape(-1), minlength=k)[ids_held.reshape(-1)]
     pos = torch.arange(ids_held.shape[1]).repeat(ids_held.shape[0])
     return {"a_out": a_o, "b_out": b_o, "a_norm": a_n, "b_norm_coh": b_c, "b_perp": b_p, "count": count,
