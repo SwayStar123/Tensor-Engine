@@ -70,8 +70,8 @@ def test_partition_check_catches_a_missing_a_duplicated_and_an_extra_id():
 
 
 def test_messages_normalise_object_addresses_the_basetemp_and_the_checkout_root_only():
-    rules = ("/tmp/shard-1/base", "/home/vm/Tensor-Engine")
-    first = "<Foo object at 0x7f3a1c> in /tmp/shard-1/base/test_x0/out.json and /home/vm/Tensor-Engine/tests/t.py"
+    rules = ("/tmp/shard-1/base", "/srv/vm/Tensor-Engine")
+    first = "<Foo object at 0x7f3a1c> in /tmp/shard-1/base/test_x0/out.json and /srv/vm/Tensor-Engine/tests/t.py"
     second = "<Foo object at 0x55aa> in /var/other/base/test_x0/out.json and /work/tree/tests/t.py"
     assert normalise(first, *rules) == "<Foo object at 0x?> in <tmp>/test_x0/out.json and <root>/tests/t.py"
     assert normalise(second, "/var/other/base", "/work/tree") == normalise(first, *rules)
