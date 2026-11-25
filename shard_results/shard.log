@@ -1,0 +1,88 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1511 items]
+
+........................................................................ [  4%]
+........................................F............................... [  9%]
+........................................................................ [ 14%]
+..................F..................................................... [ 19%]
+........................................................................ [ 23%]
+........................................................................ [ 28%]
+........................................................................ [ 33%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+........................................................................ [ 47%]
+........................................................................ [ 52%]
+........................................................................ [ 57%]
+........................................................................ [ 61%]
+........................................................................ [ 66%]
+........................................................................ [ 71%]
+........................................................................ [ 76%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 90%]
+........................................................................ [ 95%]
+.......................................................................  [100%]--write-file-times: unexpected failures ['tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight', 'tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+___ test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd] ____
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+        """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+        per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+        gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+        d = derive_for(scalar_gate(), optimizer)
+        rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+        found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+>       assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+E       AssertionError: assert {('grad', 'W_... 'scalar', 2)} <= {('grad', 'W_... 'W_gate', 2)}
+E         
+E         Extra items in the left set:
+E         ('grad', 'gate', 2)
+E         ('grad', 'W_gate', 2)
+E         ('grad', 'scalar', 2)
+
+tests/test_tp_reference.py:826: AssertionError
+_____________ test_every_test_file_has_a_positive_recorded_weight ______________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_test_file_has_a_positive_recorded_weight():
+        """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+        times = json.loads(FILE_TIMES.read_text())
+        unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+>       assert unweighed == [], f"no recorded weight: {unweighed}"
+E       AssertionError: no recorded weight: ['tests/test_conformance_coverage.py', 'tests/test_coverage_misses.py', 'tests/test_decay_reading.py', 'tests/test_effective_positions.py', 'tests/test_frontend_cases.py', 'tests/test_null_blocks.py', 'tests/test_step_share_measured.py']
+E       assert ['tests/test_...ocks.py', ...] == []
+E         
+E         Left contains 7 more items, first extra item: 'tests/test_conformance_coverage.py'
+E         Use -v to get more diff
+
+tests/test_shard.py:135: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_kappa.py::test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing[False-mlp]
+tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-adam]
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-sgd]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:527: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+    return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 2
+=========================== short test summary info ============================
+FAILED tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]
+FAILED tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight
+=========== 2 failed, 1509 passed, 4 warnings in 2901.13s (0:48:21) ============
