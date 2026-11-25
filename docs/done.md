@@ -2067,3 +2067,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
 - **Every premise checked or labelled (2026-11-24).** A `Stated` carries a premise check (`premise_checks`) or an
   `Unverifiable` label; each check has a planted violation, a clean control and a binding. Findings 2026-11-24.
+- **Lint v2, gradient_rank (2026-11-25).** Under a rank-reading step (Shampoo, SOAP, Muon `rank="auto"`) `lint` names 
+  a parameter whose counted gradient rank a loss shift-invariance lowers by one (a 3-class CE head: C - 1); `Bias` and 
+  `Offset` pass the features shift to their input.
