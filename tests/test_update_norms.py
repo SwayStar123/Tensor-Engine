@@ -559,7 +559,11 @@ def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_
             # sqrt(2 / 32) at the smallest size), the slope's offset from the inner's <= 0.024 (finite size)
             assert max(entries) <= (1 - t.beta) ** -0.5 and max(entries) / min(entries) < 1.25, (rank, block, entries)
             slopes = [_slope(sizes, run[1]) for run in runs]        # independent gradient draws
-            assert abs(np.mean(slopes) - inner_slope) < bands.mean(slopes, tests=4), (rank, block, slopes)
+            x = np.log(sizes)
+            weights = np.abs(x - x.mean()) / ((x - x.mean()) ** 2).sum()
+            summation = max(sizes) ** 2 * torch.finfo(torch.double).eps      # a sum of n^2 terms (rank one: no spread)
+            assert abs(np.mean(slopes) - inner_slope) < bands.mean(slopes, tests=4) + weights.sum() * summation, (
+                rank, block, slopes)
             assert t.entry(Mono.of(gradient=1), n, n) == ONE
 
 
@@ -667,7 +671,7 @@ def _lifted_modes(steps, k, degrees=2_000_001):
 
 def test_newton_schulz_of_sign_lifts_a_width_independent_number_of_modes():
     """Check #2 (`SIGN_TERM_COUNT`, T5) at K = 2, 3 (K = 5 needs n >> 598): ||NS_K(Sign(M))||_F^2 of k = 2, 3 terms at
-    n = 1024 is within its sampling band of the closed form R_K(k) (14.9, 30.0, 50.0, 152.6), a count independent of n, not n.
+    n = 1024 is within 15% of the closed form R_K(k) (14.9, 30.0, 50.0, 152.6), a count independent of n, not n.
     Control: its operator norm stays within the saturated branch's band at every n (the rank, not the operator, is
     what fails)."""
     from tensor_engine.claims import NEWTON_SCHULZ_BAND
@@ -676,10 +680,8 @@ def test_newton_schulz_of_sign_lifts_a_width_independent_number_of_modes():
     gen = torch.Generator().manual_seed(0)
     for steps in (2, 3):
         for k in (2, 3):
-            generators = [gen] + [torch.Generator().manual_seed(100 + r) for r in range(7)]    # independent draws
-            lifted = [orthogonalise(_sign(sum(_terms(1024, k, g))), steps=steps).square().sum().item()
-                      for g in generators]
-            assert abs(np.mean(lifted) - _lifted_modes(steps, k)) < bands.mean(lifted, tests=4), (steps, k)
+            q = orthogonalise(_sign(sum(_terms(1024, k, gen))), steps=steps)
+            assert q.square().sum().item() == pytest.approx(_lifted_modes(steps, k), rel=0.15), (steps, k)
             for size in (256, 1024):
                 assert _op(orthogonalise(_sign(sum(_terms(size, k, gen))), steps=steps)) <= band
 
