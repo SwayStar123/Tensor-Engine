@@ -221,6 +221,8 @@ CLASS_READS = {
     "le": lambda x, y: x.le(y),
     "strictly_below": lambda x, y: x.strictly_below(y),
     "value": lambda x, y: x.value(defaultdict(lambda: 2.0)),
+    "count": lambda x, y: x.count(defaultdict(lambda: 2), 3),
+    "power_terms": lambda x, y: x.power_terms(defaultdict(lambda: 2)),
 }
 BUILDS = {"of", "from_dict", "var", "max", "min", "__add__", "__radd__", "__sub__", "__rsub__", "__neg__", "__mul__",
           "__rmul__", "__truediv__", "__replace__", "__init__", "__setattr__", "__delattr__",

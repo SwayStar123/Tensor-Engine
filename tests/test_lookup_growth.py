@@ -9,7 +9,6 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import DerivationError
 from tensor_engine.capture import Law
 from tensor_engine.graph import Graph
-from tensor_engine.param_geometry import per_example
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
@@ -106,7 +105,7 @@ def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
         derive_for(graph, MUON)
     rates = {axis: Fraction(r) for axis, r in rates.items()}
     along = graph.along(rates)
-    ids, uses = param_geometry(graph)["embed"].fan_in, per_example(param_geometry(graph)["embed"].uses, "embed")
+    ids, uses = param_geometry(graph)["embed"].fan_in, param_geometry(graph)["embed"].uses_per_example
     assert param_geometry(along)["embed"].read_fan_in == Mono.of(t=min(ids.at(rates), uses.at(rates)))
     _rules(along, MUON)
 

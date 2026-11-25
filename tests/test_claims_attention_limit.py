@@ -299,7 +299,7 @@ def _train_torch(ap: AttnProgram, g, W, gauge, n):
     """Torch autograd SGD of the network from the program's arrays. gauge 'mult': weights iid N(0, 1), multiplier 1/√n
     and readout multiplier 1/n, lr η n on every weight (the Lean network). gauge 'engine': the engine's gauge
     (W~ = W/√n with init n^-1/2 and lr η, v~ = v/n with init 1/n and lr η/n)."""
-    S, T = ap.S, ap.T
+    T = ap.T
     U = torch.stack([g[ap.idx[("emb", c)]] for c in range(ap.d)], 1)
     H = torch.tensor(ap.x, dtype=D) @ U.T                                  # S x n
     y = torch.tensor(ap.y, dtype=D)

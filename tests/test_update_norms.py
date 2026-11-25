@@ -1023,7 +1023,7 @@ def _concatenated_score(*, one_sided=False, counts=(2, 2), retained=False, posit
                         incompatible=False, unscalable=False, shared_parts=False):
     """A small contraction exposing concat structure without relying on a traced model."""
     g = Graph()
-    source, heads = g.dim("source"), g.dim("heads")
+    source = g.dim("source")
     first, second = g.dim("first"), g.dim("second")
     if incompatible:
         second_key = g.dim("second_key")

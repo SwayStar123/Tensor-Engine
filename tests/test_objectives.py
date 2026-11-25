@@ -311,8 +311,8 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
 
 def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     """MSE's first step, a finite prediction in absolute counts (`objectives.at_shape`): the loss gradient's mean
-    square is 4 (ms(y) + ms(t)) s^2 / rows^2 with s = 1/V under the feature mean (measured on the trainer's own
-    MSELoss), its curvature 2 V s rms^2. At V = 32 against the sum, under each one's lr (n / n0 = 4 apart): mean square
+    square is 4 (ms(y) + ms(t)) s^2 / rows^2 with s = 1/V under the feature mean (the trainer's own MSELoss follows
+    it at its executed ms(y)), its curvature 2 V s rms^2. At V = 32 against the sum, under each one's lr (n / n0 = 4 apart): mean square
     V^-2, gain 4 V^-2 and curvature 16 V^-3 times, so the greedy base lr is V / 4 = V0 = 8 times the sum's (the base
     count its base constant absorbs); a cross-entropy's is its own."""
     constants = {f: step_constants(_models(Objective("mse", f, "mean", "mean")), SGD, betas=(0.9, 0.99), batch=4,
@@ -324,15 +324,22 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     assert spaces["mean"]["curvature"] == pytest.approx(spaces["sum"]["curvature"] * ratio ** 2 / v ** 3, rel=1e-12)
     assert spaces["mean"]["greedy"] == pytest.approx(spaces["sum"]["greedy"] * v0, rel=1e-12)
     assert any(s.name == "squared-error targets" for s in constants["mean"].stated)
-    model = _models(MSE)
-    executed = []
+    model, rows = _models(MSE), 4
+    (t,) = model.graph.loss_inputs
+    predicted = constants["mean"].forward[t.name][0].rms ** 2
+    law = 4 / (rows * v) ** 2
+    assert constants["mean"].loss_gradient_ms == pytest.approx(law * (predicted + TARGETS.target_rms ** 2), rel=1e-12)
+    executed, values = [], []
     for seed in range(200):
         torch.manual_seed(seed)
-        (y,), _ = model(None, inputs={"x": torch.randn(4, 1, 8, dtype=torch.float32)})
+        (y,), _ = model(None, inputs={"x": torch.randn(rows, 1, 8, dtype=torch.float32)})
         y.retain_grad()
         nn.functional.mse_loss(y, torch.randn(y.shape) * TARGETS.target_rms).backward()
         executed.append(y.grad.double().square().mean().item())
-    assert constants["mean"].loss_gradient_ms == pytest.approx(np.mean(executed), rel=0.1)
+        values.append(y.detach().double().square().mean().item())
+    # the trainer's own gradient follows the law at its executed ms(y), within four standard errors of its mean
+    band = 4 * np.std(executed, ddof=1) / np.sqrt(len(executed))
+    assert abs(np.mean(executed) - law * (np.mean(values) + TARGETS.target_rms ** 2)) <= band
     ce = step_constants(_models(CROSS_ENTROPY), SGD, betas=(0.9, 0.99), batch=4)
     assert ce.law == "cross_entropy" and ce.loss_gradient_ms != pytest.approx(constants["sum"].loss_gradient_ms)
     fixed = _hand_built(Objective("mse", None, "mean", "mean"), lambda g: g.dim("out"))     # derives undeclared

@@ -102,8 +102,10 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
 class Keymask(Primitive):
     kind = "keymask"
     carries_copies = True                   # one mask per position pair for every slice of the dims
-    affine = True
-    first_step_excluded = None
+    first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
+
+    def multiplicative_inputs(self, op):
+        return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
     def position_map(self, op):
         return PositionMap(keeps=True)        # masks keys of each query

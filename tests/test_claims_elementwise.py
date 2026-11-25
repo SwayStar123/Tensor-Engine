@@ -224,7 +224,6 @@ def test_claim_exponent_equals_rule_forward_residual():
 
 def test_claim_exponent_equals_rule_delta():
     ctx = _Ctx()
-    p = rules.ParamScales(SIGMA, MU, Mono.of(width=F(1, 2)))
     for dx, mu in ((DX, MU), (DX, None), (None, MU), (None, None)):
         q = rules.ParamScales(SIGMA, mu)
         present = [t for t in (ADD_BOUND.exponent(a=dx, b=ONE)[0] if dx is not None else None, mu) if t is not None]

@@ -36,7 +36,7 @@ import functools
 import math
 from fractions import Fraction
 
-from .. import provenance, rulelang, rules
+from .. import certified, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence,
                            Stated)
 from ..capture import join_scaled, leading_indices
@@ -51,7 +51,7 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient, same_axes)
+                   product_sum, weight_gradient, same_axes, use_positions, declared_positions)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -222,7 +222,7 @@ class DepthRead(Primitive):
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:
             sums += (backward_sum("query gradient", n, d),
-                     weight_gradient(op, d, self.gradient_positions(op, d.graph)))
+                     weight_gradient(op, d, use_positions(op, d.graph)))
         return sums
 
     def state_projection(self, op, i):
@@ -244,7 +244,7 @@ class DepthRead(Primitive):
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
-            rules.param_structure(op, assumptions), op.attrs.get("positions", ONE), op.output.size))
+            rules.param_structure(op, assumptions), op.attrs["positions"], op.output.size))
         random = () if op.param.zero_init else (RANDOM_QUERY,)
         return super().own_stated(op, assumptions) + random + update
 
@@ -278,7 +278,7 @@ class DepthRead(Primitive):
         p = graph._param(query or name, stack.dims, zero_init=zero_init)
         inputs = (stack,) if partial is None else (stack, partial)
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
-                         positions=graph.positions if positions is None else positions,
+                         **declared_positions(graph, stack, positions),
                          uses=graph._parameter_uses(stack, stack.dims, uses, name))
 
     def capture_law(self, op, laws, scales):
@@ -352,7 +352,7 @@ class DepthRead(Primitive):
 
     def base_gain(self, op, ctx):
         """1/sqrt(base features): a random query's logits w . u then start O(1)."""
-        return 1 / math.sqrt(math.prod(ctx.base_size(dim) for dim in op.output.dims))
+        return certified.product([(Fraction(math.prod(ctx.base_size(dim) for dim in op.output.dims)), Fraction(-1, 2))])
 
     def limit(self, op, model, xs, layer, name):
         """The executed mixture as series operations: the sources (the stack's entries and the partial sum) side by side,

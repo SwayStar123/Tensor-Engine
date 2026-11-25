@@ -724,8 +724,8 @@ def test_reshape_links_are_the_executed_index_map():
         kept = _kept_coordinates(op, op.inputs[0].physical_layout)
         assert _declared(op) == links and links <= kept, (op.output.name, _declared(op), kept)
     assert (0, 0) not in _kept_coordinates(moved, moved.inputs[0].physical_layout)
-    from tensor_engine.primitives.reshape import _row_major_kept
-    assert _row_major_kept(("infer", a, b), ("infer", a, d)) == []     # each side infers its own extent
+    from tensor_engine.primitives.reshape import row_major_kept
+    assert row_major_kept(("infer", a, b), ("infer", a, d)) == []     # each side infers its own extent
 
     positions = g.slice(source((a, b)), (a, b), "positions").producer
     positions.inputs[0].layout = None

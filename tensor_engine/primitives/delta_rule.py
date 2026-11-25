@@ -634,6 +634,11 @@ class DeltaRule(Primitive):
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
 
+    def multiplicative_inputs(self, op):
+        # the values' writes and reads are weighted by the keys, queries and gates (as attention's probabilities are)
+        v = op.attrs["slots"].index("v")
+        return tuple((v, i) for i in range(len(op.inputs)) if i != v)
+
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
         # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance

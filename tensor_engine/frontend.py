@@ -70,6 +70,7 @@ class ProbedEffectivePositions:
     use_gradient_energies: tuple[tuple[float, ...], ...]
     cross_use_gradient_energy: tuple[float, ...]
 
+from . import certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
@@ -729,7 +730,7 @@ class Traced:
         unavailable = sorted(required - set(self.bases))
         if unavailable:
             raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
-        return {axis: value / self.bases[axis] for axis, value in scale.items()}
+        return {axis: Fraction(value) / Fraction(self.bases[axis]) for axis, value in scale.items()}
 
     @staticmethod
     def _axes(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> set[str]:
@@ -741,11 +742,12 @@ class Traced:
         """Entries of ``dims``, each of the size the model was built with (`_built_sizes`)."""
         return math.prod(sizes[dim.name] for dim in dims)
 
-    def _extent_size(self, extent, ratios: Mapping[str, float]) -> float:
-        """The exact ``base * ratio`` of a dim (clean of float noise), a fixed integer extent as is."""
-        if isinstance(extent, Dim):
-            return round(self.base_sizes[extent.name] * extent.size.value(ratios), 9)
-        return extent
+    def _extent_options(self, extent, ratios: Mapping[str, Fraction]) -> set[int]:
+        """The floor and ceil of a dim's ``base * ratio`` (exactly, `certified.floor_ceil`; at least 1), a fixed integer
+        extent as is."""
+        if not isinstance(extent, Dim):
+            return {max(1, extent)}
+        return {max(1, n) for n in certified.floor_ceil(extent.size.power_terms(ratios, self.base_sizes[extent.name]))}
 
     def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
         """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
@@ -753,11 +755,9 @@ class Traced:
         (``int(8 * width / 3)``: the unrounded base within `Traced.base_bounds`). The stored dims are matched to the
         extents in blocks of equal entries in the base build (`_storage_blocks`: a convolution's kernel dims are one
         extent, a grouped convolution's merged channels several), each block compared dim by dim."""
-        exact = [self._extent_size(extent, ratios) for extent in extents]
-        rounded = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
-        widened = [self._rounded_base_sizes(extent, size) or options
-                   for extent, size, options in zip(extents, exact, rounded)]
-        sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
+        rounded = [self._extent_options(extent, ratios) for extent in extents]
+        widened = [self._rounded_base_sizes(extent, ratios) or options for extent, options in zip(extents, rounded)]
+        sizes = {dim.name: max(1, dim.size.count(ratios, self.base_sizes[dim.name]))
                  for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
         base_stored = self.stored_shapes[param.name]
         base = [self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents]
@@ -782,10 +782,13 @@ class Traced:
                              "the dims' sizes cannot be told apart")
         return sizes | dict(found.pop()) if found else None
 
-    def _rounded_base_sizes(self, extent, size: float) -> set[int] | None:
+    def _rounded_base_sizes(self, extent, ratios: Mapping[str, Fraction]) -> set[int] | None:
         """The sizes a scaled dim may have been built at where its builder rounded the base too (`base_bounds`); None
         for a fixed or unscaled extent."""
-        if not isinstance(extent, Dim) or self.base_sizes[extent.name] == size:
+        if not isinstance(extent, Dim):
+            return None
+        size = extent.size.value(ratios, self.base_sizes[extent.name])
+        if self.base_sizes[extent.name] == size:
             return None
         lo, hi = (bound * size / self.base_sizes[extent.name] for bound in self.base_bounds[extent.name])
         return set(range(max(1, math.floor(lo)), math.ceil(hi) + 1))
@@ -973,7 +976,7 @@ class Traced:
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            scaled = (1.0 if unit else value) * rule.init_std.value(ratios)
+            scaled = rule.init_std.value(ratios, 1.0 if unit else value)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -1014,7 +1017,7 @@ class Traced:
             engine_name = self.engine_name(name)
             if engine_name not in self.graph.params:
                 continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
-            value = rules[engine_name].multiplier.value(ratios) * unit.get(name, 1.0)
+            value = rules[engine_name].multiplier.value(ratios, unit.get(name, 1.0))
             if value != 1:
                 self.check_multiplier(name, value)
                 multipliers[name] = value
@@ -1025,7 +1028,9 @@ class Traced:
         """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
         (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
         moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
-        name would need two factors (uses or layers of one stored tensor that differ)."""
+        name would need two factors (uses or layers of one stored tensor that differ). Approximate: the op constants
+        come from activation quadrature (`constants.act_rms`, no certified bound) and each factor is a product of
+        separately rounded floats, not one rounding."""
         from .rescaling import absorbed
         if derivation is None or seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
@@ -1039,7 +1044,7 @@ class Traced:
                 uses.setdefault(op.param.name, []).append(op)
 
         def factor(op: Op, layer: int) -> float:
-            return engine.base_multiplier[op] * constants.get((op, layer), 1.0)
+            return engine.base_multiplier[op] * float(constants.get((op, layer), 1))
 
         out, members = {}, None
         for stored_name, _ in model.named_parameters(remove_duplicate=False):
@@ -4485,7 +4490,7 @@ class _Builder:
         out = self.dim(*self.sizes(n, -1))
         y = self.param_linear(x.tensor, out, f"{path}.weight", mod.weight, n.name)
         if mod.bias is not None:
-            y = self.param_bias(n, y, f"{path}.bias", mod.bias)
+            y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, -1)
         return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
 
     def unfold_module(self, n, x: Value, mod, path: str) -> Value:
@@ -4552,7 +4557,7 @@ class _Builder:
             spatial["groups"] = groups
         convolution.attrs["spatial"] = spatial
         if mod.bias is not None:
-            unbiased, y = y, self.param_bias(n, y, f"{path}.bias", mod.bias)
+            unbiased, y = y, self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, 1)
             y.producer.attrs["channel_axis"] = 1
             if mod.groups != 1 and unbiased.name in self.traced.internal_nodes:     # the same entries, before the bias
                 self.traced.internal_nodes[grouped.name] = self.traced.internal_nodes[unbiased.name]
@@ -4646,14 +4651,14 @@ class _Builder:
             y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=affine, over=over,
                             gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps,
                             param_name=name if affine else None)
+        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
         if affine:
-            feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
             y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
         if batch_norm:
             y.producer.attrs["channel_axis"] = channel
         if getattr(mod, "bias", None) is not None:
-            y = self.param_bias(n, y, f"{path}.bias", mod.bias, dims=gain_dims)
+            y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, feature_axes, dims=gain_dims)
             if batch_norm:
                 y.producer.attrs["channel_axis"] = channel
         return replace(x, tensor=y)
@@ -4731,7 +4736,7 @@ class _Builder:
             y.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE) + self.parameter_uses(n.name, feature_axis=1)
             self.parameter_use(y, weight)
         if bias is not None:
-            y = self.parameter_bias(n, y, bias, dims=channels)
+            y = self.parameter_bias(n, y, bias, n.name, 1, dims=channels)
             y.producer.attrs["channel_axis"] = channel
         return replace(x, tensor=y)
 
@@ -4946,7 +4951,7 @@ class _Builder:
                 self.record_param(bias_name, mod.in_proj_bias)
                 if not self.dropped(bias_name):
                     y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
-                                    param_name=bias_name,
+                                    param_name=bias_name, uses=self.parameter_uses(trace_nodes[i], -1),
                                     param_slice=(Fraction(i, 3), Fraction(i + 1, 3)) if separate else None,
                                     param_dims=(packed,) if separate else None)
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
@@ -4966,10 +4971,10 @@ class _Builder:
                 parameter_name = self.parameter_owner(f"{n.target}.bias_{label}", parameter)
                 self.record_param(parameter_name, parameter)
                 self.traced.parameter_layouts[parameter_name] = "broadcast"
-                token = self.g.bias(token, self.use_name(parameter_name, f"{n.name}_{label}_bias"), dims=(model_dim,),
-                                    zero_init=self.is_zero(parameter_name), param_name=parameter_name)
                 batch_counts = tuple(shape[0 if mod.batch_first else 1] for shape in self.shapes(n.args[0]))
-                token.producer.attrs["uses"] = self.factor(*batch_counts)
+                token = self.g.bias(token, self.use_name(parameter_name, f"{n.name}_{label}_bias"), dims=(model_dim,),
+                                    zero_init=self.is_zero(parameter_name), param_name=parameter_name,
+                                    uses=self.factor(*batch_counts))
             token = self.g.reshape(token, (heads, head_dim), f"{n.name}_{label}_token_heads")
             extent = axis.runtime_position or self.sizes(n.args[1], 1 if mod.batch_first else 0)[0]
             extent = ("add", extent, 1)
@@ -4996,7 +5001,7 @@ class _Builder:
         out = self.param_linear(merged, model_dim, f"{n.target}.out_proj.weight", mod.out_proj.weight,
                                 n.name + "_out_proj", trace_node=trace_nodes[0])
         if mod.out_proj.bias is not None:
-            out = self.param_bias(n, out, f"{n.target}.out_proj.bias", mod.out_proj.bias)
+            out = self.param_bias(n, out, f"{n.target}.out_proj.bias", mod.out_proj.bias, trace_nodes[0], -1)
         axes = list(x.axes)
         result = Value(out, axes)
         if not mod.batch_first:
@@ -5145,24 +5150,26 @@ class _Builder:
         """A parameter use's op name: the parameter's at its first use, ``node`` at a reuse."""
         return node if param in self.g.params else param
 
-    def param_bias(self, n, y: Tensor, name: str, bias: torch.Tensor, dims: tuple[Dim, ...] | None = None) -> Tensor:
-        """``y`` plus the bias ``name`` node ``n`` fuses; ``y`` is measured on ``n``'s reference path if it has one."""
+    def param_bias(self, n, y: Tensor, name: str, bias: torch.Tensor, node: str, feature_axis: int | tuple[int, ...],
+                   dims: tuple[Dim, ...] | None = None) -> Tensor:
+        """``y`` plus the bias ``name`` node ``n`` fuses, used once per entry of the traced ``node`` outside its feature
+        axes (times its broadcast); ``y`` is measured on ``n``'s reference path if it has one."""
         name = self.parameter_owner(name, bias)
         self.record_param(name, bias)
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
-                             param_name=name)
-        output.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE)
+                             param_name=name, uses=self.parameter_uses(node, feature_axis))
         if role := op_roles(n, usable_roles(n)[0]).get(y.producer.kind):
             self.traced.internal_nodes[y.name] = (n.name, role)
         return output
 
-    def parameter_bias(self, n, y: Tensor, value: Value, dims: tuple[Dim, ...] | None = None) -> Tensor:
+    def parameter_bias(self, n, y: Tensor, value: Value, node: str, feature_axis: int | tuple[int, ...],
+                       dims: tuple[Dim, ...] | None = None) -> Tensor:
         """Validate one functional bias use before an identically-zero bias can be erased."""
         if value.parameter_map is not None:
             raise FrontendError(f"{y.name}: parameter map on {value.param!r} is unsupported for bias")
-        output = self.param_bias(n, y, value.param, self.params[0][value.param], dims)
+        output = self.param_bias(n, y, value.param, self.params[0][value.param], node, feature_axis, dims)
         return self.parameter_use(output, value) if output is not y else output
 
     # ----- functions and methods ----------------------------------------------------------------
@@ -5293,7 +5300,8 @@ class _Builder:
             if bias is not None:
                 if bias.kind != "param":
                     raise FrontendError(f"{n1.name}: a fixed layer_norm bias is not supported")
-                output = self.parameter_bias(n1, output, bias, dims=over)
+                output = self.parameter_bias(n1, output, bias, n1.name, tuple(i for i, axis in enumerate(x.axes)
+                                                                               if axis.role == "feat"), dims=over)
             return replace(x, tensor=output)
         if t is F.embedding:
             ids, weight = args[:2]
@@ -5341,7 +5349,8 @@ class _Builder:
             if bias is not None:
                 if bias.kind != "param":
                     raise FrontendError(f"{n1.name}: F.linear bias must be a parameter")
-                y = self.parameter_bias(n1, y, bias, dims=(out,))
+                y = self.parameter_bias(n1, y, bias, n1.name, tuple(i for i, axis in enumerate(x.axes)
+                                                                    if axis.role == "feat"), dims=(out,))
             return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
         if t is F.normalize:
             x = args[0]
@@ -5910,11 +5919,9 @@ class _Builder:
         self.record_param(p.param, self.params[0][p.param])
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
-        output = self.g.bias(x.tensor, self.use_name(p.param, n.name), dims, zero_init=self.is_zero(p.param),
-                             param_name=p.param)
         feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-        output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
-                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
+        output = self.g.bias(x.tensor, self.use_name(p.param, n.name), dims, zero_init=self.is_zero(p.param),
+                             param_name=p.param, uses=self.parameter_uses(n.name, feature_axis=feature_axes))
         return replace(x, tensor=self.parameter_use(output, p))
 
     def gathered_lookup(self, n, ids_node, name: str, padding_idx, max_norm, scale_grad_by_freq) -> Value:

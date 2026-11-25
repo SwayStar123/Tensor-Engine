@@ -1,22 +1,28 @@
 """Exchangeable copies (`tensor_engine.copies`): the deviation from the symmetric point, derived from the graph and the
 primitives' own rules, never from the op that made the copies."""
+import math
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
 from tensor_engine import Graph, copies, derive_for, solve
+from tensor_engine.along import Along
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.expand import expand_copies
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.rules import Channel, ParamScales
+from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_ops import sinkhorn
 
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
@@ -268,7 +274,8 @@ def test_sinkhorn_exact_and_finite_residuals_match_theory():
 
     for eps, fixed in ((0.0, True), (1e-6, False)):
         sinkhorn_op = next(op for op in multi_stream(eps=eps).ops if op.kind == "sinkhorn")
-        assert Sinkhorn().fixed_sums(sinkhorn_op) == ({sinkhorn_op.attrs["rows"].name} if fixed else set())
+        rows = len(sinkhorn_op.output.dims) - 2
+        assert Sinkhorn().fixed_sums(sinkhorn_op) == ({rows} if fixed else set())
 
 
 def test_positive_epsilon_sinkhorn_has_no_fixed_sum_derivative():
@@ -302,6 +309,76 @@ def test_sinkhorn_copy_rule_matches_the_executed_projection(given, eps):
     spread = [_spread(sinkhorn(logits, iters=3, eps=eps), k) for k in range(3)]
     assert {k for k in range(3) if spread[k] < 1e-15} == predicted
     assert min((spread[k] for k in range(3) if k not in predicted), default=1) > 1e-5
+
+
+def _sinkhorn_backward(n: int, logits: float = 1.0):
+    """`Sinkhorn.first_step`'s backward of an n x n Sinkhorn with exact column sums (eps = 0) at logits of RMS
+    ``logits`` (0: uniform)."""
+    g = Graph()
+    rows, cols = g.dim("rows"), g.dim("cols")
+    op = g.sinkhorn(g.input("z", (rows, cols), encoding="dense"), rows, cols, "s", iters=3, eps=0.0).producer
+    ctx = SimpleNamespace(size=lambda dim: n, numel=lambda dims: n ** len(dims), numeric=lambda op, key: op.attrs[key])
+    return Sinkhorn().first_step(op, [Stat(logits, along=Along(0.0))], None,
+                                 StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())).backward
+
+
+def test_sinkhorn_first_step_annihilates_only_an_exactly_row_constant_cotangent():
+    """Exact column sums annihilate a cotangent constant along the rows, decided on the covariance's exact binary
+    values: exact copies give an exactly zero gradient (where the float projection left ~1e-18 at n = 3). The same
+    covariance rebuilt through a matmul of its eigendecomposition is not exactly constant along the rows; its residual
+    rounds away in the backward, so it is refused as unresolved, not zeroed. A 2 x 2 covariance 1 - 2^-50 off the
+    copies keeps the checkerboard mode the Jacobian passes (its float projection leaves 2^-51, within a rounding
+    bound): a nonzero gradient. Cotangents off the copies pass."""
+    n = 3
+    backward = _sinkhorn_backward(n)
+    root = np.random.default_rng(0).normal(size=(n, n))
+    cols_cov = root @ root.T / np.mean(np.diag(root @ root.T))
+    copied = np.kron(np.ones((n, n)), cols_cov)
+    (annihilated,) = backward(Stat(1.0, along=Along(0.0, copied)))
+    assert annihilated.rms == 0.0 and not annihilated.projected
+    values, vectors = np.linalg.eigh(copied)
+    rebuilt = (vectors * values) @ vectors.T
+    assert not np.array_equal(rebuilt, copied)
+    with pytest.raises(UnsupportedFirstStepError, match="its size is not resolved"):
+        backward(Stat(1.0, along=Along(0.0, rebuilt)))
+    near = 1 - 2.0 ** -50
+    (checkerboard,) = _sinkhorn_backward(2)(Stat(1.0, along=Along(0.0, np.kron([[1, near], [near, 1]], np.eye(2)))))
+    assert checkerboard.rms > 0
+    for cov in (np.eye(n * n), (copied + 1e-6 * np.eye(n * n)) / (1 + 1e-6)):
+        (passed,) = backward(Stat(1.0, along=Along(0.0, cov)))
+        assert math.isfinite(passed.rms) and passed.rms > 0
+
+
+def test_sinkhorn_first_step_reads_a_far_smaller_residual_at_its_own_scale():
+    """A residual far below its cotangent's scale (the 2 x 2 near-copy covariance times 2^-550, the surviving mode
+    about 2^-600) keeps its moments: the gradient's RMS and E|.| are the unscaled one's times 2^-275 exactly and its
+    kurtosis is the same, alone or beside an exactly copied column of variance 2 (the kurtosis no longer underflows)."""
+    backward = _sinkhorn_backward(2)
+    near = 1 - 2.0 ** -50
+    block = np.array([[1, near], [near, 1]])
+    (unit,) = backward(Stat(1.0, along=Along(0.0, np.kron(block, np.eye(2)))))
+    (small,) = backward(Stat(1.0, along=Along(0.0, np.kron(block, np.eye(2)) * 2.0 ** -550)))
+    assert small.rms == math.ldexp(unit.rms, -275) and small.abs_mean == math.ldexp(unit.abs_mean, -275)
+    assert small.kurt == unit.kurt
+    beside = np.kron(block * 2.0 ** -550, np.diag([1.0, 0.0])) + np.kron(np.full((2, 2), 2.0), np.diag([0.0, 1.0]))
+    (mixed,) = backward(Stat(1.0, along=Along(0.0, beside)))
+    assert 0 < mixed.rms < 2.0 ** -250 and math.isfinite(mixed.kurt)
+
+
+def test_sinkhorn_first_step_at_uniform_logits_annihilates_double_centred_cotangents():
+    """At uniform logits with eps = 0 the Jacobian double-centres (J = D / n), so a cotangent constant along the
+    columns within each row (I2 (x) ones) is annihilated exactly, as one constant along the rows is; at random logits
+    only the column sums are exact and it passes; the identity passes at both."""
+    uniform = _sinkhorn_backward(2, logits=0.0)
+    along_columns, along_rows = np.kron(np.eye(2), np.ones((2, 2))), np.kron(np.ones((2, 2)), np.eye(2))
+    for cov in (along_columns, along_rows):
+        (annihilated,) = uniform(Stat(1.0, along=Along(0.0, cov)))
+        assert annihilated.rms == 0.0 and not annihilated.projected
+    (passed,) = _sinkhorn_backward(2)(Stat(1.0, along=Along(0.0, along_columns)))
+    assert passed.rms > 0
+    for backward in (uniform, _sinkhorn_backward(2)):
+        (passed,) = backward(Stat(1.0, along=Along(0.0, np.eye(4))))
+        assert passed.rms > 0
 
 
 @pytest.mark.parametrize("distinct_axes", [True, False])

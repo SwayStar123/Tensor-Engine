@@ -54,18 +54,21 @@ from __future__ import annotations
 
 import math
 from dataclasses import InitVar, dataclass, field, replace
+from fractions import Fraction
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
+from scipy.special import gammaln
 
 from . import constants
-from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, USE_TRACE_ROUNDING, DataLaw,
+                          SpectralProbe, Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
-from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
+from .use_kernels import (Coherence, Template, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .graph import DENSE, POSITION_INDEX, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
@@ -88,12 +91,36 @@ GAUSSIAN_ROWS = "gaussian"
 SCALED_ROWS = "scaled gaussian"
 
 
+# a_j = B_2j (2^(1-2j) - 2) / (2j (2j - 1)): log(Gamma(s + 1/2) / (Gamma(s) sqrt(s))) ~ sum_j a_j s^(1-2j)
+RATIO_SERIES = tuple(float(a) for a in (Fraction(-1, 8), Fraction(1, 192), Fraction(-1, 640), Fraction(17, 14336),
+                                        Fraction(-31, 18432), Fraction(691, 180224)))
+RATIO_SERIES_FROM = 12.0
+
+
+def gamma_ratio(s):
+    """Gamma(s + 1/2) / (Gamma(s) sqrt(s)) for s > 0 (an array too), to a relative error of 1e-14 below
+    ``RATIO_SERIES_FROM`` (Gamma(s + 1/2) / Gamma(s + 1), its log-gamma difference O(1) there, times sqrt(s)) and 2e-16
+    from it: the series' next term, a_7 s^-13, is below 1.3e-16 there (a_j in `RATIO_SERIES`); the log-gamma
+    difference cancels all digits at large s."""
+    s = np.asarray(s, dtype=float)
+    if not np.all(s > 0):
+        raise ValueError("Gamma(s + 1/2) / (Gamma(s) sqrt(s)) needs s > 0")
+    series = s >= RATIO_SERIES_FROM
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+    odd = sum(a * inverse_square ** (j - 1) for j, a in enumerate(RATIO_SERIES, start=1))
+    log_series = odd * np.sqrt(inverse_square)
+    small = np.where(series, 1.0, s)
+    direct = np.exp(gammaln(small + 0.5) - gammaln(small + 1)) * np.sqrt(small)     # Gamma(s) = Gamma(s + 1) / s
+    out = np.where(series, np.exp(log_series), direct)
+    return float(out) if out.ndim == 0 else out
+
+
 def chi_mean(k: float) -> float:
     """E||x|| / sigma for k i.i.d. N(0, sigma^2) coordinates: sqrt(2) Gamma((k + 1) / 2) / Gamma(k / 2), exactly (claim
     `step_norm_mean`, for integer k; a non-integer k is its analytic continuation, used for effective counts)."""
     if k == 1:
         return STEP_NORM_MEAN.value("sign_mean")
-    return math.sqrt(2.0) * math.exp(math.lgamma((k + 1) / 2) - math.lgamma(k / 2))
+    return math.sqrt(k) * gamma_ratio(k / 2)
 
 
 @dataclass(frozen=True)
@@ -172,9 +199,13 @@ class Stat:
     # its entries' second moments over its fixed-size feature axes (`along.Along`; None: not derived, possibly correlated)
     along: Along | None = field(default=Along(), compare=False, repr=False)
     # a gradient's: E (g . x)^2 / E g^2 per unit vector x along its forward tensor (1: independent of it; 0: orthogonal
-    # to it at every use, as a normalisation's input gradient; None: not derived); ``oblique``: that share came from a
-    # summand split with a cross term of means, so its lost direction is not the tensor's own (`summand_gradient`)
+    # to it at every use, as a normalisation's input gradient; None: not derived). ``projected``: a computed or
+    # underived share (a direction removed upstream, or the share reweighted); False: exactly 1 by structure, which
+    # rules branch on, never on the share's value (`UNPROJECTED`); radial None and ``oblique`` imply projected.
+    # ``oblique``: that share came from a summand split with a cross term of means, so its lost direction is not the
+    # tensor's own (`summand_gradient`)
     radial: float | None = 1.0
+    projected: bool = False
     oblique: bool = False
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic's relative variance is not small at the shape, so a
@@ -241,14 +272,18 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
     return replace(scaled(stat, math.sqrt(mean)), profile=None if flat else profile)
 
 
+# a gradient whose radial share is exactly 1 by structure (`Stat.projected`)
+UNPROJECTED = {"radial": 1.0, "projected": False, "oblique": False}
+
+
 def summand_gradient(g: Stat, cosine: tuple[float | None, bool]) -> Stat:
     """``g`` handed to one summand of its forward tensor (``cosine``: its squared cosine with the sum and whether the
     split is oblique, `along.summand_cosines`): g's lost radial share times that cosine. Not derived (None) where either
     is not, or where g's share already came from an oblique split: its lost direction is then not its tensor's, and a
     radial share does not record which it is."""
     value, oblique = cosine
-    if g.radial == 1.0:
-        return replace(g, oblique=False)
+    if not g.projected:
+        return g
     if g.radial is None or value is None or g.oblique:
         return replace(g, radial=None)
     return replace(g, radial=1.0 - (1.0 - g.radial) * value, oblique=oblique)
@@ -291,7 +326,7 @@ def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | No
     (`haar_inv_width`), else Gaussian."""
     # the map's input gradient: coupling is read at uniform weights only, W_z zero there
     out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
-                                        along=INDEPENDENT, radial=1.0, profile=None, coupled=None))
+                                        along=INDEPENDENT, profile=None, coupled=None, **UNPROJECTED))
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -418,12 +453,11 @@ def gamma_root_var(k: float, nu: float) -> float:
     nu = 2 (a squared standard Gaussian)."""
     if k <= 0:
         return 0.0
-    if nu <= 1e-12:
+    if nu <= 0:
         return math.sqrt(k)
     if abs(nu - 2.0) < 1e-12:
         return chi_mean(k)
-    shape = k / nu
-    return math.sqrt(nu) * math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape))
+    return math.sqrt(k) * gamma_ratio(k / nu)
 
 
 def varies(x: Stat) -> bool:
@@ -779,8 +813,7 @@ class StepResponse:
     # a spectral step: the coherence ratio R of its uses weighted by the map's partial divergence (`stein_shared`; None: the
     # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
     shared: float | None = None
-    template: object = field(default=None, compare=False, repr=False)   # its S_D M (`use_kernels.Coherence.template`)
-    sm: object = field(default=None, compare=False, repr=False)         # its S_D M
+    template: Template | None = field(default=None, compare=False, repr=False)     # its S_D M for both blocks
 
 
 INHERITED = object()        # a `StepRule` atom its output takes from its inputs (`inherited_atoms`)
@@ -887,7 +920,10 @@ class StepContext:
         if g.loss_kernel is None:       # the loss seeds one; every backward rule carries or transports it
             from .primitives.base import UnsupportedFirstStepError
             raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to its position axis")
-        return coherence(ux, ug, self.batch, g.gram, inputs, gamma=g.loss_kernel)
+        out = coherence(ux, ug, self.batch, g.gram, inputs, gamma=g.loss_kernel)
+        if out.rounded:
+            self.state(USE_TRACE_ROUNDING)
+        return out
 
     def constant_uses(self, positions: int | None = None) -> Uses:
         """The uses of the constant 1 (a bias's input): fully correlated."""
@@ -1067,7 +1103,7 @@ def spectral_divergence(g: np.ndarray, f: Callable, df: Callable, normalised: bo
 
 
 def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
-                 divided_difference: Callable | None = None) -> tuple[float | None, tuple]:
+                 divided_difference: Callable | None = None) -> tuple[float | None, Template | None]:
     """The coherence ratio R = K tr((S_D M)^2) / tr(S_D M)^2 of a spectral step's uses (as `use_kernels.Coherence.shared`, with
     the inputs' Gram matrix S replaced by S_D = X^T D X, D the map's partial divergence, `spectral_divergence`): by Stein's
     lemma the mean of the step's output at use q given the loss gradient is Sum_u (x_q^T D x_u) times the Jacobian of use u
@@ -1080,7 +1116,7 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
     coh = law.coherence
     a, b = _gradient_draw(law, np.random.default_rng(0), spectral=True)
     if b is None or coh is None:
-        return None, (None, None)
+        return None, None
     v, c = spectral_divergence(a @ b.T, f, df, normalised, divided_difference)
     xv = v.T @ b
     s_d = xv.T @ (c[:, None] * xv)
@@ -1088,12 +1124,12 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
     sm = s_d @ dense(gram, coh.batch)
     tr = float(np.trace(sm))
     if tr <= 0:
-        return None, (None, None)
+        return None, None
     # the signals' data-law covariance Gamma is not applied here (unlike `use_kernels.coherence`): the divergence weights
     # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions Gamma
     # would weight), and the gain they would normalise is the spectrum's, not tr(S_D Gamma)
     block = project(sm, coh.batch)
-    return max(float(law.uses * np.sum(sm * sm.T) / tr ** 2), 1.0), (block, block)
+    return max(float(law.uses * np.sum(sm * sm.T) / tr ** 2), 1.0), Template(block, block, tr)
 
 
 def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
@@ -1107,7 +1143,7 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     shared, template = stein_shared(law, lambda t: np.array([ns_iterate(steps, float(x)) for x in t]),
                                     lambda t: np.array([ns_derivative(steps, float(x)) for x in t]), normalised=True,
                                     divided_difference=lambda s, t: ns_divided_difference(steps, s, t))
-    return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, *template)
+    return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, template)
 
 
 def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
@@ -1136,7 +1172,7 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     gain = float(np.sum(s ** (1 + power)))
     shared, template = stein_shared(law, lambda t: np.maximum(t, 1e-300) ** power,
                                     lambda t: power * np.maximum(t, 1e-300) ** (power - 1), normalised=False)
-    return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared, *template)
+    return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared, template)
 
 
 # the largest (rows, cols) a drawn step materialises: the draw, its noise, the executed step and the transform's
@@ -1316,11 +1352,10 @@ class ParamStep:
 
     @property
     def template(self):
-        """The uses' weights S Gamma of its coherent logit change and S M (`use_kernels.Coherence.template`, `sm`; a
-        spectral step's S_D M for both)."""
+        """Its `use_kernels.Template` (`Coherence.template`; a spectral step's S_D M)."""
         if self.response.template is not None:
-            return self.response.template, self.response.sm
-        return (None, None) if self.coherence is None else (self.coherence.template, self.coherence.sm)
+            return self.response.template
+        return None if self.coherence is None else self.coherence.template
 
     def cross_factor(self, other: "ParamStep", uses: float) -> float:
         """The overlap of two parameters' coherent logit changes over their aligned parts: 1 + s s' (R' - 1) with R' the
@@ -1328,14 +1363,15 @@ class ParamStep:
         itself, `shared_factor`."""
         if other is self:
             return self.shared_factor
-        (a, _), (b, b_sm) = self.template, other.template
+        a, b = self.template, other.template
         if a is None or b is None:
             return 1.0
-        if a.e.shape != b.e.shape:          # e.g. a parameter before a pool and one after it, or the pool's bias
-            raise FirstStepRefused(f"{self.name} and {other.name} are used at {len(a.e)} and {len(b.e)} positions: "
+        if a.weights.e.shape != b.weights.e.shape:      # e.g. a parameter before a pool and one after it, or the pool's bias
+            raise FirstStepRefused(f"{self.name} and {other.name} are used at {len(a.weights.e)} and "
+                                   f"{len(b.weights.e)} positions: "
                                    "the overlap of their coherent logit changes needs both templates on the "
                                    "loss's positions, not derived")
-        return 1.0 + self.share * other.share * (cross_shared(a, b, b_sm, uses) - 1.0)
+        return 1.0 + self.share * other.share * (cross_shared(a, b, uses) - 1.0)
 
     @property
     def gain(self) -> float:
@@ -1709,7 +1745,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
                 if i is not None:
                     grads[i].append(gi if rules_[iid].structured else
-                                    replace(gi, along=None if structured(g.along) else INDEPENDENT, radial=1.0))
+                                    replace(gi, along=None if structured(g.along) else INDEPENDENT, **UNPROJECTED))
         return totals[::-1]
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
@@ -1907,6 +1943,16 @@ def _correlated(stat: Stat) -> Stat:
     return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
 
 
+def _merged_radial(parts: Sequence[Stat], energy: Sequence[float], total: float) -> float | None:
+    """The merged paths' radial share: 1 minus their lost energy e (1 - q) over ``total``, the sum of every e in order,
+    an unprojected path's loss exactly 0. In [0, 1] in floats for shares in [0, 1]: each lost term rounds to at most its
+    e, and a float sum is monotone in its terms, so the losses' sum is at most ``total`` (equal when every path is
+    orthogonal: share exactly 0) and at least 0 (exactly 0 with no projected path: share exactly 1)."""
+    if any(p.radial is None for p in parts):
+        return None
+    return 1.0 - sum(e * (1.0 - p.radial) if p.projected else 0.0 for p, e in zip(parts, energy)) / total
+
+
 def _total(parts: list[Stat]) -> Stat:
     """The gradient of a tensor read by several ops: independent paths add in mean square (a single path keeps its mean absolute
     value, several are read as Gaussian); the use correlations, the Jacobian sharing and its anisotropy are the energy-weighted
@@ -1914,11 +1960,8 @@ def _total(parts: list[Stat]) -> Stat:
     average out)."""
     if not parts:
         return Stat(0.0)
-
-    def alone(p):           # a share kept whole has no lost direction to be oblique (as the merge reads it)
-        return p if p.radial != 1.0 else replace(p, oblique=False)
     if len(parts) == 1:
-        return alone(parts[0])
+        return parts[0]
     energy = [p.rms ** 2 for p in parts]
     total = sum(energy)
     active = [(p, e) for p, e in zip(parts, energy) if e > 0]
@@ -1930,7 +1973,7 @@ def _total(parts: list[Stat]) -> Stat:
     if total == 0:
         return Stat(0.0, positions=positions)
     if len(active) == 1:
-        return alone(active[0][0])
+        return active[0][0]
     if any(p.coupled is not None for p, _ in active):
         raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths: "
                                "their joint law with that input is not derived")
@@ -1954,9 +1997,8 @@ def _total(parts: list[Stat]) -> Stat:
                sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
-               radial=None if any(p.radial is None for p in active_parts)
-               else sum(wi * p.radial for wi, p in zip(w, active_parts)),
-               oblique=any(p.oblique and p.radial != 1.0 for p in active_parts))
+               radial=_merged_radial(active_parts, active_energy, total),
+               projected=any(p.projected for p in active_parts), oblique=any(p.oblique for p in active_parts))
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out
