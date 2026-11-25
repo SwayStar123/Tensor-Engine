@@ -2066,3 +2066,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
 - **Target forward check (2026-11-24).** Setup refuses, before any change, a target whose forward is not the traced graph at its scale: its FX operations and wiring, every block run once, and every value the builder consumes on the target's folds continuing the probes' laws (`Traced.check_forward`, `forward_check`); the builder reads the target only through `read_log`'s logging views, each reading logged with its law in `Traced.reads`; hooks and meta tensors refused.
+- **Lint v2, size_scalar (2026-11-25).** The trace records a forward number that moves with the build size by a power 
+  law while a rule reads it off the base build (`Traced.unscaled`: a width-dependent LayerNorm eps or slope); `lint` 
+  reports it as `size_scalar`.
