@@ -16,6 +16,7 @@ from torch import nn
 
 from tensor_engine import (ADAM, SGD, Graph, Mono, architecture_part, cross_arch, derive, derive_for, fixpoint,
                            parameterize)
+from tensor_engine import calculus
 from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
 from tensor_engine.along import Along, summand_cosines
@@ -101,16 +102,19 @@ def _assigned(applies, optimizer=SGD, manifold=None, settings=False):
             else assignment._update(param, geometry))
 
 
-class _MeanLaw(Identity):
-    """A user's transform whose rule needs a shared-mean input law."""
-    input_law = Law.MEAN
+@cache
+def _user_transforms() -> tuple[type, type]:
+    """A user's transform whose rule needs a shared-mean input law, and a user's Shampoo without damping (its step
+    falls with the gradient); defined outside the engine's registry (`calculus._TRANSFORMS`), which every later
+    `executed_transforms` would otherwise read."""
+    with mock.patch.object(calculus, "_TRANSFORMS", []):
+        class MeanLaw(Identity):
+            input_law = Law.MEAN
 
-
-class _UndampedShampoo(Kronecker):
-    """A user's Shampoo without damping: its step falls with the gradient."""
-
-    def eps(self, g, fi, fo):
-        return None
+        class UndampedShampoo(Kronecker):
+            def eps(self, g, fi, fo):
+                return None
+    return MeanLaw, UndampedShampoo
 
 
 def _assumptions(optimizer):
@@ -167,7 +171,7 @@ CALCULUS = {
     "tensor_engine.calculus:Grafted.execute": Plant(lambda: _graft_step(True), lambda: _graft_step(False),
                                                     raises=ValueError),
     "tensor_engine.calculus:Grafted.input_law": Plant(
-        lambda: Grafted(Orthogonal(branch="linear"), _MeanLaw()).input_law,
+        lambda: Grafted(Orthogonal(branch="linear"), _user_transforms()[0]()).input_law,
         lambda: Grafted(Orthogonal(branch="linear"), Identity()).input_law, raises=DerivationError),
     "tensor_engine.calculus:Identity.__post_init__": tuple(
         Plant(lambda m=m: Identity(memory_class=m), lambda: Identity(memory_class="fixed"), raises=ValueError)
@@ -182,7 +186,7 @@ CALCULUS = {
                                                 lambda: Manifold().lr(hidden()[2], lambda: ONE),
                                                 raises=DerivationError),
     "tensor_engine.calculus:Optimizer.assumptions_for": Plant(
-        lambda: _assumptions(Chain(_UndampedShampoo(0.5, 0.5))), lambda: _assumptions(Chain(Kronecker(0.5, 0.5))),
+        lambda: _assumptions(Chain(_user_transforms()[1](0.5, 0.5))), lambda: _assumptions(Chain(Kronecker(0.5, 0.5))),
         raises=DerivationError),
     "tensor_engine.calculus:Orthogonal.__post_init__": tuple(
         Plant(lambda f=f: Orthogonal(**f), lambda: Orthogonal(branch="linear", memory_class="slow"), raises=ValueError)

@@ -19,6 +19,7 @@ import importlib
 import inspect
 import pkgutil
 import re
+import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -397,6 +398,19 @@ def test_every_check_has_a_plant_and_every_plant_a_check():
 
 def test_every_exclusion_is_a_found_check_without_a_plant():
     assert NOT_CHECKS.keys() <= discovered().keys() and not NOT_CHECKS.keys() & PLANTS.keys()
+
+
+REGISTRIES = ("from tensor_engine import primitives; from tensor_engine.calculus import executed_transforms; "
+              "print(sorted(primitives.PRIMITIVES), [t.name for t in executed_transforms()])")
+
+
+def test_importing_the_plants_leaves_the_engine_s_registries_as_they_were():
+    """Every test file's worker imports the plants at collection: a plant defined at import must not register in
+    the engine (a transform subclass would join every later `executed_transforms`)."""
+    def registries(prelude: str) -> str:
+        return subprocess.run([sys.executable, "-c", prelude + REGISTRIES], cwd=ROOT, capture_output=True, text=True,
+                              check=True).stdout
+    assert registries("import tests.test_plants; ") == registries("")
 
 
 def test_every_def_of_the_layer_states_its_return_type():
