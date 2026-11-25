@@ -152,8 +152,9 @@ def attenuated_rows(op, ctx=None) -> int | float:
         return 0
     rows = of(producer).vanishing_rows(producer, ctx)
     if rows is None:
-        raise DerivationError(f"{op.name}: its producer {producer.name} ({producer.kind}) reads other positions and "
-                              "derives no count of leading rows vanishing at init (`Primitive.vanishing_rows`)")
+        raise DerivationError(f"{op.output.name}: its producer {producer.output.name} ({producer.kind}) reads other "
+                              "positions and derives no count of leading rows vanishing at init "
+                              "(`Primitive.vanishing_rows`)")
     return rows
 
 

@@ -4,8 +4,11 @@ pooled positions, plain, overlapped and with a positional bias, at random and at
 
 The values and the logits are maps of independent inputs, or (``shared``) maps of one input h = W_in x, whose logit
 map's gradient energy carries the derived factor F (`pool._shared_input`).
+Its vanishing rows are whole blocks of its values' (`Pool.vanishing_rows`).
 """
 import functools
+import math
+import types
 
 import numpy as np
 import pytest
@@ -534,3 +537,18 @@ def test_refusals_name_what_is_missing():
                            bias=False), g.dim("classes"), "W_out"))
     with pytest.raises(UnsupportedFirstStepError, match="through a shared input or weight"):
         predict(g, SGD, BASE, {}, BATCH, SEQ)
+
+
+@pytest.mark.parametrize("vanishing, ratio, expected", [(0, 4, 0), (math.inf, 4, math.inf), (9, 4, 2), (3, 4, 0)])
+def test_a_pool_vanishes_on_whole_blocks_of_its_values_vanishing_rows(monkeypatch, vanishing, ratio, expected):
+    """`Pool.vanishing_rows`: v leading vanishing value rows over blocks of r give v // r (every row stays every row);
+    without the ratio only 0 and every row are derived."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.pool import conformance_graph
+    g = conformance_graph()
+    op = next(op for op in g.ops if op.kind == "pool")
+    producer = op.inputs[0].producer
+    monkeypatch.setattr(type(of(producer)), "vanishing_rows", lambda self, o, ctx=None: vanishing)
+    ctx = types.SimpleNamespace(size=lambda dim: ratio)
+    assert of(op).vanishing_rows(op, ctx) == expected
+    assert of(op).vanishing_rows(op) == (expected if vanishing in (0, math.inf) else None)
