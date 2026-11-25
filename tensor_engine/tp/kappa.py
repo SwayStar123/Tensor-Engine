@@ -693,11 +693,11 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
 
 def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw) -> tuple[torch.Tensor, tuple[Stated, ...]]:
     """Per replica the row whose replica mean estimates E[row]: its held positions' ``rows`` averaged under a law, or,
-    under a stream, post-stratified on its (step, held-out) ``batches`` with exact model weights (`tp.strata`)."""
+    under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights (`tp.strata`)."""
     if data.stream is None:
         return torch.stack([x.mean(0) for x in rows]), ()
     labels = [strata.cells(*step[:2], *held[:2], data.vocab) for step, held in batches]
-    found, moved = strata.pseudo(rows, labels, strata.weights(data, batches[0][0][0].numel()))
+    found, moved = strata.pseudo(rows, labels, strata.weights(data, *batches[0][0][0].shape)[0])
     return found, (strata.STREAM_STRATA,) + ((strata.collapsed(moved),) if moved else ())
 
 

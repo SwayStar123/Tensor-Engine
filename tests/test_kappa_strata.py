@@ -1,14 +1,16 @@
 """`tp.strata`: a stream's exact stratum weights, each held position's stratum, and the post-stratified rows."""
 import itertools
+import math
 
 import numpy as np
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.tp import strata
 
-TOY = DataLaw(stream=(0, 1, 1, 2, 0), vocab=3)
+BURSTY = (0, 0, 1, 0, 0, 2, 1)       # a window's pairs share tokens: the i.i.d.-bigram model misses its law
 
 
 def _stratum(n_bg: int, n_in: int) -> tuple[int, int]:
@@ -16,19 +18,61 @@ def _stratum(n_bg: int, n_in: int) -> tuple[int, int]:
             int(np.searchsorted(strata.INPUTS, n_in, side="right") - 1))
 
 
-@pytest.mark.parametrize("positions", [1, 3, 5])
-def test_the_weights_are_the_brute_force_law_of_the_model_over_every_placement(positions):
-    """`STREAM_STRATA`'s model enumerated: every placement of the step positions' and the held position's bigram
-    windows on the circular stream (5^(N+1) of them, equally likely) tallied into strata, against the weights."""
-    ids = TOY.stream.ids
-    pair = [(int(ids[t]), int(ids[(t + 1) % len(ids)])) for t in range(len(ids))]
-    found = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
-    for *step, held in itertools.product(range(len(ids)), repeat=positions + 1):
-        n_bg = sum(pair[t] == pair[held] for t in step)
-        n_in = sum(pair[t][0] == pair[held][0] for t in step)
-        found[_stratum(n_bg, n_in)] += 1
-    found /= len(ids) ** (positions + 1)
-    assert np.allclose(strata.weights(TOY, positions), found, rtol=0, atol=1e-12)
+def _placements(ids: tuple, rows: int, seq_len: int) -> np.ndarray:
+    """Every placement of the ``rows`` step windows' starts and the held position on the circular stream, tallied
+    into strata in exact integers (the starts' multisets weighted by their multinomial counts)."""
+    n = len(ids)
+    pair = [(ids[t], ids[(t + 1) % n]) for t in range(n)]
+    c_x = [[sum(pair[(s + u) % n][0] == pair[t][0] for u in range(seq_len)) for t in range(n)] for s in range(n)]
+    c_xy = [[sum(pair[(s + u) % n] == pair[t] for u in range(seq_len)) for t in range(n)] for s in range(n)]
+    found = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)), dtype=object)
+    for starts in itertools.combinations_with_replacement(range(n), rows):
+        ways = math.factorial(rows) // math.prod(math.factorial(starts.count(s)) for s in set(starts))
+        for t in range(n):
+            found[_stratum(sum(c_xy[s][t] for s in starts), sum(c_x[s][t] for s in starts))] += ways
+    return (found / n ** (rows + 1)).astype(float)
+
+
+@pytest.mark.parametrize("ids, rows, seq_len", [(BURSTY, 2, 3), ((0, 1, 1, 2, 0), 3, 2), ((2, 0, 1, 0, 0, 1, 2), 5, 3),
+                                                ((0, 0, 0, 0, 1, 0), 16, 5), ((0, 1, 0, 1, 0, 0), 20, 4)])
+def test_the_weights_are_the_brute_force_law_of_window_sampling_over_every_placement(ids, rows, seq_len):
+    """Both expansions (R <= 15: around F_x to order R; above: around H, exactly) against every placement."""
+    found, radius = strata.weights(DataLaw(stream=ids, vocab=3), rows, seq_len)
+    assert np.allclose(found, _placements(ids, rows, seq_len), rtol=0, atol=1e-12)
+    assert radius == 0.0
+
+
+def test_the_iid_bigram_model_misses_a_bursty_streams_law():
+    """The old model (the R P step positions i.i.d. bigram draws: n_bg ~ Bin(RP, p_xy), the rest of n_in
+    ~ Bin(RP - n_bg, (p_x - p_xy) / (1 - p_xy))) against the same placements the weights match."""
+    rows, seq_len, n = 2, 3, len(BURSTY)
+    exact = _placements(BURSTY, rows, seq_len)
+    pairs = [(BURSTY[t], BURSTY[(t + 1) % n]) for t in range(n)]
+    model = np.zeros_like(exact)
+    for pair in set(pairs):
+        p, p_x = pairs.count(pair) / n, BURSTY.count(pair[0]) / n
+        for n_bg in range(rows * seq_len + 1):
+            rest = stats.binom.pmf(np.arange(rows * seq_len - n_bg + 1), rows * seq_len - n_bg, (p_x - p) / (1 - p))
+            for extra, mass in enumerate(rest):
+                model[_stratum(n_bg, n_bg + extra)] += p * stats.binom.pmf(n_bg, rows * seq_len, p) * mass
+    assert np.abs(model - exact).max() > 1e-2
+    assert np.allclose(strata.weights(DataLaw(stream=BURSTY, vocab=3), rows, seq_len)[0], exact, rtol=0, atol=1e-12)
+
+
+def test_the_truncated_expansion_lies_within_its_proved_radius_of_the_exact_law():
+    """A bursty Zipf stream (L = 1e5): the shipped tolerance's radius is below 1e-10 and encloses the exact weights
+    (every bigram expanded exactly, tolerance 0); a loose tolerance's larger radius still encloses them."""
+    gen = np.random.default_rng(0)
+    draws = gen.zipf(1.3, 60_000) % 400
+    ids = np.concatenate([draws[s:s + 40] for s in gen.integers(0, len(draws) - 40, 2500)])
+    stream = DataLaw(stream=ids, vocab=400).stream
+    exact, none = strata._weights(stream, 64, 16, 0.0)
+    assert none == 0.0
+    for tolerance, ceiling in ((strata.TOLERANCE, 1e-10), (1e-4, 1.0)):
+        found, radius = strata._weights(stream, 64, 16, tolerance)
+        assert 0 < radius <= ceiling
+        assert np.abs(found - exact).sum() <= radius + 1e-13
+    assert np.abs(found - exact).sum() > 1e-9                      # the loose expansion does truncate
 
 
 def test_a_held_positions_stratum_counts_its_bigram_and_input_among_the_step_positions():
@@ -37,6 +81,17 @@ def test_a_held_positions_stratum_counts_its_bigram_and_input_among_the_step_pos
     found = strata.cells(step_tokens, step_targets, held_tokens, held_targets, 3)
     expected = [_stratum(2, 3), _stratum(0, 2), _stratum(0, 1)]       # (1, 1) twice, input 1 three times; ...
     assert found.tolist() == [a * len(strata.INPUTS) + b for a, b in expected]
+
+
+@pytest.mark.parametrize("n_bg, bg", list(zip((0, 1, 2, 3, 4, 7, 8, 15, 16), (0, 1, 2, 2, 3, 3, 4, 4, 5))))
+def test_counts_on_every_bin_edge_land_in_their_bins(n_bg, bg):
+    """The held pair (0, 1): n_bg step pairs (0, 1), n_in - n_bg pairs (0, 2), filler (3, 3)."""
+    for n_in, inputs in zip((0, 1, 2, 3, 8, 9, 32, 33, 128, 129), (0, 1, 1, 2, 2, 3, 3, 4, 4, 5)):
+        if n_in >= n_bg:
+            tokens = torch.tensor([0] * n_in + [3] * (130 - n_in))[None]
+            targets = torch.tensor([1] * n_bg + [2] * (n_in - n_bg) + [3] * (130 - n_in))[None]
+            found = strata.cells(tokens, targets, torch.tensor([[0]]), torch.tensor([[1]]), 4)
+            assert found.tolist() == [bg * len(strata.INPUTS) + inputs], (n_bg, n_in)
 
 
 def test_the_pseudo_rows_mean_is_the_post_stratified_estimate_and_empty_strata_collapse_and_say_so():
@@ -48,4 +103,29 @@ def test_the_pseudo_rows_mean_is_the_post_stratified_estimate_and_empty_strata_c
     assert moved == pytest.approx(0.3)
     assert found.mean(0).item() == pytest.approx(0.8 * (1 + 5) / 2 + 0.2 * 3)
     with pytest.raises(ValueError, match="recorded stream"):
-        strata.weights(DataLaw(stream=TOY.stream.record, vocab=3), 3)
+        strata.weights(DataLaw(stream=DataLaw(stream=BURSTY, vocab=3).stream.record, vocab=3), 3, 2)
+    with pytest.raises(ValueError, match="windows of 7 pairs"):
+        strata.weights(DataLaw(stream=BURSTY, vocab=3), 3, 7)
+
+
+def test_the_pseudo_rows_are_the_delta_method_influence_of_the_post_stratified_mean():
+    """Replicas of random strata and two-column rows: the rows' variance / R is the delta-method variance of
+    sum_s w_s T_s / n_s (T_s, n_s the replica means of a stratum's row sum and count), their mean the estimate."""
+    gen = torch.Generator().manual_seed(0)
+    weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
+    weight[0, :3], weight[1, 1] = torch.tensor([0.4, 0.3, 0.2]).numpy(), 0.1
+    live = torch.tensor([0, 1, 2, len(strata.INPUTS) + 1])
+    labels = [live[torch.randint(0, 4, (int(torch.randint(3, 9, (1,), generator=gen)),), generator=gen)]
+              for _ in range(40)]
+    rows = [torch.randn(len(s), 2, generator=gen, dtype=torch.float64) + s[:, None] for s in labels]
+    found, moved = strata.pseudo(rows, labels, weight)
+    w = torch.as_tensor(weight.reshape(-1))[live]
+    counts = torch.stack([(s[:, None] == live).sum(0) for s in labels]).to(torch.float64)
+    totals = torch.stack([(s[:, None] == live).to(torch.float64).T @ x for x, s in zip(rows, labels)])
+    n_s, t_s = counts.mean(0), totals.mean(0)
+    for column in range(2):
+        gradient = torch.cat((w / n_s, -w * t_s[:, column] / n_s ** 2))
+        delta = gradient @ torch.cov(torch.cat((totals[:, :, column], counts), 1).T) @ gradient / len(rows)
+        assert (torch.var(found[:, column]) / len(rows)).item() == pytest.approx(delta.item(), rel=1e-10)
+    assert moved == 0.0
+    assert torch.allclose(found.mean(0), (w[:, None] * t_s / n_s[:, None]).sum(0), rtol=0, atol=1e-12)
