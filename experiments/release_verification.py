@@ -1,14 +1,14 @@
 """Once per release: the rows `tests/known_misses.py` lists underpowered, re-read by the suite's checks on fresh seeds
 at PLAN's pre-specified design, one level (ERROR_RATE over those rows); one part per (model, group) into DIR, `report`
 for findings. PLAN's seeds are the power rule's on the rows as listed (the LAW rows' by the 1/√seeds scaling of their
-null's margin, `LawCheck.seeds_needed`): 208 first-step seeds cover all 81 LAW rows (at most 201 needed); 256
+null's margin, `LawCheck.seeds_needed`): 208 first-step seeds cover all 55 LAW rows (at most 200 needed); 256
 conformance seeds 56 of V4.1's 59 (three need 391-519)."""
 import argparse
 import json
 import subprocess
 from pathlib import Path
 
-PLAN = {"first_seed": 1000, "rows": 140, "seeds": {"release first step": 208, "release conformance": 256}}
+PLAN = {"first_seed": 1000, "rows": 114, "seeds": {"release first step": 208, "release conformance": 256}}
 DIR = Path(__file__).resolve().parents[1] / "results" / "release_verification"     # gitignored
 CHECKS = {"release first step": "_first_steps", "release conformance": "_conformance"}
 

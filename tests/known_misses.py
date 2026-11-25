@@ -321,72 +321,6 @@ _RELEASE = (
         ('width', 'delta', 'collapse.base -> collapse.base'): 'slope -0.00, no derived exponent',
         ('width', 'delta', 'norm.weight -> norm.weight'): 'slope -0.00, no derived exponent',
     }),
-    ("deepseek_v41", "release first step", _LAW_MISS, _RELEASE_TODO, "miss", {
-        ('width', 'finite law', 'enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight'):
-            "slope -0.32 se 0.001 against the law's -0.29",
-        ('width', 'finite law', 'dec.0.attn.hc.fn.weight -> dec.0.attn.hc.fn.weight'):
-            "slope -0.32 se 0.001 against the law's -0.31",
-        ('width', 'finite law', 'dec.0.moe.hc.fn.weight -> dec.0.moe.hc.fn.weight'):
-            "slope -0.33 se 0.001 against the law's -0.32",
-    }),
-    ("deepseek_v41", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
-        ('width', 'finite law', 'enc.0.attn.body.wq_a.weight -> enc.0.attn.body.wq_a.weight'):
-            "slope -0.33 se 0.001: against the law's -0.33: needs ~18 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.wkv.weight -> enc.0.attn.body.wkv.weight'):
-            "slope -0.33 se 0.001: against the law's -0.33: needs ~45 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.wkv_c.weight -> enc.0.attn.body.wkv_c.weight'):
-            "slope -0.33 se 0.001: against the law's -0.33: needs ~45 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.wgate_c.weight -> enc.0.attn.body.wgate_c.weight'):
-            "slope -0.33 se 0.001: against the law's -0.33: needs ~45 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.indexer.wq.weight -> enc.0.attn.body.indexer.wq.weight'):
-            "slope -0.40 se 0.002: against the law's -0.40: needs ~42 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.indexer.wk.weight -> enc.0.attn.body.indexer.wk.weight'):
-            "slope -0.01 se 0.003: against the law's -0.01: needs ~146 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.indexer.weights.weight -> enc.0.attn.body.indexer.weights.weight'):
-            "slope -0.32 se 0.003: against the law's -0.32: needs ~201 seeds",
-        ('width', 'finite law', 'enc.0.attn.body.out.wo_b.weight -> enc.0.attn.body.out.wo_b.weight'):
-            "slope -0.28 se 0.003: against the law's -0.28: needs ~80 seeds",
-        ('width', 'finite law', 'enc.0.moe.body.router.weight -> enc.0.moe.body.router.weight'):
-            "slope -0.34 se 0.003: against the law's -0.34: needs ~102 seeds",
-        ('width', 'finite law', 'enc.0.moe.body.shared_gate.weight -> enc.0.moe.body.shared_gate.weight'):
-            "slope -0.34 se 0.001: against the law's -0.34: needs ~18 seeds",
-        ('width', 'finite law', 'enc.0.moe.body.shared_up.weight -> enc.0.moe.body.shared_up.weight'):
-            "slope -0.34 se 0.001: against the law's -0.34: needs ~23 seeds",
-        ('width', 'finite law', 'enc_collapse.fn.weight -> enc_collapse.fn.weight'):
-            "slope -0.31 se 0.002: against the law's -0.31: needs ~59 seeds",
-        ('width', 'finite law', 'wkv_global.weight -> wkv_global.weight'):
-            "slope -0.35 se 0.002: against the law's -0.36: needs ~45 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.wq_a.weight -> dec.0.attn.body.wq_a.weight'):
-            "slope -0.35 se 0.001: against the law's -0.35: needs ~18 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.wq_b.weight -> dec.0.attn.body.wq_b.weight'):
-            "slope -0.41 se 0.001: against the law's -0.41: needs ~20 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.wkv.weight -> dec.0.attn.body.wkv.weight'):
-            "slope -0.35 se 0.001: against the law's -0.35: needs ~45 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.indexer.wq.weight -> dec.0.attn.body.indexer.wq.weight'):
-            "slope -0.42 se 0.002: against the law's -0.41: needs ~73 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.indexer.wk.weight -> dec.0.attn.body.indexer.wk.weight'):
-            "slope -0.02 se 0.003: against the law's -0.02: needs ~146 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.indexer.weights.weight -> dec.0.attn.body.indexer.weights.weight'):
-            "slope -0.35 se 0.003: against the law's -0.36: needs ~201 seeds",
-        ('width', 'finite law', 'dec.0.attn.body.out.wo_b.weight -> dec.0.attn.body.out.wo_b.weight'):
-            "slope -0.29 se 0.002: against the law's -0.29: needs ~55 seeds",
-        ('width', 'finite law', 'dec.0.moe.body.router.weight -> dec.0.moe.body.router.weight'):
-            "slope -0.35 se 0.003: against the law's -0.36: needs ~113 seeds",
-        ('width', 'finite law', 'dec.0.moe.body.shared_gate.weight -> dec.0.moe.body.shared_gate.weight'):
-            "slope -0.36 se 0.001: against the law's -0.36: needs ~18 seeds",
-        ('width', 'finite law', 'dec.0.moe.body.shared_up.weight -> dec.0.moe.body.shared_up.weight'):
-            "slope -0.35 se 0.001: against the law's -0.36: needs ~20 seeds",
-        ('width', 'finite law', 'collapse.fn.weight -> collapse.fn.weight'):
-            "slope -0.33 se 0.003: against the law's -0.33: needs ~126 seeds",
-    }),
-    ("deepseek_v41", "release first step", _LAW_PREMISE, _RELEASE_TODO, "undetermined (premise)", {
-        ('width', 'finite law', 'enc.0.moe.hc.fn.weight -> enc.0.moe.hc.fn.weight'):
-            "slope -0.31, input premise -4.0 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'enc.0.moe.body.shared_down.weight -> enc.0.moe.body.shared_down.weight'):
-            "slope -0.42, input premise +15.1 se from 0, beyond its null's quantile",
-        ('width', 'finite law', 'dec.0.moe.body.shared_down.weight -> dec.0.moe.body.shared_down.weight'):
-            "slope -0.43, input premise +13.7 se from 0, beyond its null's quantile",
-    }),
     ("llama dense", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
         ('width', 'finite law', 'blocks.0.mixer.wk.weight -> blocks.0.mixer.wk.weight'):
             "slope -0.26 se 0.002: against the law's -0.26: needs ~62 seeds",
@@ -504,6 +438,72 @@ _RELEASE = (
             "slope -0.20, input premise +19.5 se from 0, beyond its null's quantile",
         ('width', 'finite law', 'blocks.3.mlp.w2.weight -> blocks.3.mlp.w2.weight'):
             "slope -0.21, input premise +20.1 se from 0, beyond its null's quantile",
+    }),
+    ("deepseek_v41", "release first step", _LAW_MISS, _RELEASE_TODO, "miss", {
+        ('width', 'finite law', 'enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight'):
+            "slope -0.32 se 0.001 against the law's -0.29",
+        ('width', 'finite law', 'dec.0.attn.hc.fn.weight -> dec.0.attn.hc.fn.weight'):
+            "slope -0.32 se 0.001 against the law's -0.31",
+        ('width', 'finite law', 'dec.0.moe.hc.fn.weight -> dec.0.moe.hc.fn.weight'):
+            "slope -0.33 se 0.001 against the law's -0.32",
+    }),
+    ("deepseek_v41", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, "underpowered", {
+        ('width', 'finite law', 'enc.0.attn.body.wq_a.weight -> enc.0.attn.body.wq_a.weight'):
+            "slope -0.33 se 0.001: against the law's -0.33: needs ~19 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.wkv.weight -> enc.0.attn.body.wkv.weight'):
+            "slope -0.33 se 0.001: against the law's -0.33: needs ~54 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.wkv_c.weight -> enc.0.attn.body.wkv_c.weight'):
+            "slope -0.33 se 0.001: against the law's -0.33: needs ~54 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.wgate_c.weight -> enc.0.attn.body.wgate_c.weight'):
+            "slope -0.33 se 0.001: against the law's -0.33: needs ~54 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.indexer.wq.weight -> enc.0.attn.body.indexer.wq.weight'):
+            "slope -0.40 se 0.002: against the law's -0.40: needs ~37 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.indexer.wk.weight -> enc.0.attn.body.indexer.wk.weight'):
+            "slope -0.01 se 0.003: against the law's -0.01: needs ~168 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.indexer.weights.weight -> enc.0.attn.body.indexer.weights.weight'):
+            "slope -0.32 se 0.003: against the law's -0.32: needs ~200 seeds",
+        ('width', 'finite law', 'enc.0.attn.body.out.wo_b.weight -> enc.0.attn.body.out.wo_b.weight'):
+            "slope -0.28 se 0.003: against the law's -0.28: needs ~74 seeds",
+        ('width', 'finite law', 'enc.0.moe.body.router.weight -> enc.0.moe.body.router.weight'):
+            "slope -0.34 se 0.003: against the law's -0.34: needs ~99 seeds",
+        ('width', 'finite law', 'enc.0.moe.body.shared_gate.weight -> enc.0.moe.body.shared_gate.weight'):
+            "slope -0.34 se 0.001: against the law's -0.34: needs ~19 seeds",
+        ('width', 'finite law', 'enc.0.moe.body.shared_up.weight -> enc.0.moe.body.shared_up.weight'):
+            "slope -0.34 se 0.001: against the law's -0.34: needs ~23 seeds",
+        ('width', 'finite law', 'enc_collapse.fn.weight -> enc_collapse.fn.weight'):
+            "slope -0.31 se 0.002: against the law's -0.31: needs ~63 seeds",
+        ('width', 'finite law', 'wkv_global.weight -> wkv_global.weight'):
+            "slope -0.35 se 0.002: against the law's -0.36: needs ~54 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.wq_a.weight -> dec.0.attn.body.wq_a.weight'):
+            "slope -0.35 se 0.001: against the law's -0.35: needs ~19 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.wq_b.weight -> dec.0.attn.body.wq_b.weight'):
+            "slope -0.41 se 0.001: against the law's -0.41: needs ~18 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.wkv.weight -> dec.0.attn.body.wkv.weight'):
+            "slope -0.35 se 0.001: against the law's -0.35: needs ~54 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.indexer.wq.weight -> dec.0.attn.body.indexer.wq.weight'):
+            "slope -0.42 se 0.002: against the law's -0.41: needs ~63 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.indexer.wk.weight -> dec.0.attn.body.indexer.wk.weight'):
+            "slope -0.02 se 0.003: against the law's -0.02: needs ~168 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.indexer.weights.weight -> dec.0.attn.body.indexer.weights.weight'):
+            "slope -0.35 se 0.003: against the law's -0.36: needs ~200 seeds",
+        ('width', 'finite law', 'dec.0.attn.body.out.wo_b.weight -> dec.0.attn.body.out.wo_b.weight'):
+            "slope -0.29 se 0.002: against the law's -0.29: needs ~51 seeds",
+        ('width', 'finite law', 'dec.0.moe.body.router.weight -> dec.0.moe.body.router.weight'):
+            "slope -0.35 se 0.003: against the law's -0.36: needs ~109 seeds",
+        ('width', 'finite law', 'dec.0.moe.body.shared_gate.weight -> dec.0.moe.body.shared_gate.weight'):
+            "slope -0.36 se 0.001: against the law's -0.36: needs ~19 seeds",
+        ('width', 'finite law', 'dec.0.moe.body.shared_up.weight -> dec.0.moe.body.shared_up.weight'):
+            "slope -0.35 se 0.001: against the law's -0.36: needs ~20 seeds",
+        ('width', 'finite law', 'collapse.fn.weight -> collapse.fn.weight'):
+            "slope -0.33 se 0.003: against the law's -0.33: needs ~135 seeds",
+    }),
+    ("deepseek_v41", "release first step", _LAW_PREMISE, _RELEASE_TODO, "undetermined (premise)", {
+        ('width', 'finite law', 'enc.0.moe.hc.fn.weight -> enc.0.moe.hc.fn.weight'):
+            "slope -0.31, input premise -4.0 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'enc.0.moe.body.shared_down.weight -> enc.0.moe.body.shared_down.weight'):
+            "slope -0.42, input premise +15.1 se from 0, beyond its null's quantile",
+        ('width', 'finite law', 'dec.0.moe.body.shared_down.weight -> dec.0.moe.body.shared_down.weight'):
+            "slope -0.43, input premise +13.7 se from 0, beyond its null's quantile",
     }),
 )
 
