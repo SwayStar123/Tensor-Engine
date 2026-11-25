@@ -76,6 +76,26 @@ class Read:
 
 
 @dataclass(frozen=True)
+class Below:
+    """A `Desideratum.form`: a witness term t's alternative ``offset - t``, ``-t`` without one (picklable, as a
+    derivation is)."""
+    offset: Affine | None = None
+
+    def __call__(self, term) -> tuple:
+        return (-term if self.offset is None else self.offset - term,)
+
+
+@dataclass(frozen=True)
+class _Mapped:
+    """A form's alternatives mapped by ``fn`` (`Desideratum.mapped`)."""
+    form: Callable
+    fn: Callable
+
+    def __call__(self, term) -> tuple:
+        return tuple(map(self.fn, self.form(term)))
+
+
+@dataclass(frozen=True)
 class Desideratum:
     """A requirement beyond stability: at least one of ``alternatives`` holds (each an `Affine` that must be <= 0, as
     the rows are). A lower bound on the scale of a tensor is a lower bound on a max of terms, which is true as soon
@@ -98,7 +118,7 @@ class Desideratum:
 
     def mapped(self, fn: Callable, **changes) -> Desideratum:
         """This row with every alternative (and its form, so they stay derived from the witness) mapped by ``fn``."""
-        form = None if self.form is None else (lambda term: tuple(map(fn, self.form(term))))
+        form = None if self.form is None else _Mapped(self.form, fn)
         return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form, **changes)
 
 

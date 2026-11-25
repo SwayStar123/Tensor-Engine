@@ -74,7 +74,7 @@ from .crossover import Crossover, Rise
 from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
-from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchRows, enforce as _enforce,
+from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, enforce as _enforce,
                          violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
@@ -1548,7 +1548,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
                 witness = lower(terms, why, required=True)
                 imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in witness.terms), why,
-                                                            witness=witness, form=lambda term: (-term,))))
+                                                            witness=witness, form=Below())))
             exact_inputs = [exact[t] for t in rules.operands(op)]
             # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
             # (a use split by its own fraction is a max of terms: no exact form)
@@ -1617,7 +1617,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
                     desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                                  why, witness=witness, form=lambda term, g=gain: (Affine(-g) - term,)))
+                                                  why, witness=witness, form=Below(Affine(-gain))))
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
@@ -1634,7 +1634,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             witness = lower(forward_scale + change_scale, why)
             if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                              why, witness=witness, form=lambda term, g=gain: (Affine(-g) - term,)))
+                                              why, witness=witness, form=Below(Affine(-gain))))
         for read in primitives.of(op).regime_reads(op):
             if read.ratio_of is not None:
                 t = read.ratio_of
@@ -1662,7 +1662,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             init = [exact[out]] if exact[out] is not None else forward_terms
             for f in init if own else ():
                 desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o for o in own.terms), why,
-                                              witness=own, form=lambda o, f=f: (Affine(ONE) + f - o,)))
+                                              witness=own, form=Below(Affine(ONE) + f)))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
