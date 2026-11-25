@@ -1745,54 +1745,56 @@ class FrozenEmbeddingPreNormStack(PreNormStack):
         return self.head(super().forward(self.embed(ids)))
 
 
-def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_and_deeper_rows_pool_the_moved_blocks():
-    """`test_conformance`'s frozen stream input, on a module: the stream row pools every block's input, so at one block
-    it is the literal start alone, exactly zero as onset predicts, and its delta row is left unchecked with why; deeper
-    builds pool the later blocks' moved inputs, and every expected row is measured."""
-    example = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
-    traced = trace(FrozenEmbeddingPreNormStack, example, None, {"ids": "BT"},
-                   axes={"width": (16, 32), "depth": (1, 2)})
+ONE_BLOCK_EXAMPLE = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
+STREAM = stack_stream("blocks")
+
+
+def _stream_start_run(cls, ratios, steps):
+    """(derivation, rules, `_module_measure`'s result) of ``cls`` along depth from one block, at one seed."""
+    traced = trace(cls, ONE_BLOCK_EXAMPLE, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, ADAM)
-    rules, stream = parameterize(derivation, ADAM), stack_stream("blocks")
-    assert _structural_zeros(derivation.graph)("delta", stream)
+    assert _structural_zeros(derivation.graph)("delta", STREAM)
+    rules = parameterize(derivation, ADAM)
+    return derivation, rules, _module_measure(cls, ONE_BLOCK_EXAMPLE, traced, derivation, rules, ADAM, "depth", ratios,
+                                              base_lr=1e-3, base_eps=BASE_EPS, base_betas=DEFAULT_BETAS, seeds=1,
+                                              steps=steps, device="cpu", stack_sizes={"depth": 1})
 
-    def run(ratios):
-        return _module_measure(FrozenEmbeddingPreNormStack, example, traced, derivation, rules, ADAM, "depth", ratios,
-                               base_lr=1e-3, base_eps=BASE_EPS, base_betas=DEFAULT_BETAS, seeds=1, steps=1,
-                               device="cpu", stack_sizes={"depth": 1})
 
-    data, executed, unchecked, _ = run((1, 2, 4))
-    assert all(("delta", stream) not in by_key for by_key in data.values())
-    assert "literal start alone" in unchecked["delta", stream]
+@pytest.mark.parametrize("steps", [1, 2])
+def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step(steps):
+    """`test_conformance`'s frozen stream input, on a module: the stream row pools every block's input, so at one block
+    it is the literal start alone, which no stepped parameter computes: exactly zero at every step, its delta row left
+    unchecked with why and out of the fit, every expected row measured."""
+    derivation, rules, (data, executed, unchecked, _) = _stream_start_run(FrozenEmbeddingPreNormStack, (1, 2, 4), steps)
+    assert all(("delta", STREAM) not in by_key for by_key in data.values())
+    assert "no stepped parameter computes it" in unchecked["delta", STREAM]
     checks = _checks(derivation.graph, derivation, rules, "depth", (1, 2, 4), data, GradientScale.INIT, executed,
-                     step=1)
+                     step=steps)
+    assert ("delta", STREAM) not in measured(checks)
     assert expected_quantities(derivation.graph) <= measured(checks)
-    assert {("forward", stream), ("grad", stream)} <= measured(checks) & executed.varying     # pooled
-    deeper = run((2, 4, 8))[0]
-    assert all(by_key["delta", stream][0] > 0 for by_key in deeper.values())
+    assert {("forward", STREAM), ("grad", STREAM)} <= measured(checks) & executed.varying     # pooled
+
+
+def test_deeper_builds_pool_the_moved_inputs_of_the_blocks_after_a_frozen_stream_start():
+    data = _stream_start_run(FrozenEmbeddingPreNormStack, (2, 4, 8), 1)[2][0]
+    assert all(by_key["delta", STREAM][0] > 0 for by_key in data.values())
 
 
 class ZeroHeadPreNormStack(FrozenEmbeddingPreNormStack):
+    """A zero-init head leaves the trained embedding (the stream start) still at the first step only."""
     def __init__(self, width, depth):
         super().__init__(width, depth)
         self.embed.requires_grad_(True)
         nn.init.zeros_(self.head.weight)
 
 
-@pytest.mark.parametrize("steps", [1, 2])
-def test_a_stream_start_still_only_at_the_first_step_is_an_exact_zero_only_there(steps):
-    """A zero-init head leaves the trained embedding (the stream start) still at step 1 only: onset's zero is the first
-    step's, so at one block the literal start's cumulative change is unchecked at one step and measured, moved, at two."""
-    example = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
-    traced = trace(ZeroHeadPreNormStack, example, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
-    derivation = derive_for(traced.graph, ADAM)
-    stream = stack_stream("blocks")
-    assert _structural_zeros(derivation.graph)("delta", stream)
-    data, _, unchecked, _ = _module_measure(
-        ZeroHeadPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM, "depth", (1, 2, 4),
-        base_lr=1e-3, base_eps=BASE_EPS, base_betas=DEFAULT_BETAS, seeds=1, steps=steps, device="cpu",
-        stack_sizes={"depth": 1})
-    if steps == 1:
-        assert ("delta", stream) not in data[1] and "literal start alone" in unchecked["delta", stream]
-    else:
-        assert ("delta", stream) not in unchecked and all(by_key["delta", stream][0] > 0 for by_key in data.values())
+def test_a_stream_start_still_at_the_first_step_is_its_one_block_rows_exact_zero_at_one_step():
+    data, _, unchecked, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 1)[2]
+    assert all(("delta", STREAM) not in by_key for by_key in data.values())
+    assert "onset predicts it at the first step" in unchecked["delta", STREAM]
+
+
+def test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two():
+    data, _, unchecked, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 2)[2]
+    assert ("delta", STREAM) not in unchecked
+    assert all(by_key["delta", STREAM][0] > 0 for by_key in data.values())

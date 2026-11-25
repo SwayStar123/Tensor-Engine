@@ -1715,9 +1715,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out, rows, unchecked, signal, unmatched, literal_zeros = {}, set(), {}, {}, set(), set()
+    out, rows, unchecked, signal, unmatched, literal_zeros = {}, set(), {}, {}, set(), {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     zero = _structural_zeros(d.graph)
+    stepped = {name for name, rule in rules.items() if rule.lr is not None and name not in d.unstepped}
+    # stream starts whose literal input no stepped parameter computes: unmoved at every step
+    fixed = {stream for stream, start in _literal_starts(d.graph).items()
+             if not any(op.param is not None and op.param.name in stepped
+                        for op in d.graph.upstream_ops((d.graph.tensors[start],)))}
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1857,12 +1862,15 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
                         if ("delta", name) not in traced.unobservable:
                             change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
-                            if steps == 1 and position[0] == "stream" and len(xs) == 1 and zero("delta", name):
-                                # one block: the row is the literal start alone, which onset predicts unmoved at step 1
+                            # one block: the row is the literal start alone, unmoved for good or (onset) at step 1
+                            still = ("no stepped parameter computes it" if name in fixed else
+                                     "onset predicts it at the first step" if steps == 1 and zero("delta", name)
+                                     else None)
+                            if position[0] == "stream" and len(xs) == 1 and still is not None:
                                 if change != 0:
                                     raise ValueError(f"delta {name}: its literal start moved ({change:.3g}) though "
-                                                     "onset predicts it unchanged")
-                                literal_zeros.add(("delta", name))
+                                                     f"{still}")
+                                literal_zeros["delta", name] = still
                                 continue
                             acc.setdefault(("delta", name), []).append(change)
                             pooled.setdefault(("delta", name), set()).add((ratio, len(xs)))
@@ -1870,11 +1878,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
-    for key in literal_zeros:
+    for key, still in literal_zeros.items():
         for by_key in out.values():
             by_key.pop(key, None)
-        unchecked[key] = (f"at one block the stream row is its literal start alone, exactly zero as onset predicts, "
-                          f"not a typical layer's change: the row has no slope along {axis}")
+        unchecked[key] = (f"at one block the stream row is its literal start alone, exactly zero ({still}), not a "
+                          f"typical layer's change: the row has no slope along {axis}")
     first = optimizer if steps == 1 and len(rows) == 1 else None
     # residue at some size: the smallest over the sizes (`module_conformance` measures at least three)
     signal = {name: tuple(map(min, *(by_name[name] for by_name in signal.values())))
