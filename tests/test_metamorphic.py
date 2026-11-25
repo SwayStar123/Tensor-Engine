@@ -167,7 +167,9 @@ def test_the_lists_only_shrink():
 
     assert git("rev-parse", "--is-shallow-repository").stdout.strip() == "false", "a shallow clone has no history"
     base = git("merge-base", "HEAD", "origin/master").stdout.strip()
-    chain = [base, *git("rev-list", "--first-parent", "--reverse", f"{base}..HEAD").stdout.split()]
+    # only commits holding the base: a branch's commits from before it merged the base predate the lists
+    chain = [base, *(sha for sha in git("rev-list", "--first-parent", "--reverse", f"{base}..HEAD").stdout.split()
+                     if git("merge-base", "--is-ancestor", base, sha, check=False).returncode == 0)]
     shown = [git("show", f"{sha}:{path}", check=False) for sha in chain]
     present = [s.returncode == 0 for s in shown]
     assert all(present[present.index(True):]) if any(present) else True, "the lists removed in a commit"

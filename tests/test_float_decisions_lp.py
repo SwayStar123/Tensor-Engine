@@ -21,6 +21,8 @@ from tensor_engine.errors import CertificateValidationError
 from tensor_engine.exponents import Affine, Mono, Var
 from tensor_engine.lp import Certificate, dot, satisfies
 
+from tests.witnessed_rows import witnessed
+
 F = Fraction
 N = 3
 
@@ -292,7 +294,7 @@ def _context(certifying: bool, memo: dict | None):
 
 
 def _desiderata(disjunctions):
-    return tuple(solve.Desideratum("non_lazy", tuple(_affine(form, bound) for form, bound in d), f"disjunction {k}")
+    return tuple(witnessed("non_lazy", tuple(_affine(form, bound) for form, bound in d), f"disjunction {k}")
                  for k, d in enumerate(disjunctions))
 
 
