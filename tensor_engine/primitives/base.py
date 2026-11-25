@@ -60,7 +60,7 @@ import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
+from typing import TYPE_CHECKING, Any, Mapping, NamedTuple, Sequence
 
 from .. import lineage, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -838,15 +838,15 @@ class Primitive:
         order, entry counts); None: not derived (the normaliser's backward is refused)."""
         return None
 
-    def vanishing_rows(self, op: Op, ctx=None) -> int | float | None:
+    def vanishing_rows(self, op: Op, carried: Sequence[int | float], ctx=None) -> int | float:
         """How many leading positions of the output (its layout's position axis) have rows whose norm has a density at
         zero at init (vanishing order 1, `vanishing_order`) at ``ctx``'s sizes, or at every build without one: a
         normaliser reading them is eps-attenuated on a fixed share of them at every size (`EPS_ATTENUATED_ROWS`);
-        math.inf: every position. A rule of its own, not `vanishing_order`: that bounds an order over feature entries at
-        every position, this counts the positions where the op's own recurrence starts degenerate. Default: none for a
-        position-wise op (`PositionMap.rows`: no recurrence across positions); None (not derived) for one reading
-        other positions."""
-        return 0 if self.position_map(op).rows is not None else None
+        math.inf: every position. ``carried``: each input's count along its producers (`norm.leading_vanishing_rows`).
+        Default: none of its own; where it keeps its inputs' positions the fewest any input carries (a lower bound: a row
+        vanishes where every input's does), none where it moves them. A rule of its own, not `vanishing_order`: that
+        bounds an order over feature entries at every position, this counts positions."""
+        return min(carried, default=0) if self.position_map(op).keeps else 0
 
     def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
         """Input slots along which a change moves the output by O(|output|) on every position where the output's

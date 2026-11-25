@@ -60,8 +60,10 @@ def test_the_delta_rule_declares_exactly_its_order_one_positions_vanishing():
     order 1, all declared."""
     from tensor_engine.primitives import of
     op = delta_op()
-    rows = of(op).vanishing_rows(op)
-    assert rows == of(op).vanishing_rows(op, _sizes(DV)) == 1 and math.isinf(of(op).vanishing_rows(op, _sizes(1)))
+    carried = [0] * len(op.inputs)
+    rows = of(op).vanishing_rows(op, carried)
+    assert rows == of(op).vanishing_rows(op, carried, _sizes(DV)) == 1
+    assert math.isinf(of(op).vanishing_rows(op, carried, _sizes(1)))
     gen = torch.Generator().manual_seed(2)
     q, k = (F.normalize(torch.randn(N, rows + 1, 1, DK, generator=gen, dtype=torch.float64), dim=-1) for _ in range(2))
     v = torch.randn(N, rows + 1, 1, DV, generator=gen, dtype=torch.float64)
@@ -70,3 +72,17 @@ def test_the_delta_rule_declares_exactly_its_order_one_positions_vanishing():
     for t in range(rows + 1):
         measured, se = order(norms[:, t], 1e-2, 4.0)
         assert abs(measured - min(t + 1, DK, DV)) <= 3 * se + 0.1, (t, measured, se)
+
+
+
+def test_a_rows_vanishing_count_carries_through_a_map_and_not_through_a_dense_sum():
+    """`norm.leading_vanishing_rows` along producers: a linear map of the delta rule's read keeps its vanishing first
+    row (W o_0 vanishes on the same hyperplane); a sum with a dense input does not (its row 0 is the input's)."""
+    from tensor_engine.primitives.norm import leading_vanishing_rows
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    q, k = (g.input(name, (heads, dk), encoding="dense") for name in ("q", "k"))
+    o = g.delta_rule(q, k, g.input("v", (heads, dv), encoding="dense"), None, None, "o")
+    mapped = g.linear(o, dv, "w")
+    summed = g.add(mapped, g.input("x", mapped.dims, encoding="dense"))
+    assert (leading_vanishing_rows(o), leading_vanishing_rows(mapped), leading_vanishing_rows(summed)) == (1, 1, 0)
