@@ -397,8 +397,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - lr detection (findings 2026-11-25), open: a ±¼ lr error is inside `SMALL_SIZES` (0.25), so it is not seen
     (0.04–0.21); the `update` row's null spread is near zero for sign-like steps, so a calibrated per-row allowance
     would see it. Strict xfails owned by the lr-conformance lead (diagnoses and the release Llama proxy's
-    `FIRST_STEP_ALIGNMENT` reading: findings 2026-11-25): AdaMuon own rows; depth push / stack pooled reads; grouped
-    W_block; pool-compression pooled_bias; routed experts; SOAP zoo c_proj / wo update. Tangent-step update rows are
+    `FIRST_STEP_ALIGNMENT` reading: findings 2026-11-25): AdaMuon own rows; depth push / stack pooled reads;
+    pool-compression pooled_bias; routed experts; SOAP zoo c_proj / wo update. Grouped W_block's −0.31 own row is undetermined on an undecided
+    `FIRST_STEP_ALIGNMENT` (~30 seeds needed). Tangent-step update rows are
     undetermined on `TANGENT_STEP` (its LMO share at a first step's rank-one gradient, ≈ n^-1/4 on the sphere, is not
     derived).
     Stiefel retraction stated (`SMALL_POLAR_RETRACTION`): derivable from the polar perturbation bound.
