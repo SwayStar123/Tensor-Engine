@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from dataclasses import replace
 from fractions import Fraction
 from numbers import Integral
 
@@ -18,8 +19,9 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
-                   Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
+from ..index_maps import IndexMap, Map
+from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, Dependence, Primitive, Sums, Tail,
+                   UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -182,29 +184,35 @@ class Reshape(Gather, Primitive):
     sums = Sums.NONE  # regroups entries
 
     def index_map(self, op):
-        # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; a
-        # feature select reads each selected dim's kept fraction (`index_maps.Map` "take")
-        from ..index_maps import Map
-        selected = op.attrs.get("position_index")      # (axis, index), or a slice of every axis
+        # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
+        # another lead axis, an unbind or an axis order over a known layout (its slot axes stay the input's slot axes):
+        # each output slot holds entries of one input slot; any other regroup keeps every entry somewhere; a feature
+        # select reads each selected dim's kept fraction
+        attrs, x = op.attrs, op.inputs[0]
+        selected = attrs.get("position_index")      # (axis, index), or a slice of every axis
         axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
-        if axis == 1:       # an integer picks one; any other selector is a slice (an unplaced one reads some)
-            return [Map(("pick", index) if isinstance(index, Integral) else ("slice", index))]
-        select = op.attrs.get("select") if op.attrs.get("slice") else None
-        x = op.inputs[0]
+        ordered = "order" in attrs and x.physical_layout is not None and len(attrs["order"]) == len(x.physical_layout)
+        if axis == 1:       # an integer picks one, a slice keeps the positions it picks, a list gathers
+            relation = Map(("pick", index) if isinstance(index, Integral) else ("slice", index)
+                           if isinstance(index, slice) else "gather")
+        elif _keeps_positions(op):
+            relation = Map()
+        elif isinstance(axis, int) and axis >= 2:
+            relation = Map(keys="gather")
+        elif selected is not None:
+            relation = Map("gather", "gather")
+        elif "physical_index" in attrs or ordered:      # a feature unbind, an axis order
+            relation = Map("regroup", "gather")
+        else:       # a regroup keeping every entry
+            relation = Map(("window", True), "top")
+        select = attrs.get("select") if attrs.get("slice") else None
         if select and len(x.dims) == len(op.output.dims) and all(
                 x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
-            return [Map(features=tuple(("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi))
-                                       for j, (lo, hi) in select.items()))]
-        return super().index_map(op)
-
-    def position_map(self, op):
-        if _keeps_positions(op):
-            return POSITION_WISE
-        # a position selection, a feature unbind, or an axis order over a known layout (its slot axes stay the input's
-        # slot axes): each output slot holds entries of one input slot
-        attrs, layout = op.attrs, op.inputs[0].physical_layout
-        ordered = "order" in attrs and layout is not None and len(attrs["order"]) == len(layout)
-        return PositionMap(gathers=bool({"position_index", "physical_index"} & set(attrs)) or ordered)
+            relation = replace(relation, features=tuple(
+                ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items()))
+        shape = attrs.get("physical_shape")
+        fixed = shape[1] if shape and shape[0] == "batch" and isinstance(shape[1], (int, tuple)) else None
+        return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None, fixed)
 
     def output_layout(self, op):
         x = op.inputs[0]

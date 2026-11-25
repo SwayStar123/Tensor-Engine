@@ -29,8 +29,9 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, NONNEGATIVE, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+from ..index_maps import IndexMap, Map, position_wise
+from .base import (ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums, attr_axes,
+                   coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -63,8 +64,11 @@ class FeatureSoftmax(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return PositionMap() if "groups" in op.attrs else POSITION_WISE
+    def index_map(self, op):
+        # a group softmax normalises over the groups of a position axis, on the position axis or another
+        if "groups" not in op.attrs:
+            return position_wise(op)
+        return IndexMap((Map(("window", True)) if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def own_stated(self, op, assumptions=None):
         # fixed N: its factor is a constant, so only `coupled_examples` remains

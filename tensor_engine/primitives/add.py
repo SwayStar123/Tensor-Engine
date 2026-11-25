@@ -7,9 +7,10 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (CARRIES, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO,
-                   Dependence, Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
-                   union_restrictions, visible_keys, same_axes)
+from ..index_maps import position_wise
+from .base import (CARRIES, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence,
+                   Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled,
+                   scaled_tail, union_restrictions, visible_keys, same_axes)
 
 
 class Add(Primitive):
@@ -29,8 +30,8 @@ class Add(Primitive):
 
     sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return position_wise(op)
 
     def exchangeable_inputs(self, op):
         return (0, 1)           # a + b = b + a

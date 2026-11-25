@@ -4,6 +4,19 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-11-25 — One index-map hook: extents through attention, and reads a softmax row cannot place
+
+Stage 2 A2 of P0.14: each tensor's positions (exact extent, count, `on_sequence`) are a forward pass over `index_map`
+(`index_maps.extents`), so extents pass attention (the queries'), residual broadcasts (a side of at least two
+positions sets it), reductions, pools and slices; a traced input axis that does not grow is its traced extent. #442's
+`h[:, -16:-1].mean(1)` and `h[:, :1].mean(1)` reads are now placed: the patches' and the class token's eps are
+two-sided at the measured depth slopes (`test_unread_positions`). Found by the read probe, which A1's head failed: a
+causal softmax's first query row (one visible key) and a keymask row with none pass no gradient, nor does a delta
+rule's decay at the first position, so a read placed at chosen rows is not proven through them (every row read stays
+proven). Corrections, no derivation golden moved: a pool's input is read at some positions, not all (its last
+incomplete block is dropped); a position reduction without keepdim has no position axis (`FREE`, the same absolute
+count); a broadcast's undecided side reads only the anchors both agree on (its one position is 0 and -1 alike).
+
 ## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
 
 Stage 2 A1 of P0.14: `index_maps` pulls the loss's reads back through each op's `index_map` (`dataflow.backward`),

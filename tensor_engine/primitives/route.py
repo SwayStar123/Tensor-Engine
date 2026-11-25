@@ -58,8 +58,9 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, PARAM, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
-                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
+from ..index_maps import position_wise
+from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum,
+                   derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -404,10 +405,10 @@ class Route(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
+    def index_map(self, op):
         # selects members per position (the balancing bias is fixed within a step); capacity-based token dropping
-        # would make it False
-        return POSITION_WISE
+        # would not
+        return position_wise(op)
 
     def sum_rule(self, op, d):
         """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and

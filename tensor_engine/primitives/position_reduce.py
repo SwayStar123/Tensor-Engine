@@ -11,8 +11,8 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal, Unsupporte
 from ..exponents import ONE, is_mono
 from ..graph import SUMMED, Dim, count_value
 from ..lipschitz import OpBound, const, no_rule
-from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
-                   same_axes)
+from ..index_maps import IndexMap, Map
+from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
@@ -55,12 +55,13 @@ class PositionReduce(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return PositionMap()
-
-    def position_count(self, op, counts):
-        # a fixed size keeps the count's scale; a growing size gives None (pairwise keys or positions: not derived)
-        return None if op.attrs["size"].powers else counts[0]
+    def index_map(self, op):
+        # the reduced axes read whole; the output keeps one position of each (keepdim), a table's rows, or none
+        layout, attrs = op.inputs[0].physical_layout, op.attrs
+        if 1 not in {axis % len(layout) for axis in attrs["reduce_axes"]}:
+            return IndexMap((Map(keys="reduce"),), None)
+        kept = len(attrs["table"]) if attrs["operation"] == "table" else 1 if attrs["keepdim"] else None
+        return IndexMap((Map(("reduce", kept), "reduce"),), None)
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient

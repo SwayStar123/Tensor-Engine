@@ -37,8 +37,9 @@ from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import (MASKED, Dependence, KeyRestriction, PairCounts, PositionMap, Primitive, Sums, contracted_pairs,
-                   own_first, visible_counts, same_axes)
+from ..index_maps import IndexMap, Map
+from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
+                   visible_counts, same_axes)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -106,8 +107,8 @@ class Keymask(Primitive):
     def multiplicative_inputs(self, op):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # masks keys of each query
+    def index_map(self, op):
+        return IndexMap((Map(keys="masked"),) * len(op.inputs), None)     # masks keys of each query by a position table
 
     def axis_links(self, op):
         links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'

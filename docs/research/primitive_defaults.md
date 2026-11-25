@@ -5,8 +5,7 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 
 | hook | default | consumers that may read absence | consumers that must carry unknown | status |
 |---|---|---|---|---|
-| position_map | top (nothing kept) | `input_set`, `provenance`, `solve.mean_shares` (claim only on keeps / rows) | `counts.on_sequence`, `validate._lead_entries`, `layout_map` | top; probed |
-| index_map | position-wise: same positions (own feature coordinate where elementwise); else every position | — | `index_maps.reads` (TOP distinct from ALL), `solve.unproven_edges`, `_backward_sweep` | A1 default kept; stage 2 A2 makes it top; probed |
+| index_map | top (nothing known; every primitive declares its own) | `index_maps.position_map`'s readers: `input_set`, `provenance`, `solve.mean_shares` (claim only on keeps / rows) | `index_maps.extents` (`counts.position_counts`, `on_sequence`, `positions_at`), `index_maps.reads` (TOP distinct from ALL), `solve.unproven_edges`, `_backward_sweep`, `layout_map` | top; probed (`index_map`, `extents`) |
 | eps_dominated | an eps-adding op with a zero input | `onset` invariances (True drops them) | — | derived from `eps_moment`; norm, residual own |
 | gradient_positions | `effective_positions`, else the graph's P_eff | — | `solve._use_counts`, `weight_gradient`, `bounds._lift` | `USE_EFFECTIVE_POSITIONS` stated where not derived |
 | limit_fluctuation | None | — | `tp.program._carry_fluctuation` | refused on the tensor and its readers |

@@ -14,8 +14,9 @@ from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
-from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
-                   attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
+from ..index_maps import position_wise
+from .base import (NONNEGATIVE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail, attr_axes,
+                   bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
                    feature_axis, grown_attr_axes)
 
 
@@ -79,8 +80,8 @@ class FeatureReduce(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return POSITION_WISE  # sums feature entries of one position
+    def index_map(self, op):
+        return position_wise(op)  # sums feature entries of one position
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]

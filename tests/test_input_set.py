@@ -6,6 +6,7 @@ import torch
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
+from tensor_engine.index_maps import position_map
 from tensor_engine.input_set import distinct_inputs, use_bound
 from tensor_engine.param_geometry import is_lookup_input, param_geometry
 from tensor_engine.parameterization import Rule, Status
@@ -373,7 +374,7 @@ def test_traced_position_buffers_count_their_rows(sliced):
     g, model = traced.graph, Net(8).double()
     shifted, gated = (op for op in g.ops if op.kind in ("offset", "scale"))
     rows = {"pe": model.pe.shape[1], "gate": len(torch.unique(model.gate.flatten()))}
-    assert of(shifted).position_map(shifted).rows == rows["pe"] and of(gated).position_map(gated).rows == rows["gate"]
+    assert position_map(shifted).rows == rows["pe"] and position_map(gated).rows == rows["gate"]
     fc = next(op for op in g.ops if of(op).applies_matrix(op) and not is_lookup_input(op.inputs[0]))
     (lookup,) = (t for t in g.tensors.values() if is_lookup_input(t))
     bounds = distinct_inputs(g)
@@ -399,7 +400,7 @@ def test_reshapes_selecting_or_moving_positions_gather_one_slot():
     unbound = g.slice(x, (head_dim,), "unbound")
     unbound.producer.attrs["physical_index"] = (2, 0)
     for t in (moved, selected, unbound):
-        assert of(t.producer).position_map(t.producer).gathers and of(t.producer).position_map(t.producer).rows is None
+        assert position_map(t.producer).gathers and position_map(t.producer).rows is None
         g.loss(g.linear(g.norm(t, f"ln_{t.name}"), head_dim, f"W_{t.name}", over=(head_dim,)))
     bounds = distinct_inputs(g)
     for t in (moved, selected, unbound):

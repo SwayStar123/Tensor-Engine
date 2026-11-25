@@ -17,7 +17,8 @@ from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, Dependence, Primitive, Sums,
+from ..index_maps import position_wise
+from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, Accumulation, Dependence, Primitive, Sums,
                    UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
@@ -35,8 +36,8 @@ class Expand(Gather, Primitive):
 
     builders = ("expand",)
 
-    def position_map(self, op):
-        return POSITION_WISE  # copies features within a position
+    def index_map(self, op):
+        return position_wise(op)  # copies features within a position
 
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""

@@ -84,10 +84,6 @@ def slope(points: list[tuple[int, float]]) -> float:
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
-# reads not placed exactly (`index_maps.SOME`): their eps the smaller of the direct and branch readings, a bound
-BOUNDED = {"slice": ("cls",), "but_last": ("emb.weight", "emb.bias")}
-
-
 @pytest.mark.parametrize("read", ["cls", "last", "middle", "slice", "but_last", "detached", "mean"])
 def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_sum(read):
     traced = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),), None,
@@ -99,10 +95,7 @@ def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_
     runs = [(depth, gradients(depth, read, gamma, seed)) for depth in DEPTHS for seed in range(SEEDS)]
     for name, exponent in eps.items():
         measured = slope([(depth, run[name]) for depth, run in runs])
-        if name in BOUNDED.get(read, ()):     # an eps at or below the gradient damps no step
-            assert float(exponent) < measured + TOLERANCE, (name, exponent, measured)
-        else:
-            assert abs(measured - float(exponent)) < TOLERANCE, (name, exponent, measured)
+        assert abs(measured - float(exponent)) < TOLERANCE, (name, exponent, measured)
 
 
 def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
@@ -118,9 +111,9 @@ def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
 @pytest.mark.parametrize("read, selector, reads, placed", [
     ("strided", slice(-7, None, 2), ALL, [SOME]),     # 1 + TOKENS = 5 < 7: the stride shifts
     ("huge", slice(None, 10 ** 12), exactly(frozenset({0})), [exactly(frozenset({0}))]),     # by index, never listed
-    ("huge", slice(None, 10 ** 12), ALL, [SOME]),     # more positions than certainly exist
-    # the stream's extent is not carried through attention (its branch): :1 is not placed through the residual
-    ("slice", slice(None, 1), ALL, [SOME])])
+    ("huge", slice(None, 10 ** 12), ALL, [exactly(frozenset(range(1 + TOKENS)))]),     # clamped to the exact extent
+    # the stream's extent (1 + TOKENS, at least 2) carried through the residual and its attention branch
+    ("slice", slice(None, 1), ALL, [exactly(frozenset({0}))])])
 def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, placed):
     graph = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),),
                   None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
@@ -165,14 +158,43 @@ def test_a_read_not_placed_never_sizes_eps_above_a_heads_live_gradient(own):
 
 def test_an_identity_read_is_sound_through_a_broadcast():
     """A position-wise op's input of exactly one position is read whole wherever its output is (it broadcasts); one of
-    the output's extent is read where the output is; one whose extent is not decided reads only what both agree on."""
+    the output's extent is read where the output is; one whose extent is not decided reads only what both agree on
+    (its one position is anchor 0 and -1 alike)."""
     from tensor_engine.index_maps import TOP, Map, Reads, _positions
     out, wide = exactly(frozenset({2})), ("input", "x", 1)
     assert _positions(Map(), SOME, ("mul", 1, 1), wide, None, False) == ALL
     assert _positions(Map(), TOP, ("mul", 1, 1), wide, None, False) == TOP
     assert _positions(Map(), out, wide, wide, None, False) == out
     assert _positions(Map(), exactly(frozenset({0, 2})), None, wide, None, False) == Reads(
-        frozenset({0}), frozenset({-1, 0, 2}), True)
+        frozenset({0}), frozenset({0, 2}), True)
+    assert _positions(Map(), exactly(frozenset({-1})), None, wide, None, False) == exactly(frozenset({-1}))
+
+
+class BroadcastMean(nn.Module):
+    """A residual broadcasting a one-position stream (a keepdim mean) against its branch, read at its first three."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.emb = nn.Linear(FEATURES, width)
+        self.proj = nn.Linear(width, width)
+        self.head = nn.Linear(width, CLASSES)
+
+    def forward(self, x):
+        h = self.emb(x)
+        return self.head((h.mean(1, keepdim=True) + self.proj(h))[:, :3].mean(1))
+
+
+def test_a_one_position_input_a_residual_broadcasts_is_read_whole():
+    """The keepdim mean has exactly one position (its extent derived through the reduction): read at :3 of the add, it
+    is read whole, the branch at its first three."""
+    from tensor_engine.index_maps import reads
+    graph = trace(BroadcastMean, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"},
+                  axes={"width": (32, 64)}).graph
+    (add,) = [op for op in graph.ops if op.kind in ("add", "residual")]
+    (mean,) = [i for i, x in enumerate(add.inputs) if x.producer.kind == "position_reduce"]
+    edges = reads(graph)[1]
+    assert edges[(id(add), mean)] == ALL
+    assert edges[(id(add), 1 - mean)] == exactly(frozenset({0, 1, 2}))
 
 
 class FeatureHalves(nn.Module):

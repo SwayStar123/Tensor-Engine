@@ -17,7 +17,8 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..rulelang import DX, X
-from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
+from ..index_maps import IndexMap, Map
+from .base import KEPT, Dependence, Primitive, Sums, own_first, same_axes
 
 
 class StopGradient(Primitive):
@@ -34,8 +35,8 @@ class StopGradient(Primitive):
 
     sums = Sums.NONE  # the identity forward, no backward
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return IndexMap((Map(passes=True, detached=True),))        # no gradient reads its input
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
@@ -110,10 +111,6 @@ class StopGradient(Primitive):
 
     def jet(self, op, xs):
         return xs[0].detached()
-
-    def index_map(self, op):
-        from ..index_maps import Map
-        return [Map("none")]        # no gradient reads its input
 
     def run(self, op, xs, w, ctx):
         return xs[0].detach()

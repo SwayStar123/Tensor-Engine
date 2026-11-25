@@ -43,8 +43,9 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, backward_cuts,
-                   backward_sum, gradient_formed, rescaled)
+from ..index_maps import IndexMap, Map
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
+                   gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -441,8 +442,9 @@ class DeltaRule(Primitive):
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # a causal scan, one output per position
+    def index_map(self, op):
+        # a causal scan, one output per position; the decay acts on the state before each
+        return IndexMap(tuple(Map("earlier" if slot == "decay" else "prefix") for slot in op.attrs["slots"]), None)
 
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0

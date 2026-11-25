@@ -11,9 +11,9 @@ import torch
 
 from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
-from tensor_engine.index_maps import Map
+from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import POSITION_WISE, POSITIVE, PositionMap, rescaled
+from tensor_engine.primitives.base import POSITIVE, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
@@ -136,8 +136,8 @@ SKIPPED = {
     ("bias", "local_along"): "n names several axes",
     ("keymask", "local_along"): "heads names several axes",
     ("feature_reduce", "local_along"): "one names several axes",
-    ("spatial_transform", "position_map"): "a feature axis precedes a position axis",
-    ("reshape", "position_map"): "a feature axis precedes a position axis",
+    ("spatial_transform", "extents"): "a feature axis precedes a position axis",
+    ("reshape", "extents"): "a feature axis precedes a position axis",
     ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
     ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
 }
@@ -159,11 +159,12 @@ def _plant(value):
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
 PLANTED = [
     ("elementwise", "softmax", "elementwise", True),
-    ("position_map", "attend", "position_map", _plant(POSITION_WISE)),
-    ("position_map", "pool", "position_map", _plant(PositionMap(keeps=True))),                 # a changed count
-    ("position_map", "contract", "position_map", _plant(PositionMap(gathers=True))),
-    ("position_map", "position_reduce", "position_map", _plant(PositionMap(keeps=True))),      # a dropped axis
-    ("position_map", "concat", "position_map", _plant(PositionMap(of=1))),                     # unequal lengths
+    ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
+    ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
+    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map("gather"), Map("gather")), None))),
+    ("extents", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(),), None))),    # a dropped axis
+    ("extents", "concat", "index_map", _plant(lambda op: IndexMap((Map("all"),) + (Map(),) * (len(op.inputs) - 1),
+                                                                  None))),                     # unequal lengths
     ("local_along", "norm", "local_along", _plant(True)),
     ("copy_axes", "linear", "copy_axes", _plant((0,))),
     ("copy_flow", "softmax", "copy_flow", _plant(lambda op: frozenset(range(len(op.output.dims))))),
@@ -200,15 +201,17 @@ PLANTED = [
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
-    ("index_map", "stop_gradient", "index_map", _plant(lambda op: [Map()])),           # its gradient reads none
-    ("index_map", "softmax", "index_map", _plant(lambda op: [Map()] * len(op.inputs))),  # a key mixes positions
-    ("index_map", "zero", "index_map", _plant(lambda op: [Map()])),                    # its output reads none
-    ("index_map", "concat", "index_map", _plant(lambda op: [Map(features=(("place", op.output.dims[0], x.dims[0],
-                                                                         Fraction(1, 2) - Fraction(i, 2),
-                                                                         1 - Fraction(i, 2)),), passes=True)
-                                                            for i, x in enumerate(op.inputs)])),     # parts swapped
-    ("index_map", "reshape", "index_map", _plant(lambda op: [Map(features=(("take", op.output.dims[0], op.inputs[0].dims[0],
-                                                                          Fraction(1, 2), Fraction(1)),))])),
+    ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
+    ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
+    ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none
+    ("index_map", "concat", "index_map", _plant(lambda op: IndexMap(tuple(
+        Map(features=(("place", op.output.dims[0], x.dims[0], Fraction(1, 2) - Fraction(i, 2), 1 - Fraction(i, 2)),),
+            passes=True) for i, x in enumerate(op.inputs))))),                                 # parts swapped
+    ("index_map", "reshape", "index_map", _plant(lambda op: IndexMap((Map(features=(
+        ("take", op.output.dims[0], op.inputs[0].dims[0], Fraction(1, 2), Fraction(1)),)),)))),
+    ("index_map", "shortconv", "index_map", _plant(lambda op: IndexMap((Map(),), None))),     # a causal window
+    ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
+    ("index_map", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0), "reduce"),), None))),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")

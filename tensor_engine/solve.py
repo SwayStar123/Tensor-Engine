@@ -3821,7 +3821,7 @@ def mean_shares(graph: Graph) -> dict[str, Mono | None]:
 def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
     counts = position_counts(graph)
     # counts an op keeping its inputs' positions broadcasts over another: a use there is per broadcast position
-    broadcast = {c for op in graph.ops if primitives.of(op).position_map(op).keeps
+    broadcast = {c for op in graph.ops if index_maps.position_map(op).keeps
                  and len(ins := {counts[x.name] for x in op.inputs}) > 1 for c in ins if c != counts[op.output.name]}
     upstream = {t: {o.output for o in Graph.upstream_ops((t,))} for t in graph.loss_inputs}
     shares = {}

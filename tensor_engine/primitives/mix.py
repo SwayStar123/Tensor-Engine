@@ -36,9 +36,10 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled, weights_logits)
+from ..index_maps import IndexMap, Map, position_wise
+from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+                   backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled,
+                   weights_logits)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -256,13 +257,9 @@ class Mix(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
+    def index_map(self, op):
         # with `keys`, the values at the key positions are read, not just this position's
-        return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
-
-    def position_count(self, op, counts):
-        # over keys: at the weights' queries (a pairwise input's count is its queries')
-        return super().position_count(op, counts) if op.attrs.get("keys") is None else counts[0]
+        return position_wise(op) if op.attrs.get("keys") is None else IndexMap((Map(keys="all"), Map("all")), None)
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them

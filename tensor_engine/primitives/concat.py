@@ -10,16 +10,15 @@ import numpy as np
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
-from ..counts import largest_count
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS,
-                   ZERO, ConvexRead, Dependence, KeyRestriction, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
-                   attr_axes, contracted_pairs, equal, own_sum, passes, rescaled, same_axes, union_restrictions,
-                   visible_keys)
+from ..index_maps import IndexMap, Map
+from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
+                   Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
+                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -125,23 +124,19 @@ class Concat(Gather, Primitive):
     sums = Sums.NONE  # joins operands
 
     def index_map(self, op):
-        # on the position axis (1), part i's positions follow the previous parts' (`index_maps` places each read one);
-        # on the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
-        from ..index_maps import Map
-        if op.attrs["along"] == "positions" and op.attrs.get("physical_axis") == 1:
-            return [Map(("part", i)) for i in range(len(op.inputs))]
-        placed = _placed(op) if op.attrs["along"] == "features" else None
+        # joined on the position axis (1), part i's positions follow the previous parts' (`index_maps` places each read
+        # one); on another lead axis (a pairwise tensor's keys, the batch), the parts' positions are the output's; on
+        # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
+        n = len(op.inputs)
+        if op.attrs["along"] == "positions":
+            axis = _joined_axis(op)
+            if axis == 1:
+                return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
+            return IndexMap((Map("gather" if axis is None else "identity", "part"),) * n, None)
+        placed = _placed(op)
         if placed is None:
-            return super().index_map(op)
-        return [Map(features=(relation,), passes=True) for relation in placed]
-
-    def position_map(self, op):
-        # a positions concat places each part's positions after the previous part's
-        return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True)
-
-    def position_count(self, op, counts):
-        # joined on a position axis: the parts' sum (the largest); on the batch or a pairwise key axis: their count
-        return super().position_count(op, counts) if op.attrs["along"] == "features" else largest_count(counts)
+            return IndexMap((Map(),) * n)
+        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
@@ -442,6 +437,17 @@ class Concat(Gather, Primitive):
             out.mask = torch.cat([torch.zeros(x.shape, dtype=torch.bool) if x.mask is None else x.mask for x in xs],
                                  dim)
         return out
+
+
+def _joined_axis(op) -> int | None:
+    """The lead axis a positions concat joins: recorded, else 2 for pairwise parts (their keys) and 1 for others
+    (`run`'s); None where a negative axis's place is not known."""
+    axis, layout = op.attrs.get("physical_axis"), op.inputs[0].physical_layout
+    if axis is None:
+        return 2 if pairwise_contractions(op.inputs[0]) else 1
+    if axis < 0:
+        return None if layout is None else axis + len(layout)
+    return axis
 
 
 def _pairwise(op, x) -> bool:

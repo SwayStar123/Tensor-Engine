@@ -11,8 +11,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   every_entry, loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
+from ..index_maps import position_map, position_wise
+from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, Primitive, Sums, every_entry,
+                   loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .offset import _constant, table_rows
 
 
@@ -51,9 +52,8 @@ class Scale(Primitive):
 
     sums = Sums.NONE  # a multiplier
 
-    def position_map(self, op):
-        rows = 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op)
-        return PositionMap(rows=rows, keeps=True)
+    def index_map(self, op):
+        return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
@@ -122,7 +122,7 @@ class Scale(Primitive):
 
     def invariance(self, op, out, copies):
         # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
-        kinds = {POSITION} if self.position_map(op).rows == 1 else set()
+        kinds = {POSITION} if position_map(op).rows == 1 else set()
         kinds |= {KEYS} if self.scalar_function(op) == () else set()
         return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
 

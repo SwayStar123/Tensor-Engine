@@ -15,11 +15,11 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
-from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN,
-                   Dependence, Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions,
-                   param_along, param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes,
-                   scaled_tail, sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std,
-                   use_positions)
+from ..index_maps import position_wise
+from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
+                   Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
+                   param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
+                   sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std, use_positions)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
@@ -204,8 +204,8 @@ class Bias(AddedParameter):
         rank = len(op.output.dims)              # a sliced bias indexes the axes its bias_dims link, not by a param slot
         return keep - set(range(rank - len(op.attrs["bias_dims"]), rank))
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return position_wise(op)
 
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,

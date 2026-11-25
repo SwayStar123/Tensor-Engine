@@ -9,8 +9,7 @@ from tensor_engine import ADAM, Graph, derive_for, format_table, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Dim
-from tensor_engine.primitives import of
-from tensor_engine.primitives.base import POSITION_WISE
+from tensor_engine.index_maps import POSITION_WISE, position_map
 
 TOKENS = lambda m: (torch.randint(0, 11, (2, 5)),)  # noqa: E731
 IMAGES = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
@@ -78,7 +77,7 @@ def test_roll_derives_as_the_unrolled_model(body):
     (op,) = [op for op in traced.graph.ops if op.kind == "spatial_transform"]
     _, shifts, dims = op.attrs["transform"]
     assert op.attrs["transform"][0] == "roll" and len(shifts) == len(dims)
-    assert (of(op).position_map(op) == POSITION_WISE) == all(isinstance(op.attrs["input_shape"][d], Dim) for d in dims)
+    assert (position_map(op) == POSITION_WISE) == all(isinstance(op.attrs["input_shape"][d], Dim) for d in dims)
     assert rules == IDENTITY
 
 
@@ -137,7 +136,7 @@ def test_cumsum_over_a_fixed_feature_dim_derives_as_the_unscanned_model():
     traced, rules = derive(lambda h: h.cumsum(-1))
     (op,) = [op for op in traced.graph.ops if op.kind == "scan"]
     assert op.attrs["over"].base_size == 4 and not op.attrs["over"].size.powers
-    assert of(op).position_map(op) == POSITION_WISE
+    assert position_map(op) == POSITION_WISE
     assert rules == derive(lambda h: h)[1]
 
 
