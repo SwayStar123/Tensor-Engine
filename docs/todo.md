@@ -298,16 +298,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
     `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.18); not shrunk.
 - **Architecture fuzzer (`experiments/archfuzz`).** Random plain-PyTorch modules through the library path, refereed
-  per optimizer; equivalent rewrites must get equal rules. Buckets: `experiments/archfuzz/known.json` (the list only
-  shrinks, `tests/test_archfuzz.py`), findings 2026-11-24.
-  - Triage and fix the buckets, largest first: post-norm stacks along depth, attention scores' update, a GLU with a
-    fixed hidden width, nn.MultiheadAttention vs hand-written and fused vs separate qkv rules, the
-    `multihead_attention` `KeyError`, zero first steps raised as `ValueError`.
-  - Switch `gate.measure` to `validate.verify` when #426 lands (identifying checks: a planted lr ±½ fires 4 / 20).
-  - `module_conformance` refuses SOAP and Shampoo on nearly every module (use counts), every MoE dispatch and a
-    hand-written RMS norm (FX node absent): no referee there.
-  - 145 of 712 modules end underpowered at 12 confirmation seeds; the run is 712 modules on 4 cores: widen both on
-    a larger machine (`run --seeds`, resumable).
+  per optimizer; equivalent rewrites must get equal rules. Listed misses: `tests/known_misses.py` "architecture
+  fuzzer"; findings 2026-11-25.
+  - Fix leads: 64ef9156 (post-norm depth), 1976ea9b (attention scores, GLU, zero first steps, MHA / fused qkv rules).
+    Unowned: normalised-stream gradients, the `multihead_attention` KeyError, Conv1d layout, the concat certificate.
+  - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
+  - Switch `gate.measure` to `validate.verify` when #426 lands.
+  - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and
+    experts axes have no null. 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;

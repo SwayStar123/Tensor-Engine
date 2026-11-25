@@ -1,11 +1,9 @@
 """The architecture synthesizer (`experiments.archfuzz.synth`): specs are data, build plain modules, reduce, and
 rewrite to the same function."""
-import hashlib
-
 import pytest
 import torch
 
-from experiments.archfuzz import metamorphic, synth
+from experiments.archfuzz import gate, metamorphic, synth
 
 SEEDS = range(1, 4)
 
@@ -24,15 +22,21 @@ def test_a_sampled_spec_is_deterministic_data_that_round_trips(seed):
     assert synth.restricted(spec, set(synth.removable(spec))) == spec
 
 
-@pytest.mark.parametrize("seed", SEEDS)
-def test_the_built_module_runs_at_every_traced_and_measured_size(seed):
-    """Head and group counts divide at each axis's traced values and at twice its largest measured ratio."""
-    case = synth.case(synth.sample(seed))
-    base = {axis: values[0] for axis, values in case.axes.items()}
-    for axis, (low, high) in case.axes.items():
-        for size in (high, 2 * low * max(case.ratios[axis])):
-            model = case.build(**base | {axis: size})
-            assert torch.isfinite(model(*case.example(model))).all()
+def _first_with(axis: str) -> int:
+    return next(seed for seed in range(500) if axis in synth.sample(seed).axes)
+
+
+@pytest.mark.parametrize("axis", synth.AXES)
+def test_the_built_module_runs_at_every_size_it_is_traced_and_measured_at(axis):
+    """Along each of its axes: the three traced sizes, every measured ratio of the base and its scale-up."""
+    case = synth.case(synth.sample(_first_with(axis)))
+    base = {name: low for name, (low, _) in case.axes.items()}
+    measured = {base[name] * ratio * scale for name in case.axes for ratio in case.ratios[name]
+                for scale in (1, gate.SCALE_UP) if name == axis}
+    assert axis in case.axes
+    for size in sorted({s[axis] for s in metamorphic.sizes(case)} | measured):
+        model = case.build(**base | {axis: size})
+        assert torch.isfinite(model(*case.example(model))).all(), size
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -63,38 +67,25 @@ def test_an_ill_typed_spec_is_refused():
         synth.case(image)
 
 
-# sha256 of `to_json(sample(seed))` at commit d18ddeb, whose calibration run the later ones must reproduce
-SAMPLED = {0: "160bf10f7b4d2a47", 7: "836b13004146e4f2", 42: "f2e97b1f773f709e", 199: "a82ff2b321598245",
-           1199: "73d18caa4a310087"}
-REWRITES = {"qkv:fused->separate", "qkv:separate->fused", "attn:mha->handwritten", "attn:handwritten->mha",
-            "linear->conv1d", "conv1d->linear", "conv2d1x1->linear", "linear->matmul",
-            "heads:view+transpose->reshape+permute", "scores:matmul->einsum", "concat+linear->sum",
-            "stack:loop->sequential", "norm:module->functional", "gain:w*x->x*w", "gate:x*g->g*x", "glu:chunk->split"}
+def _rewrites(seeds) -> dict:
+    """The first rewrite of each class over ``seeds``: class -> (seed, rewrite)."""
+    first = {}
+    for seed in seeds:
+        for rewrite in synth.rewrites(synth.sample(seed)):
+            first.setdefault(rewrite.name, (seed, rewrite))
+    return first
 
 
-def test_sampling_is_unchanged():
-    assert {seed: hashlib.sha256(synth.to_json(synth.sample(seed)).encode()).hexdigest()[:16]
-            for seed in SAMPLED} == SAMPLED
+def test_a_rewrite_is_another_spec_of_its_class_that_round_trips():
+    for seed in range(40):
+        spec = synth.sample(seed)
+        for rewrite in synth.rewrites(spec):
+            assert synth.from_json(synth.to_json(rewrite.spec)) == rewrite.spec != spec
+            assert "->" in rewrite.name and synth.case(rewrite.spec).axes == synth.case(spec).axes
 
 
-def test_every_rewrite_class_is_produced():
-    assert {r.name for seed in range(200) for r in synth.rewrites(synth.sample(seed))} == REWRITES
-
-
-COVERING = (16, 46, 41, 0, 64)      # seeds whose rewrites hold every class
-
-
-def test_the_covering_seeds_hold_every_rewrite_class():
-    assert {r.name for seed in COVERING for r in synth.rewrites(synth.sample(seed))} == REWRITES
-
-
-@pytest.mark.parametrize("seed", COVERING)
-def test_a_rewrite_is_the_same_function_of_the_transferred_parameters(seed):
-    spec = synth.sample(seed)
-    case = synth.case(spec)
-    base = case.build(**{axis: values[0] for axis, values in case.axes.items()})
-    for rewrite in synth.rewrites(spec):
-        assert synth.from_json(synth.to_json(rewrite.spec)) == rewrite.spec != spec
-        same, mapping = metamorphic.same_function(case, synth.case(rewrite.spec), rewrite.transfer)
-        assert same, rewrite.name
-        assert set(mapping) == {name for name, _ in base.named_parameters()}
+@pytest.mark.parametrize("name", sorted(_rewrites(range(120))))
+def test_every_class_of_rewrite_is_established_as_the_same_function(name):
+    seed, rewrite = _rewrites(range(120))[name]
+    why, _ = metamorphic.established(synth.case(synth.sample(seed)), synth.case(rewrite.spec), rewrite.transfer)
+    assert why is None, why

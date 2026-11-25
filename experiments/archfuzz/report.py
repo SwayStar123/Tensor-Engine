@@ -73,13 +73,13 @@ def causes(records: list[dict]) -> str:
 
 
 def unobserved(records: list[dict]) -> str:
-    """The measurement's unobservable inventory over the judged runs: the share of a run's quantities it could not
+    """The measurement's unobservable inventory over the measured runs: the share of a run's quantities it could not
     observe (internals of a lowered module, a fused op without a reference path)."""
     shares = [o["unobservable"] / (o["unobservable"] + o["checks"] + o["ungated"])
-              for r in records for o in r["optimizers"].values() if o["kind"] in JUDGED]
+              for r in records for o in r["optimizers"].values() if "unobservable" in o]
     if not shares:
-        return "No judged run."
-    return (f"{len(shares)} judged runs: a median {100 * statistics.median(shares):.0f}% of a run's quantities are "
+        return "No measured run."
+    return (f"{len(shares)} measured runs: a median {100 * statistics.median(shares):.0f}% of a run's quantities are "
             f"unobservable (largest {100 * max(shares):.0f}%), and none of those is judged.")
 
 
@@ -115,7 +115,8 @@ def construct_table(records: list[dict]) -> str:
     lines = ["| construct | records | " + " | ".join(CLASSES) + " |", "|---|---|" + "---|" * len(CLASSES)]
     for tag, classes in sorted(by_tag.items(), key=lambda item: (item[0] != "all", item[0])):
         counts = Counter(classes)
-        lines.append(f"| {tag} | {len(classes)} | " + " | ".join(_rate(counts[c], len(classes)) for c in CLASSES) + " |")
+        rates = " | ".join(_rate(counts[c], len(classes)) for c in CLASSES)
+        lines.append(f"| {tag} | {len(classes)} | {rates} |")
     return "\n".join(lines)
 
 

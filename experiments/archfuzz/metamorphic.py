@@ -153,6 +153,11 @@ def writing(case, optimizers) -> tuple[dict, object, dict[str, dict]]:
     return {"kind": "ok"}, traced, {name: _rules(traced, name) for name in optimizers}
 
 
+def _coefficient(rules: dict, name: str, field: str):
+    """A parameter's coefficient; "no rule" for one the trace gives none (dropped as unused)."""
+    return getattr(rules[name], field) if name in rules else "no rule"
+
+
 def differences(rules: dict, rewritten: dict, mapping: dict[str, tuple[str, ...]]) -> tuple[list[str], list[str]]:
     """(mismatches, splits) of the corresponding parameters' coefficients. One parameter against the several it is
     split into, or packed from, is a split if they disagree among themselves and it equals some of them."""
@@ -166,7 +171,7 @@ def differences(rules: dict, rewritten: dict, mapping: dict[str, tuple[str, ...]
     mismatches, splits = [], []
     for one, its, parts, theirs in pairs:
         for field in COEFFICIENTS:
-            value, values = getattr(its[one], field), [getattr(theirs[part], field) for part in parts]
+            value, values = _coefficient(its, one, field), [_coefficient(theirs, part, field) for part in parts]
             if all(v == value for v in values):
                 continue
             line = f"{field} {one}: {value} != {', '.join(f'{part} {v}' for part, v in zip(parts, values))}"
@@ -271,4 +276,5 @@ if __name__ == "__main__":
     parser.add_argument("--optimizers", default=",".join(gate.OPTIMIZERS))
     args = parser.parse_args()
     first, stop = map(int, args.seeds.split(":"))
-    run.run(range(first, stop), args.out, args.jobs, run.progress, partial(trial, optimizers=args.optimizers.split(",")))
+    of_seed = partial(trial, optimizers=args.optimizers.split(","))
+    run.run(range(first, stop), args.out, args.jobs, run.progress, of_seed)
