@@ -51,7 +51,8 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
   at the ~6% of W_c's units dead at step 0 (the limit's lead there is exactly zero): an r-independent 8% excess; the
   mask now keeps only updated units. `_contracted_copies` sat 3.3 sigma below its exact growth 8 at seeds 0-63 (the
   per-draw ratio's exact finite-a bias is 3e-5, the band calibrated at 0.15% by simulation): every `_grows_as` case now
-  reads 256 draws.
+  reads 256 draws, which resolved `_tied_scaled_heads`' derived finite-C excess 1 + 2 / C (each copy's terms carry
+  variance 2 sum_h V_h^2 against (sum_h V_h)^2 in mean).
 - Open: `gamma_root`'s approximation (-0.45%), the softmax rules' 20000-draw tables (`softmax.SAMPLES`) as an
   engine-side sampling error, and `test_tp_limit`'s participation slope (finite-size bias +0.065 at the rank-8 null).
 

@@ -1749,7 +1749,8 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     # a self Gram's finite-C excess (an odd scale leaves its square alone), rotated or not
     gram = build in (_scaled_self, _repeated_self, _rotated_self)
     excess = (lambda count: _gram_square(count, POSITIONS, EMBED_DIM, build is _rotated_self) / count ** 2) if gram \
-        else (lambda count: 1.0)
+        else (lambda count: 1 + 2 / count) if build is _tied_scaled_heads else (lambda count: 1.0)
+    # tied heads: each c adds s (w.z)^2 terms over h, variance 2 sum_h V_h^2 against (sum_h V_h)^2 in mean: k = 2
     _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"a": 16, "b": 16, "e": 16, "h": 4, "one": 1},
               excess=excess)
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
