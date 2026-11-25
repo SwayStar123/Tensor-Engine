@@ -173,8 +173,9 @@ def residual_stream(net: Net):
         branch = net.linear(net.act(net.linear(net.norm(stream), net.d), net.rng.choice(SMOOTH)), net.d)
         normalized = net.rng.choice((None, "step"))
         stream = g.residual(stream, branch, net.fresh("res"), normalized=normalized)
-        # a norm mapping the stream after the add (post-norm); its own generator's draw, so the other seeds' graphs stay
-        if normalized is None and random.Random(hash(net.rng.getstate())).random() < 0.5:
+        # a norm mapping the stream after the add (post-norm); a generator seeded by the state (sha512 of its repr, not
+        # hash()), so the main draws and the other seeds' graphs stay
+        if normalized is None and random.Random(repr(net.rng.getstate())).random() < 0.5:
             stream = g.stream_map(stream, net.norm(stream), net.fresh("map"))
     return Pos(stream, x.n)
 

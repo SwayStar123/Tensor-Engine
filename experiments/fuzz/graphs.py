@@ -548,9 +548,9 @@ def _stream(w: Writer, h: Value, D: DimRef, ctx, sublayers: int) -> Value:
     h = w("stream", h, name, Mono.of(depth=1))
     w.depth.append((name, 2))
     scale = w.rng.choice((None, Mono.of(depth=-1), Mono.of(depth=Fraction(-1, 2))))
-    # post-norm: blocks read the stream directly, their norm maps it after the add (a draw of its own generator, so
-    # the recipes of the other seeds stay)
-    post = not normalized and random.Random(hash(w.rng.getstate())).random() < 0.25
+    # post-norm: blocks read the stream directly, their norm maps it after the add (a generator seeded by the state's
+    # repr, hash()-free, so the main draws and the other seeds' recipes stay)
+    post = not normalized and random.Random(repr(w.rng.getstate())).random() < 0.25
     for _ in range(sublayers):
         if normalized:
             b = w("norm", _branch(w, h, D, ctx), w.name("bn"), gain=False)
