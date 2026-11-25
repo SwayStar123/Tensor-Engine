@@ -288,7 +288,7 @@ def jointly(*levels: str | None) -> str | None:
 class Rows:
     """Row floors at init in ``d``. A row of a tensor is its entries over trailing dims ``over``, M its second moment.
     `of` is EVERY where each row has M >= c E M with probability -> 1 as ``over`` grows, SOME where with a probability
-    bounded below at every size, None where neither is derived: one rule per producer (`Primitive.init_rows`), none
+    bounded below at every size, None where neither is derived: one rule per producer (`InitRows`), none
     for a graph input or an exactly zero tensor. Relative to E M, never to an epsilon."""
 
     def __init__(self, d):

@@ -99,16 +99,16 @@ class PastCrossover:
 
     def excludes(self, ratios: Mapping[str, float]) -> bool:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch: the
-        ratio along ``axis`` moving the moment as far as ``ratios`` do, against the crossover, decided exactly on the
-        floats (`certified`)."""
+        ratio along ``axis`` moving the moment as far as ``ratios`` (positive) do, against the crossover, decided
+        exactly on the floats (`certified`)."""
         own = dict(self.orders)[self.axis]
         moved = [(Fraction(ratios.get(axis, 1)), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
         if self.at is None:
             return self.side != "past" or certified.sign_of_log(moved) > 0
-        if math.isinf(self.at):  # boundary: float — an unbounded branch end
-            return self.side != "past"
+        if math.isinf(self.at) or self.at <= 0:  # boundary: float — a crossover at no positive ratio
+            return (self.side == "past") == (self.at <= 0)
         beyond = certified.sign_of_log([*moved, (Fraction(self.at), Fraction(-1))])
         return beyond >= 0 if self.side == "past" else beyond < 0
 

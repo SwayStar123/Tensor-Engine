@@ -1587,7 +1587,7 @@ def above_floor(found: tuple) -> bool:
 
 def declared_base(t: Tensor, graph=None) -> Base | None:
     """``t``'s RMS at the base build per unit of the base constants the rules leave open (the data's scale, the init
-    constants): a graph input's declared encoding's (`_input_base`), else its producer's `Primitive.base_value` times
+    constants): a graph input's declared encoding's (`_input_base`), else its producer's `BaseValue` rule times
     its fused multiplier's base value (``base_factor``); None: not derived. Without ``graph`` a stream gives none: it
     gives only a lower side (`Stream.base_value`), which `floor_bound` never reads."""
     from . import of

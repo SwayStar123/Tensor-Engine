@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 import math
 import statistics
+import sys
 
 import mpmath
 import pytest
@@ -1015,7 +1016,7 @@ def _unit_l2(g, x, n):
     return g.norm(x, "mid", kind="l2", eps=0.0, gain=False)
 
 
-# what feeds the norm -> whether its rule gives its output's base value (`Primitive.base_value`)
+# what feeds the norm -> whether its rule gives its output's base value (`BaseValue`)
 FEEDS = {
     "unit_l2": (_unit_l2, True),                                                        # entries size^-1/2
     "floor_bound_norm": (lambda g, x, n: g.norm(x, "mid", eps=100.0, gain=False), True),    # (m / (m + eps))^1/2
@@ -1061,15 +1062,18 @@ def _executed_squares(d, name: str) -> list[float]:
 
 
 def _rms_band(squares: list[float]) -> tuple[float, float]:
-    """(the RMS of the draws' mean square, its band): the t quantile at BAND_TAIL of the mean square's standard error
-    over the draws, through d sqrt(m) = dm / 2 sqrt(m)."""
+    """(the RMS of the draws' mean square, its band): the two-sided t quantile at BAND_TAIL of the mean square's
+    standard error over the draws (roughly normal: a mean over many entries), through d sqrt(m) = dm / 2 sqrt(m), and
+    at least the RMS's round-off where the draws agree."""
     mean = statistics.fmean(squares)
     error = statistics.stdev(squares) / math.sqrt(len(squares))
-    return math.sqrt(mean), _t_quantile(len(squares) - 1, BAND_TAIL) * error / (2 * math.sqrt(mean))
+    t = _t_quantile(len(squares) - 1, BAND_TAIL)
+    return math.sqrt(mean), max(t * error / (2 * math.sqrt(mean)), 1e-12 * math.sqrt(mean))
 
 
 def _within(base, squares: list[float]) -> bool:
-    """The executed RMS of ``squares`` against ``base``: equal within its band (`EXACT`), at most it (`AT_MOST`)."""
+    """The executed RMS of ``squares`` against ``base``: equal within its band (`EXACT`), at most it (`AT_MOST`, the
+    two-sided band read one-sided: conservative)."""
     executed, band = _rms_band(squares)
     return executed <= base.value + band if base.side == AT_MOST else abs(executed - base.value) <= band
 
@@ -1256,6 +1260,7 @@ def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrat
                                         base_depth={}, data=None, derivation=d, init_independent_of=())[-2]["norm"])
                     .detach()) ** 2 for seed in range(64)]       # each seed one draw of Z: its law over seeds
     assert sum(squares) / len(squares) < 0.8 * base.value ** 2
+    assert _within(base, squares) and not _within(base._replace(side=EXACT), squares)     # the band fires on the gap
 
 
 def test_every_coefficient_resting_on_a_crossover_reports_it_with_the_limit_as_a_diagnostic():
@@ -1672,7 +1677,8 @@ def test_a_derived_factor_past_a_crossover_is_refused():
 
 
 def test_an_unbounded_branch_end_exports_as_strict_json():
-    """A branch end past the float range (order -1/2000) exports as strict JSON and loads back equal."""
+    """A branch end past the float range (order -1/2000) rounds down to the largest float (`solve._meets`), exports
+    as strict JSON and loads back equal."""
     import json
 
     from tensor_engine.rules_data import export_rules, load_rules
@@ -1682,7 +1688,7 @@ def test_an_unbounded_branch_end_exports_as_strict_json():
     g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"))
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
-    assert [p.at for p in rules["W_out"].past_crossover] == [math.inf]
+    assert [p.at for p in rules["W_out"].past_crossover] == [sys.float_info.max]
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32}),
                                  allow_nan=False))
     assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover

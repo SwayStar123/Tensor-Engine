@@ -7514,14 +7514,13 @@ def _intersected(found: list[dict[str, Interval]]) -> dict[str, Interval]:
 
 def _meets(eps: float | None, order: Fraction, up: bool) -> float | None:  # boundary: float — a crossover ratio
     """The ratio r with r^order = eps (eps over the moment's base value; None: unknown), rounded up or toward 0
-    (`certified.bound`), inf past the float range; an eps of 0 is met at no positive ratio (inf for a falling moment,
-    0 for a growing one)."""
+    (`certified.bound`: past the float range a branch end the largest float, an onset inf); an eps of 0 is met at no
+    positive ratio (inf for a falling moment, 0 for a growing one)."""
     if eps is None:
         return None
     if eps == 0:
         return math.inf if order < 0 else 0.0  # boundary: float — a saturated crossover ratio
-    terms = [(Fraction(eps), 1 / order)]
-    return math.inf if math.isinf(certified.bound(terms, True)) else certified.bound(terms, up)  # boundary: float — past the float range
+    return certified.bound([(Fraction(eps), 1 / order)], up)
 
 
 def _own_row_notes(graph: Graph, fractions: dict[str, OwnFraction]) -> list[str]:
