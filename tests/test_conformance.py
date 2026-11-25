@@ -613,8 +613,8 @@ def test_mlp_width_tangent_step(opt):
     Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
     slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
     transform's step size). A tangent class's first displacement is undetermined (that premise is not derived at a
-    first step), and a class whose lone first step refuses its tangent projection (`validate._class_changes`) has no
-    own change. The seeds are the pilot's power rule's (`Check.seeds_needed`), confirmed on fresh seeds."""
+    first step); every other row is read. The seeds are the pilot's power rule's (`Check.seeds_needed`), confirmed on
+    fresh seeds."""
     kwargs = {**MLP_KWARGS, "seeds": powered_seeds(9)}      # 9 needed by the rows but the first-step ones
     pilot = conformance(mlp(), opt, "width", **kwargs)
     level = validate.ERROR_RATE / validate.n_tests(pilot)
@@ -623,11 +623,10 @@ def test_mlp_width_tangent_step(opt):
                                                   "seed_offset": kwargs["seeds"]}) if needed else pilot)
     assert measured(checks) == expected_quantities(mlp(), first_step=True)
     d = derive_for(mlp(), opt)
-    tangent = {n: m for n, r in d.params.items() if (m := opt.manifold_for(r.param, r.geometry)) is not None
+    tangent = {n for n, r in d.params.items() if (m := opt.manifold_for(r.param, r.geometry)) is not None
                and m.step == "tangent"}
     open_rows = {(c.quantity, c.name) for c in checks if c.undetermined is not None}
-    assert {(q, n) for q, n in open_rows if q == "update"} == {("update", n) for n in tangent}
-    assert all(q == "update" or (q == "own" and isinstance(tangent.get(n), Stiefel)) for q, n in open_rows)
+    assert open_rows == {("update", n) for n in tangent}
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 

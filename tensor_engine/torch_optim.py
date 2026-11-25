@@ -55,6 +55,29 @@ def _onto(vector: torch.Tensor, radius: torch.Tensor, norms: torch.Tensor) -> to
     return torch.ldexp(torch.ldexp(scaled, first), exponent - first).to(vector.dtype)
 
 
+def _polar(m: torch.Tensor) -> torch.Tensor:
+    """The polar factor U V^T of a full-rank matrix, rounded once to its dtype. Newton-Schulz X <- X (3I - X^T X) / 2 in
+    float64 keeps U and V and moves each singular value in (0, 1] to 1: by a factor >= 11/8 below 1/2, then d = s^2 - 1
+    -> -d^2 (3 - d) / 4; from X0 = M / sqrt(||M^T M||_inf) (singular values <= 1, the largest >= k^-1/4 for a k x k
+    Gram). Matmuls only: LAPACK's SVD (gesdd) fails, or silently returns wrong factors, on a Stiefel point's clustered
+    spectrum. It stops one step after ||X^T X - I||_inf <= sqrt(eps), so every |d| <= eps; past the steps that bound
+    gives relative singular values above max(m, n) eps (`newton_schulz.polar`'s cut), it raises: no unique factor."""
+    tall = m.shape[0] >= m.shape[1]
+    x = (m if tall else m.T).double()
+    eye = torch.eye(x.shape[1], dtype=x.dtype)
+    x = x / (x.T @ x).abs().sum(1).max().sqrt()
+    eps = torch.finfo(x.dtype).eps
+    steps = math.ceil(math.log(0.5 * x.shape[1] ** 0.25 / (max(x.shape) * eps)) / math.log(11 / 8)) + 8
+    for _ in range(steps):
+        gram = x.T @ x
+        done = (gram - eye).abs().sum(1).max() <= math.sqrt(eps)
+        x = x @ (3 * eye - gram) / 2
+        if done:
+            return (x if tall else x.T).to(m.dtype)
+    raise UnsupportedMeasurementError(f"stiefel retraction: a {tuple(m.shape)} matrix of rank below its float "
+                                      "tolerance has no unique polar factor")
+
+
 def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:
     """How the engine descriptor updates one parameter (``param``: the engine Param; ``geometry``: its
     `param_geometry.ParamGeometry`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
@@ -200,8 +223,7 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     def _retract(self, m: torch.Tensor, group, state) -> None:
         if group["constraint"] == "stiefel":
-            u, _, vh = torch.linalg.svd(m, full_matrices=False)
-            m.copy_(state["radius"] / math.sqrt(min(m.shape)) * (u @ vh))
+            m.copy_(state["radius"] / math.sqrt(min(m.shape)) * _polar(m))
         elif group["constraint"] == "spectral_ball":
             if torch.linalg.matrix_norm(m, ord=2) > state["radius"]:
                 u, s, vh = torch.linalg.svd(m, full_matrices=False)
