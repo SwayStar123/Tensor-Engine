@@ -4,3 +4,4 @@ seed 202: a_out 19.0882 b_out 100.855 a_norm 0.0339363 b_norm_coh 1.20175e-05 b_
 seed 203: a_out 19.7474 b_out 105.883 a_norm 0.033604 b_norm_coh 1.18822e-05 b_perp 0.313311  (343 s)
 seed 204: a_out 19.2248 b_out 99.7969 a_norm 0.0345947 b_norm_coh 1.24543e-05 b_perp 0.314157  (301 s)
 seed 205: a_out 19.0689 b_out 102.206 a_norm 0.0335407 b_norm_coh 1.22589e-05 b_perp 0.314102  (294 s)
+seed 206: a_out 18.2849 b_out 96.2092 a_norm 0.0316429 b_norm_coh 1.0705e-05 b_perp 0.313599  (338 s)

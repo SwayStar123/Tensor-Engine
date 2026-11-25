@@ -58,6 +58,21 @@ def bernstein_batches(var: float, rng: float, radius: float, delta: float = 0.01
     return n
 
 
+def ranges(n_step: int = 8192) -> dict:
+    """A-priori range widths of a batch's mean (`kappa_trained_batch.md` §4): |X_ac| <= 2 sqrt(2/pi) Lam (out),
+    <= eta (2/pi)(1 + (K - N)^-1/2) (norm); sum over C of |pi_c - 1/K| at most its N largest terms."""
+    counts = np.load(HERE / "data" / "counts.npy").astype(float)
+    pi = counts / counts.sum()
+    k = len(pi)
+    top = np.sort(np.abs(pi - 1 / k))[::-1][:n_step].sum()
+    base = json.loads((HERE / "base_50304.json").read_text())
+    sw, lam = base["base"]["out.weight"], base["weight_decay"]
+    eta, vn, big = 256 * sw, 256 * sw * sw, 256.0
+    xn = eta * 2 / math.pi * (1 + (k - n_step) ** -0.5)
+    return {"a_out": 2 * 2 * math.sqrt(2 / math.pi) * big * top, "b_out": 8 / math.pi * big ** 2 * n_step / k,
+            "a_norm": 2 * xn * top, "b_norm": vn * (1 + lam) ** 2 + n_step * xn ** 2 / k}
+
+
 def main():
     dirs = sys.argv[1:]
     batches = load(dirs)
@@ -86,6 +101,16 @@ def main():
     for j, (lo, hi) in enumerate(zip(BINS[:-1], BINS[1:])):
         print(f"[{lo},{hi}) {weights[j]:.5f} {res['tokens'][j]:6d}  " + "  ".join(
             f"{res[k][1][j]:.4g} / {res[k][2][j]:.4g}" for k in KEYS))
+    report["bernstein"] = {}
+    for key, rng in ranges().items():
+        mean, var = per_batch[key].mean(), per_batch[key].var(ddof=1)
+        need = {f"{r:g}": {"bernstein": bernstein_batches(var, rng, r * abs(mean)),
+                            "normal_2.576sd": math.ceil((2.576 * math.sqrt(var) / (r * abs(mean))) ** 2)}
+                for r in (0.01, 0.05)}
+        report["bernstein"][key] = {"range": rng, **need}
+        print(f"{key}: range {rng:.4g}, batch sd {math.sqrt(var):.3g}; batches for radius 1% / 5% at delta 0.01: "
+              f"Bernstein {need['0.01']['bernstein']} / {need['0.05']['bernstein']}, normal "
+              f"{need['0.01']['normal_2.576sd']} / {need['0.05']['normal_2.576sd']}")
     (Path(dirs[0]) / "aggregate.json").write_text(json.dumps(report, indent=1))
 
 
