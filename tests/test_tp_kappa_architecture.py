@@ -1,15 +1,10 @@
-"""Paired kappa ratios for the SGD Jacobian rescale and identical Adam models."""
+"""Paired kappa ratios for identical Adam models (the Jacobian rescale: `test_tp_kappa_rescale_adam.py`; SGD refuses behind
+its final norm, `test_an_sgd_step_behind_the_final_norm_refuses_for_its_b_perp`)."""
 import pytest
 
-from tensor_engine import ADAM, SGD, architecture_part
+from tensor_engine import ADAM, architecture_part
 
-from .tp_kappa_helpers import MLP_BASE, REPLICAS, SIGN_PROBE, XFAIL, _model, assert_jacobian_rescale, mlp
-
-
-@pytest.mark.parametrize("optimizer", [pytest.param(SGD, marks=pytest.mark.xfail(strict=True, reason=XFAIL))],
-                         ids=["sgd"])
-def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
-    assert_jacobian_rescale(optimizer)
+from .tp_kappa_helpers import MLP_BASE, REPLICAS, SIGN_PROBE, _model, mlp
 
 
 def test_identical_models_give_ratio_one_for_every_group():

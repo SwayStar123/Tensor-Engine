@@ -10,12 +10,11 @@ from tensor_engine.tp import kappa
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import FirstStep, Run, Unbounded, executed, first_steps
 
-from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SIGN_PROBE, XFAIL, Z,
+from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SIGN_PROBE, Z,
                                _constant_layer_norm, _model, finite_kappa, limit, mlp, readout)
 
 
-@pytest.mark.parametrize("optimizer", [pytest.param(SGD, marks=pytest.mark.xfail(strict=True, reason=XFAIL)), ADAM],
-                         ids=["sgd", "adam"])
+@pytest.mark.parametrize("optimizer", [ADAM], ids=["adam"])     # SGD refuses: the test below
 def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
     """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) at width ratio 16 lies within the
     limit's error bound plus Z of its own standard errors."""
