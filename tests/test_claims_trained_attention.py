@@ -678,17 +678,19 @@ def test_gaussian_value_row_identity_is_headwise():
 
 @pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])
 def test_cross_term_second_moment(T, H):
-    """`Gw.ho_sq`: E<h, o>^2 = N^-1 E[|h|^2 |Z|^2] <= T d^3 / N^2 (<h, o> = sum_i h_i (res_i - h_i), the residual's cross term)."""
+    """`Gw.ho_sq`: E<h, o>^2 = N^-1 E[|h|^2 |Z|^2] <= T d^3 / N^2 (<h, o> = sum_i h_i (res_i - h_i), the residual's cross term).
+    The identity over 64 seeds by the bootstrap-t (at eight the t band rejected at 2.9x its level: skewed seeds)."""
     for N in (24, 48):
         lhs, rhs, n = [], [], None
-        for seed in range(8):
+        for seed in range(64):
             w = GaussWitness(float(N), 1500, seed=7 * N + seed + T, T=T, H=H)
             n = w.n
             ho = (w.h[:, T - 1] * w.o).sum(-1)
             lhs.append(float((ho ** 2).mean()))
             rhs.append(float(((w.h[:, T - 1] ** 2).sum(-1) * (w.Z ** 2).sum(-1)).mean()) / N)
         lhs_m, rhs_m = float(np.mean(lhs)), float(np.mean(rhs))
-        assert abs(lhs_m / rhs_m - 1) <= bands.ratio(lhs, rhs, 1.0, tests=2), (N, lhs_m, rhs_m)   # the glin identity, seeds as replicates
+        low, high = bands.ratio_bootstrap(lhs, rhs, 1.0, tests=2)          # the glin identity, seeds as replicates
+        assert low <= lhs_m / rhs_m <= high, (N, lhs_m, rhs_m, low, high)
         assert lhs_m <= T * n ** 3 / N ** 2, (N, lhs_m, T * n ** 3 / N ** 2)   # the proved bound
         assert lhs_m >= 0.02 * T * n ** 3 / N ** 2 / T ** 2                    # not vacuous: the bound loses <= ~T^2 (Jensen) and ms(xh) ~ 1/2
 
