@@ -1126,7 +1126,7 @@ class Primitive:
     def divisor_nonzero(self, op: Op, z: list[bool], step=None) -> "bool | torch.Tensor":
         """Whether every divisor the op executes is provably nonzero in the executed arithmetic, from zero flags ``z``
         or per entry from a `dependence.Step` (known values, executed dtype). Every zero, constant and change rule of
-        a dividing op reads it (`tests/test_divisor_zeros.py` finds the dividing ops)."""
+        a dividing op reads it (`tests/test_soundness.py` finds the dividing ops)."""
         return True
 
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
