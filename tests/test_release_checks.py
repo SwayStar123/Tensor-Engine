@@ -53,7 +53,7 @@ OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
 POOL = 1000                     # the law null's draws per size in each pool, which its resamples subsample
 POOLS = 8                       # independent pools per row shape checking the gate's null: their spread is the pool's
-NULL_SEEDS = range(POOLS, POOLS + 4)    # the gate's own null pools (pooled), independent of the checking pools
+NULL_SEEDS = range(POOLS, 2 * POOLS)    # the gate's own null pools (pooled), independent of the checking pools
 CHECK_TAIL = 100                # the calibration test's resamples per checking pool: this many over the level
 RESAMPLE_BLOCK = 4096           # resamples per vectorised block
 GATE_CHECKS = 64                # resamples per block the calibration test also reads through the shipped gate
@@ -478,7 +478,7 @@ def _upper(rates) -> float:
     return float(rates.mean() + stats.t.ppf(0.95, len(rates) - 1) * rates.std(ddof=1) / math.sqrt(len(rates)))
 
 
-@pytest.mark.slow       # an hour or more: POOLS + 4 pools of POOL sign steps per size at each LAW row shape
+@pytest.mark.slow       # an hour or more: 2 POOLS pools of POOL sign steps per size at each LAW row shape
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_the_law_gate_is_calibrated_at_its_level_and_its_rows_shapes(model):
     """The LAW rows' gate at the model's own level (`_level` of its first steps), batch and every LAW row shape: each
