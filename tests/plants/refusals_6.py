@@ -540,7 +540,7 @@ def _feature_reduce(fault=None):
         x = g.contract(*(g.input(n, (a, b, c), encoding="dense") for n in "uv"), over=c, name="uv")
     arguments = {"x": x, "over": b, "out": (a,), "operation": "sum", "axes": (-1,)} | {
         "operation": {"operation": "max"}, "over": {"over": c}, "rank": {"axes": (5,)}, "twice": {"axes": (-1, -1)},
-        "selects": {"axes": (-2,)}, "out": {"out": ()}}.get(fault, {})
+        "selects": {"axes": (-2,)}, "out": {"out": ()}, "none": {"over": (), "axes": ()}}.get(fault, {})
     return g.feature_reduce(arguments["x"], arguments["over"], arguments["out"], "reduced", arguments["operation"],
                             arguments["axes"], False)
 
@@ -583,7 +583,7 @@ def _offset_limit(value):
 
 OFFSETS = {
     "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": guards(_feature_reduce, (), [
-        (fault,) for fault in ("operation", "over", "layout", "rank", "twice", "selects", "out")]),
+        (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
     "tensor_engine.primitives.offset:Offset.offset": guards(
         lambda kw: Graph().offset(Graph().input("x", Graph().dim("d")), "o", **kw), ({"value": 1.0},),
         [({"buffer": "b"},)]),

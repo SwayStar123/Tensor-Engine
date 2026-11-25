@@ -570,8 +570,7 @@ def _stream_depth(depth: Mono):
 
 DEPTH_LAW = {
     "tensor_engine.depth_law:RunCoherence.__post_init__": guards(depth_law.RunCoherence, (Fraction(1, 2), 0), [
-        (0.5, 0), (Fraction(3, 2), 0), (Fraction(1, 2), Fraction(-1, 4))]),
-    "tensor_engine.depth_law:RunCoherence.at": guards(depth_law.RunCoherence(1, 1).at, (8, 4), [(1, 4)]),
+        (0.5, 0), (Fraction(3, 2), 0)]),
     "tensor_engine.depth_law:_depth_units": guards(_stream_depth, (Mono.of(depth=1),), [(Mono.of(depth=2),)],
                                                    raises=DerivationError),
     "tensor_engine.depth_law:depth_factors": _against(

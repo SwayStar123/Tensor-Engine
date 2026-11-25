@@ -22,6 +22,7 @@ from tensor_engine.calculus import (Chain, DecayRadius, Elementwise, Identity, K
 from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regimes_read
 from tensor_engine.constants import _scaled_corr
 from tensor_engine.crossover import BaseCount
+from tensor_engine.decay_reading import DecayRun
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
 from tensor_engine.graph import Graph
@@ -42,6 +43,7 @@ from tensor_engine.use_kernels import Uses
 from tensor_engine import validate as V
 from tests.plants import Plant, calls, guards, raiser
 from tests.plants.engine import product, vjp
+from tests.test_batch_duration import ranged
 from tests.plants.refusals_2 import stack_ops
 from tests.plants.refusals_3 import BOX, EMPTY, A, B
 from tests.plants.refusals_7 import A as DA, B as DB, RESHAPE, reshape_op
@@ -422,9 +424,12 @@ REST = {
     "tensor_engine.liveness:executed": guards(lambda kind: liveness.executed(_concats(kind), {"b": 3}), ("clean",), [
         ("conflict",), ("cycle",)], liveness.Unexecuted),
     "tensor_engine.nondegeneracy:witnesses": guards(_witnesses, (), [(lambda *args: {},)], RuntimeError),
-    "tensor_engine.parameterization:_rendered": guards(lambda optimizer: _rendered(
-        _adam_mlp(), optimizer, MultiplierFree(), None, DecayRadius.UPDATE), (ADAM,), [
-        (Chain(Elementwise(), "adam with coupled l2", gradient_coupled_l2=True),)]),
+    "tensor_engine.parameterization:_rendered": guards(
+        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None: _rendered(
+            _adam_mlp(), optimizer, MultiplierFree(), training, radius, run), (ADAM,), [
+            (Chain(Elementwise(), "adam with coupled l2", gradient_coupled_l2=True),),
+            (ADAM, DecayRadius.INIT, DecayRun(1e-2, 0.1, 40)),
+            (ADAM, DecayRadius.UPDATE, DecayRun(1e-2, 0.1, 40), ranged(Mono.of(tokens="-1/2")))]),
 }
 
 

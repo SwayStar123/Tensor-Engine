@@ -400,10 +400,10 @@ def _reoriented(builder, *args):
     return args
 
 
-def _resized(builder, n, x, source):
+def _resized(builder, n, x, source, *rest):
     """The broadcast source's next build recorded with 3 features."""
     builder.records[1][source.name] = torch.zeros(2, 5, 3)
-    return n, x, source
+    return n, x, source, *rest
 
 
 def _unbatched(builder, n, x, *args):

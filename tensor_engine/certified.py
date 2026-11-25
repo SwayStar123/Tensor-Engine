@@ -158,11 +158,14 @@ class Arithmetic:
 
 
 def _precisions():
+    """START digits, doubled while at most CAP: a caller still undecided after the last refuses (`UNDECIDED`)."""
     digits = START
     while digits <= CAP:
         yield Arithmetic(digits)
         digits *= 2
-    raise ValueError(f"undecided at precision {digits // 2} digits")
+
+
+UNDECIDED = f"undecided at precision {START << (CAP // START).bit_length() - 1} digits"    # the last tried
 
 
 def _same(below: float, above: float) -> bool:
@@ -187,6 +190,7 @@ def rounded(log: Callable[[Arithmetic], Interval],
                 if above == math.inf:       # the overflow threshold rounds half-even to inf
                     raise ValueError("the value exceeds the float range")
                 return float(middle)
+    raise ValueError(UNDECIDED)
 
 
 def _log(x: Fraction, y: Fraction, g: Fraction) -> Callable[[Arithmetic], Interval]:
@@ -208,3 +212,4 @@ def exceeds_one(x: Fraction, y: Fraction, g: Fraction) -> bool:
         low, high = log(a)
         if low > 0 or high < 0:
             return low > 0
+    raise ValueError(UNDECIDED)

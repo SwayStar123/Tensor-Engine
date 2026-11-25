@@ -237,7 +237,7 @@ def _hand():
 def _provenance(extra=()):
     d, rules = _hand()
     return rules_data._provenance(d, rules | {name: rules["in"] for name in extra}, ADAM, MultiplierFree(), None,
-                                  DecayRadius.UPDATE)
+                                  DecayRadius.UPDATE, None)
 
 
 def _invalid_certificate(*args, **kwargs):
@@ -254,7 +254,7 @@ def _verifications(change=None):
 MONO = {"kind": "mono", "exponents": {"width": "1/2"}}
 RULES_DATA = {
     "tensor_engine.rules_data:_rational": guards(rules_data._rational, ("1/2", "f"), (("one half", "f"),)),
-    "tensor_engine.rules_data:_crossover_ratio": guards(rules_data._crossover_ratio, (2.0,), ((True,),)),
+    "tensor_engine.rules_data:_load_infinite": guards(rules_data._load_infinite, (2.0, "f"), ((True, "f"),)),
     "tensor_engine.rules_data:_decode_mono": guards(rules_data._decode_mono, (MONO, "f"), (({"kind": "mono"}, "f"),)),
     "tensor_engine.rules_data:_decode_monomial_expression": guards(
         rules_data._decode_monomial_expression, (MONO, "f"), (({"kind": "max", "terms": [MONO]}, "f"),)),

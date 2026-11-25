@@ -165,10 +165,13 @@ def _entry(offset: float) -> dict:
 _UNDER, _AGREE, _DIVERGED = verdict(_stat(0.5, 0.02)), verdict(_stat(0.0, 0.02)), verdict(_failed("diverged"))
 
 
+TOLERANCE = understate.CONFIRMATION.tolerance
+
+
 def _finding(name: str = "agree", up: bool | None = None, deviation: float | None = None,
              half: float | None = None) -> understate.Finding:
     """A finding at the confirmation band whose under side is ``up`` at ``deviation`` +- ``half``."""
-    return understate.Finding("forward", "x", 1, name, 0.0, 0.0, 0.0, 0.1, understate.CONFIRMATION.tolerance, up=up,
+    return understate.Finding("forward", "x", 1, name, 0.0, 0.0, 0.0, 0.1, TOLERANCE, up=up,
                               up_deviation=deviation, up_half_width=half)
 
 
@@ -841,8 +844,8 @@ PLANTS = {
         Plant(lambda: _finding("diverged").candidate, lambda: _finding("unobservable").candidate),
         Plant(lambda: _finding("under", True, 0.5, 0.1).candidate,
               lambda: _finding("agree", False, 0.5, 0.1).candidate),
-        Plant(lambda: _finding("unresolved", None, 0.2, 0.1).candidate,
-              lambda: _finding("unresolved", None, 0.1, 0.1).candidate)),
+        Plant(lambda: _finding("unresolved", None, TOLERANCE, 0.1).candidate,
+              lambda: _finding("unresolved", None, TOLERANCE - 0.2, 0.1).candidate)),
     "experiments.fuzz.understate:OneSided._one": (
         Plant(lambda: _one_sided(_stat(0.5, 0.1)), lambda: _one_sided(_stat(0.0, 0.1)), fired=_verdict_is("under"),
               silent=_verdict_is("agree")),

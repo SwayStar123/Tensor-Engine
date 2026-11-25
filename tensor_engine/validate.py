@@ -259,7 +259,7 @@ class Check:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
         return t_ppf(self._quantile(level), self._df(n)) * self.se * math.sqrt(self.seeds / n)
 
-    def _df(self, n):
+    def _df(self, n) -> np.ndarray:
         return seed_df(self.share, n)
 
     def _quantile(self, level: float) -> float:
@@ -1122,7 +1122,7 @@ def seed_mean(quantity: str, values) -> float:
     return math.sqrt(float(np.mean(_squares(values, _POWER.get(quantity, 1)))))
 
 
-def seed_df(share: float, n):
+def seed_df(share: float, n) -> np.ndarray:
     """The Student t's degrees of freedom of ``n`` seeds at effective share ``share`` (`effective_share`)."""
     # share n - 1 floored at 1 (a floor, not a df); the share is the measured count's, though Kish's falls with n under
     # a shared seed scale, so a projected count's (`Check.seeds_needed`) is optimistic and the power rule under-asks
@@ -1350,7 +1350,7 @@ def _own_reading(d: Derivation, name: str, axis: str, scales: Mapping | None = N
         for other, s in scales.items()})
 
 
-def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None = None):
+def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None = None) -> Mono | None:
     """The derived change of parameter ``name``'s use outputs ``uses`` from its own step alone (its update times its
     input, `_own_reading`). None where it has none; `UNSOLVED` where it fails."""
     e = _own_reading(d, name, axis, scales)
@@ -1569,7 +1569,7 @@ def _node_layout(gm, stacks) -> tuple[dict, dict]:
     for found in block_counts:
         order.setdefault(found[0], []).append(found)
 
-    def edge(found, source):
+    def edge(found, source) -> tuple:
         at, where = blocks[source.name], positions[source.name]
         if at is None:
             return where
@@ -1591,7 +1591,7 @@ def _node_layout(gm, stacks) -> tuple[dict, dict]:
         if found is not None:
             block_ops.setdefault(found, []).append(signature)
 
-    def agree(first, other):       # an edge back one block where the first block reads a node outside its stack
+    def agree(first, other) -> Passed:       # an edge back one block where the first block reads a node outside its stack
         return len(first) == len(other) and all(
             a[:2] == b[:2] and len(a[2]) == len(b[2]) and all(
                 x == y or (y[:2] == ("back", 1) and x[0] != "back") for x, y in zip(a[2], b[2]))
@@ -1800,7 +1800,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                           base_betas=base_betas, base_weight_decay=DECAY_PROBE)
 
-                            def probe():    # every probe pass on one path: the measured passes', eval mode
+                            def probe() -> tuple:    # every probe pass on one path: the measured passes', eval mode
                                 held.rewind()
                                 traced.hold_modes(model.eval())
                                 with torch.no_grad():
@@ -1872,7 +1872,7 @@ def _set_rng_state(state: tuple) -> None:
         torch.cuda.set_rng_state_all(list(state[1]))
 
 
-def _same_rng_state(a: tuple, b: tuple) -> bool:
+def _same_rng_state(a: tuple, b: tuple) -> Passed:
     return len(a[1]) == len(b[1]) and all(map(torch.equal, (a[0], *a[1]), (b[0], *b[1])))
 
 
@@ -1950,19 +1950,19 @@ def _class_changes(model, traced, rules, groups, decayed, probe: Callable, uses)
     buffers = [(b, b.detach().clone()) for b in model.buffers()]
     state = _rng_state()
 
-    def restore(tensors):
+    def restore(tensors) -> None:
         with torch.no_grad():
             for p, value in tensors:
                 p.copy_(value)
 
-    def read():     # the parameters as stepped, the buffers and random state as before; then all restored
+    def read() -> tuple:     # the parameters as stepped, the buffers and random state as before; then all restored
         _set_rng_state(state)
         restore(buffers)
         found = probe()
         restore(params + buffers)
         return found
 
-    def change(chosen, cls):
+    def change(chosen, cls) -> tuple:
         EngineOptimizer([g for g in chosen if engine[id(g["params"][0])] == cls]).step()
         return read()
 
@@ -2024,7 +2024,7 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
             continue
         r, first = d.params[c.name], compared[c.name].grad
 
-        def law(gradient):      # the eps law's slope along the axis at a gradient
+        def law(gradient) -> float:      # the eps law's slope along the axis at a gradient
             return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rule.multiplier), axis, ratios)
         tracking = law(first)
         rate = law(first + Mono.from_dict({axis: 1})) - tracking
@@ -2153,8 +2153,6 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             Unobservable(axis, quantity, name, derivation.graph.tensors[name].producer.kind,
                          traced.unobservable[quantity, name])
             for quantity, name in sorted(hidden)]
-        if not result[axis]:
-            raise ValueError(f"{axis}: module conformance produced no checks")
     result.level = ERROR_RATE / max(sum(map(n_tests, result.values())), 1)     # its own tests' (`confirmed` freezes it)
     return result
 

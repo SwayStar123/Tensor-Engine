@@ -13,6 +13,7 @@ from tensor_engine import solve
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.calculus import MUON, Chain, Elementwise
 from tensor_engine.codegen import generate
+from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
@@ -48,6 +49,17 @@ def _undetermined():
 def _groups(rules):
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1, "batch": 1, "tokens": 1},
                         1.0, 1e-8, base_betas=(0.9, 0.99))
+
+
+RUN = DecayRun(1e-2, 0.1, 40)
+
+
+def _run_chosen(reading=DecayReading.HORIZON, base_steps=RUN.steps):
+    """Groups of W_h1 whose decay reading ``RUN`` chose (`run_record`), at base lr, decay and ``base_steps``."""
+    rule = replace(_adam()[1]["W_h1"], decided=(run_record(RUN),), decay_reading=reading)
+    return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                        {"width": 1, "batch": 1, "tokens": 1}, RUN.lr, 1e-8, base_betas=(0.9, 0.99),
+                        base_weight_decay=RUN.weight_decay, base_steps=base_steps)
 
 
 @functools.cache
@@ -234,7 +246,9 @@ PLANTS = {
         Plant(fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
-          for rule, call, error in GROUP_FAULTS.values())),
+          for rule, call, error in GROUP_FAULTS.values()),
+        Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
+        Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError)),
     "tensor_engine.parameterization:rule_for": Plant(
         fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
         clean=lambda: _groups(_adam()[1]), raises=DerivationError),

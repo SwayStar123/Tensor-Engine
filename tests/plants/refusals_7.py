@@ -15,7 +15,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive, derive_for
-from tensor_engine.assumptions import DataLaw
+from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
@@ -81,24 +81,24 @@ def _capped(cap: float) -> Check:
 
 
 class _Residual(nn.Module):
-    def __init__(self, relu: bool = False):
+    def __init__(self):
         super().__init__()
-        self.lin = nn.Sequential(nn.Linear(4, 4), *[nn.ReLU()] * relu)
+        self.lin = nn.Linear(4, 4)
 
     def forward(self, x):
         return x + self.lin(x)
 
 
 class _Blocks(nn.Module):
-    """Two blocks of a stack: residual (``kind`` "residual"), plain maps ("plain"), of different ops ("mixed");
-    returning a pair of different (batch, positions) ("pair") or a non-tensor ("int")."""
+    """Two blocks of a stack: residual (``kind`` "residual") or plain maps ("plain"); returning a pair of different
+    (batch, positions) ("pair") or a non-tensor ("int")."""
 
     def __init__(self, kind: str):
         super().__init__()
         self.kind = kind
         plain = nn.Sequential(nn.Linear(4, 4))
         self.blocks = nn.ModuleList([plain, nn.Sequential(nn.Linear(4, 4))] if kind == "plain" else
-                                    [_Residual(), _Residual(relu=kind == "mixed")])
+                                    [_Residual(), _Residual()])
 
     def forward(self, x):
         for block in self.blocks:
@@ -112,7 +112,8 @@ ROLES = ("batch", "pos", "feature")
 
 
 def _recorder(kind: str = "residual") -> _ModuleRecorder:
-    recorder = _ModuleRecorder(_Blocks(kind), (BATCH_X,), STACKS)
+    recorder = _ModuleRecorder(_symbolic_trace(_Blocks(kind), (BATCH_X,)),
+                               SimpleNamespace(stack_outside=STACKS, stream_carried={}))
     recorder.run(BATCH_X)
     return recorder
 
@@ -215,8 +216,9 @@ def _shifted():
 
 
 def _module_measured(fault: str | None):
-    """`_module_measure` of `ShiftedActivation`; ``fault`` "unstepped": its derivation declares the stepped ``up``
-    unstepped; "recording": the after-step recording holds one value more."""
+    """`_module_measure` of `ShiftedActivation` at two widths; ``fault`` "unstepped": its derivation declares the
+    stepped ``up`` unstepped; "recording": the after-step recording holds one value more; "null": the derivation calls
+    a block of ``up`` null, which no stack holds."""
     traced, d = _shifted()
     rules = parameterize(d, ADAM)
     real = V._recorded_values
@@ -224,10 +226,12 @@ def _module_measured(fault: str | None):
     def grown(recorder, name, position, role=None):
         xs = real(recorder, name, position, role)
         return xs if xs[0].requires_grad else [*xs, xs[0]]
-    with mock.patch.object(V, "_recorded_values", grown) if fault == "recording" else contextlib.nullcontext():
+    patches = {"recording": ("_recorded_values", grown),
+               "null": ("null_blocks", lambda graph, zero: {("param", "up.weight"): (True,)})}
+    with mock.patch.object(V, *patches[fault]) if fault in patches else contextlib.nullcontext():
         return V._module_measure(ShiftedActivation, EXAMPLE, traced,
                                  replace(d, unstepped={"up.weight": ()}) if fault == "unstepped" else d, rules, ADAM,
-                                 "width", (1,), base_lr=1e-3, base_eps=1e-8, base_betas=(0.9, 0.99), seeds=1,
+                                 "width", (1, 2), base_lr=1e-3, base_eps=1e-8, base_betas=(0.9, 0.99), seeds=1,
                                  steps=1, device="cpu", stack_sizes={})
 
 
@@ -242,7 +246,7 @@ VALIDATE = {
         (replace(AT, se=math.nan), 0.1), (AT, 0.0), (AT, 1e-15)]),
     "tensor_engine.validate:Deviation.__post_init__": guards(lambda kw: _deviation(**kw), ({"offset": -0.1},), [
         ({"side": "both"},), ({"derived": True},), ({"offset": -0.1, "cap": 0.1},), ({"offset": 0.1},),
-        ({"cap": -0.1},)]),
+        ({"cap": -0.1},), ({"premises": (DENSE_GRADIENT_SUPPORT,)},)]),
     "tensor_engine.validate:GradientPass.contribution": Plant(lambda: _contribution(None),
                                                               lambda: _contribution(torch.ones(2)), raises=ValueError),
     "tensor_engine.validate:UserModule._nodes": Plant(lambda: _nodes_of("output", ROLES), lambda: _nodes_of("x", ROLES),
@@ -263,10 +267,8 @@ VALIDATE = {
         lambda seq: V._mean(SimpleNamespace(loss_inputs=(_tensor(1),) * 2),
                             [torch.ones(2, 3, 4), torch.ones(2, seq, 4)],
                             2, lambda t, y: y.sum()), (3,), [(5,)], U),
-    "tensor_engine.validate:_module_measure": guards(_module_measured, (None,), [("unstepped",), ("recording",)]),
-    "tensor_engine.validate:_node_positions": guards(
-        lambda kind: V._node_positions(_symbolic_trace(_Blocks(kind), (BATCH_X,)), STACKS), ("residual",),
-        [("mixed",)], U),
+    "tensor_engine.validate:_module_measure": guards(_module_measured, (None,), {
+        ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
     "tensor_engine.validate:_objective": guards(
         lambda dims, targets: V._objective(_tensor(dims), torch.ones(2, 3, 5), targets, 2), (1, None),
         [(2, None), (1, torch.zeros(2, dtype=torch.long))], (U, ValueError)),
@@ -696,7 +698,7 @@ def _shrunk_coverage(shrunk: bool):
 ABOVE = {"holds": "above", "kind": "sum"}
 CROSSOVER = {
     "tensor_engine.crossover:Crossover.__post_init__": guards(lambda kw: _crossover(**kw), ({},), [
-        ({"holds": "sideways"},), ({"regime": "bogus"},), ({"kind": "sum"},)]),
+        ({"holds": "sideways"},), ({"regime": "bogus"},), ({"kind": "sum"},), ({"span": (0.0, 1.0)},)]),
     "tensor_engine.crossover:Crossover.applies": guards(lambda step: _crossover().applies(step), (1,), [(0,)]),
     "tensor_engine.crossover:Crossover.min_ratio": guards(
         lambda leading: _crossover(**ABOVE, leading=Fraction(leading), dropped=Fraction(0)).min_ratio(0.1), (1,),

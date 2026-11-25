@@ -238,9 +238,15 @@ def _accumulated(gain):
     return _error("y", Accumulation("sum", n, gain), BF16, Rounding.NEAREST, None)
 
 
+def _quintic(steps, s, t) -> float:
+    """The quintic divided difference at the claim's (3, -4, 1.5): ``1e100`` overflows a power, ``1e77`` a sum."""
+    return quintic_divided_difference({"ns_a": 3.0, "ns_b": -4.0, "ns_c": 1.5}, steps=steps, s=s, t=t)
+
+
 NUMERIC = {
     "tensor_engine.claims.step_constants:quintic_divided_difference": guards(
-        quintic_divided_difference, (3.0, -4.0, 1.5, 2, 0.5, 0.5), [(3.0, -4.0, 1.5, 2, 0.5, -0.5)]),
+        _quintic, (2, 0.5, 0.5), [(-1, 0.5, 0.5), (2, math.nan, 0.5), (2, 0.5, -0.5), (1, 1e100, 1e100),
+                                  (1, 1e77, 1e77)]),
     "tensor_engine.precision.accumulation:_error": guards(_accumulated, (n / 2,), [(n * 2,)]),
     "tensor_engine.primitives.dependence:copies": guards(
         lambda fn: copies(fn, [(5,)]), (lambda xs: xs[0].flip(0),), [(lambda xs: xs[0].sort().values,)]),
@@ -383,7 +389,7 @@ TRACED = {
     "conv": (lambda w: (w, 3), lambda w: (3, 8, w), "BTF", "weight", None),
     "conv_buffer": (lambda w: (w, 3), lambda w: (3, 8, w), "BTF", "table", None),
     "conv_layout": (lambda w: (8, 3), lambda w: (3, w, 8), "BFT", "weight", None),
-    "conv_split": (lambda w: (2, w // 2, 3), lambda w: (3, 8, w), "BTF", "weight", None),
+    "conv_split": (lambda w: (w // 2, 3), lambda w: (3, 8, 2, w // 2), "BTFF", "weight", None),
 }
 
 

@@ -1016,7 +1016,8 @@ PLANTS = {
                   lambda: _deep({"depth": (2, 3)}, lambda width, depth: _Deep(width, depth, special=True)),
                   lambda: _deep({"depth": (1, 2), "repeats": (1, 2)}, _Deep),
                   lambda: _block(lambda self, y: F.pad(y, (True, False))),
-                  lambda: _stack(_Unparameterized)), _block),
+                  lambda: _stack(_Unparameterized), lambda: _block(free={"ghost": ("a",)})),
+                 _block),
         *_faults((lambda: _based(width=3), lambda: _based(batch=0)), _block, ValueError)),
     "tensor_engine.frontend:_rotary_candidates": _faults(
         (lambda: _built(lambda width: _Rotary(width, tables=(torch.cos, lambda e: torch.sin(2 * e)))),),
