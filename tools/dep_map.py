@@ -66,7 +66,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path[0] = str(ROOT)     # this checkout, as `python -m pytest` from it sees it
 
-from _pytest.config.findpaths import load_config_dict_from_file  # noqa: E402
+from _pytest.config.findpaths import load_config_dict_from_file  # noqa: E402  (pytest's own; its version is in `environment`)
 from tests.child_process import cores  # noqa: E402
 from tools import test_select  # noqa: E402
 
@@ -104,13 +104,20 @@ KIND_QUERIES = frozenset({"exists", "lexists", "_lexists", "isfile", "isdir", "i
                           "is_file", "is_dir", "is_symlink", "is_mount", "is_junction", "realpath"})
 
 
-def suite_config(root: Path = ROOT) -> list[str]:
-    """pytest options reading only the suite's tracked configuration, as a fresh checkout does: the first tracked file
-    in `CONFIGS` holding a pytest section, else none; an untracked or ignored one is not read."""
-    tracked = set(git(root, "ls-files", *CONFIGS).split())  # test-select: configuration names only
-    found = next((name for name in CONFIGS if name in tracked and load_config_dict_from_file(root / name) is not None),
-                 None)
-    return ["-c", str(root / found) if found else os.devnull, "--rootdir", str(root)]
+def suite_config(arg: str, root: Path = ROOT) -> list[str]:
+    """pytest options reading only the tracked configuration a fresh checkout's `pytest ARG` reads (`locate_config`
+    over tracked files: from ARG up to ``root``, the first file in `CONFIGS` holding a pytest section, else the first
+    pyproject.toml, which only roots the run); an untracked or ignored one is not read."""
+    tracked = set(git(root, "ls-files", *(f"*{name}" for name in CONFIGS)).split())  # test-select: config names only
+    rooting = None
+    for base in (PurePosixPath(arg), *PurePosixPath(arg).parents):
+        for name in CONFIGS:
+            if (path := (base / name).as_posix()) in tracked:
+                if load_config_dict_from_file(root / path) is not None:
+                    return ["-c", str(root / path), "--rootdir", str(root / base)]
+                if name == "pyproject.toml" and rooting is None:
+                    rooting = base
+    return ["-c", os.devnull, "--rootdir", str(root / (rooting or ""))]
 
 
 def threads(workers: int) -> str | None:
@@ -181,8 +188,8 @@ class Recorder:
         self.building = False
         self.recording = True
         self.running = False    # pytest's own reads, probes and listings before its test loop decide collection
-        self.tops = {path.stem if path.suffix == ".py" else path.name  # test-select: names only (namespace ones too)
-                     for path in ROOT.iterdir() if path.suffix == ".py" or path.is_dir()}
+        self.tops = {PurePosixPath(path).parts[0].removesuffix(".py")  # tracked top-level names (namespace ones too)
+                     for path in git(ROOT, "ls-files").splitlines()}  # test-select: names only, before recording
         for module in list(sys.modules.values()):     # imported before recording (by this script): their `<module>` ran
             if (file := repository_file(getattr(module, "__file__", None))) not in (None, OWN):
                 self.found["functions"].add(f"{file}:<module>")
@@ -642,7 +649,7 @@ def collection(out: str):
     each file's recording imports them, in collection order around its own, so it starts from that worker's state."""
     start, plugin = time.monotonic(), Collection()
     pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: test modules
-                 *suite_config(), "tests"], plugins=[plugin])
+                 *suite_config("tests"), "tests"], plugins=[plugin])
     Path(out).write_text(json.dumps({"seconds": round(time.monotonic() - start, 1), "flagged": plugin.flagged}))
 
 
@@ -700,7 +707,7 @@ class Inventory:
 
 
 def child(out: str, file: str, basetemp: str):
-    config = suite_config()     # before recording: its `git` is no test's
+    config = suite_config(file)     # before recording: its `git` is no test's
     recorder, inventory = Recorder(), Inventory()
     flagged = list(filter(None, os.environ.get(PREIMPORT, "").split(",")))
     status = pytest.main([file, "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: this child's file
@@ -717,7 +724,7 @@ def plain_items(file: str, env: dict) -> list[str]:
     """The node ids a plain `--collect-only -q` of ``file`` under the tracked configuration lists (all markers;
     `--replicas` at its default, which `Inventory` checks is full)."""
     command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:xdist",  # test-select: this file
-               "-p", "no:cacheprovider", *suite_config(), file]
+               "-p", "no:cacheprovider", *suite_config(file), file]
     listed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env).stdout
     return sorted(line for line in listed.splitlines() if re.match(r"[^\s:]+\.py::", line))
 
@@ -751,8 +758,10 @@ def weighted_parts(files: list[str], count: int) -> list[list[str]]:
 def record(out: str, jobs: int, workers: int, part: str | None, files: list[str] | None):
     if git(ROOT, "status", "--porcelain", "--untracked-files=no"):
         sys.exit("dep_map record: needs a clean tree (the map is keyed by HEAD)")
-    if "PYTEST_ADDOPTS" in os.environ:
-        sys.exit("dep_map record: PYTEST_ADDOPTS is set (the map is the unrestricted suite's)")
+    if steering := [name for name in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS") if name in os.environ]:
+        sys.exit(f"dep_map record: {steering} set (the map is the unrestricted suite's)")
+    if untracked := git(ROOT, "ls-files", "--others", "*conftest.py"):  # test-select: conftest names only
+        sys.exit(f"dep_map record: an untracked or ignored conftest would steer it: {untracked.split()}")
     status = git(ROOT, "status", "--porcelain")
     if part is not None:
         index, count = map(int, part.split("/"))

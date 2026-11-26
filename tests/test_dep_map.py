@@ -349,6 +349,25 @@ def test_a_rename_is_a_write_and_a_recording_that_changes_the_tree_is_refused(tm
                                                                                                  "data/b.txt", "data/c.txt"]
 
 
+def test_the_suite_configuration_is_the_tracked_one_a_fresh_checkouts_pytest_finds(tmp_path):
+    """From the argument up: a section-less file skipped, a nested one first, an untracked one unread; a section-less
+    pyproject.toml only roots the run."""
+    files = {"tools/__init__.py": "", "pyproject.toml": "[tool.pytest.ini_options]\n", "tests/pytest.ini": "[pytest]\n",
+             "box/tox.ini": "[other]\n", "box/setup.cfg": "[tool:pytest]\n", "bare/pyproject.toml": "[x]\n"}
+    root = built(tmp_path, files)
+    git(root, "init", "-q")
+    git(root, "add", ".")
+    (root / "tests/sub").mkdir()
+    (root / "tests/sub/pytest.ini").write_text("[pytest]\n")
+    assert dep_map.suite_config("tests/sub/test_x.py", root) == ["-c", str(root / "tests/pytest.ini"), "--rootdir",
+                                                                 str(root / "tests")]
+    assert dep_map.suite_config("box/test_x.py", root) == ["-c", str(root / "box/setup.cfg"), "--rootdir",
+                                                           str(root / "box")]
+    assert dep_map.suite_config("bare/test_x.py", root) == ["-c", str(root / "pyproject.toml"), "--rootdir", str(root)]
+    git(root, "rm", "-q", "--cached", "pyproject.toml")
+    assert dep_map.suite_config("bare/test_x.py", root) == ["-c", os.devnull, "--rootdir", str(root / "bare")]
+
+
 def test_a_narrowed_recording_a_pass_without_a_call_phase_or_items_not_a_plain_collections_are_refused(tmp_path):
     """Under the tracked configuration only: an untracked one narrowing the recording and its reference alike is not
     read."""
@@ -371,7 +390,11 @@ def test_a_narrowed_recording_a_pass_without_a_call_phase_or_items_not_a_plain_c
         (root / "pyproject.toml").write_text(f'[tool.pytest.ini_options]\naddopts = "{addopts}"\n')
         git(root, "commit", "-qam", addopts or "plain")
     assert record("tests/test_plain.py").returncode == 0
-    assert "PYTEST_ADDOPTS is set" in record("tests/test_plain.py", PYTEST_ADDOPTS="-k plain").stderr
+    assert "['PYTEST_ADDOPTS'] set" in record("tests/test_plain.py", PYTEST_ADDOPTS="-k plain").stderr
+    assert "['PYTEST_PLUGINS'] set" in record("tests/test_plain.py", PYTEST_PLUGINS="pkg").stderr
+    (root / "tests/conftest.py").write_text("collect_ignore = ['test_kept.py']\n")     # untracked
+    assert "untracked or ignored conftest would steer it: ['tests/conftest.py']" in record("tests/test_plain.py").stderr
+    (root / "tests/conftest.py").unlink()
     (root / "pytest.ini").write_text("[pytest]\npython_functions = test_kept\n")     # untracked
     assert record("tests/test_kept.py").returncode == 0
     assert read_map(tmp_path / "map.json")["files"]["tests/test_kept.py"]["status"] == pytest.ExitCode.TESTS_FAILED
