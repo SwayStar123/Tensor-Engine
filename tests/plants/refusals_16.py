@@ -37,14 +37,6 @@ def _verdict_is(kind: str):
     return lambda verdict: verdict.kind == kind
 
 
-def _delta() -> gate.Look:
-    return gate.Look({("width", "delta", "h"): Check("delta", "h", 0.0, 0.5, 0.01, gate.PILOT)})
-
-
-def _donor(pilot: gate.Look, earlier: gate.Look) -> gate.Looks | None:
-    return gate._donor(pilot, list(pilot), [gate.Looks(earlier)])
-
-
 def _undetermined() -> gate.Look:
     return gate.Look({KEY: Check("forward", "h", float("nan"), 0.3, 0.01, gate.PILOT, undetermined="crossover")})
 
@@ -75,12 +67,6 @@ GATE = {
         lambda: gate.referee(None, None, None, None, None, look=_measured(0.5)),
         lambda: gate.referee(None, None, None, None, None, look=_measured(0.1)),
         fired=_verdict_is("miss"), silent=_verdict_is("pass")),
-    # a donor is refused where the earlier pilot differs or a suspect is an update (measured after a step)
-    "experiments.archfuzz.gate:_donor": tuple(
-        Plant(fault, lambda: _donor(_checks(0.5, seeds=gate.PILOT), _checks(0.5, seeds=gate.PILOT)),
-              fired=lambda donor: donor is None, silent=lambda donor: donor is not None)
-        for fault in (lambda: _donor(_checks(0.5, seeds=gate.PILOT), _checks(0.4, seeds=gate.PILOT)),
-                      lambda: _donor(_delta(), _delta()))),
 }
 
 

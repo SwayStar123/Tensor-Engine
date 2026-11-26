@@ -23,6 +23,7 @@ shrinks every weight, `sink_shrink`). Refused: a drawn sink, keys or values corr
 """
 from __future__ import annotations
 
+from ..objectives import CROSS_ENTROPY
 from dataclasses import replace
 
 import numpy as np
@@ -356,7 +357,7 @@ def conformance_graph() -> Graph:
     h = g.linear(g.input("x", feats, encoding=DENSE), d, "W_in")
     q, k, v = (g.linear(h, (heads, hd), name) for name in ("W_q", "W_k", "W_v"))
     probs = g.sink_softmax(g.contract(q, k, over=hd, name="scores", scale=ONE), "probs", sink="sink", mask="causal")
-    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 

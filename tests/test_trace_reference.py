@@ -40,10 +40,17 @@ class Hourglass(nn.Module):
         return self.W_out(torch.tanh(multiplier(self.split(m), "split_out") + h))
 
 
+def _hourglass(outer: int, inner: int, frozen: tuple[str, ...] = ()) -> Hourglass:
+    model = Hourglass(outer, inner)
+    for name in frozen:
+        getattr(model, name).weight.requires_grad_(False)
+    return model
+
+
 @cache
-def _traced(outer: int, inner: int):
-    traced = trace(Hourglass, lambda model: (torch.randn(8, 4),), None, {"x": "BF"},
-                   axes={"outer": (outer, 2 * outer), "inner": (inner, 2 * inner)})
+def _traced(outer: int, inner: int, frozen: tuple[str, ...] = ()):
+    traced = trace(lambda outer, inner: _hourglass(outer, inner, frozen), lambda model: (torch.randn(8, 4),), None,
+                   {"x": "BF"}, axes={"outer": (outer, 2 * outer), "inner": (inner, 2 * inner)})
     return traced, derive_for(traced.graph, ADAM)
 
 
@@ -105,10 +112,10 @@ def test_param_groups_check_only_the_coefficients_they_read():
         assert _groups(traced, read, C, A)["W_a.weight"]["weight_decay"] == 0.0
         with pytest.raises(refusal, match=r"W_a\.weight\.weight_decay"):
             _groups(traced, read, C, A, base_weight_decay=0.1)
-    model = Hourglass(**C)
-    for name in ("merge", "W_b", "split"):
-        getattr(model, name).weight.requires_grad_(False)
-    assert _groups(traced, rules, C, B, model).keys() == {"W_in.weight", "W_a.weight", "W_out.weight"}
+    frozen, frozen_d = _traced(**A, frozen=("merge", "W_b", "split"))     # the target's trainability is the trace's
+    model = _hourglass(**C, frozen=("merge", "W_b", "split"))
+    unread = {**parameterize(frozen_d, ADAM), "W_b.weight": replace(rules["W_b.weight"], eps=Mono.of(batch=1))}
+    assert _groups(frozen, unread, C, B, model).keys() == {"W_in.weight", "W_a.weight", "W_out.weight"}
 
 
 def test_gauge_multipliers_move_from_the_traced_build():

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..objectives import CROSS_ENTROPY
 from .. import rulelang
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
@@ -100,5 +101,5 @@ def conformance_graph():
     g = Graph()
     width = g.dim("width", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
-    g.loss(g.linear(g.add(h, g.zero(h, "zero"), "with_zero"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.add(h, g.zero(h, "zero"), "with_zero"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g

@@ -38,6 +38,7 @@ from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import DENSE, Graph, Tensor
+from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
@@ -914,7 +915,7 @@ def conformance_graph() -> Graph:
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
     o = g.delta_rule(q, k, v, decay, beta, "o")
     y = g.reshape(o, (hv,), "merge")
-    g.loss(g.linear(y, out, "W_out"))
+    g.loss(g.linear(y, out, "W_out"), CROSS_ENTROPY)
     return g
 
 

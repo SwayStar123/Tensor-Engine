@@ -11,6 +11,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.sde import Undetermined
 from tensor_engine.geometry import PRESETS
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_bridge import param_groups, stream_sides
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -69,15 +70,23 @@ def test_traced_module_trains_with_engine_optimizer_on_the_sphere(optimizer):
         assert torch.allclose(r, start[name], rtol=1e-4), name
 
 
+def frozen_gpt(width, n_layer):
+    """GPT with every block's attention and MLP input projections frozen (a LoRA base)."""
+    model = GPT(width, n_layer=n_layer)
+    for name, p in model.named_parameters():
+        p.requires_grad_(not name.endswith((".c_attn.weight", ".c_fc.weight")))
+    return model
+
+
 def test_frozen_parameters_get_no_group():
     """A frozen weight (requires_grad=False, e.g. a LoRA base) is not optimised: no group, so EngineOptimizer never
-    sees it."""
+    sees it. (Traced frozen as set up: setup refuses a target trained with another frozen set.)"""
     optimizer = PRESETS["hyperp"].optimizer
-    t, rules = traced_gpt(optimizer)
-    model = GPT(64, n_layer=2)
-    frozen = {"h.0.c_attn.weight", "h.1.c_fc.weight"}
-    for name, p in model.named_parameters():
-        p.requires_grad_(name not in frozen)
+    t = trace(lambda w: frozen_gpt(w, 1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    rules = parameterize(derive_for(t.graph, optimizer), optimizer)
+    model = frozen_gpt(64, 2)
+    frozen = {name for name, p in model.named_parameters() if not p.requires_grad}
+    assert frozen == {"h.0.c_attn.weight", "h.0.c_fc.weight", "h.1.c_attn.weight", "h.1.c_fc.weight"}
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
                             base_betas=(0.9, 0.99), reference=t.bases)
     assert {g["name"] for g in groups} == {n for n, _ in model.named_parameters()} - frozen
@@ -280,7 +289,7 @@ def test_base_eps_is_required_where_the_rule_scales_eps():
 
 def test_absolute_batch_and_duration_targets_apply_sde_factors():
     base = {"batch": 8, "tokens": 1_000}
-    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"}, scale_bases=base)
+    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"}, scale_bases=base, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
     model = MLP(64)
     scale = {"width": 64, "batch": 32, "tokens": 8_000}
@@ -296,7 +305,7 @@ def test_absolute_batch_and_duration_targets_apply_sde_factors():
 
 def test_target_scale_rejects_missing_and_unknown_axes():
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"},
-              scale_bases={"batch": 8, "tokens": 1_000})
+              scale_bases={"batch": 8, "tokens": 1_000}, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
     model = MLP(64)
     with pytest.raises(ValueError, match="missing scaling axis 'tokens'"):

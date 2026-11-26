@@ -29,6 +29,7 @@ from tensor_engine.latent import Latent
 from tensor_engine.lp import SearchCertificate
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives import contract, softmax
 from tensor_engine.primitives import pool as pool_module
@@ -329,7 +330,8 @@ def _unequal_rows():
     """The shared-input pool read out at every other position: unequal per-row output gradient variances."""
     graph = pool_graph(shared=True, zero_logits=True)
     logits = graph.loss_inputs.pop()
-    graph.loss(graph.slice(logits, logits.dims, "strided", position_index=(1, slice(0, None, 2))))
+    graph.loss(graph.slice(logits, logits.dims, "strided", position_index=(1, slice(0, None, 2))),
+               graph.objectives.pop(logits))
     return graph
 
 
@@ -395,7 +397,7 @@ def _sinkhorn_graph(n: int = 2, extra: bool = False) -> Graph:
     rows = g.dim("n", base_size=n)
     logits = g.linear(g.input("x", g.dim("d", width=1), encoding="dense"),
                       (g.dim("k", base_size=2), rows, rows) if extra else (rows, rows), "W")
-    g.loss(g.linear(g.sinkhorn(logits, rows, rows, "s"), g.dim("classes"), "head"))
+    g.loss(g.linear(g.sinkhorn(logits, rows, rows, "s"), g.dim("classes"), "head"), CROSS_ENTROPY)
     return g
 
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..objectives import CROSS_ENTROPY
 from .. import rulelang
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
@@ -140,7 +141,7 @@ class StopGradient(Primitive):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         base = {"feats": 16, "d": 32, "probe": 8, "classes": 8}
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
-                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", powered_seeds(12))))
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", powered_seeds(16))))
 
 
 def conformance_graph() -> Graph:
@@ -149,9 +150,9 @@ def conformance_graph() -> Graph:
     g = Graph()
     feats, d, probe = g.dim("feats"), g.dim("d", width=1), g.dim("probe")
     h = g.act(g.linear(g.input("x", feats, encoding=DENSE), d, "W_in"), "relu", "h")
-    g.loss(g.linear(g.linear(h, d, "W_hidden"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.linear(h, d, "W_hidden"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     g.loss(g.linear(g.act(g.linear(g.stop_gradient(h, "h_detached"), d, "W_probe"), "relu", "probe_h"), probe,
-                    "W_probe_out"))
+                    "W_probe_out"), CROSS_ENTROPY)
     return g
 
 

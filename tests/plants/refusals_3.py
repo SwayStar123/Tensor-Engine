@@ -30,6 +30,7 @@ from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count, Graph, Reduction
 from tensor_engine.lp import FeasibleRows, Inexact
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import ParamNorm, param_geometry
 from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, ParametricAtlas, ParametricFamily,
@@ -83,9 +84,8 @@ TORCH_OPS = {
         (ValueError, ValueError, UnsupportedMeasurementError, ValueError))),
     "tensor_engine.torch_ops:_one_hot_ids": guards(torch_ops._one_hot_ids, (torch.eye(3),), [(torch.ones(3, 3),)],
                                                    UnsupportedMeasurementError),
-    "tensor_engine.torch_ops:convolution": guards(
-        torch_ops.convolution, (torch.ones(1, 2, 5), torch.ones(3, 2, 3), 1.0, (3,)),
-        [(torch.ones(1, 2, 5), torch.ones(3, 2, 3), 1.0, (3,), 1, 0, 1, 1, "reflect")]),
+    "tensor_engine.torch_ops:_pre_padded": guards(torch_ops._pre_padded, (torch.ones(1, 2, 5), 0, "reflect", (1, 1)),
+                                                  [(torch.ones(1, 2, 5), 0, "reflect", None)]),
     "tensor_engine.torch_ops:indexed_bias": guards(torch_ops.indexed_bias, (X, torch.ones(2, 4), [[0, 1, -1]] * 3),
                                                    [(X, torch.ones(2, 4), [[0, 1]] * 3)]),
     "tensor_engine.torch_ops:norm": guards(
@@ -206,7 +206,7 @@ _DRAWN = torch.randn(2, 4, 3, generator=torch.Generator().manual_seed(0), dtype=
 def _formed(count: int):
     quantities = ((None, "formed"),) * count
     with mock.patch.object(Dual, "damped_quantities", property(lambda self: quantities)):
-        return Dual(kind="columns")._own_formed(_use("columns"))
+        return Dual(kind="columns", uses=(_use("columns"),))._own_damping(_use("columns"))
 
 
 def _uses(*uses) -> Dual:
@@ -217,7 +217,7 @@ DUAL = {
     "tensor_engine.dual:Dual.__post_init__": guards(Dual, ("sign",), [("frobenius",)]),
     "tensor_engine.dual:Dual.resolved": guards(_resolved, ("auto",), [("auto", True), ("sign",)],
                                                DerivationError),
-    "tensor_engine.dual:Dual._own_formed": guards(_formed, (1,), [(2,)]),
+    "tensor_engine.dual:Dual._own_damping": guards(_formed, (1,), [(2,)]),
     "tensor_engine.dual:Dual.correlation_map": guards(lambda dual: dual().correlation_map(4, 64), (_tied,), [
         (lambda: _tied(solve=True),), (lambda: _uses(_use("columns", HALVES[0]), _use("sign", HALVES[1])),)],
         DerivationError),
@@ -807,7 +807,7 @@ def _pretrained(kind: str):
     h = g.linear(h, d, "W")
     if kind == "multiplier":
         h = g.scale(h, None, "s")
-    g.loss(g.linear(h, d, "W_out"))
+    g.loss(g.linear(h, d, "W_out"), CROSS_ENTROPY)
     g.freeze("s" if kind == "multiplier" else "W_in" if kind == "cut" else "W", pretrained=True)
     return g
 
@@ -846,6 +846,16 @@ def _coupled(real):
     return derive
 
 
+def _admitted(residual: bool = True, init=None):
+    """A stream whose post-norm map follows a residual update (or none), derived under ``init``."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "res", scale=Mono()) if residual else h
+    g.loss(g.linear(g.stream_map(h, g.norm(h, "ln", kind="layer"), "map"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return tensor_engine.derive_for(g, tensor_engine.ADAM, init=init)
+
+
 _FAILED_CHECK = ("_verify_sampled_rules", raiser(solve.CertificateValidationError("planted")))
 
 DERIVE = {
@@ -863,6 +873,8 @@ DERIVE = {
         ("unit_sum",), ("mlp", [("_delta_terms", _minimum_added(solve._delta_terms))]),
         ("mlp", [("_binding_reads", lambda ctx: [Var("F", "planted")])])], (DerivationError, AssertionError,
                                                                            DerivationError)),
+    "tensor_engine.solve:_check_admitted": guards(_admitted, (), [(False,), (True, {"ln": "zero"})],
+                                                  DerivationError),
     "tensor_engine.solve:_pretraining": guards(lambda kind, patches=(): _derive(_pretrained(kind), patches),
                                                ("weight",), [
         ("cut",), *((kind, [("derive", _coupled(solve.derive))]) for kind in ("weight", "multiplier"))],
