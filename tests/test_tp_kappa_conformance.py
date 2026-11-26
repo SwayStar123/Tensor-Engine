@@ -7,20 +7,21 @@ import pytest
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
+from tests import bands
 
-from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, Z,
+from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS,
                                _constant_layer_norm, _model, finite_kappa, limit, mlp, readout)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
     """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) at width ratio 16 lies within the
-    limit's error estimate plus Z of its own standard errors."""
+    limit's error estimate plus z of its own standard errors."""
     graph = mlp()
     for group in ("W_h", "W_out"):
         found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
         kappa, se = finite_kappa(graph, optimizer, MLP_BASE, 16.0, group, range(64))
-        assert abs(kappa - found.kappa) - Z * se <= found.error, (group, kappa, se, found)
+        assert abs(kappa - found.kappa) - bands.z(2) * se <= found.error, (group, kappa, se, found)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
@@ -33,8 +34,8 @@ def test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first
     found = limit(g, optimizer, MLP_BASE, "W", REPLICAS)
     model = _model(g, optimizer, MLP_BASE, 16.0)
     run = executed(model, optimizer, "W", **PROBE, seeds=range(64))
-    assert abs(run.a - found.a) <= Z * math.hypot(run.a_se, found.a_se), (run, found)
-    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
+    assert abs(run.a - found.a) <= bands.z(2) * math.hypot(run.a_se, found.a_se), (run, found)
+    assert abs(run.kappa - found.kappa) - bands.z(2) * run.se <= found.error, (run, found)
 
 
 def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
@@ -47,17 +48,17 @@ def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
     true = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS)
     wrong = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS, rules=planted, ratios={"plant": 4.0})
     ratio = wrong.kappa / true.kappa
-    assert abs(ratio - 4) <= Z * ratio * math.hypot(wrong.se / wrong.kappa, true.se / true.kappa)
+    assert abs(ratio - 4) <= bands.z(2) * ratio * math.hypot(wrong.se / wrong.kappa, true.se / true.kappa)
     kappa, se = finite_kappa(graph, SGD, MLP_BASE, 16.0, "W_h", range(64))
-    assert abs(kappa - wrong.kappa) > Z * math.hypot(se, wrong.se)
+    assert abs(kappa - wrong.kappa) > bands.z(2) * math.hypot(se, wrong.se)
 
 
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
     """The exploit's control: with h added the statistic is Theta(1), and the executed kappa at width ratio 16 lies
-    within the limit's bound plus Z of its own standard errors."""
+    within the limit's bound plus z of its own standard errors."""
     graph = _constant_layer_norm(1)
     (found,) = first_steps(_model(graph, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=REPLICAS,
                            groups={"Z"}).values()
     assert isinstance(found, FirstStep), found
     run = executed(_model(graph, ADAM, CONSTANT_BASE, 16.0), ADAM, "Z", **CONSTANT_PROBE, seeds=range(64))
-    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
+    assert abs(run.kappa - found.kappa) - bands.z(1) * run.se <= found.error, (run, found)

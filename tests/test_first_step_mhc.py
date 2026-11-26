@@ -24,6 +24,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
+from tests import bands
 from tests.first_step_mhc_cases import (BASE, BATCH, CASES, PREDICTED_ZERO, SEED_BLOCK, SEQ, _assert_listed_misses,
                                         _copies, _measured, _misses, _mixed_biased_written, _mixed_copies, _model,
                                         _predict, directed)
@@ -145,7 +146,7 @@ def _executed_share(a, cov, mean, draws=4096, rest=256):
 def test_a_one_source_mix_hands_its_values_the_executed_share(a):
     """`mix.mixed_stream`'s backward over one source into four targets (`hyper_residual`'s write) gives dx the share
     the executed `mix.mix_values` reaches (autograd, 4096 draws, R = 256, the same weight law) up to O(1 / R), within
-    four standard errors; a mutant share sqrt(q) = 1 - a misses."""
+    its derived band; a mutant share sqrt(q) = 1 - a misses."""
     op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
     ctx = SimpleNamespace(size=lambda dim: BASE[dim.name],
                           numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
@@ -157,9 +158,10 @@ def test_a_one_source_mix_hands_its_values_the_executed_share(a):
                                           rest, 1.0)
     _, dx = backward(Stat(1.0, along=Along(0.0, cov), radial=(1 - a) ** 2, projected=True))
     share, se = _executed_share(a, cov, mean, rest=rest)
-    assert share == pytest.approx(dx.radial, abs=4 * se)
+    band = bands.z(2) * se
+    assert share == pytest.approx(dx.radial, abs=band)
     if a:
-        assert share != pytest.approx(1 - a, abs=4 * se)
+        assert share != pytest.approx(1 - a, abs=band)
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():
@@ -232,7 +234,7 @@ def _read_rms(graph, seeds=8):
         torch.manual_seed(seed)
         _, recorded = _gated_model(graph).double()(torch.randint(0, BASE["vocab"], (BATCH, SEQ)), record=True)
         rms.append(float(recorded["read"][0].pow(2).mean().sqrt()))
-    return float(np.mean(rms))
+    return rms
 
 
 def _predicted_read(graph):
@@ -241,12 +243,12 @@ def _predicted_read(graph):
 
 
 def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
-    """Predicted against executed read RMS (width 4x, 8 seeds; budget 5%: the gate's Gaussian pre-activation at
-    finite width). Mutants: an offset whose output's mean is read at half misses; a gain that derives no along is
-    refused."""
+    """Predicted against executed read RMS (width 4x, 8 seeds, within the seeds' band). Mutants: an offset whose
+    output's mean is read at half misses; a gain that derives no along is refused."""
     graph = _gated_read()
-    measured = _read_rms(graph)
-    assert _predicted_read(graph) == pytest.approx(measured, rel=0.05)
+    rms = _read_rms(graph)
+    measured, rel = float(np.mean(rms)), bands.mean_rel(rms, np.mean(rms), tests=2)      # agreement and the offset mutant's miss
+    assert _predicted_read(graph) == pytest.approx(measured, rel=rel)
     offset = type(PRIMITIVES["offset"])
     rule = offset.first_step
 
@@ -254,7 +256,7 @@ def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
         out = rule(self, op, xs, y, sc)
         return dataclasses.replace(out, along=dataclasses.replace(out.along, mean=out.along.mean / 2))
     monkeypatch.setattr(offset, "first_step", halved)
-    assert _predicted_read(graph) != pytest.approx(measured, rel=0.05)
+    assert _predicted_read(graph) != pytest.approx(measured, rel=rel)
     monkeypatch.undo()
     gain = type(PRIMITIVES["gain"])
     gain_rule = gain.first_step
@@ -335,7 +337,7 @@ def _shifted_logits():
 
 def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
     """The shared mean cancels in the row normalisation: the quadrature reads the fluctuation RMS (predicted against
-    executed B RMS, 8 seeds, budget 2%); a mean not derived is refused, not read as zero."""
+    executed B RMS, 8 seeds, within the seeds' band); a mean not derived is refused, not read as zero."""
     graph, base = _shifted_logits(), {**BASE, "nn": 16}
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
@@ -348,7 +350,9 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
         measured.append(float(recorded["B"][0].pow(2).mean()))
     predicted = step_constants(GraphModel(graph, derivation, rules, shape), ADAM, batch=BATCH, seq_len=SEQ,
                                betas=DEFAULT_BETAS)
-    assert predicted.forward["B"][0].rms == pytest.approx(np.sqrt(np.mean(measured)), rel=0.02)
+    # an RMS's relative band is half its mean square's
+    mean = np.mean(measured)
+    assert predicted.forward["B"][0].rms == pytest.approx(np.sqrt(mean), rel=bands.mean_rel(measured, mean) / 2)
     op = graph.tensors["B"].producer
     with pytest.raises(UnsupportedFirstStepError, match="sinkhorn.*mean not derived"):
         PRIMITIVES["sinkhorn"].first_step(op, [Stat(1.0, along=Along())], None, None)

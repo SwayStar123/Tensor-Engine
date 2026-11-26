@@ -41,6 +41,8 @@ from tensor_engine.claims import (HEADS_BACKWARD_IS_GRADIENT, HEADS_FIRST_STEP_A
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
 
+from tests import bands
+
 from .tp_helpers import _limit_exact, _limit_m, _moment
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -580,13 +582,19 @@ def test_init_scores_vanish():
     S, d, H, T = 3, 3, 2, 0
     x, y, tok = _setup(S, d, T, seed=4)
     ap = HeadsProgram(H, S, d, T, x, ETA, y)
-    c, L, z, m = _limit_m(ap.prog(), samples=30_000)
-    ap.m = m
+    sets = np.array([_limit_m(ap.prog(), samples=30_000, seed=s)[3] for s in range(8)])    # independent Monte Carlo
+    tests = 2 * H * S * (S + 1) // 2                        # every score and every causal weight
     for h in range(H):
         for p in range(S):
+            weights = []
+            for m in sets:
+                ap.m = m
+                weights.append(ap.pw(h, 0, p)[: p + 1])
+            weights = np.array(weights)
             for q in range(p + 1):
-                assert abs(m[ap.idx[("sc", h, 0, p, q)]]) < 0.08, (h, p, q)
-            assert np.allclose(ap.pw(h, 0, p)[: p + 1], 1 / (p + 1), atol=0.04)
+                scores = sets[:, ap.idx[("sc", h, 0, p, q)]]
+                assert abs(scores.mean()) <= bands.mean(scores, tests=tests), (h, p, q)
+                assert abs(weights[:, q].mean() - 1 / (p + 1)) <= bands.mean(weights[:, q], tests=tests), (h, p, q)
     rms = []
     for width in (64, 512):
         gen = torch.Generator().manual_seed(900 + width)

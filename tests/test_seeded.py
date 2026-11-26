@@ -26,6 +26,7 @@ from tensor_engine.seeded import (EscapeScaling, NotAPair, blocks, coupling, esc
                                   pair_path, path_reductions, reduction_seed, reductions, reordered_sum_seed,
                                   stochastic_rounding_seed, symmetric_pairs)
 from tensor_engine.update_norms import Clipped, UnitRMS
+from tests import bands
 from tools.desiderata_scan import MODEL_ZOO
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -62,8 +63,10 @@ def test_reseeded_escape_matches_the_rms_of_fresh_seeds_every_step():
     for _ in range(math.floor(target)):
         y = math.exp(lam) * y + seed * rng.normal(size=trials)
     rms = math.sqrt(np.mean(y ** 2))
-    # sqrt(2 / N) relative error on the mean square: 1%; the -1 in the finite geometric sum is ~1e-11
-    assert rms == pytest.approx(math.exp(-lam * (target - math.floor(target))), rel=0.03)
+    # y is Gaussian: the mean square over N draws has relative error sqrt(2 / N), the RMS half of it; the -1 in the
+    # finite geometric sum is ~1e-11
+    assert rms == pytest.approx(math.exp(-lam * (target - math.floor(target))),
+                                rel=bands.second_moment_rel(trials, 3) / 2)
     assert escape_steps(lam, seed) - target == pytest.approx(-0.5 * math.log(-math.expm1(-2 * lam)) / lam)
 
 
@@ -144,7 +147,9 @@ def test_stochastic_seed_matches_executed_rounding():
     for bits in (8, 11):
         u = 2.0 ** -bits
         diff = (rounded(x, bits, rng.random(x.shape)) - rounded(x, bits, rng.random(x.shape))) / x
-        assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(stochastic_rounding_seed(u), rel=0.02)
+        # the RMS's band is half the mean square's, read from the draws (x is iid)
+        seed = stochastic_rounding_seed(u)
+        assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(seed, rel=bands.mean_rel(diff ** 2, seed ** 2, tests=2) / 2)
 
 
 def _linear_chain(stop: bool = False):
@@ -773,8 +778,9 @@ def test_engine_coupling_exponent_matches_the_shipped_coupling():
     _, d = shipped.derived()
     exponent = coupling(d, SGD, "W_1", "W_2")
     assert exponent == Mono()
-    x = {width: np.mean([shipped.saddle(width, seed).coupling for seed in range(3)]) for width in (64, 1024)}
-    assert x[1024] / x[64] == pytest.approx(exponent.value({"width": 16}), rel=0.2)
+    x = {width: [shipped.saddle(width, seed).coupling for seed in range(8)] for width in (64, 1024)}
+    expected = exponent.value({"width": 16})
+    assert np.mean(x[1024]) / np.mean(x[64]) == pytest.approx(expected, rel=bands.ratio_rel(x[1024], x[64], expected))
 
 
 def test_curved_pair_escape_on_the_shipped_path_is_width_free_and_the_null_never_escapes():

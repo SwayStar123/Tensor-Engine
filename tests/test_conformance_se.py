@@ -11,6 +11,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, conformance, fit, module_conformance, seed_mean,
                                     seed_slopes)
+from tests import bands
 from tests.test_conformance import MLP
 from tests.test_module_conformance import EXAMPLE, BiaslessMLP
 
@@ -25,7 +26,7 @@ def test_se_matches_the_monte_carlo_sd_of_the_slope(power):
     sd of the fitted slope over draws.
     The sd of ``R`` slopes is exact to 1/sqrt(2R) and the mean of the draws' variance estimates (S - 1 = 2 degrees of
     freedom) to sqrt(2 / (2R)), so the ratio of sds is within 0.5 sqrt((2 + 2 / (S - 1)) / R) = 0.5 sqrt(3 / R) (1
-    sigma); the test allows 5 of those. It can fire: the other power's reading (a parameter's root halves the log
+    sigma); the band is `bands.z` of those. It can fire: the other power's reading (a parameter's root halves the log
     spread) is off by a factor 2."""
     rng = np.random.default_rng(0)
     other = 3 - power
@@ -37,9 +38,10 @@ def test_se_matches_the_monte_carlo_sd_of_the_slope(power):
         slopes.append(read.slope)
         variances.append(read.se ** 2)
         wrong.append(fit(X, values, other, varying=False).se ** 2)
-    band = 5 * 0.5 * math.sqrt((2 + 2 / (SEEDS - 1)) / REPETITIONS)
+    band = bands.z() * 0.5 * math.sqrt((2 + 2 / (SEEDS - 1)) / REPETITIONS)
     ratio, off_by = (math.sqrt(np.mean(v)) / np.std(slopes, ddof=1) for v in (variances, wrong))
-    assert abs(ratio - 1) < band and abs(off_by - 1) > band, (ratio, off_by)
+    assert abs(ratio - 1) < band, ratio
+    assert abs(off_by - 1) > band, off_by
 
 
 def test_a_varying_copy_count_reads_the_jackknife_of_the_seeds_rms_slope():
@@ -93,10 +95,10 @@ def test_each_reading_is_centred_at_its_level_in_its_regime(entries, scale, vary
     """`seed_slopes`' rule on its two laws (48 seeds, depths 2-8): a row whose pooled copies vary along the axis (one
     Gaussian scalar per block, a gate's gradient) through the seeds' mean square; a row with a seed scale shared across
     the depths (lognormal, log-sd 1 on the mean square) through the paired per-seed slope, which cancels it. Each is
-    centred on the exponent (within 4 of its Monte-Carlo se) and fails the gate at no allowance at ERROR_RATE and at
+    centred on the exponent (`bands.mean`) and fails the gate at no allowance at ERROR_RATE and at
     the split level `SPLIT`; a law one power off fails the gate at SMALL_SIZES in every run."""
     slopes, rates = _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, RUNS, levels=(ERROR_RATE, SPLIT))
-    assert abs(np.mean(slopes) + 2.0) < 4 * np.std(slopes) / math.sqrt(RUNS), np.mean(slopes)
+    assert abs(np.mean(slopes) + 2.0) < bands.mean(slopes, 3), np.mean(slopes)
     assert all(abs(rate - level) < _band(level) for rate, level in zip(rates, (ERROR_RATE, SPLIT))), rates
     off_by_one = _read(lambda rng, n, e: _law(rng, n, e, entries, scale), varying, 200, -1.0, SMALL_SIZES)[1]
     assert off_by_one.tolist() == [1.0]
@@ -131,7 +133,7 @@ def test_the_paired_slope_leaves_its_regime_when_pooled_copies_vary():
     x = np.log(np.array(DEPTHS, dtype=float))
     bias = np.polyfit(x, [special.digamma(L / 2) - math.log(L / 2) for L in DEPTHS], 1)[0] / 2
     slopes, (rate,) = _read(lambda rng, n, e: _law(rng, n, e, True, 0.0), False, 2000)
-    assert abs(np.mean(slopes) + 2.0 - bias) < 4 * np.std(slopes) / math.sqrt(2000) and rate > 0.5, (bias, rate)
+    assert abs(np.mean(slopes) + 2.0 - bias) < bands.mean(slopes) and rate > 0.5, (bias, rate)
 
 
 def test_se_is_not_estimable_from_one_seed():

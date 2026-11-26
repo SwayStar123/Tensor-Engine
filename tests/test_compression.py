@@ -16,6 +16,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from fractions import Fraction as F
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as Fn
@@ -33,12 +34,14 @@ from tensor_engine.primitives.stop_gradient import stop_gradient
 from tensor_engine.provenance import correlated_operands
 from tensor_engine.solve import resolve_assumptions
 
+from . import bands
 from .slope_checks import ratio_check
 
 R = Mono.of(compression=1)
 N = Mono.of(width=1)
 T = Mono.of(seq=1)
 DT = torch.float64
+WEIGHT_DRAWS = 8     # independent weight draws a measured power is averaged over (the batch repeats one draw)
 
 
 class _Ctx:
@@ -1430,18 +1433,19 @@ def test_predicted_rms_runs_through_the_new_primitives():
     assert correlated_operands(g)[0] == []
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-    rms = model.predicted_rms(8)
-    assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
-    # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
-    torch.manual_seed(0)
-    inputs = {"x": torch.randn(64, 8, 32)}
-    _, rec = model(None, record=True, inputs=inputs)
-    measured = rec["kv_pooled"][0].pow(2).mean().sqrt().item()
-    assert abs(rms["kv_pooled"][0] / measured - 1) < 0.15
+    ratios = []
+    for seed in range(WEIGHT_DRAWS):
+        torch.manual_seed(seed)
+        model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+        rms = model.predicted_rms(8)
+        assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
+        # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
+        _, rec = model(None, record=True, inputs={"x": torch.randn(64, 8, 32)})
+        ratios.append(rec["kv_pooled"][0].pow(2).mean().sqrt().item() / rms["kv_pooled"][0])
+    assert abs(np.mean(ratios) - 1) < bands.mean(ratios), ratios
 
 
-def _random_bias_pool(overlap: bool):
+def _random_bias_pool(overlap: bool, seed: int = 0):
     from tensor_engine.torch_model import GraphModel, Shape
     g = Graph()
     d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block")
@@ -1450,30 +1454,37 @@ def _random_bias_pool(overlap: bool):
                     block, "pooled", overlap=overlap, out=(d,) if overlap else None, zero_init=False)
     g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
     derivation = derive_for(g, ADAM)
-    torch.manual_seed(0)
+    torch.manual_seed(seed)
     base = {"feats": 16, "feats2": 16, "d": 256, "d2": 512, "block": 4, "classes": 8}
     return GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, {"width": 1.0}, {}))
+
+
+def _pooled_rms_over_predicted(overlap: bool, positions: int, interior: slice) -> tuple[float, list[float]]:
+    """The prediction and, per weight draw, the executed pooled rms over it (``interior``: the positions read)."""
+    ratios = []
+    for seed in range(WEIGHT_DRAWS):
+        model = _random_bias_pool(overlap, seed)
+        with torch.no_grad():
+            _, rec = model(None, record=True,
+                           inputs={"x": torch.randn(256, positions, 16), "y": torch.randn(256, positions, 16)})
+        predicted = model.predicted_rms(positions)["pooled"][0]
+        ratios.append(rec["pooled"][0][:, interior].pow(2).mean().sqrt().item() / predicted)
+    return predicted, ratios
 
 
 def test_a_random_pooling_bias_widens_the_logits_of_the_prediction():
     """The bias differs between a block's slots and is independent of the zero-init logits: i.i.d. logits of its std, so the
     weights spread and the pooled power rises above the uniform average's (x^2 / n)."""
-    model = _random_bias_pool(overlap=False)
-    with torch.no_grad():
-        _, rec = model(None, record=True, inputs={"x": torch.randn(256, 16, 16), "y": torch.randn(256, 16, 16)})
-    predicted = model.predicted_rms(16)["pooled"][0]
+    predicted, ratios = _pooled_rms_over_predicted(overlap=False, positions=16, interior=slice(None))
     assert predicted > 0.5 * 1.01
-    assert rec["pooled"][0].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
+    assert np.mean(ratios) == pytest.approx(1, abs=bands.mean(ratios))
 
 
 def test_a_random_bias_on_overlapped_pooling_widens_its_2r_logits():
     """With overlap an output pools 2r slots whose bias entries are distinct (the two blocks read its two channel halves):
     i.i.d. logits again, so interior outputs match; the first output (no previous block) pools r and is left out."""
-    model = _random_bias_pool(overlap=True)
-    with torch.no_grad():
-        _, rec = model(None, record=True, inputs={"x": torch.randn(256, 32, 16), "y": torch.randn(256, 32, 16)})
-    predicted = model.predicted_rms(32)["pooled"][0]
-    assert rec["pooled"][0][:, 1:].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
+    _, ratios = _pooled_rms_over_predicted(overlap=True, positions=32, interior=slice(1, None))
+    assert np.mean(ratios) == pytest.approx(1, abs=bands.mean(ratios))
 
 
 # ----- the frontend: a DeepSeek-V4-style compressed-attention block ----------------------------------------------------

@@ -24,6 +24,7 @@ from tensor_engine.claims.recurrence import (AREA, BOUNDED_DECAY_FORWARD, CLAIMS
                                              DELTA_RULE_CONTRACTION, DELTA_RULE_READOUT_MOMENT,
                                              DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL, SHORTCONV_WINDOW)
 from tensor_engine.torch_ops import delta_rule
+from tests import bands
 from tests.patching import patch_claim
 
 F = Fraction
@@ -254,13 +255,13 @@ def test_readout_moment_monte_carlo_ignores_the_values_correlation():
     a = torch.randn(N, T, generator=g, dtype=DT) * scale
     got = (a @ v).pow(2).mean()
     want = (v.pow(2) * scale.pow(2)).sum()
-    assert abs(got / want - 1) < 0.02
+    assert abs(got / want - 1) < bands.second_moment_rel(N, 3)       # a @ v is Gaussian of variance `want`
     assert ((a @ v).pow(2) <= T * (a * v).pow(2).sum(1) + 1e-9).all()        # Cauchy-Schwarz, every draw
 
 
 def test_shared_projection_moment_and_gram_bounds():
     """Keys and values projected from one stream (p26 Thm 9): E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w over
-    independent Gaussian maps (Monte Carlo, within 4 standard errors), and H2 <= w^T (C o C) w <= H1^2 <= r w^T (C o C)
+    independent Gaussian maps (Monte Carlo, within its band), and H2 <= w^T (C o C) w <= H1^2 <= r w^T (C o C)
     w for a Gram of rank r (exact, on every draw)."""
     g = torch.Generator().manual_seed(2)
     T, d, N, sk, sv = 10, 6, 400_000, 0.8, 1.3
@@ -272,7 +273,7 @@ def test_shared_projection_moment_and_gram_bounds():
     values = sv / math.sqrt(d) * torch.randn(N, d, generator=g, dtype=DT) @ x.T
     entry = (w * keys * values).sum(1).pow(2)
     want = sk ** 2 * sv ** 2 * w @ (C * C) @ w
-    assert abs(entry.mean() - want) < 4 * entry.std() / math.sqrt(N)
+    assert abs(entry.mean() - want) < bands.mean(entry.numpy())
     for rank in (1, 3, 6):
         y = torch.randn(T, rank, generator=g, dtype=DT)
         y = y / y.norm(dim=1, keepdim=True)
@@ -321,9 +322,9 @@ def test_window_moment_monte_carlo():
     w = s * torch.randn(N, K, generator=g, dtype=DT)
     common = torch.randn(N, 1, generator=g, dtype=DT)
     u = common + 0.3 * torch.randn(N, K, generator=g, dtype=DT)               # strongly correlated taps' inputs
-    got = (w * u).sum(1).pow(2).mean()
-    want = s * s * u.pow(2).mean(0).sum()
-    assert abs(got / want - 1) < 0.02
+    drawn, conditional = (w * u).sum(1).pow(2), s * s * u.pow(2).sum(1)          # a draw and its second moment given u
+    got, want = drawn.mean(), conditional.mean()
+    assert abs(got / want - 1) < bands.ratio_rel(drawn.numpy(), conditional.numpy(), 1.0)
 
 
 def test_state_bound_on_random_recurrences():

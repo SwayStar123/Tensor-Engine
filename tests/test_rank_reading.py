@@ -465,8 +465,9 @@ def test_a_lifted_crossing_along_rs_own_axis_solves_l_of_r_times_r():
     (above,) = reading.crossovers_at("W")
     ((holds, ratio, constant),) = _two_terms(16, 1, 64, 2, 1, _muon_lift)
     assert (above.holds, above.regime, holds) == ("above", "past step one", "above")
-    assert above.crossover == pytest.approx(ratio, rel=2 ** (1 / 64) - 1)
-    assert above.constant == pytest.approx(constant, rel=1e-2)
+    step = GRID[1] / GRID[0]        # the oracle's grid: the meeting lies within one step below the point it reports
+    assert above.crossover == pytest.approx(ratio, rel=step - 1)
+    assert above.constant == pytest.approx(constant, rel=abs(_muon_lift(16 * ratio / step) / constant - 1))
     x = above.crossover         # the meeting itself, to the bisection's precision
     assert 64 * x * x == pytest.approx(_muon_lift(16 * x) * 16 * x, rel=1e-9)
 

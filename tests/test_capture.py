@@ -28,6 +28,7 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
 from tensor_engine.rules_data import _stated
+from tests import bands
 from tests.patching import patch_claim, without_facts
 
 A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
@@ -190,9 +191,12 @@ def test_a_product_of_shared_factors_has_a_mean_only_for_even_powers():
     rng = np.random.default_rng(0)
     z = rng.standard_normal(2_000_000)
     for k, share in ((2, 1 / 3), (4, 9 / 105)):
-        assert (z ** k).mean() ** 2 / (z ** (2 * k)).mean() == pytest.approx(share, rel=0.05)
+        moment, energy = (z ** k).mean(), (z ** (2 * k)).mean()
+        influence = 2 * z ** k / moment - z ** (2 * k) / energy      # delta-method draws of log (moment^2 / energy)
+        assert moment ** 2 / energy == pytest.approx(share, rel=bands.mean(influence, tests=4))
     skewed = np.exp(z / 2) - math.exp(1 / 8)                    # centred, not symmetric
-    assert abs((skewed ** 3).mean()) > 0.1 and abs((z ** 3).mean()) < 0.01
+    assert abs((skewed ** 3).mean()) > bands.mean(skewed ** 3, tests=4)
+    assert abs((z ** 3).mean()) < bands.mean(z ** 3, tests=4)
     from tensor_engine.exponents import ONE
     g = Graph()
     d = g.dim("d", width=1)
@@ -229,7 +233,9 @@ def test_shared_loss_couples_distinct_gated_projections():
             gate.grad = None
             up.grad = None
     trained = product_mean().item()
-    assert abs(initial) < 0.05
+    # silu(a) b over the antithetic pair (x, -x) is a b / 2 (silu(t) - silu(-t) = t): the mean of 1024 independent
+    # pairs of a product of two independent N(0, 1), over 2
+    assert abs(initial) < bands.gaussian_mean(len(x) // 2, 1 / 2)
     assert trained > 0.1
 
 

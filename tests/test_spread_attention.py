@@ -33,6 +33,7 @@ from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE, SPREAD_ATTENTION_BEYOND_SAMPLE
 from tensor_engine.model_zoo import models as M
+from tests import bands
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.softmax import softmax
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -322,9 +323,9 @@ def _finite_key_bias(keys: int, sigma: float) -> tuple[float, float]:
 def test_gaussian_scores_spread_without_c_over_keys():
     """Per draw: K_eff / k -> e^(-sigma^2) and log(k p_max) = sigma max_k Z - sigma^2 / 2 + (log-normaliser fluctuation,
     O_P(k^-1/2) per draw). The mean over draws has a shift from the limit, the O(1/k) expectation bias of
-    `_finite_key_bias` (remainder O(k^-2)). Each mean is checked within 4 standard errors (sample sd / sqrt(draws), which
+    `_finite_key_bias` (remainder O(k^-2)). Each mean is checked within its `bands.mean` (which
     covers the fluctuation) of its limit plus that shift, and log(k p_max) grows without bound."""
-    gen, draws = torch.Generator().manual_seed(0), 128
+    gen, draws, tests = torch.Generator().manual_seed(0), 128, 8       # 3 widths x 2 means, 2 growth steps
     sigma = math.sqrt(1 - RHO)
     logs = []
     for power in (8, 12, 16):
@@ -336,12 +337,12 @@ def test_gaussian_scores_spread_without_c_over_keys():
         for values, expected, shift in ((1 / p.square().sum(-1) / keys, math.exp(-sigma ** 2), bias[0]),
                                         (torch.log(keys * p.max(-1).values),
                                          sigma * _expected_max(keys) - sigma ** 2 / 2, bias[1])):
-            error = values.std().item() / math.sqrt(draws)
-            assert abs(values.mean().item() - expected - shift) < 4 * error, (keys, values.mean().item(), expected, error)
+            band = bands.mean(values.numpy(), tests)
+            assert abs(values.mean().item() - expected - shift) < band, (keys, values.mean().item(), expected, band)
         logs.append(torch.log(keys * p.max(-1).values))
     for low, high in zip(logs, logs[1:]):
         error = math.sqrt((low.var() + high.var()).item() / draws)
-        assert high.mean().item() - low.mean().item() > 4 * error         # keys p_max grows: no C / keys
+        assert high.mean().item() - low.mean().item() > bands.t(draws - 1, tests) * error     # keys p_max grows: no C / keys
 
 
 def _vjp(scores: torch.Tensor, v: torch.Tensor) -> torch.Tensor:

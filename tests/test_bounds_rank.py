@@ -20,6 +20,7 @@ from tensor_engine.primitives import of
 from tensor_engine.rules import update_gains
 from tensor_engine.update_norms import ADAMUON, PostSecondMoment, SignOrthogonal, UnitRMS
 from tensor_engine.validate import at_measurement
+from tests.slope_null import fresh
 from tests.tp_models import dense_tanh_mlp
 
 
@@ -786,15 +787,16 @@ def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens
     assert all(c.crossover <= min(ratios) for c in d.crossovers_along("width", step=1).get(("delta", "W"), ())
                if c.claim == "rank reading" and c.tensor == "W")
 
-    def delta_error(edit=None) -> float:
+    def delta_error(edit=None, seed_set=0) -> float:
         _, rules, data, executed = measure(d.graph, AUTO_MUON, "width", ratios, base, {"stream": layers}, batch=1,
-                                           seq=tokens, seeds=2, derivation=d, edit_rules=edit)
+                                           seq=tokens, seeds=2, seed_offset=2 * seed_set, derivation=d,
+                                           edit_rules=edit)
         rows = {ratio: {("delta", "W"): row[("delta", "W")]} for ratio, row in data.items()}
         (check,) = compare(d.graph, d, "width", ratios, rows, rules, step=1, first_step=executed.first_step,
                            varying=executed.varying)
         return check.error
 
-    assert abs(delta_error()) < 0.15
+    assert fresh(lambda k: delta_error(seed_set=k), 0.0, None).conforms(0.0)         # the slope's seed-set band
     shift = (entry_at(r.geometry) - full).get("width")       # the full-rank reading's lr over the derived one
 
     def full_rank_lr(rules):

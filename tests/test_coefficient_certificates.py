@@ -19,6 +19,7 @@ from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterization import parameterize
+from tests import bands
 from tests.cached import cache
 from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
 
@@ -861,8 +862,9 @@ def test_gelu_layer_reads_through_a_lower_bound_variance():
     for v in (0.01, 1.0, 25.0):
         z = torch.randn(2_000_000, generator=gen, dtype=torch.float64) * v ** 0.5
         want = (v / (2 * torch.pi)) ** 0.5
-        assert F.gelu(z).abs().mean().item() == pytest.approx(want, rel=5e-3)
-        assert F.silu(z).abs().mean().item() == pytest.approx(want, rel=5e-3)
+        for act in (F.gelu, F.silu):
+            draws = act(z).abs()
+            assert draws.mean().item() == pytest.approx(want, rel=bands.mean_rel(draws.numpy(), want, tests=6))
 
 
 def test_gelu_mlp_uses_the_mean_abs_reading():
@@ -1012,7 +1014,9 @@ def test_norm_backward_reading_matches_autograd(c):
         ms_x, ms_u, ms_dx, abs_dx = _autograd_norm_backward(n, c, seed)
         assert ms_dx <= ms_u / (ms_x + 1e-12)                                    # deterministic, every draw
         assert ms_dx == pytest.approx(ms_u / (ms_x + 1e-12), rel=2.0 / n ** 0.5 + 4.0 / n)
-        assert abs_dx == pytest.approx(math.sqrt(2 * ms_dx / math.pi), rel=0.02)
+        # mean |x| over sqrt(2 mean(x^2) / pi) of n iid Gaussians: relative variance (pi/2 - 3/2) / n (delta method)
+        assert abs_dx == pytest.approx(math.sqrt(2 * ms_dx / math.pi),
+                                       rel=bands.z(tests=3) * math.sqrt((math.pi / 2 - 1.5) / n))
 
 
 def test_norm_backward_needs_both_bounds_of_the_input():

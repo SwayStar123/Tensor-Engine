@@ -25,6 +25,7 @@ import torch
 
 from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, format_table, parameterize, torch_ops
 
+from . import bands
 from .quadrature import normal_nodes
 
 D = torch.float64
@@ -368,9 +369,10 @@ def test_executed_outputs_approach_the_program_limit():
     from .tp_helpers import _limit_m
     P = _params(2, 1, 0.5, 0.7, 0.9, 0.5)
     lay = P["lay"]
-    _, _, _, m = _limit_m(_spec(P), samples=100000, seed=0)
-    lim = np.array([m[lay.iO(t)] for t in range(P["T"] + 1)])
-    assert abs(lim[0]) < 0.02                      # f_0 -> 0: v is independent of the stream
+    runs = [_limit_m(_spec(P), samples=100000, seed=seed)[3] for seed in range(8)]
+    lim = np.array([runs[0][lay.iO(t)] for t in range(P["T"] + 1)])
+    f0 = [m[lay.iO(0)] for m in runs]
+    assert abs(np.mean(f0)) < bands.mean(f0)       # f_0 -> 0: v is independent of the stream
     errs = []
     for n in (50, 200, 800):
         e = []

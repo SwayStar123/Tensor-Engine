@@ -15,6 +15,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.provenance import GRAM_ACROSS_POSITIONS, correlated_operands
 from tensor_engine.torch_model import GraphModel, Shape
+from tests import bands
 from tests.derivation_grid import BASE
 from tools.behaviour_dump import UNIT_GAUGE_OPTIMIZERS, _optimizers
 
@@ -97,8 +98,8 @@ def test_a_pool_whose_values_and_logits_meet_only_across_positions_predicts_its_
 
 @pytest.mark.slow
 def test_the_unit_constant_carries_the_ids_gram_across_positions():
-    """attend's unit constant at width x4 (vocab 32, T = 8): executed RMS 1 within 3 standard errors over 300 seeds; the
-    same constants predicted without the across term (input rho 0) sit more than 5 standard errors away."""
+    """attend's unit constant at width x4 (vocab 32, T = 8): executed RMS 1 within the band of the mean square over 300 seeds; the
+    same constants predicted without the across term (input rho 0) sit outside it."""
     shape = Shape(BASE, {"width": 4.0, "depth": 1.5}, {})
     graph, d = _derived("norm_unit", ADAM)
     rules = parameterize(d, ADAM, UnitInit())
@@ -113,8 +114,8 @@ def test_the_unit_constant_carries_the_ids_gram_across_positions():
         _, rec = executed(tokens, record=True)
         ms.append(float(rec[attn][0].pow(2).mean()))
     ms = torch.tensor(ms, dtype=torch.float64)
-    rms, se = math.sqrt(ms.mean()), float(ms.std()) / math.sqrt(len(ms)) / (2 * math.sqrt(ms.mean()))
+    band = bands.mean(ms.numpy(), tests=2)                    # the mean square's band; the RMS is its monotone image
     without = model.predicted_rms(8, input_rho=0.0)[attn][0]
     assert model.predicted_rms(8)[attn][0] == pytest.approx(1.0)
-    assert abs(rms - 1.0) < 3 * se
-    assert abs(rms - without) > 5 * se
+    assert abs(ms.mean().item() - 1.0) < band
+    assert abs(ms.mean().item() - without ** 2) > band
