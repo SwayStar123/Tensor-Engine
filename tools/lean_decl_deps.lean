@@ -53,8 +53,9 @@
    satisfies. With TE_STATEMENTS_ONLY set
    the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
    Coverage mode (TE_PRIMCHECK_OUT): write resolved dependencies, parametric equation summaries with their
-   axioms, and observable mutation witnesses on TE_PRIMCHECK_CASES queries. The coverage test imports one
-   primcheck per probe because their root `main`s clash.
+   axioms, and observable mutation witnesses on TE_PRIMCHECK_CASES queries, for the declarations coverage reads:
+   the probe's own, the closure of their runtime and proof references, and every certificate candidate. The
+   coverage test imports one primcheck per probe because their root `main`s clash.
 
    Readers tell these apart from declaration lines by their first token. -/
 import TensorEngine
@@ -794,6 +795,8 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
     entries := entries.push (n, env.mainModule)
   -- Equation lemmas (`f.eq_1`) are realized in every module that unfolds `f`: keep one entry per name.
   let mut emitted : NameSet := {}
+  let mut kept : Array (Name × Name × String × ConstantInfo × Expr) := #[]
+  let mut index : Std.HashMap Name Nat := {}
   for (n, mod) in entries do
     if emitted.contains n then continue
     emitted := emitted.insert n
@@ -810,17 +813,37 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
         !isAuxRecursor env n && !isNoConfusion env n && !(← isInstance n) &&
         (← findDeclarationRanges? n).isSome then
       ops := ops.push n.toString
-    let candidate := kind == "theorem" &&
-      info.type.getUsedConstants.any (fun c => (`TensorEngine.Ops).isPrefixOf c)
-    let statement ← if candidate then equationData env info.type else pure Json.null
-    let axioms ← if candidate then
+    index := index.insert n kept.size
+    kept := kept.push (n, mod, kind, info, value)
+  let candidate := fun (kind : String) (info : ConstantInfo) =>
+    kind == "theorem" && info.type.getUsedConstants.any (fun c => (`TensorEngine.Ops).isPrefixOf c)
+  -- Recorded: the closure of the probe's own declarations over runtime and proof references (a superset of every
+  -- closure coverage follows from `main` or `run`), and the certificate candidates, whose references are not followed.
+  let mut bodies : Std.HashMap Name (List Name) := {}
+  let mut pending : Array Name := kept.filterMap fun (n, mod, _) => if mod == env.mainModule then some n else none
+  while !pending.isEmpty do
+    let n := pending.back!
+    pending := pending.pop
+    if bodies.contains n then continue
+    let some i := index[n]? | continue
+    let (_, _, _, _, value) := kept[i]!
+    let body := (← valueConstants value).eraseDups
+    bodies := bodies.insert n body
+    for c in body ++ value.getUsedConstants.toList do
+      if !bodies.contains c then pending := pending.push c
+  for (n, mod, kind, info, value) in kept do
+    if !bodies.contains n && !candidate kind info then continue
+    let statement ← if candidate kind info then equationData env info.type else pure Json.null
+    let axioms ← if candidate kind info then
         pure (toJson ((← collectAxioms n).toList.map toString |>.mergeSort (· < ·)))
       else pure Json.null
-    let type ← if candidate then
+    let type ← if candidate kind info then
         withOptions (fun opts => opts.setBool `pp.fullNames true) do
           pure (toJson (← ppExpr info.type).pretty)
       else pure Json.null
-    let body := (← valueConstants value).eraseDups
+    let body ← match bodies[n]? with
+      | some body => pure body
+      | none => (·.eraseDups) <$> valueConstants value
     runtime := runtime.insert n body.toArray
     declarations := declarations.push <| Json.mkObj [
       ("name", toJson n.toString), ("module", toJson mod.toString), ("kind", toJson kind),
