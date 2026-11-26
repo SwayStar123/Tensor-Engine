@@ -13,7 +13,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import canonical_graph, stack_stream
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.validate import _ModuleRecorder, _node_positions
+from tensor_engine.validate import _HeldObjective, _ModuleRecorder, _node_positions
 
 TOKENS = lambda m: (torch.randn(3, 8, m.a.in_features),)  # noqa: E731
 
@@ -75,13 +75,12 @@ def _body(how):
     return lambda width: _Body(width, how)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-F-1 (merges UD10): module_conformance backpropagates the output sum: rank-one head gradient")
 def test_module_conformance_loss_is_not_rank_one_across_rows():
-    """Cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4; the
-    module recorder's loss (`_ModuleRecorder.loss`, sum of the returned values) gives rank 1."""
+    """GA2-F-1: cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4;
+    the module recorder's loss (`_ModuleRecorder.loss`) reads the declared cross-entropy, not the returned values'
+    sum (rank 1)."""
     build = _body("none")
-    traced = trace(build, TOKENS, (16, 32), {"x": "BTF"})
+    traced = trace(build, TOKENS, (16, 32), {"x": "BTF"}, objective=CROSS_ENTROPY)
     model = build(16)
     inputs = (torch.randn(4, 8, 16),)
     graph = canonical_graph(model, inputs)[0]
@@ -89,8 +88,8 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
     recorder = _ModuleRecorder(graph, traced)
     recorder.run(*inputs)
-    recorder.loss(roles_at, 1.0).backward()
-    assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
+    recorder.loss(roles_at, _HeldObjective(traced.graph, traced.graph.return_inputs[0], 1.0, 0)).backward()
+    assert torch.linalg.matrix_rank(model.out.weight.grad) == 4
 
 
 def _fails(reason):
