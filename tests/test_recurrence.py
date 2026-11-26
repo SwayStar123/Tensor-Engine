@@ -712,6 +712,29 @@ def _read_changes(scan, control) -> list[Check]:
     return found
 
 
+def _tied_capped(checks: dict) -> tuple[dict, list[Deviation]]:
+    """The fixed control's checks and its changes' caps (`TIED_SEQUENCE_CAPS`). A change the derivation marks an upper
+    bound is read two-sided for its cap (`expect` refuses a deviation on a derived bound's side), so the cap stays a
+    lower tripwire there; its closed side drops the bound's raising lift, so that reading is no looser."""
+    checks = {key: replace(c, bound=None) if key[0] == "delta" and c.bound is not None and c.bound.side == UPPER else c
+              for key, c in checks.items()}
+    return checks, [Deviation("delta", key[1], UPPER, TIED_SEQUENCE_CHANGES,
+                              cap=TIED_SEQUENCE_CAPS.get(key[1], TIED_SEQUENCE_CAPS["*"]))
+                    for key in checks if key[0] == "delta"]
+
+
+def test_a_tied_sequence_cap_trips_on_an_upper_bounded_change():
+    """An upper-bounded change of the control a little more than its cap below the engine: its derived bound alone
+    lets it pass, its cap fires."""
+    cap = TIED_SEQUENCE_CAPS["*"]
+    change = Check("delta", "beta", 0.0, -cap - 2 * SMALL_SIZES, 0.01, WIDTH_MEMORY_SEEDS,
+                   bound=Bound(UPPER, "a derived upper bound"))
+    assert off([change], SMALL_SIZES) == []
+    checks, changes = _tied_capped({("delta", "beta"): change})
+    capped = expect(list(checks.values()), changes, "width")
+    assert fired(capped, SMALL_SIZES) == [str(*capped)]
+
+
 def test_a_growing_memory_along_width():
     """A memory growing with a sequence tied to width (seq ~ n, n^1/2), no decay, against a decay-gated control (memory
     fixed). All three conform in the forward and gradients (parameter gradients: `USE_MEAN`); the control's changes
@@ -726,11 +749,7 @@ def test_a_growing_memory_along_width():
         for name, (_, checks, _, _) in cases.items():
             deviations = [Deviation("param", key[1], UPPER, USE_MEAN, offset=use_mean)
                           for key in checks if key[0] == "param"]
-            # (not on a change the derivation already marks an upper bound: its gate allows the miss)
-            changes = [Deviation("delta", key[1], UPPER, TIED_SEQUENCE_CHANGES,
-                                 cap=TIED_SEQUENCE_CAPS.get(key[1], TIED_SEQUENCE_CAPS["*"]))
-                       for key, c in checks.items() if key[0] == "delta" and name == "fixed"
-                       and (c.bound is None or c.bound.side != UPPER)]
+            checks, changes = _tied_capped(checks) if name == "fixed" else (checks, [])
             gated += expect([c for key, c in checks.items() if key[0] != "delta" or changes], deviations + changes,
                             "width")
             # seen at seq ~ n; at seq ~ n^1/2 the use mean's -1/4 is the allowance itself, so it cannot be seen there
