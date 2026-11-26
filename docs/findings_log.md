@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — Qwen3.8-Flash-Next: the dense replica derives cleanly; the source's AdamW group is not structural; QSA refuses
+
+Onboarding (`docs/papers/qwen38_flash_next.md`, `experiments/models/qwen.py`, `tests/test_qwen_flash_next.py`).
+- **Derivation.** The replica with dense attention (the pre-training architecture) traces along width, depth and
+  experts. Adam, Muon and `geometry.BLOCK_UNIT_RMS` give every parameter a rule; the only issues are each router's
+  crossed init held at n^-1 (the MoE replicas' known issue), nothing unresolved. The depth law (4 to 32 blocks) has a
+  factor for every coefficient, none undetermined (560 on the full 3 : 1 block).
+- **Optimizer assignment disagrees with the source.** The source keeps GR's two low-rank projections, the GDN decay and
+  beta projections, the attention and GDN output gates and the router on AdamW (report p16). The engine's structural
+  assignment (Muon where both fans grow, per member for stacks) puts them on RMS-matched Muon; the router only while
+  experts grow with width. The source's reasons are shape and ablation ("very elongated shape", gates "on par or
+  slightly better", decay / beta "one scalar per head" after its per-head split), not a scaling argument. Not an engine
+  change. Open: whether AdamW on those groups changes their transfer. The engine's Adam rules for them are the Adam
+  table's; an experiment would compare both assignments at two widths.
+- **Published hyperparameters are references only:** one `initializer_range` 0.02 for every matrix and a global lr
+  from a fitted scaling law. The source states no width or depth exponent, so nothing contradicts the engine's.
+- **Refused** (docs/todo.md P0.10.3): QSA's block selection expanded to tokens; GDN's decay exp(-e^A softplus(.));
+  token-id arithmetic (the n-gram layer); feature splits after a mean over GR's branches. The released HF model stops
+  earlier, at the indexer's per-query Python loop.
+
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated

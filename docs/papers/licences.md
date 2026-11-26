@@ -40,6 +40,7 @@ citation, and refuses one with no row here.
 | infinite_depth_dynamics | arXiv 2512.21075v3 | arXiv non-exclusive | paraphrase | 245 | Feature Learning Dynamics in Infinite-Depth Neural Networks (arXiv:2512.21075) |
 | kimi_k2 | arXiv 2507.20534v1 | CC BY-NC-ND 4.0 | paraphrase | 0 | Kimi K2: Open Agentic Intelligence (arXiv:2507.20534) |
 | kimi_k3 | arXiv 2607.24653v1 (transcribed from the official PDF) | CC BY-NC-ND 4.0 | paraphrase | 7 | Kimi K3: Open Frontier Intelligence (arXiv:2607.24653) |
+| qwen38_flash_next | official GitHub PDF, no arXiv version (model card and code: HF Qwen/Qwen3.8-Flash-Next) | unstated | paraphrase | 0 | Qwen Team, On the Design of Qwen3.8-Next Architecture: Evaluation, Efficiency, and Training Stability (Qwen3.8-Flash-Next technical report, 2026) |
 | lamb | arXiv 1904.00962v5 | arXiv non-exclusive | paraphrase | 624 | Large Batch Optimization for Deep Learning: Training BERT in 76 minutes (LAMB) (arXiv:1904.00962) |
 | lars | arXiv 1708.03888v3 | arXiv non-exclusive | paraphrase | 375 | Large Batch Training of Convolutional Networks (LARS) (arXiv:1708.03888) |
 | lion | arXiv 2302.06675v4 | arXiv non-exclusive | paraphrase | 139 | Symbolic Discovery of Optimization Algorithms (Lion) (arXiv:2302.06675) |
