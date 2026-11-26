@@ -3,20 +3,22 @@
     python tools/dep_map.py record --out MAP.json.gz [-j N] [--part I/K]     # then: merge PART ... --out MAP
     python tools/dep_map.py select MAP [--workers N]
 
-`record` (clean tree; the map is keyed by HEAD; no narrowing arguments: the full suite at `--replicas full`) first
-collects every test file as a full run's worker does (`collection`) and flags the modules whose collection changes
-shared state (`fingerprint`). Then it runs each file as `pytest FILE -p no:xdist` in a child, with a worker's thread
-share, its own temp dir and `DISK_CACHE_ROOT`, importing the flagged modules in collection order around its own (then
-the files that wrote a repository path, and those that saw one, again one at a time). The child records from its start,
-so everything that process does belongs to that file: the functions it ran (file and qualified name, `sys.monitoring`; a
-module's import runs its `<module>`), the module names it imported or tried to (`missed`: not loaded; for one added
-later), the repository paths it opened, or stat'd or `os.access`ed as files (content digests), asked only whether and
-what they are or stat'd as directories (`probed`) or listed (name digests), and the processes it started: a `lake` /
-`lean` one depends on `formal/`, a `tests.disk_cache` build on its entry's key sources (the cache's contract), a
-package's at its own import is the environment's, any other on everything. The map also holds each file's exit status;
-`map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within `MAX_BEHIND`
-first-parent commits selects everything: a test failing at a map's commit is always selected, so a miss lasts until the
-next recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
+`record` (clean tree; the map is keyed by HEAD; the full suite at `--replicas full`: refused under PYTEST_ADDOPTS or a
+narrowing option, or when a file's recorded items differ from its plain `--collect-only`) first collects every test file
+as a full run's worker does (`collection`) and flags the modules whose collection changes shared state (`fingerprint`).
+Then it runs each file as `pytest FILE -p no:xdist` in a child, with a worker's thread share, its own temp dir and
+`DISK_CACHE_ROOT`, importing the flagged modules in collection order around its own (then the files that wrote a
+repository path, and those that saw one, again one at a time). The child records from its start, so everything that
+process does belongs to that file: the functions it ran (file and qualified name, `sys.monitoring`; a module's import
+runs its `<module>`, and a change to a module's syntax tree selects every file that imported it), the module names it
+imported or tried to (`missed`: not loaded; for one added later), the repository paths it opened, or stat'd or
+`os.access`ed as files (content digests), asked only whether and what they are or stat'd as directories (`probed`) or
+listed (name digests), and the processes it started: a `lake` / `lean` one depends on `formal/`, a `tests.disk_cache`
+build on its entry's key sources (the cache's contract), a package's at its own import is the environment's, any other
+on everything. The map also holds each file's exit status; `map_select` reads it; a MAP named *.gz is compressed. A map
+whose commit is not an ancestor of HEAD within `MAX_BEHIND` first-parent commits selects everything: a test failing at a
+map's commit is always selected, so a miss lasts until the next recording. `tools/dep_map_store.py` keeps maps in the R2
+bucket and fetches the newest (`newest`).
 
 Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
 the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); a collection's side
@@ -90,6 +92,9 @@ WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 # paths they change (a link's source is unchanged)
 CHANGES = {"os.rename": (0, 1), "os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,), "shutil.rmtree": (0,),
            "os.truncate": (0,), "os.chmod": (0,), "os.symlink": (1,), "os.link": (1,)}
+# options narrowing a run (pytest's; the suite's, where its conftest adds them): `record` refuses them
+NARROWING = ("keyword", "markexpr", "deselect", "maxfail", "lf", "failedfirst", "newfirst", "stepwise", "stepwise_skip",
+             "shard", "changed_since", "select_from_map")
 # the standard library's callers of `os.stat` that answer only whether and what a path is (`probed`)
 KIND_QUERIES = frozenset({"exists", "lexists", "_lexists", "isfile", "isdir", "islink", "ismount", "isjunction",
                           "is_file", "is_dir", "is_symlink", "is_mount", "is_junction", "realpath"})
@@ -129,7 +134,7 @@ def digest(path: Path, kind: str) -> str:
         return "dir" if path.is_dir() else "file"
     if path.is_dir():
         return hashlib.sha256("\0".join(sorted(os.listdir(path))).encode()).hexdigest()  # test-select: names hashed
-    return hashlib.sha256(path.read_bytes() + b"x" * os.access(path, os.X_OK)).hexdigest()
+    return f"{hashlib.sha256(path.read_bytes()).hexdigest()}:{'x' if os.access(path, os.X_OK) else '-'}"
 
 
 def read_map(path) -> dict:
@@ -391,36 +396,12 @@ def test_files(root: Path = ROOT) -> list[str]:
     return sorted(path.relative_to(root).as_posix() for path in found)
 
 
-def code_changes(old: str, new: str) -> set[str] | None:
-    """The qualified names (CPython's) of the functions whose bodies alone differ between two versions of a module, or
-    None when anything else differs: module-level code, a class body, a signature, a decorator, a docstring."""
+def code_differs(old: str, new: str) -> bool:
+    """Whether two versions of a module differ in more than comments and layout (their syntax trees)."""
     try:
-        (old_skeleton, old_bodies), (new_skeleton, new_bodies) = _split(ast.parse(old)), _split(ast.parse(new))
+        return ast.dump(ast.parse(old)) != ast.dump(ast.parse(new))
     except SyntaxError:
-        return None
-    if old_skeleton != new_skeleton:
-        return None
-    return {name for name in old_bodies.keys() | new_bodies.keys() if old_bodies.get(name) != new_bodies.get(name)}
-
-
-def _split(tree: ast.Module) -> tuple[str, dict[str, list[str]]]:
-    """A module's dump without its function bodies (docstrings kept), and each function's body dump by qualified name
-    (a function's dump holds the functions it defines)."""
-    bodies = collections.defaultdict(list)
-
-    def visit(node, prefix):
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                body = child.body
-                docstring = isinstance(body[0], ast.Expr) and isinstance(getattr(body[0].value, "value", None), str)
-                kept = body[:1] if docstring else []
-                bodies[prefix + child.name].append(ast.dump(ast.Module(body[len(kept):], [])))
-                visit(child, f"{prefix}{child.name}.<locals>.")
-                child.body = kept
-            else:
-                visit(child, f"{prefix}{child.name}." if isinstance(child, ast.ClassDef) else prefix)
-    visit(tree, "")
-    return ast.dump(tree), bodies
+        return True
 
 
 class Change:
@@ -428,7 +409,7 @@ class Change:
 
     def __init__(self, commit: str, root: Path):
         self.root, self.paths = root, test_select.changed_since(commit, root)
-        self.whole, self.bodies, self.added = set(), {}, set()     # see `hit`
+        self.modules, self.added = set(), set()     # see `hit`
         existed = set(git(root, "ls-tree", "-r", "--name-only", commit).split("\n"))
         self.moved = {path for path in self.paths if path not in existed or not (root / path).exists()}
         for path in sorted(p for p in self.paths if p.endswith(".py")):
@@ -438,11 +419,8 @@ class Change:
             if old.returncode and now.exists():
                 self.added.add(test_select.module_name(path))
                 continue
-            found = code_changes(old.stdout, now.read_text(encoding="utf-8")) if now.exists() else None
-            if found is None:
-                self.whole.add(path)
-            else:
-                self.bodies[path] = found
+            if not now.exists() or code_differs(old.stdout, now.read_text(encoding="utf-8")):
+                self.modules.add(path)
         self.seen = {}
 
     def digest(self, path: str, kind: str) -> str:
@@ -466,12 +444,10 @@ class Change:
             if any(name == module or name.startswith(module + ".") or (name in missed and module.startswith(name + "."))
                    for module in self.added):
                 return f"imports {name}, now a repository module"
-        for entry in record.get("functions", ()):
-            file, _, name = entry.partition(":")
-            if file in self.whole:
-                return f"runs code of {file}, changed outside function bodies or removed"
-            if any(name == changed or name.startswith(changed + ".") for changed in self.bodies.get(file, ())):
-                return f"runs {entry}"
+        imported = {entry.removesuffix(":<module>") for entry in record.get("functions", ())
+                    if entry.endswith(":<module>")}
+        if hit := sorted(self.modules & imported):     # a definition reaches a test unrun too (`inspect`, `__code__`)
+            return f"imports {hit[0]}, changed or removed"
         return None
 
 
@@ -652,12 +628,41 @@ class Preimport:
         self.load(self.after)
 
 
+class Inventory:
+    """A child's narrowing options, if any (its run then stops), and its collected node ids."""
+
+    def __init__(self):
+        self.narrowed, self.items = [], []
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_configure(self, config):
+        self.narrowed = [name for name in NARROWING if getattr(config.option, name, None)]
+        if getattr(config.option, "replicas", "full") != "full":
+            self.narrowed.append("replicas")
+        if self.narrowed:
+            raise pytest.UsageError(f"dep_map record: narrowed by {self.narrowed}")
+
+    def pytest_collection_finish(self, session):
+        self.items = sorted(item.nodeid for item in session.items)
+
+
 def child(out: str, file: str, basetemp: str):
-    recorder = Recorder()
+    recorder, inventory = Recorder(), Inventory()
     flagged = list(filter(None, os.environ.get(PREIMPORT, "").split(",")))
     status = pytest.main([file, "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: this child's file
-                          f"--basetemp={basetemp}"], plugins=[recorder, Preimport(file, flagged)])
-    Path(out).write_text(json.dumps(recorder.part(int(status))))
+                          f"--basetemp={basetemp}"], plugins=[recorder, Preimport(file, flagged), inventory])
+    if inventory.narrowed:
+        sys.exit(f"dep_map record: {file}'s run is narrowed by {inventory.narrowed}")
+    Path(out).write_text(json.dumps(recorder.part(int(status)) | {"items": inventory.items}))
+
+
+def plain_items(file: str, env: dict) -> list[str]:
+    """The node ids a plain `--collect-only -q` of ``file`` lists (all markers; `--replicas` at its default, which
+    `Inventory` checks is full)."""
+    command = [  # test-select: this file
+        sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", file]
+    listed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env).stdout
+    return sorted(line for line in listed.splitlines() if re.match(r"[^\s:]+\.py::", line))
 
 
 def written_or_seen(records: dict) -> list[str]:
@@ -689,6 +694,8 @@ def weighted_parts(files: list[str], count: int) -> list[list[str]]:
 def record(out: str, jobs: int, workers: int, part: str | None, files: list[str] | None):
     if git(ROOT, "status", "--porcelain", "--untracked-files=no"):
         sys.exit("dep_map record: needs a clean tree (the map is keyed by HEAD)")
+    if "PYTEST_ADDOPTS" in os.environ:
+        sys.exit("dep_map record: PYTEST_ADDOPTS is set (the map is the unrestricted suite's)")
     status = git(ROOT, "status", "--porcelain")
     if part is not None:
         index, count = map(int, part.split("/"))
@@ -709,7 +716,11 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
                                        PREIMPORT: ",".join(sorted(found["flagged"]))})
             if not out_part.exists():
                 raise RuntimeError(f"recording {file} failed:\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}")
-            return file, json.loads(out_part.read_text())
+            recorded_ = json.loads(out_part.read_text())
+            items, plain = recorded_.pop("items"), plain_items(file, {**env, "DISK_CACHE_ROOT": str(work / "plain")})
+            if items != plain:
+                raise RuntimeError(f"recording {file}: its items {items} are not its plain collection's {plain}")
+            return file, recorded_
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             recorded = dict(pool.map(run, files))
         again = written_or_seen(recorded)

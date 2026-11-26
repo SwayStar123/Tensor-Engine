@@ -608,14 +608,8 @@ The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-ti
 `python -m experiments.demos.seed_design rekey` once per train (about 35 min per generation, the generating side cached in
 `results/`). Task PRs never touch `experiments/demos/seed_designs.json`.
 
-An integration train runs, on its frozen merged head, the test files the newest master dependency map selects (all
-markers; below): the commands below with `--select-from-map MAP` in place of `--write-file-times` and
-`--expect-failure`, where MAP is what `python tools/dep_map_store.py fetch --out MAP` gets from the R2 bucket (the
-module cache's, below). The nightly run on master runs the full suite, records the map and uploads it (below). The
-selection is everything when the map's commit is not an ancestor of the train's head within 20 first-parent commits
-(`MAX_BEHIND`), so such a train runs the full suite; a test failing at a map's commit is always selected, so a miss the
-stated assumptions let through lasts until the next map, and at most 20 master commits. The full suite runs as twelve
-machines (I = 1, ..., 12), each after `python tools/lean_cache.py build` (warm cache):
+An integration train runs the full suite once, on its frozen merged head, as twelve machines (I = 1, ..., 12), each
+after `python tools/lean_cache.py build` (warm cache):
 
 ```bash
 PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest --shard I/12 -n 4 --dist loadfile --basetemp=<dir> \
@@ -665,6 +659,8 @@ python tools/dep_map.py select MAP.json.gz --workers 4   # the files --select-fr
 ```
 
 `--workers` is the train's `-n`; on K machines, `record --part I/K` each, then `merge PART... --out MAP`.
+`--select-from-map MAP` is advisory (a dev loop, or a train comparing it with its full run), never a train's gate:
+it is not yet shown sound and useful.
 `tools/dep_map_mutation.py` checks the rule against injected faults.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run

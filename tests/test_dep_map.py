@@ -1,6 +1,7 @@
 """`tools/dep_map.py` on a small repository: the recording driver (each test file in its own process), the map rule on
 each way a test file can depend on a change, and the mutation check; `--select-from-map` collects every file and
 deselects, also under xdist."""
+import hashlib
 import json
 import os
 import re
@@ -51,6 +52,7 @@ FILES = {
     "pkg/fill.py": "def fill():\n    return 1\n",
     "pkg/consts.py": "X = 1\n\n\ndef unused():\n    return 1\n",
     "pkg/src.py": "def f():\n    return 1\n",
+    "pkg/body.py": "def f():\n    return 1\n",
     "pkg/weak.py": "import weakref\n\nfrom pkg.helper import helper\n\n\nclass K:\n    pass\n\n\nKEY = K()\n"
                    "_C = weakref.WeakKeyDictionary()\n\n\ndef get():\n    if KEY not in _C:\n"
                    "        _C[KEY] = helper()\n"
@@ -68,6 +70,9 @@ FILES = {
     "tests/test_weak_b.py": WEAK,
     "tests/test_source_a.py": GETSOURCE,
     "tests/test_source_b.py": GETSOURCE,
+    "tests/test_body_source.py": "import inspect\n\nimport pkg.body\n\n\ndef test_source():\n"
+                                 "    assert 'return' in inspect.getsource(pkg.body.f)\n",
+    "tests/test_body_code.py": "from pkg.body import f\n\n\ndef test_code():\n    assert 1 in f.__code__.co_consts\n",
     "tests/test_fix_a.py": "def test_a(shared):\n    assert shared == 1\n",
     "tests/test_fix_b.py": "def test_b(request):\n    assert request.getfixturevalue('shared') == 1\n",
     "tests/test_store.py": "from pkg.fill import fill\n\n\ndef test_store(store):\n"
@@ -184,27 +189,29 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"pkg/helper.py": "def helper():\n    return 2\n"},
      {"tests/test_cached_a.py", "tests/test_cached_b.py", "tests/test_weak_a.py", "tests/test_weak_b.py"}),
     ({"pkg/src.py": "def f():\n    return 2\n"}, {"tests/test_source_a.py", "tests/test_source_b.py"}),
+    ({"pkg/body.py": "def f():\n    return 2\n"}, {"tests/test_body_source.py", "tests/test_body_code.py"}),
     ({"pkg/fix.py": "def make():\n    return 2\n"}, {"tests/test_fix_a.py", "tests/test_fix_b.py"}),
-    ({"pkg/gate.py": "def skip_y():\n    return False\n"}, {"tests/test_skipped.py"}),
+    ({"pkg/gate.py": "def skip_y():\n    return False\n"}, {*TESTS}),     # conftest imports it in every file
     ({"pkg/fill.py": "def fill():\n    return 2\n"}, {"tests/test_store.py"}),
     ({"pkg/consts.py": "X = 2\n\n\ndef unused():\n    return 1\n"}, {"tests/test_const.py"}),
-    ({"pkg/consts.py": "X = 1\n\n\ndef unused():\n    return 2\n"}, set()),
+    ({"pkg/consts.py": "X = 1\n\n\ndef unused():\n    return 2\n"}, {"tests/test_const.py"}),
     ({"pkg/helper.py": "def helper():\n    return 1  # same code\n"}, set()),
     ({"tests/test_plain.py": "def test_plain():\n    assert 1\n"}, {"tests/test_plain.py"}),
     ({"tests/test_new.py": "def test_new():\n    pass\n"}, {"tests/test_new.py"}),
     ({"pkg/new.py": "Y = 1\n"}, set()),
     ({"pkg/h.py": "def helper():\n    return False\n"}, {"tests/test_flag_b.py"}),
     ({"pkg/h2.py": "def helper():\n    return False\n"}, {"tests/test_nest_b.py"}),
-    ({"pkg/h3.py": "def helper():\n    return False\n"}, {"tests/test_lazy_b.py"}),
+    ({"pkg/h3.py": "def helper():\n    return False\n"}, {*TESTS}),     # every file preimports test_lazy_z
     ({"data/sized.txt": "ab"}, {"tests/test_stat.py"}),
     ({"pkg/optional.py": "X = 1\n"}, {"tests/test_probe.py"}),
     ({"pkg/optional/sub.py": "X = 1\n"}, {"tests/test_probe.py"}),
     ({"pkg/maybe.py": ""}, {"tests/test_findspec.py"}),
 ], ids=["read-and-probed-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file",
-        "linecache-source", "session-fixture-and-getfixturevalue", "conftest-hook", "fixture-value", "module-level",
-        "function-not-run", "comment-only", "own-change", "new-test", "new-module", "another-files-import-side-effect",
-        "nested-side-effect", "lazy-package-monkeypatched", "stat-same-size", "module-at-a-failed-import",
-        "namespace-under-a-failed-import", "module-at-a-missed-find-spec"])
+        "linecache-source", "imported-unrun-function", "session-fixture-and-getfixturevalue", "conftest-hook",
+        "fixture-value", "module-level", "imported-function-not-run", "comment-only", "own-change", "new-test",
+        "new-module", "another-files-import-side-effect", "nested-side-effect", "lazy-package-monkeypatched",
+        "stat-same-size", "module-at-a-failed-import", "namespace-under-a-failed-import",
+        "module-at-a-missed-find-spec"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     found = changed(files)
     assert found.keys() == expected | ALWAYS, found
@@ -310,6 +317,37 @@ def test_a_rename_is_a_write_and_a_recording_that_changes_the_tree_is_refused(tm
     assert record("tests/test_move.py").returncode == 0
     assert read_map(tmp_path / "map.json")["files"]["tests/test_move.py"]["written"] == ["data/a.txt",
                                                                                                  "data/b.txt", "data/c.txt"]
+
+
+def test_a_narrowed_recording_or_one_whose_items_differ_from_a_plain_collection_is_refused(tmp_path):
+    files = {"tests/__init__.py": "", "tools/__init__.py": "",
+             "tests/test_items.py": "import os\n\nimport pytest\n\n"
+                                    "X = [1, 2] if 'DEP_MAP_PREIMPORT' in os.environ else [1]\n\n\n"
+                                    "@pytest.mark.parametrize('x', X)\ndef test_x(x):\n    pass\n",
+             "tests/test_plain.py": "def test_plain():\n    pass\n"}
+    root = built(tmp_path / "repo", files)
+    git(root, "init", "-q")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "base")
+
+    def record(test, **env):
+        return subprocess.run([sys.executable, "tools/dep_map.py", "record", "--out", "../map.json", "--files", test],
+                              cwd=root, capture_output=True, text=True, env={**os.environ, **env})
+    assert record("tests/test_plain.py").returncode == 0
+    assert "PYTEST_ADDOPTS is set" in record("tests/test_plain.py", PYTEST_ADDOPTS="-k plain").stderr
+    (root / "pytest.ini").write_text("[pytest]\naddopts = -x\n")     # untracked: the tree stays clean
+    assert "narrowed by ['maxfail']" in record("tests/test_plain.py").stderr
+    (root / "pytest.ini").unlink()
+    assert "are not its plain collection's" in record("tests/test_items.py").stderr
+
+
+def test_a_files_digest_holds_its_executable_bit_apart_from_its_bytes(tmp_path):
+    plain, executable = tmp_path / "plain", tmp_path / "executable"
+    plain.write_bytes(b"ax")
+    executable.write_bytes(b"a")
+    executable.chmod(0o755)
+    assert dep_map.digest(executable, "opened") == hashlib.sha256(b"a").hexdigest() + ":x"
+    assert dep_map.digest(plain, "opened") == hashlib.sha256(b"ax").hexdigest() + ":-"
 
 
 def test_the_writers_and_what_saw_their_paths_are_recorded_again_alone():
