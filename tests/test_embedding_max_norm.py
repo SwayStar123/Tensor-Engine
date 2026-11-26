@@ -130,6 +130,31 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
     assert not parametrize.is_parametrized(model.embed) and not parametrize.is_parametrized(model.head)
 
 
+@pytest.mark.parametrize("generated", [False, True])
+def test_a_multiplier_on_an_unrefused_balled_table_rejects_on_the_users_module(generated):
+    """A table of fixed width keeps its columns' norm Theta(1) along width, so the derivation accepts it; a rule
+    multiplier on it (torch's max_norm would renormalise the scaled temporary, not the stored table) is refused."""
+    torch.manual_seed(0)
+    built = []
+
+    def build(width):
+        built.append(Table(width, dim=8, max_norm=0.5))
+        return built[-1]
+
+    traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    rules["embed.weight"] = dataclasses.replace(rules["embed.weight"], multiplier=Mono.of(width=Fraction(1, 2)))
+    model = Table(64, dim=8, max_norm=0.5)
+    with pytest.raises(FrontendError, match="embed.weight: a parameter with a norm ball .* requires a unit multiplier"):
+        if generated:
+            generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
+                     numeric_scales={}, base_betas=(0.9, 0.99), derivation=derivation, seq_len=TOKENS.shape[1])
+        else:
+            traced.apply_multipliers(model, rules, {"width": 64}, derivation=derivation, seq_len=TOKENS.shape[1])
+    assert not parametrize.is_parametrized(model.embed) and not parametrize.is_parametrized(model.head)
+
+
 class TiedHead(nn.Module):
     """A table whose weight also is the output head (a transposed read of the clipped table)."""
 

@@ -57,6 +57,13 @@ SHAPE_KEEPING = IDENTITY_METHODS | {"zeros_like", "ones_like", "empty_like", "fu
 REDUCTIONS = {"sum", "mean", "amax", "amin", "max", "min"}
 
 
+def _specialised_inputs(node) -> bool:
+    """Whether Dynamo kept an input extent past 1 as an integer (a static dim): an integer in the graph may then be
+    that extent's arithmetic, not a literal of the module."""
+    return any(type(extent) is int and extent > 1 for holder in node.graph.nodes if holder.op == "placeholder"
+               for extent in getattr(holder.meta.get("example_value"), "shape", ()))
+
+
 def fixed_extent(node, axis: int, record) -> bool:
     """Whether ``node``'s extent along ``axis`` is the same whatever the inputs' shapes: a stored tensor's, a literal
     size of its own allocation or reshape, a literal top-k count, or the extent of the operand a shape-keeping op, a
@@ -70,7 +77,7 @@ def fixed_extent(node, axis: int, record) -> bool:
             sizes = node_argument(node, "shape" if key in RESHAPES else "size", first)
             sizes = sizes if isinstance(sizes, (tuple, list)) else node.args[first:]
             size = sizes[axis % len(sizes)]
-            return type(size) is int and size >= 0
+            return type(size) is int and size >= 0 and not _specialised_inputs(node)
         if not isinstance(source, fx.Node):
             return False
         value = record[source.name]
@@ -93,14 +100,15 @@ def fixed_extent(node, axis: int, record) -> bool:
     return False
 
 
-def _traced_extent(value, axis: int):
-    """The extent of ``axis`` of Dynamo's symbolic shape ``value``: its symbol (as text), or an integer past 1 (Dynamo
-    specialises a size of 0 or 1 to the traced input, and sizes it keeps symbolic come from the inputs); else None."""
-    shape = getattr(value, "shape", None)
+def _traced_extent(node, axis: int):
+    """The extent of ``axis`` of Dynamo's symbolic shape of ``node``: its symbol (as text), or an integer past 1 while
+    no input extent is fixed (`_specialised_inputs`; Dynamo specialises a size of 0 or 1 to the traced input, and
+    sizes it keeps symbolic come from the inputs); else None."""
+    shape = getattr(node.meta.get("example_value"), "shape", None)
     extent = None if shape is None else shape[axis]
     if isinstance(extent, torch.SymInt):
         return str(extent.node.expr)
-    return extent if type(extent) is int and extent > 1 else None
+    return extent if type(extent) is int and extent > 1 and not _specialised_inputs(node) else None
 
 
 def _scalar_extent(value, record):
@@ -135,7 +143,7 @@ def extent_term(node, axis: int, record):
         return None
     if fixed_extent(node, axis, record):
         return value.shape[axis]
-    traced = _traced_extent(node.meta.get("example_value"), axis)
+    traced = _traced_extent(node, axis)
     if traced is not None:
         return traced
     if node.op == "placeholder":
@@ -145,6 +153,8 @@ def extent_term(node, axis: int, record):
         first = 0 if node.op == "call_function" and key in ALLOCATIONS else 1
         sizes = node_argument(node, "shape" if key in RESHAPES else "size", first)
         sizes = sizes if isinstance(sizes, (tuple, list)) else node.args[first:]
+        if type(sizes[axis]) is int and _specialised_inputs(node):
+            return None
         return _scalar_extent(sizes[axis], record)
     module = node.graph.owning_module.get_submodule(node.target) if node.op == "call_module" else None
     if type(module) is torch.nn.Linear:
