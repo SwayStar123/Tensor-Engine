@@ -73,10 +73,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
             return moving(value, ratios, f"{name}.{coefficient}")
 
-        # refused when undetermined (as master's up-front check did) before any base value is asked for
+        # an undetermined lr, eps or decay is refused before any base value is asked for
         lr = read("lr")
         eps = None if rule.eps is None else read("eps")
-        weight_decay = None if rule.weight_decay is None else read("weight_decay")
+        if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read
+            read("weight_decay")
         chosen = [o for o in rule.decided if o.name == DECAY_BOX.name]
         if chosen and (base_steps is None or base_weight_decay is None
                        or chosen != [run_record(DecayRun(base_lr, base_weight_decay, base_steps))]):
@@ -113,8 +114,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                      if c not in ("multiplier", "init_std")}
         if eps is not None:
             group["eps"] = eps.value(ratios, base_eps)
-        no_decay = base_weight_decay is None or weight_decay is None
-        group["weight_decay"] = 0.0 if no_decay else weight_decay.value(ratios, base_weight_decay)
+        no_decay = base_weight_decay is None or rule.weight_decay is None
+        group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:
             outside = _decay_range(rule, ratios, group["lr"], base_lr, group["weight_decay"], base_steps)
             if outside:
