@@ -1,6 +1,6 @@
 """The rho = 0 end of the depth law (`depth_law.depth_factors`, `Coherence.INDEPENDENT`) on the shipped path: a traced
 pre-norm ReLU-MLP stack run as a `GraphModel` with its engine Adam groups under `EngineOptimizer`, batch 1, probe = the
-training input, embedding and readout frozen. With `DEPTH_FREE_MAKEUP` the end predicts a depth-free makeup ||h_L -
+training input, embedding and readout frozen. With `CONSTANT_MAKEUP_RATIO` the end predicts a depth-free makeup ||h_L -
 h_0|| / ||h_0|| (rho = 0: the writes' Gram sum Q = D, depth-free at a branch factor L^-1/2). Q and D come from the
 executed residual writes U_l = h_(l+1) - h_l at the training input after T steps.
 

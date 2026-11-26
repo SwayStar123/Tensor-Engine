@@ -537,9 +537,9 @@ ASSUMPTION_DISPOSITIONS = {
                                 "them, outside the coherent sum's proven bound",
     "run depth coherence": "user assertion — the target run's horizon Gram ratio (rho_0, g) and write norms per unit "
                            "factor over the trained embedding norm depth-free, supplied, never derived",
-    "depth-free stream makeup": "unproved premise with a known counterexample class — the stream's makeup at the tuned "
-                                "factor is depth-free; no Gram statistic implies it, and solvable models (pre-norm "
-                                "stacks under Adam included) break it",
+    "constant optimum makeup ratio": "unproved premise with known counterexample classes — the tuned optimum's "
+                                     "makeup ratio m* = s*/d* is the same at every compared depth (G1); an "
+                                     "optimizer-compatible reduction suffices, the graph cannot certify it",
     "built read coherence": "conditional modelling assumption — a zero-gated read's built part adds over depth as "
                             "the trained reads do, at init too (backward alignment, not proved)",
     "random reader before a zero gate": "not derived, stated where it applies — a read past a random parameter "

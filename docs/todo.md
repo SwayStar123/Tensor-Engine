@@ -156,7 +156,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
-  - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
+  - **O7b Depth law (d6).** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
     change; AbsInt `depth_read_state`; why the derived gauge degenerates the
@@ -259,6 +259,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
   - **O24 Earliest-layer stream evaluation in the solver.** Solve the stream state at a block's earliest layer by the
     representative's rules; replaces `layer_spread`, `earliest_gradient` and `EARLY_READS`.
+  - **O25 d6: harden and generalize (owner, release priority).** P150 (refereed) build list: the engine checks the
+    optimizer half of G1's sufficient reduction (per-block lr and eps) per factor; the exact H along the realized
+    trajectory for depth reads (weighted Gram), hyper-connections (transported) and normalized streams (chord), from
+    the graph. Both await P150's definitions. Open: g and ρ_T underived; the O(1/L0) transfer error; untied i.i.d.-init
+    Adam outside the proven class. `DepthRead` declares no rescaling, so AttnRes states the gauge #351 measured exact.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

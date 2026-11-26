@@ -11,10 +11,14 @@ import pytest
 from tensor_engine import ADAM, SGD, Beta, Coherence, RunCoherence, depth_factors, derive_for
 from tensor_engine import depth_law
 from tensor_engine.assumptions import ASSERTED_DEPTH_COHERENCE
-from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, OP_FACTOR, RUN_DEPTH_COHERENCE, _solution
+from tensor_engine.depth_law import (CONSTANT_MAKEUP_RATIO, INTERMEDIATE_READ, OP_FACTOR, REDUCTION_SCOPE,
+                                     RUN_DEPTH_COHERENCE, SCALE_DEPENDENT_STEP, SHALLOW_BASE_BIAS,
+                                     UNNORMED_STREAM_READ, _solution)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.graph import DENSE, Graph
+from tensor_engine.model_zoo.models import deep_transformer, readout_into_stack
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit
 from tensor_engine.primitives.depth_read import attnres_graph
 from tests.test_attnres_residual_reading import _derived
@@ -37,7 +41,7 @@ def test_rho_zero_and_one_are_the_independent_and_coherent_solutions(case):
     derivation, optimizer, solved = case
     for rho, how in ((Fraction(0), Coherence.INDEPENDENT), (Fraction(1), Coherence.ALIGNED)):
         law = depth_factors(derivation, optimizer, L0, L, RunCoherence(rho, 0))
-        assert {RUN_DEPTH_COHERENCE, DEPTH_FREE_MAKEUP} <= set(law.rests_on) and not law.undetermined
+        assert {RUN_DEPTH_COHERENCE, CONSTANT_MAKEUP_RATIO} <= set(law.rests_on) and not law.undetermined
         for key, factor in law.factors.items():
             assert factor.ratio == pytest.approx((L / L0) ** float(solved[how][key]), rel=1e-12), key
 
@@ -90,7 +94,7 @@ def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(case
     """The ends' bounds, resting on the makeup premise; the ends' own coherence is the law's, not a user assertion."""
     derivation, optimizer, solved = case
     law = depth_factors(derivation, optimizer, L0, L)
-    assert RUN_DEPTH_COHERENCE not in law.rests_on and DEPTH_FREE_MAKEUP in law.rests_on
+    assert RUN_DEPTH_COHERENCE not in law.rests_on and CONSTANT_MAKEUP_RATIO in law.rests_on
     assert ASSERTED_DEPTH_COHERENCE not in law.rests_on
     for key, factor in law.factors.items():
         ends = sorted((L / L0) ** float(solved[how][key]) for how in (Coherence.INDEPENDENT, Coherence.ALIGNED))
@@ -99,9 +103,11 @@ def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(case
 
 @pytest.mark.parametrize("rho", (None, Fraction(0), Fraction(1, 7), Fraction(1)))
 def test_zero_query_attnres_and_prenorm_get_the_same_factors(rho):
-    """One function at init: every coefficient they share gets the same factor at every rho."""
+    """One function at init: every coefficient they share gets the same factor at every rho (its premises differ:
+    `DepthRead` declares no rescaling, so AttnRes states the gauge)."""
     coherence = None if rho is None else RunCoherence(rho, 0)
-    laws = {a: depth_factors(_derived(a), ADAM, L0, L, coherence).factors for a in (True, False)}
+    laws = {a: {k: dataclasses.replace(f, rests_on=())
+                for k, f in depth_factors(_derived(a), ADAM, L0, L, coherence).factors.items()} for a in (True, False)}
     shared = laws[False].keys() & laws[True].keys()
     assert {k for k, f in laws[False].items() if f.independent or f.coherent} <= shared
     assert {k: laws[True][k] for k in shared} == {k: laws[False][k] for k in shared}
@@ -332,3 +338,83 @@ def test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one(case):
     assert any(not f.bounds[0] <= f.ratio <= f.bounds[1] for f in steep if f.independent != f.coherent)
     with pytest.raises(ValueError, match="> 1"):
         depth_factors(derivation, optimizer, L0, L, RunCoherence(Fraction(1, 2), Fraction(-1, 2)))
+
+
+def test_a_factor_rests_on_d6_only_where_it_moves_with_rho(case):
+    """A coefficient both ends give one exponent has no rho dependence: it rests on the derivation alone."""
+    derivation, optimizer, _ = case
+    law = depth_factors(derivation, optimizer, L0, L, RunCoherence(Fraction(1, 7), 0))
+    d6 = tuple(s for s in law.rests_on if s in (CONSTANT_MAKEUP_RATIO, RUN_DEPTH_COHERENCE) or s.name.startswith("d6"))
+    assert d6[:4] == (CONSTANT_MAKEUP_RATIO, SHALLOW_BASE_BIAS, REDUCTION_SCOPE, RUN_DEPTH_COHERENCE)
+    moving = {k for k, f in law.factors.items() if f.independent != f.coherent}
+    assert moving and moving != set(law.factors)
+    for key, factor in law.factors.items():
+        assert factor.rests_on == (d6 if key in moving else ()), key
+
+
+def _side_read(at: str | None) -> Graph:
+    """A two-sublayer pre-norm ReLU-MLP stack whose loss also reads, through its own norm, the state ``at`` ("mid":
+    between the sublayers, "start": the stream's start; None: only the end)."""
+    g = Graph()
+    d_in, d, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
+    states = {"start": g.stream(g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e"), "stream",
+                                depth=Mono.of(depth=1))}
+    h = states["start"]
+    for i in (1, 2):
+        h = g.residual(h, g.linear(g.act(g.linear(g.norm(h, f"ln{i}"), d_ff, f"W_a{i}"), "relu", name=f"act{i}"), d,
+                                   f"W_b{i}"), f"res{i}")
+        states.setdefault("mid", h)
+    logits = g.linear(g.norm(h, "ln_f"), d_out, "W_out")
+    if at is not None:
+        logits = g.add(logits, g.linear(g.norm(states[at], "ln_side"), d_out, "W_side"), "logits")
+    g.loss(logits, CROSS_ENTROPY)
+    return g
+
+
+def _d6_structure(graph, optimizer=ADAM) -> dict[str, str]:
+    law = depth_factors(derive_for(graph, optimizer), optimizer, L0, L)
+    return {s.name: s.statement for s in law.rests_on if s.name.startswith("d6")}
+
+
+@pytest.mark.parametrize("graph", (deep_transformer, lambda: _side_read(None)))
+def test_a_normed_adam_stack_read_at_its_end_derives_the_gauge(graph):
+    assert _d6_structure(graph()) == {}
+
+
+def test_a_scale_dependent_step_breaks_the_gauge():
+    found = _d6_structure(deep_transformer(), SGD)
+    assert set(found) == {SCALE_DEPENDENT_STEP} and "W_o" in found[SCALE_DEPENDENT_STEP]
+
+
+def test_an_unnormed_read_of_the_stream_breaks_the_gauge():
+    found = _d6_structure(readout_into_stack(final_norm=False))
+    assert set(found) == {UNNORMED_STREAM_READ} and found[UNNORMED_STREAM_READ].startswith("split read")
+    assert _d6_structure(readout_into_stack(final_norm=True)) == {}
+
+
+@pytest.mark.parametrize("at", ("mid", "start"))
+def test_a_loss_reading_an_intermediate_state_is_stated(at):
+    found = _d6_structure(_side_read(at))
+    assert set(found) == {INTERMEDIATE_READ} and found[INTERMEDIATE_READ].startswith("ln_side read")
+
+
+@pytest.mark.parametrize("graph, optimizer", ((deep_transformer, ADAM), (deep_transformer, SGD)))
+def test_the_reductions_optimizer_half_is_certified_from_the_derivation(graph, optimizer):
+    """Adam's same lr with eps tracking the branch factor, SGD's lr against it: read off the unit-init split."""
+    law = depth_factors(derive_for(graph(), optimizer), optimizer, L0, L)
+    assert {k: f.certified for k, f in law.factors.items() if f.certified} == {}
+
+
+@pytest.mark.parametrize("field", ("lr", "eps", "init_std"))
+def test_a_split_off_the_reduction_is_not_certified(monkeypatch, field):
+    """The planted fault: one block parameter's unit-init exponent moved at one end."""
+    real = depth_law._exponents
+
+    def moved(d, optimizer, gauge):
+        found = real(d, optimizer, gauge)
+        key = ("W_up", field)
+        return found | {key: found[key] + 1} if isinstance(gauge, UnitInit) and key in found else found
+    monkeypatch.setattr(depth_law, "_exponents", moved)
+    law = depth_factors(derive_for(deep_transformer(), ADAM), ADAM, L0, L)
+    flagged = {k[0]: f.certified for k, f in law.factors.items() if f.certified}
+    assert set(flagged) == {"W_up"} and flagged["W_up"].startswith(f"{field} exponent")

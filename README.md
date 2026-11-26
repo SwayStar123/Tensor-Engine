@@ -46,9 +46,12 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
    only for its variance at init (`Assumptions.propagation`).
 4. **Every update moves its output by Θ(1), and each of L residual blocks by Θ(1/L).** The blocks' own updates add
    coherently over depth (`trained depth coherence`): the L ≫ L* limit. At a run's asserted horizon write coherence
-   ρ_T (the accumulated writes' Gram ratio) the factor is Q(L)^-½, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation
-   (`depth_factors`; it replaces the depth part of a transfer). It rests on a depth-free stream makeup, an unproved
-   premise; without it the factor is undetermined.
+   ρ_T (the accumulated writes' Gram ratio) the factor is d6, the data-dependent decorrelation-driven depth discount
+   Q(L)^-½, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`; it replaces the depth part of a
+   transfer). It is exact iff the tuned optimum's makeup ratio m* = s*/d* = c*H^½ is the same at every compared depth
+   (G1), an unproved premise the graph cannot certify; without it the factor is undetermined.
+   Each factor lists its premises, including what the graph's structure leaves open (an unnormed stream read, a
+   scale-dependent step, a loss reading an intermediate stream state).
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 
