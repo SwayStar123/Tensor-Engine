@@ -3650,7 +3650,8 @@ def declared_damping(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEED
     u its crossovers carry (`Crossover.damping`) and each seed's mean square m of its parameter's moving gradient
     entries (`_mean_square`). For u > 0: u^2 m / eps^2 - 1 against seeds of mean at most 0 (`mean_test`, one-sided,
     within `EXCESS_OVER_ONE`; alternative: m `ALTERNATIVE` times (eps / u)^2), margin p / level. For u = 0 (the sign
-    limit), each seed's `negligible_damping` at its crossover's P_eff over eps / sqrt(m). A zero eps is read exactly
+    limit), each seed's `negligible_damping` at its crossover's P_eff (the certified interval's end the crossover is
+    derived at, `finite_width._declared`) over eps / sqrt(m). A zero eps is read exactly
     (`derived` where u is zero too). The
     gradient's law is the data's and the loss's: read only where inputs and targets are declared data and the loss is
     the user's (`model.surrogate`)."""
@@ -3670,9 +3671,6 @@ def declared_damping(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEED
             unmeasured.setdefault(name, f"its crossovers are declared at dampings {found}: no one u to read")
         elif found == [0.0] and len(_positions(d, name)) != 1:
             unmeasured.setdefault(name, f"its crossovers read P_eff at {_positions(d, name)}: no one meeting to read")
-        elif found == [0.0] and any(c.conservative for cs in d.crossovers.values() for c in cs if c.tensor == name):
-            unmeasured.setdefault(name, "its P_eff is a declared bracket and its crossover carries only the upper end: "
-                                        "the meeting's shift at the lower end is not read")
     read = [name for name in premises if name not in unmeasured]
     squares: dict[str, list[float]] = {name: [] for name in read}
     exact: dict[str, list[float]] = {name: [] for name in read}
