@@ -53,8 +53,9 @@
    satisfies. With TE_STATEMENTS_ONLY set
    the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
    Coverage mode (TE_PRIMCHECK_OUT): write resolved dependencies, parametric equation summaries with their
-   axioms, and observable mutation witnesses on TE_PRIMCHECK_CASES queries. The coverage test imports one
-   primcheck per probe because their root `main`s clash.
+   axioms, and observable mutation witnesses on TE_PRIMCHECK_CASES queries, for the declarations coverage reads:
+   the closure of `main` and the probe's own over runtime and proof references, and every certificate candidate.
+   The coverage test imports one primcheck per probe because their root `main`s clash.
 
    Readers tell these apart from declaration lines by their first token. -/
 import TensorEngine
@@ -769,6 +770,13 @@ unsafe def observableOps (runtime : UseTable) (ops : Array Name) (reached : Name
   return Json.mkObj [("baselines", toJson baselines),
     ("witnesses", Json.arr observations), ("refusals", Json.arr refusals)]
 
+/-- A definition's or theorem's kind and value (none for any other constant). -/
+def declarationValue : ConstantInfo → Option (String × Expr)
+  | .defnInfo v => some ("definition", v.value)
+  | .opaqueInfo v => some ("definition", v.value)
+  | .thmInfo v => some ("theorem", v.value)
+  | _ => none
+
 /-- Coverage mode: run separately with each executable imported, since their `main`s clash. Unlike
     `projectUses`, body edges here exclude types: a type annotation never executes an op. -/
 unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
@@ -794,24 +802,41 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
     entries := entries.push (n, env.mainModule)
   -- Equation lemmas (`f.eq_1`) are realized in every module that unfolds `f`: keep one entry per name.
   let mut emitted : NameSet := {}
+  let mut kept : Array (Name × Name) := #[]
   for (n, mod) in entries do
     if emitted.contains n then continue
     emitted := emitted.insert n
     let some info := env.find? n | continue
-    let (kind, value) := match info with
-      | .defnInfo v => ("definition", v.value)
-      | .opaqueInfo v => ("definition", v.value)
-      | .thmInfo v => ("theorem", v.value)
-      | _ => ("other", info.type)
-    if kind == "other" then continue
-    let opsModule := (`TensorEngine.Ops).isPrefixOf mod
+    let some (kind, _) := declarationValue info | continue
     -- not an op: a structure's projections, its generated `casesOn` / `recOn` / `noConfusion`, an instance
-    if kind == "definition" && opsModule && (`TensorEngine.Ops).isPrefixOf n && !env.isProjectionFn n &&
-        !isAuxRecursor env n && !isNoConfusion env n && !(← isInstance n) &&
+    if kind == "definition" && (`TensorEngine.Ops).isPrefixOf mod && (`TensorEngine.Ops).isPrefixOf n &&
+        !env.isProjectionFn n && !isAuxRecursor env n && !isNoConfusion env n && !(← isInstance n) &&
         (← findDeclarationRanges? n).isSome then
       ops := ops.push n.toString
+    kept := kept.push (n, mod)
+  -- Recorded: the closure over runtime and proof references of `main` and the probe's own declarations (holding every
+  -- closure coverage follows), and the certificate candidates, whose references are not followed.
+  let keptNames := kept.foldl (fun set (n, _) => set.insert n) ({} : NameSet)
+  let mut bodies : Std.HashMap Name (List Name) := {}
+  let mut visited : NameSet := {}
+  let mut pending : Array Name := #[`main] ++ (kept.filter (·.2 == env.mainModule)).map (·.1)
+  while !pending.isEmpty do
+    let n := pending.back!
+    pending := pending.pop
+    if visited.contains n then continue
+    visited := visited.insert n
+    if !keptNames.contains n then continue
+    let some (_, value) := (env.find? n).bind declarationValue | continue
+    let body := (← valueConstants value).eraseDups
+    bodies := bodies.insert n body
+    for c in body ++ value.getUsedConstants.toList do
+      if !visited.contains c then pending := pending.push c
+  for (n, mod) in kept do
+    let some info := env.find? n | continue
+    let some (kind, value) := declarationValue info | continue
     let candidate := kind == "theorem" &&
       info.type.getUsedConstants.any (fun c => (`TensorEngine.Ops).isPrefixOf c)
+    if !bodies.contains n && !candidate then continue
     let statement ← if candidate then equationData env info.type else pure Json.null
     let axioms ← if candidate then
         pure (toJson ((← collectAxioms n).toList.map toString |>.mergeSort (· < ·)))
@@ -820,7 +845,9 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
         withOptions (fun opts => opts.setBool `pp.fullNames true) do
           pure (toJson (← ppExpr info.type).pretty)
       else pure Json.null
-    let body := (← valueConstants value).eraseDups
+    let body ← match bodies[n]? with
+      | some body => pure body
+      | none => List.eraseDups <$> valueConstants value
     runtime := runtime.insert n body.toArray
     declarations := declarations.push <| Json.mkObj [
       ("name", toJson n.toString), ("module", toJson mod.toString), ("kind", toJson kind),
