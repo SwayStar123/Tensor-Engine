@@ -81,7 +81,7 @@ Trace a model at two widths, derive its coefficients and the assumptions they re
 ```python
 import torch
 from torch import nn
-from tensor_engine import ADAM, EngineOptimizer, derive_for, format_table, parameterize, trace
+from tensor_engine import ADAM, MSE, EngineOptimizer, derive_for, format_table, parameterize, trace
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -94,7 +94,7 @@ class MLP(nn.Module):
         return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
 
 example = lambda model: (torch.randn(2, 8),)
-traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
+traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"}, objective=MSE)   # the loss below
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
@@ -124,6 +124,29 @@ model and reuse them at scale (section 3). Each value has one anchor:
 
 An envelope (a min or max of power laws) moves by one factor only where every branch does; elsewhere its factor
 rests on the branches' relative constants, which the theory leaves open, and setup refuses it.
+
+The first returned tensor is the loss boundary (`Graph.loss`). A module returning its loss has its law and reductions
+traced (a mean or sum over every axis, the batch's included). An outside loss declares its `Objective`: its law
+(`"cross_entropy"`, `"mse"`, or a supplied cotangent law) and its reduction over features, positions and batch, e.g.
+`trace(..., objective=MSE)` or `CROSS_ENTROPY` (torch's defaults). A field a coefficient reads and nobody declared is
+refused: under SGD a mean over n features needs an lr n / n0 times a sum's.
+
+**Setup check.** `init_`, `apply_multipliers` and `param_groups` refuse, before changing anything, a target whose
+forward is not the traced graph at its scale (`Traced.check_forward`), naming the reading and both values. The builder
+reads module settings and FX arguments only through logged views (`read_log`) and tensor values through each build's
+recorded run, so the check replays what the coefficients rest on; `Traced.reads` logs each reading with its law.
+
+- Checked: module parameters' shapes, layouts, sharing (across blocks too) and trainability, buffers, attributes
+  (private ones too) as the rules read them, and the primitive member a setting selects; FX-visible operations, their
+  wiring (a later block reads the outputs a deeper probe's do) and arguments; every registered block run once; the
+  globals the module's code names directly; the state of a callback's receiver, an unregistered module included.
+- Refused: module and tensor hooks, tensors on the meta device, a reading with no power law over the probes, a
+  rounded extent the target holds differently at two places the probes read it (unrelated places can coincide at
+  tiny probe widths, a false refusal: trace wider probes).
+- Premise, not checked: Python side effects the forward reaches transitively, state behind closures or a fingerprint
+  cannot encode (a slotted callback receiver's), writes to storage a class shares, branches on parameter values or on
+  input shapes other than the example's (the slotted receiver and class storage are strict-xfail plants in
+  `tests/test_forward_check.py`).
 
 ### 1. Export the coefficients
 
@@ -155,13 +178,13 @@ For a hand-built IR, the same path starts with a `Graph`:
 
 <!-- package-check: no-torch hand-built-ir -->
 ```python
-from tensor_engine import ADAM, Graph, derive_for, format_table, parameterize
+from tensor_engine import ADAM, CROSS_ENTROPY, Graph, derive_for, format_table, parameterize
 
 graph = Graph()
 d_in, width, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
 hidden = graph.act(graph.linear(graph.input("x", d_in), width, "W_in"), "relu")
 hidden = graph.act(graph.linear(hidden, width, "W_h"), "relu")
-graph.loss(graph.linear(hidden, d_out, "W_out"))
+graph.loss(graph.linear(hidden, d_out, "W_out"), CROSS_ENTROPY)
 print(format_table(parameterize(derive_for(graph, ADAM), ADAM)))
 ```
 
@@ -213,7 +236,9 @@ trained regime is unchecked), never passed.
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
-reference path checked equal to the op, and top-k selections are held over the step.
+reference path checked equal to the op, and top-k selections are held over the step. Each eps parameter also gets a
+`damped` row: the slope of what its executed step adds eps to (recorded by the operation that adds it; the limiting
+unit's: layer, member or row slice) against its eps exponent, two-sided where eps is sized on a reading the run makes.
 `validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived.
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
@@ -355,7 +380,8 @@ stream's writers), which nothing restores without weight decay or a fixed-radius
 from per-primitive rescaling rules checked on the executed ops); undetermined coefficients; then `redundant`
 (harmless to the loss in exact arithmetic; its rounding residue may be stepped): entries whose every change the loss is
 invariant to (the same pass carries, per tensor entry, the primitives' invariances: a key bias, or the key slice of a
-fused one).
+fused one). A trace also warns (`size_scalar`) of a forward number that changes with a scaling axis (a norm eps, an
+activation slope) while the graph holds its base value (`Traced.unscaled`).
 
 `lint(..., limit=trace)` reports the saturated Gaussian bases of an already-run Tensor Programs limit
 (`rank_saturation`, `Trace.rank_saturated`: its rows reading them are refused) with the `virtual` that clears them (none given for a run that stopped early) and the rows it refused; the
@@ -533,6 +559,7 @@ primitive or transform with its own proved claim area:
 | Linear attention: KDA, DeltaNet, GLA (Recurrence) | `delta_rule`, `shortconv` |
 | Compressed / sparse attention, sinks (Compression) | `pool`, `keymask`, `sink_softmax`, `stop_gradient` |
 | Block attention residuals, cross-layer reuse (DepthMix) | `depth_stack`, `depth_push`, `depth_read` |
+| Post-norm blocks: `x = N(x + f(x))` | `stream_map` (the stream continued at a per-block normaliser of it) |
 | Muon variants (UpdateNorms) | `UnitRMS` (update-RMS matching), `Balanced`, `ScoreClip` (QK-Clip) |
 
 Experts are a scaling axis. Each expert's data exposure k/N enters through the route's sparse gradient, so its
@@ -563,7 +590,7 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib):
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
-- **The rule model:** 43 of the 43 primitives write their rules once in a small rule language
+- **The rule model:** 44 of the 44 primitives write their rules once in a small rule language
   (`tensor_engine/rulelang`), run in Python and generated into the Lean model, checked differentially against the
   Python on every rule call of the behaviour-dump derivations. The solver's symbolic affine minimum and its LP
   constraints are Python-only; Lean's `Saturate` is the ordered choice (equal to Python's piecewise minimum on ordered

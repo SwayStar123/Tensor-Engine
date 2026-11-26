@@ -17,6 +17,7 @@ from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import TrainingScale, horizon_bound_record
@@ -104,7 +105,7 @@ GROUP_FAULTS = {
 def _marked():
     """A one-layer tied GPT with a multiplier marker on its logits and its lm_head free (derived factors)."""
     traced = trace(lambda width: MarkerGPT(width, n_layer=1, tied=True), GPT_TOKENS, (32, 64), {"idx": "BT"},
-                   free={"lm_head": ("width",)}, check=False)
+                   free={"lm_head": ("width",)}, check=False, objective=CROSS_ENTROPY)
     d = derive(traced.graph)
     return traced, d, parameterize(d, ADAM)
 

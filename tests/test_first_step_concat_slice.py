@@ -8,6 +8,7 @@ mean square, its step a quarter of the entries). Error budget, for the gain and 
 module's MLP budgets (`tests/step_constants_cases.py`), 15% for Adam and 30% for SGD, plus the sampling margin of the
 seeds (`sampling_sds`).
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import dataclasses
 import functools
 import math
@@ -54,7 +55,7 @@ def _graph(kind):
         if kind == "heads":
             g.freeze("W_mid")
         kept = g.slice(h, (g.dim("half", width=1), mid), "kept", select={0: (Fraction(0), Fraction(1, 2))})
-        g.loss(g.linear(g.reshape(kept, (g.dim("merged", width=1),), "merged"), classes, "W_out"))
+        g.loss(g.linear(g.reshape(kept, (g.dim("merged", width=1),), "merged"), classes, "W_out"), CROSS_ENTROPY)
         return g
     if kind.startswith("rope"):
         heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
@@ -62,7 +63,7 @@ def _graph(kind):
         half = g.dim("half", width=int(kind == "rope_heads"))
         dims, select = ((half, head_dim), {0: (Fraction(0), Fraction(1, 2))}) if kind == "rope_heads" else \
             ((heads, half), {1: (Fraction(0), Fraction(1, 2))})
-        g.loss(g.linear(g.slice(h, dims, "kept", select=select), classes, "W_out"))
+        g.loss(g.linear(g.slice(h, dims, "kept", select=select), classes, "W_out"), CROSS_ENTROPY)
         return g
     if kind in ("rms", "layer"):        # a fixed input statistic: W_in's rows carry no per-use energy (`Stat.gated`)
         x = g.norm(x, "in_normed", gain=False)
@@ -70,17 +71,18 @@ def _graph(kind):
     if kind in ("rms", "layer"):
         h = g.norm(h, "normed", kind=kind, gain=False)
     if kind in ("sliced", "rms", "layer"):
-        g.loss(g.linear(g.slice(h, (g.dim("quarter", width=1),), "kept", select=QUARTER), classes, "W_out"))
+        g.loss(g.linear(g.slice(h, (g.dim("quarter", width=1),), "kept", select=QUARTER), classes, "W_out"),
+               CROSS_ENTROPY)
         return g
     if kind == "joined":
         a = g.linear(g.input("x2", g.dim("in2"), encoding="dense"), g.dim("narrow", width=1), "W_a")
         g.loss(g.linear(g.act(g.concat([a, h], (g.dim("joined", width=1),), "joined"), "tanh", name="act"), classes,
-                        "W_out"))
+                        "W_out"), CROSS_ENTROPY)
         return g
     a = g.slice(h, (g.dim("quarter", width=1),), "a", select=QUARTER)
     b = g.slice(h, (g.dim("rest", width=1),), "b", select={0: (Fraction(1, 4), Fraction(1))})
     joined = g.act(g.concat([b, a], (g.dim("joined", width=1),), "joined"), "tanh", name="act")
-    g.loss(g.add(g.linear(joined, classes, "W_out"), g.linear(a, classes, "W_side"), "logits"))
+    g.loss(g.add(g.linear(joined, classes, "W_out"), g.linear(a, classes, "W_side"), "logits"), CROSS_ENTROPY)
     return g
 
 
@@ -167,7 +169,7 @@ def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
         def forward(self, x):
             return self.head(self.c_attn(x).chunk(2, dim=-1)[0])
 
-    traced = trace(Fused, lambda model: (torch.randn(2, 4, 16),), (16, 32), {"x": "BTF"})
+    traced = trace(Fused, lambda model: (torch.randn(2, 4, 16),), (16, 32), {"x": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),

@@ -20,6 +20,7 @@ from experiments.timed import Overtime, WorkerLost, timed_call
 from experiments.tp_reference import (format_summary, generic_bases, shrink_tasks, still_real, summary,
                                       verdict_family)
 from tensor_engine import ADAM, SGD, Graph, Mono
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 from tensor_engine.torch_ops import ENCODINGS
 from tensor_engine.tp.reference import POSITIONS
@@ -81,7 +82,7 @@ def test_generic_bases_read_the_graph():
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
     pos = g.input("pos", g.dim("ctx", base_size=4), encoding="position_index")
     h = g.add(h, g.linear(pos, d, "pos_embed"), "with_pos")
-    g.loss(g.linear(g.linear(h, one, "squeeze"), vocab, "head"))
+    g.loss(g.linear(g.linear(h, one, "squeeze"), vocab, "head"), CROSS_ENTROPY)
     assert generic_bases(g) == ({"vocab": 8, "d": 16, "one": 1, "ctx": 4}, {"stream": 2})
 
 
@@ -91,7 +92,8 @@ def test_generic_bases_size_a_position_input_to_the_limits_positions():
         g = Graph()
         d = g.dim("d", width=1)
         h = g.linear(g.input("pos", g.dim("ctx", **axes), encoding="position_index"), d, "pos_embed")
-        g.loss(g.linear(g.add(h, g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "x"), g.dim("out"), "head"))
+        g.loss(g.linear(g.add(h, g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "x"), g.dim("out"), "head"),
+            CROSS_ENTROPY)
         assert generic_bases(g)[0]["ctx"] == ENCODINGS["position_index"].indices(POSITIONS) == POSITIONS
 
 
@@ -100,7 +102,7 @@ def test_generic_bases_keep_a_head_merge_whole():
     g = Graph()
     d, heads, head_dim = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     q = g.linear(g.input("x", g.dim("in")), (heads, head_dim), "W_q")
-    g.loss(g.linear(g.reshape(q, (g.dim("merged", width=1),), "merge"), d, "W_o"))
+    g.loss(g.linear(g.reshape(q, (g.dim("merged", width=1),), "merge"), d, "W_o"), CROSS_ENTROPY)
     assert generic_bases(g)[0] == {"d": 16, "heads": 16, "head_dim": 8, "in": 8, "merged": 128}
 
 
@@ -129,7 +131,7 @@ def test_generic_bases_split_a_dim_over_its_declared_part():
     g = Graph()
     d, heads, head_dim = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim", base_size=4)
     split = g.reshape(g.linear(g.input("x", g.dim("in")), d, "W"), (heads, head_dim), "split")
-    g.loss(g.linear(split, g.dim("out"), "V"))
+    g.loss(g.linear(split, g.dim("out"), "V"), CROSS_ENTROPY)
     base = generic_bases(g)[0]
     assert base["heads"] * base["head_dim"] == base["d"] and base["head_dim"] == 4
     check_regroups(g, base)
@@ -157,7 +159,7 @@ def test_generic_bases_solve_overlapping_regroups_together():
     x, out = g.input("x", g.dim("in")), g.dim("out")
     merged = g.reshape(g.linear(x, (heads, head_dim), "W_q"), (g.dim("merged", width=1),), "merge")
     split = g.reshape(g.linear(x, k, "W_k"), (heads,), "split")
-    g.loss(g.add(g.linear(merged, out, "W_o"), g.linear(split, out, "W_s"), "logits"))
+    g.loss(g.add(g.linear(merged, out, "W_o"), g.linear(split, out, "W_s"), "logits"), CROSS_ENTROPY)
     base, _ = generic_bases(g)
     assert base["heads"] == base["k"] == 5
     assert base["merged"] == base["heads"] * base["head_dim"] and base["head_dim"] >= 8

@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, derive, derive_for, lipschitz as L, lipschitz_growth as G, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.dual import DUAL
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
@@ -549,7 +550,8 @@ def traced_case(module, example, layouts, axes, seq: int, prepare=None, evaluati
     def make():
         from tensor_engine import trace
 
-        traced = trace(lambda **sizes: module(**sizes).train(not evaluating), example, None, layouts, axes=axes)
+        traced = trace(lambda **sizes: module(**sizes).train(not evaluating), example, None, layouts, axes=axes,
+                       objective=CROSS_ENTROPY)
         scale = {name: high for name, (_, high) in axes.items()}
         torch.manual_seed(0)
         built = module(**scale).double().train(not evaluating)
@@ -998,7 +1000,7 @@ def _ball_table_model(p, tied, multiplier=1.0):
     g.limit_columns(table, NormBall(BALL_RADIUS, p))
     hidden = g.act(table, "tanh", name="hidden")
     g.loss(g.linear(hidden, vocab, "head", shared="table", scale=None, free_axes=("width",)) if tied else
-           g.linear(hidden, g.dim("classes", width=1), "head"))
+           g.linear(hidden, g.dim("classes", width=1), "head"), CROSS_ENTROPY)
     derivation = derive(g)
     assert not derivation.unresolved
     rules = parameterize(derivation, ADAM)
@@ -1133,7 +1135,7 @@ def test_rules_reading_trailing_features_refuse_another_layout():
     ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W"), graph.norm(x, "ln"),
            graph.bias(x, "b")]
     for t in (*ops, graph.act(x, "tanh", name="y")):
-        graph.loss(t)
+        graph.loss(t, CROSS_ENTROPY)
     tensors = L.certify(build(graph, {"c": 4}), SEQ).tensors
     for t in ops:
         assert not tensors[t.name].size.bounded
@@ -1300,7 +1302,8 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
         ["W_q0: no derived rule"]
     # an unstepped parameter no loss reaches (no corpus model has one) is not dropped: it reads why
     graph = Graph()
-    graph.loss(graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), graph.dim("out", width=1), "W"))
+    graph.loss(graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), graph.dim("out", width=1), "W"),
+               CROSS_ENTROPY)
     graph.linear(graph.input("y", graph.dim("in2"), encoding="dense"), graph.dim("out2", width=1), "W_unused")
     d = derive(graph)
     assert d.unreached == {"W_unused"} and not d.dropped
@@ -1417,7 +1420,7 @@ def residual_stack(variant: str = "plain"):
     final = g.linear(g.norm(out, "ln_f", gain=False), d_out, "W_out")
     g.loss(g.add(final, g.linear(inner, d_out, "W_side"), "both") if variant == "unfolded" else final)
     if variant == "aux":
-        g.loss(inner)
+        g.loss(inner, CROSS_ENTROPY)
     return g
 
 

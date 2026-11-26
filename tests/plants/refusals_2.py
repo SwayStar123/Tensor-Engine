@@ -553,7 +553,6 @@ BUILDER = {
         _b(lambda m, q, k: q.sum(-1, keepdim=True, dtype=torch.float64 if m.width > 8 else torch.float32)),
         F_ + "test_mean_explicit_dtype_rejects[False-False]", F_ + "test_mean_cross_build_keepdim_rejects[False]",
         _a("reduction", MEAN, _overridden(literal=_literal("dim", (2, -1)))),
-        F_ + "test_empty_mean_dimensions_reject_all_axis_reduction[dim0-False]",
         _b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).mean((1, 3))),
         F_ + "test_growing_maximum_is_rejected_without_a_stated_tail_law",
         _b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).amax(2)),

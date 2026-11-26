@@ -30,6 +30,7 @@ import math
 import torch
 
 from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
+from .damped import REUSED, Recording, recording
 from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
@@ -53,6 +54,37 @@ def _onto(vector: torch.Tensor, radius: torch.Tensor, norms: torch.Tensor) -> to
     exponent = torch.where(scaled == 0, 0, ve + re - ne)
     first = torch.div(exponent, 2, rounding_mode="floor")      # two halves: neither power of two overflows alone
     return torch.ldexp(torch.ldexp(scaled, first), exponent - first).to(vector.dtype)
+
+
+def _polar(m: torch.Tensor) -> torch.Tensor:
+    """U V^T of M, rounded once to its dtype, by Newton-Schulz X <- X (3I - X^T X) / 2 in float64: it keeps U and V, and
+    is matmuls only (LAPACK's SVD fails, or silently returns wrong factors, on a Stiefel point's clustered spectrum).
+    From X0 = M / sqrt(||M^T M||_inf) every singular value is in (0, 1], the largest >= k^-1/4 (k x k Gram), and one
+    below 1/2 grows by >= 11/8 a step; +8: the quadratic phase from s >= 1/2 (d = s^2 - 1 -> -d^2 (3 - d) / 4) and the
+    stopping step, one after ||X^T X - I||_inf <= sqrt(eps), where every |d| <= eps. Refused: a non-finite or zero M,
+    and one with s_min <= u ||M||_F (u its dtype's unit roundoff; float64 svdvals, LAPACK's values-only path): within
+    its own rounding of a rank-deficient matrix (Weyl), so the stored values determine no polar factor."""
+    if not m.isfinite().all():
+        raise UnsupportedMeasurementError(f"stiefel retraction: a non-finite {tuple(m.shape)} matrix")
+    s = torch.linalg.svdvals(m.double())
+    if not s.max() > 0:
+        raise UnsupportedMeasurementError(f"stiefel retraction: a zero {tuple(m.shape)} matrix")
+    if s.min() <= torch.finfo(m.dtype).eps / 2 * s.norm():
+        raise UnsupportedMeasurementError(f"stiefel retraction: a {tuple(m.shape)} matrix within its rounding of rank "
+                                          "deficiency has no unique polar factor")
+    tall = m.shape[0] >= m.shape[1]
+    x = (m if tall else m.T).double()
+    eye = torch.eye(x.shape[1], dtype=x.dtype, device=x.device)
+    x = x / (x.T @ x).abs().sum(1).max().sqrt()
+    eps = torch.finfo(x.dtype).eps
+    steps = math.ceil(math.log(0.5 * x.shape[1] ** 0.25 * (s.max() / s.min()).item()) / math.log(11 / 8)) + 8
+    for _ in range(steps):
+        gram = x.T @ x
+        done = (gram - eye).abs().sum(1).max() <= math.sqrt(eps)
+        x = x @ (3 * eye - gram) / 2
+        if done:
+            return (x if tall else x.T).to(m.dtype)
+    raise UnsupportedMeasurementError(f"stiefel retraction: Newton-Schulz did not converge in {steps} steps")
 
 
 def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:
@@ -86,9 +118,12 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
+
+    ``record_damping``: keep in ``damped`` (parameter -> per quantity of its transform's ``damping``, the `damped.Sizes`
+    of each use of eps on it: `_keep_damped`).
     """
 
-    def __init__(self, groups, momentum=None, score_clip=None):
+    def __init__(self, groups, momentum=None, score_clip=None, record_damping=False):
         groups = list(groups)
         missing = [g.get("name", i) if isinstance(g, dict) else i for i, g in enumerate(groups)
                    if not isinstance(g, dict) or "betas" not in g]
@@ -96,6 +131,7 @@ class EngineOptimizer(torch.optim.Optimizer):
             raise ValueError(f"EngineOptimizer: groups {missing} carry no betas (each transform step reads its "
                              "group's); build groups with Traced.param_groups(..., base_betas=...)")
         self.score_clip = score_clip
+        self.damped = {} if record_damping else None
         defaults = dict(momentum=momentum, sphere=False, constraint=None,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
                         gradient_coupled_l2=False)
@@ -123,14 +159,18 @@ class EngineOptimizer(torch.optim.Optimizer):
         if not group["transform"].executable:
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
-        undamped_step = Manifold(per=group["per"], step=group["step"]).undamped
-        if group["transform"].damping is not None and not undamped_step and group.get("eps") is None:
+        if group["transform"].damping is not None and not self._undamped_step(group) and group.get("eps") is None:
             raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
                              "and the group carries no eps")
         self._validate_decay(group)
         self._validate_tangent(group)
         if group["constraint"] == "stiefel":
             self._project_stiefel(group)
+
+    @staticmethod
+    def _undamped_step(group) -> bool:
+        """Whether the group's executed step drops its transform's damping (`calculus.Manifold.undamped`)."""
+        return Manifold(per=group["per"], step=group["step"]).undamped
 
     @staticmethod
     def _validate_tangent(group):
@@ -200,8 +240,7 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     def _retract(self, m: torch.Tensor, group, state) -> None:
         if group["constraint"] == "stiefel":
-            u, _, vh = torch.linalg.svd(m, full_matrices=False)
-            m.copy_(state["radius"] / math.sqrt(min(m.shape)) * (u @ vh))
+            m.copy_(state["radius"] / math.sqrt(min(m.shape)) * _polar(m))
         elif group["constraint"] == "spectral_ball":
             if torch.linalg.matrix_norm(m, ord=2) > state["radius"]:
                 u, s, vh = torch.linalg.svd(m, full_matrices=False)
@@ -244,16 +283,56 @@ class EngineOptimizer(torch.optim.Optimizer):
                             raise ValueError(f"param group {group.get('name', '')!r}: lr * weight_decay >= 1 erases "
                                              "the init, whose spectral norm is the ball's radius")
                         p.mul_(keep)
-                members, rows = self._members(group, p)
-                if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
-                    self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
+                if self.damped is None:
+                    self._step_param(group, p, grad)
                     continue
-                views, grads = p.view(members, rows, -1), grad.reshape(members, rows, -1)
-                states = self.state[p].setdefault("members", [{} for _ in range(members)])
-                for matrix, grad, state in zip(views, grads, states):
-                    self._step_matrix(group, matrix, grad, state)
+                with recording() as found:
+                    self._step_param(group, p, grad)
+                self._keep_damped(group, p, found)
         if self.score_clip is not None:
             self.score_clip.apply(self)
+
+    def _step_param(self, group, p, grad: torch.Tensor) -> None:
+        members, rows = self._members(group, p)
+        if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
+            self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
+            return
+        views, grads = p.view(members, rows, -1), grad.reshape(members, rows, -1)
+        states = self.state[p].setdefault("members", [{} for _ in range(members)])
+        for matrix, grad, state in zip(views, grads, states):
+            self._step_matrix(group, matrix, grad, state)
+
+    def _keep_damped(self, group, p, found: Recording) -> None:
+        """Store this step's uses of eps on ``p`` (`damped.recording`) by its transform's declared damped quantities:
+        each one's `Sizes`, one per use (a stack's members, a max of uses' groups), or its last ones where the step
+        declares their reuse (`damped.reused`). A use of an undeclared quantity, a declared quantity neither used nor
+        declared reused, a reuse before any use, and any use by an undamped step raise."""
+        name, transform = group.get("name", "<unnamed>"), group["transform"]
+        declared = transform.damping or ()
+        shifted = transform.shifted_quantities
+        if len({id(q) for q in (*declared, *shifted)}) != len(declared) + len(shifted):
+            raise UnsupportedMeasurementError(f"parameter group {name!r}: {transform} declares one quantity twice, so "
+                                              "its uses cannot be told apart")
+        undamped = group.get("eps") is None or self._undamped_step(group)
+        stray = [str(q) for q, _ in found.events if undamped or not any(q is d for d in (*declared, *shifted))]
+        if stray:
+            raise UnsupportedMeasurementError(f"parameter group {name!r}: its step used eps on {stray}, which {transform} "
+                                              "does not declare")
+        if undamped:
+            return
+        kept, now = self.damped.get(p), []
+        for i, quantity in enumerate((*declared, *shifted)):
+            events = [event for q, event in found.events if q is quantity]
+            fresh = [event for event in events if event is not REUSED]
+            if not events or (fresh and len(fresh) != len(events)):
+                raise UnsupportedMeasurementError(f"parameter group {name!r}: {transform}'s step neither used eps on "
+                                                  f"{quantity} nor declared its reuse" if not events else
+                                                  f"parameter group {name!r}: {quantity} both used and reused")
+            if not fresh and kept is None:
+                raise UnsupportedMeasurementError(f"parameter group {name!r}: {quantity} reused before any use")
+            if i < len(declared):
+                now.append(tuple(fresh) if fresh else kept[i])
+        self.damped[p] = tuple(now)
 
     def _step_matrix(self, group, matrix: torch.Tensor, grad: torch.Tensor, state: dict) -> None:
         """One step of one matrix (a (rows, cols) view of the parameter or of one member of a stack)."""

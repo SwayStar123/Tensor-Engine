@@ -1,4 +1,5 @@
 """Fixed-count spatial pooling: scale-preserving, with nonlinear max provenance."""
+from ..objectives import CROSS_ENTROPY
 import math
 
 from .. import provenance, rulelang
@@ -274,5 +275,5 @@ def conformance_graph():
                                 input_sizes=(2, 16, 2, 2))
         tokens = g.reshape(pooled, pooled.dims, kind + "_tokens")
         tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
-        g.loss(g.linear(tokens, out, "W_" + kind))
+        g.loss(g.linear(tokens, out, "W_" + kind), CROSS_ENTROPY)
     return g
