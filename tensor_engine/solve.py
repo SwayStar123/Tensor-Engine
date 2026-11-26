@@ -7034,9 +7034,8 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                    fwd: dict, change: dict, streams: dict, seen: dict) -> tuple[dict, dict, _EvalContext]:
     """Each stream block's ops (its start's too) read at the block's earliest layer (`EARLIEST_LAYER`,
     `Assumptions.earliest`) with the same rules and scales, every other op held at the representative's ``fwd``,
-    ``change`` and state reads ``seen`` (`read_states`), the streams' gradients at their solved ``streams``
-    (`_backward`'s ``at``): (gradient by tensor
-    name of the blocks' tensors, each block's evaluation's by parameter not shared by the layers), and a context with
+    ``change`` and state reads ``seen`` (`read_states`), the streams at their solved gradients ``streams``: the
+    blocks' tensors' gradients by name, each block's reading by parameter not shared by the layers, and a context with
     the evaluations' issues and unsettled sweeps."""
     from .roles import blocks
     own = set(graph.params) - set(_tied_gradient_gains(graph, assumptions))
@@ -7068,9 +7067,10 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
 def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    fwd: dict, change: dict, solved: dict | None, seen: dict, ctx: _EvalContext, grad: dict,
                    param_grads: dict) -> tuple[dict, frozenset[str]]:
-    """``grad`` and ``param_grads`` raised to their earliest layer's readings (`earliest_layer`, at the streams'
-    ``solved`` gradients and the state reads ``seen``) in place, the evaluation's issues and unsettled sweeps added to ``ctx``: by parameter whose
-    layers read it differently, its (representative, earliest) gradients; the tensors and parameters raised."""
+    """``grad`` and ``param_grads`` raised in place to their earliest layers' readings (`earliest_layer` at the
+    streams' ``solved`` gradients and the state reads ``seen``), its issues and unsettled sweeps added to ``ctx``: by
+    parameter whose layers read it differently, the representative's gradient then each differing earliest one; the
+    tensors and parameters raised."""
     if solved is None:      # unsettled: nothing is read off it
         return {}, frozenset()
     grads, params, found = earliest_layer(graph, scales, assumptions, factors, fwd, change, solved, seen)
