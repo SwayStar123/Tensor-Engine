@@ -14,6 +14,7 @@ import re
 from dataclasses import replace
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn as nn
@@ -30,12 +31,14 @@ from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, ATTNRES_SIZES, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import EARLY_READS, DepthStack, depth_stack, stack_depth
 
+from . import bands
 from .cached import copied
 from .patching import patch_depth_coherence
 from .slope_null import Mean
 
 L = lambda p: Mono.of(depth=p)  # noqa: E731
 n = lambda p: Mono.of(width=p)  # noqa: E731
+READ_SEEDS = 64     # independent models behind a read's band: the bootstrap's least
 
 
 class _Ctx:
@@ -789,25 +792,32 @@ def attnres_adam():
 
 
 def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
-    """The executor grows the stack by one entry per block; at a zero query the measured read RMS matches the
-    prediction (the mean of uncorrelated entries: sqrt(sum of the entries' squares) / entries). The block sums start
-    at L^-1 of the embedding, so the state stays the embedding's and the read falls like 1/entries."""
+    """The executor grows the stack by one entry per block; at a zero query the read's mean square over `READ_SEEDS`
+    models matches the prediction (the mean of uncorrelated entries: its RMS is sqrt(sum of the entries' squares) /
+    entries). The block sums start at L^-1 of the embedding, so the state stays the embedding's and the read falls
+    like 1/entries."""
     from tensor_engine.torch_model import GraphModel, Shape
     g, d = attnres_adam()
     rules_ = parameterize(d, ADAM)
-    reads = {}
+    squares, predicted = {}, {}
+    tests = 3       # each depth's read against its prediction, and the two depths' ratio
     for blocks in (2, 8):
-        torch.manual_seed(0)
-        model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), {"width": 1, "depth": blocks / 2}, {"stack": 2}))
-        tokens = torch.randint(0, 64, (4, 16))
-        _, rec = model(tokens, record=True)
-        assert [t.shape[2] for t in rec["push"]] == list(range(2, blocks + 2))
-        predicted = model.predicted_rms(16)
-        measured = [t.pow(2).mean().sqrt().item() for t in rec["read_out"]]
-        assert measured[0] == pytest.approx(predicted["read_out"][0], rel=0.15)
-        reads[blocks] = (measured[0], predicted["read_out"][0])
-    assert reads[8][0] / reads[2][0] == pytest.approx(reads[8][1] / reads[2][1], rel=0.1)
-    assert reads[8][0] < 0.75 * reads[2][0]
+        squares[blocks] = []
+        for seed in range(READ_SEEDS):
+            torch.manual_seed(seed)
+            model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), {"width": 1, "depth": blocks / 2}, {"stack": 2}))
+            _, rec = model(torch.randint(0, 64, (4, 16)), record=True)
+            assert [t.shape[2] for t in rec["push"]] == list(range(2, blocks + 2))
+            squares[blocks].append(rec["read_out"][0].detach().double().pow(2).mean().item())
+        predicted[blocks] = model.predicted_rms(16)["read_out"][0] ** 2
+        squares[blocks] = np.array(squares[blocks])
+        # one model is one replicate (its width coordinates share the stack and are correlated); a seed's mean square
+        # is skewed (~1 at 2 blocks), where the t band is liberal at this n: the bootstrap-t band
+        low, high = bands.ratio_bootstrap(squares[blocks], np.ones(READ_SEEDS), predicted[blocks], tests)
+        assert low <= squares[blocks].mean() <= high, (blocks, squares[blocks].mean(), predicted[blocks])
+    low, high = bands.ratio_bootstrap(squares[8], squares[2], predicted[8] / predicted[2], tests)     # paired by seed
+    assert low <= squares[8].mean() / squares[2].mean() <= high
+    assert squares[8].mean() < 0.75 ** 2 * squares[2].mean()
 
 
 # ----- the derivation -------------------------------------------------------------------------------------------------
@@ -983,7 +993,8 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         assert r["blocks.0.layers.1.up.weight"].lr == hidden == built["W_q0"].lr
         assert r["blocks.0.layers.0.q_attn"].init_std is None
     rules = parameterize(derive_for(t.graph, ADAM), ADAM)
-    groups = t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    groups = t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+                            reference=t.bases)
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(64, 3).parameters()))
 
 

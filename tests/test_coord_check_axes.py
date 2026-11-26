@@ -24,6 +24,7 @@ import experiments.hdit_diffusion as hd
 import experiments.hf_transfer as hf
 import tensor_engine
 from tensor_engine import ADAM, Graph, Undetermined, derive, parameterize, validate
+from tests import bands
 
 NO_CODE = {"commit": "0" * 40, "dirty": False}
 
@@ -524,10 +525,12 @@ def test_noise_law_is_the_lr_transfer_hdit_batch_with_the_same_draw_order():
 
 
 def test_noise_level_is_log_normal_with_the_registered_moments():
-    (_, c_noise), _ = hd.diffusion_batch(torch.zeros(200_000, 1, 1, 1), torch.Generator().manual_seed(1))
+    n, mean, sd = 200_000, -1.2, 1.2
+    (_, c_noise), _ = hd.diffusion_batch(torch.zeros(n, 1, 1, 1), torch.Generator().manual_seed(1))
     log_sigma = 4 * c_noise
-    assert log_sigma.mean().item() == pytest.approx(-1.2, abs=0.02)
-    assert log_sigma.std().item() == pytest.approx(1.2, abs=0.02)
+    assert log_sigma.mean().item() == pytest.approx(mean, abs=bands.gaussian_mean(n, sd, tests=2))
+    lo, hi = bands.std_ratio(n, tests=2)
+    assert lo <= log_sigma.std().item() / sd <= hi
 
 
 def test_batches_are_seeded_and_distinct_images_are_drawn_for_evaluation():

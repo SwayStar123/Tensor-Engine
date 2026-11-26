@@ -248,7 +248,7 @@ def test_the_runs_config_reads_the_design(monkeypatch):
     layout = design.Design(2, 16, 64)
     cfg = coord._config(argparse.Namespace(log2_lr=-8, steps=10), "llama", "engine", 128, 1, WIDTHS, layout)
     assert (cfg.batch_seqs, cfg.seq, cfg.vocab, cfg.tokens, cfg.micro_seqs) == (2, 16, 64, 2 * 16 * 10, 2)
-    assert cfg.reference == {"batch_seqs": 2, "tokens": 2 * 16 * 10, "trace_seqs": 2}
+    assert cfg.reference == {"width": WIDTHS[0], "depth": 1, "batch_seqs": 2, "tokens": 2 * 16 * 10, "trace_seqs": 2}
     assert arms._engine_key(cfg)[-1] == 2
     other = replace(cfg, reference={"batch_seqs": 256, "tokens": 10 ** 6})    # any other stage: the trace's own batch
     assert arms._engine_key(other)[-1] == arms.TRACE_BATCH

@@ -17,7 +17,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from experiments.xarch_common import BASES, PRETRAINING, base_path, run
+from experiments.xarch_common import BASES, PRETRAINING, TASKS, base_path, run, trace_base
 
 
 def main():
@@ -34,7 +34,8 @@ def main():
             print(f"{path} exists, skipped")
             continue
         keep = []
-        r = run("gpt", PRETRAINING, width, args.depth, seed=0, steps=args.steps, lr=2.0 ** args.log2_lr, keep=keep)
+        r = run("gpt", PRETRAINING, width, args.depth, seed=0, steps=args.steps, lr=2.0 ** args.log2_lr,
+                reference=trace_base(TASKS["gpt"]), keep=keep)    # --log2-lr states no build
         torch.save({k: v.detach().cpu() for k, v in keep[0].state_dict().items()}, path)
         print(f"width {width} depth {args.depth}: val {r['val_loss']:.4f} test {r['test_loss']:.4f} "
               f"({r['seconds']:.0f}s) -> {path}", flush=True)

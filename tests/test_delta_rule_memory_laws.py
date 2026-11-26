@@ -3,8 +3,8 @@
 
 The erasing response R_T = sum_s P_{T:s+1} u_s (unit keys u, theta = beta ||k||^2, h = theta (2 - theta)) is read from
 the scan as S_T = theta R_T, with unit values and one query per basis vector, using read-only steps after the final write.
-Monte-Carlo means are compared with the exact formula at |mean - exact| <= Z standard errors (fixed seeds); deterministic cases at
-the float64 roundoff of the scan.
+Monte-Carlo means are compared with the exact formula within `bands.mean` (fixed seeds); deterministic cases at the
+float64 roundoff of the scan.
 """
 import math
 from types import SimpleNamespace
@@ -15,8 +15,8 @@ import torch
 from tensor_engine import Graph
 from tensor_engine.primitives.delta_rule import DeltaRule
 from tensor_engine.torch_ops import delta_rule
+from tests import bands
 
-Z = 5.0                    # two-sided level 6e-7 per check
 EPS = torch.finfo(torch.float64).eps
 
 
@@ -61,9 +61,9 @@ def response_sq(keys, theta, decay=None, values=None, scale=1.0):
     return torch.cat(energies)
 
 
-def within(sample, exact):
-    """The sample mean is within Z standard errors of ``exact``; returns (mean, tolerance)."""
-    mean, tol = sample.mean().item(), Z * sample.std().item() / math.sqrt(len(sample))
+def within(sample, exact, tests=1):
+    """The sample mean is within its band of ``exact``; returns (mean, tolerance)."""
+    mean, tol = sample.mean().item(), bands.mean(sample, tests)
     assert abs(mean - exact) <= tol, (mean, exact, tol)
     assert tol <= 0.03 * exact, "the sample is too small to test the formula"
     return mean, tol
@@ -141,7 +141,7 @@ def test_e_rank_one_fair_signs_are_one_over_h(theta):
     signs = torch.randint(0, 2, (B, T), generator=gen).to(torch.float64) * 2 - 1
     energy = response_sq(keys, theta, values=signs)
     h = h_of(theta)
-    mean, tol = within(energy, (1 - (1 - theta) ** (2 * T)) / h)
+    mean, tol = within(energy, (1 - (1 - theta) ** (2 * T)) / h, tests=2)
     assert (1 - theta) ** (2 * T) < 1e-3
     assert (mean > 1 / theta + tol) == (theta > 1)      # the executed scale 1 / h exceeds 1 / theta by 1 / (2 - theta)
 
@@ -156,7 +156,7 @@ def test_f_channel_decay_breaks_the_isotropic_rank_law():
     energy = response_sq(sphere(gen, B, T, n), theta, decay=decay)
     gamma = (rho ** 2).mean().item() * (1 - h_of(theta) / n)
     isotropic = (1 - gamma ** T) / (1 - gamma)
-    mean, tol = energy.mean().item(), Z * energy.std().item() / math.sqrt(B)
+    mean, tol = energy.mean().item(), bands.mean(energy)
     assert abs(mean - isotropic) > tol, (mean, isotropic, tol)
     assert mean > isotropic          # the retained channels hold the undamped law's growth
 
@@ -230,22 +230,22 @@ def test_h_crossover_bound_and_overlap_sandwich():
     H1, H2 = w.sum().item(), (w ** 2).sum().item()
     z, z2 = (torch.randn(B, r, generator=gen, dtype=torch.float64) for _ in range(2))
     m = ((z * z2).sum(-1) ** 2 / ((z.square().sum(-1) + tau ** 2) * (z2.square().sum(-1) + tau ** 2)))
-    m_mean, m_tol = m.mean().item(), Z * m.std().item() / math.sqrt(B)
+    m_mean, m_tol = m.mean().item(), bands.mean(m, tests=3)
     scale = read_scale(1.0)
     reads = read_sq(lambda n: directions(n, T), w, B, gen)
-    mu, mu_tol = reads.mean().item() / scale, Z * reads.std().item() / math.sqrt(B) / scale
+    mu, mu_tol = reads.mean().item() / scale, bands.mean(reads, tests=3) / scale
     c = lambda mt: max(H2, H1 ** 2 * (mt + 1 / d))
     lo, hi = c(m_mean - m_tol) / 5, 2 * c(m_mean + m_tol)
     assert lo <= mu - mu_tol and mu + mu_tol <= hi, (lo, mu, hi)
     assert H2 < lo and hi < H1 ** 2, "the interval cannot tell the CLT or the coherent reading from the crossover"
     pair = overlap_sq(directions(B, 2))[:, 0, 1]
-    f, f_tol = pair.mean().item(), Z * pair.std().item() / math.sqrt(B)
-    assert abs(mu - (H2 + f * (H1 ** 2 - H2))) <= f_tol * (H1 ** 2 - H2) + mu_tol
+    f, f_tol = pair.mean().item(), bands.mean(pair, tests=3)
+    assert abs(mu - (H2 + f * (H1 ** 2 - H2))) <= math.hypot(f_tol * (H1 ** 2 - H2), mu_tol)
 
 
 # ----- i. keys of a fixed rank: the horizon is the rank's, not dk's ------------------------------------------------
 RANK, T_RANK, DRAWS, CHUNK = 4, 128, 4500, 500
-RANK_TOL = 0.04     # Z standard errors of the mean over r / h at DRAWS (||R||^2 has relative std 0.4-0.5)
+RANK_TOL = 0.04     # the least band of the mean over r / h at DRAWS (||R||^2 has relative std 0.4-0.5)
 
 
 def span_energy(maps, theta, gen):
@@ -282,7 +282,7 @@ def test_i_fixed_rank_keys_hold_the_rank_law_at_every_dk(dk, theta, seed):
     h = h_of(theta)
     for isotropic in (True, False):
         energy, floor = drawn(dk, RANK, theta, gen, isotropic)
-        mean, tol = energy.mean().item(), Z * energy.std().item() / math.sqrt(len(energy))
+        mean, tol = energy.mean().item(), bands.mean(energy, tests=2)
         assert tol <= RANK_TOL * RANK / h, "the sample is too small to test the law"
         if isotropic:
             exact = RANK / h * (1 - (1 - h / RANK) ** T_RANK)
@@ -300,5 +300,5 @@ def test_i_full_rank_keys_fail_the_rank_law(dk, seed):
     rank-4 law at the same T."""
     gen = torch.Generator().manual_seed(200 * seed + dk)
     energy, _ = drawn(dk, dk, 1.0, gen, True, draws=100)
-    mean, tol = energy.mean().item(), Z * energy.std().item() / math.sqrt(len(energy))
+    mean, tol = energy.mean().item(), bands.mean(energy)
     assert abs(mean - RANK * (1 - (1 - 1 / RANK) ** T_RANK)) > tol, (mean, tol)

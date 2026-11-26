@@ -9,6 +9,7 @@ from scipy.integrate import quad
 
 from tensor_engine import effective_positions as ep
 from tensor_engine.assumptions import INDEPENDENT_TOKENS
+from tests import bands
 
 
 def _two_mode(lam1, lam2):
@@ -160,10 +161,9 @@ def _given_counts(c, beta, white):
 
 
 def _declared_law_mc(total, p, beta, white, draws, seed):
-    """(mean, standard error) of 1/P_eff over multinomial count draws, (M, Z) integrated given the counts."""
+    """1/P_eff of each of ``draws`` multinomial count draws, (M, Z) integrated given the counts."""
     rng = np.random.default_rng(seed)
-    x = np.array([(1 + _given_counts(rng.multinomial(total, p), beta, white)) / total for _ in range(draws)])
-    return x.mean(), x.std() / math.sqrt(draws)
+    return np.array([(1 + _given_counts(rng.multinomial(total, p), beta, white)) / total for _ in range(draws)])
 
 
 def test_uniform_targets_are_collisions():
@@ -211,7 +211,7 @@ def test_shared_mean_exact_against_enumeration(total, probs, targets):
 def test_a_point_mass_target_law_shares_the_whole_cotangent():
     """Targets on one of two classes: no white part, D_v = c_v M, so 1/P_eff = E[sum c^3 / sum c^2] / T given the
     multinomial counts: the exact path against every id assignment, the Poissonized one (T = 32 over Zipf(64)) against
-    200,000 count draws (4 standard errors plus its stated error)."""
+    200,000 count draws (their t band plus its stated error)."""
     for total, probs in ((4, (0.5, 0.3, 0.2)), (6, (0.4, 0.3, 0.2, 0.1))):
         expected = 0.0
         for ids in itertools.product(range(len(probs)), repeat=total):
@@ -225,12 +225,12 @@ def test_a_point_mass_target_law_shares_the_whole_cotangent():
     assert _method(r).startswith("approximation: Poisson") and not r.certified
     c = np.random.default_rng(2).multinomial(32, p, size=200_000).astype(float)
     x = (c ** 3).sum(1) / (c ** 2).sum(1) / 32
-    assert abs(r.inverse - x.mean()) < 4 * x.std() / math.sqrt(len(x)) + r.error
+    assert abs(r.inverse - x.mean()) < bands.mean(x) + r.error
 
 
 def test_shared_mean_raw_draws():
     """The Poissonized estimate (T = 32 exceeds the exact budget with a mean) against raw draws of the declared law:
-    multinomial counts, M ~ N(0, beta), Z ~ N(0, 1); 200,000 draws, 4 standard errors plus the stated error."""
+    multinomial counts, M ~ N(0, beta), Z ~ N(0, 1); 200,000 draws, their t band plus the stated error."""
     p, q = _zipf(64), _zipf(8)
     beta, white = _shared(q)
     r = ep.collisions(1, 32, list(p), targets=list(q))
@@ -239,7 +239,7 @@ def test_shared_mean_raw_draws():
     c = rng.multinomial(32, p, size=200_000).astype(float)
     d = c * rng.normal(size=(len(c), 1)) * math.sqrt(beta) + np.sqrt(white * c) * rng.normal(size=c.shape)
     x = (c * d * d).sum(1) / (d * d).sum(1) / 32
-    assert abs(r.inverse - x.mean()) < 4 * x.std() / math.sqrt(len(x)) + r.error
+    assert abs(r.inverse - x.mean()) < bands.mean(x) + r.error
 
 
 @pytest.fixture(scope="module")
@@ -250,12 +250,13 @@ def demo_shape():
 
 @pytest.mark.parametrize("batch,draws", [(1, 2000), (8, 1000), (256, 300)])
 def test_shared_mean_against_the_declared_law(batch, draws, demo_shape):
-    """Zipf(1) tokens over 50,304 ids, targets of the same law, T = batch x 1024: the estimate within 4 standard errors
+    """Zipf(1) tokens over 50,304 ids, targets of the same law, T = batch x 1024: the estimate within the draws' t band
     (plus its stated error) of the declared law's mean over multinomial count draws."""
     p = demo_shape[0]
     r = demo_shape[1] if batch == 256 else ep.collisions(batch, 1024, list(p), targets=list(p))
-    mean, se = _declared_law_mc(batch * 1024, p, *_shared(p), draws, seed=batch)
-    assert abs(r.inverse - mean) < 4 * se + r.error and r.error < se     # the band is the draws', not the estimate's
+    x = _declared_law_mc(batch * 1024, p, *_shared(p), draws, seed=batch)
+    se = x.std(ddof=1) / math.sqrt(draws)
+    assert abs(r.inverse - x.mean()) < bands.mean(x) + r.error and r.error < se     # the band is the draws'
 
 
 def test_ratio_of_expectations_misses_the_shared_mean(demo_shape):
@@ -298,32 +299,37 @@ REFEREE_PAIR = {"shared": (5.314, 5.322, 5.314), "rotated": (6.282, 6.292, 6.310
 
 def test_successors_separate_the_referee_pair():
     """Zipf(1.1) ids and successors over V = 64, T = 65,536: every id with the same successor law ('shared') or its own
-    rotation of it ('rotated'), the per-id collision beta_v equal in both. The closure lands within the referee's
-    band (+-0.01) plus its stated error on both members; the unigram law on the targets' marginal reads the rotated
-    member 10% low (5.64), so it does not separate the pair, while the closure does."""
+    rotation of it ('rotated'), the per-id collision beta_v equal in both. The closure lands within the t band of the
+    referee's three seeds plus its stated error on both members, and on their gap; the unigram law on the targets'
+    marginal reads the rotated member 10% low (5.64), outside that band, so it does not separate the pair."""
     v = 64
     p = 1 / np.arange(1, v + 1) ** 1.1
     p /= p.sum()
     laws = {"shared": np.tile(p, (v, 1)), "rotated": np.stack([np.roll(p, u) for u in range(v)])}
     closure, unigram = {}, {}
+    band = {name: bands.mean(seeds, 3) for name, seeds in REFEREE_PAIR.items()}     # 2 members and their gap
     for name, q in laws.items():
         closure[name] = ep.collisions(64, 1024, list(p), targets=list(p @ q), successors=q)
         unigram[name] = ep.collisions(64, 1024, list(p), targets=list(p @ q))
         error = closure[name].error / closure[name].inverse ** 2          # on P_eff
-        assert abs(closure[name].value - np.mean(REFEREE_PAIR[name])) <= 0.01 + error, name
+        assert abs(closure[name].value - np.mean(REFEREE_PAIR[name])) <= band[name] + error, name
     assert unigram["shared"].value == pytest.approx(5.33, abs=0.01)
     assert unigram["rotated"].value == pytest.approx(5.64, abs=0.01)
     assert np.mean(REFEREE_PAIR["rotated"]) - unigram["rotated"].value > 0.6
+    assert np.mean(REFEREE_PAIR["rotated"]) - unigram["rotated"].value > band["rotated"] + \
+        unigram["rotated"].error / unigram["rotated"].inverse ** 2      # the band can fire: it rejects the unigram
     referee_gap = np.mean(REFEREE_PAIR["rotated"]) - np.mean(REFEREE_PAIR["shared"])
     closure_gap = closure["rotated"].value - closure["shared"].value
-    assert abs(closure_gap - referee_gap) <= 0.02 + sum(r.error / r.inverse ** 2 for r in closure.values())
+    spread = math.hypot(*(np.std(seeds, ddof=1) / math.sqrt(len(seeds)) for seeds in REFEREE_PAIR.values()))
+    allowed = bands.t(2, 3) * spread + sum(r.error / r.inverse ** 2 for r in closure.values())   # Welch df >= 2
+    assert abs(closure_gap - referee_gap) <= allowed
 
 
 def test_successor_closure_raw_draws(monkeypatch):
     """A declared table on 3 of 10 ids, the tail's successors the targets' marginal minus the table's share, T = 12:
     the closure's value, at 65,536 count draws (stated error under 0.5%), against raw draws of its declared law
     (multinomial counts, D ~ N(0, C(K - 1/V)C + C(1 - beta)) over all 10 ids, the tail's rows its pooled law), 200,000
-    draws, 4 standard errors plus the stated error."""
+    draws, their t band plus the stated error."""
     monkeypatch.setattr(ep, "DRAWS", 65_536)
     rng = np.random.default_rng(3)
     ids, classes, head = 10, 6, [0, 2, 5]
@@ -344,12 +350,12 @@ def test_successor_closure_raw_draws(monkeypatch):
     d = np.einsum("nij,nj->ni", np.linalg.cholesky(sigma + 1e-12 * np.eye(ids)), rng.normal(size=c.shape))
     x = (c * d * d).sum(1) / (d * d).sum(1) / 12
     assert r.error < 0.005 * r.inverse
-    assert abs(r.inverse - x.mean()) < 4 * x.std() / math.sqrt(len(x)) + r.error
+    assert abs(r.inverse - x.mean()) < bands.mean(x) + r.error
     assert r.scope == ep.IdScope(ids, 12)
 
 
 def test_from_kernels_population_matches_quadrature():
-    """Population S with N(0, I) cotangent rows: the row mean estimates gaussian(S); seeded draw, 4 standard errors."""
+    """Population S with N(0, I) cotangent rows: the row mean estimates gaussian(S); seeded draw, its t band."""
     rng = np.random.default_rng(0)
     s = np.kron(np.eye(4), 0.6 * np.eye(4) + 0.4)
     d = rng.normal(size=(16, 20000))
@@ -357,13 +363,13 @@ def test_from_kernels_population_matches_quadrature():
     ratios = (sd ** 2).sum(0) / (d * sd).sum(0) / np.trace(s)
     r = ep.from_kernels(s, d)
     assert r.inverse == pytest.approx(ratios.mean(), rel=1e-12, abs=0)
-    assert abs(r.inverse - ep.gaussian(s).inverse) < 4 * ratios.std() / math.sqrt(ratios.size)
+    assert abs(r.inverse - ep.gaussian(s).inverse) < bands.mean(ratios)
 
 
 def test_from_kernels_sample_gram_correction():
     """n = 4 Gaussian coordinates: the corrected formula (plug - 1/n)/(1 - 1/n), averaged over all 4000 seeded Grams
-    (those below the 1/n floor included, which `from_kernels` refuses), matches the population value within 4 standard
-    errors (the ratio's unremoved sample-trace bias is below one here); `from_kernels` returns it on the others; the
+    (those below the 1/n floor included, which `from_kernels` refuses), matches the population value within its t band
+    (the ratio's unremoved sample-trace bias is below one here); `from_kernels` returns it on the others; the
     ratio-of-expectations correction (plug - 1/n)/(1 + 1/n) misses by over 20."""
     rng = np.random.default_rng(1)
     t, n, draws = 64, 4, 4000
@@ -386,8 +392,8 @@ def test_from_kernels_sample_gram_correction():
             refused += 1
     assert 0 < refused < draws / 2
     corrected = np.array(corrected)
-    se = corrected.std() / math.sqrt(draws)
-    assert abs(corrected.mean() - population) < 4 * se
+    se = corrected.std(ddof=1) / math.sqrt(draws)
+    assert abs(corrected.mean() - population) < bands.mean(corrected)
     assert abs((np.mean(plug) - 1 / n) / (1 + 1 / n) - population) > 20 * se
 
 

@@ -102,6 +102,7 @@ class _Basis:
         self.parity_of = torch.zeros(0, dtype=torch.long)     # per column: index into parities
         self.zero_odd = zero_odd
         self._masks: dict = {}
+        self.offered = 0                            # columns offered to `extend`: the rank an unlimited basis could reach
 
     @property
     def size(self) -> int:
@@ -150,6 +151,7 @@ class _Basis:
         """Add the directions of the columns x (n x m; a = L^-1 G(basis, x), ``residual`` their Schur complement) whose
         residual eigenvalue exceeds ``tol`` times the largest diagonal moment of x. Returns U_k (m x k), the combinations
         of x's columns added (k may be 0)."""
+        self.offered += x.shape[1]
         w, v = torch.linalg.eigh((residual + residual.T) / 2)
         keep = w > _residual_tolerance(x, tol)
         room = self.cols.data.shape[0] - self.size            # a basis of n-dim vectors has at most n directions
@@ -230,9 +232,12 @@ class GaussianMatrix:
 
     def side_fill(self, transpose: bool, bases=("basis", "regression")) -> float:
         """`fill` of the ``bases`` a product with W (or W^T) reads (the conditioning basis, the Z-dot regression's)."""
+        return max((b.size / b.cols.data.shape[0] for b in self.side_bases(transpose, bases).values()), default=0.0)
+
+    def side_bases(self, transpose: bool, bases=("basis", "regression")) -> dict[str, _Basis]:
+        """The ``bases`` (attributes of `_Family`) that exist for a product with W (or W^T)."""
         family = self.bwd if transpose else self.fwd
-        return max((b.size / b.cols.data.shape[0] for b in (getattr(family, k) for k in bases) if b is not None),
-                   default=0.0)
+        return {k: b for k in bases if (b := getattr(family, k)) is not None}
 
     def apply(self, x: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
         """W-hat x for x (c_in, m) of the given parity: (c_out, m) and its parity (the parts' sum, `parts`)."""

@@ -4,6 +4,7 @@ import pytest
 import torch
 import experiments.two_moment_protocol as protocol
 from tensor_engine import Mono
+from tests import bands
 from experiments.two_moment_protocol import Estimates, Observation, estimate, fit_axes, observe, summarize_slopes
 
 
@@ -22,19 +23,20 @@ def test_all_estimators_have_their_analytic_expectations():
     batch, repetitions = 16, 12_000
     means = {"wide": (7, 0.2), "narrow": (3, -0.35)}
     result = estimate(*_normal_samples(batch, repetitions, means), batch, 64)
+    band = bands.z(4 * len(means))
     for name, (coordinates, mean) in means.items():
         variance = 1 / batch
         force_se = math.sqrt((variance ** 2 + 2 * mean ** 2 * variance) / (repetitions * coordinates))
         noise_se = math.sqrt(2 / (repetitions * coordinates))
         forcing_se = math.sqrt((3 * variance ** 2 + 2 * mean ** 2 * variance) /
                                (repetitions * coordinates))
-        assert abs(result.force[name] - mean ** 2) <= 4 * force_se
-        assert abs(result.noise[name] - 1) <= 4 * noise_se
-        assert abs(result.forcing[name] - (mean ** 2 + variance)) <= 4 * forcing_se
+        assert abs(result.force[name] - mean ** 2) <= band * force_se
+        assert abs(result.noise[name] - 1) <= band * noise_se
+        assert abs(result.forcing[name] - (mean ** 2 + variance)) <= band * forcing_se
         # d^2 (full - independent) has mean 0 for any mean (the mean cancels) and variance
         # E[d^4] Var(full - independent) = 3 variance^2 * 2 variance.
         skew_se = math.sqrt(6 * variance ** 3 / (repetitions * coordinates))
-        assert abs(result.skew_numerator[name]) <= 4 * skew_se
+        assert abs(result.skew_numerator[name]) <= band * skew_se
         # Without the independent term the estimator is biased by mean * variance; it must be detectable.
         assert abs(mean) * variance > 8 * skew_se
 
@@ -48,7 +50,9 @@ def test_joint_noise_is_full_cross_coordinate_covariance():
     difference = {"a": common * a / math.sqrt(batch), "b": common * b / math.sqrt(batch)}
     zero = {name: torch.zeros_like(value) for name, value in difference.items()}
     result = estimate(difference, {k: -v for k, v in difference.items()}, zero, batch, 32)
-    assert torch.allclose(result.joint_noise[("a", "b")], torch.outer(a, b), atol=0.025)
+    expected = torch.outer(a, b)                    # the estimate is mean(common^2) times it: one Gaussian second moment
+    atol = expected.abs().max().item() * bands.second_moment_rel(repetitions, 3)
+    assert torch.allclose(result.joint_noise[("a", "b")], expected, rtol=0, atol=atol)
 
 
 def test_named_scalar_probes_are_explicitly_rotation_blind():
@@ -224,10 +228,14 @@ def _asymmetric_observation(batch, duration, seed, wrong_scaling=False):
     return Observation(estimates, {}, {}, {}, _scalar(0))
 
 
-def _mean_skew_slopes(seeds):
+def _skew_slopes_within_band(seeds, expected):
+    """Each axis's mean skew slope over ``seeds`` within its band of ``expected`` (4 banded assertions per test)."""
     results = [protocol.seed_result(seed, batches=(4, 8), durations=(16, 32)) for seed in seeds]
     skew = results[0].statistic_names.index("skew_contrast[group]")
-    return summarize_slopes(torch.stack([result.slopes for result in results])).slopes[skew]
+    per_seed = torch.stack([result.slopes for result in results])[:, skew]
+    mean = per_seed.mean(0)
+    return [abs(mean[axis].item() - expected[axis]) < bands.mean(per_seed[:, axis].tolist(), tests=4)
+            for axis in range(2)]
 
 
 def test_skew_normalization_recovers_iid_and_alternative_exponents(monkeypatch):
@@ -237,13 +245,11 @@ def test_skew_normalization_recovers_iid_and_alternative_exponents(monkeypatch):
     def wrong_scaling(batch, duration, seed, repetitions, training, reference):
         return _asymmetric_observation(batch, duration, seed, wrong_scaling=True)
 
-    # Per-seed slope sd is 0.07 (measured over 40 seeds), so the 16-seed mean has sd 0.0175 and
-    # abs=0.07 is 4 sd; the wrong-scaling mean (exponent 1.5) is 20 sd away.
     seeds = range(1, 17)
     monkeypatch.setattr(protocol, "observe", conforming)
-    assert _mean_skew_slopes(seeds).tolist() == pytest.approx([0, 0], abs=0.07)
+    assert all(_skew_slopes_within_band(seeds, [0, 0]))
     monkeypatch.setattr(protocol, "observe", wrong_scaling)
-    assert _mean_skew_slopes(seeds).tolist() == pytest.approx([1.5, 0], abs=0.07)
+    assert all(_skew_slopes_within_band(seeds, [1.5, 0]))
 
 
 @pytest.mark.slow

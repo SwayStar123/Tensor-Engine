@@ -105,7 +105,7 @@ model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.init_(model, rules, scale)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
-                                                base_betas=(0.9, 0.99), optimizer=ADAM))
+                                                base_betas=(0.9, 0.99), optimizer=ADAM, reference={"width": 8}))
 x, y = torch.randn(32, 8), torch.randn(32, 2)
 for _ in range(3):
     optimizer.zero_grad()
@@ -114,7 +114,16 @@ for _ in range(3):
 ```
 
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
-model and reuse them at scale (section 3).
+model and reuse them at scale (section 3). Each value has one anchor:
+- optimizer values (lr, eps, weight decay, betas) are the base constants at `reference`, the build they were tuned at:
+  `param_groups` returns base × F(scale) / F(reference) (for a beta, its complement: 1 - beta = (1 - base beta) ×
+  F(scale) / F(reference));
+- init stds start from each parameter's init recorded at the traced build, numeric op constants from the op's
+  traced attribute (e.g. an attention scale), gauge multipliers and derived factors from 1; each moves by
+  F(scale) / F(traced build).
+
+An envelope (a min or max of power laws) moves by one factor only where every branch does; elsewhere its factor
+rests on the branches' relative constants, which the theory leaves open, and setup refuses it.
 
 ### 1. Export the coefficients
 
@@ -181,7 +190,7 @@ model = MLP(16)
 scale = {"width": 16}
 traced.init_(model, rules, scale)
 groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             base_weight_decay=0.01)
+                             base_weight_decay=0.01, reference={"width": 8})
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)})
@@ -231,9 +240,10 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., base_betas=..., numeric_scales=derivation.numeric_scales,
-premises=coefficient_premises(derivation))` emits the same initialization, multipliers, numeric op constants, and parameter
-groups as standalone Python importing only torch, with each coefficient's premises (`QUALIFIED_BY`).
+`tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
+numeric_scales=derivation.numeric_scales, premises=coefficient_premises(derivation))` emits the same initialization,
+multipliers, numeric op constants, and parameter groups as standalone Python importing only torch, with each
+coefficient's premises (`QUALIFIED_BY`).
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
@@ -261,12 +271,14 @@ assert reference.applicable and not reference.real
 train_x, train_y = torch.randn(8, 8), torch.randn(8, 2)
 base_weight_decay = 0.01
 
+proxy = {"width": 8}
+
 def fit(width, base_lr):
     torch.manual_seed(0)  # every candidate starts from the same initialization
     candidate = MLP(width)
     traced.init_(candidate, rules, {"width": width})
     groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
-                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay)
+                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay, reference=proxy)
     traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
@@ -280,7 +292,7 @@ def fit(width, base_lr):
 
 # Tune only O(1) constants on the proxy.
 base_lrs = (1e-3, 3e-3)
-selected_base_lr = min(base_lrs, key=lambda lr: fit(8, lr)[0])
+selected_base_lr = min(base_lrs, key=lambda lr: fit(proxy["width"], lr)[0])
 # Reuse that constant; the engine changes every width-dependent coefficient.
 target_loss, target = fit(16, selected_base_lr)
 assert target_loss >= 0
@@ -317,8 +329,9 @@ equivalent, first steps included.
 
 ### Architecture lint
 
-`lint(model, optimizer)` (a `Graph` or a `Traced`) ranks what the engine derives into findings, each with the
-affected parameters, the structural reason, the scaling and the design change that removes it:
+`lint(model, optimizer)` (a `Graph` or a `Traced`; `scale=` the target's axis values, for the findings that depend on
+it) ranks what the engine derives into findings, each with the affected parameters, the structural reason, the scaling
+and the design change that removes it:
 
 ```python
 from tensor_engine import lint
@@ -329,14 +342,24 @@ for finding in lint(traced, ADAM):
 
 Most severe first: parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
-checked against autograd) or whose changes the loss is invariant to (the same pass carries, per tensor entry, the
-primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
-never reads; stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
+checked against autograd; a forward read the backward stops, e.g. `padding_idx`, is named as such), and a traced
+module's parameters its forward never reads, or the derivation does not step; stated desiderata that stability makes
+infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
-whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
+whose data exposure vanishes along a ray (routed experts as N grows with k fixed: `starved` unless a `training=` schedule
+resolves their lr, eps and weight decay, then the informational `exposure`, ranked last); sign-like reads before
+their finite-width coherence crossover at the target (`scale=`, `finite_width`); coefficients read from a gradient that is only an upper bound (`one_sided`:
+no attained backward path, e.g. behind a zero-init readout); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
-from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
+from per-primitive rescaling rules checked on the executed ops); undetermined coefficients; then `redundant`
+(harmless to the loss in exact arithmetic; its rounding residue may be stepped): entries whose every change the loss is
+invariant to (the same pass carries, per tensor entry, the primitives' invariances: a key bias, or the key slice of a
+fused one).
+
+`lint(..., limit=trace)` reports the saturated Gaussian bases of an already-run Tensor Programs limit
+(`rank_saturation`, `Trace.rank_saturated`: its rows reading them are refused) with the `virtual` that clears them (none given for a run that stopped early) and the rows it refused; the
+limit is never run by lint.
 
 `lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
 adds the precision analyses' base-free findings: steps that stall against the weight, stored tensors drifting out of a
@@ -350,17 +373,22 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
 - **HF Llama:** nothing dead, fading, lazy or conflicting; two gauge components (the final norm's gain against
   `lm_head`; the block's with the embedding, six rescalings), each exact at c = 2 on the unrolled model and broken when
   a stream-moving one hits a single layer.
-- **HF ViT, timm ViT:** `k_proj.bias` (timm: the key third of `qkv.bias`) is dead in every layer (softmax over keys is
-  shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
-- **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (modelled
-  unread: todo); gauges as for Llama, the router moving with its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's
-  q and k each cancelled by their norm. The router's top-k margin is `vanishing` against its trained scale (n^-1/2 at
-  init, Θ(1) per step: the first steps re-rank; `docs/findings.md`, routing). With the experts growing at k = 2 the
-  experts are `starved`; the router too under normalised weights, not under the default raw softmax weights (checked on
-  the real models; its routed write, ~k/N of an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's
-  init stays at its per-axis product, below its joint stable bound (`not_maximal`), because the joint-ray derivation's
-  stream sweep does not settle. DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
-  its exact reason.
+- **timm ViT, JAX init** (zero head): every gradient upstream of the head is `one_sided` at init, cut at the head.
+- **HF ViT, timm ViT:** `k_proj.bias` (timm: the key third of `qkv.bias`) is redundant in every layer
+  (softmax over keys is shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
+- **HF GPT-2:** the key third of the fused `c_attn.bias` is redundant; the tied head's final norm is a placement gauge.
+- **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (read by pad
+  tokens, its gradient stopped by `nn.Embedding`'s definition: deliberate); gauges as for Llama, the router moving with
+  its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's q and k each cancelled by their norm. The router's top-k
+  margin is `vanishing` against its trained scale (n^-1/2 at init, Θ(1) per step: the first steps re-rank;
+  `docs/findings.md`, routing). With the experts growing at k = 2 the experts'
+  exposure falls as k/N (`starved`: the demo's `training=` leaves the duration exponent, so lr and weight decay, open); the router's too under
+  normalised weights, not under the default raw softmax weights (checked on the real models; its routed write, ~k/N of
+  an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's init stays at its per-axis product, below
+  its joint stable bound (`not_maximal`), because the joint-ray derivation's stream sweep does not settle. DeepSeek-V3,
+  GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with its exact reason.
+- **At a target** (`hf_llama_target`, `scale={"width": 1024}`; `timm_convnext_target`, a ConvNeXt): every linear
+  whose fan-in grows with width is `finite_width`: the base may lie before its sign read's coherence crossover.
 
 ### Geometry
 
@@ -379,7 +407,7 @@ from tensor_engine import PRESETS, EngineOptimizer, derive_for
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
 groups = traced.param_groups(model, rules, scale, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             optimizer=geometry.optimizer)
+                             optimizer=geometry.optimizer, reference={"width": 8})
 opt = EngineOptimizer(groups)
 ```
 
@@ -563,7 +591,7 @@ percentage is a fraction of engine behavior proved.
 | `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks), `lipschitz` (Lipschitz certificates of a model's maps), `lipschitz_growth` (how a certificate's constants grow along each axis). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
 | `tensor_engine/` (optimizer execution) | `torch_optim` (`EngineOptimizer`, running each calculus transform's `execute`), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
-| `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |
+| `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). A check, as `tests/test_plants.py` finds it in the source of `tensor_engine/` and `experiments/` (a def or lambda named check / checked / verify…, a def returning a verdict type or judging `Check`s, a bool in the validation layer, a raising renderer; a plain bool elsewhere counts as a predicate and is not found), registers in `tests/plants/` a planted fault and a clean case, both judged through the check's own call, or a named exclusion with its reason. |
 | `tools/` | Scripts: the behaviour dump, the release package check (`package_check.py`), the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
 | `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps. Each module's docstring says what it tests. |
 | `formal/` | Lean proofs (generated claims, proofs, executable ops, the rule model). |
