@@ -916,7 +916,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             nulls: NullCheck | Mapping[int, NullCheck | None] | None = None
             ) -> tuple[Derivation, dict, dict, Executed] | dict[int, tuple[Derivation, dict, dict, Executed]]:
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
-    Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
+    Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`), or {step: that} for a
+    tuple ``step``.
 
     ``gauge``: how the derivation is rendered (`parameterize`). ``edit_rules``: maps the rendered rules to the ones run
     (e.g. one weight's init changed to test a rule against the derived one).
@@ -927,9 +928,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     over the batch and positions; with several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each
     one's (`mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
-    selected update. A strictly increasing tuple of steps measures each in one run per seed and ratio, returning
-    {step: the result} (a measured update leaves the parameters and the RNG as an unmeasured one does; an error at a
-    step surfaces once the earlier steps are complete, as separate runs raise it). ``init_law``: how the random
+    selected update; a strictly increasing tuple of steps is measured in one run per seed and ratio, exactly as runs per
+    step (a measured update leaves the parameters and the RNG as an unmeasured one; a step's error is raised once the
+    earlier steps are complete). ``init_law``: how the random
     parameters are drawn (`init_law`). ``base_eps``: as the module docstring's; ``base_betas``: the optimizer's
     (`param_groups`). Without a ``derivation`` it derives and runs the graph at the measurement's counts
     (`at_measurement`). The declared use count of every parameter whose rules rest on it (a first-step lift, a rank read
@@ -937,19 +938,41 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     uncountable executed uses raise. ``nulls``: an earlier measurement's null check (`Executed.nulls`) at these
     arguments but its seeds ({step: one} with a tuple ``step``), whose float64 re-measure stands for this one's if it
     left out the same blocks (`NullCheck.seeds` states its coverage)."""
-    steps = step if isinstance(step, tuple) else (step,)
+    one_step = not isinstance(step, tuple)
+    steps = (step,) if one_step else step
     if not steps or any(isinstance(s, bool) or not isinstance(s, int) or s < 1 for s in steps) \
             or list(steps) != sorted(set(steps)):
         raise ValueError("measurement requires a positive integer selected step or a strictly increasing tuple of them")
-    nulls = nulls if isinstance(step, tuple) else {step: nulls}
+    if not one_step and nulls is not None and not isinstance(nulls, Mapping):
+        raise ValueError("a tuple of steps takes nulls as {step: an earlier null check}")
+    nulls = {step: nulls} if one_step else nulls or {}
+    live, failed = steps, None      # the steps still measured; the error that dropped the next one
+
+    def drop(at: int, error: Exception) -> None:
+        """``error`` at ``live[at]``: raised now at the first step, else once the earlier steps are complete."""
+        nonlocal live, failed
+        if at == 0:
+            raise error
+        live, failed = live[:at], error
+
+    def per_step(compute: Callable[[int], object]) -> dict:
+        found = {}
+        for at, s in enumerate(live):
+            try:
+                found[s] = compute(s)
+            except Exception as error:      # deferred, not swallowed (`drop`)
+                drop(at, error)
+                break
+        return found
+
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     if derivation is None:
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
     first = {s: optimizer if s == 1 and positions.get(axis) == 0 else None for s in steps}
-    counted = {s: counted_uses(d, optimizer, rank_one_lifts(d, axis, first[s]) if first[s] is not None else {})
-               for s in steps}
+    counted = per_step(lambda s: counted_uses(d, optimizer, rank_one_lifts(d, axis, first[s]) if first[s] is not None
+                                              else {}))
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
@@ -961,9 +984,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {s: {} for s in steps}, {}
     earliest = earliest_layer(graph)
-    flags = {s: _null_flags(d, s) for s in steps}
+    flags = per_step(lambda s: _null_flags(d, s))
     residues, pooled = {s: {} for s in steps}, {s: {} for s in steps}
-    live, failed = steps, None      # the steps still measured; the deferred error of the first one dropped
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -1041,10 +1063,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                  for a, b in zip(xs, before[name])]
                         acc.setdefault(("delta", name), []).append(_rms(diffs))
                         pool.setdefault(("delta", name), set()).add((ratio, len(diffs)))
-            except Exception as error:      # raised once the earlier steps are complete, as separate runs raise it
-                if (at := bisect_left(live, update)) == 0:
-                    raise
-                live, failed = live[:at], error
+            except Exception as error:      # deferred, not swallowed (`drop`)
+                drop(bisect_left(live, update), error)
         for s in live:
             out[s][ratio] = {k: tuple(v) for k, v in accs[s].items()}
     x = np.log(np.array(ratios, dtype=float))
@@ -1056,11 +1076,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     found = {}
     for s in live:
         checked = _cancellations(residues[s], tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), s),
-                                 lambda s=s: rerun(step=s)[3], (nulls or {}).get(s))
+                                 lambda s=s: rerun(step=s)[3], nulls.get(s))
         found[s] = d, rules, out[s], Executed(tuple(x), first[s], checked, _varying(pooled[s]))
     if failed is not None:
         raise failed
-    return found if isinstance(step, tuple) else found[step]
+    return found[step] if one_step else found
 
 
 def earliest_layer(graph) -> frozenset[str]:

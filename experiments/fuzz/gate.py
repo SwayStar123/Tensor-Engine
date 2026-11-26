@@ -1,8 +1,8 @@
 """The fuzzer's mismatch gate: per-seed exponent slopes of an executed graph, judged against a calibrated null.
 
 `slopes` runs `validate.measure` per block of seeds (every step in one run), keeps each quantity's per-seed values at
-every ratio and the engine's slope over them (`validate._checks`); a quantity `_checks` cannot compare, or that has no derived exponent
-over the ratios (a crossover), is kept with its reason.
+every ratio and the engine's slope over them (`validate._checks`); a quantity `_checks` cannot compare, or that has no
+derived exponent over the ratios (a crossover), is kept with its reason.
 
 Null: the engine's exponent is the asymptotic slope; errors are seed noise and finite-size bias. The statistic is each
 seed's slope over every ratio (`validate.seed_slopes`, over `validate.Executed`'s abscissa, among the seeds of a look)

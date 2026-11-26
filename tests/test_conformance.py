@@ -1719,20 +1719,23 @@ def test_one_run_measures_every_selected_step_as_a_run_per_step(kind, monkeypatc
         assert repr(together[step][2:]) == repr(validate.measure(graph, ADAM, "width", (1, 2), **run, step=step)[2:])
 
 
-class _ThirdStepFails(validate.EngineOptimizer):
-    """An update that raises at its third step."""
+class _FailingUpdate(validate.EngineOptimizer):
+    """An update that raises at its ``FAILS``-th step."""
+    FAILS = 3
 
     def step(self):
         self.taken = getattr(self, "taken", 0) + 1
-        if self.taken == 3:
-            raise RuntimeError("third step")
+        if self.taken == self.FAILS:
+            raise RuntimeError("a later step's error")
         super().step()
 
 
+@pytest.mark.parametrize("fault", ["update 2", "update 3", "null flags 3"])
 @pytest.mark.parametrize("first_fails", [False, True])
-def test_one_run_raises_a_later_steps_error_after_the_earlier_steps_null_check(first_fails, monkeypatch):
-    """An error at step 3 surfaces after step 1's float64 null check (`_cancellations`) runs and only if that passes,
-    as separate runs raise them."""
+def test_one_run_raises_a_later_steps_error_after_the_earlier_steps_null_check(fault, first_fails, monkeypatch):
+    """With steps (1, 3), an error at the unmeasured update 2, at the measured update 3 or in step 3's null flags
+    surfaces after step 1's float64 null check (`_cancellations`) runs and only if that passes, as separate runs raise
+    them."""
     real, checked = validate._cancellations, []
 
     def cancellations(residues, seeds, run, remeasure, nulls):
@@ -1741,9 +1744,19 @@ def test_one_run_raises_a_later_steps_error_after_the_earlier_steps_null_check(f
             raise ValueError("step 1's null check")
         return real(residues, seeds, run, remeasure, nulls)
 
-    monkeypatch.setattr(validate, "EngineOptimizer", _ThirdStepFails)
+    def null_flags(d, step):
+        if step == 3:
+            raise RuntimeError("a later step's error")
+        return real_flags(d, step)
+
+    real_flags = validate._null_flags
+    if fault == "null flags 3":
+        monkeypatch.setattr(validate, "_null_flags", null_flags)
+    else:
+        monkeypatch.setattr(_FailingUpdate, "FAILS", int(fault[-1]))
+        monkeypatch.setattr(validate, "EngineOptimizer", _FailingUpdate)
     monkeypatch.setattr(validate, "_cancellations", cancellations)
-    with pytest.raises(ValueError if first_fails else RuntimeError, match="null check" if first_fails else "third"):
+    with pytest.raises(ValueError if first_fails else RuntimeError, match="null check" if first_fails else "later"):
         validate.measure(mlp(), ADAM, "width", (1, 2), MLP["base"], {}, batch=1, seq=1, seeds=2, step=(1, 3))
     assert checked == [1]
 
