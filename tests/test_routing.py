@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import dataclasses
 import io
 import itertools
 import json
@@ -39,11 +40,12 @@ from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EX
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
+from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
-from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.parameterization import Status, UnitInit, parameterize, validation_rules
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
@@ -59,7 +61,7 @@ from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
-from tensor_engine.exponents import ONE, ray_label
+from tensor_engine.exponents import ONE, Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset
@@ -68,7 +70,7 @@ from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
                                             moe_block, rebase_routes, route, router_use_splits, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
-from tensor_engine import claims, nondegeneracy, torch_ops
+from tensor_engine import claims, crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments import route_flips
 from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
@@ -76,7 +78,8 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, held_reading, measure)
+from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
+                                     powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -349,8 +352,11 @@ def test_a_vanishing_selected_mass_refuses_a_readout_of_input_scores_and_values(
     not_derived = re.escape(f"W_out: its coefficients are not derived: {refused}")
     with pytest.raises(DerivationError, match=not_derived):          # the optimizer's groups
         param_groups({"W_out": torch.zeros(2, 4, requires_grad=True)}, loaded, {}, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+    shape = Shape({"members": 4, "hidden": 4, "classes": 2, "top": 2}, {"width": 1, "experts": 1}, {})
     with pytest.raises(DerivationError, match=not_derived):          # the init and multipliers
-        GraphModel(g, d, rules, Shape({"members": 4, "hidden": 4, "classes": 2, "top": 2}, {"width": 1, "experts": 1}, {}))
+        GraphModel(g, d, rules, shape)
+    assert validation_rules(rules) == {name: replace(rule, refused=()) for name, rule in rules.items()}
+    GraphModel(g, d, validation_rules(rules), shape)                 # validation alone executes it
 
 
 def test_a_selection_bias_without_a_buffer_derives_and_refuses_to_execute():
@@ -2657,20 +2663,40 @@ def _scores_frozen(graph):
 GRANULARITY = dict(ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16)
 
 
-@pytest.mark.parametrize("graph, optimizer, base", [
-    (moe_block("sqrt_softplus", shared_act="softplus"), ADAM, MOE_BASE),
-    (moe_block("sqrt_softplus", shared_act="softplus"), MUON, MOE_BASE),
-    (moe_block(shared_act=None, normalize=False), ADAM, {**MOE_BASE, "d_model": 2})],
-    ids=["adam", "muon", "unnormalised"])
-def test_a_measured_moe_whose_router_init_is_refused_does_not_run(graph, optimizer, base):
-    """Along granularity at the init reading the derivation refuses W_router's held init (it exceeds the largest stable
-    init of its uses on some ray), so measuring it (granularity conformance, the routed product's member count) refuses
-    to initialise it (`parameterization.rule_for`) rather than execute a refused rule."""
-    (refused,) = [issue for issue in derive_for(graph, optimizer, INIT).issues
-                  if isinstance(issue, NotDerived) and "W_router" in issue.params]
-    with pytest.raises(DerivationError, match=re.escape(f"W_router: its coefficients are not derived: {refused}")):
-        measure(graph, optimizer, "granularity", (1, 2), base, {}, seeds=1, assumptions=INIT,
-                batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
+def test_granularity_conformance():
+    """Fine-grained experts (N and k grow, each expert's hidden width shrinks), Adam, at the init reading: every
+    forward and change row conforms (`_holds`), gradients and parameter gradients pass the gate (`validate.gate`,
+    powered at 12 seeds). The routed change's leading term is the weights' part along the output gradient (k^0, D^-1/2
+    at init); the members' sqrt(k) part (claims.ROUTE_WEIGHTS_SPLIT, k^-1/2) and W_router's propagation split (k^-1)
+    reach it lowering (`Derivation.crossover_reach`), tied, so it, moe and res are path mixes of two gaps (1/2 and 1),
+    which the gate reads undetermined (`coord.law_fit`: the null set is derived for one gap), their slope checks
+    holding. On the gate's own rule the aligned reading of the members (`_aligned_members`) is undetermined the same
+    way, so the gate does not tell the readings apart here: only under the stricter exact-law null does the
+    aligned law misfit (its law without W_router's term fails the lack of fit; open: a two-gap null set).
+
+    Under the whole-change-built reading the experts' hidden activations started at granularity^(-1/2) and the glu's
+    change measured -0.64 against the engine's 0; the derived CLT init gives +0.02 (`provenance.derive_propagation`)."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    ratios = (1, 2, 4, 8, 16, 32)
+    d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
+    assert set(checks) == expected_quantities(graph)
+    rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in TWO_GAP]
+    assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
+    assert gate([c for c in checks.values() if c.quantity in ("grad", "param")], SMALL_SIZES) == ([], [])
+    with _aligned_members():
+        aligned = derive_for(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, INIT)
+    for key in TWO_GAP:
+        for derivation, check in ((d, checks[key]), (aligned, _row(graph, aligned, "granularity", ratios, data, key))):
+            undetermined, slope, fit = _judged(check, derivation, "granularity", ratios, data)
+            assert "several gaps" in undetermined and slope and fit is None, (key, undetermined)
+    routed = checks["delta", "routed"]
+    seeds = [list(s) for s in zip(*(data[r]["delta", "routed"] for r in ratios))]
+    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL, LEVEL)    # the exact-law null
+
+
+TWO_GAP = {("delta", "moe"), ("delta", "res"), ("delta", "routed")}    # `test_granularity_conformance`
+
+
 
 
 def test_granularity_conformance_scores_frozen():
@@ -2713,6 +2739,93 @@ def _held_weights(call, selecting):
     held = torch.zeros_like(scores).scatter(-1, selecting[0].topk(k, dim=-1).indices, 1.0)
     weights = scores * held / ((scores * held).sum(-1, keepdim=True) if normalize else 1)
     return weights * scale, values.reshape(*scores.shape, -1)
+
+
+def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monkeypatch):
+    """The derivation and, per seed, the slope along granularity of half the log effective member count
+    |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of the routed product x_e = dw_e dv_e (MUL_DELTA's da db) over
+    the selected members, read off the scores and values the shipped route op receives around `measure`'s first step.
+    The second slopes are the statistic's null at the same operating point: each term's sign drawn at random (per
+    position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
+    calls = []
+    with monkeypatch.context() as patch:
+        _watch_routes(patch, lambda call: calls.append(_route_snapshot(call)))
+        d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
+                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
+    assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
+    halves, nulls = np.empty((len(ratios), seeds)), np.empty((len(ratios), seeds))
+    generator = torch.Generator().manual_seed(0)
+    for i, (before, after) in enumerate(zip(calls[::2], calls[1::2])):
+        (w0, v0), (w1, v1) = _held_weights(before, before), _held_weights(after, before)
+        x = (w1 - w0).unsqueeze(-1) * (v1 - v0)                                     # (..., N, D)
+        signs = torch.randint(0, 2, x.shape[:-1], generator=generator).double().mul(2).sub(1).unsqueeze(-1)
+        for out, terms in ((halves, x), (nulls, signs * x)):
+            out.flat[i] = 0.5 * math.log(terms.sum(-2).pow(2).sum().item() / x.pow(2).sum().item())
+    return d, *(np.polyfit(np.log(ratios), h, 1)[0] for h in (halves, nulls))
+
+
+def _subexpressions(expr):
+    """``expr`` and every rule-language expression below it."""
+    yield expr
+    if dataclasses.is_dataclass(expr):
+        for field in dataclasses.fields(expr):
+            for child in (value if isinstance(value := getattr(expr, field.name), tuple) else (value,)):
+                yield from _subexpressions(child)
+
+
+def _uncorrelated_product():
+    """The refuted reading of `route.PRODUCT`: the members' terms uncorrelated (claims.ROUTE_FORWARD)."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+    return rulelang.present("ROUTE_FORWARD", scale=rulelang.ONE_, weight=module.DWEIGHT, top=module.TOP,
+                            value=module.DVALUES)
+
+
+def _product_excess(monkeypatch) -> set:
+    """The granularity exponent by which the shipped route rule's product term (`route.PRODUCT`, a part of
+    `Route.rule_set`'s change) exceeds the refuted uncorrelated reading's, both evaluated by `rulelang.semantics` on
+    every route use of the unnormalised graph's derivation whose change is a scale (the others are the solve's
+    symbolic iterates), with the rule's own arguments there."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+    from tensor_engine.rulelang import semantics
+    assert module.PRODUCT in set(_subexpressions(module.Route.rule_set.delta))
+    calls, executed = [], semantics.delta
+    with monkeypatch.context() as patch:
+        patch.setattr(semantics, "delta", lambda rs, op, *args: calls.append((op, *args))
+                      or executed(rs, op, *args))
+        derive_for(moe_block(shared_act=None, normalize=False), ADAM, INIT)
+
+    def term(expr, call):
+        rules = rulelang.RuleSet("route", forward=module.FORWARD, delta=expr, backward=(), ranks=0)
+        return semantics.delta(rules, *call)
+    scaled = [call for call in calls if call[0].kind == "route" and all(
+        isinstance(t, (Mono, Envelope)) for t in term(module.Route.rule_set.delta, call))]
+    return {term(module.PRODUCT, call)[0].get("granularity") - term(_uncorrelated_product(), call)[0].get("granularity")
+            for call in scaled if term(module.Route.rule_set.delta, call)}
+
+
+def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
+    """Why the routed product (MUL_DELTA's da db, `route.PRODUCT`) is not read as sqrt(k) (claims.ROUTE_FORWARD): on
+    unnormalised weights at d_model 2 its members' terms correlate (`route.ALIGNED_ROUTED_PRODUCT`), so
+    the effective member count rises with k (2 to 64) at slope 0.15 ± 0.01 (24 seeds; the statistic's null on randomly
+    signed terms reads 0)
+    against the uncorrelated 0. The shipped rule reads the product above the uncorrelated one (evaluated on the
+    measured graph's route uses). Pins only "above uncorrelated": the count is at most k, so the aligned level the
+    rule reads is no checked equality."""
+    ratios, seeds, base = (1, 2, 4, 8, 16, 32), 24, {**MOE_BASE, "d_model": 2}
+    d, slopes, null = _product_counts(moe_block(shared_act=None, normalize=False), base, 1e-1, seeds, ratios,
+                                      monkeypatch)
+    rise = _rise(d, "granularity", base, GRANULARITY["batch"] * GRANULARITY["seq"], ratios)
+
+    def reading(values, expected):
+        return Check("delta", "routed product", expected, float(values.mean()),
+                     float(values.std(ddof=1) / math.sqrt(seeds)), seeds)
+    zero, uncorrelated = reading(null, 0.0), reading(slopes, 0.0)       # sqrt(k): exactly k_eff = 1
+    assert abs(zero.error) <= _band(zero, seeds, ratios), zero          # the statistic's null: no estimator bias
+    assert uncorrelated.error > rise + _band(uncorrelated, seeds, ratios), uncorrelated
+    excess = _product_excess(monkeypatch)
+    assert min(excess) >= 0 < max(excess), excess      # never below the uncorrelated, above it where k grows
 
 
 def test_aligned_routed_product_is_stated_where_the_product_is_read():
@@ -3294,6 +3407,42 @@ def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions()
     assert (reading.rank, reading.base) == (ExactRank(ONE), 16)
 
 
+# seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
+MUON_GRANULARITY_SEEDS = powered_seeds(13)
+
+
+def _crossover_bounded(checks, derivation, axis: str) -> list:
+    """``checks`` with each forward or change row the crossovers along ``axis`` move one way (`coord.row_law`) bounded
+    on that side: open below where they lower it, above where they raise it (`validate.bounds` does not read them)."""
+    sides = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}
+    out = []
+    for c in checks:
+        direction = row_law(derivation.crossover_reach(axis).get((c.quantity, c.name), ()))[0]
+        if direction is not None and c.bound is not None:
+            raise ValueError(f"{c}: bounded already ({c.bound.why})")
+        out.append(c if direction is None else replace(c, bound=Bound(sides[direction], f"crossovers {direction} it")))
+    return out
+
+
+def test_granularity_conformance_muon():
+    """Muon along granularity, at the init reading: every check but the router's change and the scores' passes the
+    gate (`validate.gate`), the rows the crossovers along granularity lower open below (`_crossover_bounded`: W_router's
+    and W_down's propagation splits and the route's weights split reach routed, moe, res and W_down; their joint law is
+    not identifiable at three sizes, Adam's test fits it at four). The router's change and the scores' rise above the
+    engine by no more than the finite-size factors the derivation reads allow (`_rise`: the row-space share, N =
+    fan_out growing toward the 32 inputs per step, and the selected-mean centering), and they do rise (beyond the t
+    margin). routed also reads the members' flat updates aligned (`unsplit routed update`, an upper bound)."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    seeds = MUON_GRANULARITY_SEEDS
+    d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
+    assert set(checks) == expected_quantities(graph)
+    rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
+    assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
+    ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
+    rise = _rise(derive_for(ray, MUON, INIT), "granularity", MOE_BASE, 2 * 16)
+    assert all(_rising(c, rise, seeds) and c.error > _band(c, seeds, (1, 2, 4)) for c in rising), (rising, rise)
+
+
 # ----- router-score activations -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("fn", ["softplus", "sqrt_softplus"])
@@ -3599,6 +3748,7 @@ def _limit_gap(case: str, selected: tuple[int, ...], sign: float, optimizer: str
 
 
 COUNTEREXAMPLE_CASES = [(case, sign) for case in "abcd" for sign in (1.0, -1.0)]
+
 
 
 @pytest.mark.parametrize("optimizer", ["sgd", "adam"])

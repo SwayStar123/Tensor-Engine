@@ -20,6 +20,7 @@ from tests.cached import cache, copied
 from tests.slope_null import Mean, slopes
 from tests.test_frontend_cases import rendered
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
+from tensor_engine.parameterization import validation_rules
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, Rotated, RowBlocks
@@ -961,14 +962,10 @@ def test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum(step, ranks, 
 def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end):
     """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived; Muon
     with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
-    tokens: the bracket's fill end); the other end lies outside the band. Muon's refusal names the bracket."""
+    tokens: the bracket's fill end); the other end lies outside the band."""
     traced, d, (a, z) = pooled(optimizer, tokens)
-    # Muon's step over unequal slices is refused (`parts`: not derived): executed here on purpose, to measure the end
-    # of the bracket the refusal leaves open
-    rendered = parameterize(d, optimizer)
-    assert any(rule.refused for rule in rendered.values()) == (optimizer is MUON)
-    rules = {name: replace(rule, refused=()) for name, rule in rendered.items()}
-    found = slopes(Pooled, features(tokens), traced, d, rules, optimizer, ratios=RATIOS, seeds=seeds, base_eps=base_eps)
+    found = slopes(Pooled, features(tokens), traced, d, validation_rules(parameterize(d, optimizer)), optimizer,
+                   ratios=RATIOS, seeds=seeds, base_eps=base_eps)
     engine, slope = found["delta", a]
     ends = {"ratio": engine + (d.grad[a] - d.grad[z]).get("width"), "fill": engine}
     expected, other = ends[end], ends["fill" if end == "ratio" else "ratio"]

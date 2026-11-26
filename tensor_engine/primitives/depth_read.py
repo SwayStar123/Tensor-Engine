@@ -511,11 +511,11 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     1/2 log(1 + R), R = B T l^2 (1 - 1/V) / n, with l the engine's predicted logits RMS (`GraphModel.predicted_rms`)
     and n the gain's size at each width."""
     import numpy as np
-    from ..parameterization import parameterize
+    from ..parameterization import parameterize, validation_rules
     from ..solve import derive_for
     from ..torch_model import AxisRatios, GraphModel, Shape
     d = derive_for(graph, optimizer, init_independent_of=init_independent_of)
-    rules = parameterize(d, optimizer)
+    rules = validation_rules(parameterize(d, optimizer))
     (logits,) = graph.loss_inputs
     (op,) = (op for op in graph.ops if op.param is not None and op.param.name == gain)
     bend = []
@@ -653,14 +653,14 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
     import numpy as np
     from dataclasses import replace
     from ..assumptions import GradientScale
-    from ..parameterization import parameterize
+    from ..parameterization import parameterize, validation_rules
     from ..solve import derive_for, evaluate_resolved
     from ..torch_model import AxisRatios, GraphModel, Shape
     from ..validate import DEFAULT_RATIOS
     d = derive_for(graph, optimizer, init_independent_of=kwargs.get("init_independent_of", ("depth",)))
     init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
                              d.evaluated_factors)
-    rules_, ratios = parameterize(d, optimizer), kwargs.get("ratios", DEFAULT_RATIOS)
+    rules_, ratios = validation_rules(parameterize(d, optimizer)), kwargs.get("ratios", DEFAULT_RATIOS)
     models = [GraphModel(graph, d, rules_, Shape(kwargs["base"], AxisRatios({"depth": float(ratio)}),
                                                  kwargs.get("base_depth", {}))) for ratio in ratios]
     bends = {}

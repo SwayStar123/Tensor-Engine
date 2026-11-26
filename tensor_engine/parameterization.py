@@ -174,6 +174,12 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
     return rules[name]
 
 
+def validation_rules(rules: Mapping[str, Rule]) -> dict[str, Rule]:
+    """The rules validation executes: refused ones too (`Rule.refused`), since what a refusal leaves open is what a
+    measurement of it reads; nothing measured is rendered for training."""
+    return {name: replace(rule, refused=()) for name, rule in rules.items()}
+
+
 def refusal(d: Derivation, optimizer: Optimizer,
             training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
     """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""

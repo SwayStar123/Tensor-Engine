@@ -49,7 +49,7 @@ from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import gradient_tracked, invariant_layers, null_blocks, onset, zero_init_params
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
-from .parameterization import Gauge, MultiplierFree, parameterize
+from .parameterization import Gauge, MultiplierFree, parameterize, validation_rules
 from .primitives import of
 from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
@@ -940,7 +940,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     first = optimizer if step == 1 and positions.get(axis) == 0 else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
     counted = counted_uses(d, optimizer, lifted)
-    rules = parameterize(d, optimizer, gauge)
+    rules = validation_rules(parameterize(d, optimizer, gauge))
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
         rules = edit_rules(rules)
@@ -2210,8 +2210,8 @@ def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes
     (`verify_traced`)."""
     traced = trace(build, example, None, layouts, axes=axes)
     derivation = derive_for(traced.graph, optimizer)
-    return verify_traced(build, example, traced, derivation, parameterize(derivation, optimizer), optimizer,
-                         **options)
+    rules = validation_rules(parameterize(derivation, optimizer))
+    return verify_traced(build, example, traced, derivation, rules, optimizer, **options)
 
 
 def verify_traced(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer, *,
@@ -2516,8 +2516,8 @@ class ShippedModel:
         """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
         base, base_depth = self._base_build()
         d = self.derivation
-        model = GraphModel(d.graph, d, parameterize(d, self.optimizer), Shape(base, _ratios_of({}), base_depth),
-                           init_law=self.init_law)
+        model = GraphModel(d.graph, d, validation_rules(parameterize(d, self.optimizer)),
+                           Shape(base, _ratios_of({}), base_depth), init_law=self.init_law)
         return model.predicted_rms(seq, batch=batch)
 
 
@@ -3480,7 +3480,7 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
-    model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
+    model = GraphModel(graph, d, validation_rules(parameterize(d, optimizer)), shape, init_law=init_law).double()
     return model, draw_inputs(model, batch, seq, data)
 
 
@@ -3541,7 +3541,8 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
                                              init_independent_of=init_independent_of)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
                if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
-    model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
+    model = GraphModel(graph, d, validation_rules(parameterize(d, optimizer)),
+                       Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
     for seed in seeds:                              # `backward_pass`'s draws, in its order
         torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are
