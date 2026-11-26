@@ -501,6 +501,7 @@ def landscapes(runs, variant):
             return f"{label}: {error}", stable, _duplicated(read)
         if not set(grid) <= {coordinate(row) for row in first}:
             return f"{label}: a registered seed-1 point has no terminal run", stable, _duplicated(read)
+        read.update((id(row), row) for row in first)
         losses = {coordinate(row): analyze.measured_loss(row) for row in first}
         xs = sorted(losses)
         try:
@@ -515,10 +516,12 @@ def landscapes(runs, variant):
         rows = sweep.registered(terminal, follow)
         if {sweep.recipe_id(c) for c in follow} - {sweep.row_recipe(row) for row in rows}:
             return f"{label}: a registered follow-up point has no terminal run", stable, _duplicated(read)
+        read.update((id(row), row) for row in rows)
         rows += first
+        if len({sweep.row_recipe(row) for row in rows}) != len(rows):    # a point with two outcomes: refused (FAIL)
+            continue
         by_point = defaultdict(list)
         for row in rows:
-            read[id(row)] = row
             by_point[coordinate(row)].append(analyze.measured_loss(row))
         ys = [sum(by_point[x]) / len(by_point[x]) for x in xs]
         stable &= best not in (0, len(xs) - 1)

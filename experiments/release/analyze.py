@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 import csv
 from dataclasses import dataclass, replace
 from functools import cache
@@ -227,7 +228,8 @@ def drift_tolerance(arch):
 def _w_blocks(runs, arch, arm):
     """Prepare each width's seed-1 block and its compared rows on demand, from registered points only: seed 1 on the
     grid and its extension (`sweep.seed_one`), the compared seeds of every look on the block (and the carried lr at the
-    Engine's target widths)."""
+    Engine's target widths). Two terminal runs of one point invalidate the curve once a look reading that point's seed
+    reads it (its `single` check), so a later look's duplicate fails that look, not an earlier one."""
     @cache
     def prepare(width):
         name = f"{arch} {arm} W d{width}"
@@ -246,18 +248,26 @@ def _w_blocks(runs, arch, arm):
         lrs = {*block, _carried(prepare, arch)} if arm == "engine" and width in target_widths(arch) else set(block)
         points = {(x, seed) for x in lrs for seed in verdicts.drift_seeds(len(verdicts.DRIFT_LOOKS) - 1)}
         tests = {(row["log2_lr"], 1): measured_loss(row, "test_loss") for row in first}
+        twice = defaultdict(list)    # seed -> [(lr, a second run's name)]
         for row in filter(terminal, sweep.curve_runs(runs, "W", arch, arm, points, width=width)):    # a crash: pending
             if (row["log2_lr"], row["seed"]) in losses:
-                raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
+                twice[row["seed"]].append((row["log2_lr"], row["name"]))
+                continue
             losses[row["log2_lr"], row["seed"]] = measured_loss(row)
             tests[row["log2_lr"], row["seed"]] = measured_loss(row, "test_loss")
 
+        def single(seeds):
+            if doubled := [(x, seed, other) for seed in seeds for x, other in twice[seed]]:
+                x, seed, other = doubled[0]
+                raise ValueError(f"{name}: two runs at log2 lr {x}, seed {seed}: {other}")
+
         @cache
         def seed_row(seed):
+            single([seed])
             values = [losses.get((x, seed)) for x in block]
             return values, [(x, seed) for x, value in zip(block, values) if value is None]
 
-        return block, seed_row, losses, tests
+        return block, seed_row, losses, tests, single
 
     return prepare
 
@@ -267,7 +277,7 @@ def _w_curves(prepare, arch, arm, compared):
     curves, optima, pending = [], [], []
     for width in sweep.PROTOCOL["widths"]:
         try:
-            block, seed_row, _, _ = prepare(width)
+            block, seed_row, *_ = prepare(width)
         except Pending as error:
             pending.append(error)
             continue
@@ -336,7 +346,7 @@ def target_widths(arch):
 
 
 def _carried(prepare, arch):
-    block, _, losses, _ = prepare(sweep.PROTOCOL["proxy"][arch][0])
+    block, _, losses, *_ = prepare(sweep.PROTOCOL["proxy"][arch][0])
     return min(block, key=lambda x: losses[x, 1])
 
 
@@ -352,7 +362,8 @@ def _regret_targets(prepare, arch, compared):
     carried = _carried(prepare, arch)
     targets, excluded, pending = [], [], []
     for width in target_widths(arch):
-        block, _, vals, losses = prepare(width)
+        block, _, vals, losses, single = prepare(width)
+        single(compared)
         excluded.append(sorted({x for (x, seed), loss in vals.items() if seed == 1 and math.isfinite(loss)} - set(block)))
         if missing := [(x, seed) for x in sorted({*block, carried}) for seed in compared if (x, seed) not in losses]:
             pending.append(Pending(f"{arch} engine W d{width} lacks runs (lr, seed) {missing}", missing))

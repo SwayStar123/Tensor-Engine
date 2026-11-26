@@ -574,10 +574,6 @@ def follow_points(rows, stage, arch, arm, **coordinates):
     return {(lr, seed) for lr in (optimum - 0.5, optimum, optimum + 0.5) for seed in PROTOCOL["seeds"][1:]}
 
 
-LOOKS = {"W": len(verdicts.DRIFT_LOOKS), "P": len(verdicts.LOOKS) + 1}
-"""Each stage's sequential looks, look 0 (the seeds phase) included: gate 2.1's on W, κ's on P; one elsewhere."""
-
-
 def look_points(walks, rows, stage, arch, arm, look, **coordinates):
     """The (log2 lr, seed) points a curve's ``look`` registers (ValueError while seed 1 cannot derive them): look 0 the
     seeds phase's (`follow_points`); a later one gate 2.1's new seeds on the Engine's W block once its walk (cached in
@@ -600,7 +596,8 @@ def registered_points(rows, stage, arch, arm, **coordinates):
     κ without an anchor), so the curve is judged on the points it has."""
     walks = {}
     points = look_points(walks, rows, stage, arch, arm, 0, **coordinates)
-    for look in range(1, LOOKS.get(stage, 1)):
+    looks = {"W": len(verdicts.DRIFT_LOOKS), "P": len(verdicts.LOOKS) + 1}.get(stage, 1)    # gate 2.1's, κ's
+    for look in range(1, looks):
         try:
             points |= look_points(walks, rows, stage, arch, arm, look, **coordinates)
         except ValueError:
@@ -661,8 +658,8 @@ def target_grid(rows, arch, label, variant):
 
 def target_sp_center(rows, arch, target_params):
     """The W SP optima's linear fit of log2 lr* vs log2 non-embedding params, at ``target_params``: every W width's
-    registered SP curve at its registered points only (`seed_one`, `registered_points`), every one terminal
-    (ValueError before)."""
+    registered SP curve at its registered points only (`seed_one`, `registered_points`), each with exactly one terminal
+    run (ValueError otherwise)."""
     points = []
     for width in PROTOCOL["widths"]:
         try:
@@ -673,6 +670,9 @@ def target_sp_center(rows, arch, target_params):
         if {(r["log2_lr"], r["seed"]) for r in terminal} != follow:
             raise ValueError(f"{arch} W SP curve at width {width}: a registered follow-up point has no terminal run")
         values = seed_one(rows, "W", arch, "sp", width=width)[1] + terminal
+        held = [(r["log2_lr"], r["seed"]) for r in values]
+        if len(held) != len(set(held)):
+            raise ValueError(f"{arch} W SP curve at width {width}: a registered point has two terminal runs")
         by_lr = {}
         for row in values:
             by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row))
@@ -1161,6 +1161,8 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
                             head_dim=16,
                             batch_seqs=8,
                             micro_seqs=4,
+                            nodes=1,
+                            ranks_per_node=1,    # one trainer process
                             tokens=60 * 8 * 128,
                             compile=False,
                             deterministic=True,

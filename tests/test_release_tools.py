@@ -149,6 +149,14 @@ def test_duration_parity_smoke_and_requeue_matrices(tmp_path):
     )
 
 
+def test_every_diagnostic_config_divides_its_batch_over_its_own_topology(tmp_path):
+    """The trainer's check: each registered diagnostic run's batch splits exactly over the ranks its recipe names."""
+    for phases in sweep.DIAGNOSTIC_PHASES.values():
+        for phase in phases:
+            for c in sweep.diagnostic_phase(tmp_path, phase):
+                assert c["batch_seqs"] % (c["nodes"] * c["ranks_per_node"] * c["micro_seqs"]) == 0, (phase, c["name"])
+
+
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_parameter_estimate_is_exact_model_count(arch):
     width, depth, vocab, experts = 128, 2, 320, 4
@@ -2600,6 +2608,55 @@ def test_a_later_look_registers_only_on_its_own_stage_and_never_without_an_ancho
     assert sweep.registered_points(rows, "P", "llama", "engine") > seeds
     monkeypatch.setattr(analyze, "anchor", _no_anchor)
     assert sweep.registered_points(rows, "P", "llama", "engine") == seeds
+
+
+def _retry(root, row, **result):
+    """A second run of ``row``'s recipe under another execution setting (compile flipped): its own content name."""
+    config = {**row["config"], "compile": not row["config"]["compile"]}
+    write_run(root, {**config, "name": sweep.run_name(config)}, nonembedding_params=row.get("nonembedding_params"),
+              **result)
+
+
+def test_a_retried_run_at_a_reached_w_look_keeps_that_look_and_fails_gate_25(tmp_path, planted, monkeypatch):
+    """Looks (2, 6) and the real regret walk: a carried-lr spread of Δ leaves look 0 inconclusive, so look 1 is
+    reached; 2.5 waits for its runs, then passes. A diverged retry of a look-1 run beside seed 1's best at a target
+    width fails the walk at look 1, not look 0, so 2.5 still reads look 1 and fails on the two outcomes of one point."""
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2, 6))
+    planted(tmp_path, _passing_small_run)
+    _clear_pending(monkeypatch)
+    delta = _delta(tmp_path)
+    _carried_noise(tmp_path, delta)
+    assert _statuses(tmp_path)["2.5"][0] == "MISSING"
+    later = due_looks("small", "W", tmp_path / "runs")
+    write_planted(tmp_path, later, noise=False)
+    _carried_noise(tmp_path, delta)
+    assert _statuses(tmp_path)["2.5"][0] == "PASS"
+    assert analyze.regret_walk(collect_runs(tmp_path), "llama")[:2] == ("PASS", 1)
+    width = analyze.target_widths("llama")[0]
+    rows = collect_runs(tmp_path)
+    seed_1 = [row for row in rows if row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+              and row["width"] == width and row["seed"] == 1]
+    neighbour = analyze.best_lr(seed_1) + verdicts.STEP
+    names = {c["name"] for c in later if c["arch"] == "llama" and c["width"] == width and c["log2_lr"] == neighbour}
+    (row, *_) = [row for row in rows if row["name"] in names]
+    _retry(tmp_path, row, finished=False, diverged=7, val_loss=None, test_loss=None)
+    walk = analyze.regret_walk(collect_runs(tmp_path), "llama")
+    assert (walk.status, walk.look) == ("FAIL", 1) and "two runs" in walk.reason
+    status, line = _statuses(tmp_path)["2.5"]
+    assert status == "FAIL" and "two terminal runs of one recipe" in line
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_tuned_sp_refuses_two_outcomes_of_one_registered_w_sp_point(tmp_path, planted, seed):
+    """A retry of a registered W SP run (seed 1's grid, or a follow-up) at a better loss would move tuned SP's centre:
+    the fit refuses the curve instead of averaging both."""
+    planted(tmp_path, _passing_small_run)
+    assert sweep.target_grid(collect_runs(tmp_path), "llama", "tuned sp", "small")
+    (row, *_) = [row for row in collect_runs(tmp_path) if row["stage"] == "W" and row["arch"] == "llama"
+                 and row["arm"] == "sp" and row["width"] == 256 and row["seed"] == seed]
+    _retry(tmp_path, row, finished=True, val_loss=0.0, test_loss=0.0)
+    with pytest.raises(ValueError, match="width 256: a registered point has two terminal runs"):
+        sweep.target_grid(collect_runs(tmp_path), "llama", "tuned sp", "small")
 
 
 def test_tuned_sp_waits_for_every_registered_w_sp_follow_up(tmp_path, planted):
