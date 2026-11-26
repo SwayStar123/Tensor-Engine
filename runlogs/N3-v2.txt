@@ -1,0 +1,36 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:50 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [296 items]
+
+........................................................................ [ 24%]
+........................................................................ [ 48%]
+........................................................................ [ 72%]
+........................................................................ [ 97%]
+........                                                                 [100%]
+lean skips: 0
+============================= slowest 15 durations =============================
+417.94s call     tests/test_release_stage1_rows.py::test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix
+417.67s call     tests/test_release_stage1_rows.py::test_coord_compares_a_row_resting_on_crossovers_one_sided
+395.33s call     tests/test_release_stage1_rows.py::test_coord_low_side_requires_the_crossover_laws_leading_term
+371.68s call     tests/test_release_stage1_rows.py::test_coord_reads_a_row_without_a_mix_to_first_order
+164.91s call     tests/test_release_stage1_rows.py::test_a_mix_of_five_reaches_leaves_the_decay_not_excluded_at_ten_seeds
+134.53s call     tests/test_routing.py::test_the_shared_low_side_checks_err_at_their_level[raises]
+133.21s call     tests/test_routing.py::test_the_shared_low_side_checks_err_at_their_level[lowers]
+103.16s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[open]
+102.88s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[closed]
+81.47s call     tests/test_routing.py::test_the_shared_low_side_checks_err_at_their_level[joint]
+22.49s call     tests/test_routing.py::test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy[muon]
+21.23s call     tests/test_routing.py::test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy[hyperp]
+14.56s call     tests/test_routing.py::test_unnormalised_routed_product_is_not_uncorrelated
+13.81s call     tests/test_routing.py::test_a_softmax_router_traces_as_a_softmax_over_the_experts[False]
+13.17s call     tests/test_routing.py::test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths[growing_positions]
+======================= 296 passed in 826.35s (0:13:46) ========================
+EXIT=0
+Thu Nov 26 14:28:40 UTC 2026
