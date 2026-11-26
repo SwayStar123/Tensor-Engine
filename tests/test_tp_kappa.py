@@ -715,13 +715,38 @@ def test_the_estimators_rational_maps_are_enclosed_over_their_error_box():
         f0, g0 = (torch.randn(4, 3, generator=gen, dtype=torch.float64) for _ in range(2))
         b0, c0 = (torch.randn(4, generator=gen, dtype=torch.float64) for _ in range(2))
         rf, rg, rb, rc = (1e-2 * torch.rand(t.shape, generator=gen, dtype=torch.float64) for t in (f0, g0, b0, c0))
-        bound = (kappa._first_order(classes.curvature, (f0, g0, b0, c0), (rf, rg, rb, rc))
+        bound = (kappa._first_order(classes.curvature, (f0, g0, b0, c0), (rf, rg, rb, rc), 0)
                  + classes.cross(rf, rg, rb, rc))
         base = classes.curvature(f0, g0, b0, c0)
         for _ in range(2000):
             signs = [torch.randint(0, 2, t.shape, generator=gen).double() * 2 - 1 for t in (f0, g0, b0, c0)]
             shifted = [t + sign * e for t, sign, e in zip((f0, g0, b0, c0), signs, (rf, rg, rb, rc))]
             assert bool(((classes.curvature(*shifted) - base).abs() <= bound * (1 + 1e-12)).all())
+
+
+def test_the_per_row_first_order_shift_is_the_dense_jacobians_and_needs_memory_of_the_inputs_size():
+    """`_first_order` reads each held row's own derivatives off one gradient of f's sum: on 6 rows it is the dense
+    Jacobian's per-row sum, a and b, sampled and integrated classes; at 8192 held rows over 64 reduced classes, where
+    the dense float64 Jacobian of b would hold 2 x 8192 x 8192 x 64 entries (64 GiB), it runs, and its first rows are
+    those of the dense Jacobian of the first rows alone (each row read from its own row)."""
+    gen = torch.Generator().manual_seed(5)
+    for labels in (torch.arange(63), None):     # sampled: 63 step classes and the rest's row of K = 512
+        classes = kappa._Classes(None, None, 0.3, 512, labels, None if labels is None else torch.full((63,), 0.01),
+                                 labels is not None)
+        maps = (lambda f, beta: classes.gain(f.mean(0), beta.mean(0)),
+                lambda f, beta: classes.curvature(f[0], f[1], beta[0], beta[1]))
+        width = 2 if labels is None else 64
+        for rows in (6, 8192):
+            f = torch.randn(2, rows, width, generator=gen, dtype=torch.float64)
+            e = torch.rand(2, rows, width, generator=gen, dtype=torch.float64)
+            beta = torch.randn(2, rows, generator=gen, dtype=torch.float64)
+            e_beta = torch.rand(2, rows, generator=gen, dtype=torch.float64)
+            for fn in maps:
+                found = kappa._first_order(fn, (f, beta), (e, e_beta), 1)
+                head = slice(None, 6)
+                jacobians = torch.autograd.functional.jacobian(fn, (f[:, head], beta[:, head]))
+                dense = sum((j.abs() * r[:, head]).reshape(6, -1).sum(1) for j, r in zip(jacobians, (e, e_beta)))
+                assert found.shape == (rows,) and torch.allclose(found[head], dense, rtol=1e-12, atol=0)
 
 
 def test_the_leave_one_out_adjustment_carries_each_replicas_rounding_exactly():

@@ -40,6 +40,13 @@ def collapsed(moved: float) -> Stated:
                   "stratum's mean (same n_bg bin first), an estimate of that component, not its own mean")
 
 
+def uncovered(weight: float) -> str:
+    """Why a post-stratified estimate refuses: strata whose weight is above its zero floor had no sampled position."""
+    return (f"strata of weight {weight:.3g} (each above its weights' enclosure and estimated rounding) had no sampled "
+            "held position: their means are unmeasured, and a collapsed estimate carries no bound on them (more "
+            "replicas cover them)")
+
+
 def _bin(edges: tuple, count) -> np.ndarray:
     return np.searchsorted(edges, count, side="right") - 1
 
@@ -229,11 +236,13 @@ def cells(step_tokens: torch.Tensor, step_targets: torch.Tensor, held_tokens: to
 
 
 def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndarray,
-           rounding: list[torch.Tensor] | None = None) -> tuple[torch.Tensor, float, torch.Tensor, torch.Tensor | None]:
+           rounding: list[torch.Tensor] | None = None,
+           floor: float = 0.0) -> tuple[torch.Tensor, float, float, torch.Tensor, torch.Tensor | None]:
     """(per replica its influence row sum_s w_s (R / n_s)(T_rs - n_rs m_s) + sum_s w_s m_s, whose replica mean is the
     post-stratified estimate: m_s the pooled mean of stratum s over the R replicas' held positions ``rows`` (positions
     x columns) labelled ``strata``, n_s its pooled count, n_rs and T_rs replica r's count and row sum in it; the
-    weight collapsed from empty strata, `collapsed`; per stratum its weight w_s after the collapse and its contribution
+    weight collapsed from empty strata, `collapsed`, and its part from strata of weight above ``floor`` (below it a
+    weight is read as its enclosure's and rounding's, not a stratum's: `uncovered`); per stratum its weight w_s after the collapse and its contribution
     w_s m_s, strata x (1 + columns); per replica the bound that map puts on its row's shift under per-position shifts
     bounded by ``rounding`` (same shapes as ``rows``): sum_x |c_x| delta_x over every position x the row reads, or
     None without ``rounding``)."""
@@ -241,12 +250,13 @@ def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndar
     labels = torch.cat(strata)
     count = torch.bincount(labels, minlength=len(w)).to(torch.float64)
     rows_of, cols = torch.arange(len(w)) // len(INPUTS), torch.arange(len(w)) % len(INPUTS)
-    moved = 0.0
+    moved = uncovered = 0.0
     for j in torch.nonzero((count == 0) & (w > 0)).reshape(-1).tolist():
         live = torch.nonzero(count > 0).reshape(-1)
         target = live[torch.argmin((rows_of[live] - rows_of[j]).abs() * len(w) + (cols[live] - cols[j]).abs())]
         w[target] += w[j]
         moved += w[j].item()
+        uncovered += w[j].item() if w[j] > floor else 0.0
         w[j] = 0.0
     def pooled(values):     # per stratum the mean of ``values`` over its pooled positions
         total = torch.zeros(len(w), values[0].shape[1], dtype=values[0].dtype).index_add_(0, labels, torch.cat(values))
@@ -262,4 +272,4 @@ def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndar
         bound = torch.stack([(scale[s][:, None] * d).sum(0) + ((w - torch.bincount(s, minlength=len(w)) * scale).abs()
                                                                [:, None] * spread).sum(0)
                              for d, s in zip(rounding, strata)])
-    return found, moved, torch.cat([w[:, None], parts], 1), bound
+    return found, moved, uncovered, torch.cat([w[:, None], parts], 1), bound

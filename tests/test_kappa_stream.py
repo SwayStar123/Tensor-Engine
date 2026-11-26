@@ -131,3 +131,14 @@ def test_a_streams_first_step_reports_each_strata_weight_and_contribution():
     assert stream.strata[:, 0].sum().item() == pytest.approx(1, abs=1e-12) and law.strata is None
     assert stream.strata[:, 1:].sum(0).tolist() == pytest.approx([((4 * m[10] - m[8]) / 3).item(),
                                                                   ((4 * m[11] - m[9]) / 3).item()])
+
+
+def test_a_stratum_of_positive_weight_without_a_sampled_position_refuses_the_limit_and_the_executed_step():
+    """The walk's strata include weights near 4e-7 and 7e-5: at two replicas (64 held positions) some go unsampled.
+    Their means are unmeasured, so neither the limit's first step nor the executed comparator confirms anything from
+    the collapsed estimate: both refuse, naming the uncovered weight (`strata.uncovered`)."""
+    probe = {**PROBE, "run": kappa.Run(eps=0.0), "data": WALK}
+    (found,) = first_steps(_model(_lookup_net(), ADAM, BASE), ADAM, **probe, replicas=2, groups={"unembed"}).values()
+    assert "had no sampled held position" in found.reason, found
+    with pytest.raises(UnsupportedMeasurementError, match="had no sampled held position"):
+        executed(_model(_lookup_net(), ADAM, BASE, 16.0), ADAM, "unembed", **probe, seeds=range(2))

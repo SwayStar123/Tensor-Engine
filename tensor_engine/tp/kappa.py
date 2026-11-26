@@ -7,11 +7,12 @@ independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) 
 
 The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish, so
 the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature term
-vanishes on theta0 + c u; decoupled decay's share r0^T (fddot - fddot_0) is measured, `_replica`), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0 behind an
-eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c under a pure sign
-step, refused otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) /
-K); the held-out targets are integrated over a law's targets, or are a stream's actual next tokens (`DataLaw.stream`:
-the targets the inputs shifted, so dependent on them; its replicas post-stratified, `_pooled`). A run carries no K-sized
+vanishes on theta0 + c u; decoupled decay's share r0^T (fddot - fddot_0) is measured, `_replica`), plus the finite-K
+term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0 behind an eps-free norm of uniform fixed
+gain, read along the line where the readout's input is affine in c under a pure sign step, refused otherwise). The
+class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets
+are integrated over a law's targets, or are a stream's actual next tokens (`DataLaw.stream`: the targets the inputs
+shifted, so dependent on them; its replicas post-stratified, `_pooled`). A run carries no K-sized
 array: its readout writes a reduced class space (`_classes`) on which every hidden backward is exact. Under a step
 linear in the gradient (SGD) and a law the step's targets are integrated too (two reduced rows); otherwise they are
 sampled (one row per class of the step's targets and one for the rest). b reads fdot's square as the product of two
@@ -931,13 +932,14 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
         _resolved(f, e, c, "logits")
         row += [classes.gain(f.mean(0), beta.mean(0)), classes.curvature(f[0], f[1], beta[0], beta[1])]
         rounding += [  # a is linear in (f, beta), b bilinear in its halves: first order plus b's cross term, exact
-            _first_order(lambda f, beta: classes.gain(f.mean(0), beta.mean(0)), (f, beta), (e, beta_rounding)),
-            _first_order(lambda f, beta: classes.curvature(f[0], f[1], beta[0], beta[1]), (f, beta), (e, beta_rounding))
+            _first_order(lambda f, beta: classes.gain(f.mean(0), beta.mean(0)), (f, beta), (e, beta_rounding), 1),
+            _first_order(lambda f, beta: classes.curvature(f[0], f[1], beta[0], beta[1]), (f, beta), (e, beta_rounding),
+                         1)
             + classes.cross(e[0], e[1], beta_rounding[0], beta_rounding[1])]
         if decaying:    # r0^T (fddot - fddot_0) = -gain: linear, so the halves' mean; four independent ends
             bend, e_bend = bent / c ** 2, torch.clamp(e_bent / c ** 2, min=2 * noise / c ** 2)
             row[-1] = row[-1] - classes.gain(bend.mean(0), zero)
-            rounding[-1] = rounding[-1] + _first_order(lambda d: classes.gain(d.mean(0), zero), (bend,), (e_bend,))
+            rounding[-1] = rounding[-1] + _first_order(lambda d: classes.gain(d.mean(0), zero), (bend,), (e_bend,), 1)
         if radial:      # 2 ||zdot + d||^2 - 2 ||zdot||^2 = 4 <zdot, d> + 2 ||d||^2 over |d| <= e: exact, no difference
             zdot, ez = z_change / (2 * c), torch.clamp(ez / (2 * c), min=math.sqrt(2) * noise_z / (2 * c))
             _resolved(zdot, ez, c, "readout input")
@@ -1012,18 +1014,23 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     return replica
 
 
-def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw, rounding: list[torch.Tensor] | None = None):
+def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw, rounding: list[torch.Tensor] | None = None,
+            covered: bool = True):
     """(per replica the row whose replica mean estimates E[row]: its held positions' ``rows`` averaged under a law,
     or, under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights
     (`tp.strata`); what that stated; under a stream per stratum its weight after `strata.collapsed` and its
     contribution to each column (strata x (1 + columns)), else None; per replica the rounding its row carries from
-    its rows' ``rounding`` through the same linear map, absolute (None without it))."""
+    its rows' ``rounding`` through the same linear map, absolute (None without it)). ``covered``: refused where a
+    stratum of weight above its enclosure radius plus the estimated rounding (`series.ROUNDING` of the weights' unit
+    sum) has no sampled position (`strata.uncovered`); a pilot's rows, which fix no estimate, need not cover."""
     if data.stream is None:
         mean = None if rounding is None else torch.stack([d.mean(0) for d in rounding])
         return torch.stack([x.mean(0) for x in rows]), (), None, mean
     labels = [strata.cells(*step[:2], *held[:2], data.vocab) for step, held in batches]
     weight, radius = strata.weights(data, *batches[0][0][0].shape)
-    found, moved, by_stratum, bound = strata.pseudo(rows, labels, weight, rounding)
+    found, moved, missing, by_stratum, bound = strata.pseudo(rows, labels, weight, rounding, radius + ROUNDING)
+    if covered and missing:
+        raise LimitRefusal(strata.uncovered(missing))
     return found, (strata.enclosed(radius),) + ((strata.collapsed(moved),) if moved else ()), by_stratum, bound
 
 
@@ -1055,12 +1062,15 @@ def _delta(f, x: torch.Tensor) -> tuple[float, torch.Tensor, float]:
     return f(mean).item(), (x - mean) @ grad, (hessian * cov).sum().item() / (2 * len(x))
 
 
-def _first_order(f, xs: tuple, rs: tuple) -> torch.Tensor:
-    """Per entry of f's output, sum |df / dx| r over the tensors ``xs`` and their deviation bounds ``rs``: its shift at
-    first order."""
-    shape = f(*xs).shape
-    jacobians = torch.autograd.functional.jacobian(f, tuple(xs))
-    return sum((j.abs() * r).reshape(*shape, -1).sum(-1) for j, r in zip(jacobians, rs))
+def _first_order(f, xs: tuple, rs: tuple, axis: int) -> torch.Tensor:
+    """Per held row a of f's output, sum |df_a / dx| r over the tensors ``xs`` (their held rows on ``axis``) and their
+    deviation bounds ``rs``: its shift at first order. f maps each row from that row alone (`_Classes`' per-row a and b),
+    so the gradient of f's sum holds every row's own derivatives: memory of the inputs' size, no dense
+    (rows x rows x classes) Jacobian."""
+    xs = [x.detach().requires_grad_() for x in xs]
+    grads = torch.autograd.grad(f(*xs).sum(), xs, allow_unused=True)
+    return sum((g.abs() * r).movedim(axis, 0).reshape(r.shape[axis], -1).sum(1)
+               for g, r in zip(grads, rs) if g is not None)
 
 
 class _Box:
@@ -1443,10 +1453,10 @@ def _seed_row(model, group: str, optimizer, betas, batch, seq_len, data, run, vi
             _controls(model.graph, model.shape.base, data, batches), batches)
 
 
-def _rows(sides, optimizer, settings, virtual, seeds, steps):
-    """Both sides' replicas side by side at ``seeds`` (rows: a, b at h and h / 2 per side, `_pooled` per side), their
-    rounding estimates and controls side by side, each side's step (``steps``, or its first replica's pilot) and what
-    the runs stated."""
+def _rows(sides, optimizer, settings, virtual, seeds, steps, covered: bool):
+    """Both sides' replicas side by side at ``seeds`` (rows: a, b at h and h / 2 per side, `_pooled` per side, its
+    strata ``covered``), their rounding estimates and controls side by side, each side's step (``steps``, or its first
+    replica's pilot) and what the runs stated."""
     found = [[] for _ in sides]
     controls, stated, steps = [], [], list(steps)
     for seed in seeds:
@@ -1458,7 +1468,8 @@ def _rows(sides, optimizer, settings, virtual, seeds, steps):
             control.append(c)
             stated += replica.stated
         controls.append(torch.cat(control))
-    pooled = [_pooled(rows, batches, settings[3], rounding) for rows, batches, rounding in (zip(*side) for side in found)]
+    pooled = [_pooled(rows, batches, settings[3], rounding, covered)
+              for rows, batches, rounding in (zip(*side) for side in found)]
     stated += [s for _, more, _, _ in pooled for s in more]
     return (torch.cat([x for x, _, _, _ in pooled], 1), torch.cat([r for _, _, _, r in pooled], 1),
             torch.stack(controls), steps, stated)
@@ -1494,7 +1505,8 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
     bias nor the step term is bounded or included. Undetermined where the limit refuses a run, no pilot replica of a
     side moves (all the zero stratum, `_unread`: no step fixed apart from production), a production stencil mean or
     the estimate is not positive, a side's kappa is not bounded away from 0 by its t-quantile Monte Carlo and rounding
-    terms, or the limit does not run a model (`_unrun`)."""
+    terms, a stream's production rows leave a stratum uncovered (`strata.uncovered`), or the limit does not run a model
+    (`_unrun`)."""
     if replicas < 2 or pilot < 1:
         raise ValueError("the standard error needs at least two replicas and the step a pilot")
     if virtual < 1:
@@ -1506,14 +1518,14 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
             return Undetermined(unrun)
     try:
         x, _, c, steps, stated = _rows(sides, optimizer, settings, 2 * virtual, range(seed, seed + pilot),
-                                       (None, None))
+                                       (None, None), False)
         for (model, group), step in zip(sides, steps):
             if step is None:
                 return Undetermined(f"no pilot replica of {group} moves its held-out logits (all {pilot} the zero "
                                     "stratum, `_unread`): its step is not fixed apart from the production rows")
         kept, beta = _coefficients(x, c)
         x, rounding, c, _, more = _rows(sides, optimizer, settings, 2 * virtual,
-                                        range(seed + pilot, seed + pilot + replicas), steps)
+                                        range(seed + pilot, seed + pilot + replicas), steps, True)
         y = x - c[:, kept] @ beta
         _quadratic(y)
 
@@ -1589,8 +1601,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as there (`expected_loss`; a
     stream's the drawn next tokens per position, post-stratified as there, `_pooled`), kappa Richardson-extrapolated
     and adjusted by the same controls (`_controls`); refused (`UnsupportedMeasurementError`: the finite network, not
-    the limit) without a quadratic optimum, a step moving the logits, or under uniform targets with class-constant
-    init logits (`_NO_GRADIENT`)."""
+    the limit) without a quadratic optimum, a step moving the logits, a stream's stratum left uncovered
+    (`strata.uncovered`), or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
     rows, drawn, h = [], [], None
@@ -1638,7 +1650,10 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             plus, minus = loss(c), loss(-c)
             row += [(minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2]
         rows.append(torch.stack(row, 1))
-    x, _, _, _ = _pooled(rows, drawn, data)
+    try:
+        x, _, _, _ = _pooled(rows, drawn, data)
+    except LimitRefusal as e:
+        raise UnsupportedMeasurementError(str(e)) from None
     y = _adjusted(x, torch.stack([_controls(model.graph, model.shape.base, data, batches) for batches in drawn]))
     try:
         _quadratic(y)

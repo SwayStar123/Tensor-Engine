@@ -118,8 +118,9 @@ def test_the_pseudo_rows_mean_is_the_post_stratified_estimate_and_empty_strata_c
     weight[0, 0], weight[0, 2], weight[1, 1] = 0.5, 0.3, 0.2       # [0, 2] never sampled: onto [0, 0], its row's
     rows = [torch.tensor([[1.0], [3.0]], dtype=torch.float64), torch.tensor([[5.0]], dtype=torch.float64)]
     labels = [torch.tensor([0, len(strata.INPUTS) + 1]), torch.tensor([0])]
-    found, moved, parts, _ = strata.pseudo(rows, labels, weight)
-    assert moved == pytest.approx(0.3)
+    found, moved, missing, parts, _ = strata.pseudo(rows, labels, weight, floor=0.25)
+    assert moved == pytest.approx(0.3) and missing == pytest.approx(0.3)
+    assert strata.pseudo(rows, labels, weight, floor=0.3)[2] == 0.0      # [0, 2] at the floor: read as rounding
     assert found.mean(0).item() == pytest.approx(0.8 * (1 + 5) / 2 + 0.2 * 3)
     assert parts[:, 0].tolist() == pytest.approx([0.8, 0, 0, 0, 0, 0, 0, 0.2] + [0] * 28)   # [0, 2] onto [0, 0]
     assert parts[:, 1].sum().item() == pytest.approx(found.mean(0).item()) and parts[2, 1].item() == 0
@@ -139,7 +140,7 @@ def test_the_pseudo_rows_are_the_delta_method_influence_of_the_post_stratified_m
     labels = [live[torch.randint(0, 4, (int(torch.randint(3, 9, (1,), generator=gen)),), generator=gen)]
               for _ in range(40)]
     rows = [torch.randn(len(s), 2, generator=gen, dtype=torch.float64) + s[:, None] for s in labels]
-    found, moved, parts, _ = strata.pseudo(rows, labels, weight)
+    found, moved, _, parts, _ = strata.pseudo(rows, labels, weight)
     w = torch.as_tensor(weight.reshape(-1))[live]
     counts = torch.stack([(s[:, None] == live).sum(0) for s in labels]).to(torch.float64)
     totals = torch.stack([(s[:, None] == live).to(torch.float64).T @ x for x, s in zip(rows, labels)])
@@ -162,7 +163,7 @@ def test_the_pseudo_rows_rounding_bounds_their_shift_and_can_exceed_every_rows_o
     rows = [torch.randn(4, 2, generator=gen, dtype=torch.float64) for _ in range(2)]
     labels = [torch.tensor([0, 0, 0, len(strata.INPUTS) + 1]), torch.tensor([0, 0, 0, 0])]
     delta = [torch.full((4, 2), 1e-3, dtype=torch.float64) for _ in rows]
-    found, _, _, bound = strata.pseudo(rows, labels, weight, delta)
+    found, _, _, _, bound = strata.pseudo(rows, labels, weight, delta)
     for _ in range(200):
         shifted = [x + d * torch.randint(0, 2, x.shape, generator=gen) * 2 - d for x, d in zip(rows, delta)]
         assert ((strata.pseudo(shifted, labels, weight)[0] - found).abs() <= bound * (1 + 1e-12)).all()
