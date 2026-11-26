@@ -1,13 +1,373 @@
 {
+ "deepseek_v41": {
+  "release first step": {
+   "[\"width\", \"delta\", \"collapse.alpha -> mul_27\"]": [
+    "undetermined (frozen zero)",
+    "delta   collapse.alpha -> mul_27 UNDETERMINED measured -0.49: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"collapse.base -> collapse.base\"]": [
+    "undetermined (frozen zero)",
+    "delta   collapse.base -> collapse.base UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.body.kv_norm.weight -> dec.0.attn.body.kv_norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.body.kv_norm.weight -> dec.0.attn.body.kv_norm.weight UNDETERMINED measured +0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.body.out.wo_a -> dec.0.attn.body.out.wo_a\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.body.out.wo_a -> dec.0.attn.body.out.wo_a UNDETERMINED measured -0.25: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.body.q_norm.weight -> dec.0.attn.body.q_norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.body.q_norm.weight -> dec.0.attn.body.q_norm.weight UNDETERMINED measured +0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.body.sink -> sink_softmax_1\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.body.sink -> sink_softmax_1 UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.hc.alpha_post -> mul_15\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.hc.alpha_post -> mul_15 UNDETERMINED measured -0.50: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.hc.alpha_pre -> mul_14\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.hc.alpha_pre -> mul_14 UNDETERMINED measured -0.50: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.hc.alpha_res -> mul_17\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.hc.alpha_res -> mul_17 UNDETERMINED measured -0.50: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.hc.base_post -> dec.0.attn.hc.base_post\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.hc.base_post -> dec.0.attn.hc.base_post UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.hc.base_pre -> dec.0.attn.hc.base_pre\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.hc.base_pre -> dec.0.attn.hc.base_pre UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.hc.base_res -> dec.0.attn.hc.base_res\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.hc.base_res -> dec.0.attn.hc.base_res UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.attn.norm.weight -> dec.0.attn.norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.attn.norm.weight -> dec.0.attn.norm.weight UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.body.w_down -> dec.0.moe.body.w_down\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.body.w_down -> dec.0.moe.body.w_down UNDETERMINED measured -0.43: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.body.w_gate -> dec.0.moe.body.w_gate\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.body.w_gate -> dec.0.moe.body.w_gate UNDETERMINED measured -0.35: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.body.w_up -> dec.0.moe.body.w_up\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.body.w_up -> dec.0.moe.body.w_up UNDETERMINED measured -0.36: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.hc.alpha_post -> mul_22\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.hc.alpha_post -> mul_22 UNDETERMINED measured -0.50: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.hc.alpha_pre -> mul_21\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.hc.alpha_pre -> mul_21 UNDETERMINED measured -0.48: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.hc.alpha_res -> mul_24\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.hc.alpha_res -> mul_24 UNDETERMINED measured -0.51: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.hc.base_post -> dec.0.moe.hc.base_post\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.hc.base_post -> dec.0.moe.hc.base_post UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.hc.base_pre -> dec.0.moe.hc.base_pre\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.hc.base_pre -> dec.0.moe.hc.base_pre UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.hc.base_res -> dec.0.moe.hc.base_res\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.hc.base_res -> dec.0.moe.hc.base_res UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"dec.0.moe.norm.weight -> dec.0.moe.norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   dec.0.moe.norm.weight -> dec.0.moe.norm.weight UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"embed.weight -> embed.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   embed.weight -> embed.weight UNDETERMINED measured +0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.body.c_norm.weight -> enc.0.attn.body.c_norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.body.c_norm.weight -> enc.0.attn.body.c_norm.weight UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.body.kv_norm.weight -> enc.0.attn.body.kv_norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.body.kv_norm.weight -> enc.0.attn.body.kv_norm.weight UNDETERMINED measured +0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.body.out.wo_a -> enc.0.attn.body.out.wo_a\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.body.out.wo_a -> enc.0.attn.body.out.wo_a UNDETERMINED measured -0.26: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.body.q_norm.weight -> enc.0.attn.body.q_norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.body.q_norm.weight -> enc.0.attn.body.q_norm.weight UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.body.sink -> sink_softmax\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.body.sink -> sink_softmax UNDETERMINED measured +0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.hc.alpha_post -> mul_1\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.hc.alpha_post -> mul_1 UNDETERMINED measured -0.50: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.hc.alpha_pre -> mul\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.hc.alpha_pre -> mul UNDETERMINED measured +0.09: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.hc.alpha_res -> mul_3\"]": [
+    "undetermined (undefined)",
+    "delta   enc.0.attn.hc.alpha_res -> mul_3 UNDETERMINED measured +nan: undefined: per-width mean RMS 0.0239, 3.43e-07, 0 at ratios (1, 4, 16); a zero or non-finite change at [4, 16]"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.hc.base_post -> enc.0.attn.hc.base_post\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.hc.base_post -> enc.0.attn.hc.base_post UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.hc.base_pre -> enc.0.attn.hc.base_pre\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.hc.base_pre -> enc.0.attn.hc.base_pre UNDETERMINED measured +0.71: frozen zero: enc.0.attn.hc.base_post, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.hc.base_res -> enc.0.attn.hc.base_res\"]": [
+    "undetermined (undefined)",
+    "delta   enc.0.attn.hc.base_res -> enc.0.attn.hc.base_res UNDETERMINED measured +nan: undefined: per-width mean RMS 0.00198, 3.45e-08, 2.21e-16 at ratios (1, 4, 16); a zero or non-finite change at [16]"
+   ],
+   "[\"width\", \"delta\", \"enc.0.attn.norm.weight -> enc.0.attn.norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.attn.norm.weight -> enc.0.attn.norm.weight UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.body.w_down -> enc.0.moe.body.w_down\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.body.w_down -> enc.0.moe.body.w_down UNDETERMINED measured -0.41: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.body.w_gate -> enc.0.moe.body.w_gate\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.body.w_gate -> enc.0.moe.body.w_gate UNDETERMINED measured -0.34: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.body.w_up -> enc.0.moe.body.w_up\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.body.w_up -> enc.0.moe.body.w_up UNDETERMINED measured -0.34: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.hc.alpha_post -> mul_8\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.hc.alpha_post -> mul_8 UNDETERMINED measured -0.50: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.hc.alpha_pre -> mul_7\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.hc.alpha_pre -> mul_7 UNDETERMINED measured -0.49: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.hc.alpha_res -> mul_10\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.hc.alpha_res -> mul_10 UNDETERMINED measured -0.51: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.hc.base_post -> enc.0.moe.hc.base_post\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.hc.base_post -> enc.0.moe.hc.base_post UNDETERMINED measured +0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.hc.base_pre -> enc.0.moe.hc.base_pre\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.hc.base_pre -> enc.0.moe.hc.base_pre UNDETERMINED measured +0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.hc.base_res -> enc.0.moe.hc.base_res\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.hc.base_res -> enc.0.moe.hc.base_res UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc.0.moe.norm.weight -> enc.0.moe.norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc.0.moe.norm.weight -> enc.0.moe.norm.weight UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc_collapse.alpha -> mul_13\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc_collapse.alpha -> mul_13 UNDETERMINED measured -0.50: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc_collapse.base -> enc_collapse.base\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc_collapse.base -> enc_collapse.base UNDETERMINED measured +0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"enc_norm.weight -> enc_norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   enc_norm.weight -> enc_norm.weight UNDETERMINED measured +0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"kv_global_norm.weight -> kv_global_norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   kv_global_norm.weight -> kv_global_norm.weight UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"delta\", \"norm.weight -> norm.weight\"]": [
+    "undetermined (frozen zero)",
+    "delta   norm.weight -> norm.weight UNDETERMINED measured -0.00: frozen zero: enc.0.attn.hc.base_pre, zero-init and frozen, has no grown scale, so the derivation cannot evaluate this step alone"
+   ],
+   "[\"width\", \"finite law\", \"collapse.fn.weight -> collapse.fn.weight\"]": [
+    "underpowered",
+    "delta   collapse.fn.weight -> collapse.fn.weight engine -0.33 measured -0.33 se 0.003: its null resolves LAW_POWER in 0.002 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.attn.body.indexer.weights.weight -> dec.0.attn.body.indexer.weights.weight\"]": [
+    "underpowered",
+    "delta   dec.0.attn.body.indexer.weights.weight -> dec.0.attn.body.indexer.weights.weight engine -0.36 measured -0.35 se 0.003: its null resolves LAW_POWER in 0.000 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.attn.body.indexer.wk.weight -> dec.0.attn.body.indexer.wk.weight\"]": [
+    "underpowered",
+    "delta   dec.0.attn.body.indexer.wk.weight -> dec.0.attn.body.indexer.wk.weight engine -0.02 measured -0.02 se 0.003: its null resolves LAW_POWER in 0.001 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.attn.body.indexer.wq.weight -> dec.0.attn.body.indexer.wq.weight\"]": [
+    "underpowered",
+    "delta   dec.0.attn.body.indexer.wq.weight -> dec.0.attn.body.indexer.wq.weight engine -0.41 measured -0.42 se 0.002: its null resolves LAW_POWER in 0.005 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.attn.body.out.wo_b.weight -> dec.0.attn.body.out.wo_b.weight\"]": [
+    "underpowered",
+    "delta   dec.0.attn.body.out.wo_b.weight -> dec.0.attn.body.out.wo_b.weight engine -0.29 measured -0.29 se 0.002: its null resolves LAW_POWER in 0.012 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.attn.body.wkv.weight -> dec.0.attn.body.wkv.weight\"]": [
+    "underpowered",
+    "delta   dec.0.attn.body.wkv.weight -> dec.0.attn.body.wkv.weight engine -0.35 measured -0.35 se 0.001: its null resolves LAW_POWER in 0.144 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.attn.body.wq_a.weight -> dec.0.attn.body.wq_a.weight\"]": [
+    "underpowered",
+    "delta   dec.0.attn.body.wq_a.weight -> dec.0.attn.body.wq_a.weight engine -0.35 measured -0.35 se 0.001: its null resolves LAW_POWER in 0.647 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.attn.body.wq_b.weight -> dec.0.attn.body.wq_b.weight\"]": [
+    "underpowered",
+    "delta   dec.0.attn.body.wq_b.weight -> dec.0.attn.body.wq_b.weight engine -0.41 measured -0.41 se 0.001: its null resolves LAW_POWER in 0.229 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.attn.hc.fn.weight -> dec.0.attn.hc.fn.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   dec.0.attn.hc.fn.weight -> dec.0.attn.hc.fn.weight engine -0.31 measured -0.32 se 0.001: premise shift -0.0076, p 0.00015"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.moe.body.router.weight -> dec.0.moe.body.router.weight\"]": [
+    "underpowered",
+    "delta   dec.0.moe.body.router.weight -> dec.0.moe.body.router.weight engine -0.36 measured -0.35 se 0.003: its null resolves LAW_POWER in 0.000 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.moe.body.shared_down.weight -> dec.0.moe.body.shared_down.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   dec.0.moe.body.shared_down.weight -> dec.0.moe.body.shared_down.weight engine -0.43 measured -0.43 se 0.001: premise shift +0.0156, p 9.2e-05"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.moe.body.shared_gate.weight -> dec.0.moe.body.shared_gate.weight\"]": [
+    "underpowered",
+    "delta   dec.0.moe.body.shared_gate.weight -> dec.0.moe.body.shared_gate.weight engine -0.36 measured -0.36 se 0.001: its null resolves LAW_POWER in 0.477 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.moe.body.shared_up.weight -> dec.0.moe.body.shared_up.weight\"]": [
+    "underpowered",
+    "delta   dec.0.moe.body.shared_up.weight -> dec.0.moe.body.shared_up.weight engine -0.36 measured -0.35 se 0.001: its null resolves LAW_POWER in 0.635 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"dec.0.moe.hc.fn.weight -> dec.0.moe.hc.fn.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   dec.0.moe.hc.fn.weight -> dec.0.moe.hc.fn.weight engine -0.32 measured -0.33 se 0.001: premise shift -0.0121, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.body.indexer.weights.weight -> enc.0.attn.body.indexer.weights.weight\"]": [
+    "underpowered",
+    "delta   enc.0.attn.body.indexer.weights.weight -> enc.0.attn.body.indexer.weights.weight engine -0.32 measured -0.32 se 0.003: its null resolves LAW_POWER in 0.001 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.body.indexer.wk.weight -> enc.0.attn.body.indexer.wk.weight\"]": [
+    "underpowered",
+    "delta   enc.0.attn.body.indexer.wk.weight -> enc.0.attn.body.indexer.wk.weight engine -0.01 measured -0.01 se 0.003: its null resolves LAW_POWER in 0.000 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.body.indexer.wq.weight -> enc.0.attn.body.indexer.wq.weight\"]": [
+    "underpowered",
+    "delta   enc.0.attn.body.indexer.wq.weight -> enc.0.attn.body.indexer.wq.weight engine -0.40 measured -0.40 se 0.002: its null resolves LAW_POWER in 0.016 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.body.out.wo_b.weight -> enc.0.attn.body.out.wo_b.weight\"]": [
+    "underpowered",
+    "delta   enc.0.attn.body.out.wo_b.weight -> enc.0.attn.body.out.wo_b.weight engine -0.28 measured -0.28 se 0.003: its null resolves LAW_POWER in 0.025 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.body.wgate_c.weight -> enc.0.attn.body.wgate_c.weight\"]": [
+    "underpowered",
+    "delta   enc.0.attn.body.wgate_c.weight -> enc.0.attn.body.wgate_c.weight engine -0.33 measured -0.33 se 0.001: its null resolves LAW_POWER in 0.263 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.body.wkv.weight -> enc.0.attn.body.wkv.weight\"]": [
+    "underpowered",
+    "delta   enc.0.attn.body.wkv.weight -> enc.0.attn.body.wkv.weight engine -0.33 measured -0.33 se 0.001: its null resolves LAW_POWER in 0.340 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.body.wkv_c.weight -> enc.0.attn.body.wkv_c.weight\"]": [
+    "underpowered",
+    "delta   enc.0.attn.body.wkv_c.weight -> enc.0.attn.body.wkv_c.weight engine -0.33 measured -0.33 se 0.001: its null resolves LAW_POWER in 0.246 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.body.wq_a.weight -> enc.0.attn.body.wq_a.weight\"]": [
+    "underpowered",
+    "delta   enc.0.attn.body.wq_a.weight -> enc.0.attn.body.wq_a.weight engine -0.33 measured -0.33 se 0.001: its null resolves LAW_POWER in 0.988 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.body.wq_b.weight -> enc.0.attn.body.wq_b.weight\"]": [
+    "underpowered",
+    "delta   enc.0.attn.body.wq_b.weight -> enc.0.attn.body.wq_b.weight engine -0.40 measured -0.40 se 0.001: its null resolves LAW_POWER in 0.384 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight engine -0.29 measured -0.32 se 0.001: premise shift -0.0325, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.moe.body.router.weight -> enc.0.moe.body.router.weight\"]": [
+    "underpowered",
+    "delta   enc.0.moe.body.router.weight -> enc.0.moe.body.router.weight engine -0.34 measured -0.34 se 0.003: its null resolves LAW_POWER in 0.002 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.moe.body.shared_down.weight -> enc.0.moe.body.shared_down.weight\"]": [
+    "underpowered",
+    "delta   enc.0.moe.body.shared_down.weight -> enc.0.moe.body.shared_down.weight engine -0.41 measured -0.42 se 0.001: its null resolves LAW_POWER in 0.536 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.moe.body.shared_gate.weight -> enc.0.moe.body.shared_gate.weight\"]": [
+    "underpowered",
+    "delta   enc.0.moe.body.shared_gate.weight -> enc.0.moe.body.shared_gate.weight engine -0.34 measured -0.34 se 0.001: its null resolves LAW_POWER in 0.734 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.moe.body.shared_up.weight -> enc.0.moe.body.shared_up.weight\"]": [
+    "underpowered",
+    "delta   enc.0.moe.body.shared_up.weight -> enc.0.moe.body.shared_up.weight engine -0.34 measured -0.34 se 0.001: its null resolves LAW_POWER in 0.752 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"enc.0.moe.hc.fn.weight -> enc.0.moe.hc.fn.weight\"]": [
+    "unresolved (premise refuted)",
+    "delta   enc.0.moe.hc.fn.weight -> enc.0.moe.hc.fn.weight engine -0.30 measured -0.31 se 0.001: premise shift -0.0133, p 3.1e-05"
+   ],
+   "[\"width\", \"finite law\", \"enc_collapse.fn.weight -> enc_collapse.fn.weight\"]": [
+    "underpowered",
+    "delta   enc_collapse.fn.weight -> enc_collapse.fn.weight engine -0.31 measured -0.31 se 0.002: its null resolves LAW_POWER in 0.001 of resamples"
+   ],
+   "[\"width\", \"finite law\", \"wkv_global.weight -> wkv_global.weight\"]": [
+    "underpowered",
+    "delta   wkv_global.weight -> wkv_global.weight engine -0.36 measured -0.35 se 0.002: its null resolves LAW_POWER in 0.036 of resamples"
+   ]
+  }
+ },
  "llama dense": {
   "release conformance": {
    "[\"width\", \"delta\", \"out.weight\"]": [
     "miss",
-    "delta   out.weight       engine +0.00 measured -0.35 se 0.006"
+    "delta   out.weight       engine +0.00 measured -0.33 se 0.003"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.1.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mixer.wk.weight\"]": [
+    "miss",
+    "own     blocks.2.mixer.wk.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.2.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.2.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.2.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.3.mixer.wk.weight\"]": [
     "miss",
     "own     blocks.3.mixer.wk.weight engine +0.00 measured -0.26 se 0.002"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mixer.wq.weight\"]": [
+    "miss",
+    "own     blocks.3.mixer.wq.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mlp.w1.weight\"]": [
+    "miss",
+    "own     blocks.3.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.3.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
    ]
   },
   "release first step": {
@@ -95,21 +455,29 @@
  },
  "llama gdn": {
   "release conformance": {
+   "[\"width\", \"damped\", \"blocks.0.mixer.wk.weight\"]": [
+    "underpowered",
+    "damped  blocks.0.mixer.wk.weight engine -1.00 measured -0.92 se 0.057: underpowered, needs ~50 seeds"
+   ],
    "[\"width\", \"delta\", \"out.weight\"]": [
     "miss",
     "delta   out.weight       engine +0.00 measured -0.45 se 0.007"
    ],
    "[\"width\", \"own\", \"blocks.0.mixer.wo.weight\"]": [
-    "miss",
-    "own     blocks.0.mixer.wo.weight engine +0.00 measured -0.30 se 0.001"
+    "undetermined (its own change reads `first-step alignment`, refuted on the executed first steps)",
+    "own     blocks.0.mixer.wo.weight UNDETERMINED measured -0.31: its own change reads `first-step alignment`, refuted on the executed first steps: its rows' overlaps (nu up to 6.26) move its action by -0.28 (se 0.001) along the axis, beyond the allowance"
    ],
    "[\"width\", \"own\", \"blocks.0.mlp.w1.weight\"]": [
     "miss",
-    "own     blocks.0.mlp.w1.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.0.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.0.mlp.w3.weight\"]": [
     "miss",
-    "own     blocks.0.mlp.w3.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.0.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.b_proj.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.b_proj.weight engine +0.00 measured -0.26 se 0.002"
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.g_proj.weight\"]": [
     "miss",
@@ -117,11 +485,11 @@
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wk.weight\"]": [
     "miss",
-    "own     blocks.1.mixer.wk.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.1.mixer.wk.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wo.weight\"]": [
-    "miss",
-    "own     blocks.1.mixer.wo.weight engine +0.00 measured -0.30 se 0.002"
+    "undetermined (its own change reads `first-step alignment`, refuted on the executed first steps)",
+    "own     blocks.1.mixer.wo.weight UNDETERMINED measured -0.31: its own change reads `first-step alignment`, refuted on the executed first steps: its rows' overlaps (nu up to 6.81) move its action by -0.29 (se 0.002) along the axis, beyond the allowance"
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wq.weight\"]": [
     "miss",
@@ -129,7 +497,7 @@
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wv.weight\"]": [
     "miss",
-    "own     blocks.1.mixer.wv.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.1.mixer.wv.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.1.mlp.w1.weight\"]": [
     "miss",
@@ -149,15 +517,15 @@
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.g_proj.weight\"]": [
     "miss",
-    "own     blocks.2.mixer.g_proj.weight engine +0.00 measured -0.27 se 0.001"
+    "own     blocks.2.mixer.g_proj.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wk.weight\"]": [
     "miss",
-    "own     blocks.2.mixer.wk.weight engine +0.00 measured -0.27 se 0.001"
+    "own     blocks.2.mixer.wk.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wo.weight\"]": [
-    "miss",
-    "own     blocks.2.mixer.wo.weight engine +0.00 measured -0.29 se 0.003"
+    "undetermined (its own change reads `first-step alignment`, refuted on the executed first steps)",
+    "own     blocks.2.mixer.wo.weight UNDETERMINED measured -0.31: its own change reads `first-step alignment`, refuted on the executed first steps: its rows' overlaps (nu up to 6.21) move its action by -0.28 (se 0.002) along the axis, beyond the allowance"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wq.weight\"]": [
     "miss",
@@ -169,11 +537,11 @@
    ],
    "[\"width\", \"own\", \"blocks.2.mlp.w1.weight\"]": [
     "miss",
-    "own     blocks.2.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+    "own     blocks.2.mlp.w1.weight engine +0.00 measured -0.27 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mlp.w3.weight\"]": [
     "miss",
-    "own     blocks.2.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
+    "own     blocks.2.mlp.w3.weight engine +0.00 measured -0.27 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.3.mixer.wk.weight\"]": [
     "miss",
@@ -183,9 +551,17 @@
     "miss",
     "own     blocks.3.mixer.wq.weight engine +0.00 measured -0.27 se 0.001"
    ],
+   "[\"width\", \"own\", \"blocks.3.mixer.wv.weight\"]": [
+    "miss",
+    "own     blocks.3.mixer.wv.weight engine +0.00 measured -0.27 se 0.002"
+   ],
    "[\"width\", \"own\", \"blocks.3.mlp.w1.weight\"]": [
     "miss",
-    "own     blocks.3.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+    "own     blocks.3.mlp.w1.weight engine +0.00 measured -0.27 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.3.mlp.w3.weight engine +0.00 measured -0.27 se 0.001"
    ]
   },
   "release first step": {
@@ -267,35 +643,35 @@
   "release conformance": {
    "[\"width\", \"delta\", \"blocks.0.mixer.decay_bias\"]": [
     "miss",
-    "delta   blocks.0.mixer.decay_bias engine +0.00 measured -0.29 se 0.003"
+    "delta   blocks.0.mixer.decay_bias engine +0.00 measured -0.28 se 0.003"
    ],
    "[\"width\", \"delta\", \"blocks.0.mixer.f_up.weight\"]": [
     "miss",
-    "delta   blocks.0.mixer.f_up.weight engine +0.00 measured -0.32 se 0.003"
+    "delta   blocks.0.mixer.f_up.weight engine +0.00 measured -0.32 se 0.004"
    ],
    "[\"width\", \"delta\", \"blocks.1.mixer.decay_bias\"]": [
     "miss",
-    "delta   blocks.1.mixer.decay_bias engine +0.00 measured -0.42 se 0.009"
+    "delta   blocks.1.mixer.decay_bias engine +0.00 measured -0.44 se 0.009"
    ],
    "[\"width\", \"delta\", \"blocks.1.mixer.f_down.weight\"]": [
     "miss",
-    "delta   blocks.1.mixer.f_down.weight engine +0.00 measured -0.44 se 0.010"
+    "delta   blocks.1.mixer.f_down.weight engine +0.00 measured -0.46 se 0.011"
    ],
    "[\"width\", \"delta\", \"blocks.1.mixer.f_up.weight\"]": [
     "miss",
-    "delta   blocks.1.mixer.f_up.weight engine +0.00 measured -0.44 se 0.009"
+    "delta   blocks.1.mixer.f_up.weight engine +0.00 measured -0.46 se 0.010"
    ],
    "[\"width\", \"delta\", \"blocks.2.mixer.decay_bias\"]": [
     "miss",
-    "delta   blocks.2.mixer.decay_bias engine +0.00 measured -0.47 se 0.010"
+    "delta   blocks.2.mixer.decay_bias engine +0.00 measured -0.49 se 0.010"
    ],
    "[\"width\", \"delta\", \"blocks.2.mixer.f_down.weight\"]": [
     "miss",
-    "delta   blocks.2.mixer.f_down.weight engine +0.00 measured -0.48 se 0.009"
+    "delta   blocks.2.mixer.f_down.weight engine +0.00 measured -0.50 se 0.010"
    ],
    "[\"width\", \"delta\", \"blocks.2.mixer.f_up.weight\"]": [
     "miss",
-    "delta   blocks.2.mixer.f_up.weight engine +0.00 measured -0.48 se 0.010"
+    "delta   blocks.2.mixer.f_up.weight engine +0.00 measured -0.50 se 0.010"
    ],
    "[\"width\", \"delta\", \"bounded_decay\"]": [
     "miss",
@@ -303,19 +679,19 @@
    ],
    "[\"width\", \"delta\", \"bounded_decay_1\"]": [
     "miss",
-    "delta   bounded_decay_1  engine +0.00 measured -0.45 se 0.009"
+    "delta   bounded_decay_1  engine +0.00 measured -0.48 se 0.010"
    ],
    "[\"width\", \"delta\", \"bounded_decay_2\"]": [
     "miss",
-    "delta   bounded_decay_2  engine +0.00 measured -0.50 se 0.011"
+    "delta   bounded_decay_2  engine +0.00 measured -0.52 se 0.011"
    ],
    "[\"width\", \"delta\", \"out.weight\"]": [
     "miss",
-    "delta   out.weight       engine +0.00 measured -0.43 se 0.006"
+    "delta   out.weight       engine +0.00 measured -0.45 se 0.007"
    ],
    "[\"width\", \"delta\", \"view_13\"]": [
     "miss",
-    "delta   view_13          engine +0.00 measured -0.50 se 0.011"
+    "delta   view_13          engine +0.00 measured -0.52 se 0.011"
    ],
    "[\"width\", \"delta\", \"view_3\"]": [
     "miss",
@@ -323,35 +699,23 @@
    ],
    "[\"width\", \"delta\", \"view_8\"]": [
     "miss",
-    "delta   view_8           engine +0.00 measured -0.45 se 0.009"
+    "delta   view_8           engine +0.00 measured -0.48 se 0.010"
    ],
    "[\"width\", \"own\", \"blocks.0.mixer.wo.weight\"]": [
-    "miss",
-    "own     blocks.0.mixer.wo.weight engine +0.00 measured -0.30 se 0.002"
+    "undetermined (its own change reads `first-step alignment`, refuted on the executed first steps)",
+    "own     blocks.0.mixer.wo.weight UNDETERMINED measured -0.31: its own change reads `first-step alignment`, refuted on the executed first steps: its rows' overlaps (nu up to 6.33) move its action by -0.28 (se 0.001) along the axis, beyond the allowance"
    ],
    "[\"width\", \"own\", \"blocks.0.mlp.w1.weight\"]": [
     "miss",
     "own     blocks.0.mlp.w1.weight engine +0.00 measured -0.26 se 0.002"
-   ],
-   "[\"width\", \"own\", \"blocks.0.mlp.w3.weight\"]": [
-    "miss",
-    "own     blocks.0.mlp.w3.weight engine +0.00 measured -0.26 se 0.002"
-   ],
-   "[\"width\", \"own\", \"blocks.1.mixer.b_proj.weight\"]": [
-    "miss",
-    "own     blocks.1.mixer.b_proj.weight engine +0.00 measured -0.26 se 0.002"
-   ],
-   "[\"width\", \"own\", \"blocks.1.mixer.g_proj.weight\"]": [
-    "miss",
-    "own     blocks.1.mixer.g_proj.weight engine +0.00 measured -0.26 se 0.002"
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wk.weight\"]": [
     "miss",
     "own     blocks.1.mixer.wk.weight engine +0.00 measured -0.26 se 0.002"
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wo.weight\"]": [
-    "miss",
-    "own     blocks.1.mixer.wo.weight engine +0.00 measured -0.30 se 0.002"
+    "undetermined (its own change reads `first-step alignment`, refuted on the executed first steps)",
+    "own     blocks.1.mixer.wo.weight UNDETERMINED measured -0.31: its own change reads `first-step alignment`, refuted on the executed first steps: its rows' overlaps (nu up to 6.20) move its action by -0.28 (se 0.002) along the axis, beyond the allowance"
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wq.weight\"]": [
     "miss",
@@ -359,15 +723,15 @@
    ],
    "[\"width\", \"own\", \"blocks.1.mlp.w1.weight\"]": [
     "miss",
-    "own     blocks.1.mlp.w1.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.1.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.1.mlp.w3.weight\"]": [
     "miss",
-    "own     blocks.1.mlp.w3.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.1.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.b_proj.weight\"]": [
     "miss",
-    "own     blocks.2.mixer.b_proj.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.2.mixer.b_proj.weight engine +0.00 measured -0.27 se 0.002"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.f_down.weight\"]": [
     "miss",
@@ -375,19 +739,19 @@
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.g_proj.weight\"]": [
     "miss",
-    "own     blocks.2.mixer.g_proj.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.2.mixer.g_proj.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wk.weight\"]": [
     "miss",
     "own     blocks.2.mixer.wk.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wo.weight\"]": [
-    "miss",
-    "own     blocks.2.mixer.wo.weight engine +0.00 measured -0.29 se 0.002"
+    "undetermined (its own change reads `first-step alignment`, refuted on the executed first steps)",
+    "own     blocks.2.mixer.wo.weight UNDETERMINED measured -0.31: its own change reads `first-step alignment`, refuted on the executed first steps: its rows' overlaps (nu up to 6.84) move its action by -0.28 (se 0.002) along the axis, beyond the allowance"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wq.weight\"]": [
     "miss",
-    "own     blocks.2.mixer.wq.weight engine +0.00 measured -0.27 se 0.001"
+    "own     blocks.2.mixer.wq.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wv.weight\"]": [
     "miss",
@@ -395,7 +759,7 @@
    ],
    "[\"width\", \"own\", \"blocks.2.mlp.w1.weight\"]": [
     "miss",
-    "own     blocks.2.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+    "own     blocks.2.mlp.w1.weight engine +0.00 measured -0.27 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mlp.w3.weight\"]": [
     "miss",
@@ -403,15 +767,23 @@
    ],
    "[\"width\", \"own\", \"blocks.3.mixer.wk.weight\"]": [
     "miss",
-    "own     blocks.3.mixer.wk.weight engine +0.00 measured -0.27 se 0.002"
+    "own     blocks.3.mixer.wk.weight engine +0.00 measured -0.27 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.3.mixer.wq.weight\"]": [
     "miss",
     "own     blocks.3.mixer.wq.weight engine +0.00 measured -0.27 se 0.001"
    ],
+   "[\"width\", \"own\", \"blocks.3.mixer.wv.weight\"]": [
+    "miss",
+    "own     blocks.3.mixer.wv.weight engine +0.00 measured -0.27 se 0.002"
+   ],
    "[\"width\", \"own\", \"blocks.3.mlp.w1.weight\"]": [
     "miss",
-    "own     blocks.3.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+    "own     blocks.3.mlp.w1.weight engine +0.00 measured -0.27 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.3.mlp.w3.weight engine +0.00 measured -0.27 se 0.001"
    ]
   },
   "release first step": {

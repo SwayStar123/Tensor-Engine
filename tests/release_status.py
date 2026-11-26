@@ -24,7 +24,7 @@ _LAW = ("todo R6 (finite width past a token-mixing op): the matrix reads its del
         "below the finite law with the law's premise not refuted on its cells")
 _OWN = ("todo R6 (validate and release checks compare change rows with the finite law): conformance's `own` row reads "
         "a matrix's own change against its limit exponent, where the sign step's finite-width law (the first steps' "
-        "LAW rows) sits about 0.26-0.30 below it at these widths")
+        "LAW rows) sits about 0.26-0.27 below it at these widths")
 
 
 _EDGE = ("todo R4 (diagnose the release models' misses): at the gate's edge (error / se +2.90 against its null's "
@@ -38,6 +38,9 @@ def _owned(owner: str, model: str, group: str, kind: str, names: tuple) -> dict:
 # "miss" rows' owners, by (model, group, check key): a miss with none fails
 # `test_every_release_status_row_is_a_release_models_and_every_miss_has_an_owner`
 OWNERS = {
+    **_owned(_EDGE, 'llama dense', 'release first step', 'finite law', (
+        'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight',
+    )),
     **_owned(_JOINT, 'llama dense', 'release conformance', 'delta', (
         'out.weight',
     )),
@@ -63,9 +66,6 @@ OWNERS = {
         'view_3',
         'view_8',
     )),
-    **_owned(_EDGE, 'llama dense', 'release first step', 'finite law', (
-        'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight',
-    )),
     **_owned(_LAW, 'llama gdn', 'release first step', 'finite law', (
         'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight',
         'blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight',
@@ -76,15 +76,21 @@ OWNERS = {
         'blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight',
     )),
     **_owned(_OWN, 'llama dense', 'release conformance', 'own', (
+        'blocks.1.mlp.w1.weight',
+        'blocks.2.mixer.wk.weight',
+        'blocks.2.mlp.w1.weight',
+        'blocks.2.mlp.w3.weight',
         'blocks.3.mixer.wk.weight',
+        'blocks.3.mixer.wq.weight',
+        'blocks.3.mlp.w1.weight',
+        'blocks.3.mlp.w3.weight',
     )),
     **_owned(_OWN, 'llama gdn', 'release conformance', 'own', (
-        'blocks.0.mixer.wo.weight',
         'blocks.0.mlp.w1.weight',
         'blocks.0.mlp.w3.weight',
+        'blocks.1.mixer.b_proj.weight',
         'blocks.1.mixer.g_proj.weight',
         'blocks.1.mixer.wk.weight',
-        'blocks.1.mixer.wo.weight',
         'blocks.1.mixer.wq.weight',
         'blocks.1.mixer.wv.weight',
         'blocks.1.mlp.w1.weight',
@@ -93,23 +99,19 @@ OWNERS = {
         'blocks.2.mixer.b_proj.weight',
         'blocks.2.mixer.g_proj.weight',
         'blocks.2.mixer.wk.weight',
-        'blocks.2.mixer.wo.weight',
         'blocks.2.mixer.wq.weight',
         'blocks.2.mixer.wv.weight',
         'blocks.2.mlp.w1.weight',
         'blocks.2.mlp.w3.weight',
         'blocks.3.mixer.wk.weight',
         'blocks.3.mixer.wq.weight',
+        'blocks.3.mixer.wv.weight',
         'blocks.3.mlp.w1.weight',
+        'blocks.3.mlp.w3.weight',
     )),
     **_owned(_OWN, 'llama kda', 'release conformance', 'own', (
-        'blocks.0.mixer.wo.weight',
         'blocks.0.mlp.w1.weight',
-        'blocks.0.mlp.w3.weight',
-        'blocks.1.mixer.b_proj.weight',
-        'blocks.1.mixer.g_proj.weight',
         'blocks.1.mixer.wk.weight',
-        'blocks.1.mixer.wo.weight',
         'blocks.1.mixer.wq.weight',
         'blocks.1.mlp.w1.weight',
         'blocks.1.mlp.w3.weight',
@@ -117,14 +119,15 @@ OWNERS = {
         'blocks.2.mixer.f_down.weight',
         'blocks.2.mixer.g_proj.weight',
         'blocks.2.mixer.wk.weight',
-        'blocks.2.mixer.wo.weight',
         'blocks.2.mixer.wq.weight',
         'blocks.2.mixer.wv.weight',
         'blocks.2.mlp.w1.weight',
         'blocks.2.mlp.w3.weight',
         'blocks.3.mixer.wk.weight',
         'blocks.3.mixer.wq.weight',
+        'blocks.3.mixer.wv.weight',
         'blocks.3.mlp.w1.weight',
+        'blocks.3.mlp.w3.weight',
     )),
 }
 
