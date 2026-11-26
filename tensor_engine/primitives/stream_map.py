@@ -16,6 +16,7 @@ from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const
+from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, Attr, Cat, Change, Do, G, If, Input, Require, Str, StrIn, Sum, SumGains
 from .base import CARRIES, POSITION_WISE, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled, same_axes
 from .residual import SUMMED_BOUND, stream_blocks
@@ -190,7 +191,7 @@ def conformance_graph(weights: bool = False, gain: bool = True, bias: bool = Tru
         h = g.residual(h, branch, f"res{k}")
         mapped = g.norm(h, f"ln{k}", kind="layer", gain=gain)
         h = g.stream_map(h, g.bias(mapped, f"b{k}") if bias else mapped, f"map{k}")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     if not weights:
         g.freeze(*(name for name in g.params if name.startswith("W")))
     return g
