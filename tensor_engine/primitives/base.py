@@ -271,6 +271,12 @@ ALL = frozenset({ANY, SCALE, POSITION, KEYS, FEATURES})
 SHIFTS = frozenset({POSITION, KEYS})
 
 
+def signed(kinds: list[frozenset]) -> list[frozenset]:
+    """Operand invariances less `SCALE`, a positive rescaling only (a sign flip is a finite change it misses): those to
+    every change."""
+    return [k if ANY in k else k - {SCALE} for k in kinds]
+
+
 def passes(out: frozenset, kinds=()) -> frozenset:
     """The invariances an operand inherits from its output's ``out``: every one if the loss ignores the output, else those
     of ``kinds`` (transformations of the operand that are the same transformation of the output) that the output has."""
@@ -1142,6 +1148,14 @@ class Primitive:
         own = self.derived_invariance(op, frozenset(), copies)
         return [kinds | (out & {LOCAL}) if ANY in kinds and ANY not in exact else kinds
                 for kinds, exact in zip(self.derived_invariance(op, out, copies), own)]
+
+    def unpremised(self, op: Op, out: frozenset, kinds: list[frozenset]) -> list[frozenset]:
+        """Operand invariances ``kinds`` (at ``out``) less the own `SCALE` of a slot whose `rescaling` rests on a premise
+        (`Rescaling.stated`: a norm's with eps holds only while its moment dominates eps), kept where the output's
+        `SCALE` is invariant too (a rescaled input then rescales the output positively): those exact at its eps."""
+        stated = self.rescaling(op).stated
+        return [k - ({SCALE} - passes(out, {SCALE})) if s in stated and ANY not in k else k
+                for s, k in zip(slots(op), kinds)]
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the

@@ -499,7 +499,7 @@ def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
     bias = "model.transformer.h.0.attn.c_attn.bias"
     live = module.live()
     third = live.params[f"{bias}__0"].numel() // 3
-    assert live.proved(f"{bias}__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
+    assert (~live.params[f"{bias}__0"]).nonzero().flatten().tolist() == list(range(third, 2 * third))
     found = validate.dense_gradient_support(module, seeds=3)
     assert bias in found.refuted and found.failures[bias].endswith("assumes: exact cancellation")
 

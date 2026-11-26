@@ -2936,7 +2936,7 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     copies witnessed nonzero at some seed (`_support`) must cover the required ones. Law-free: a witness stands against
     a structural zero under every input law; a seed whose dense inputs hold exact zeros (`_zero_inputs`) is read only
     where they are declared data, a zero there being possibly the data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A
-    refutation needs a proof: liveness (`Liveness.proved`: the derived demand, or an exact invariance) shows
+    refutation needs a proof: liveness (`Liveness.params`: the derived demand, or an exact invariance) shows
     coordinates dead on the same build (`model.live`), which refutes whatever the seeds showed, its margin the share
     not proved dead. Coordinates zero at every seed with no proof are partial: within chance under the null that every
     coordinate is zero at a seed independently at one common rate, plugged in as known (`_zero_rate` of the witnessed
@@ -3025,7 +3025,7 @@ def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, look
     shared = [label for label in counts if label in live.params]
     if not shared:
         return not lookup and dead > missing
-    return any((live.proved(label) & (reads > 0) & (zeros < reads)).any()
+    return any((~live.params[label] & (reads > 0) & (zeros < reads)).any()
                for label in shared for reads, zeros in [counts[label]])
 
 
@@ -3034,7 +3034,7 @@ def _proof(live: Liveness | str | None, name: str) -> tuple[int, int, str] | Non
     why; None: none (or no liveness run: ``live`` None or why not)."""
     if not isinstance(live, Liveness):
         return None
-    masks = {key: live.proved(key) for key in live.params if key.rsplit("__", 1)[0] == name}
+    masks = {key: ~mask for key, mask in live.params.items() if key.rsplit("__", 1)[0] == name}
     dead = {key: int(mask.sum()) for key, mask in masks.items()}
     if not any(dead.values()):
         return None

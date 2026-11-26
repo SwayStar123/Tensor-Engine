@@ -292,7 +292,7 @@ class Silent(ShippedModel):
 
 def _contradicting() -> object:
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(Liveness, "proved", gradient.claims_one_dead)
+        patch.setattr(validate, "_live", gradient.claims_one_dead)
         return dense_gradient_support(gradient._shipped(gradient._dense_mlp(), gradient.MLP,
                                                         edit=gradient._zero_hidden_unit), seeds=gradient.SEEDS)
 

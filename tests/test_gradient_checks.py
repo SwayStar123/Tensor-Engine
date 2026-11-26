@@ -3,6 +3,7 @@
 default models, refutes exactly the sites a structural zero or a magnitude-only consumer breaks (on the shipped model
 and on a user's module), and stays inside its null: chance zeros are never refuted, an exactly radial gradient sits
 below its rounding floor and a random one far above it."""
+import dataclasses
 from dataclasses import dataclass
 from typing import Callable
 
@@ -12,7 +13,7 @@ import torch
 from scipy.special import betainc
 from torch import nn
 
-from tensor_engine import ADAM, derive, derive_for, parameterize
+from tensor_engine import ADAM, derive, derive_for, parameterize, validate
 from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
                                        DENSE_GRADIENT_SUPPORT, Rung)
 from tensor_engine.frontend import trace
@@ -26,6 +27,7 @@ from tests.test_liveness import FUSED, fused_attention_graph
 SEEDS = 3
 TRANSFORMER = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 MLP = {"in": 16, "hidden": 32, "out": 8}
+_LIVE = validate._live     # the real liveness run, wrapped by `claims_one_dead`
 FUSED_SIZES = {"in": 8, "d": 4, "out": 4, **FUSED}
 DEFAULTS = [(lambda: transformer(qk_norm=True, glu=True), None),
             (lambda: deep_transformer(modern=True, tied=True), {"stream": 2}),
@@ -112,18 +114,18 @@ def test_a_structural_zero_refutes_without_assuming_exact_cancellation():
     assert "invariant" not in found.failures["b_qkv"] and "assumes" not in found.failures["b_qkv"]
 
 
-def claims_one_dead(live, key):
-    """Liveness claiming a coordinate of a live W_in hidden unit (the last) dead; unit 0's row is zero."""
-    dead = torch.zeros_like(live.params[key])
-    dead.view(-1)[-1] = key.startswith("W_in")
-    return dead
+def claims_one_dead(model, inputs):
+    """`validate._live` claiming a coordinate of a live W_in hidden unit (the last) dead; unit 0's row is zero."""
+    live = _LIVE(model, inputs)
+    params = {key: mask.clone() for key, mask in live.params.items()}
+    for key, mask in params.items():
+        mask.view(-1)[-1] &= not key.startswith("W_in")
+    return dataclasses.replace(live, params=params)
 
 
 def test_a_proof_the_seeds_contradict_raises(monkeypatch):
     """A coordinate liveness claims dead but a seed witnesses nonzero is a bug in one of the two, never a reading."""
-    from tensor_engine.liveness import Liveness
-
-    monkeypatch.setattr(Liveness, "proved", claims_one_dead)
+    monkeypatch.setattr(validate, "_live", claims_one_dead)
     with pytest.raises(AssertionError, match="W_in: the seeds witness nonzero coordinates liveness proves dead"):
         dense_gradient_support(_shipped(_dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
 
