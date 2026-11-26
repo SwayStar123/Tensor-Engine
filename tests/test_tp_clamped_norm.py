@@ -3,6 +3,7 @@ on the rows the clamp binds, x / ||x|| on the rest, each exact; its branch decid
 `CLAMP_BRANCH_PARTICLES` (eps > 0), refused at eps = 0; and of any normaliser over a fixed statistic
 (`norm._tail_guard`): eps-free, refused over at most 4 entries, where its gradient's mean square or that mean square's
 particle estimate reads a divergent moment of the input's law near 0; with eps kept, stated."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 import itertools
 from types import SimpleNamespace
@@ -31,7 +32,7 @@ def heads_graph(clamp: bool = True, zero_init: bool = False, gain: bool = False,
     heads, dk, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("hv", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (heads, dk), "W_q", zero_init=zero_init)
     q = g.norm(h, "q", gain=gain, over=(dk,), kind="l2", clamp=clamp, eps=eps)
-    g.loss(g.linear(g.reshape(q, (hv,), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(q, (hv,), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -80,7 +81,7 @@ def test_a_clamp_on_a_gaussian_products_noise_passes_the_finite_width_step_check
     heads, dk, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("hv", width=1)
     a = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "tanh", name="a")
     q = g.norm(g.linear(a, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2", clamp=True)
-    g.loss(g.linear(g.reshape(q, (hv,), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(q, (hv,), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     base = {**BASE, "d": 16}
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
@@ -187,7 +188,7 @@ def test_a_growing_clamped_norm_with_a_zero_row_is_clamped():
     n = g.dim("hidden", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "nrm", gain=False, kind="l2",
                eps=1.0, clamp=True)
-    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     tokens, _, inputs = data(positions=4, dense=8)
     inputs["x"][:, 0] = 0
     model = limit_model(g, {"in": 16, "hidden": 16, "out": 8})

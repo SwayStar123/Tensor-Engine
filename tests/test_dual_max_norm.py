@@ -11,6 +11,7 @@ import torch
 from scipy.optimize import minimize
 
 from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import Chain
 from tensor_engine.dual import DUAL, Dual
@@ -623,13 +624,14 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
     """The frontend reads MultiheadAttention's packed in_proj_bias as three slices; DUAL derives it (each slice bounds
     itself) and, on the user's module through the traced param groups, steps each third to unit RMS along its own
     gradient."""
-    traced = trace(_Attention, _example, (8, 16), {name: "BTF" for name in ("query", "key", "value")})
+    traced = trace(_Attention, _example, (8, 16), {name: "BTF" for name in ("query", "key", "value")},
+                   objective=CROSS_ENTROPY)
     norm = param_geometry(traced.graph)["attn.in_proj_bias"].norm
     assert norm.kind == "columns" and [use.slice for use in norm.uses] == THIRDS
     rules = parameterize(derive_for(traced.graph, DUAL), DUAL)
     model = _Attention(16).double()
     (group,) = [g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=DUAL,
-                                               base_betas=(0.9, 0.99))
+                                               base_betas=(0.9, 0.99), reference=traced.bases)
                 if g["name"] == "attn.in_proj_bias"]
     (bias,) = group["params"]
     torch.manual_seed(6)
@@ -666,7 +668,7 @@ def test_tied_transformer_conformance_across_widths():
     graph = M.deep_transformer(tied=True)
     checks = conformance(graph, DUAL, "width", ratios=(1, 2, 4), base=_TIED_BASE, base_depth={"stream": 2}, batch=1,
                          seq=4, seeds=TIED_SEEDS, gradient_scale="init")
-    assert measured(checks) == expected_quantities(graph)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
     checks = expect(checks, HEAD_CROSSOVER, "width")
     clt = [dataclasses.replace(c, engine=CLT_CLASSES, expected=None) for c in checks if c.expected]
     assert off(checks, TIED_SIZES) == [] and stale([checks], HEAD_CROSSOVER, TIED_SIZES) == []

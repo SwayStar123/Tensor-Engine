@@ -119,6 +119,15 @@ def test_a_violation_is_unsound_only_along_the_rays_it_fails_on():
     assert d.unsound_along({"width": Fraction(1)}) == {}
 
 
+def test_a_stream_members_violation_is_unsound_along_its_streams_depth_too():
+    """A width excess on a stream op (every layer's row) also fails where the stream's depth grows; one off the stream
+    fails only where its excess grows."""
+    on, off = (Violation(name, "forward", f"violated: {name}", n(width="1/2")) for name in ("res2", "W2"))
+    d = replace(evaluate(*outgrown_stream(n(depth=-1))), unsound={("forward", "res2"): (on,), ("delta", "W2"): (off,)})
+    assert d.unsound_along({"depth": Fraction(1)}) == {("forward", "res2"): (on,)}
+    assert d.unsound_along({"width": Fraction(1)}) == d.unsound
+
+
 @pytest.mark.parametrize("key", [("delta", "head"), ("grad", "embed")])
 def test_conformance_reports_an_exponent_unsound_along_its_axis_undetermined(key):
     g, scales = outgrown_stream()
@@ -138,7 +147,7 @@ def test_conformance_reports_a_parameter_row_resting_on_a_violation_undetermined
     d = evaluate(g, scales)
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
     (check,) = _checks(g, d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data,
-                       d.assumptions.gradient_scale, Executed(tuple(np.log([1.0, 2.0, 4.0])), None), step=1)
+                       d.assumptions.gradient_scale, Executed(tuple(np.log([1.0, 2.0, 4.0])), None, True), step=1)
     assert check.name == "W1" and check.undetermined.startswith("its derived exponent rests on rule requirements "
                                                                 "violated along depth")
 

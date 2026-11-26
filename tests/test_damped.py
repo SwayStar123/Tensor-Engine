@@ -19,6 +19,7 @@ from tensor_engine.filter_transforms import ADEMAMIX
 from tensor_engine.grades import Norm
 from tensor_engine.model_zoo import models
 from tensor_engine.model_zoo.models import mlp, readout_into_stack
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import ADAFACTOR, NORMUON, PostSecondMoment
@@ -280,7 +281,7 @@ def _pooled(squash: bool = False, twice: bool = False, offset: bool = False):
     if twice:
         y = g.pool(g.linear(y, d, "W_v2"), g.linear(y, d, "W_z2", zero_init=True), g.dim("block2", compression=1),
                    "pooled2")
-    g.loss(g.linear(g.act(y, "sigmoid") if squash else y, g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.act(y, "sigmoid") if squash else y, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 

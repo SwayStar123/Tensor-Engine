@@ -21,7 +21,8 @@ import experiments.hdit_transfer as ht
 import tensor_engine
 from experiments import hf_transfer as hf
 from experiments import verdicts
-from tensor_engine import Mono, Undetermined
+from tensor_engine import DerivationError, Mono, Undetermined
+from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.assumptions import Checked, Verdict
 from tests.cached import deepcopy
 from tests.experiment_helpers import (PROXY, SYNTHETIC, TOY, InlinePool, P, anchor_noise, bowl,  # noqa: F401
@@ -144,9 +145,9 @@ def test_full_schedule_shares_one_proxy_and_mup_reuses_sps_proxy_runs(tmp_path, 
     assert runs[("mup", *PROXY)] is runs[("sp", *PROXY)]
     budget = ht.read_budget(tmp_path)
     for sweep in ht.SWEEPS:
-        assert ht.sweep_points(runs, P, budget, sweep) == [] == ht.transfer_points(runs, P, budget, sweep,
-                                                                                   ht.design(runs, P))
-        fits = ht.sweep_fits(runs, P, budget, sweep)
+        assert ht.sweep_points(runs, P, budget, sweep, {}) == [] == ht.transfer_points(runs, P, budget, sweep,
+                                                                                       ht.design(runs, P), {})
+        fits = ht.sweep_fits(runs, P, budget, sweep, {})
         proxy_fits = {arm: f[0] for arm, f in fits.items()}                      # the proxy is the first condition
         assert proxy_fits["sp"].optimum == pytest.approx(-9.0) and proxy_fits["engine"].optimum == pytest.approx(-9.0)
         if "mup" in fits:
@@ -186,7 +187,7 @@ def test_budget_drops_reach_the_schedule_and_never_touch_sp_or_the_engine_in_a_s
         for cond in conds:
             for arm in ARMS2:
                 assert {s for _, s in runs[(arm, *cond)]} == {1, 2, 3}, (sweep, arm, cond)
-        rows = ht.transfer_summary(runs, P, budget, sweep, ht.sweep_fits(runs, P, budget, sweep), ht.design(runs, P))
+        rows = ht.transfer_summary(runs, P, budget, sweep, ht.sweep_fits(runs, P, budget, sweep, {}), ht.design(runs, P))
         assert rows["transfer"]["engine"]["seeds"] == 3
         assert rows["transfer"]["sp"]["seeds"] == rows["transfer"]["mup"]["seeds"] == len(transfer_seeds)
         assert rows["tuned"]["sp"]["seeds"] == rows["tuned"]["engine"]["seeds"] == 2         # seeds 2, 3: not the chooser
@@ -218,7 +219,7 @@ def test_a_sequential_design_runs_kappas_looks_then_n_seeds_at_every_claim_point
     assert all(r["seed_ids"] == list(range(2, n + 2)) for r in rows)             # n seeds, none of them seed 1
     assert all(c["seeds"] == list(range(2, n + 2)) for c in lm["claims"].values())
     assert lm["claims"]["Engine vs tuned SP"]["equivalent"] and not lm["claims"]["Engine vs SP transfer"]["equivalent"]
-    assert ht.phase_points("transfer", runs, p, ht.read_budget(tmp_path)) == []
+    assert ht.phase_points("transfer", runs, p, {}, ht.read_budget(tmp_path)) == []
     assert all(s <= n + 1 for (arm, *cond), rs in runs.items() for _, s in rs if tuple(cond) != PROXY)
 
 
@@ -231,7 +232,7 @@ def test_conditions_are_centred_on_the_nearest_condition_run_so_far_and_wait_for
     assert starts[PROXY] == -18 and starts[(16, 64, 1, 1)] == starts[(64, 64, 1, 1)] == -19    # seed 1's best, rounded
     assert starts[(128, 64, 1, 1)] is None                      # its nearest condition (64) has no seed-1 grid yet
     budget = ht.budget_for(1.0)
-    points = ht.sweep_points(runs, P, budget, "wo")
+    points = ht.sweep_points(runs, P, budget, "wo", {})
     assert {pt.cond for pt in points if pt.arm == "sp"} == {PROXY, (16, 64, 1, 1), (64, 64, 1, 1)}
     assert sum(pt.cond == PROXY for pt in points if pt.arm == "sp") == 6      # seeds 2 and 3 beside the next grids
     assert {pt.cond for pt in points if pt.arm == "mup"} == {(16, 64, 1, 1), (64, 64, 1, 1)}    # none at the proxy
@@ -250,7 +251,7 @@ def test_transfer_points_use_the_proxy_optimum_and_skip_finished_seeds(tmp_path,
     cond = ht.target(P, "wo")
     del runs[("engine", *cond)][(-18, 2)]
     del runs[("sp", *cond)][(-18, 1)]
-    points = ht.transfer_points(runs, P, budget, "wo", ht.design(runs, P))
+    points = ht.transfer_points(runs, P, budget, "wo", ht.design(runs, P), {})
     assert sorted(points) == sorted([ht.Point("engine", cond, -18, 2), ht.Point("sp", cond, -18, 1)])
 
 
@@ -425,7 +426,9 @@ def test_a_worker_retraces_the_same_engine_init_as_the_driver(toy):
 def test_engine_groups_hold_the_rules_scaled_values_and_equal_the_base_values_at_the_proxy(toy):
     setup = toy_setup(toy)
     base_lr = 2.0 ** -9
-    for cond in ((64, 128, 1, 1), (16, 64, 1, 1), PROXY):
+    with pytest.raises(OpenBranchConstants, match=r"merge\.proj\.weight\.init_std"):    # one width alone
+        ht.make_arm(TOY, "engine", (16, 64, 1, 1), -9.0, 1, setup)
+    for cond in ((64, 128, 1, 1), (16, 32, 1, 1), PROXY):
         scale = dict(zip(ht.AXES[:2], cond[:2]))
         ratios = setup.traced.ratios(scale)
         net, optimizer = ht.make_arm(TOY, "engine", cond, -9.0, 1, setup)
@@ -641,6 +644,24 @@ def test_engine_accepts_a_frozen_parameter_that_has_no_step(toy, real_derivation
     assert ht.derive_engine(TOY).rules[name] is frozen
 
 
+def test_engine_refuses_a_derivation_whose_setup_it_refuses_at_the_proxy(toy, real_derivation, monkeypatch):
+    patched(monkeypatch, toy.rules)
+    groups = ht.engine_groups
+
+    def refusing_at(cond):
+        def engine_groups(p, setup, net, at, lr):
+            if at == cond:
+                raise DerivationError("synthetic refusal")
+            return groups(p, setup, net, at, lr)
+        return engine_groups
+
+    monkeypatch.setattr(ht, "engine_groups", refusing_at((64, 128, 1, 1)))
+    assert ht.derive_engine(TOY).refused[(64, 128, 1, 1)] == "DerivationError: synthetic refusal"
+    monkeypatch.setattr(ht, "engine_groups", refusing_at(PROXY))
+    with pytest.raises(RuntimeError, match="refuses its setup at the proxy"):
+        ht.derive_engine(TOY)
+
+
 def test_the_report_pins_the_init_draw_the_factors_and_the_unchecked_notes(toy, real_derivation, monkeypatch, tmp_path):
     patched(monkeypatch, toy.rules)
     pinned = ht.derive_engine(TOY)
@@ -658,13 +679,13 @@ def test_the_report_pins_the_init_draw_the_factors_and_the_unchecked_notes(toy, 
     with monkeypatch.context() as patch:
         patch.setattr(hd, "trace_hdit", redrawn)
         variants["draw"] = ht.derive_engine(TOY)
-    for name, change in (("factors", {"factors": {"mid.0.scale": Mono.of(depth_mid=-1)}}),
+    for name, change in (("factors", {"factors": {"merge.proj": Mono.of(width_mid=-1)}}),
                          ("unchecked", {"joint_optimality_unchecked": [Verdict(Checked.KEPT, None, "synthetic note")]}),
                          ("coupled", {"coupled": {"mu[x]": Verdict(Checked.SAMPLED, ("x",), "synthetic")}})):
         monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer, change=change: types.SimpleNamespace(
             **{**vars(real_derivation), **change}))
         variants[name] = ht.derive_engine(TOY)
-    assert "mid.0.scale: depth_mid" in variants["factors"].report and "synthetic note" in variants["unchecked"].report
+    assert "merge.proj: width_mid" in variants["factors"].report and "synthetic note" in variants["unchecked"].report
     assert "mu[x]: synthetic" in variants["coupled"].report
     for name, derived in variants.items():
         assert derived.report != pinned.report, name
@@ -736,7 +757,7 @@ def test_a_mup_with_dropped_seeds_reads_only_seed_1_of_sps_proxy_runs(tmp_path, 
                          dataclasses.replace(P, sweeps=("wo",)))
     budget = ht.read_budget(tmp_path)
     assert budget.mup_seeds == (1,)
-    fits = ht.sweep_fits(runs, P, budget, "wo")
+    fits = ht.sweep_fits(runs, P, budget, "wo", {})
     assert fits["sp"][0].optimum == pytest.approx(-9.0) and len(fits["sp"][0].seed_optima) == 3
     assert fits["mup"][0].optimum == pytest.approx(-9.5) and fits["mup"][0].seed_optima == pytest.approx([-9.5])
     assert {s for _, s in runs[("mup", *PROXY)]} == {1, 2, 3}                    # SP's seeds 2 and 3 are there, unread
@@ -856,7 +877,8 @@ def test_analysis_on_a_landscape_with_known_answers(tmp_path, monkeypatch):
     assert w["arms"]["sp"]["slope"] == pytest.approx(-0.35) and w["target"] == [128, 256, 1, 1]
     pair = summary["sweeps"]["wm_lm"]                                              # both axes double: -0.5 - 0.25 per x
     assert pair["arms"]["sp"]["slope"] == pytest.approx(-0.75)
-    assert summary["overall"] == {"transfers_along_every_axis_and_pair": None, "failing": [], "incomplete": []}
+    assert summary["overall"] == {"transfers_along_every_axis_and_pair": None, "failing": [], "refused": [],
+                                  "incomplete": []}
     assert summary["design"]["delta"] == pytest.approx(DELTA) and summary["design"]["seeds"] is None
     claim = wo["claims"]["Engine vs tuned SP"]
     assert claim["equivalent"] and claim["delta"] == summary["design"]["delta"] and claim["diffs"] == [0.0] * 2
@@ -904,14 +926,19 @@ def test_a_proxy_whose_engine_has_no_seed_spread_is_undetermined_not_quiet(tmp_p
 
 
 def test_overall_fails_on_a_complete_failing_sweep_and_is_otherwise_undecided():
-    def sweep(passed, complete=True):
-        return {"complete": complete, "engine": {"pass": passed}}
+    def sweep(passed, complete=True, refused=()):
+        return {"complete": complete, "engine": {"pass": passed}, "refused": list(refused)}
     nine = {name: sweep(None) for name in ht.SWEEPS}
-    assert ht.overall(nine) == {"transfers_along_every_axis_and_pair": None, "failing": [], "incomplete": []}
+    assert ht.overall(nine) == {"transfers_along_every_axis_and_pair": None, "failing": [], "refused": [],
+                                "incomplete": []}
     assert ht.overall({**nine, "lm": sweep(False), "lo": sweep(False)}) == {
-        "transfers_along_every_axis_and_pair": False, "failing": ["lo", "lm"], "incomplete": []}    # in SWEEPS' order
+        "transfers_along_every_axis_and_pair": False, "failing": ["lo", "lm"], "refused": [],
+        "incomplete": []}    # in SWEEPS' order
     open_sweep = ht.overall({**nine, "lo": sweep(False, complete=False)})
-    assert open_sweep == {"transfers_along_every_axis_and_pair": None, "failing": [], "incomplete": ["lo"]}    # not judged while open
+    assert open_sweep == {"transfers_along_every_axis_and_pair": None, "failing": [], "refused": [],
+                          "incomplete": ["lo"]}    # not judged while open
+    refused = ht.overall({**nine, "wo": sweep(None, refused=[{"condition": [64, 64, 1, 1], "reason": "r"}])})
+    assert refused == {"transfers_along_every_axis_and_pair": None, "failing": [], "refused": ["wo"], "incomplete": []}
     some = {name: nine[name] for name in ("wo", "wm")}
     assert ht.overall(some)["incomplete"] == [name for name in ht.SWEEPS if name not in some]    # the rest have not run
 
@@ -1005,8 +1032,8 @@ def test_a_non_finite_test_loss_does_not_void_a_finite_val_loss(toy, monkeypatch
 
 
 def test_toy_run_resumes_analyzes_and_plots(toy, tmp_path, monkeypatch):
-    monkeypatch.setattr(ht, "SWEEPS", {"wo": ht.Sweep(("width_outer",), (0, 1), True)})
-    p = dataclasses.replace(TOY, sweeps=("wo",))
+    monkeypatch.setattr(ht, "SWEEPS", {"w": ht.Sweep(("width_outer", "width_mid"), (0, 1), True)})
+    p = dataclasses.replace(TOY, sweeps=("w",))
     root = synthetic_cifar(tmp_path)
     out = tmp_path / "out"
     calls = []
@@ -1034,18 +1061,59 @@ def test_toy_run_resumes_analyzes_and_plots(toy, tmp_path, monkeypatch):
         f: s for f, s in stamps.items() if f != victim}
     summary = ht.analyze(out)
     assert json.loads((out / "summary.json").read_text()) == summary
-    wo = summary["sweeps"]["wo"]
-    assert wo["complete"] and set(wo["arms"]) == set(ARMS3) and wo["target"] == [64, 64, 1, 1]
+    wo = summary["sweeps"]["w"]
+    assert wo["complete"] and set(wo["arms"]) == set(ARMS3) and wo["target"] == [64, 128, 1, 1]
     assert wo["engine"]["pass"] is False and set(wo["claims"]) == set(ht.CLAIMS)          # two conditions: no slope
     budget = ht.read_budget(out)
-    fits = ht.sweep_fits(ht.load_runs(out, p), p, budget, "wo")
+    fits = ht.sweep_fits(ht.load_runs(out, p), p, budget, "w", {})
     for arm in ARMS3:                                                    # a transfer point iff a proxy optimum
         row = wo["transfer"][arm]
         assert (row is None) == (fits[arm][0].optimum is None)
         assert row is None or row["seeds"] == len(ht.transfer_seeds(budget, arm))
     assert wo["tuned"]["sp"]["seeds"] == 2 and wo["tuned"]["engine"]["seeds"] == 2
-    assert "### wo sweep" in ht.format_summary(summary)
+    assert "### w sweep" in ht.format_summary(summary)
     assert [path.name for path in ht.plot(out) if path.stat().st_size > 0] == ["hdit_loss.png", "hdit_optimum.png"]
+
+
+def test_the_registered_width_sweeps_never_schedule_an_engine_cell_the_engine_refuses_and_report_it(toy, tmp_path,
+                                                                                                      monkeypatch):
+    p = dataclasses.replace(TOY, sweeps=("wo", "wm", "w"))         # the toy traces the width axes only
+    setup = toy_setup(toy)
+
+    def refused_by_setup(cond):
+        try:
+            ht.make_arm(p, "engine", cond, -9.0, 1, setup)
+        except OpenBranchConstants:
+            return True
+        return False
+
+    conds = list(dict.fromkeys(c for sweep in p.sweeps for c in ht.conditions(p, sweep)))
+    expected = {c for c in conds if refused_by_setup(c)}
+    assert expected == {c for sweep in ("wo", "wm") for c in ht.conditions(p, sweep)[1:]}     # one width moves alone
+    assert {c for c in toy.refused if c in conds} == expected
+    assert all(why.startswith("OpenBranchConstants: merge.proj.weight.init_std") for why in toy.refused.values())
+    monkeypatch.setattr(ht, "train", landscape_train())
+    ht.execute(InlinePool(), p, tmp_path, "unused", toy)
+    assert ht.read_refused(tmp_path) == toy.refused
+    runs = ht.load_runs(tmp_path, p)
+    assert {c for c in conds if ("engine", *c) in runs} == set(conds) - expected
+    assert all((arm, *c) in runs for c in expected for arm in ("sp", "mup"))
+    summary = ht.analyze(tmp_path)
+    text = ht.format_summary(summary)
+    for sweep in ("wo", "wm"):
+        s = summary["sweeps"][sweep]
+        refused = [tuple(c) for c in s["conditions"][1:]]
+        assert s["engine"] == {"pass": None, "why": "refused"}
+        assert s["refused"] == [{"condition": list(c), "reason": toy.refused[c]} for c in refused]
+        assert [f["why"] for f in s["arms"]["engine"]["fits"][1:]] == ["refused"] * 3
+        assert s["transfer"]["engine"] is None and s["transfer"]["sp"] is not None
+        for c in refused:
+            assert f"Engine refused at {list(c)}, not run: {toy.refused[c]}" in text
+    assert summary["sweeps"]["w"]["refused"] == [] and summary["sweeps"]["w"]["engine"]["pass"] is None
+    assert summary["sweeps"]["w"]["engine"]["why"] == hf.UNDECIDED
+    assert summary["overall"]["refused"] == ["wo", "wm"] and summary["overall"]["failing"] == []
+    assert "| engine | (refused) | -9.00 | (refused) | (refused) |" in text and "Engine refused: ['wo', 'wm']" in text
+    assert [path.name for path in ht.plot(tmp_path)] == ["hdit_loss.png", "hdit_optimum.png"]
 
 
 def test_the_spawn_pool_path_runs_a_single_point(toy, tmp_path):
@@ -1099,7 +1167,7 @@ def test_the_real_derivation_passes_the_refusals_and_is_pinned_by_its_report(rea
 def test_the_real_engine_groups_equal_the_base_values_at_the_proxy_and_the_rules_elsewhere(real):
     setup = ht.Setup(ht.trace_engine(P), real.factors, real.rules)
     base_lr = 2.0 ** -9
-    for cond in (PROXY, (64, 128, 2, 2), (32, 256, 1, 4), (128, 64, 1, 4)):
+    for cond in (PROXY, (64, 128, 2, 2), (16, 32, 1, 4), (128, 256, 4, 1)):     # widths jointly (merge's init)
         scale = dict(zip(ht.AXES, cond))
         ratios = setup.traced.ratios(scale)
         net, optimizer = ht.make_arm(P, "engine", cond, -9.0, 1, setup)

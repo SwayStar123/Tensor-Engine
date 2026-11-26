@@ -1,4 +1,5 @@
 """Cross-architecture matching of attention projections and their factor chains."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import pytest
 
 from tensor_engine import Graph
@@ -44,7 +45,7 @@ def _attention(order: str = "qkv", qk_act: str | None = None, latent_kv: bool = 
     q, k = (g.act(proj[c], qk_act, name=f"{c}a") if qk_act else proj[c] for c in "qk")
     o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs"), proj["v"], "attn")
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

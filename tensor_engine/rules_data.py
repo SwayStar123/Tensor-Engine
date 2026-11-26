@@ -133,12 +133,10 @@ def _rational_data(q: Fraction) -> dict:
 
 
 def _load_rational_data(data, field: str) -> Fraction:
-    try:
-        if any(type(data[part]) is not int for part in ("numerator", "denominator")):
-            raise TypeError("numerator and denominator must be integers")
-        return Fraction(data["numerator"], data["denominator"])
-    except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:
-        raise ValueError(f"{field}: malformed rational ({error!r})") from None
+    parts = (data.get("numerator"), data.get("denominator")) if isinstance(data, Mapping) else (None, None)
+    if any(type(part) is not int for part in parts) or parts[1] == 0:
+        raise ValueError(f"{field}: malformed rational {data!r} (integer numerator, nonzero integer denominator)")
+    return Fraction(*parts)
 
 
 def _load_infinite(value, field: str) -> float | None:

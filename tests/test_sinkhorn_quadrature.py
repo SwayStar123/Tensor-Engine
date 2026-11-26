@@ -1,5 +1,6 @@
 """The Sinkhorn first-step quadrature (`sinkhorn.ExecutedLaw`) at the largest matrix size it admits, and the refusal
 one size above (`QUADRATURE_COST`)."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import numpy as np
 import pytest
 
@@ -18,7 +19,7 @@ def _first_step(n):
     g = Graph()
     vocab, d, dim = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
-    g.loss(g.linear(g.sinkhorn(g.linear(x, (dim, dim), "W"), dim, dim, "B", eps=0), vocab, "head"))
+    g.loss(g.linear(g.sinkhorn(g.linear(x, (dim, dim), "W"), dim, dim, "B", eps=0), vocab, "head"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                        Shape({"vocab": 16, "d": 16, "n": n}, _ratios_of({"width": 1}), {}))

@@ -65,7 +65,6 @@ TERM_CONSTANTS = '#451: `Claim.term_constants` typed float (Lean reads Fraction(
 TEST_DUP = 'todo: deduplicate test helpers (`--rule duplicate-function --list`)'
 UNUSED = '#452: unused import or local'
 UNUSED_TEST_IMPORT = 'todo: unused test import (surfaced when the tests F401 ignore was dropped)'
-VARS_VALUE = '#443: reads module setting values through vars(), not only their names; values go through the view'
 ZOO = "model-zoo user models: each file is a self-contained copy of the user's code"
 
 
@@ -113,10 +112,6 @@ BENIGN: tuple[Site, ...] = (
     Site('count-only-test', 'tests/test_tp_parity.py', 'test_parities_of_many_slices_hash_apart',
          'def test_parities_of_many_slices_hash_apart', 1, COUNT_PROPERTY),
     Site('dead-code', 'tensor_engine/torch_optim.py', 'EngineOptimizer._project_stiefel', 'def _project_stiefel', 1,
-         FRAMEWORK),
-    Site('dead-code', 'tensor_engine/torch_optim.py', 'EngineOptimizer._validate_constraint',
-         'def _validate_constraint', 1, FRAMEWORK),
-    Site('dead-code', 'tensor_engine/torch_optim.py', 'EngineOptimizer._validate_tangent', 'def _validate_tangent', 1,
          FRAMEWORK),
     Site('dead-code', 'tensor_engine/torch_optim.py', 'EngineOptimizer.add_param_group', 'def add_param_group', 1,
          FRAMEWORK),
@@ -234,7 +229,7 @@ BENIGN: tuple[Site, ...] = (
     Site('numeric-in-derivation', 'tensor_engine/validate.py', '_objective', 'torch.multinomial', 1, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', '_objective', 'torch.randint', 1, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure',
-         'mean_loss(graph, logits, targets, batch).backward', 2, CLASS_EDGE),
+         'mean_loss(graph, logits, targets, batch, shape.ratios).backward', 2, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure', 'torch.manual_seed', 1, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure.batch_and_targets', 'torch.randint', 1,
          CLASS_EDGE),
@@ -296,8 +291,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-equality', 'tensor_engine/finite_width.py', 'SignAction.deficit', 'h == math.inf', 1, INF),
     Site('float-equality', 'tensor_engine/rules_data.py', '_infinite', 'value == math.inf', 1, INF),
     Site('float-in-exact', 'tensor_engine/calculus.py', 'Elementwise.action_law', '0.0', 1, EXACT_GUARD),
-    Site('swallow-except', 'tensor_engine/validate.py', '_checks',
-         'except UNSOLVED: checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), shar', 1, PROBE),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.entry_tail',
          "op.attrs.get('bias_dims', op.param.shape)", 1, OPTIONAL_ATTR),
     Site('float-equality', 'tensor_engine/primitives/feature_softmax.py', 'FeatureSoftmax.divisor_nonzero',
@@ -711,10 +704,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/calculus.py', '_lifted_crossings.log_value', 'math.log(term.base)', 1,
          FLOAT_DECISION),
     Site('float-in-exact', 'tensor_engine/sde.py', 'TrainingScale.noise_dominated', '0.5', 1, FLOAT_DECISION),
-    Site('frontend-direct-read', 'tensor_engine/frontend.py', '_Builder.activation_module', 'vars(mod)', 1,
-         VARS_VALUE),
-    Site('frontend-direct-read', 'tensor_engine/frontend.py', '_Builder.activation_module', 'vars(type(mod)())', 1,
-         VARS_VALUE),
     Site('getattr-default', 'tensor_engine/calculus.py', 'Transform.unresolved_rank', "getattr(self, 'rank', None)", 1,
          RANK),
     Site('numeric-in-derivation', 'tensor_engine/primitives/act.py', 'Act.vanishing_order', 'import torch', 1, GRID),

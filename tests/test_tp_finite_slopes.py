@@ -1,3 +1,4 @@
+from tensor_engine.objectives import CROSS_ENTROPY
 from types import SimpleNamespace
 
 import pytest
@@ -72,6 +73,7 @@ def test_measure_executes_a_joint_width_positions_ray_end_to_end(monkeypatch):
         None,
         {"tokens": "BT"},
         axes={"width": (4, 8)},
+        objective=CROSS_ENTROPY,
     )
     calls = []
     real_finite_trace = tp_finite_slopes.finite_trace

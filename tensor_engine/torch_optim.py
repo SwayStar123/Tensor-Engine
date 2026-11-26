@@ -56,6 +56,37 @@ def _onto(vector: torch.Tensor, radius: torch.Tensor, norms: torch.Tensor) -> to
     return torch.ldexp(torch.ldexp(scaled, first), exponent - first).to(vector.dtype)
 
 
+def _polar(m: torch.Tensor) -> torch.Tensor:
+    """U V^T of M, rounded once to its dtype, by Newton-Schulz X <- X (3I - X^T X) / 2 in float64: it keeps U and V, and
+    is matmuls only (LAPACK's SVD fails, or silently returns wrong factors, on a Stiefel point's clustered spectrum).
+    From X0 = M / sqrt(||M^T M||_inf) every singular value is in (0, 1], the largest >= k^-1/4 (k x k Gram), and one
+    below 1/2 grows by >= 11/8 a step; +8: the quadratic phase from s >= 1/2 (d = s^2 - 1 -> -d^2 (3 - d) / 4) and the
+    stopping step, one after ||X^T X - I||_inf <= sqrt(eps), where every |d| <= eps. Refused: a non-finite or zero M,
+    and one with s_min <= u ||M||_F (u its dtype's unit roundoff; float64 svdvals, LAPACK's values-only path): within
+    its own rounding of a rank-deficient matrix (Weyl), so the stored values determine no polar factor."""
+    if not m.isfinite().all():
+        raise UnsupportedMeasurementError(f"stiefel retraction: a non-finite {tuple(m.shape)} matrix")
+    s = torch.linalg.svdvals(m.double())
+    if not s.max() > 0:
+        raise UnsupportedMeasurementError(f"stiefel retraction: a zero {tuple(m.shape)} matrix")
+    if s.min() <= torch.finfo(m.dtype).eps / 2 * s.norm():
+        raise UnsupportedMeasurementError(f"stiefel retraction: a {tuple(m.shape)} matrix within its rounding of rank "
+                                          "deficiency has no unique polar factor")
+    tall = m.shape[0] >= m.shape[1]
+    x = (m if tall else m.T).double()
+    eye = torch.eye(x.shape[1], dtype=x.dtype, device=x.device)
+    x = x / (x.T @ x).abs().sum(1).max().sqrt()
+    eps = torch.finfo(x.dtype).eps
+    steps = math.ceil(math.log(0.5 * x.shape[1] ** 0.25 * (s.max() / s.min()).item()) / math.log(11 / 8)) + 8
+    for _ in range(steps):
+        gram = x.T @ x
+        done = (gram - eye).abs().sum(1).max() <= math.sqrt(eps)
+        x = x @ (3 * eye - gram) / 2
+        if done:
+            return (x if tall else x.T).to(m.dtype)
+    raise UnsupportedMeasurementError(f"stiefel retraction: Newton-Schulz did not converge in {steps} steps")
+
+
 def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:
     """How the engine descriptor updates one parameter (``param``: the engine Param; ``geometry``: its
     `param_geometry.ParamGeometry`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
@@ -209,8 +240,7 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     def _retract(self, m: torch.Tensor, group, state) -> None:
         if group["constraint"] == "stiefel":
-            u, _, vh = torch.linalg.svd(m, full_matrices=False)
-            m.copy_(state["radius"] / math.sqrt(min(m.shape)) * (u @ vh))
+            m.copy_(state["radius"] / math.sqrt(min(m.shape)) * _polar(m))
         elif group["constraint"] == "spectral_ball":
             if torch.linalg.matrix_norm(m, ord=2) > state["radius"]:
                 u, s, vh = torch.linalg.svd(m, full_matrices=False)

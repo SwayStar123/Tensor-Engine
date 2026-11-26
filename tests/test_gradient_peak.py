@@ -18,6 +18,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules, solve
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED, PEAK_STEP_ONSET, SGD_PEAK,
                                        UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
 from tensor_engine.claims.core import read_under
@@ -43,7 +44,7 @@ def normalised_projection() -> Graph:
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
-    g.loss(g.linear(y, vocab, "unembed"))
+    g.loss(g.linear(y, vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -84,12 +85,15 @@ def test_normalised_steps_do_not_read_the_peak(optimizer):
 
 def gated_mix(readout: bool = True) -> Graph:
     """tokens -> W_gate (to a fixed n) -> sigmoid -> mix over n with a dense input v (n, m ~ width) -> W_out (without
-    ``readout``: the loss on the mix, over the m ~ width coordinates)."""
+    ``readout``: the loss on the mix, cross-entropy over the m ~ width coordinates as classes)."""
     g = Graph()
     vocab, n, m = g.dim("vocab"), g.dim("n"), g.dim("m", width=1)
     gate = g.act(g.linear(g.input("tokens", vocab), n, "W_gate"), "sigmoid")
     mixed = g.mix(gate, g.input("v", (n, m), "dense"), n, "mix")
-    g.loss(g.linear(mixed, vocab, "W_out") if readout else mixed)
+    if readout:
+        g.loss(g.linear(mixed, vocab, "W_out"))
+    else:
+        g.loss(mixed, CROSS_ENTROPY)
     return g
 
 
@@ -209,8 +213,8 @@ def test_above_somewhere_is_above_on_some_ray():
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
-def test_a_loss_over_a_scaled_dim_states_its_unit_gradient_per_coordinate(optimizer):
-    """`Graph.loss` reads its input's gradient as Theta(1) per coordinate: every rule upstream of a loss over the mix's
+def test_a_loss_over_a_scaled_dim_states_its_unit_gradient_per_entry(optimizer):
+    """`Graph.loss` reads its input's derivative as Theta(1) per entry: every rule upstream of a loss over the mix's
     m ~ width coordinates names that reading; a loss over the fixed vocab does not."""
     scaled = parameterize(derive_for(gated_mix(readout=False), optimizer), optimizer, GAUGE)
     assert UNIT_LOSS_GRADIENT in scaled["W_gate"].assumes
@@ -343,7 +347,7 @@ def _small_readout() -> Graph:
     """loss(W_out relu(W_h x)): a width hidden layer under a readout whose init exponent the test pins."""
     g = Graph()
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
-    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -442,11 +446,11 @@ def offset_projection(offset: bool = True, kind: str = "layer", mixed: bool = Fa
     if offset:
         z = g.offset(z, "off", value=1.0)
     if not mixed:
-        g.loss(g.linear(g.norm(z, "ln_r", kind=kind), vocab, "unembed"))
+        g.loss(g.linear(g.norm(z, "ln_r", kind=kind), vocab, "unembed"), CROSS_ENTROPY)
         return g
     gate = g.act(g.norm(z, "ln_r", kind=kind, gain=False), "sigmoid")
     m = g.dim("m", width=Fraction(1, 2))
-    g.loss(g.linear(g.mix(gate, g.input("v", (k, m), "dense"), k, "mix"), vocab, "W_out"))
+    g.loss(g.linear(g.mix(gate, g.input("v", (k, m), "dense"), k, "mix"), vocab, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -499,7 +503,7 @@ def relu_after_readout(offset: float) -> Graph:
     vocab, n = g.dim("vocab"), g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", vocab), n, "W_in"), "tanh")
     z = g.bias(g.linear(h, vocab, "W_out"), "b")
-    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"))
+    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"), CROSS_ENTROPY)
     return g
 
 
@@ -509,7 +513,7 @@ def relu_after_scaled_input(offset: float) -> Graph:
     g = Graph()
     vocab = g.dim("vocab")
     z = g.bias(g.scale(g.input("x", vocab, encoding="dense"), Mono.of(width=Fraction(-1, 2)), "s"), "b")
-    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"))
+    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"), CROSS_ENTROPY)
     return g
 
 
@@ -539,7 +543,7 @@ def gain_on_relu(offset: float) -> Graph:
     g = Graph()
     vocab = g.dim("vocab")
     z = g.scale(g.input("x", vocab, encoding="dense"), Mono.of(width=Fraction(-1, 2)), "s")
-    g.loss(g.gain(g.act(g.offset(z, "off", value=offset), "relu", "r"), "gn", (vocab,)))
+    g.loss(g.gain(g.act(g.offset(z, "off", value=offset), "relu", "r"), "gn", (vocab,)), CROSS_ENTROPY)
     return g
 
 

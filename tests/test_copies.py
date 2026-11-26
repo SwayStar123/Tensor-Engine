@@ -11,6 +11,7 @@ import torch
 
 from tensor_engine import Graph, copies, derive_for, solve
 from tensor_engine.along import Along
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
@@ -593,7 +594,7 @@ def _nonlinear_centered_graph(kind, source):
     if source == "cotangent":
         value = graph.bias(value, "breaking", dims=(n, d), zero_init=False)
         value = graph.act(value, "relu", "downstream")
-    graph.loss(value)
+    graph.loss(value, CROSS_ENTROPY)
     _, initial = _derive(graph)
     return initial, nonlinear_input
 
@@ -659,7 +660,7 @@ def test_copy_indexed_constant_parameter_keeps_stream_exact(kind):
     mixing = graph.sinkhorn(graph.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
     result = graph.hyper_residual(stream, mixing, graph.input("zero_sum_write", (n,), encoding="dense"),
                                   graph.input("branch", (d,), encoding="dense"), "res")
-    graph.loss(result)
+    graph.loss(result, CROSS_ENTROPY)
 
     flow = next(flow for flow in copies.flows(graph) if flow.axis == "n")
     assert flow.per_copy[kind] is False

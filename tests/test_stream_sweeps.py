@@ -1,6 +1,7 @@
 """`solve.evaluate`'s stream loop: the streams' fixed point is decided exactly with no sweep count (a slow stream
 solved, a diverging one derived to diverge); a copy-deviation growth per round proved constant
 (`solve._constant_growth`) is reported and extrapolated to the round cap exactly."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import ast
 import builtins
 import threading
@@ -42,7 +43,7 @@ def slow_stream() -> tuple[Graph, dict]:
     vocab, d, m = g.dim("vocab"), g.dim("d", width=1), g.dim("m")
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono())
     y = g.linear(g.linear(g.norm(h, "ln", gain=False), m, "W_in"), d, "W_out")
-    g.loss(g.linear(g.residual(h, y, "res", scale=Mono()), vocab, "head"))
+    g.loss(g.linear(g.residual(h, y, "res", scale=Mono()), vocab, "head"), CROSS_ENTROPY)
 
     def scales(sigma, mu):
         return ParamScales(n(width=sigma), n(width=mu), n(width=mu))
@@ -80,7 +81,7 @@ def diverging_stream() -> tuple[Graph, dict]:
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono())
-    g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"))
+    g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"), CROSS_ENTROPY)
 
     def scales(sigma, mu):
         return ParamScales(n(width=sigma), n(width=mu), n(width=mu))
@@ -345,8 +346,9 @@ def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono())
     g.freeze("embed")
-    g.loss(g.contract(h, h, d, "score"))                # a loss reads it: a dead op is not derived (`Graph.reaching`)
-    g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"))
+    # a loss reads it: a dead op is not derived (`Graph.reaching`)
+    g.loss(g.contract(h, h, d, "score"), CROSS_ENTROPY)
+    g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"), CROSS_ENTROPY)
     settled = derive(g)
     assert settled.settled and settled.delta["score"] is not None and ACTIVATION_ALIGNMENT in settled.stated
     monkeypatch.setattr(solve, "SOLVE_AFTER", 1)

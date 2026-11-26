@@ -5,7 +5,7 @@ import re
 import pytest
 
 from tests.lean_runner import ALLOWED_AXIOMS, requires_lean
-from tests.primcheck_audit import _certificate_refusal, _coverage, _declaration, _fixture_export, coverage_build
+from tests.primcheck_audit import _coverage, _declaration, _fixture_export, certificate_refusal, coverage_build
 from tests.primcheck_replay import OPS
 
 
@@ -78,4 +78,4 @@ def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
     covered = _coverage([dump])[1]
     assert OPS + "gainMul" in covered
     assert OPS + "gainVjpX" not in covered
-    assert _certificate_refusal(bogus, covered).startswith("nonstandard_axioms:")
+    assert certificate_refusal(bogus, covered).startswith("nonstandard_axioms:")

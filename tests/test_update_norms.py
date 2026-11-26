@@ -12,6 +12,7 @@ import pytest
 import torch
 
 from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
@@ -220,7 +221,7 @@ def test_block_unit_rms_graph_groups_execute_each_member_separately():
     members = graph.dim("members", groups=1)
     rows = graph.dim("rows")
     cols = graph.dim("cols")
-    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"))
+    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"), CROSS_ENTROPY)
     optimizer = PRESETS["block_unit_rms"].optimizer
     derivation = derive_for(graph, optimizer)
     rules = parameterize(derivation, optimizer)
@@ -1368,13 +1369,15 @@ def _deepseek_checks(optimizer):
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
     checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
-    assert measured(checks) == expected_quantities(deep_transformer(modern=True))
+    assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return checks
 
 
 @pytest.mark.slow
 def test_deepseek_v41_assignment_conforms_on_the_transformer():
-    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor."""
+    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor, the
+    first-step rows included (RMS-matched Muon's shape factor reads its inner rank, which its first step runs at the
+    rows per step: `validate.first_update`, `validate._first_gain`)."""
     from tensor_engine.validate import off
     assert off(_deepseek_checks(DEEPSEEK_V41), DEEPSEEK_SIZES) == []
 

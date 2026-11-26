@@ -10,6 +10,7 @@ from fractions import Fraction
 import numpy as np
 
 from . import certified
+from .checks import Passed
 
 # the largest flattened fixed-axes size whose covariance (its square) is built; a larger one is refused
 ALONG_ENTRIES = 1 << 12
@@ -58,7 +59,7 @@ def fixed_size(dims, ctx) -> int:
     return ctx.numel(fixed_dims(dims))
 
 
-def checked_entries(size: int) -> bool:
+def checked_entries(size: int) -> Passed:
     """Whether an explicit covariance over ``size`` fixed entries is within `ALONG_ENTRIES`."""
     return size <= ALONG_ENTRIES
 
