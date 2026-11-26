@@ -812,7 +812,7 @@ def _cross_arch_args(optimizer):
     graph, derivation, rules = _readout_setup(optimizer)
     shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
     model = GraphModel(graph, derivation, rules, shape)
-    with mock.patch.object(cross_arch, "_first_steps", lambda m, *args: dict.fromkeys(m.rules)):
+    with mock.patch.object(cross_arch, "_first_steps", lambda m, *args, **kwargs: dict.fromkeys(m.rules)):
         return _first_call(cross_arch, "_Model", lambda: architecture_part(
             model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model)))
 

@@ -64,7 +64,7 @@ def context(**fields) -> torch_ops.Context:
     """Every dim of size 4, every factor, init scale and multiplier 1, unless ``fields`` say otherwise."""
     return torch_ops.Context(**dict(size=lambda d: 4, base_size=lambda d: 4, factor=lambda op: 1.0,
                                     init_scale=lambda op: 1.0, multiplier=lambda op: 1.0, base_residuals=lambda op: 1,
-                                    base_std={}) | fields)
+                                    base_init={}) | fields)
 
 
 def _count(fields: dict, expr):

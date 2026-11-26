@@ -403,7 +403,7 @@ def test_kappa_refuses_a_seed_other_than_one_on_any_axis():
     derivation = derive_for(graph, SGD)
     model = GraphModel(graph, derivation, parameterize(derivation, SGD),
                        Shape({**BASE_SIZES, "classes": 4}, AxisRatios({}), {"depth": 1}))
-    steps = kappa.first_steps(model, SGD, betas=(0.9, 0.99), batch=2, seq_len=1, data=DataLaw.zipf(4))
+    steps = kappa.first_steps(model, SGD, betas=(0.9, 0.99), batch=2, seq_len=1, data=DataLaw.zipf(4), run=kappa.Run())
     assert steps.keys() == {"W_in", "W_out"}
     assert all("a batch-mean cross-entropy's at seed one (here law 'cross_entropy', seed L^-1, batch mean)"
                in step.reason for step in steps.values()), steps

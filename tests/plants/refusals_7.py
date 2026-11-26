@@ -53,6 +53,7 @@ from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
 from tests.test_kappa_radial import model as radial_model
+from tests.plants.kappa_stack import const_readout
 from tests.test_tp_kappa import _estimate as estimate
 from tests.test_update_norms import _concatenated_score as concatenated_score
 from tests.tp_kappa_helpers import CONSTANT_BASE, MLP_BASE as KAPPA_BASE, PROBE as KAPPA_PROBE, \
@@ -313,7 +314,7 @@ def _kappa_run(group: str, tail: str = "sphere", optimizer=SGD, data=None, edit=
     gen = torch.Generator().manual_seed(0)
     batches = [kappa.probe(model.graph, model.shape.base, KAPPA_PROBE["batch"], KAPPA_PROBE["seq_len"], data, gen)
                for _ in range(2)]
-    return kappa._run(model, group, rules, optimizer, KAPPA_PROBE["betas"], 4, 0, data, batches, None)
+    return kappa._run(model, group, rules, optimizer, KAPPA_PROBE["betas"], 4, 0, data, batches, None, kappa.Run())
 
 
 def _unreached():
@@ -324,7 +325,7 @@ def _unreached():
 def _fake_line(init: float, reach: float):
     """A run's line whose forward at c gives logits ``init`` + c and whose rules reach ``reach`` of their smooth
     region."""
-    return SimpleNamespace(forward=lambda c: torch.full((2,), init + c), limit=SimpleNamespace(
+    return SimpleNamespace(forward=lambda c, decayed=True: torch.full((2,), init + c), limit=SimpleNamespace(
         smooth_reach={"n": reach}), readout=SimpleNamespace(classes=None))
 
 
@@ -404,9 +405,10 @@ KAPPA = {
     "tensor_engine.tp.kappa:_quadratic": guards(kappa._quadratic, (torch.ones(3, 4),), [(-torch.ones(3, 4),)],
                                                 LimitRefusal),
     "tensor_engine.tp.kappa:_radial": guards(_radial, ("W_out",), [("W_h",)], LimitRefusal),
-    "tensor_engine.tp.kappa:_readout": guards(
+    "tensor_engine.tp.kappa:_readout": (*guards(
         lambda tail, objective=CROSS_ENTROPY: kappa._readout(_sphere_mlp(tail, objective)), ("sphere",),
         [("two",), ("pooled", MSE), ("act",), ("growing",), ("classes",)], LimitRefusal),
+        Plant(lambda: kappa._readout(const_readout()), lambda: kappa._readout(_sphere_mlp()), raises=LimitRefusal)),
     "tensor_engine.tp.kappa:_replica": (
         Plant(lambda: kappa._replica(_fake_line(1.0, 0.5), 0.1, False), lambda: _kappa_run("W_out"),
               raises=LimitRefusal),
