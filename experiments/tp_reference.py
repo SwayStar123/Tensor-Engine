@@ -28,6 +28,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, MUON, SGD, derive_for, derive_in_limit_regime, limit_reference
 from tensor_engine.model_zoo import models as M
 from tensor_engine.onset import orders
@@ -114,7 +115,8 @@ def graph_of(source: str, name: str):
     if source == "corpus":
         from tensor_engine.frontend import trace
         case = corpus()[name]
-        traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
+        # the limit's rows are a cross-entropy's (`LimitModel.backward`), as the corpus models are scored
+        traced = trace(case.build, case.example, (8, 16), case.layouts, **{"objective": CROSS_ENTROPY, **case.options})
         return traced.graph, traced.base_sizes, generic_bases(traced.graph)[1]
     recipe = random_recipe(random.Random(int(name)))
     mk = measure_kwargs(recipe)

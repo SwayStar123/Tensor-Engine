@@ -140,6 +140,8 @@ def _corpus():
     yield "window rows", _window_rows, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
+    pool = dict(conformance_cases()["pool"].kwargs)
+    yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
 
 
 def _executed(make, base, depth, seq) -> list:
@@ -196,6 +198,7 @@ SKIPPED = {
     ("reshape", "extents"): "a feature axis precedes a position axis",
     ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
     ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
+    ("stream_map", "index_map"): "an input read through other ops of the graph (`Map.through`), not this op's run",
 }
 
 
@@ -390,6 +393,16 @@ def test_a_window_row_past_the_keys_proves_no_value_read(monkeypatch):
     monkeypatch.setattr(type(PRIMITIVES["keymask"]), "pair_restriction", lambda self, op: KeyRestriction(
         PairCounts(op.attrs["keys"], op.attrs["queries"]), "-inf", empty=op.attrs["mode"] != "window"))
     assert soundness.check(attend, ("index_map",))["index_map"]
+
+
+def test_a_pool_read_claimed_at_its_dropped_tail_is_refuted(monkeypatch):
+    """Five positions in blocks of two: the executed pool drops the fifth. A claim that every position is read (the
+    old `Map("all")` default) is refuted there by the every-position bound; the declared map is not."""
+    pools = [site for site in sites()["pool odd tail"] if site.op.kind == "pool"]
+    assert pools and not any(soundness.check_index_map(site) for site in pools)
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((Map("all"),) * len(op.inputs), None)))
+    found = [r for site in pools for r in soundness.check_index_map(site) or ()]
+    assert found and all("output position every misses input" in r and "[4]" in r for r in found), found
 
 
 def test_controls_cover_every_probe():

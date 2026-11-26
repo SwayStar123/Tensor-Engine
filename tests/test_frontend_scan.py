@@ -6,6 +6,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, derive_for, format_table, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Dim
@@ -131,7 +132,8 @@ class _Bottleneck(nn.Module):
 def test_cumsum_over_a_fixed_feature_dim_derives_as_the_unscanned_model():
     """A fixed feature dim (4 features beside the growing width) scanned: a fixed linear map of those features."""
     def derive(body):
-        return _rules(lambda width: _Bottleneck(width, body), lambda m: (torch.randn(2, 5, m.width),), {"x": "BTF"})
+        return _rules(lambda width: _Bottleneck(width, body), lambda m: (torch.randn(2, 5, m.width),), {"x": "BTF"},
+                      objective=CROSS_ENTROPY)
 
     traced, rules = derive(lambda h: h.cumsum(-1))
     (op,) = [op for op in traced.graph.ops if op.kind == "scan"]

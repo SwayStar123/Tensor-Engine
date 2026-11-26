@@ -1,9 +1,13 @@
 """Audit checked primcheck replays and inline controls."""
+from __future__ import annotations
+
 import importlib
 import pickle
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
+from pathlib import Path
 
 import filelock
 import pytest
@@ -23,17 +27,17 @@ EVAL_ONLY = (
 )
 
 
-def _declaration(dump, name):
+def _declaration(dump, name) -> dict:
     return next(d for d in dump["declarations"] if d["name"] == name)
 
 
-def _fixture_export(tmp_path, coverage_build, source):
+def _fixture_export(tmp_path, coverage_build, source) -> dict:
     _, modules = coverage_build
     return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
                    "\ndef main : IO Unit := mainWith run\n")
 
 
-def _reachable(declarations, roots, *, proofs=False):
+def _reachable(declarations, roots, *, proofs=False) -> set[str]:
     """Runtime references, or with `proofs` every reference; proof dependencies never earn coverage."""
     seen, pending = set(), list(roots)
     while pending:
@@ -47,7 +51,7 @@ def _reachable(declarations, roots, *, proofs=False):
     return seen
 
 
-def checked_witnesses(dump):
+def checked_witnesses(dump) -> tuple[set[str], set[str], dict]:
     local_ops = set(dump["ops"])
     assert local_ops and all(name.startswith(OPS) for name in local_ops)
     declarations = {d["name"]: d for d in dump["declarations"]}
@@ -67,7 +71,7 @@ def checked_witnesses(dump):
     return local_ops, covered, declarations
 
 
-def _certificate_refusal(theorem, covered):
+def certificate_refusal(theorem, covered) -> str | None:
     equation = theorem["statement"]["equation"]
     if equation["refusal"]:
         return equation["refusal"]
@@ -82,7 +86,7 @@ def _certificate_refusal(theorem, covered):
     return None
 
 
-def _coverage(dumps):
+def _coverage(dumps) -> tuple[set[str], set[str]]:
     ops, covered = set(), set()
     environments = []
     for dump in dumps:
@@ -102,31 +106,47 @@ def _coverage(dumps):
                 if not equation or equation["lhs"] not in ops - covered:
                     continue
                 # Preserve all RHS dependencies; unknown operations must block certification.
-                if _certificate_refusal(theorem, covered) is None:
+                if certificate_refusal(theorem, covered) is None:
                     additions.add(equation["lhs"])
         if not additions:
             return ops, covered
         covered.update(additions)
 
 
-def _ops_modules(formal=FORMAL):
+def coverage_failure(dumps) -> str | None:
+    """The coverage gate's failure: the executable ops of ``dumps`` without an observable witness or a certified
+    composition (`_coverage`), with the replay and certificate refusals of each; None when every op is covered."""
+    ops, covered = _coverage(dumps)
+    missing = sorted(ops - covered)
+    if not missing:
+        return None
+    refusals = {f"{d['name']}: {certificate_refusal(d, covered)}" for dump in dumps for d in dump["declarations"]
+                if (statement := d.get("statement")) and statement["equation"]
+                and statement["equation"]["lhs"] in missing}
+    runtime = [str(refusal) for dump in dumps for refusal in dump["observations"]["refusals"]
+               if refusal["op"] in missing]
+    return ("Executable ops without an observable primcheck witness or parametric composition:\n" + "\n".join(missing)
+            + "\nReplay refusals:\n" + "\n".join(runtime) + "\nCertificate refusals:\n" + "\n".join(sorted(refusals)))
+
+
+def _ops_modules(formal=FORMAL) -> list[str]:
     """Inventory sources, including modules no current executable imports."""
     sources = [formal / "TensorEngine/Ops.lean", *sorted((formal / "TensorEngine/Ops").rglob("*.lean"))]
     assert all(path.is_file() for path in sources)
     return [".".join(path.relative_to(formal).with_suffix("").parts) for path in sources]
 
 
-def _run_dir(config):
+def _run_dir(config) -> Path:
     return run_root(config) / f"primcheck-{config.stash[RUN_NONCE]}"
 
 
-def _build_marker(run_dir):
+def _build_marker(run_dir) -> Path | None:
     markers = list(run_dir.glob("built-*"))
     assert len(markers) <= 1, f"multiple primcheck build markers: {markers}"
     return markers[0] if markers else None
 
 
-def _coverage_inputs():
+def _coverage_inputs() -> tuple[list[dict], list[str]]:
     config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
     exes = [exe for exe in config["lean_exe"] if exe["name"].startswith("primcheck")]
     assert exes, "no primcheck executables registered in lakefile.toml"
@@ -134,7 +154,7 @@ def _coverage_inputs():
 
 
 @pytest.fixture(scope="module")
-def coverage_build(pytestconfig):
+def coverage_build(pytestconfig) -> tuple[list[dict], list[str]]:
     """Standalone invocations build every imported artifact before elaborating probes."""
     run_dir = _run_dir(pytestconfig)
     marker = _build_marker(run_dir)
@@ -159,7 +179,7 @@ def coverage_build(pytestconfig):
 
 
 @pytest.fixture(scope="module")
-def replay_group(coverage_build, primcheck_replays, pytestconfig):
+def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[int], list[dict]]:
     exes, modules = coverage_build
     files = sorted(ROOT.glob("tests/test_lean_differential*.py"))
     assert files
@@ -178,7 +198,7 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig):
     sources = [*disk_cache.default_sources(), *files, ROOT / "tests/conftest.py", ROOT / "tools/lean_decl_deps.lean",
                *(ROOT / "tools").rglob("*.py")]
 
-    def read(group):
+    def read(group) -> list[dict]:
         selected = exes[group::GROUPS]
         if not selected:
             return []
@@ -197,10 +217,10 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig):
     return read
 
 
-def replay_test(group):
+def replay_test(group) -> Callable:
     @requires_lean
     @pytest.mark.slow
-    def test_checked_replays(replay_group):
+    def test_checked_replays(replay_group) -> None:
         for dump in replay_group(group):
             checked_witnesses(dump)
     return test_checked_replays

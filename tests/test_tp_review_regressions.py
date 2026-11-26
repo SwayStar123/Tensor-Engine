@@ -1,4 +1,5 @@
 """Regression checks for parameter updates and unsupported TP readings."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import dataclasses
 import math
 from fractions import Fraction
@@ -28,7 +29,7 @@ def _downstream_matrix_input(value):
     width = graph.dim("width", width=1)
     layout = Layout(graph, {"width": 2}, 1)
     frozen = Hyper(None, None, None, Scalar(1.0))
-    matrix = GrownMatrix("later", layout, (width,), (width,), (), Scalar(1.0), frozen,
+    matrix = GrownMatrix("W", "later", layout, (width,), (width,), (), Scalar(1.0), frozen,
                          torch.Generator().manual_seed(9), torch.float64, 4)
     return matrix.act(value, False), matrix
 
@@ -52,7 +53,7 @@ def test_limit_parameter_map_runs_forward_backward_and_update():
     output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
     op = output.producer
     op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square())
-    graph.loss(output)
+    graph.loss(output, CROSS_ENTROPY)
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"d": 3}, base_lr=0.1, virtual=8, sample=16)
@@ -84,7 +85,7 @@ def test_radial_normalizer_backward_keeps_the_later_matrix_dependency():
     first = graph.linear(hidden, width, "first")
     normalized = graph.norm(first, "norm", gain=False)
     second = graph.linear(normalized, width, "second")
-    graph.loss(graph.linear(second, graph.dim("classes"), "head"))
+    graph.loss(graph.linear(second, graph.dim("classes"), "head"), CROSS_ENTROPY)
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"fixed": 2, "width": 2, "classes": 3}, virtual=8, sample=16)
@@ -642,7 +643,7 @@ def test_a_grown_adam_reader_refuses_a_fixed_near_balanced_loss():
     graph = Graph()
     vocab, d, classes = graph.dim("vocab"), graph.dim("d", width=1), graph.dim("classes")
     h = graph.linear(graph.input("tok", vocab), d, "E")
-    graph.loss(graph.linear(graph.linear(h, d, "W"), classes, "head"))
+    graph.loss(graph.linear(graph.linear(h, d, "W"), classes, "head"), CROSS_ENTROPY)
     derivation = derive_for(graph, ADAM)
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"vocab": 2, "d": 1, "classes": 2}, virtual=16, sample=32, base_eps=None)
@@ -671,7 +672,7 @@ def test_disjoint_example_support_has_a_finite_fluctuation_driven_step(optimizer
     graph = Graph()
     fixed, d, classes = graph.dim("in"), graph.dim("d", width=1), graph.dim("classes")
     h = graph.linear(graph.input("x", fixed, encoding="dense"), d, "first")
-    graph.loss(graph.linear(graph.linear(h, d, "middle"), classes, "head"))
+    graph.loss(graph.linear(graph.linear(h, d, "middle"), classes, "head"), CROSS_ENTROPY)
     derivation = derive_for(graph, optimizer)
     model = LimitModel(graph, derivation, parameterize(derivation, optimizer), optimizer,
                        {"in": 2, "d": 1, "classes": 2}, virtual=16, sample=32, base_eps=None)

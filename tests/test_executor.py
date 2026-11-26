@@ -8,6 +8,7 @@ import torch
 from scipy import stats
 
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM, SGD
@@ -220,7 +221,7 @@ def _biased(appended: bool, zero_init: bool = False) -> Graph:
         out = g.concat([h, g.bias(token, "b0", zero_init=zero_init)], (width,), "keys", along="positions")
     else:
         out = g.add(h, g.bias(g.zero(h, "zero"), "b0", zero_init=zero_init), "sum")
-    g.loss(g.linear(out, g.dim("out"), "W_out"))
+    g.loss(g.linear(out, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -334,7 +335,7 @@ def test_sliced_bias_rejects_invalid_concrete_shape_before_execution(stored, exp
     x = g.input("x", feature, encoding="dense")
     y = g.bias(x, "selected", param_name="packed_bias", param_dims=(packed,),
                param_slice=(Fraction(0), Fraction(1, 3)))
-    g.loss(y)
+    g.loss(y, CROSS_ENTROPY)
     shape = Shape({"feature": expected, "packed": stored}, {"width": 1.0}, {})
     with pytest.raises(ValueError, match=rf"bias selected: parameter 'packed_bias'.*{message}"):
         _model(g, shape)
@@ -398,7 +399,7 @@ def test_a_feature_concat_joins_its_linked_axis_where_the_output_repeats_its_dim
     one, n, h = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("h", width=1)
     x = g.input("x", one, encoding="dense")
     parts = [g.linear(x, (n, h), f"W{i}") for i in range(2)]
-    g.loss(g.concat(parts, (n, n), "joined"))
+    g.loss(g.concat(parts, (n, n), "joined"), CROSS_ENTROPY)
     d = derive_for(g, SGD)
     model = GraphModel(g, d, parameterize(d, SGD), Shape({"one": 1, "n": 8, "h": 4}, {"width": 2.0}, {})).double()
     _, recorded = model(None, record=True, inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
@@ -456,7 +457,8 @@ def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
     vocab, d = g.dim("vocab", width=1), g.dim("d", width=1)
     s = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
     h = g.residual(s, g.linear(g.act(g.linear(g.norm(s, "ln"), d, "W_up"), "relu", name="act"), d, "W_down"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)))
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)),
+           CROSS_ENTROPY)
     deriv = derive_for(g, ADAM)
     shape = Shape({"vocab": 64, "d": 64}, {"width": 1.0, "depth": 1.0}, {"s": 2})
     ms, model = _tied_logits_ms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
@@ -604,7 +606,7 @@ def _tied_head(between=lambda g, h: h, embed_dims=None, extra=None):
     h = g.linear(g.input("tokens", vocab), embed_dims(g) if embed_dims else d, "embed")
     if extra is not None:
         h = extra(g, h)
-    g.loss(g.linear(between(g, h), vocab, "head", shared="embed"))
+    g.loss(g.linear(between(g, h), vocab, "head", shared="embed"), CROSS_ENTROPY)
     return g
 
 
@@ -855,7 +857,7 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
     from tensor_engine.frontend import trace
     from tensor_engine.tp.finite import finite_trace
     from tensor_engine.model_zoo.torch_models import GPT
-    t = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
+    t = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"}, objective=CROSS_ENTROPY)
     d = derive_for(t.graph, ADAM)
     rules = parameterize(d, ADAM)
     base = {name: size for name, size in t.base_sizes.items() if name in t.graph.dims}
@@ -871,7 +873,7 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
 
 def _embed_graph() -> Graph:
     g = Graph()
-    g.loss(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed"))
+    g.loss(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed"), CROSS_ENTROPY)
     return g
 
 

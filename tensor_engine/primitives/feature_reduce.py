@@ -10,6 +10,7 @@ from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..errors import FirstStepRefused
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
+from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
@@ -307,6 +308,6 @@ def conformance_graph():
     mean = g.feature_reduce(h, width, one, "mean", "mean", (2,), True)
     total = g.feature_reduce(h, width, one, "sum", "sum", (2,), True)
     out = g.dim("out")
-    g.loss(g.linear(mean, out, "W_mean"))
-    g.loss(g.linear(total, out, "W_sum"))
+    g.loss(g.linear(mean, out, "W_mean"), CROSS_ENTROPY)
+    g.loss(g.linear(total, out, "W_sum"), CROSS_ENTROPY)
     return g

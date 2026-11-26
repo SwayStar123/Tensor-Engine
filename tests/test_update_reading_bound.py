@@ -1,6 +1,7 @@
 """The default update reading is the per-step worst case (findings 2026-10-23 "A normalised-update default buys
 maximality, not safety"): the aligned gain bounds every structure's, and of the update readings only a declared weaker
 coherence oversizes a step."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import itertools
 
 import pytest
@@ -33,7 +34,7 @@ def _mlp(positions: Mono) -> Graph:
     width, d_out = g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "relu")
     h = g.act(g.linear(h, width, "W_h"), "relu", name="a2")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 

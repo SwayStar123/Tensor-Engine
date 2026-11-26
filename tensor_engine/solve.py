@@ -53,7 +53,7 @@ from __future__ import annotations
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from collections import ChainMap, Counter, defaultdict
-from collections.abc import Callable, Iterable, MutableMapping, Sequence
+from collections.abc import Callable, Collection, Iterable, MutableMapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import NamedTuple
@@ -103,6 +103,7 @@ from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
+from .objectives import seed as objective_seed
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
@@ -118,11 +119,11 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
-                         broadcast_parameter_means, built_ceilings, capped_share, coherent_averages,
+                         broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          coherent_copies_stated, coherent_copy_sums, coherent_reads, contractions, copy_common,
-                         copy_sum_readers, copy_sums, correlated_operands, damp_propagation, derive_propagation,
-                         extrapolate_propagation, grows, init_coherence, nonlinear_gradients, own_reading,
-                         reads_copies_coherent, score_readers, share_owners, stated_for)
+                         copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
+                         derive_propagation, extrapolate_propagation, grows, init_coherence, nonlinear_gradients,
+                         own_reading, reads_copies_coherent, score_readers, share_owners, stated_for)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -271,6 +272,9 @@ class Build:
     frozen_params: frozenset = field(compare=False)    # the parameters they bound (noise channels' rows aside)
     capped: frozenset = field(compare=False)    # `_LPContext.capped`
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
+    # the tensors whose non-lazy row reads their identity stream's start change (`_carry`) -> the streams
+    carried_reads: dict = field(compare=False)
+    met: dict = field(compare=False)    # the tensors whose row meets two copies of one source's change -> the sources
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -356,6 +360,9 @@ class Derivation(DesiderataReport):
     attained_own: dict[str, Mono | None] = field(default_factory=dict)     # `attained_delta`'s own channels' part
     # the parameters and tensors whose gradient is only an upper bound (`_attained_by_order`)
     unattained_grads: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
+    # the (op output name, input index) edges whose backward is cut by an unattained claim, a coherent copy sum or a
+    # weight zero at init (`unattained_paths`)
+    unattained_cuts: frozenset[tuple[str, int]] = frozenset()
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # (quantity, name) -> the violations of forward and change rules (`Violation.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
@@ -469,6 +476,9 @@ class Derivation(DesiderataReport):
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
     uncertified_exchanges: dict[tuple[str, ...], str] = field(default_factory=dict)    # the others' params -> why
+    # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
+    carried_reads: dict[str, str] = field(default_factory=dict)
+    met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
 
     @property
     def settled(self) -> bool:
@@ -495,8 +505,19 @@ class Derivation(DesiderataReport):
         return frozenset(self.source.params.keys() - self.graph.params.keys() - self.unreached)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
-        """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
-        along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
+        """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there. A stream member's row is every
+        layer's, so its violation also counts where the stream's depth grows (an over-approximation: the layers may then
+        differ in scale, and a reading over them mixes the first block's with the others')."""
+        def failing(v: Violation) -> bool:
+            if v.excess.at(rates) > 0:
+                return True
+            t = self.graph.tensors.get(v.tensor)
+            if t is None or t.producer is None or not _in_stream(t.producer):
+                return False
+            start = Graph.stream_of(t)
+            return primitives.of(start.producer).stream_depth(start.producer).at(rates) > 0
+
+        along = {key: tuple(v for v in rests if failing(v)) for key, rests in self.unsound.items()}
         return {key: rests for key, rests in along.items() if rests}
 
     def eps_crossovers(self) -> set[tuple[str, str]]:
@@ -552,18 +573,24 @@ class Derivation(DesiderataReport):
         by parameter updates (the layer is then asymptotically linear in its parameters,
         CompleteP's "lazy" regime). Entries: the offending change."""
         result = {}
-        for t in self.graph.tensors.values():
-            if t.producer is None or _in_stream(t.producer):
-                continue
+        for t in self._learning():
             natural = self.forward[t.name].min(ONE)
             total, own = self.delta[t.name], self.own[t.name]
             if total is None:
                 continue   # a function of the inputs only: no parameter can change it
             if not natural.le(total):
                 result[t.name] = total
-            elif own is not None and not natural.le(own):
+            elif own is not None and not natural.le(own + self._own_budget(t.name)):
                 result[t.name] = own
         return result
+
+    def _learning(self) -> list[Tensor]:
+        """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
+        return [t for t in self.graph.tensors.values() if t.producer is not None and not _in_stream(t.producer)]
+
+    def _own_budget(self, name: str) -> Mono:
+        from .roles import stream_maps
+        return _own_budget(self.graph.tensors[name].producer, stream_maps(self.graph))
 
     def unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy only through a change
@@ -575,9 +602,9 @@ class Derivation(DesiderataReport):
     def exempt_non_lazy(self) -> list[str]:
         """The `exempt` tensors `lazy` does not find lazy: their change reads an unattained claim, so no desideratum is
         enforced on them and their non-laziness rests on that bound alone."""
-        lazy = self.lazy()
+        lazy, learning = self.lazy(), {t.name for t in self._learning()}
         return [name for name in self.exempt if name not in lazy and self.delta[name] is not None
-                and not _in_stream(self.graph.tensors[name].producer)]
+                and name in learning]
 
     def uncancelled_non_lazy(self) -> list[str]:
         """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
@@ -591,9 +618,9 @@ class Derivation(DesiderataReport):
         an unattained part."""
         self._structure()
         lazy = self.lazy()
-        return [t.name for t in self.graph.tensors.values()
-                if t.producer is not None and not _in_stream(t.producer) and self.delta[t.name] is not None
-                and t.name not in lazy and t.name not in self.exempt and self.unattained_delta.get(t.name) is not None]
+        return [t.name for t in self._learning()
+                if self.delta[t.name] is not None and t.name not in lazy and t.name not in self.exempt
+                and self.unattained_delta.get(t.name) is not None]
 
     def _attained_non_lazy(self, name: str) -> bool:
         """Whether ``name``'s attained change, and its own channels' part where `lazy` reads one, reach its natural
@@ -601,7 +628,7 @@ class Derivation(DesiderataReport):
         natural = self.forward[name].min(ONE)
         attained, own = self.attained_delta.get(name), self.attained_own.get(name)
         return (attained is not None and natural.le(attained)
-                and (self.own[name] is None or own is not None and natural.le(own)))
+                and (self.own[name] is None or own is not None and natural.le(own + self._own_budget(name))))
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -1132,10 +1159,34 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
-    found: set[int] = set()
+    return frozenset(_unattained_claims(graph, op, used))
+
+
+def _unattained_claims(graph: Graph, op, used) -> dict[int, tuple[str, ...]]:
+    """`_unattained_inputs` with the names of the unattained claims each rests on."""
+    found: dict[int, tuple[str, ...]] = {}
     for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
-        found |= primitives.of(op).unattained_inputs(op, claim, graph)
-    return frozenset(found)
+        for i in primitives.of(op).unattained_inputs(op, claim, graph):
+            found[i] = found.get(i, ()) + (claim.name,)
+    return found
+
+
+def unattained_reasons(d: Derivation, name: str) -> tuple[str, ...]:
+    """What leaves parameter ``name``'s gradient only an upper bound (`unattained_paths` under ``d``'s zero-initialised
+    parameters, as `_attained_by_order`): the unattained claims, or coherent copy sums, cutting its own use or an edge
+    downstream of it. Empty where only the order refinement does (`_attained_by_order`)."""
+    graph = d.graph
+    *_, why = unattained_paths(graph, d.assumptions, {n for n in graph.params if _zero_init(d.scales.get(n))})
+    ops = {id(op): op for op in graph.ops}
+    own = [op for op in graph.ops if op.param is not None and op.param.name == name]
+    below = {op.output for op in own}
+    for op in graph.ops:        # in order: what the parameter's outputs reach
+        if any(t in below for t in op.inputs):
+            below.add(op.output)
+    found = [reason for op in own for reason in why.get(op.output.name, ())]
+    found += [reason for key, reasons in why.items() if isinstance(key, tuple)
+              and ops[key[0]].inputs[key[1]] in below for reason in reasons]
+    return tuple(dict.fromkeys(found))
 
 
 def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
@@ -1143,20 +1194,22 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
     update (`Param.mu`) is not attained at its scale: no attained path reaches them (`unattained_paths`). The solve
     reads this; an evaluation also refines it by order (`_attained_by_order`: an attained path below the bound's order
     does not attain it)."""
-    weak, unattained, _, _ = unattained_paths(graph, a, zero)
+    weak, unattained, *_ = unattained_paths(graph, a, zero)
     return set(weak), set(unattained)
 
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
-    """(parameters and tensors no attained path reaches, the unattained edges (id(op), input index), the unattained
-    uses by output name). An edge (consumer, input) is unattained where the consumer's backward result for that input
-    reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies read coherent as a
-    bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a
-    broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it
-    passes no unattained edge. Which claims a rule reads does not depend on the scale values, so they are evaluated at
-    O(1). The claims a backward call reads are not attributed to its results: a primitive that reads an unattained
-    claim for one input only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set
-    and enclosing `provenance.memoized` zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
+    """(parameters and tensors no attained path reaches, the unattained edges (id(op), input index), the unattained uses
+    by output name, the edges a weight zero at init cuts, and what cuts each edge or use: its unattained claims' names
+    or a coherent copy sum; a zero-init weight's grown-only edge names none). An edge (consumer, input) is unattained where the consumer's backward
+    result for that input reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies
+    read coherent as a bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation`
+    reads either (a broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the
+    loss to it passes no unattained edge; a zero-init weight's input edge is unattained where only its grown part passes
+    a gradient. Which claims a rule reads does not depend on the scale values, so they are evaluated at O(1). The claims
+    a backward call reads are not attributed to its results: a primitive that reads an unattained claim for one input
+    only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set and enclosing
+    `provenance.memoized` zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
     from .provenance import memoized_state, zero_params     # the copy sums' verdicts read the enclosing zero set
     same, state = rule_memo.token(a), memoized_state()
     held = zero_params(graph, {} if state is None else state["init"])
@@ -1168,8 +1221,12 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
     edges: set[tuple[int, int]] = set()
+    zeroed: set[tuple[int, int]] = set()
     uses: set[str] = set()
-    bounded = {c.site for c in coherent_copy_sums(graph, a)}    # a coherent sum over copies not identical: a bound
+    why: dict = {}
+    # a coherent sum over copies not identical, over depth or not (a training-built common part included): a bound
+    bounded = {c.site for c in coherent_copy_sums(graph, a)} | {
+        c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
@@ -1178,20 +1235,37 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
         summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
-        cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
-                                                      else frozenset())
+        claimed = _unattained_claims(graph, op, used)
+        copies = (f"a coherent copy sum at {op.output.name}",) if summed else ()
+        cut = frozenset(claimed) | (frozenset(range(len(op.inputs))) if summed and p is None else frozenset())
+        why |= {(id(op), i): claimed.get(i, ()) + (copies if p is None else ()) for i in cut}
+        if p is not None and p.sigma is None:       # a weight zero at init passes a gradient only once grown
+            # a deliberate second backward call (grown=ONE), outside `claims_used`: its claims are not attributed
+            grown = rules.backward(op, ones, ONE, replace(p, grown=ONE), ONE if op.has_factor else None, a)
+            cut |= {i for i, (gx, gg) in enumerate(zip(gxs, grown)) if gx is None and gg is not None}
         edges |= {(id(op), i) for i in cut}
+        if op.param is not None and op.param.name in zero:
+            zeroed |= {(id(op), i) for i, gx in enumerate(gxs) if gx is None}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
                         if op.output in attained and i not in cut and gx is not None)
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
-            if summed or _unattained_inputs(graph, op, used):
+            claimed = _unattained_claims(graph, op, used)
+            if summed or claimed:
                 uses.add(op.output.name)
+                why[op.output.name] = tuple(dict.fromkeys(name for names in claimed.values() for name in names)) + copies
             elif op.output in attained:
                 strong.add(op.param.name)
     return (frozenset(graph.params) - strong, frozenset(t for t in graph.tensors.values() if t not in attained),
-            frozenset(edges), frozenset(uses))
+            frozenset(edges), frozenset(uses), frozenset(zeroed), why)
+
+
+def _cut_edges(graph: Graph, a: Assumptions, zero: set[str]) -> frozenset[tuple[str, int]]:
+    """`unattained_paths`' unattained and zero-cut edges by (op output name, input index)."""
+    _, _, edges, _, zeroed, _ = unattained_paths(graph, a, zero)
+    names = {id(op): op.output.name for op in graph.ops}
+    return frozenset((names[o], i) for o, i in edges | zeroed)
 
 
 def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
@@ -1218,13 +1292,14 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
-                       zero: set[str], seen: dict) -> tuple[set[str], set[Tensor]]:
+                       zero: set[str], seen: dict, limit: Callable | None) -> tuple[set[str], set[Tensor]]:
     """`unattained_gradients` refined at the evaluated scales: a gradient (a tensor's, a parameter's) counts as
     attained only where its attained paths alone (`unattained_paths`' edges and uses left out) reach its whole value
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
-    upper bound. Incomparable envelopes read unattained (the conservative side)."""
+    upper bound. Incomparable envelopes read unattained (the conservative side). ``limit``: the limit both are compared
+    in, the one the rows are read in (`onset.init_reading`'s zero-init limit; None vanishes)."""
     weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
-    _, _, edges, cut = unattained_paths(graph, ctx.assumptions, zero)
+    _, _, edges, cut, *_ = unattained_paths(graph, ctx.assumptions, zero)
     if not edges and not cut:           # every path attained: nothing to refine
         return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
@@ -1233,7 +1308,13 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     for why in scratch.unsettled:       # no attainment is read off an unsettled sweep
         ctx.unsettle(f"attained gradients: {why}")
 
-    def reaches(part, whole) -> bool:       # a representation mismatch of equal scales errs unattained
+    def reaches(part, whole) -> bool:       # a representation mismatch of equal scales, or no limit, errs unattained
+        from .onset import NoLimit      # cycle: onset imports solve
+        if limit is not None:
+            try:
+                part, whole = (None if v is None else limit(v) for v in (part, whole))
+            except NoLimit:
+                return False
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scratch, seen)
     params = {name for name, by in uses.items()
@@ -1310,17 +1391,39 @@ def _uncancelled_reads(d: Derivation) -> list[Read]:
 
 def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
     """State `attained_change_uncancelled` for the `_uncancelled_reads` and, under the non-lazy desideratum, the
-    `Derivation.uncancelled_non_lazy` tensors, on the parameters nearest each."""
+    `Derivation.uncancelled_non_lazy` tensors and the `Derivation.carried_reads`, on the parameters nearest each."""
     from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
     reads = _uncancelled_reads(d)
     tensors = d.uncancelled_non_lazy() if non_lazy else []
-    if not reads and not tensors:
+    # a non-lazy row reading a stream start's change rests on the blocks' writes not cancelling it, binding or not:
+    # which fixed point the solves reach can rest on it where the last solve's row is slack (the gainless stack)
+    carried = d.carried_reads if non_lazy else {}
+    if not reads and not tensors and not carried:
         return
     statement = attained_change_uncancelled([f"{read.tensor} (read by {read.op})" for read in reads]
-                                            + [f"{name} (non-lazy)" for name in tensors])
+                                            + [f"{name} (non-lazy)" for name in tensors]
+                                            + [f"{name} (non-lazy, its stream {stream}'s start change)"
+                                               for name, stream in carried.items()])
     d.stated += (statement,)
-    for name in sorted({p for t in [read.tensor for read in reads] + tensors for p in nearest_params(graph, t)}):
+    for name in sorted({p for t in [read.tensor for read in reads] + tensors + list(carried)
+                        for p in nearest_params(graph, t)}):
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
+
+
+def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
+    """Where copies of one change meet (`Derivation.met`) they can cancel, so that row reads no lower bound of it: the
+    trained parameters upstream of it rest on the withheld bound, binding or not (where the copies do not cancel the
+    row could bind them, as `_state_uncancelled` reads a slack row), and through the LP every rule does."""
+    found = []
+    for name, sources in d.met.items():
+        params = sorted({op.param.name for op in Graph.upstream_ops((d.graph.tensors[name],))
+                         if op.param is not None and op.param.trainable})
+        if params:
+            found.append(NotDerived(
+                f"unresolved: {', '.join(params)}, upstream of {name}'s non-lazy row: copies of the change of "
+                f"{', '.join(sources)} meet there and may cancel (premise: change copies not cancelling)",
+                tuple(params)))
+    return found
 
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
@@ -1328,8 +1431,7 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     members; record FAILED if any failed. Where every member reads attained the members are named open all the same:
     that reading rests on `absorption` knowing every change an op ignores, which break-it rounds keep refuting (lerp of
     equal operands, attend over values equal at every key; todo), so it is never recorded derived."""
-    covered = [t.name for t in graph.tensors.values()
-               if t.producer is not None and not _in_stream(t.producer) and d.delta[t.name] is not None]
+    covered = [t.name for t in d._learning() if d.delta[t.name] is not None]
     regimes = d.regimes()
     read = [r for r in d.reads if r.enforced]
     named = [f"{r.tensor} (read by {r.op})" for r in read]
@@ -1401,29 +1503,61 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
     runs = []
 
     def run() -> dict:
-        scratch = _LPContext(a, known)
-        # its `held` is not kept: the main build ran the same rule on the upper-bound variables
-        scratch.divisors, scratch.minimums, scratch.pieces = ctx.divisors, dict(ctx.minimums), dict(ctx.pieces)
-        scratch.minimum_rows = []
-        scratch.feeds = ctx.rows               # `RowLog.keep`
-        if exact is not None:
-            scratch.exact = {t.name: exact[t] for t in op.inputs}
+        scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs} if exact is not None else {})
         runs.append(scratch)
         return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
                             scratch)
     terms = run() if claims_ok else _attained_terms(graph, op, run)
     if terms is None:
         return {}
-    first = runs[0]
-    ctx.minimums.update(first.minimums)
-    ctx.pieces.update(first.pieces)
+    _keep_minimums(ctx, runs[0])
+    return terms
+
+
+def _scratch(ctx: _LPContext, exact: dict[str, Affine]) -> _LPContext:
+    """A re-run's context: ``ctx``'s divisors, deviations and exact minimums so far, ``exact`` the forward scales read
+    positively at their exact forms. Its `held` is not kept: the main build ran the same rule on the upper-bound
+    variables."""
+    scratch = _LPContext(ctx.assumptions, ctx.known)
+    scratch.divisors, scratch.deviations, scratch.exact = ctx.divisors, ctx.deviations, exact
+    scratch.minimums, scratch.pieces, scratch.minimum_rows = dict(ctx.minimums), dict(ctx.pieces), []
+    scratch.feeds = ctx.rows               # `RowLog.keep`
+    return scratch
+
+
+def _keep_minimums(ctx: _LPContext, scratch: _LPContext) -> None:
+    """The exact minimums a re-run (`_scratch`) added join the LP with their rows and case splits (`minimum`)."""
+    ctx.minimums.update(scratch.minimums)
+    ctx.pieces.update(scratch.pieces)
     was_frozen, ctx.frozen = ctx.frozen, False
-    for expr, why in first.minimum_rows:        # through `le`, as the main build's own rows
+    for expr, why in scratch.minimum_rows:        # through `le`, as the main build's own rows
         ctx.le(expr, ONE, why)
     ctx.frozen = was_frozen
-    ctx.disjunctions.extend(first.disjunctions)
-    ctx.known_reads.update(first.known_reads)
-    return terms
+    ctx.disjunctions.extend(scratch.disjunctions)
+    ctx.known_reads.update(scratch.known_reads)
+
+
+def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContext, exact: dict) -> dict[str, list]:
+    """``op``'s change per channel from the attained changes ``carried`` (operand -> per channel its terms) alone, its
+    other operands and parameter unchanged: its delta rule run on each operand's i-th terms together, at its inputs'
+    exact forward scales where they have one. Terms reading an upper bound positively are dropped, so each kept term
+    is a lower bound of the part the carried changes build (they do not cancel against the rest: stated where read,
+    `attained_change_uncancelled`). None where a run read the previous solve's scales (a divisor without an exact
+    form, `saturate`): that bound would rest on the fixed point."""
+    scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs if exact[t] is not None})
+    found = {c: [] for c in CHANNELS}
+    # (each run reads one term per channel, each a lower bound of that channel's change: so is what the rule builds)
+    for i in range(max((len(terms) for change in carried.values() for terms in change.values()), default=0)):
+        change = {t: dict(NO_CHANGE) for t in rules.operands(op)}
+        for t, terms in carried.items():
+            change[t] = {c: terms[c][i] if i < len(terms.get(c, ())) else None for c in CHANNELS}
+        for c, terms in _delta_terms(op, xs, change, None, None, scratch).items():
+            found[c] += [term for term in terms if not isinstance(term, Affine)     # a scale reads no variable
+                         or not any(k > 0 and _bound(v) for v, k in term.coeffs)]
+    if scratch.known_reads:
+        return {c: [] for c in CHANNELS}
+    _keep_minimums(ctx, scratch)
+    return found
 
 
 def _init_structure(graph: Graph, zero: set[str]) -> InitStructure:
@@ -1474,6 +1608,17 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (bounded and split at its terms as a change variable is: `_term_splits`), None where nothing is attained
     partial: dict[Tensor, dict] = {}
     weak_params, unattained = unattained_gradients(graph, a, zero)
+    from .roles import identity_streams, stream_maps
+    maps = stream_maps(graph)
+    # Under non_lazy, in both builds alike (their exact minimums are variables of both): a tensor -> (the sources of
+    # the attained change it carries, that change per channel) (`_carry`), seeded by the parameters feeding an identity
+    # stream's start (`roles.identity_streams`) and passed on through the start to every view of its stream
+    non_lazy = "non_lazy" in a.desiderata
+    starts = identity_streams(graph) if non_lazy else frozenset()
+    seeds = _feeding(starts)
+    carried_of: dict[Tensor, _Carried] = {}
+    carried_reads: dict[str, str] = {}
+    met: dict[str, tuple[str, ...]] = {}
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
@@ -1637,11 +1782,16 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 reads.append(Read(out.name, op.kind, t.name, read.what, read.saturates, read.gain,
                                   t.name not in ctx.bounded, False, ratio=True, diagnostic=read.diagnostic))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
-        if with_desiderata and not _in_stream(op):
+        # the inputs' exact scales an attained change reads: none for one exactly zero at init (`init_zero`: a zero
+        # op's output, a zero-init writer's), whose exact form is only a bound
+        nonzero = {t: None if init_zero[t] else exact[t] for t in op.inputs}
+        # (and for a parameter feeding an identity stream's start, in both builds: `carried_of`)
+        if (with_desiderata or out in seeds) and not _in_stream(op):
             at_exact = terms
             if None not in exact_inputs:
                 # the same rule with positive reads exact: its minimums are the main build's (negative reads already
                 # take `divisors`), and its rows are the main rows with an upper bound F replaced by a smaller value
+                # (not `_scratch`: it shares the main build's minimums, adding none)
                 scratch = _LPContext(a, known)
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
                 # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)
@@ -1650,11 +1800,32 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
-        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
-            own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
+            if out in seeds and op.param is not None and whole and None not in nonzero.values():
+                # its own update's change alone: what its inputs' changes build reads their bounds
+                carried_of[out] = _Carried((f"parameter {name}",), {
+                    c: at_exact[c] if c in (Channel.SHARED, Channel.LOCAL) else [] for c in CHANNELS}, ())
+            at_exact = at_exact if with_desiderata else None
+        learns = non_lazy and not _in_stream(op) and attained
+        has_change = any(terms.values())       # (an op that never changes carries none)
+        if learns and whole and op.param is None and id(op) not in maps and has_change:
+            carried = _carry(op, operand_xs, carried_of, ctx, nonzero)
+            if carried is not None:
+                carried_of[out] = carried
+        carried = carried_of.get(out) if op.param is None else None
+        start_terms = [term for terms in carried.change.values() for term in terms] if carried else []
+        if with_desiderata and learns:
+            # no own terms: the change is all inherited, through init and grown maps alike (`Derivation.lazy`'s total)
+            own = (at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]
+                   or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN] + start_terms)
+            if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
+                carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
+                                                    if s.startswith("stream "))
+            if carried and carried.met:
+                met[out.name] = carried.met
             init = [exact[out]] if exact[out] is not None else forward_terms
+            budget = _own_budget(op, maps)
             for f in init if own else ():
-                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o for o in own),
+                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o - budget for o in own),
                                               f"{out.name}'s own change is not below its init scale"))
 
         if _in_stream(op):
@@ -1667,6 +1838,15 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 ctx.le(term - grown, ONE, f"grown-map change of stream {stream}", RowSource("stream", grown_var))
             ctx.le(prop, ONE, f"stream {stream}'s init-map change is O(1) per step", RowSource("bound", prop_var))
             ctx.le(grown, ONE, f"stream {stream}'s grown-map change is O(1) per step", RowSource("bound", grown_var))
+            if out in starts and claims_ok and op.param is None:
+                start = _carry(op, operand_xs, carried_of, ctx, nonzero) or _Carried((), {}, ())
+                # every view of the stream carries it as the stream's variables take it: init-map change in Sprop
+                carried_of[out] = _Carried((f"stream {out.name}", *start.sources), {
+                    **{c: [] for c in CHANNELS}, Channel.PROP: start.change.get(Channel.PROP, []),
+                    Channel.PROP_GROWN: [term for c in CHANNELS if c != Channel.PROP
+                                         for term in start.change.get(c, ())]}, start.met)
+            elif Graph.stream_of(out) in carried_of:
+                carried_of[out] = carried_of[Graph.stream_of(out)]
             change[out] = {**NO_CHANGE, Channel.PROP: prop, Channel.PROP_GROWN: grown}
             change_terms_of[out] = [prop, grown]
             # a partial stream op carries no attained change: its change is the stream's S, which has no lower-bound form
@@ -1752,7 +1932,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
-                 capped=frozenset(ctx.capped), known_read=frozenset(known.read))
+                 capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads,
+                 met=met)
 
 
 def _binding_reads(ctx: _LPContext) -> list[Var]:
@@ -2688,11 +2869,13 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
             return False
         try:
             result = Polyhedron(piece, n).maximize({}, fixed)
-            if not result.optimal:
-                raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
-            rational_point(piece, fixed, result.x)
+            if result.optimal:
+                rational_point(piece, fixed, result.x)
         except ValueError as error:
             raise ValueError(f"no exact point proves {what} of the conflict needed: {error}") from error
+        if not result.optimal:
+            raise ValueError(f"no exact point proves {what} of the conflict needed: the Farkas system finds rows "
+                             f"feasible that HiGHS calls {result.status}")
         return True
 
     kept = list(range(len(elements)))
@@ -3125,16 +3308,57 @@ def _unequal_concat_upstream(d: Derivation, other: Derivation, op) -> bool:
     return False
 
 
-def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
-                 scale: GradientScale) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes] | None:
-    """Each of ``names``' eps size: the smallest gradient of every reading of its run, so it damps no step (both
-    gradient scales, ``other`` read at ``scale``; where eps is per entry, not `WHOLE_MATRIX_EPS`, each row slice's at
-    both scales and at each step of the split graph's recurrence, `parts.slice_steps`; each step of the undamped onset
-    recurrence, `onset.orders`, aligned and not); a falling step's, its sizing gradient. None for one that may still
-    damp a step: a reading exactly zero, a falling step's below its size, column blocks of a concat not read. With the
-    backward regimes those readings rest on, by parameter: ``other``'s, its own gradient rule's at ``scale``
-    (`provenance.own_reading`), and a per-entry eps's split evaluations' at both scales (the split recurrence reads
-    those two). None where a reading is refused or not settled."""
+def merged_counts(graph: Graph) -> dict[str, list[Mono]]:
+    """Per parameter, the absolute position counts its gradient's terms are merged over: its uses' outputs' and every
+    tensor's on a path from one to the loss (each op's count rule, `counts.position_counts`: a reduction merging
+    positions lowers it, so the cotangents of its input positions share its output's)."""
+    counts, losses = position_counts(graph), {t.name for t in graph.loss_inputs}
+    consumers: dict[str, list[str]] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            consumers.setdefault(t.name, []).append(op.output.name)
+    reaching = set(losses)
+    for op in reversed(graph.ops):
+        if op.output.name in reaching:
+            reaching |= {t.name for t in op.inputs}
+    found: dict[str, list[Mono]] = {}
+    for op in graph.ops:
+        if op.param is None or op.output.name not in reaching:
+            continue
+        seen, todo = set(), [op.output.name]
+        while todo:
+            name = todo.pop()
+            if name in seen or name not in reaching:
+                continue
+            seen.add(name)
+            todo += consumers.get(name, [])
+            if (count := absolute(counts.get(name))) is not None and count.source is None:
+                found.setdefault(op.param.name, []).append(count.scale)
+    return found
+
+
+class EpsReading(NamedTuple):
+    """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
+    onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
+    whole parameter (``slice`` None) or of its row slice ``slice``; ``smallest_layer``: moved to a block parameter's
+    smallest layer, a bound on it, under this premise (`Primitive.layer_spread`); ``open_mean``: the shrinking count of
+    positions its init gradient's mean is not derived over, along whose axes no step reading is the executed step's."""
+    gradient: Mono | Envelope | None
+    scale: str | None = None
+    step: int | None = None
+    bracket: str | None = None
+    slice: str | None = None
+    smallest_layer: Stated | None = None
+    open_mean: Mono | None = None
+
+
+def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
+                          scale: GradientScale, rows: Collection[str] | None = None):
+    """Each of ``names``' readings (`EpsReading`): both gradient scales' (``other`` read at ``scale``); where eps is per
+    entry (not `WHOLE_MATRIX_EPS`, or ``rows``: the parameters per entry as executed) each row slice's at both scales
+    and at each step of the split graph's recurrence (`parts.slice_steps`); each step of the undamped onset recurrence
+    (`onset.orders`), both brackets. With the parameters read per slice, those per entry and the split evaluations'
+    regimes; None where a reading is refused or not settled."""
     if isinstance(other, DerivationError) or other.unsettled:
         return None
     from .onset import orders     # cycle: onset imports solve
@@ -3146,22 +3370,67 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
         return None
     if not run.bracketed:      # a bracket refused or cut: its readings are not all read
         return None
-    sizes, by_slice = {}, []
+    slices = parts.slices_of(d.graph)
+    merged = merged_counts(d.graph)
+    from .roles import blocks       # (roles imports the primitives, as this module does)
+    layered = [(op, spread) for block in blocks(d.graph).values() for op in block.ops if op.param is not None
+               if (spread := primitives.of(op).layer_spread(op, tuple(block.ops), d.graph)) is not None]
+    found, by_slice, per_entry_names = {}, [], set()
+    scales = (d.assumptions.gradient_scale.value, scale.value)
     for name in names:
         r = d.params[name]
         # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
-        readings = [r.grad, other.params[name].grad if name in other.params else None]
+        readings = [EpsReading(r.grad, scales[0]),
+                    EpsReading(other.params[name].grad if name in other.params else None, scales[1])]
         # a gradient an unplaced read may not send: its placed reads' alone, a lower bound (None: no size derived)
-        readings += [at.params[name].proven_grad for at in (d, other) if name in at.params and at.params[name].unproven]
-        per_entry = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
+        readings += [EpsReading(at.params[name].proven_grad, at_scale) for at, at_scale in zip((d, other), scales)
+                     if name in at.params and at.params[name].unproven]
+        per_entry = (optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS if rows is None
+                     else name in rows)
+        if per_entry:
+            per_entry_names.add(name)
         # a gradient-free slice (None) and a step before its onset have no gradient and take no step (no eps to size);
         # an exactly zero gradient at a gradient scale is not skipped
         if per_entry and name in sliced[0]:
             by_slice.append(name)
-            readings += [g for at in sliced for g in at.get(name, ()) if g is not None] + stepped.get(name, [])
-        readings += [step[name] for step in (*run.grad, *run.lower.grad) if step[name] is not None]
+            readers = [part.reader for part in slices.parts.values() if part.param == name]
+            readings += [EpsReading(g, at_scale, slice=reader) for at, at_scale in zip(sliced, scales)
+                         for reader, g in zip(readers, at[name]) if g is not None] + stepped.get(name, [])
+        readings += [EpsReading(step[name], step=k, bracket=bracket)
+                     for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
+                     for k, step in enumerate(steps, 1) if step[name] is not None]
+        # what the step executes: one use's reading s is the mean's coherent part (`rules.param_activation`); the mean of
+        # K terms is max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE), m not derived (no symmetry argument proves it
+        # zero). Where K shrinks along an axis the executed gradient rests on that open mean, so no step reading is the
+        # step's (`EpsReading.open_mean`): the fewest groups its terms are merged into (`merged_counts`)
+        shrinking = [scale for scale in merged.get(name, ()) if not ONE.le(scale)]
+        open_mean = next((s for s in shrinking if all(s.le(t) for t in shrinking)), shrinking[0]) if shrinking else None
+        readings = [reading._replace(open_mean=open_mean) for reading in readings]
+        # a block parameter's readings at its smallest layer too (`Primitive.layer_spread`): the one eps damps most
+        spreads = [spread for op, spread in layered if op.param.name == name]
+        found[name] = readings + [reading._replace(gradient=reading.gradient + factor, smallest_layer=premise)
+                                  for factor, premise in spreads for reading in readings if reading.gradient is not None]
+    return found, by_slice, per_entry_names, sliced_regimes
+
+
+def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
+                 scale: GradientScale, rows: Collection[str] | None = None
+                 ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes, dict[str, list[EpsReading]]] | None:
+    """Each of ``names``' eps size: the smallest gradient of every reading of its run (`labelled_eps_readings`), so it
+    damps no step; a falling step's, its sizing gradient. None for one that may still damp a step: a reading exactly
+    zero, a falling step's below its size, column blocks of a concat not read. With the backward regimes those readings
+    rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales (the split recurrence
+    reads those two), and the readings themselves. None where a reading is refused or not settled."""
+    read = labelled_eps_readings(d, optimizer, names, other, scale, rows)
+    if read is None:
+        return None
+    found, by_slice, per_entry, sliced_regimes = read
+    sizes = {}
+    for name in names:
+        r = d.params[name]
+        readings = [reading.gradient for reading in found[name]]
         size = r.eps_gradient or r.grad
-        if any(g is None for g in readings) or (per_entry and _column_blocks_unread(d, other, name)):
+        if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
             sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
         elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
             sizes[name] = size if all(size.le(g) for g in readings) else None
@@ -3176,7 +3445,14 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     regimes = ReadRegimes(own).merged(regimes)
     for split in sliced_regimes if by_slice else ():
         regimes = split(by_slice).merged(regimes)
-    return sizes, ReadRegimes(regimes)
+    return sizes, ReadRegimes(regimes), found
+
+
+def executed_eps_readings(d: Derivation, optimizer, names: list[str], rows: Collection[str]):
+    """``names``' `EpsReading`s and eps sizes, as `size_eps` reads them but per entry exactly where ``rows`` (as
+    executed: `validate`'s damped rows); None where refused."""
+    read = eps_readings(d, optimizer, names, _at_other_scale(d), _other_scale(d), rows)
+    return None if read is None else (read[2], read[0])
 
 
 def _other_scale(d: Derivation) -> GradientScale:
@@ -3188,10 +3464,10 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     (`Derivation.eps_sized`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
     damped recurrence those change."""
     d.eps_sized = optimizer
-    read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}))
+    read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
     if read is None:
         return names
-    sizes, regimes = read
+    sizes, regimes, _ = read
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
     d.param_stated = regimes.merged(d.param_stated)
     for name, size in sizes.items():
@@ -3423,11 +3699,13 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
-    # the backward's seed (`_backward_sweep`): Theta(1) per coordinate, a reading where the loss's input scales
+    # the backward's seed (`_backward_sweep`): Theta(1) per entry before the declared reduction, a reading where the
+    # loss's input scales
     for name in upstream_params([t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims)]):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
+                              *_tied_sources_stated(graph, d, optimizer, geometry).items(),
                               *_copy_param_stated(d).items(),
                               *_coherent_copies_param_stated(graph, d.assumptions).items()):
         if name in by_param:
@@ -3620,7 +3898,7 @@ def _state_upstream_premises(d: Derivation, optimizer) -> None:
     """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
     upstream of it, and record its decided obligations."""
     for op in d.graph.ops:
-        names = upstream_params(list(op.inputs)) & d.params.keys()
+        names = upstream_params(list(primitives.of(op).premise_reach(op, d.graph))) & d.params.keys()
         for premise in primitives.of(op).upstream_stated(op, d, optimizer) if names else ():
             if isinstance(premise, Decided):
                 decide(d, premise, premise.outcome, premise.reason)
@@ -3718,13 +3996,18 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
         if op.param is not None and op.param.trainable:
             reading = readings.get(op.param.name)
             rank = () if reading is None else reading.crossovers_at(op.output.name)
-            floors = _rank_floor_crossovers(d, optimizer, geometry, op)
-            if found := rank + floors + selection_crossovers(op, d.graph):
+            if found := rank + step_crossovers(d, optimizer, geometry, op):
                 own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
     for key, found in rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
             d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
     return {name: reading.stated for name, reading in readings.items()}
+
+
+def step_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[Crossover, ...]:
+    """The crossovers of a parameter use's step beside its rank reading's: its rank floors' (`_rank_floor_crossovers`)
+    and a routed member's selection's (`selection_crossovers`)."""
+    return _rank_floor_crossovers(d, optimizer, geometry, op) + selection_crossovers(op, d.graph)
 
 
 def _rank_floor_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[Crossover, ...]:
@@ -3809,7 +4092,7 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
 
 def mean_shares(graph: Graph) -> dict[str, Mono | None]:
     """Each parameter use's (by output) positions per example over its loss's (`counts.position_counts`). Each loss
-    input is its own mean over its positions (its O(1) seed, `_backward`), so the step's gradient is the mean over the
+    input is its own mean over its positions (its seed, `_backward`), so the step's gradient is the mean over the
     use's positions (`rules.param_activation`) times this, e.g. r before an r-fold pool. None (`USE_POSITIONS`) where
     not derived: a count not derived; losses it reaches at different counts (the share then differs by path); a
     pairwise use (N_q N_k entries, not its queries' count); a use at a count an op keeping positions broadcasts over
@@ -4108,6 +4391,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
     absorption.refresh(graph)
+    _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
@@ -4404,6 +4688,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
             _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
+            derivation.issues.extend(_unresolved_meetings(derivation))
             _decide_desiderata(graph, derivation)
             derivation.decided += _decided_by_ops(graph, assumptions)
             derivation.stated += exact_copies(graph)
@@ -4670,6 +4955,10 @@ def _bypass(g: Graph, op: Op) -> None:
     for reader in g.ops:
         reader.inputs = tuple(x if t is y else t for t in reader.inputs)
     g.loss_inputs = [x if t is y else t for t in g.loss_inputs]
+    if y in g.objectives:
+        if x in g.objectives:
+            raise DerivationError(f"{op.output.name}: bypassing it makes {x.name} two loss boundaries")
+        g.objectives[x] = g.objectives.pop(y)
     g.return_inputs = [x if t is y else t for t in g.return_inputs]
     g.unit_tensors = [t for t in g.unit_tensors if t is not y]
     g.ops.remove(op)
@@ -4740,6 +5029,14 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if factors is not None:
                 factors[name] = d.factors[name]
     return result
+
+
+def _check_admitted(graph: Graph, zero: frozenset[str]) -> None:
+    """Refuse a stream map not admitted where it sits (`roles.map_refusal`)."""
+    from .roles import map_refusal
+    for op in graph.ops:
+        if why := map_refusal(graph, op, zero):
+            raise DerivationError(f"{op.output.name}: {why}")
 
 
 def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
@@ -5214,6 +5511,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
     derivation.pruning = desiderata_build().pruning
+    derivation.carried_reads, derivation.met = desiderata_build().carried_reads, desiderata_build().met
     if not couplings:
         return derivation
     _drop_superseded(since, variables, values)
@@ -6592,25 +6890,28 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
         return why
     base = {path: _floor(current[path]) for path in solved}
     state = _with_leaves(streams, {p: base[p] + Mono.of(**{axes[p]: 1}) for p in solved})
+    refused = None      # why the sweep's map is not solved (raised below, outside the renaming of a callee's)
     try:
         with free(axes.values()), rule_memo.suspended():
             swept_ctx, *_, swept_state = sweep(state, False)
         if not swept_ctx.certified_map:
-            raise Unsolved("the sweep is not the engine's propagation: its map is not certified")
-        mapped = _leaves(swept_state)
-        if mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
-            raise Unsolved("the swept map changes which channels carry a change")
-        at_iterate = {axes[p]: current[p] - base[p] for p in solved}
-        if not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
-            raise Unsolved("the iterate is not below its sweep (the sweep falls along the iterates)")
-        system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
-        if not solve:
-            fixpoint.check_monotone(system)
-            return streams
-        bounds = fixpoint.bounds()
-        mark = None if bounds is None else len(bounds)
-        with free_budget():
-            found = fixpoint._stream_solve(system, base)
+            refused = "the sweep is not the engine's propagation: its map is not certified"
+        else:
+            mapped = _leaves(swept_state)
+            at_iterate = {axes[p]: current[p] - base[p] for p in solved}
+            if mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
+                refused = "the swept map changes which channels carry a change"
+            elif not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
+                refused = "the iterate is not below its sweep (the sweep falls along the iterates)"
+            else:
+                system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
+                if not solve:
+                    fixpoint.check_monotone(system)
+                    return streams
+                bounds = fixpoint.bounds()
+                mark = None if bounds is None else len(bounds)
+                with free_budget():
+                    found = fixpoint._stream_solve(system, base)
     except CertificateValidationError:
         raise
     except (NotUniform, DerivationError) as error:
@@ -6619,6 +6920,8 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
             error.args = (why,)
             raise
         raise Unsolved(why) from error
+    if refused is not None:
+        raise Unsolved(f"{named(refused)} (s: a change over its floor {base})")
     if mark is not None:
         with message():
             bounds[mark:] = [f"{named(why)} (s: a change over its floor {base})" for why in bounds[mark:]]
@@ -6767,16 +7070,16 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
 
 
 def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-                      factors: dict[str, Mono], unsettled: bool = False) -> Derivation:
+                      factors: dict[str, Mono], unsettled: bool = False, limit: Callable | None = None) -> Derivation:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
-    ``unsettled``."""
+    ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
     with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):    # the zero inits the scales hold
-        return _resolved(graph, scales, assumptions, factors, unsettled)
+        return _resolved(graph, scales, assumptions, factors, unsettled, limit)
 
 
 def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-              unsettled: bool) -> Derivation:
+              unsettled: bool, limit: Callable | None) -> Derivation:
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
@@ -6826,8 +7129,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     crossovers.update(_param_crossovers(graph, ctx))
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
-    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry,
-                              {n for n, p in graph.params.items() if p.zero_init}, seen)
+    zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
+    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
@@ -6862,6 +7165,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    attained_own=ctx.attained_own,
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
+                   unattained_cuts=_cut_edges(graph, assumptions, zero),
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
@@ -6929,7 +7233,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
                 activation = rules.param_activation(op, xs, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)
             ctx.param_reads[op.output.name] = reads
             share = shares[op.output.name]
-            uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.param.name, ONE)
+            uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.output.name, ONE)
                                                                   + (ONE if share is None else share))
     return uses
 
@@ -6964,16 +7268,13 @@ def forward_scales(d: Derivation, scales: dict[str, ParamScales],
                    a: Assumptions) -> tuple[dict[str, Mono], list[Violation]]:
     """Forward scales by name of ``d``'s graph with its parameters at ``scales`` (a zero-init one read at its grown part,
     `claims.LINEAR_ZERO_INIT_GROWN`), propagated by the forward rules alone (`_propagate`'s forward: an update op's
-    stream read imposes requirements only), and the requirements failing there (the caller reads them at its state);
-    any other issue raises."""
+    stream read imposes requirements only), and the requirements failing there (the caller reads them at its state;
+    every issue of a forward rule is such a failed requirement)."""
     ctx = _EvalContext(d.graph, a, d.evaluated_factors)
     fwd = {t: ONE for t in d.graph.tensors.values() if t.producer is None}
     for op in d.graph.ops:
         with ctx.rule(op, "forward"):
             fwd[op.output] = mono_max(_evaluated_forward(d.graph, op, fwd, scales, ctx))
-    failed = {v.issue for v in ctx.violations}
-    if other := [issue for issue in ctx.issues if issue not in failed]:
-        raise InvalidState("invalid forward state: " + "; ".join(other))
     return {t.name: v for t, v in fwd.items()}, ctx.violations
 
 
@@ -7010,23 +7311,21 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
     return {t.name: mono_max(v for v in c.values() if v is not None) for t, c in change.items()}
 
 
-def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
-    """Parameter name -> the gain of the sum over layers of its gradient, for a weight shared by every layer of a depth-tied
-    block (`Assumptions.depth_tied`): the L layers' contributions g_l x_l^T read the same weights and near-identical inputs,
-    so they are the same matrix and add coherently (L). A weight shared across depth in a block that is not wholly tied sums
-    contributions that differ through the block's independent weights: a CLT sum (sqrt L)."""
-    from . import roles
+def _depth_copy_sums(graph: Graph, a: Assumptions) -> list[CopySum]:
+    """`provenance.depth_copy_sums` outside the blocks whose writes are all read as one vector
+    (`Assumptions.depth_tied`), whose tied gradients add coherently whatever the sum."""
     tied = set(a.depth_tied or ())
-    gains = {}
-    for name, block in roles.blocks(graph).items():
-        residuals = {op.output.name for op in block.updates}
-        start = block.stream.producer
-        depth = primitives.of(start).stream_depth(start)
-        how = Coherence.ALIGNED if residuals and residuals <= tied else Coherence.INDEPENDENT
-        for op in block.ops:
-            if op.param is not None and op.param.name in graph.depth_tied:
-                gains[op.param.name] = mono_max(rules.sum_gains(depth, how))
-    return gains
+    return [c for c, updates in depth_copy_sums(graph) if not set(updates) <= tied]
+
+
+def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
+    """Use name -> the gain of the sum over layers of its gradient contributions, for a parameter shared by every layer
+    of its block (`provenance.depth_copy_sums`): a CLT sum where they are mean zero, at init or with no training-built
+    common part (`CopySum.common`) at the training gradient scale; else coherent (L), identical or an upper bound."""
+    free = {c.site for c in _depth_copy_sums(graph, a) if not c.identical and c.bound is None
+            and not (c.common and a.gradient_scale == GradientScale.TRAINING)}
+    return {c.site: mono_max(rules.sum_gains(c.count, Coherence.INDEPENDENT if c.site in free else Coherence.ALIGNED))
+            for c, _ in depth_copy_sums(graph)}
 
 
 def _buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
@@ -7112,6 +7411,7 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "part neither identical in every block nor shown mean zero given the earlier blocks (a "
                              "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "
                              "across blocks would add coherently"))
+    stated += [_depth_copy_stated(c, a) for c in _depth_copy_sums(graph, a)]
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
         stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "
@@ -7141,13 +7441,67 @@ def _copies_stated(a: Assumptions) -> tuple:
     return tuple(_copy_stated(site) for site in a.copy_common or ())
 
 
+def _depth_copy_stated(c: CopySum, a: Assumptions) -> Stated:
+    """How the L layers' gradient contributions of a depth-tied use (`_depth_copy_sums`) are summed, and why."""
+    if c.bound is not None:
+        return coherent_copies_stated(c)
+    if c.identical:
+        return Stated(f"identical depth copies at {c.site}", "every layer's use reads the same inputs and a Jacobian to "
+                      "its write the same in every layer, and the stream's cotangent at every write shares the part "
+                      "the identity path carries from the loss: the L gradient contributions add coherently (L)")
+    if c.common and a.gradient_scale == GradientScale.TRAINING:
+        return Stated(f"common part of depth copies at {c.site}", "each layer's gradient contribution, mean zero at "
+                      "init through its layer's own draws or zero parameters, gains a part common to every layer once "
+                      "one of those trains (its update is built from the cotangent every layer shares): read coherent "
+                      "(L) at the training gradient scale, an upper bound (the part's size is not derived)")
+    return Stated(f"independent depth copies at {c.site}", "the L layers' gradient contributions, each mean zero "
+                  "(through its layer's own draws, none of them trained, or fresh noise), are read as uncorrelated: a "
+                  "CLT sum (sqrt L), exact in the width limit only (finite width leaves correlations through the "
+                  "shared stream)")
+
+
+def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
+    """A depth sum read as a CLT sum at the training scale whose copies are computed from a trained depth-tied
+    parameter q (`CopySum.tied`): q's update eta S^e, S its gradient summed over the layers (~ sqrt L) and e its step's
+    gradient degree (`Optimizer.homogeneity_for`), builds sum_l dq T_l ~ eta S^(e+1) ~ L^((e+1)/2) at an eta not
+    growing with depth: at most the CLT sum for e <= 0 (stated), above it otherwise or with no one degree (not
+    derived)."""
+    if d.assumptions.gradient_scale != GradientScale.TRAINING:
+        return {}
+    result: dict[str, tuple[Stated, ...]] = {}
+    for c, _ in depth_copy_sums(graph):
+        if not c.tied or c.identical or c.common or c.bound is not None:
+            continue
+        name = graph.tensors[c.site].producer.param.name
+        degrees = {q: optimizer.homogeneity_for(graph.params[q], geometry[q]) for q in c.tied}
+        above = [q for q, h in degrees.items() if h is None or h.gradient > 0]
+        if above:
+            d.issues.append(NotDerived(
+                f"unresolved: {name}'s depth sum at {c.site}: the depth-tied {', '.join(above)} it is computed from "
+                "steps at a gradient degree above 0, or at none (a manifold step or a non-homogeneous update), so its "
+                "update's part over the layers is not shown at most the CLT sum's (premise: a depth-tied source's "
+                "step of gradient degree at most 0)", (name,)))
+        else:
+            result[name] = result.get(name, ()) + (Stated(
+                f"depth-tied source of degree at most 0 at {c.site}", ", ".join(
+                    f"{q} (gradient degree {h.gradient})" for q, h in degrees.items())
+                + ": its update's part over the layers is at most the CLT sum's (sqrt L), given its lr does not grow "
+                "with depth and its own gradient sums the layers' as a CLT sum"),)
+    return result
+
+
 def _coherent_copies_param_stated(graph: Graph, a: Assumptions) -> dict[str, tuple[Stated, ...]]:
     """`provenance.coherent_copies_stated` for each parameter whose gradient reads such a sum
-    (`provenance.copy_sum_readers`)."""
+    (`provenance.copy_sum_readers`), or sums its uses over depth at an upper bound (`_depth_copy_sums`: a derived bound,
+    or a training-built common part read coherent): its gradient, and the lr or eps sized from it, rest on the bound."""
     result: dict[str, tuple[Stated, ...]] = {}
     for c in coherent_copy_sums(graph, a):
         for name in copy_sum_readers(graph, c.site):
             result[name] = result.get(name, ()) + (coherent_copies_stated(c),)
+    for c in _depth_copy_sums(graph, a):
+        if c.bound is not None or c.common and a.gradient_scale == GradientScale.TRAINING:
+            name = graph.tensors[c.site].producer.param.name
+            result[name] = result.get(name, ()) + (_depth_copy_stated(c, a),)
     return result
 
 
@@ -8039,6 +8393,48 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
     return fractions, issues
 
 
+def _feeding(starts) -> set[Tensor]:
+    """The tensors the streams ``starts`` are computed from, outside every stream."""
+    found, pending = set(), [t for start in starts for t in rules.operands(start.producer)]
+    while pending:
+        t = pending.pop()
+        if t not in found and t.producer is not None and not _in_stream(t.producer):
+            found.add(t)
+            pending += t.producer.inputs
+    return found
+
+
+class _Carried(NamedTuple):
+    """An attained change a tensor carries (`_carry`)."""
+    sources: tuple[str, ...]    # whose changes: "parameter <name>" (its own update's), "stream <start>" (its start's)
+    change: dict                # their part of its change, per channel (empty where withheld)
+    met: tuple[str, ...]        # the sources two copies of which met here or upstream: no lower bound of them
+
+
+def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dict) -> _Carried | None:
+    """``op``'s attained change from its operands' (`carried_of`), by its rule at the scales ``exact`` (none for an
+    exactly zero input, so a product with it carries nothing; `_attained_runs`). Every view of an identity stream is
+    its start plus the blocks' writes, so the start's change reaches it whole. Where two operands carry one source, at
+    any op but one placing its operands in disjoint slots (`Primitive.joins_operands`), that source's copies may cancel
+    (``h - h``, ``x * (1 / x)``): withheld and met."""
+    reads = [carried_of[t] for t in rules.operands(op) if t in carried_of]
+    if not reads:
+        return None
+    sources = [s for carried in reads for s in carried.sources]
+    twice = () if primitives.of(op).joins_operands else (s for s in sources if sources.count(s) > 1)
+    met = tuple(dict.fromkeys((*twice, *(s for carried in reads for s in carried.met))))
+    kept = {t: carried_of[t].change for t in rules.operands(op) if t in carried_of
+            and not set(carried_of[t].sources) & set(met)}
+    return _Carried(tuple(dict.fromkeys(sources)), _attained_runs(op, xs, kept, ctx, exact) if kept else {}, met)
+
+
+def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:
+    """How far below its natural scale one block's own change of ``op``'s output may be and not be lazy: for an op of
+    a stream's map (``maps``, `roles.stream_maps`) the stream's depth, over which the L blocks' own changes of the
+    stream add (one block's is L^-1 of it by the stream's budget); for any other op nothing."""
+    return maps.get(id(op), ONE)
+
+
 def _in_stream(op: Op) -> bool:
     """Whether the op is part of a residual stream (`Primitive.stream_role`): its output carries the stream's single
     accumulated change."""
@@ -8238,7 +8634,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
               drop: frozenset = frozenset(), withheld: frozenset = frozenset()) -> tuple[dict, dict]:
     """Gradient scale of every tensor (the max of its consumers' contributions), and with ``symmetry``
     (`copies.Symmetry`) by (tensor, copy axis) the centered part of every gradient on a copy flow (None: copy-constant;
-    else empty). ``seeds``: gradients entering at given tensors instead of the loss's (O(1) at the loss inputs): what is
+    else empty). ``seeds``: gradients entering at given tensors instead of the loss's (`_backward_sweep`'s): what is
     then returned is the part of the gradient that comes from those seeds (`provenance.derive_propagation`); a
     tensor with no growing dim passes none of it on (in the limit a sum over growing coordinates depends on the seeds'
     W0 only through moments: Z-dot of a scalar, claims.NETSOR_YANG_ZDOT).
@@ -8358,7 +8754,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         for e, k in c.orders.items():
             exits.setdefault(e, []).append((c.source, k))
     if seeds is None:
-        seeds = {t: [ONE] for t in graph.loss_inputs}   # unit per-entry loss seed, including auxiliary losses
+        # per entry, the one each loss's objective reduces to (`objectives.seed`), auxiliary losses included
+        seeds = {t: [objective_seed(graph, t)] for t in graph.loss_inputs}
     for t, values in seeds.items():
         contributions[t].extend(values)
         for a in axes(t):
@@ -8662,40 +9059,48 @@ def _gated_reads(graph: Graph) -> tuple[frozenset[tuple[int, int]], frozenset[tu
     (`Primitive.backward_zero`) and which varies along every growing dim of that input (a matrix, a per-feature gain;
     a growing key dim counts too, the conservative reading). Built: every path reaches a gate through no random
     parameter and no stream op. Behind: some path reaches one past a random parameter (`RANDOM_READER_CLT`)."""
-    from .provenance import cached, zero_at_init     # cycle: provenance imports solve
+    from .provenance import cached     # cycle: provenance imports solve
 
     def compute():
-        consumers: dict[int, list[tuple[Op, int]]] = {}
-        for op in graph.ops:
-            for i, t in enumerate(op.inputs):
-                consumers.setdefault(id(t), []).append((op, i))
-        memo: dict[int, str | None] = {}
-
-        def reach(op: Op, i: int) -> str | None:
-            """"built", "behind" or None (no gate, or a zero parameter that does not gate this input: conservative)."""
-            p = op.param
-            if _in_stream(op):
-                return None
-            if p is not None and zero_at_init(p):
-                growing = {d.name for d in op.inputs[i].dims if d.size.powers}
-                gate = (p.trainable and p.name not in graph.depth_tied
-                        and primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]
-                        and (p.is_matrix or growing <= {d.name for d in p.shape}))
-                return "built" if gate else None
-            if id(op) not in memo:
-                found = [reach(c, j) for c, j in consumers.get(id(op.output), ())]
-                random = p is not None and primitives.differs_at_init(op)
-                memo[id(op)] = ("behind" if any(found) else None) if random else (
-                    "built" if found and all(f == "built" for f in found) else "behind" if "behind" in found else None)
-            return memo[id(op)]
-
+        consumers, memo = _consumers(graph), {}
         out = {"built": set(), "behind": set()}
         for block, reads in _block_reads(graph):
             start = block.stream.producer
             if rules.sum_grows(primitives.of(start).stream_depth(start)):
                 for op in block.ops:
                     for i in range(len(op.inputs)):
-                        if (id(op), i) in reads and (found := reach(op, i)) is not None:
+                        if (id(op), i) in reads and (found := _gate_reach(graph, consumers, memo, op, i)) is not None:
                             out[found].add((id(op), i))
         return frozenset(out["built"]), frozenset(out["behind"])
     return cached(("gated reads",), graph, compute)
+
+
+def _consumers(graph: Graph) -> dict[int, list[tuple[Op, int]]]:
+    """By tensor id, the (op, input index) pairs reading it."""
+    consumers: dict[int, list[tuple[Op, int]]] = {}
+    for op in graph.ops:
+        for i, t in enumerate(op.inputs):
+            consumers.setdefault(id(t), []).append((op, i))
+    return consumers
+
+
+def _gate_reach(graph: Graph, consumers: dict[int, list[tuple[Op, int]]], memo: dict[int, str | None], op: Op,
+                i: int) -> str | None:
+    """What input ``i`` of ``op`` reaches (`_gated_reads`): "built", "behind" or None (no gate, or a zero parameter that
+    does not gate this input: conservative); ``memo``: by op id, what its output reaches."""
+    from .provenance import zero_at_init     # cycle: provenance imports solve
+    p = op.param
+    if _in_stream(op):
+        return None
+    if p is not None and zero_at_init(p):
+        growing = {d.name for d in op.inputs[i].dims if d.size.powers}
+        gate = (p.trainable and p.name not in graph.depth_tied
+                and primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]
+                and (p.is_matrix or growing <= {d.name for d in p.shape}))
+        return "built" if gate else None
+    if id(op) not in memo:
+        found = [_gate_reach(graph, consumers, memo, c, j) for c, j in consumers.get(id(op.output), ())]
+        random = p is not None and primitives.differs_at_init(op)
+        memo[id(op)] = ("behind" if any(found) else None) if random else (
+            "built" if found and all(f == "built" for f in found) else "behind" if "behind" in found else None)
+    return memo[id(op)]

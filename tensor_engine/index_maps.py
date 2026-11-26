@@ -116,6 +116,7 @@ class Map:
     detached: bool = False
     lag: int = 0
     unsure: bool = False
+    through: bool = False       # read through other ops of the graph (a marker's: its `run` takes only their result)
 
     @property
     def kind(self) -> str:

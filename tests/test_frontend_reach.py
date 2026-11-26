@@ -15,6 +15,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import (_canonical_rms_norms, _check_graph, _exact_record, _record, _symbolic_trace,
@@ -697,17 +698,20 @@ def test_runtime_selection_of_a_growing_buffer_replays_on_the_loaded_buffer(view
         _check_at(_GrowingCrop(width, view), (torch.randn(2, h, w, width),), traced, traced.ratios({"width": width}))
 
 
+class GrowingAttribute(_Block):
+    """A growing table held as a plain attribute, cropped to the positions."""
+
+    def __init__(self, width):
+        super().__init__(width, lambda self, y: y + self.table[: y.shape[1]])
+        self.table = torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)
+
+
 @pytest.mark.parametrize("use_export", [False, True])
 def test_runtime_selection_of_a_growing_table_that_is_no_buffer_rejects(use_export):
     """A growing table that is a plain attribute has no values at other scales to replay the selection on."""
-    class Growing(_Block):
-        def __init__(self, width):
-            super().__init__(width, lambda self, y: y + self.table[: y.shape[1]])
-            self.table = torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)
-
     with pytest.raises(FrontendError, match=r"a fixed table selected by runtime extents grows with a scaling axis "
                                             r"\[\(8, 8\), \(8, 16\), \(8, 32\)\] and is not a module buffer"):
-        trace(Growing, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+        trace(GrowingAttribute, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
 def test_runtime_selection_differing_by_other_than_a_feature_size_rejects():
@@ -1362,7 +1366,7 @@ def test_eval_batch_norm_whose_running_variance_grows_with_the_width_rejects():
 
     def traced(variance):
         return trace(lambda width: Norm(width, variance), lambda m: (torch.randn(4, m.norm.num_features),),
-                     (128, 256), {"x": "BF"})
+                     (128, 256), {"x": "BF"}, objective=CROSS_ENTROPY)
 
     assert traced(lambda width: 1.0)
     with pytest.raises(FrontendError, match="norm: the running variance's inverse deviation has RMS .* changes with "
@@ -1672,9 +1676,10 @@ def _trace_positions(replicate, extent, use_export, **options):
 @pytest.mark.parametrize("extent", ["batch", "unpack", "arithmetic", "size_call"])
 def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate, use_export):
     """The replicated axis's extent reads the batch (directly, through ``b, t = x.shape[:2]`` or arithmetic), so it is
-    the batch axis (fails as a position axis), and a mean over it is rejected as a batch reduction."""
+    the batch axis (fails as a position axis), and a mean over it alone is rejected: a batch reduction is the module's
+    objective, over every axis."""
     _trace_positions(replicate, extent, use_export)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="a reduction over the batch axis is the module's objective"):
         _trace_positions(replicate, extent, use_export, reduce=True)
 
 
@@ -1682,7 +1687,7 @@ def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate,
 @pytest.mark.parametrize("extent", ["shape_slice", "size_slice", "torch_size"])
 def test_position_ids_expanded_to_a_shape_slice_index_a_table(extent, use_export):
     _trace_positions("expand", extent, use_export)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="a reduction over the batch axis is the module's objective"):
         _trace_positions("expand", extent, use_export, reduce=True)
 
 
@@ -1718,7 +1723,7 @@ def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replica
                      lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
 
     build(False)
-    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+    with pytest.raises(FrontendError, match="a reduction over the batch axis is the module's objective"):
         build(False, reduce=True)
     with pytest.raises(FrontendError, match="a literal size-1 extent may be the batch"):
         build(True)
@@ -1817,10 +1822,10 @@ class _RandomBranch(nn.Module):
 @pytest.mark.parametrize("probability", [0.0, 0.5])
 def test_random_control_flow_rejects_in_training_and_traces_in_eval(probability, use_export):
     build = lambda train: lambda width: _RandomBranch(width, probability).train(train)  # noqa: E731
-    traced = trace(build(False), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    traced = trace(build(False), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export, objective=CROSS_ENTROPY)
     assert set(traced.graph.params) == {"layer.weight", "layer.bias"}
     with pytest.raises(FrontendError) as error:
-        trace(build(True), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+        trace(build(True), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export, objective=CROSS_ENTROPY)
     assert str(error.value) == (
         "the forward branches on a random draw (e.g. LayerDrop: `if torch.rand([]) < p`); torch reports its condition "
         "computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace with the branch "
@@ -1841,8 +1846,8 @@ def test_python_and_numpy_random_control_flow_rejects_in_training(draw):
         random.seed(seed)
         numpy.random.seed(seed)
         with pytest.raises(FrontendError, match="FX tracing failed .the forward drew random numbers in Python"):
-            trace(lambda width: Drop(width, 0.5).train(), TOKENS, (8, 16), {"x": "BTF"})
-    traced = trace(lambda width: Drop(width, 0.5).eval(), TOKENS, (8, 16), {"x": "BTF"})
+            trace(lambda width: Drop(width, 0.5).train(), TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    traced = trace(lambda width: Drop(width, 0.5).eval(), TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     assert set(traced.graph.params) == {"layer.weight", "layer.bias"}
 
 
@@ -2003,16 +2008,16 @@ def _exponent_table(graph, optimizer):
             for name, rule in parameterize(derive_for(graph, optimizer), optimizer).items()}
 
 
-@pytest.mark.parametrize("model, example, layouts, spellings", [
-    (_Spelled, TOKENS, {"x": "BTF"}, ("matmul", "linear")),
-    (_InBatch, lambda m: (torch.randn(4, 6), torch.randn(4, 5)), {"image": "BF", "text": "BF"}, ("matmul",)),
-    (_Broadcast, TOKENS, {"x": "BTF"}, ("expanded",)),
+@pytest.mark.parametrize("model, example, layouts, spellings, reduction", [
+    (_Spelled, TOKENS, {"x": "BTF"}, ("matmul", "linear"), CROSS_ENTROPY),
+    (_InBatch, lambda m: (torch.randn(4, 6), torch.randn(4, 5)), {"image": "BF", "text": "BF"}, ("matmul",), None),
+    (_Broadcast, TOKENS, {"x": "BTF"}, ("expanded",), CROSS_ENTROPY),
 ], ids=["attention_and_readout", "in_batch_logits", "broadcast_contracted_label"])
-def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spellings):
+def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spellings, reduction):
     """``einsum`` is its definition, a batched matmul between permutations; a parameter readout ``x @ W.t()`` is
     ``F.linear(x, W)``."""
     from tensor_engine import ADAM, MUON
-    graphs = {s: trace(lambda width: model(width, s), example, (8, 16), layouts).graph
+    graphs = {s: trace(lambda width: model(width, s), example, (8, 16), layouts, objective=reduction).graph
               for s in ("einsum", *spellings)}
     assert all([op.kind for op in graphs[s].ops] == [op.kind for op in graphs["einsum"].ops] for s in spellings)
     for optimizer in (ADAM, MUON):
@@ -2128,7 +2133,8 @@ class _Forms(nn.Module):
 @pytest.mark.parametrize("form, plain", [("einsum", "linear"), ("narrow", "slice"), ("unflatten", "view"),
                                          ("stack_sum", "add")])
 def test_an_equivalent_form_gets_the_plain_forms_rules(form, plain):
-    rules = [parameterize(derive_for(trace(lambda w, f=f: _Forms(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
+    rules = [parameterize(derive_for(trace(lambda w, f=f: _Forms(w, f), TOKENS, (8, 16), {"x": "BTF"},
+                                                   objective=CROSS_ENTROPY).graph, ADAM),
                           ADAM) for f in (form, plain)]
     fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] + [rule.role.role_key]  # noqa: E731
                         for k, rule in r.items()}
@@ -2187,7 +2193,8 @@ def _concats(form):
 @pytest.mark.parametrize("form", ["split", "slice", "chunk", "tensor_split", "keywords", "empty"])
 def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
     assert not _concats(form)
-    rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
+    rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"},
+                                                   objective=CROSS_ENTROPY).graph, ADAM),
                           ADAM) for f in (form, "direct")]
     fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] for k, rule in r.items()}  # noqa: E731
     assert fields(rules[0]) == fields(rules[1])

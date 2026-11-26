@@ -35,6 +35,7 @@ from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
+from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
@@ -359,7 +360,9 @@ class Keymask(Primitive):
         from ..frontend import Value
         if node.target is objective:
             x = args[0]
-            builder.g.loss(x.tensor)
+            # a cross-entropy over the keys per query row (`validate._objective`), O(1) per entry
+            builder.g.loss(x.tensor, Objective("cross_entropy", "sum" if x.tensor.dims else None, "mean", "mean"))
+            builder.traced.objective_tensors[node.name] = x.tensor.name
             if (roles := x.loss_roles()) is not None:
                 builder.traced.loss_roles[node.name] = roles
             return x
@@ -395,11 +398,11 @@ def conformance_graph() -> Graph:
     ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=True), block,
                        "ki_pooled", bias=False), "ki", gain=False)
     selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
-    g.loss(selector)
+    g.loss(selector, CROSS_ENTROPY)
     far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
     probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
     values = g.concat([kv, kv_pooled], (heads, hd), "values", along="positions")
-    g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 

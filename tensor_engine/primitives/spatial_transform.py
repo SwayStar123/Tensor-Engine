@@ -1,6 +1,7 @@
 """Fixed padding and nearest-neighbour resizing of physical spatial axes, and cyclic rolls of physical axes."""
 from __future__ import annotations
 
+from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -217,5 +218,5 @@ def conformance_graph():
     tokens.producer.attrs.update(physical_shape=("batch", 30, width), source_batch_axis=0)
     tokens.layout = ("batch", ONE, width)
     averaged = g.position_reduce(tokens, "mean", keepdim=True)
-    g.loss(g.linear(averaged, g.dim("out"), "W_out"))
+    g.loss(g.linear(averaged, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g

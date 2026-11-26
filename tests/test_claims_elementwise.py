@@ -15,6 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, claims, rules
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, resolve
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.errors import DerivationError
@@ -711,7 +712,7 @@ def test_concat_without_a_dominant_part_is_refused_by_the_builder_and_read_only_
     parts = (g.linear(x, wide, "Wa"), g.linear(x, deep, "Wb"))
     with pytest.raises(DerivationError, match="no part dominates the size"):
         g.concat(list(parts), (cat,), "cat")
-    op = g._op("concat", parts, (cat,), "cat", along="features", axis=cat).producer
+    op = g._op("concat", parts, (cat,), "cat", along="features", axis=cat, joined=0).producer
     with pytest.raises(DerivationError, match="no part dominates the size"):
         rules.forward(op, [Mono(), Mono()], None, _Ctx())
     with pytest.raises(DerivationError, match="no part dominates the size"):
@@ -930,7 +931,7 @@ def test_disjoint_recorded_scale_masks_keep_multiplier_bounds_stated(n):
     for tensor, mask in zip((first, second), masks):
         tensor.producer.attrs["table_value"] = mask
         assert torch.tensor(mask, dtype=torch.float64).square().mean().item() == 0.5
-    graph.loss(second)
+    graph.loss(second, CROSS_ENTROPY)
 
     gen = torch.Generator().manual_seed(210)
     x = torch.randn(4, 1, n, generator=gen, dtype=torch.float64, requires_grad=True)

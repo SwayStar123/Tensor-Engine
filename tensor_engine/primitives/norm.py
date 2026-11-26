@@ -75,9 +75,6 @@ def _per_statistic(op, t, reduce):
                      lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
-def couples_slots(op) -> bool:
-    """Whether the statistic sums over batch or position entries (BatchNorm, GroupNorm), so slots read each other."""
-    return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
 def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:

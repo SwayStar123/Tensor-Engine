@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
+from ..objectives import CROSS_ENTROPY
 from .. import certified, provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
@@ -268,7 +269,7 @@ def conformance_graph() -> Graph:
     d_in, d, kernel, out = g.dim("in"), g.dim("d", width=1), g.dim("kernel"), g.dim("out")
     h = g.linear(g.input("x", d_in, encoding=DENSE), d, "W_in")
     y = g.act(g.shortconv(h, kernel, "conv"), "silu", "act")
-    g.loss(g.linear(y, out, "W_out"))
+    g.loss(g.linear(y, out, "W_out"), CROSS_ENTROPY)
     return g
 
 

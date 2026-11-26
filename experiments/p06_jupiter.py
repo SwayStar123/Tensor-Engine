@@ -66,13 +66,15 @@ def _matrix() -> dict[str, tuple[Task, ...]]:
                     fixed = ("--depth", depth) if axis == "width" else ("--width", width)
                     common = ("--task", task, "--axis", axis, "--values", value, *fixed,
                               "--steps", 2000, "--seeds", seed)
-                    out["hyperp"].append(_task("xarch_transfer", *common, "--methods", method, "--spacing", 0.5))
+                    out["hyperp"].append(_task("xarch_transfer", *common, "--methods", method, "--spacing", 0.5,
+                                               "--reference", values[0]))
                     out["rank"].append(_task("sphere_step_rank", *common, "--methods", method))
-    for value in (64, 128, 256, 512, 1024):
+    widths = (64, 128, 256, 512, 1024)
+    for value in widths:
         for seed in SEEDS:
             out["hyperp"].append(_task("xarch_transfer", "--task", "vit", "--axis", "width",
                 "--values", value, "--depth", 4, "--steps", 8000, "--seeds", seed,
-                "--methods", "hyperp", "--spacing", 0.5))
+                "--methods", "hyperp", "--spacing", 0.5, "--reference", widths[0]))
     lrs = ",".join(f"{x / 2:g}" for x in range(-20, -7))
     for arm in ("engine", "published"):
         for axis, values, horizons in (("width", (64, 128, 256, 512), (600, 2000)),
@@ -82,7 +84,7 @@ def _matrix() -> dict[str, tuple[Task, ...]]:
                     for seed in SEEDS:
                         out["frontier"].append(_task("frontier_transfer", "--model", "deepseek_v4",
                             "--arm", arm, "--axis", axis, "--values", value, "--width", 64,
-                            "--lrs", lrs, "--steps", steps, "--seeds", seed, "--shard"))
+                            "--lrs", lrs, "--steps", steps, "--seeds", seed, "--shard", "--reference", values[0]))
     for arm in ("engine", "published"):
         for depth in (1, 2, 4, 8, 16):
             for steps in (600, 2000):
@@ -290,6 +292,10 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
         configs = [(row.get("task"), row.get("method"), row.get(axis), row.get(fixed_axis), row.get("seed"),
                     row.get("steps")) for row in rows]
         valid = all(config == (task_name, method, value, fixed, seed, steps) for config in configs)
+        if name == "hyperp":
+            tuned = int(_arg(task, "--reference"))
+            expected_reference = [tuned, fixed] if axis == "width" else [fixed, tuned]
+            valid = valid and all(row.get("reference") == expected_reference for row in rows)
         identities = [(*config, row.get("lr")) if name == "hyperp" else config
                       for config, row in zip(configs, rows)]
         if name == "hyperp":
@@ -329,8 +335,10 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
         rep = REPLICAS[prefix[0]]
         base = dict(rep.defaults)
         base[prefix[2]] = prefix[3]
+        reference = {**base, prefix[2]: int(_arg(task, "--reference")), "batch": DEFAULT_BATCH}
         valid = valid and all(all(row.get(field) == value for field, value in base.items())
-                              and row.get("batch") == DEFAULT_BATCH for row in rows)
+                              and row.get("batch") == DEFAULT_BATCH and row.get("reference") == reference
+                              for row in rows)
     else:
         from experiments.models.frontier import REPLICAS
         from experiments.mhc_grown_coherence import (DEFAULT_BATCH, DEFAULT_EXPERTS, DEFAULT_LOG2_LR,
@@ -457,9 +465,19 @@ def _lora(rows):
     return lines
 
 
+def _reference(rows, label):
+    """The one build a sweep's base lrs are tuned at (None without records); records tuned at several are refused."""
+    references = {json.dumps(r["reference"], sort_keys=True) for r in rows}
+    if len(references) > 1:
+        raise ValueError(f"{label}: records tuned at different builds {sorted(references)}")
+    return json.loads(references.pop()) if references else None
+
+
 def _hyper(rows):
     from experiments.xarch_transfer import per_seed_drifts
     lines = []
+    for task, axis in {(r["task"], r["axis"]) for r in rows}:
+        _reference([r for r in rows if (r["task"], r["axis"]) == (task, axis)], f"{task}/{axis}")
     groups = sorted({(r["task"], r["axis"], r["method"], r["steps"]) for r in rows})
     h1_results = {}
     for task, axis, method, steps in groups:
@@ -512,6 +530,8 @@ def _frontier(rows):
     lines = []
     for axis in ("width", "depth"):
         for steps in sorted({r["steps"] for r in rows if r["axis"] == axis}):
+            reference = _reference([r for r in rows if r["axis"] == axis and r["steps"] == steps],
+                                   f"{axis} steps={steps}")
             stats = {}
             for arm in ("engine", "published"):
                 chosen = [r for r in rows if r["axis"] == axis and r["steps"] == steps and r["arm"] == arm]
@@ -520,7 +540,7 @@ def _frontier(rows):
                 opts = {v: optimum(grids[v]) for v in values}
                 seed_grids = {v: {s: {r["log2_lr"]: r["val"] for r in chosen if r["value"] == v and r["seed"] == s}
                                   for s in {r["seed"] for r in chosen}} for v in values}
-                seed_errors = []
+                seed_errors = [] if reference[axis] in values else [f"tuning build {axis}={reference[axis]} not run"]
                 for value, by_seed in seed_grids.items():
                     error = _require_registered_seeds(by_seed)
                     if error:
@@ -533,7 +553,7 @@ def _frontier(rows):
                     continue
                 _, ci = bootstrap_optimum(seed_grids)
                 d = drift(values, [quadratic_optimum(list(grids[v]), [grids[v][e]["val"] for e in grids[v]]) for v in values])
-                base_lr = opts[values[0]]["best"]
+                base_lr = opts[reference[axis]]["best"]
                 regrets = [grids[v][base_lr]["val"] - opts[v]["val"] for v in values]
                 flags = {v: opts[v]["flag"] for v in values if opts[v]["flag"]}
                 stats[arm] = (d, ci, regrets, len(chosen), flags, [])
