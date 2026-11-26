@@ -167,3 +167,97 @@ def test_the_pseudo_rows_rounding_bounds_their_shift_and_can_exceed_every_rows_o
         shifted = [x + d * torch.randint(0, 2, x.shape, generator=gen) * 2 - d for x, d in zip(rows, delta)]
         assert ((strata.pseudo(shifted, labels, weight)[0] - found).abs() <= bound * (1 + 1e-12)).all()
     assert bound[0].min().item() > 1e-3        # replica 0's pseudo row reads its one stratum-7 position at 0.9 R
+
+
+def test_a_bin_joins_its_nearest_cell_of_weight_same_n_bg_bin_first_until_every_bin_is_covered():
+    """At 200 replicas only (1, 3) fails the floor: it joins (1, 1), two n_in bins away in its n_bg bin, not (0, 3)
+    one n_bg bin away; the bin is named by its heavier cell and holds both weights."""
+    weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
+    weight[0, 0], weight[0, 3], weight[1, 1], weight[1, 3] = 0.3, 0.2, 0.49, 0.01
+    of, binned, failure = strata.bins(weight, 0.0, 200)
+    cell = len(strata.INPUTS)
+    assert of.tolist() == [cell + 1 if c == cell + 3 else c for c in range(weight.size)]
+    assert binned[1, 1] == pytest.approx(0.5) and binned[1, 3] == 0 and binned[0, 3] == 0.2
+    tails = stats.binom.cdf(strata.CONTRIBUTORS - 1, 200, binned[binned > 0])
+    assert failure == pytest.approx(tails.sum()) and tails.max() <= strata.FAILURE / 4
+
+
+def _zipf_stream(vocab: int, length: int) -> DataLaw:
+    p = 1 / np.arange(1, vocab + 1)
+    return DataLaw(stream=np.random.default_rng(0).choice(vocab, length, p=p / p.sum()), vocab=vocab)
+
+
+def test_bins_cover_a_zipf_stream_over_the_gpt2_vocabulary_at_64_replicas():
+    """Arm (d)'s operating point, 1 window of 32 positions over K = 50304 (an i.i.d. Zipf stream, p_i ~ 1 / i): 12
+    cells, the lightest below 1e-6, so covering each cell by two replicas at the shipped failure would take over 1e7
+    replicas; at 64 the bins (a coarsening of the cells, weight kept) are each covered but with probability below
+    FAILURE / 12, and 64 sampled replicas (32 held positions each) cover every bin: nothing collapses."""
+    data = _zipf_stream(50304, 1 << 18)
+    weight, radius = strata.weights(data, 1, 32)
+    w = weight.reshape(-1)
+    assert (w > 0).sum() == 12 and w[w > 0].min() < 1e-6
+    assert stats.binom.cdf(strata.CONTRIBUTORS - 1, 10 ** 7, w[w > 0].min()) > strata.FAILURE / 12
+    of, binned, failure = strata.bins(weight, radius, 64)
+    b = binned.reshape(-1)
+    assert np.allclose([w[of.numpy() == h].sum() for h in np.flatnonzero(b)], b[b > 0], rtol=0, atol=1e-15)
+    assert (of.numpy()[np.flatnonzero(b)] == np.flatnonzero(b)).all() and (b[w == 0] == 0).all()
+    assert (b > 0).sum() == 2 and failure <= strata.FAILURE
+    gen, ids = np.random.default_rng(1), torch.tensor(data.stream.ids)
+    def window(start):
+        at = (start + torch.arange(33)) % len(ids)
+        return ids[at[:-1]][None], ids[at[1:]][None]
+    labels = [of[strata.cells(*window(s), *window(t), 50304)] for s, t in gen.integers(0, len(ids), (64, 2))]
+    rows = [torch.randn(32, 1, dtype=torch.float64) for _ in labels]
+    assert strata.pseudo(rows, labels, binned)[1] == 0.0
+
+
+def test_a_bin_held_by_one_replica_is_uncovered_however_many_positions_it_holds():
+    """A 5% stratum hit by eight positions of one replica: its pooled mean is that replica's, its centred influence
+    sums to zero and it would enter with no spread (curvature 1 or 5 equally likely reads 1.00 for kappa 1.10). It
+    collapses onto the covered stratum, so its weight counts as uncovered."""
+    weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
+    weight[0, 0], weight[1, 1] = 0.95, 0.05
+    rows = [torch.ones(8, 1, dtype=torch.float64) for _ in range(10)]
+    labels = [torch.zeros(8, dtype=torch.int64) for _ in range(9)] + [torch.full((8,), len(strata.INPUTS) + 1)]
+    found, moved, parts, _ = strata.pseudo(rows, labels, weight)
+    assert moved == pytest.approx(0.05)
+    assert parts[:, 0].tolist() == pytest.approx([1.0] + [0] * 35)
+
+
+def test_post_stratifying_on_the_bins_is_unbiased_given_coverage_against_every_placement():
+    """One held position per replica, four replicas, the row an arbitrary function of the (step, held) starts, the
+    bins the rule draws at 30 replicas (any partition fixed before sampling): over every placement, the bins' estimate averaged over the covered draws is E[row], the exact strata's sum_c w_c mu_c;
+    the collapsed estimate over all draws, its bins read off the sample, is not."""
+    ids, replicas = (0, 1, 1, 2, 0, 2, 1), 4
+    n, data = len(ids), DataLaw(stream=(0, 1, 1, 2, 0, 2, 1), vocab=3)
+    weight, radius = strata.weights(data, 1, 2)
+    of, binned, _ = strata.bins(weight, radius, 30)
+    assert (weight > 0).sum() > (binned > 0).sum() > 1
+    value = np.random.default_rng(0).integers(0, 3, (n, n)).astype(float)     # per (step start, held start)
+    pair = lambda t: (torch.tensor([[ids[t % n]]]), torch.tensor([[ids[(t + 1) % n]]]))
+    step = lambda s: (torch.tensor([[ids[s], ids[(s + 1) % n]]]), torch.tensor([[ids[(s + 1) % n], ids[(s + 2) % n]]]))
+    draws = {}
+    for s, t in itertools.product(range(n), repeat=2):
+        key = (int(strata.cells(*step(s), *pair(t), 3)), value[s, t])
+        draws[key] = draws.get(key, 0) + 1 / n ** 2
+    cells = np.zeros(weight.size)
+    means = np.zeros(weight.size)
+    for (cell, v), p in draws.items():
+        cells[cell] += p
+        means[cell] += p * v
+    assert np.allclose(cells, weight.reshape(-1), rtol=0, atol=1e-12)
+    truth = value.mean()
+    assert (means[cells > 0] / cells[cells > 0]) @ cells[cells > 0] == pytest.approx(truth, abs=1e-12)
+    outcomes = list(draws.items())
+    covered = mass = total = 0.0
+    for chosen in itertools.combinations_with_replacement(range(len(outcomes)), replicas):
+        p = math.factorial(replicas) / math.prod(math.factorial(chosen.count(c)) for c in set(chosen))
+        p *= math.prod(outcomes[c][1] for c in chosen)
+        labels = [of[torch.tensor([outcomes[c][0][0]])] for c in chosen]
+        found, moved, _, _ = strata.pseudo([torch.tensor([[outcomes[c][0][1]]]) for c in chosen], labels, binned)
+        total += p * found.mean().item()
+        if moved == 0:
+            covered, mass = covered + p * found.mean().item(), mass + p
+    assert 0 < mass < 1
+    assert covered / mass == pytest.approx(truth, abs=1e-12)
+    assert abs(total - truth) > 1e-3

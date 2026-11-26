@@ -1020,22 +1020,24 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
 def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw, rounding: list[torch.Tensor] | None = None,
             covered: bool = True):
     """(per replica the row whose replica mean estimates E[row]: its held positions' ``rows`` averaged under a law,
-    or, under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights
-    (`tp.strata`); what that stated; under a stream per stratum its weight after `strata.collapsed` and its
-    contribution to each column (strata x (1 + columns)), else None; per replica the rounding its row carries from
-    its rows' ``rounding`` through the same linear map, absolute (None without it)). ``covered``: refused where the
+    or, under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights, binned
+    before sampling (`tp.strata`); what that stated; under a stream per stratum its weight after `strata.collapsed`
+    and its contribution to each column (strata x (1 + columns)), else None; per replica the rounding its row carries
+    from its rows' ``rounding`` through the same linear map, absolute (None without it)). ``covered``: refused where the
     strata with no sampled position weigh more than the weights' error, their enclosure radius plus their estimated
     rounding (`series.ROUNDING` of their unit sum, `KAPPA_ROUNDING_ESTIMATE`'s cancellation share): `strata.uncovered`;
     a pilot's rows, which fix no estimate, need not cover."""
     if data.stream is None:
         mean = None if rounding is None else torch.stack([d.mean(0) for d in rounding])
         return torch.stack([x.mean(0) for x in rows]), (), None, mean
-    labels = [strata.cells(*step[:2], *held[:2], data.vocab) for step, held in batches]
     weight, radius = strata.weights(data, *batches[0][0][0].shape)
+    of, weight, failure = strata.bins(weight, radius, len(batches))
+    labels = [of[strata.cells(*step[:2], *held[:2], data.vocab)] for step, held in batches]
     found, moved, by_stratum, bound = strata.pseudo(rows, labels, weight, rounding)
     if covered and moved > radius + ROUNDING:
-        raise LimitRefusal(strata.uncovered(moved))
-    return found, (strata.enclosed(radius),) + ((strata.collapsed(moved),) if moved else ()), by_stratum, bound
+        raise LimitRefusal(strata.uncovered(moved, failure))
+    stated = (strata.enclosed(radius, len(batches), failure),) + ((strata.collapsed(moved),) if moved else ())
+    return found, stated, by_stratum, bound
 
 
 def _richardson(m: torch.Tensor) -> torch.Tensor:

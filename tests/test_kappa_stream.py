@@ -7,7 +7,7 @@ import torch
 from tensor_engine import ADAM, SGD, Graph
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.tp import kappa
+from tensor_engine.tp import kappa, strata
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.validate import draw_targets
 
@@ -134,12 +134,46 @@ def test_a_streams_first_step_reports_each_strata_weight_and_contribution():
                                                                   ((4 * m[11] - m[9]) / 3).item()])
 
 
-def test_a_stratum_of_positive_weight_without_a_sampled_position_refuses_the_limit_and_the_executed_step():
-    """The walk's strata include weights near 4e-7 and 7e-5: at two replicas (64 held positions) some go unsampled.
-    Their means are unmeasured, so neither the limit's first step nor the executed comparator confirms anything from
-    the collapsed estimate: both refuse, naming the uncovered weight (`strata.uncovered`)."""
+def test_a_partition_left_uncovered_refuses_the_limit_and_the_executed_step(monkeypatch):
+    """At two replicas the walk's cells merge into one bin both replicas hold, and the limit computes (unbounded at
+    two replicas, by its own error, not refused). Kept unmerged
+    (its strata include weights near 4e-7 and 7e-5), some go uncovered: their means carry no measured spread, so
+    neither the limit's first step nor the executed comparator confirms anything from the collapsed estimate: both
+    refuse, naming the uncovered weight (`strata.uncovered`)."""
     probe = {**PROBE, "run": kappa.Run(eps=0.0), "data": WALK}
     (found,) = first_steps(_model(_lookup_net(), ADAM, BASE), ADAM, **probe, replicas=2, groups={"unembed"}).values()
-    assert "had no sampled held position" in found.reason, found
-    with pytest.raises(UnsupportedMeasurementError, match="had no sampled held position"):
+    assert isinstance(found, kappa.Unbounded) and (found.estimate.strata[:, 0] > 0).sum() == 1, found
+    monkeypatch.setattr(strata, "bins", lambda weight, radius, replicas: (torch.arange(weight.size), weight, 1.0))
+    (found,) = first_steps(_model(_lookup_net(), ADAM, BASE), ADAM, **probe, replicas=2, groups={"unembed"}).values()
+    assert "fewer than 2 replicas" in found.reason, found
+    with pytest.raises(UnsupportedMeasurementError, match="fewer than 2 replicas"):
         executed(_model(_lookup_net(), ADAM, BASE, 16.0), ADAM, "unembed", **probe, seeds=range(2))
+
+
+def test_the_bins_are_fixed_by_the_exact_weights_before_any_sample():
+    """Two seeds' replicas on the walk at 64 replicas: the same bins and weights, those `strata.bins` draws from the
+    exact weights alone, with more than one bin and none collapsed."""
+    seen = [_limit(ADAM, WALK, "unembed", seed).strata[:, 0] for seed in (0, 1)]
+    weight, radius = strata.weights(WALK, 4, SEQ)
+    binned = torch.as_tensor(strata.bins(weight, radius, 64)[1].reshape(-1))
+    assert torch.equal(seen[0], seen[1]) and torch.equal(seen[0], binned) and (binned > 0).sum() > 1
+
+
+@pytest.mark.slow
+def test_a_zipf_stream_over_the_gpt2_vocabulary_reads_kappa_on_its_bins_at_64_replicas():
+    """Arm (d)'s operating point, 1 window of 32 positions over K = 50304 (an i.i.d. Zipf stream, p_i ~ 1 / i): its
+    12 cells, the lightest near 1e-6, merge into the two bins `strata.bins` draws at 64 replicas (each held by two
+    replicas but with probability below 2e-5), and the limit's first step estimates kappa on them (here within its
+    own error of 0 at this toy net's small kappa, not refused for coverage)."""
+    vocab = 50304
+    p = 1 / torch.arange(1, vocab + 1, dtype=torch.float64)
+    data = DataLaw(stream=torch.multinomial(p, 1 << 18, True, generator=torch.Generator().manual_seed(0)), vocab=vocab)
+    (found,) = first_steps(_model(_lookup_net(), ADAM, {"vocab": vocab, "d_model": 16}), ADAM,
+                           **{**PROBE, "batch": 1, "seq_len": 32, "data": data}, replicas=REPLICAS,
+                           groups={"unembed"}).values()
+    estimate = found.estimate if isinstance(found, kappa.Unbounded) else found
+    assert isinstance(estimate, FirstStep), found
+    weight, radius = strata.weights(data, 1, 32)
+    _, binned, failure = strata.bins(weight, radius, REPLICAS)
+    assert (weight > 0).sum() == 12 and (binned > 0).sum() == 2 and failure < 2e-5
+    assert torch.equal(estimate.strata[:, 0], torch.as_tensor(binned.reshape(-1)))
