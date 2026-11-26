@@ -36,13 +36,14 @@ seeds − 1 (2.0 at 5 seeds, 1.29 at 10). `logs/compare_P32.log`, `logs/compare_
 | KDA | 32 | 8 (2048) | 5 | 2.36e-2 | 0.951 | 1.07e-2 (1.05e-2) | 1.83 (2.0) | 8.71 | −2.31e-3 ± 7.1e-4 |
 | KDA | 8 | 8 (2048) | 5 | 2.61e-2 | 1.10 | 9.6e-3 (1.22e-2) | 1.02 (2.0) | 2.64 | +5.7e-4 ± 4.2e-3 |
 
-**Off-diagonal mean with the recursion's se (re-review).** The column above carries the engine's seed se only. The
-recursion's se of the off-diagonal mean, from a rerun of `limit_p.py` at P = 32 (4 replicates × 10⁴ heads, `rec_P32_rerun.log`), is
-1.7e-5 (GDN, mean 0.02635, as logged) and 3.2e-5 (KDA, mean 0.02661 against the logged 0.02670: the KDA rerun
-does not reproduce the logged replicates exactly). Included, the contrasts are GDN V = 8 −1.10e-3 ± 5.6e-4 (2.0σ) and
-KDA V = 8 −2.31e-3 ± 7.1e-4 (3.3σ on a t₄; −2.22e-3, 3.1σ, against the rerun's mean). `compare.py` now adds it.
-**The KDA V = 8 off-diagonal mean is unresolved:** the entrywise mean z² is ordinary, but a common-mode miss of
-~2e-3 (9% of the 0.026 common mode) is neither excluded nor established on 5 seeds that are shared with GDN's.
+**Off-diagonal mean with the recursion's se.** The column above (`compare_P32.log`, not regenerated: the engine
+Grams are not on this VM) carries the engine's seed se only. A `limit_p.py` rerun at P = 32 (4 replicates × 10⁴
+heads, `rec_P32_rerun.log`) gives the recursion's se of that mean: 1.7e-5 (GDN, mean 0.02635, as logged) and 3.2e-5
+(KDA, mean 0.02661; the logged 0.02670 is 2.8 se away, so 3.2e-5 from 3 dof understates the run-to-run spread, and it
+excludes §1's nested-MC bias). Either is negligible next to the engine's 5.6e-4 / 7.1e-4: the contrasts stay GDN V = 8
+−1.10e-3 ± 5.6e-4 (2.0σ) and KDA V = 8 −2.31e-3 ± 7.1e-4 (3.3σ on a t₄; −2.22e-3, 3.1σ, against the rerun's mean).
+`compare.py` now adds the recursion's se. **The KDA V = 8 off-diagonal mean is unresolved:** it rests on 5 engine
+seeds shared with GDN's; a ~2e-3 common-mode miss (9% of 0.026) is neither excluded nor established.
 
 Reading: the engine's particle Gram agrees with the recursion entrywise at the se (mean z²); the off-diagonal mean is
 not established (above). Its fluctuation × √(256V) (0.88–1.01) matches
@@ -57,7 +58,7 @@ seeds were not affordable (V = 16 estimated > 5 GB; ~85 s per seed; shared lock)
 
 ## 3. A-priori error radius (P where stated; conclusion: none available end to end)
 
-Per layer a rigorous radius exists. Both MC summands are bounded a priori: delta ψ_st = ô_s·ô_t/64 ∈ [−1, 1]
+Per layer a rigorous radius exists (computed here for GDN's first mixer layer). Both MC summands are bounded a priori: delta ψ_st = ô_s·ô_t/64 ∈ [−1, 1]
 (\|ô\|²/64 = ms/(ms + eps) < 1, Cauchy–Schwarz), attention (¼ Σ_h A_h C A_hᵀ)_st ∈ [−1, 1] (rows of A stochastic,
 \|C_uv\| ≤ 1). Two-sided Maurer–Pontil (Theorem 1 step 2) with range 2, union over 528 entries × 4 layers at total
 δ = 0.05, first mixer layer, Gram units (c_o κ_gate included), N = 10⁶ heads (≈ 15 min per layer at the measured

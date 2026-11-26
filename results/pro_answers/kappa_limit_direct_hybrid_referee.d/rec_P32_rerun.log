@@ -1,2 +1,4 @@
 kda 32 4 10000 231s
 gdn 32 4 10000 233s
+gdn off-diagonal mean per replicate 0.026393 0.026316 0.026357 0.026332 mean 0.026349 se 1.69e-05 (4 replicates x 10000 heads)
+kda off-diagonal mean per replicate 0.026644 0.026676 0.026575 0.026536 mean 0.026608 se 3.18e-05 (4 replicates x 10000 heads)
