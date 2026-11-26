@@ -3461,11 +3461,13 @@ SOAP = Chain(Rotated(True, True), "soap")
 # ----- manifolds -------------------------------------------------------------------------------------------
 
 class ManifoldPer(StrEnum):
+    """`Manifold.per`: one sphere per matrix or per row."""
     MATRIX = "matrix"
     ROW = "row"
 
 
 class ManifoldStep(StrEnum):
+    """`Manifold.step`: how a step on the sphere is sized."""
     NORMALIZED = "normalized"
     RAW = "raw"
     TANGENT = "tangent"

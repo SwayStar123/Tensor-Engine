@@ -1,0 +1,93 @@
+"""Mistakes a new user makes on the README quickstart are refused with what to do instead."""
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import ADAM, MSE, derive_for, format_table, parameterize, trace
+from tensor_engine.errors import FrontendError
+
+
+class MLP(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(8, width, bias=False)
+        self.head = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        return self.head(torch.tanh(self.fc(x)))
+
+
+class OwnLoss(MLP):
+    def forward(self, x, y):
+        return F.mse_loss(super().forward(x), y)
+
+
+class MaskedScores(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.q = nn.Linear(width, width, bias=False)
+        self.register_buffer("mask", torch.ones(4, 4, dtype=torch.bool).tril())
+
+    def forward(self, x):
+        scores = self.q(x) @ x.transpose(-1, -2)
+        return scores.masked_fill(~self.mask, float("-inf")).softmax(-1) @ x
+
+
+def example(model):
+    return (torch.randn(2, 8),)
+
+
+@pytest.fixture(scope="module")
+def traced():
+    return trace(MLP, example, (4, 8), {"x": "BF"}, objective=MSE)
+
+
+@pytest.mark.parametrize("widths, axes, error, match", [
+    ((8,), None, ValueError, r"two sizes \(low, high\)"),
+    ((4, 8, 16), None, ValueError, r"two sizes \(low, high\)"),
+    (8, None, ValueError, r"two sizes \(low, high\)"),
+    ((4, 8), {"width": (4, 8)}, TypeError, "or widths=None and axes"),
+    (None, None, TypeError, "or widths=None and axes"),
+])
+def test_trace_names_the_widths_it_takes(widths, axes, error, match):
+    with pytest.raises(error, match=match):
+        trace(MLP, example, widths, {"x": "BF"}, axes=axes, objective=MSE)
+
+
+def test_trace_takes_a_list_of_widths():
+    assert trace(MLP, example, [4, 8], {"x": "BF"}, objective=MSE).bases == {"width": 4}
+
+
+def test_trace_takes_an_objective_not_its_name():
+    with pytest.raises(TypeError, match="tensor_engine.MSE"):
+        trace(MLP, example, (4, 8), {"x": "BF"}, objective="mse")
+
+
+def test_a_library_loss_names_the_objective_route():
+    with pytest.raises(FrontendError, match=r"return the prediction and pass trace\(\.\.\., objective=MSE\)"):
+        trace(OwnLoss, lambda model: (torch.randn(2, 8), torch.randn(2, 2)), (4, 8), {"x": "BF", "y": "BF"})
+
+
+def test_a_hand_masked_score_names_the_attention_mask_route():
+    with pytest.raises(FrontendError, match="attn_mask or is_causal"):
+        trace(MaskedScores, lambda model: (torch.randn(2, 4, model.q.in_features),), (4, 8), {"x": "BTF"},
+              objective=MSE)
+
+
+def test_derive_parameterize_and_format_name_their_arguments(traced):
+    with pytest.raises(TypeError, match=r"traced\.graph"):
+        derive_for(traced, ADAM)
+    with pytest.raises(TypeError, match="tensor_engine.ADAM"):
+        derive_for(traced.graph, torch.optim.Adam)
+    derivation = derive_for(traced.graph, ADAM)
+    with pytest.raises(TypeError, match="tensor_engine.ADAM"):
+        parameterize(derivation, "adam")
+    with pytest.raises(TypeError, match=r"parameterize\(derivation, optimizer\)"):
+        format_table(derivation)
+
+
+def test_a_scale_is_a_mapping(traced):
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    with pytest.raises(TypeError, match=r"\{'width': 64\}"):
+        traced.init_(MLP(64), rules, 64)

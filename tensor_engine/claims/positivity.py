@@ -744,7 +744,7 @@ _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the wei
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
 _NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
 # the score-value covariance sd(logits) P^1/2 (claims.ATTENTION_SCORE_SCALE_MOMENT)
-_SCORE_MEAN = ("p36 (results/pro_checks/p36_check.md, verified) bounds E o^2 two-sided by m + lambda P at bounded "
+_SCORE_MEAN = ("p36 (the P36 check, verified) bounds E o^2 two-sided by m + lambda P at bounded "
                "scores; the linearised output's moment is proved (attention_score_scale_moment), the exact output's "
                "comparison is its regime (SCORE_REMAINDER)")
 

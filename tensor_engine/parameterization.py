@@ -36,6 +36,7 @@ from .verification import Verification, statuses
 # ----- gauges ----------------------------------------------------------------------------------
 
 class Gauge:
+    """Where scale sits between a stored weight and its forward multiplier (`MultiplierFree`, `UnitInit`)."""
     name = "gauge"
     unit = False        # executed as unit scaling: unit stored entries, base gains and op constants in the forward
 
@@ -84,6 +85,8 @@ class Status(Enum):
 
 @dataclass
 class Rule:
+    """One parameter's rendered coefficients (`parameterize`): exponents of its multiplier, init std, lr, eps, weight
+    decay and 1 - beta clocks over the scaling axes, and what they rest on (``assumes``, ``verification``)."""
     param: str
     shape: str
     multiplier: Mono | Envelope
@@ -227,6 +230,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them). Each rule carries how its coefficients are
     verified (`Rule.verification`).
     """
+    if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
+        raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
+                        "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
     for name, found in statuses(d, rules, read).items():
@@ -368,7 +374,10 @@ def _shape(param) -> str:
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`."""
+    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`. A traced
+    shape names each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
+    if not isinstance(rules, Mapping):
+        raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)

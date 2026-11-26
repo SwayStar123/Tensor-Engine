@@ -1,5 +1,5 @@
-"""The refereed limit recursion for one sign step on a pre-norm ReLU-MLP residual stack (results/pro_answers
-HARD_rho_dynamics, its `attention/mlp.py`): batch 1, probe = the training input, frozen embedding and scalar readout. A
+"""The refereed limit recursion for one sign step on a pre-norm ReLU-MLP residual stack
+(HARD_rho_dynamics, its `attention/mlp.py`): batch 1, probe = the training input, frozen embedding and scalar readout. A
 deterministic recursion over the blocks (Gauss-Legendre quadrature) for the time-1 writes' Gram ratio rho_1. It is the
 width limit of the network only if the sign step exchanges with that limit, which is open (the referee's report).
 
@@ -100,7 +100,7 @@ def rho_1(L, c, s1, s2, e1, e2, q0):
     return rho
 
 
-# The P401 horizon reference (results/pro_answers/verify/P401.md, `P401.d/ref.py`, refereed): the same stack with W1
+# The P401 horizon reference (P401, refereed): the same stack with W1
 # frozen and branch c = a / L as a -> 0, batch 1, probe = the training input, a linear loss of slope chi_t at step t,
 # Adam (betas, bias-corrected) on W2 at normalized step eta_t and damping eps_hat. Every block's write moves by the
 # same F_t(r) of its read coordinate r, so rho_t = V_t / (H0 + V_t), V_t = E F_t(r)^2, H0 = s1^2 s2^2 / 2.

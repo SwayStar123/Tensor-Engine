@@ -15,7 +15,7 @@ import torch.nn.functional as F
 from torch import fx, nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, RotaryFrequencies, capture, derive, derive_for, frontend, parameterize
+from tensor_engine import ADAM, RotaryFrequencies, capture, derive, derive_for, format_table, frontend, parameterize
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.capture import factor_scale, require_input_laws
 from tensor_engine.claims import act_lower
@@ -355,6 +355,7 @@ VISITED = {   # a fault of each refusal of `_Builder.visit_materialized`: (body,
     "repeat_interleave on a per-token statistic": (
         lambda self, y: y * y.pow(2).mean(-1).repeat_interleave(1, dim=-1)[..., None], None),
     "add on a per-token statistic": (lambda self, y: y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None], None),
+    "a library loss": (lambda self, y: y + F.mse_loss(y, torch.zeros_like(y)), None),
     "a gathered table multiplied": (lambda self, y: y * self.table[self.index], _indexed),
     "a rank-three table at fixed indices": (lambda self, y: y + self.cube[self.index][..., 0, :], _indexed),
     "a viewed table looked up": (lambda self, y: y + F.embedding(self.index, self.table.t().t()), _indexed),
@@ -1037,7 +1038,10 @@ PLANTS = {
                   lambda: _stack(_Unparameterized), lambda: _block(free={"ghost": ("a",)})),
                  _block),
         *_faults((lambda: _based(width=3), lambda: _based(batch=0)), _block, ValueError),
-        Plant(_deeper_at_base_ratios, _batch_norm_stack, raises=FrontendError)),
+        Plant(_deeper_at_base_ratios, _batch_norm_stack, raises=FrontendError),
+        *guards(lambda widths=(16, 32), axes=None, objective=None: trace(
+            MLP, MLP_INPUTS, widths, {"x": "BF"}, axes=axes, objective=objective, check=False), (), [
+            ((16, 32), {"width": (16, 32)}), ((16,),), ((16, 32), None, "mse")], raises=(TypeError, ValueError, TypeError))),
     "tensor_engine.frontend:_rotary_candidates": _faults(
         (lambda: _built(lambda width: _Rotary(width, tables=(torch.cos, lambda e: torch.sin(2 * e)))),),
         lambda: _built(_Rotary)),
@@ -1115,8 +1119,13 @@ PLANTS = {
         (lambda: _module_tracer().trace(_Holding(Branch(16))),
          lambda: _module_tracer().trace(_Holding(nn.GRU(4, 4, batch_first=True)))),
         lambda: _module_tracer().trace(_Holding(_linear())), raises=fx.proxy.TraceError),
-    "tensor_engine.frontend:Traced.ratios": guards(lambda scale: _mlp()[0].ratios(scale), (SCALE,),
-                                                     [({"width": -1},), ({"ghost": 1.0},), ({},)]),
+    "tensor_engine.frontend:Traced.ratios": guards(lambda scale: _mlp()[0].ratios(scale), (SCALE,), [
+        ({"width": -1},), ({"ghost": 1.0},), ({},), (64,)], raises=(ValueError, ValueError, ValueError, TypeError)),
+    "tensor_engine.parameterization:parameterize": guards(
+        lambda optimizer: parameterize(derive(_mlp()[0].graph), optimizer), (ADAM,), [("adam",)], raises=TypeError),
+    "tensor_engine.parameterization:format_table": guards(
+        lambda derivation: format_table(derive(_mlp()[0].graph) if derivation else _mlp()[1]), (False,), [(True,)],
+        raises=TypeError),
     "tensor_engine.frontend:Traced._built_sizes": guards(
         _built_sizes, (), [((7, 16),), ((4, 4, 16), (4, 4, 32))], raises=FrontendError),
     "tensor_engine.frontend:Traced.engine_model": guards(_engine_model, (False,), [(True,)]),
