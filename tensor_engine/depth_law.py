@@ -272,6 +272,48 @@ def _structure(graph, optimizer) -> tuple[Stated, ...]:
     return tuple(out)
 
 
+def _effective_writes(graph) -> Stated:
+    """What rho_T is the Gram ratio of on this graph (P150, P151): each depth unit's writes (its block's, summed)
+    carried by the realized linear stream maps to the input of the normaliser the loss reads the stream through, the
+    embedding likewise; the factor stays H^-1/2, H = L (1 + (L - 1) rho_T), in those effective units, an identity along
+    the realized trajectory. Chord: a normaliser on the stream itself (an update that renormalises, or a stream map
+    through one, `roles.maps_stream`) makes the effective writes the realized chords h_(l+1) - h_l, not the raw writes.
+    Transported: an update with operands beyond its stream and write (a hyper-connection's mixing), or ops between the
+    stream's end and that normaliser (depth reads, collapses, skip merges), carry each write by their realized maps
+    (a depth read of weights w: the weighted Gram (1 - rho) sum w^2 + rho (sum w)^2 over the embedding's w_0^2)."""
+    from .onset import loss_upstream
+    from .primitives import of
+    from .roles import NORMALISER, blocks, maps_stream
+    upstream, units, chords, carried = loss_upstream(graph), [], {}, {}
+    for block in blocks(graph).values():
+        units.append(f"{block.stream.name}: {block.residuals} write(s) per unit")
+        for u in block.updates:
+            if of(u).renormalises_output(u) or len(u.inputs) == 2 and maps_stream(graph, u.inputs[1],
+                                                                                  u.inputs[0]) == NORMALISER:
+                chords[u.output.name] = None
+            if len(u.inputs) > 2:
+                carried[u.output.name] = None
+        frontier = {id(block.output)}
+        for op in graph.ops:
+            for slot, t in enumerate(op.inputs):
+                if id(t) not in frontier or op in block.ops or op.output.name not in upstream:
+                    continue
+                rule = of(op).rescaling(op)
+                if not any(tie.get(slot) for tie in rule.ties) and not rule.degrees.get(slot, 0):
+                    continue                        # the scale-invariant read: the walk ends here
+                carried[op.output.name] = None
+                frontier.add(id(op.output))
+    form = "chord" if chords else "transported" if carried else "summed"
+    how = {"chord": f"the realized chords h_(l+1) - h_l of the stream normalised at {', '.join(chords)} (raw-write "
+                    "coherence does not give them)",
+           "transported": f"each unit's writes carried by the realized maps of {', '.join(carried)} to the "
+                          "normaliser's input, the embedding likewise",
+           "summed": "each unit's summed writes as the normaliser reads them"}[form]
+    return Stated(f"d6 effective writes: {form}", f"rho_T and the depth-free write norm of `run depth coherence` are "
+                  f"read on {how} ({'; '.join(units)}); H is exact along the realized trajectory, not derived from "
+                  "init.")
+
+
 def _depth_units(graph) -> None:
     """Refuse a graph whose growing streams are not counted in units of the depth axis (L^1)."""
     from .primitives import of
@@ -339,7 +381,8 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     def bound(e: Fraction) -> float:
         return product([(ratio, e)])
     d6 = (CONSTANT_MAKEUP_RATIO, DENOMINATOR_FLOOR, SHALLOW_BASE_BIAS, REDUCTION_SCOPE) + (
-        () if coherence is None else (RUN_DEPTH_COHERENCE,)) + _structure(derivation.graph, optimizer)
+        () if coherence is None else (RUN_DEPTH_COHERENCE,)) + (_effective_writes(derivation.graph),) + _structure(
+        derivation.graph, optimizer)
     half = _optimizer_half({how: ends[how][0] for how in (Coherence.ALIGNED, Coherence.INDEPENDENT)}, optimizer)
     out = {}
     for key in sorted(keys - set(undetermined)):

@@ -17,6 +17,7 @@ from tensor_engine.depth_law import (CONSTANT_MAKEUP_RATIO, DENOMINATOR_FLOOR, I
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import DENSE, Graph
+from tensor_engine.model_zoo import models as depth_law_models
 from tensor_engine.model_zoo.models import deep_transformer, readout_into_stack
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit
@@ -419,3 +420,27 @@ def test_a_split_off_the_reduction_is_not_certified(monkeypatch, field):
     law = depth_factors(derive_for(deep_transformer(), ADAM), ADAM, L0, L)
     flagged = {k[0]: f.certified for k, f in law.factors.items() if f.certified}
     assert set(flagged) == {"W_up"} and flagged["W_up"].startswith(f"{field} exponent")
+
+
+def _post_norm() -> Graph:
+    """A post-norm stack: each block's write added, then the stream continued through a norm (a stream map)."""
+    g = Graph()
+    d_in, d, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(g.linear(h, d, "W_a"), "relu", name="act"), d, "W_b"), "res")
+    g.loss(g.linear(g.stream_map(h, g.norm(h, "post"), "map"), d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("graph, form, names", (
+    (deep_transformer, "summed", "2 write(s) per unit"),
+    (lambda: depth_law_models.prenorm_mlp_stack(stream="normalized"), "chord", "normalised at res"),
+    (_post_norm, "chord", "normalised at map"),
+    (attnres_graph, "transported", "maps of read_out"),
+))
+def test_the_effective_writes_are_derived_from_the_stream_structure(graph, form, names):
+    """One construction: a unit's writes carried by the realized stream maps to the read's normaliser; chords where
+    the stream itself is normalised."""
+    law = depth_factors(derive_for(graph(), ADAM), ADAM, L0, L)
+    (found,) = [s for s in law.rests_on if s.name.startswith("d6 effective writes")]
+    assert found.name == f"d6 effective writes: {form}" and names in found.statement
