@@ -94,13 +94,14 @@ def error_signature(stage: str, error: BaseException) -> tuple[str, str]:
 
 def _root(findings, order: dict[str, int]):
     """The miss the others most plausibly follow from: an init or forward miss before a gradient's before an update's
-    (a delta, or a class's own step, decay or eps); the earliest tensor of a forward or update miss, the latest (nearest the loss) of a gradient's."""
-    stage = {"init": 0, "forward": 0, "grad": 1, "param": 1} | dict.fromkeys(("own", "delta", "step", "decay", "eps"), 2)
+    (a delta or a class's step quantity); the earliest tensor of a forward or update miss, the latest (nearest the
+    loss) of a gradient's."""
+    stage = {"init": 0, "forward": 0, "grad": 1, "param": 1}     # any other quantity is an update's
 
     def rank(f):
         _, quantity, name = f.key
         position = order.get(name, len(order))
-        return stage[quantity], -position if stage[quantity] == 1 else position
+        return stage.get(quantity, 2), -position if stage.get(quantity) == 1 else position
     return min(findings, key=rank)
 
 

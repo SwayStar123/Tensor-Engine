@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
+from types import MappingProxyType
 
 from . import claims, primitives, roles, rulelang
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
@@ -42,7 +43,8 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
 
 
-def bounds(d, grads, axis: str, first_step, short: Mapping[str, Fraction]) -> dict[tuple[str, str], Bound]:
+def bounds(d, grads, axis: str, first_step, short: Mapping[str, Fraction] = MappingProxyType({})
+           ) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
     gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
     update compared is the first (None: a later one); ``short``: its `first_step_shortfalls`."""
@@ -271,10 +273,9 @@ def _damping_change(name, r, optimizer, one_optimizer, axis: str) -> str | None:
 
 def first_step_shortfalls(d, init, axis: str, optimizer) -> dict[str, Fraction]:
     """Per stepped parameter whose first step under ``optimizer`` falls below its derived update along ``axis``, the
-    (negative) exponent by which it does. A step of gradient degree e (`Optimizer.noise_powers`) sized at P
-    (`Optimizer.step_gradient`) moves (g / P)^e of its update, and a first step's g is the init-scale gradient
-    (``init``: ``d`` read at `GradientScale.INIT`): no earlier step has correlated the sums training correlates (onset's
-    recurrence reads the same, exactly at step 1: `solve._peak_onset`). A normalised step (e = 0) is never short."""
+    (negative) exponent by which it does: a step of gradient degree e (`Optimizer.noise_powers`) sized at P
+    (`Optimizer.step_gradient`) moves (g / P)^e of it, g a first step's init-scale gradient (``init``: ``d`` read at
+    `GradientScale.INIT`), as onset's recurrence reads step 1."""
     short = {}
     for name, r in d.params.items():
         degree = optimizer.noise_powers(r.param, r.geometry)[0] if r.mu is not None else 0
@@ -285,8 +286,8 @@ def first_step_shortfalls(d, init, axis: str, optimizer) -> dict[str, Fraction]:
 
 
 def _first_step(d, axis: str, optimizer, short: Mapping[str, Fraction]) -> dict[tuple[str, str], Bound]:
-    """The changes a first step's shifted update gains reach (a rank-one lift, `rank_one_lifts`; a shortfall, ``short``):
-    lower bounds where they rise, upper where they fall."""
+    """The changes a first step's shifted update gains reach (a rank-one lift, `rank_one_lifts`; a shortfall, ``short``;
+    both exact factors of one step's gain, so their exponents add): lower bounds where they rise, upper where they fall."""
     lifted = rank_one_lifts(d, axis, optimizer)
 
     def marks(op):

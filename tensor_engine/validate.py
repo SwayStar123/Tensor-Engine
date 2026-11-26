@@ -1359,7 +1359,8 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
     return mono_max([e.delta[t] for t in uses if e.delta.get(t) is not None])
 
 
-def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, short: Mapping[str, Fraction]) -> tuple:
+def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step,
+                short: Mapping[str, Fraction] = MappingProxyType({})) -> tuple:
     """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): none where a use leading it over
     ``ratios`` is two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's
     rank-one lift or shortfall, ``short``) merged; opposite sides refuse (`bounds._merged`)."""
@@ -1431,12 +1432,10 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return rows.pop()
 
     def loss(self, roles_at):
-        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the returned values (a
-        value with one feature axis, logits: the derivation's cross-entropy over it, `_objective`, against fixed uniform
-        random classes; any other: its sum) plus every auxiliary objective's visible entries (O(1) sensitivity each, as
-        the graph puts them among its loss inputs); a mask's -inf scores carry no loss. A sum of logits would not do:
-        its gradient is the same at every row and along the class shift the cross-entropy ignores, so a statistic
-        centred over the batch (training BatchNorm) cancels it exactly."""
+        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the returned values (logits,
+        one feature axis of two or more classes: the derivation's cross-entropy at fixed random classes, not their sum,
+        whose row-equal gradient a batch-centred norm cancels; any other value: its sum) plus every auxiliary
+        objective's visible entries (O(1) sensitivity each); a mask's -inf scores carry no loss."""
         batch, positions = self.rows(roles_at)
         total = (sum(map(partial(self._returned_loss, roles_at), self.returned))
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
@@ -1444,7 +1443,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
 
     def _returned_loss(self, roles_at, name: str):
         x, roles = self.values[name], roles_at[self.positions[name]]
-        if roles.count("feat") != 1:
+        if roles.count("feat") != 1 or x.shape[roles.index("feat")] < 2:
             return x.sum()
         rows = x.movedim(roles.index("feat"), -1).reshape(-1, x.shape[roles.index("feat")])
         classes = torch.randint(0, rows.shape[1], (rows.shape[0],), generator=torch.Generator().manual_seed(0))

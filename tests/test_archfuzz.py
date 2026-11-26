@@ -200,12 +200,11 @@ def _zero_step_case():
     return case, trace(case.build, case.example, None, case.layouts, axes=case.axes)
 
 
-def test_a_conv_before_batchnorm_is_measured_through_the_cross_entropy_and_misses_nothing():
+def test_a_conv_before_batchnorm_is_measured_through_the_cross_entropy_and_passes():
     """The zero-first-step fixtures' cause: under the derivation's cross-entropy (`validate._ModuleRecorder.loss`) the
-    logits' gradient differs across rows, so the batch centring keeps it: the conv's first step is measured (a
-    verdict, not a zero row) and misses nothing."""
+    logits' gradient differs across rows, so the batch centring keeps it and the conv's first step passes."""
     case, traced = _zero_step_case()
-    assert run.optimizer_outcome(case, traced, "sgd")["kind"] in ("pass", "underpowered")
+    assert run.optimizer_outcome(case, traced, "sgd", first_seed=2000)["kind"] == "pass"
 
 
 def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash(monkeypatch):
@@ -609,24 +608,29 @@ def _fixture_case(name: str):
 
 
 def test_an_sgd_first_step_short_of_its_training_gradient_bounds_the_attention_scores_from_above():
-    """The attention-scores fixture: q and k's lr is sized at their training-scale gradient n^-3/4, but a first step
-    reads the init-scale one, n^-5/4 (the scores start vanishing, so the probs' gradient has no training-built part
-    yet), so SGD moves them n^-1/2 short of their rule and every change they reach is an upper bound; a normalised step
-    is never short."""
+    """The attention-scores fixture: SGD sizes q and k's lr at their training-scale gradient, but a first step reads the
+    init-scale one (the scores start vanishing, so the probs' gradient has no training-built part yet). The shortfall
+    is onset's own step-1 update deficit, a separate path through the derivation, and every change it reaches (the
+    scores, the probs) is an upper bound; a normalised step is never short."""
     from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.bounds import UPPER, bounds, first_step_shortfalls
+    from tensor_engine.onset import orders
     from tensor_engine.validate import gradient_reading
     _, traced = _fixture_case("attention scores, update along width")
-    for optimizer, short in ((SGD, Fraction(-1, 2)), (ADAM, None)):
+    for optimizer in (SGD, ADAM):
         d = derive_for(traced.graph, optimizer)
         init = gradient_reading(d, "init")[0]
-        found = first_step_shortfalls(d, init, "width", optimizer)
-        assert found == ({} if short is None else {name: short for name in d.params if name.endswith(("q.weight",
-                                                                                                     "k.weight"))})
-        if short is not None:
-            sided = bounds(d, init, "width", optimizer, found)
-            for row in ("scaled_dot_product_attention_scores", "scaled_dot_product_attention_probs"):
-                assert sided["delta", row].side == UPPER and "init-scale gradient" in sided["delta", row].why
+        short = first_step_shortfalls(d, init, "width", optimizer)
+        run_ = orders(d, optimizer)
+        deficit = {p: (run_.at("update", p, 1) - run_.steady["update"][p]).get("width") for p in d.params
+                   if d.params[p].mu is not None}
+        assert short == {p: v for p, v in deficit.items() if v < 0}
+        assert bool(short) is (optimizer is SGD)
+        sided = bounds(d, d, "width", optimizer, short)
+        for row in ("scaled_dot_product_attention_scores", "scaled_dot_product_attention_probs"):
+            assert (("delta", row) in sided) is (optimizer is SGD)
+            assert optimizer is not SGD or (sided["delta", row].side == UPPER
+                                            and "init-scale gradient" in sided["delta", row].why)
 
 
 @pytest.mark.slow
@@ -634,8 +638,7 @@ def test_an_sgd_first_step_short_of_its_training_gradient_bounds_the_attention_s
                                              ("conv before BatchNorm, zero first step", "sgd"),
                                              ("zero-init gate before BatchNorm, zero first step", "adafactor")])
 def test_the_fixed_fixtures_are_judged_without_a_miss(name, optimizer):
-    """The shrunk repros of the attention-scores and zero-first-step buckets, refereed on fresh seeds: a verdict, not a
-    zero row, and no miss (the scores' first step is bounded above by its shortfall; the zero rows were the sum
+    """The shrunk repros of the attention-scores and zero-first-step buckets pass the referee on fresh seeds (the scores' first step is bounded above by its shortfall; the zero rows were the sum
     surrogate's)."""
     case, traced = _fixture_case(name)
-    assert run.optimizer_outcome(case, traced, optimizer, first_seed=2000)["kind"] in ("pass", "underpowered")
+    assert run.optimizer_outcome(case, traced, optimizer, first_seed=2000)["kind"] == "pass"
