@@ -27,10 +27,10 @@ class Finding:
                 f"fix: {self.fix}{assumes}")
 
 
-def nearest_params(graph, tensor: str) -> tuple[str, ...]:
-    """The parameters of the nearest ops upstream of ``tensor`` (its own producer's, if it has one) whose parameter
-    scales their output: the walk passes ops whose parameter enters additively (`Rescaling.param_summand`)."""
-    found, stack, seen = set(), [graph.tensors[tensor]], set()
+def nearest_params(graph, *tensors: str) -> tuple[str, ...]:
+    """The parameters of the nearest ops upstream of ``tensors`` (each one's own producer's, if it has one) whose
+    parameter scales their output: the walk passes ops whose parameter enters additively (`Rescaling.param_summand`)."""
+    found, stack, seen = set(), [graph.tensors[t] for t in tensors], set()
     while stack:
         t = stack.pop()
         if t.producer is None or t.name in seen:

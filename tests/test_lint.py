@@ -985,7 +985,8 @@ def _unscaled(mid):
 
 @pytest.mark.parametrize("mid, where, law, params", [
     (lambda w: nn.LayerNorm(w, eps=1.0 / w), "mid.eps", "width^-1", ("mid.weight",)),
-    (lambda w: Act(0.01 * w / 4), "leaky_relu kwargs.negative_slope", "width^1", ("fc.weight",)),
+    (lambda w: Act(0.02 * w / 4), "leaky_relu negative_slope", "width^1", ("fc.weight",)),
+    (lambda w: nn.LeakyReLU(0.02 * w / 4), "mid negative_slope", "width^1", ("fc.weight",)),
     # an integer scalar equal to the width at every build is no extent: no shape consumes it
     (lambda w: nn.LayerNorm(w, eps=w), "mid.eps", "width^1", ("mid.weight",))])
 def test_size_dependent_forward_scalar_is_flagged(mid, where, law, params):
@@ -997,6 +998,8 @@ def test_size_dependent_forward_scalar_is_flagged(mid, where, law, params):
     assert finding.params == params
     assert f"a power law {law}, but a rule reads it off the base build only" in finding.reason
     assert f"the graph holds {record.law.values[0]!r} at every size" in finding.reason
+    assert "the derivation holds the base value while the forward (and setup's target check) follows the law" \
+        in finding.scaling
 
 
 def test_a_scalar_of_a_second_axis_is_flagged_by_its_axis():
@@ -1013,6 +1016,78 @@ def test_a_scalar_of_a_second_axis_is_flagged_by_its_axis():
                                  lambda w: Resized(w), lambda w: nn.Identity()])
 def test_fixed_scalars_carried_scales_and_extents_are_not_flagged(mid):
     """A constant eps or slope, a width multiplier the trace reads in every build, and the width-sized extents
-    (normalized shape, reshape and expand sizes) are not unscaled."""
+    (normalized shape, reshape sizes) are not unscaled."""
     traced, found = _unscaled(mid)
     assert not traced.unscaled and not found
+
+
+class Repeated(nn.Module):
+    """A fixed four-feature stem repeated ``width`` times per feature, then a read-out of the 4 * width copies."""
+
+    def __init__(self, width, keyword):
+        super().__init__()
+        self.width, self.keyword = width, keyword
+        self.stem = nn.Linear(8, 4, bias=False)
+        self.head = nn.Linear(4 * width, 4, bias=False)
+
+    def forward(self, x):
+        h = self.stem(x)
+        h = h.repeat_interleave(repeats=self.width, dim=-1) if self.keyword else h.repeat_interleave(self.width, -1)
+        return self.head(h)
+
+
+@pytest.mark.parametrize("keyword", [False, True])
+def test_a_repeat_count_the_lowering_carries_is_not_flagged(keyword):
+    """repeat_interleave's count moves with the width, but its lowering carries it into the graph (the copies' size in
+    every build), so the graph does not hold its base value."""
+    traced = trace(lambda width: Repeated(width, keyword), lambda model: (torch.randn(2, 8),), widths=(4, 8),
+                   layouts={"x": "BF"})
+    assert not traced.unscaled and not [f for f in lint(traced) if f.kind == "size_scalar"]
+
+
+class NamedReshape(nn.Module):
+    """A width-dependent LayerNorm eps whose module is named like the tensor method beside it."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.fc = nn.Linear(8, width, bias=False)
+        self.reshape = nn.LayerNorm(width, eps=1.0 / width)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.reshape(self.fc(x).reshape(-1, self.width)))
+
+
+def test_a_setting_is_read_by_its_module_call_only():
+    """A module setting belongs to its module's call sites: a shape op that the trace names like the module (here
+    ``reshape``) does not make it an extent."""
+    traced = trace(NamedReshape, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    assert any(n.op == "call_method" and n.name == "reshape" for n in traced.forward.probes.gms[0].graph.nodes)
+    (record,) = traced.unscaled
+    assert record.where == "reshape.eps"
+    (finding,) = [f for f in lint(traced) if f.kind == "size_scalar"]
+    assert finding.params == ("reshape.weight",)
+
+
+class DetachedNorm(nn.Module):
+    """A width-dependent eps on detached features read by a live head."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.stem = nn.Linear(8, width, bias=False)
+        self.norm = nn.LayerNorm(width, eps=width, elementwise_affine=False)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.norm(self.stem(x).detach()))
+
+
+def test_a_size_scalar_is_kept_when_its_parameters_are_dead():
+    """The eps changes the features the live head reads, so its finding stays when the parameter it names (the
+    detached stem) is dead."""
+    traced = trace(DetachedNorm, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    found = lint(traced)
+    assert ("dead", ("stem.weight",)) in [(f.kind, f.params) for f in found]
+    (finding,) = [f for f in found if f.kind == "size_scalar"]
+    assert finding.params == () and "norm.eps = 4, 8" in finding.reason

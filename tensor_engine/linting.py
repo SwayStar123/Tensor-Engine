@@ -3,7 +3,7 @@
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss, get no gradient from it, or whose changes it cancels (`liveness`; a traced module's parameters its forward never
 reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), a trace's forward numbers
-that move with the build size while the graph holds the base value (`_size_scalars`), reads that vanish along a ray
+the graph holds at their base value (`Traced.unscaled`), reads that vanish along a ray
 (`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
@@ -56,7 +56,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
     found, whole = dead(model, optimizer, rules, sizes, seq)
-    found += [*_conflicts(derivation), *_size_scalars(model, graph), *_vanishing(graph, derivation),
+    found += [*_conflicts(derivation), *_vanishing(graph, derivation),
               *_fading(graph, derivation), *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules),
               *_starved(graph, rules, training), *_not_maximal(derivation),
               *_gauges(graph, optimizer, derivation, rules, whole), *_placements(derivation, optimizer, whole),
@@ -66,6 +66,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
             for f in found]
     found = [kept for f, kept in live if kept.params or not f.params]
+    # a size_scalar is of the forward, not of its parameters: kept when every parameter it names is dead
+    found += [replace(f, params=tuple(p for p in f.params if p not in whole)) for f in _size_scalars(model, graph)]
     if precision is not None:
         found += precision_findings(derivation, optimizer, training, precision)
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason, f.scaling, f.fix,
@@ -247,7 +249,7 @@ def _lazy(graph, derivation) -> list[Finding]:
     by_change: dict[str, list[str]] = {}
     for tensor, change in derivation.lazy().items():
         by_change.setdefault(str(change), []).append(tensor)
-    return [Finding("lazy", tuple(sorted(set().union(*(nearest_params(graph, t) for t in tensors)))),
+    return [Finding("lazy", nearest_params(graph, *tensors),
                     f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
                     "(init, at most 1)",
                     f"changes like {change} per step",
@@ -428,18 +430,17 @@ def _conformance(rules) -> list[Finding]:
 
 
 def _size_scalars(model, graph) -> list[Finding]:
-    """A trace's numbers the forward changes with a build size (any scaling axis) but a rule read off the base build
-    alone (`Traced.unscaled`): the graph holds their base value."""
+    """A trace's `Traced.unscaled`."""
     found = []
     for u in () if isinstance(model, Graph) else model.unscaled:
         law = " * ".join(f"{axis}^{e}" for axis, e in u.law.exponents.items())
         values = ", ".join(map(repr, u.law.values))
         found.append(Finding(
-            "size_scalar", tuple(sorted(set().union(*(nearest_params(graph, t) for t in u.tensors)))),
+            "size_scalar", nearest_params(graph, *u.tensors),
             f"the forward reads {u.where} = {values} over the probe builds, a power law {law}, but a rule reads it off "
             f"the base build only: the graph holds {u.law.values[0]!r} at every size",
-            "the derivation (and setup's target check, which the law continues) treats it as fixed: off the base, the "
-            "coefficients are for a different function",
+            "the derivation holds the base value while the forward (and setup's target check) follows the law: off "
+            "the base, the coefficients are for a different function",
             "hold it fixed across builds (e.g. a constant eps or slope), or write its size dependence as an operation "
             "the trace reads in every build (a multiplier on a tensor)"))
     return found

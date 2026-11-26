@@ -121,8 +121,8 @@ class Law:
 
 @dataclass(frozen=True)
 class Unscaled:
-    """A number a rule reads off the base build alone (``where``), whose value changes with the build size (``law``);
-    ``tensors``: those of the nodes that read it."""
+    """A forward number (``where``) that changes with the build size (``law``) while the graph holds its base value: a
+    rule reads it off the base build alone and no lowering carries it; ``tensors``: those of the nodes that read it."""
     where: str
     tensors: tuple[str, ...]
     law: Law
