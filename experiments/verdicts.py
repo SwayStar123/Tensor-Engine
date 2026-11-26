@@ -12,7 +12,7 @@ from functools import cache
 from typing import NamedTuple
 
 import numpy as np
-from scipy import integrate, special
+from scipy import integrate, special, stats
 
 from experiments import quantiles
 from experiments.looks import look_level, look_schedule
@@ -590,13 +590,13 @@ def step_conformance(checks, level=LEVEL, margin=STEP_MARGIN):
     crossover of their derived exponent (`Check.undetermined`), whose exponent is only a bound (`Check.bound`) or which
     are uncalibrated, reported only."""
     tested = [c for c in checks if c.undetermined is None and c.bound is None and c.uncalibrated is None]
-    shown = {c.name: within(c.error, c.se, c.seeds, float(margin), level) for c in tested}
+    shown = {c.name: tost(c.error, c.se, c.seeds, float(margin), level) for c in tested}
     return {"errors": {c.name: c.error for c in tested}, "shown": bool(shown) and all(shown.values()),
             "failing": sorted(name for name, ok in shown.items() if not ok),
             "undetermined": sorted(c.name for c in checks if c not in tested)}
 
 
-def within(error, se, seeds, margin, level):
+def tost(error, se, seeds, margin, level) -> bool:
     """The TOST: ``error`` (a mean with standard error ``se`` over ``seeds``) shown inside ±``margin``."""
     half = t_isf(level, seeds - 1) * se
     return -margin < error - half and error + half < margin
