@@ -1,0 +1,38 @@
+038e4b1da78ee4cc2592be1de17348abac343838
+Thu Nov 26 15:13:56 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [355 items]
+
+........................................................................ [ 20%]
+........................................................................ [ 40%]
+........................................................................ [ 60%]
+........................................................................ [ 81%]
+...................................................................      [100%]
+=============================== warnings summary ===============================
+tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[mlp-adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 10 durations =============================
+17.91s call     tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[readout_into_stack-sgd]
+12.11s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[10-adam]
+11.63s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[10-sgd]
+11.49s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[10-muon]
+11.03s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[10-lion]
+10.03s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[12-lion]
+9.96s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[12-adam]
+9.70s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[12-muon]
+9.61s call     tests/test_typed_refusals.py::test_the_fast_cases_reach_every_layers_refusal
+9.10s call     tests/test_typed_refusals.py::test_fuzz_graphs_derive_or_refuse_with_a_reason[12-sgd]
+================== 355 passed, 1 warning in 627.93s (0:10:27) ==================
+EXIT=0
+Thu Nov 26 15:24:28 UTC 2026
