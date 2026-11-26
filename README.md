@@ -411,8 +411,10 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   exposure falls as k/N (`starved`: the demo's `training=` leaves the duration exponent, so lr and weight decay, open); the router's too under
   normalised weights, not under the default raw softmax weights (checked on the real models; its routed write, ~k/N of
   an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's init stays at its per-axis product, below
-  its joint stable bound (`not_maximal`), because the joint-ray derivation's stream sweep does not settle. DeepSeek-V3,
-  GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with its exact reason.
+  its joint stable bound (`not_maximal`), because the joint-ray derivation's stream sweep does not settle. DeepSeek-V3 and
+  GLM-4-MoE are rejected by the frontend, each with its exact reason.
+- **SD3 MMDiT:** gauges (q against k, v against the output projection, the context embedder); dead parameters are
+  not checked (it loads its position table as a buffer).
 - **At a target** (`hf_llama_target`, `scale={"width": 1024}`; `timm_convnext_target`, a ConvNeXt): every linear
   whose fan-in grows with width is `finite_width`: the base may lie before its sign read's coherence crossover.
 

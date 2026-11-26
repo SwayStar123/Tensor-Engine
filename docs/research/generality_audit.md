@@ -46,7 +46,7 @@ None open.
 - **S-6** gauge encoded twice (`torch_model.py:102`). S.
 - **A2-4** contradicting `activation_alignment` override unreported. S.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
-- **F-13** layout capability is one frontend table (`LAYOUT_OPS`), not declared per op: the lowering is an if-chain
+- **F-13** layout capability is the frontend's layout tables (`LAYOUT_NAMES`, `LAYOUT_TARGETS`, `LAYOUT_KEYS`), not declared per op: the lowering is an if-chain
   on fx targets with no per-op object to carry it (encoding constants and the `ROPE_BASE` fallbacks done, task 100). M.
 - **F-6b** two stacks in one container refused: a concrete model's names map to stacks by container only (task 100). M.
 - **F-14** `SMALL_SIZES` / `POWER_MARGIN` without a null (task 84). S.

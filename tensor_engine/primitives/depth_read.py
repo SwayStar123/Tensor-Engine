@@ -47,7 +47,7 @@ from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
-                        UpdateGains, Under, Var, claim, param_part, present, present_)
+                        UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
@@ -165,9 +165,9 @@ def source_read(features: Expr, entries: Expr | None = None) -> Expr:
 KEYS = Sub(PropagationGain(SOURCES, FEATURES, ONE_), Term(SumGains(SOURCES, "independent"), 0, 1))
 # coherent in training (or at a coherent init); independent at init over the sources' keys (the sources' own sum is
 # the solver's reading of the stack: its pushes state `depth_push.UNCORRELATED` where untied)
-GRADIENT = If(Or(INIT_COHERENT, TRAINING), source_read(Term(SumGains(FEATURES, "aligned"), 0, 1)),
+GRADIENT = If(Or(INIT_COHERENT, TRAINING), source_read(aligned_gain(FEATURES, "aligned")),
               Under((ORTHOGONAL_KEYS,), source_read(
-                  Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), Term(SumGains(FEATURES, "independent"), 0, 1), FEATURES),
+                  Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), aligned_gain(FEATURES, "independent"), FEATURES),
                   KEYS), SOURCES))
 
 

@@ -18,7 +18,7 @@ from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import (_canonical_rms_norms, _check_graph, _exact_record, _record, _symbolic_trace,
+from tensor_engine.frontend import (_canonical_norms, _check_graph, _exact_record, _record, _symbolic_trace,
                                     node_block, trace)
 from tensor_engine.fx_rewrites import (canonical_activations, explicit_equation, narrows_as_slices, stacks_as_cat,
                                        summed_stacks_promote_nothing)
@@ -100,11 +100,11 @@ def test_hand_written_rms_norm_is_an_rms_norm(spelling):
 
 
 def test_mean_square_without_keepdim_is_not_an_rms_norm():
-    """A mean square without keepdim is not the RMS norm's statistic, so the norm rewrite leaves it, and the per-token
-    statistic it leaves (off the feature layout) is refused at its first op."""
+    """A mean square without keepdim is not the RMS norm's statistic, so the norm rewrite leaves it, and the rsqrt of
+    the per-token statistic it leaves is refused."""
     def body(self, y):
         return y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None]
-    with pytest.raises(FrontendError, match="add: operation add does not handle non-token physical layout"):
+    with pytest.raises(FrontendError, match="rsqrt: rsqrt of a computed tensor has no scale rule"):
         _trace(body)
 
 
@@ -231,7 +231,7 @@ def test_rewritten_nodes_keep_their_block():
         x = (torch.randn(2, 4, 8),)
         gm = _symbolic_trace(_HandWrittenStack(depth), x)
         canonical_activations(gm)
-        _canonical_rms_norms(gm, _record(gm, x))
+        _canonical_norms(gm, _record(gm, x))
         rewritten = [n for n in gm.graph.nodes if n.target in (F.rms_norm, F.gelu)]
         assert all(node_block(n, {"blocks": frozenset()}) is not None for n in rewritten)
         assert len(rewritten) == 2 * depth

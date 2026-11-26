@@ -3271,7 +3271,7 @@ RANK_ONE_STEPS = {"muon": Chain(Orthogonal(rank="one"), "muon_rank_one"),
 @pytest.mark.parametrize("step", sorted(RANK_ONE_STEPS))
 def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
     """The rank check refuses rank-one Muon and two-sided SOAP when the router reads rank 16."""
-    with pytest.raises(ValueError, match="parameter W_router: rank 'one' .* rank 16 at the base"):
+    with pytest.raises(DerivationError, match="parameter W_router: rank 'one' .* rank 16 at the base"):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 

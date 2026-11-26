@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import enum
 import functools
 import hashlib
 import inspect
@@ -88,9 +87,12 @@ from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled,
 from .exponents import ONE, Envelope, Mono, moved
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
-                     Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
-from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul, inherit_meta,
-                          narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat,
+                     Written, call_key, identity_root, node_argument, op_key, overwritten, returns_input, size_read,
+                     storages)
+from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
+                          canonical_functionals, canonical_maps, einsums_as_matmul, inherit_inserted, inherit_meta,
+                          narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear,
+                          parameter_repeats_as_broadcast, parameter_splits_as_indexing, stacks_as_cat,
                           summed_stacks_promote_nothing)
 from .objectives import REDUCTIONS, Objective
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
@@ -105,7 +107,7 @@ from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.stop_gradient import StopGradient
 from .roles import maps_stream
 from .sde import B
-from .topk_dispatch import canonical_routes
+from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -314,9 +316,18 @@ SELECTOR_CLASS = ("an integer expression of runtime position extents (+, -, nega
 # ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
 POSITION_VIEWS = {"add", "iadd", *SUBTRACTIONS, "getitem", "unsqueeze", "expand", "repeat", "view", "reshape",
                   *IDENTITY_METHODS}
-RANDOM_OPS = {torch.rand, torch.rand_like, torch.randn, torch.randn_like, torch.randint, torch.randint_like,
-              torch.randperm, torch.normal, torch.multinomial, torch.bernoulli, "bernoulli", "bernoulli_",
-              "uniform_", "normal_", "random_", "exponential_"}
+# the `op_key`s of random draws; those read as data inputs (`_Builder.random_draw`), the rest refused
+RANDOM_DRAWS = {"rand", "rand_like", "randn", "randn_like", "randint", "randint_like", "randperm", "normal",
+                "multinomial", "bernoulli", "bernoulli_", "uniform_", "normal_", "random_", "exponential_"}
+STANDARD_NORMAL_DRAWS = {"randn", "randn_like", "normal_"}
+UNIFORM_DRAWS = {"rand", "rand_like"}
+DATA_DRAWS = STANDARD_NORMAL_DRAWS | UNIFORM_DRAWS
+INDEX_WRITES = {"index_add", "index_add_", "index_copy", "index_copy_", "scatter", "scatter_", "scatter_add",
+                "scatter_add_", "scatter_reduce", "scatter_reduce_", "index_put", "index_put_"}
+HAND_WRITTEN_MASK = ("a dropout mask traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's "
+                     "stochastic_depth / StochasticDepth or tensor_engine.primitives.dropout.drop_path")
+SORTS = {"sort", "argsort"}     # data-dependent permutations (`_Builder.selection_refusal`)
+RELABELS = {"where", "masked_fill", *CLAMPS}    # an integer result replacing ids at chosen entries (`_Builder.relabel`)
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -345,34 +356,18 @@ POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMax
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
 
 
-class Layout(enum.Enum):
-    """What an op needs of a physical (executor-order) input layout."""
-    ANY = enum.auto()
-    TOKEN_ORDER = enum.auto()           # (batch, pos, feat) order
-    TRAILING_FEAT = enum.auto()         # feature axis last
-
-
-@dataclass(frozen=True)
-class LayoutOps:
-    names: frozenset = frozenset()          # traced function or method names
-    targets: tuple = ()                     # traced callables
-    keys: frozenset = frozenset()           # `op_key`s
-
-
-# The ops the frontend lowers on a physical layout, by what they need of it (`_Builder.handles_layout`); also any
-# function a primitive traces (`_leaf_functions`), a pad and an interpolate.
-LAYOUT_OPS = {
-    Layout.ANY: LayoutOps(
-        frozenset({"reshape", "view", "flatten", "unflatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax",
-                   "permute", "transpose", "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold",
-                   "matmul", "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE}),
-        (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat),
-        frozenset({"mul", "truediv", "div", *SEGMENT_SUMS})),
-    Layout.TOKEN_ORDER: LayoutOps(frozenset({"cos", "neg", "clone", "detach"})),
-    Layout.TRAILING_FEAT: LayoutOps(
-        frozenset({"chunk", "split", "tensor_split", "unbind"}),
-        (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp), frozenset(ARITHMETIC)),
-}
+# The ops the frontend lowers on a physical (executor-order) layout (`_Builder.handles_layout`), besides any function a
+# primitive traces (`_leaf_functions`), a pad and an interpolate: by traced function or method name, by callable and by
+# `op_key`. Entrywise ops, arithmetic, feature splits, gathers and score masks act on entries wherever the layout puts
+# them; two operands stored in different orders are executed in one by `_Builder.materialize_virtual_broadcast`.
+LAYOUT_NAMES = frozenset({
+    "reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute", "transpose",
+    "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold", "matmul", "expand", "repeat",
+    "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE, "chunk", "split", "tensor_split", "unbind", "cos",
+    "neg", "clone", "detach", "pow", "square", "rsqrt", "log", "index_select", "masked_fill", "where", "unflatten"})
+LAYOUT_TARGETS = (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat)
+LAYOUT_KEYS = frozenset({*ARITHMETIC, *SEGMENT_SUMS})
+TRAILING_FEATURE_TARGETS = (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp)     # need features last
 
 # methods whose other arguments give only a dtype, device or shape
 FIRST_ARGUMENT_VALUES = {*IDENTITY_METHODS, "expand_as", "view_as", "reshape_as"}
@@ -1342,7 +1337,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
     `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
     ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced, and each build
-    must hold exactly one block in each stack.
+    must hold exactly one block in each stack (a container's other modules, a distinct first block, are not blocks).
 
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
@@ -1390,12 +1385,25 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     found: dict[str, str] = {}
     outside: dict[str, frozenset[str]] = {prefix: frozenset() for prefix in stacks or {}}
     stack_members: dict[str, tuple[str, ...]] = {}
+
+    @functools.cache
+    def concrete(model: nn.Module) -> fx.GraphModule:
+        """``model``'s trace, the constants it lifted taken off the model again: fx numbers them past those it finds,
+        so a build traced twice would name them unlike the others."""
+        own = vars(model).keys() | model._buffers.keys()
+        with _fixed_rng(3):         # the builds' draws and examples stay those of a trace that never asks for it
+            gm = _symbolic_trace(model, example(model))
+        for name in (vars(model).keys() | model._buffers.keys()) - own:
+            delattr(model, name)
+        return gm
+
     for a in axes:
-        repeated = repeated_blocks(built[None], built[a])
-        order = _check_stack_connections(built[None], built[a], repeated) if repeated else {}
+        repeated = repeated_blocks(built[None], built[a], concrete)
+        order = _check_stack_connections(built[None], built[a], repeated, concrete) if repeated else {}
         for prefix in repeated:
             if axes[a][0] != 1:
-                raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]})")
+                raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]}): "
+                                    "the axis counts each stack's repeated blocks, not the modules before them")
             if found.setdefault(prefix, a) != a:
                 raise FrontendError(f"stack {prefix!r} grows along two axes, {found[prefix]!r} and {a!r}")
             stack_members[prefix] = order[prefix]
@@ -1544,7 +1552,7 @@ def _stream_leaves(calls: Mapping[str, list],
 
 def _check_stack_edges(calls: Mapping[str, list], leaves: Mapping[str, tuple[tuple[int, ...], tuple]]) -> None:
     """Every block call (`_block_calls`) returns exactly one floating tensor of the shape of the stream it received,
-    so the value the next block reads as its stream (`_validate_stack_connections`: the blocks connect in sequence) is
+    so the value the next block reads as its stream (`_check_stack_connections`: the blocks connect in sequence) is
     the one the graph feeds back, not a value beside it in a returned structure. Every call is taken to receive its
     stream where the base build's first call did (``leaves``, `_stream_leaves`), so a call whose arguments have
     another structure is refused."""
@@ -1637,6 +1645,7 @@ def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str,
     """``gm``'s node values on ``inputs`` after rewriting ``model``'s trace ``gm`` in place to the canonical forms the
     builder reads; ``model``'s buffers as they were."""
     _refold_convolutions(gm, model)
+    canonical_functionals(gm)
     canonical_addmm(gm)
     parameter_matmuls_as_linear(gm)
     canonical_activations(gm)
@@ -1647,10 +1656,12 @@ def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str,
                 raise FrontendError(f"{node.name}: F.pad requires integer padding")
     with _state_restored(model):      # its record passes leave running statistics and route state as they were
         record = _record(gm, inputs)
-        if out_of_place_augmented(gm, record):
-            record = _record(gm, inputs)
+        for canonical in (canonical_maps, out_of_place_augmented):
+            if canonical(gm, record):
+                record = _record(gm, inputs)
         summed_stacks_promote_nothing(gm, record)
-        for canonical in (canonical_routes, _canonical_rms_norms):
+        for canonical in (canonical_routes, _canonical_norms, canonical_depth_to_space, parameter_splits_as_indexing,
+                          parameter_repeats_as_broadcast, _explicit_broadcast_ranks):
             if canonical(gm, record):
                 record = _record(gm, inputs)
     return record
@@ -1937,7 +1948,7 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
     for device, state in zip(sorted({value.device.index for value in inputs
                                      if isinstance(value, torch.Tensor) and value.is_cuda}), cuda_rng):
         torch.cuda.set_rng_state(state, device)
-    return _module_outputs(model, inputs), engine_outputs
+    return _module_outputs(model, inputs, gm, recorded), engine_outputs
 
 
 def _engine_outputs(traced: Traced, engine, inputs: tuple, gm: fx.GraphModule, recorded: Mapping[str, Any]) -> list:
@@ -1976,14 +1987,18 @@ def _engine_outputs(traced: Traced, engine, inputs: tuple, gm: fx.GraphModule, r
     return engine_outputs
 
 
-def _module_outputs(model: nn.Module, inputs: tuple) -> list:
+def _module_outputs(model: nn.Module, inputs: tuple, gm: fx.GraphModule, recorded: Mapping[str, Any]) -> list:
     # the gradient check's cancellation bound can differentiate this output twice (only past the relative bound); the
     # fused SDPA kernels have no double backward on some torch versions, and the math kernel computes the same function
+    replay = _ReplayedDraws([recorded[node.name] for node in gm.graph.nodes
+                             if op_key(node) in DATA_DRAWS])
     try:
-        with sdpa_kernel(SDPBackend.MATH), _FloatDtype(), _RowMajorDropout():
+        with sdpa_kernel(SDPBackend.MATH), replay, _RowMajorDropout():
             output = model(*inputs)
     except RuntimeError as exc:
         raise FrontendError(f"graph check could not run the module in float64: {exc}") from exc
+    if replay.draws:
+        raise FrontendError(f"graph check: the module did not make {len(replay.draws)} of its traced random draws")
     return list(output) if isinstance(output, (tuple, list)) else [output]
 
 
@@ -2032,7 +2047,7 @@ class _CheckRun:
                 return outputs()
 
         module_gradients = roundoff.emulated_gradients(
-            lambda: seeded(lambda: _module_outputs(module, self.inputs)), projection,
+            lambda: seeded(lambda: _module_outputs(module, self.inputs, self.gm, self.recorded)), projection,
             [copied[own[id(parameter)]] for parameter in parameters], seed, lost)
         graph_gradients = roundoff.emulated_gradients(
             lambda: seeded(lambda: _engine_outputs(self.traced, graph, self.inputs, self.gm, self.recorded)),
@@ -2251,6 +2266,25 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
         return result if floating else result.to(self.dtype)      # a factory in the default dtype
 
 
+class _ReplayedDraws(_FloatDtype):
+    """`_FloatDtype` with the module's random draws (`random_draw`'s) replaced, in order, by the traced ones the graph
+    reads as inputs, so module and graph see one draw and the RNG of the module's other draws (dropout) is untouched."""
+    def __init__(self, draws: list[torch.Tensor]):
+        super().__init__()
+        self.draws = list(draws)
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        key = call_key("call_function", func)
+        if key not in DATA_DRAWS or self.in_leaf():
+            return super().__torch_function__(func, types, args, kwargs)
+        if not self.draws:
+            raise FrontendError(f"graph check: the module draws {key} more often than its trace")
+        drawn = self.draws.pop(0)
+        if key == "normal_":
+            return args[0].copy_(drawn)
+        return drawn.to(self.dtype, copy=True)
+
+
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
                  recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None) -> None:
     """Compare every returned tensor and each return's joint deterministic projection gradient."""
@@ -2365,7 +2399,7 @@ def _data_dependent_branch(error: Exception) -> str | None:
     # the report's wording is torch 2.14's ("computed as follows:", one "name = op(...)" line per op, "Hint:")
     report = str(error).split("computed as follows:", 1)[-1].split("Hint:", 1)[0]
     ops = re.findall(r"^\s+\w+ = (\w+)\(", report, re.MULTILINE)
-    drawn = {getattr(op, "__name__", op) for op in RANDOM_OPS}.intersection(ops)
+    drawn = RANDOM_DRAWS.intersection(ops)
     cause = "a random draw (e.g. LayerDrop: `if torch.rand([]) < p`)" if drawn else "tensor values"
     computed = (f"torch reports its condition computed by {', '.join(ops)}" if ops
                 else "torch's report lists no ops for its condition")
@@ -2906,52 +2940,66 @@ def _activation(node, names: Mapping[tuple, str], options: tuple) -> tuple[str, 
         raise FrontendError(f"{node.name}: {e}") from None
 
 
-def _rms_statistic(node, record):
-    """``(x, trailing axis count, eps, nodes read)`` when ``node`` computes ``mean(x ** 2, trailing axes, keepdim=True)
-    + eps``."""
-    if not isinstance(node, fx.Node) or op_key(node) != "add" or len(node.args) != 2 or node.kwargs:
+def _reduced_dims(node, record, op: str, options=("keepdim",)):
+    """``(x, dims)`` when ``node`` is ``op(x, dims, keepdim=True)`` with no keyword but ``dim`` and ``options``
+    (``dims`` sorted, nonnegative)."""
+    if not isinstance(node, fx.Node) or op_key(node) != op or node.kwargs.keys() - {"dim", *options} \
+            or len(node.args) > (3 if op == "mean" else 2):      # var's third positional argument is unbiased
         return None
-    variance, eps = node.args if isinstance(node.args[1], numbers.Real) else node.args[::-1]
-    if not isinstance(eps, numbers.Real) or isinstance(eps, bool) or not isinstance(variance, fx.Node) \
-            or op_key(variance) != "mean" or variance.kwargs.keys() - {"dim", "keepdim"}:
-        return None
-    square, *options = variance.args
-    dims = variance.kwargs.get("dim", options[0] if options else None)
-    keepdim = variance.kwargs.get("keepdim", options[1] if len(options) > 1 else False)
-    if not isinstance(square, fx.Node) or dims is None or keepdim is not True or square.kwargs:
-        return None
-    if op_key(square) == "pow" and square.args[1:] == (2,) or op_key(square) == "square" and len(square.args) == 1 \
-            or op_key(square) == "mul" and len(square.args) == 2 and square.args[0] is square.args[1]:
-        x = square.args[0]
-    else:
+    x, *rest = node.args
+    dims = node.kwargs.get("dim", rest[0] if rest else None)
+    keepdim = node.kwargs.get("keepdim", rest[1] if len(rest) > 1 else False)
+    if not isinstance(x, fx.Node) or dims is None or keepdim is not True:
         return None
     rank = record[x.name].ndim
-    dims = {d % rank for d in (dims if isinstance(dims, (tuple, list)) else (dims,))}
-    if dims != set(range(rank - len(dims), rank)):
-        return None
-    return x, len(dims), float(eps), (node, variance, square)
+    return x, tuple(sorted({d % rank for d in (dims if isinstance(dims, (tuple, list)) else (dims,))}))
 
 
-def _centred(node, count: int, record) -> fx.Node | None:
-    """``x`` when ``node`` computes ``x - mean(x, its last count axes, keepdim=True)``."""
-    if not isinstance(node, fx.Node) or op_key(node) != "sub" or len(node.args) != 2 or node.kwargs:
+def _centered(node, record):
+    """``(x, dims, nodes read)`` when ``node`` computes ``x - mean(x, dims, keepdim=True)`` (x read through identity
+    casts)."""
+    if not isinstance(node, fx.Node) or op_key(node) not in ("sub", "subtract") or len(node.args) != 2 or node.kwargs:
         return None
     x, mean = node.args
-    if not isinstance(mean, fx.Node) or op_key(mean) != "mean" or mean.args[:1] != (x,) or \
-            mean.kwargs.keys() - {"dim", "keepdim"}:
+    found = _reduced_dims(mean, record, "mean")
+    if found is None or identity_root(found[0]) is not identity_root(x):
         return None
-    dims = mean.kwargs.get("dim", mean.args[1] if len(mean.args) > 1 else None)
-    keepdim = mean.kwargs.get("keepdim", mean.args[2] if len(mean.args) > 2 else False)
-    rank = record[x.name].ndim
-    dims = None if dims is None else {d % rank for d in (dims if isinstance(dims, (tuple, list)) else (dims,))}
-    return x if keepdim is True and dims == set(range(rank - count, rank)) else None
+    return x, found[1], (node, mean)
 
 
-def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
-    """Rewrite ``x * rsqrt(mean(x ** 2, trailing, keepdim=True) + eps)`` (or ``x / sqrt(...)``), the hand-written
-    RMS norm, to the identical ``F.rms_norm``, and the same of a centred ``x - mean(x, trailing, keepdim=True)`` (each
-    use its own subtraction or one), the hand-written layer norm, to ``F.layer_norm``; x may be read through identity
-    casts. Returns whether it rewrote."""
+def _norm_statistic(node, record):
+    """``(kind, x, dims, eps, nodes read)`` when ``node`` computes ``s + eps`` for the statistic ``s`` of a norm over
+    ``dims``: ``mean(x ** 2, dims, keepdim=True)`` ("rms"), or the biased variance ``mean((x - mean(x, dims,
+    keepdim=True)) ** 2, dims, keepdim=True)`` or ``var(x, dims, keepdim=True, unbiased=False)`` ("layer")."""
+    if not isinstance(node, fx.Node) or op_key(node) != "add" or len(node.args) != 2 or node.kwargs:
+        return None
+    statistic, eps = node.args if isinstance(node.args[1], numbers.Real) else node.args[::-1]
+    if not isinstance(eps, numbers.Real) or isinstance(eps, bool):
+        return None
+    variance = _reduced_dims(statistic, record, "var", ("keepdim", "unbiased", "correction"))
+    if variance is not None and (statistic.kwargs.get("unbiased") is False or statistic.kwargs.get("correction") == 0):
+        return "layer", *variance, float(eps), (node, statistic)
+    mean = _reduced_dims(statistic, record, "mean")
+    if mean is None:
+        return None
+    square, dims = mean
+    if square.kwargs or not (op_key(square) == "pow" and square.args[1:] == (2,)
+                             or op_key(square) == "square" and len(square.args) == 1
+                             or op_key(square) == "mul" and len(square.args) == 2 and square.args[0] is square.args[1]):
+        return None
+    read = (node, statistic, square)
+    centered = _centered(square.args[0], record)
+    if centered is not None and centered[1] == dims:
+        return "layer", centered[0], dims, float(eps), read + centered[2]
+    return "rms", square.args[0], dims, float(eps), read
+
+
+def _canonical_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite the hand-written RMS norm ``x * rsqrt(mean(x ** 2, dims, keepdim=True) + eps)`` (or ``x / sqrt(...)``)
+    and layer norm (``x - mean(x, dims, keepdim=True)`` over the root of its biased variance plus eps,
+    `_norm_statistic`) to the identical ``F.rms_norm`` / ``F.layer_norm``, over ``dims`` moved last and back when they
+    are not the trailing ones (a channels-first norm); x may be read through identity casts. Returns whether it
+    rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
         if node.kwargs:                                 # options (rounding_mode, out) change the computation
@@ -2965,28 +3013,64 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
         for value, scale in pairs:
             if not (isinstance(scale, fx.Node) and op_key(scale) == root and len(scale.args) == 1):
                 continue
-            statistic = _rms_statistic(scale.args[0], record)
+            statistic = _norm_statistic(scale.args[0], record)
             if statistic is None:
                 continue
-            x, count, eps, read = statistic
-            centred = _centred(x, count, record)
-            if centred is not None and centred is _centred(value, count, record):
-                read, x, form = (*read, x, value, x.args[1], value.args[1]), centred, F.layer_norm
-            elif identity_root(x) is identity_root(value):
-                form = F.rms_norm
-            else:
+            kind, x, dims, eps, read = statistic
+            if kind == "layer":
+                centered = _centered(value, record)
+                if centered is None or centered[1] != dims or identity_root(centered[0]) is not identity_root(x):
+                    continue
+                read += centered[2]
+            elif identity_root(x) is not identity_root(value):
                 continue
-            shape = tuple(record[x.name].shape[-count:])
+            rank = record[x.name].ndim
+            last = tuple(range(rank - len(dims), rank))
+            shape = tuple(record[x.name].shape[d] for d in dims)
             with gm.graph.inserting_before(node):
-                norm = gm.graph.call_function(form, (x, shape, None, None, eps) if form is F.layer_norm else
-                                              (x, shape, None, eps))
-            inherit_meta(node, [norm])
+                moved = x if dims == last else gm.graph.call_method("movedim", (x, dims, last))
+                norm = gm.graph.call_function(*((F.layer_norm, (moved, shape, None, None, eps)) if kind == "layer"
+                                                else (F.rms_norm, (moved, shape, None, eps))))
+                created = [norm] if moved is x else [moved, norm]
+                if dims != last:
+                    norm = gm.graph.call_method("movedim", (norm, last, dims))
+                    created.append(norm)
+            inherit_meta(node, created)
             node.replace_all_uses_with(norm)
-            for dead in dict.fromkeys((node, scale, *read)):
+            candidates = {node, scale, *read}
+            for dead in reversed([m for m in gm.graph.nodes if m in candidates]):
                 if not dead.users:
                     gm.graph.erase_node(dead)
             rewritten = True
             break
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
+def _explicit_broadcast_ranks(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite an elementwise sum or product of a tensor computed from the inputs with a higher-rank one (e.g. a
+    per-sample vector times tokens-first activations) to the identical form with the leading size-1 axes torch
+    broadcasts it along written as ``unsqueeze(0)``s. Returns whether it rewrote."""
+    rewritten = False
+    for node in list(gm.graph.nodes):
+        if op_key(node) not in ("add", "sub", "rsub", "mul", "truediv", "div") or len(node.args) < 2:
+            continue
+        a, b = node.args[:2]
+        if not (isinstance(a, fx.Node) and isinstance(b, fx.Node)
+                and all(isinstance(record.get(x.name), torch.Tensor) for x in (a, b))):
+            continue
+        shorter, longer = sorted((a, b), key=lambda x: record[x.name].ndim)
+        missing = record[longer.name].ndim - record[shorter.name].ndim
+        if not missing or all(x.op != "placeholder" for x in _ancestors([shorter], inputs=_value_inputs)):
+            continue
+        operand, start = shorter, node.prev
+        with gm.graph.inserting_before(node):
+            for _ in range(missing):
+                operand = gm.graph.call_method("unsqueeze", (operand, 0))
+        inherit_inserted(start, node)
+        node.args = tuple(operand if x is shorter else x for x in node.args[:2]) + node.args[2:]
+        rewritten = True
     if rewritten:
         gm.recompile()
     return rewritten
@@ -3375,8 +3459,9 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} has non-finite initial values")
     if not (flat.numel() and torch.all(flat == flat[0])):
-        raise FrontendError(f"{node.name}: value-changing map {target_name} "
-                            f"of parameter {parameter!r} requires a fixed O(1) initial constant")
+        raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} requires a "
+                            f"fixed O(1) initial constant; its entries spread over [{float(flat.min()):.4g}, "
+                            f"{float(flat.max()):.4g}] at init (`ParameterMap` reads one value and slope)")
     if not torch.isfinite(output).all():
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} has non-finite output at its real dtype")
@@ -3592,13 +3677,14 @@ def _candidates(block: list, key, block_of: Callable) -> dict:
         return isinstance(a, fx.Node) and block_of(a) != key
 
     for i, n in enumerate(block):
+        args = [identity_root(a) for a in n.args]      # a stream read through nn.Identity or a cast is the stream
         if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
-            operands = [j for j, a in enumerate(n.args) if outside(a)]
+            operands = [j for j, a in enumerate(args) if outside(a)]
             if len(operands) == 1:
-                found[i, operands[0]] = n.args[operands[0]]
+                found[i, operands[0]] = args[operands[0]]
         elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update" \
-                and n.args and outside(n.args[0]):
-            found[i, 0] = n.args[0]
+                and args and outside(args[0]):
+            found[i, 0] = args[0]
     return found
 
 
@@ -3687,16 +3773,43 @@ def _check_stacks(outside: Mapping[str, frozenset[str]], models: list[nn.Module]
                                     f"blocks: {blocks})")
 
 
-def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[str]]:
+def _child_graphs(gm: fx.GraphModule, model: nn.Module, prefix: str) -> dict[str, tuple]:
+    """The `_block_graph` of each child of ``model``'s container ``prefix`` that its concrete trace ``gm`` executes."""
+    children, found = dict(model.get_submodule(prefix).named_children()), {}
+    buffers = {name for name, _ in model.named_buffers(remove_duplicate=False)}
+    for node in gm.graph.nodes:
+        child = next((name for path in module_paths(node)
+                      if (name := stack_block(prefix, frozenset(), path)) in children), None)
+        if child is not None:
+            found.setdefault(child, []).append(node)
+    return {child: _block_graph(gm, child_path(prefix, child), nodes, buffers) for child, nodes in found.items()}
+
+
+def _renumbered(base: nn.Module, deeper: nn.Module, name: str) -> str:
+    """Why ``deeper`` lacks ``base``'s parameter ``name``, where a module that grew holds another child at its place."""
+    parts, held = name.split("."), dict(deeper.named_modules(remove_duplicate=False))
+    for i in range(1, len(parts)):
+        prefix, child = ".".join(parts[:i - 1]), parts[i - 1]
+        if child_path(prefix, child) not in held:       # the paths part before any container grew
+            return ""
+        if len(list(held[prefix].children())) > len(list(base.get_submodule(prefix).children())):
+            return (f": module {prefix!r} grew and its child {child!r} is not the base build's (it has no "
+                    f"{'.'.join(parts[i:])!r}): put each repeated run in its own container module")
+    return ""
+
+
+def repeated_blocks(base: nn.Module, deeper: nn.Module, concrete: Callable) -> dict[str, frozenset[str]]:
     """The stacks a deeper build repeats, as `Traced.stack_outside`: each parameter it adds over ``base`` lies in a new
     child of a module both builds have (the stack's container, "" for the root), paired by structure with the one
-    parameter-owning child of the base container that executes the same operations, whatever its attribute names
-    (`_block_graph`; a child that does not trace alone pairs with none); the container's other children and own
-    tensors are not blocks. Empty when the builds have the same parameters (a width axis)."""
+    child of the base container that executes the same operations, whatever its attribute names (`_block_graph` on
+    the builds' traces ``concrete(model)``); the container's other children (a distinct first block among them) and
+    own tensors are not blocks. Empty when the builds have the same parameters (a width axis)."""
     old = {name for name, _ in base.named_parameters(remove_duplicate=False)}
     new = {name for name, _ in deeper.named_parameters(remove_duplicate=False)}
     if old - new:
-        raise FrontendError(f"a build lacks parameters of the base build: {sorted(old - new)[:3]}")
+        lacking = sorted(old - new)
+        raise FrontendError(f"a build lacks parameters of the base build: {lacking[:3]}"
+                            + _renumbered(base, deeper, lacking[0]))
     modules = {name for name, _ in base.named_modules(remove_duplicate=False)}
     added = {}
     for name in sorted(new - old):
@@ -3708,34 +3821,42 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
     found = {}
     for prefix, children in added.items():
         container = base.get_submodule(prefix)
-        blocks, untraced = {}, []
-        for child, module in container.named_children():
-            if next(module.parameters(), None) is not None:
-                try:
-                    blocks[child] = _block_graph(module)
-                except FrontendError:
-                    untraced.append(child)
+        blocks = _child_graphs(concrete(base), base, prefix)
+        deep = _child_graphs(concrete(deeper), deeper, prefix)
         paired = {}
         for child in sorted(children):
-            signature, _ = _block_graph(deeper.get_submodule(child_path(prefix, child)))
-            pairs = [block for block, (graph, _) in blocks.items() if graph == signature]
+            if child not in deep:
+                raise FrontendError(f"stack {prefix!r}: the forward does not execute added block {child!r}")
+            pairs = [block for block, (graph, _) in blocks.items() if graph == deep[child][0]]
             if len(pairs) > 1:
                 raise FrontendError(f"stack {prefix!r}: trace one block per stack (added block {child!r} pairs "
                                     f"ambiguously with base blocks {pairs})")
             if not pairs:
                 raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
-                                    f"block ({child!r} pairs with none of {sorted(blocks)}; children that do not "
-                                    f"trace alone pair with none: {untraced})")
+                                    f"block ({child!r} pairs with none of {sorted(blocks)}): the base build lacks one "
+                                    "repeated block (after a distinct first block, count only the repeated ones)")
             paired.setdefault(pairs[0], []).append(child)
         if len(paired) > 1:
             raise FrontendError(f"module {prefix!r} holds the blocks of {len(paired)} stacks (added blocks pair with "
                                 f"{paired}): put each stack in its own container module")
         (block,) = paired
         found[prefix] = (frozenset(name for name, _ in container.named_children()) - {block}) | _own_tensors(container)
-        for name, module in deeper.get_submodule(prefix).named_children():
+        for model in (base, deeper):
+            named = [(name, parameter_identity(parameter), stack_block(prefix, found[prefix], name))
+                     for name, parameter in model.named_parameters(remove_duplicate=False)]
+            outside = {identity for _, identity, owner in named if owner is None}
+            owners = {}
+            for name, identity, owner in named:
+                if owner is None:
+                    continue
+                if identity in outside:
+                    raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared outside the repeated stack")
+                if owners.setdefault(identity, owner) != owner:
+                    raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared between repeated blocks")
+        for name, _ in deeper.get_submodule(prefix).named_children():
             if name in found[prefix]:
                 continue
-            graph, names = _block_graph(module)
+            graph, names = deep.get(name, ((), ()))
             if graph != blocks[block][0]:
                 raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
                                     "block")
@@ -3743,85 +3864,132 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
                 raise FrontendError(f"stack {prefix!r}: block {name!r} executes the same operations as base block "
                                     f"{block!r} on differently named attributes ({names} for {blocks[block][1]}); "
                                     "engine names are block-relative paths, so a stack's blocks name them alike")
-        for model in (base, deeper):
-            named = [(name, parameter_identity(parameter), stack_block(prefix, found[prefix], name))
-                     for name, parameter in model.named_parameters(remove_duplicate=False)]
-            outside = {identity for _, identity, block in named if block is None}
-            owners = {}
-            for name, identity, block in named:
-                if block is None:
-                    continue
-                if identity in outside:
-                    raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared outside the repeated stack")
-                if owners.setdefault(identity, block) != block:
-                    raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared between repeated blocks")
     return found
 
 
-def _check_stack_connections(base, deeper, outside):
-    """Collapse sequential block calls and compare the surrounding connections and returns; each stack's blocks in the
-    deeper build's execution order."""
+def _node_operands(node: fx.Node) -> list[fx.Node]:
+    """``node``'s node arguments in argument order, repeats kept (equal block structures list them alike)."""
+    found = []
+    fx.map_arg((node.args, node.kwargs), found.append)
+    return found
+
+
+def _check_stack_connections(base, deeper, outside, concrete):
+    """Each stack's blocks in the deeper build's execution order, checked on the builds' traces ``concrete(model)``:
+    a block reads its predecessor's one output where the first block reads the stream entering the stack, and
+    otherwise the very nodes the first block reads; only the last block's output leaves the stack; and the deeper
+    build with every stack collapsed to its first block is the base build."""
     signatures, order = [], {}
     for model in (base, deeper):
-        members = {prefix: [child_path(prefix, name) for name, _ in model.get_submodule(prefix).named_children()
-                            if name not in others] for prefix, others in outside.items()}
-        try:
-            leaves = tuple(path for paths in members.values() for path in paths)
-            graph = _fx_trace(copy.deepcopy(model), leaf_modules=leaves).graph
-        except Exception as exc:
-            raise FrontendError(f"stacks {sorted(outside)!r}: cannot validate sequential connections: {exc}") from exc
+        gm = concrete(model)
+        tensors = {name for name, _ in (*model.named_parameters(remove_duplicate=False),
+                                        *model.named_buffers(remove_duplicate=False))}
+        blocks = _blocks(gm.graph.nodes, lambda n: node_block(n, outside))
+        stands = {}         # a later block's node -> the first block's node at its place
         for prefix in sorted(outside):
-            blocks = [node for node in graph.nodes if node.op == "call_module" and node.target in members[prefix]]
-            if len(blocks) != len(members[prefix]) or {node.target for node in blocks} != set(members[prefix]):
-                raise FrontendError(f"stack {prefix!r}: blocks must execute once in sequential order")
-            for previous, current in zip(blocks, blocks[1:]):
-                if (current.args != (previous, *blocks[0].args[1:]) or current.kwargs != blocks[0].kwargs
-                        or set(previous.users) != {current}):
-                    raise FrontendError(f"stack {prefix!r}: repeated block connections are not sequential")
-            order[prefix] = tuple(stack_block(prefix, outside[prefix], node.target) for node in blocks)
-            first, last = blocks[0], blocks[-1]
-            last.replace_all_uses_with(first)
-            for node in reversed(blocks[1:]):
-                graph.erase_node(node)
-            first.target = prefix
-        indices = {node: i for i, node in enumerate(graph.nodes)}
-        signatures.append(tuple((node.op, node.target,
-                                 fx.map_arg(node.args, lambda value: ("node", indices[value])),
-                                 fx.map_arg(node.kwargs, lambda value: ("node", indices[value])))
-                                for node in graph.nodes))
-    if signatures[0] != signatures[1]:
+            members = {name for name, _ in model.get_submodule(prefix).named_children() if name not in outside[prefix]}
+            chain = [key for key in blocks if key[0] == prefix]
+            if {key[1] for key in chain} != members:
+                raise FrontendError(f"stack {prefix!r}: blocks must execute once in sequential order (the forward "
+                                    f"executes {[key[1] for key in chain]} of {sorted(members)})")
+            first, entries, shared = blocks[chain[0]], set(), set()
+            for previous, current in zip(chain, chain[1:]):
+                block = blocks[current]
+                if len(block) != len(first):
+                    raise FrontendError(f"stack {prefix!r}: block {current[1]!r} differs in structure from block "
+                                        f"{chain[0][1]!r}")
+                refusal = f"stack {prefix!r}: repeated block connections are not sequential: block {current[1]!r} "
+                carried = set()
+                for node, twin in zip(block, first):
+                    for read, entry in zip(_node_operands(node), _node_operands(twin)):
+                        source = node_block(read, outside)
+                        if read is entry:
+                            shared.add(read)
+                        if source == current or read is entry:
+                            continue
+                        if source == previous:
+                            carried.add(read)
+                            entries.add(entry)
+                        elif source is not None and source[0] == prefix:
+                            raise FrontendError(f"{refusal}reads block {source[1]!r}, not only its predecessor "
+                                                f"{previous[1]!r}")
+                        else:
+                            via = " (computed outside the blocks from an earlier block's output)" if _reads(
+                                read, {n for key in chain for n in blocks[key]}) else ""
+                            raise FrontendError(
+                                f"{refusal}reads {read.name}{via} where block {chain[0][1]!r} reads {entry.name}: "
+                                "a tensor per block from outside the stack (a U-Net skip) has no depth rule")
+                if len(carried) != 1 or len(entries) != 1:
+                    raise FrontendError(f"{refusal}reads {sorted(n.name for n in carried)} of its predecessor "
+                                        f"{previous[1]!r} where block {chain[0][1]!r} reads "
+                                        f"{sorted(n.name for n in entries)} (one value, the stream, is carried)")
+                leak = next(((n, user) for n in blocks[previous] for user in n.users
+                             if node_block(user, outside) not in (previous, current)), None)
+                if leak is not None:
+                    raise FrontendError(
+                        f"stack {prefix!r}: repeated block connections are not sequential: {leak[0].name} of block "
+                        f"{previous[1]!r} is read by {leak[1].name} outside the next block: only the last block's "
+                        "output leaves a stack")
+                stands.update(zip(block, first))
+            both = {identity_root(n) for n in entries} & {identity_root(n) for n in shared}
+            if both:
+                raise FrontendError(f"stack {prefix!r}: block {chain[0][1]!r} reads {sorted(n.name for n in both)} as "
+                                    "both the stream entering the stack and a tensor every block reads, which one "
+                                    "traced block cannot tell apart")
+            order[prefix] = tuple(key[1] for key in chain)
+        kept = [node for node in gm.graph.nodes if node not in stands]
+        indices = {node: i for i, node in enumerate(kept)}
+
+        def target(node):
+            if node.op == "get_attr" and node.target not in tensors:      # a constant the trace lifted: fx numbers it
+                return _encoded(_fetch(gm, node.target), None)
+            member = node_block(node, outside)
+            if member is not None and isinstance(node.target, str) and node.target.startswith(child_path(*member)):
+                return member[0] + ":" + node.target[len(child_path(*member)):]
+            return node.target
+
+        signatures.append([(node.name, (node.op, target(node),
+                                        *(_encoded(value, lambda n: ("node", indices[stands.get(n, n)]))
+                                          for value in (node.args, node.kwargs)))) for node in kept])
+    differs = next((name for (name, one), (_, other) in zip(*signatures) if one != other), None)
+    if differs is not None or len(signatures[0]) != len(signatures[1]):
         raise FrontendError(f"stacks {sorted(outside)!r}: deeper connections or returns differ from sequential "
-                            "stacking")
+                            f"stacking (at {differs or 'the end of the forward'})")
     return order
 
 
-def _block_graph(module: nn.Module) -> tuple[tuple, tuple]:
-    """(signature, names): the executed operations, retaining constants but excluding parameter values, with each
-    parameter, buffer and submodule bound by its first-use position (shared parameters share one); and the attribute
-    paths at those positions. Equal signatures mean the same computation whatever the attribute names."""
-    try:
-        gm = _fx_trace(module)
-    except Exception as exc:
-        raise FrontendError(f"block {type(module).__name__}: cannot compare executed graph: {exc}") from exc
-    indices = {node: k for k, node in enumerate(gm.graph.nodes)}
+def _fetch(root: nn.Module, target: str):
+    """The attribute of ``root`` at dotted path ``target``."""
+    return functools.reduce(getattr, target.split("."), root)
 
-    def encode(value):
-        if isinstance(value, fx.Node):
-            return ("node", indices[value])
-        if isinstance(value, torch.Tensor):
-            return (str(value.dtype), tuple(value.shape), value.detach().cpu().tolist())
-        if isinstance(value, slice):
-            return ("slice", encode(value.start), encode(value.stop), encode(value.step))
-        if isinstance(value, (tuple, list)):
-            return tuple(encode(item) for item in value)
-        if isinstance(value, dict):
-            return tuple((key, encode(item)) for key, item in sorted(value.items()))
-        return value
 
+def _encoded(value, node: Callable | None):
+    """An fx argument or attribute as a comparable key: a node by ``node``, a tensor by dtype, shape and values."""
+    if isinstance(value, fx.Node):
+        return node(value)
+    if isinstance(value, torch.Tensor):
+        return (str(value.dtype), tuple(value.shape), value.detach().cpu().tolist())
+    if isinstance(value, slice):
+        return ("slice", *(_encoded(part, node) for part in (value.start, value.stop, value.step)))
+    if isinstance(value, (tuple, list)):
+        return tuple(_encoded(item, node) for item in value)
+    if isinstance(value, dict):
+        return tuple((key, _encoded(item, node)) for key, item in sorted(value.items()))
+    return value
+
+
+def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) -> tuple[tuple, tuple]:
+    """(signature, names) of the block at module ``path``, from its ``nodes`` in the model's concrete trace ``gm``
+    (``buffers``: the model's own): the executed operations, retaining constants but excluding parameter values, with
+    each parameter, buffer and submodule bound by its first-use position (shared parameters share one) and each node
+    read from outside the block marked as such; and the block-relative attribute paths at those positions. Equal
+    signatures mean the same computation of the same outside reads whatever the attribute names."""
+    indices = {node: k for k, node in enumerate(nodes)}
     parameters = dict(gm.named_parameters(remove_duplicate=False))
     paths = {}
     for name, parameter in parameters.items():
-        paths.setdefault(parameter_identity(parameter), []).append(name)
+        if name.startswith(path + "."):
+            paths.setdefault(parameter_identity(parameter), []).append(name[len(path) + 1:])
     slots, names = {}, []
 
     def slot(key, bound) -> int:
@@ -3830,29 +3998,38 @@ def _block_graph(module: nn.Module) -> tuple[tuple, tuple]:
             names.append(bound)
         return slots[key]
 
-    def bind(name: str) -> tuple:
-        parameter = parameters[name]
+    def encode(value):      # a node of the block by its place; which outside node is read, `_check_stack_connections`
+        return _encoded(value, lambda n: ("node", indices[n]) if n in indices else ("outside",))
+
+    def bind(parameter) -> tuple:
         identity = parameter_identity(parameter)
-        return (slot(("parameter", identity), tuple(paths[identity])), tuple(parameter.shape), parameter.stride(),
-                str(parameter.dtype), parameter.requires_grad)
+        return (slot(("parameter", identity), tuple(paths.get(identity, ()))), tuple(parameter.shape),
+                parameter.stride(), str(parameter.dtype), parameter.requires_grad)
+
+    def relative(target: str) -> str:
+        return target[len(path) + 1:] if (target + ".").startswith(path + ".") else target
 
     result = []
-    for node in gm.graph.nodes:
+    for node in nodes:
         target = node.target
-        if node.op == "get_attr":
-            # a tensor fx made (a traced constant) is not the user's attribute: compared by value, named by none
-            named = target if target in dict(module.named_buffers(remove_duplicate=False)) else None
-            target = ("parameter", *bind(target)) if target in parameters else (
-                "tensor", slot(("tensor", target), named), encode(gm.get_buffer(target)))
+        if node.op == "get_attr" and target in parameters:
+            target = ("parameter", *bind(parameters[target]))
+        elif node.op == "get_attr":
+            # a tensor the trace lifted (a constant) is not the user's attribute: compared by value, named by none
+            named = relative(target) if target in buffers else None
+            target = ("tensor", slot(("tensor", target), named), _encoded(_fetch(gm, target), None))
         elif node.op == "call_module":
             child = gm.get_submodule(target)
-            buffers = tuple((name, tuple(value.shape), str(value.dtype))
-                            for name, value in child.named_buffers())
-            target = (slot(("module", target), target), type(child),
-                      encode({key: value for key, value in vars(child).items() if not key.startswith("_")}), buffers,
-                      tuple((name, *bind(f"{node.target}.{name}"))
-                            for name, _ in child.named_parameters(remove_duplicate=False)))
-        result.append((node.op, target, encode(node.args), encode(node.kwargs)))
+            held = tuple((name, tuple(value.shape), str(value.dtype)) for name, value in child.named_buffers())
+            target = (slot(("module", target), relative(target)), type(child),
+                      _encoded({key: value for key, value in vars(child).items() if not key.startswith("_")}, None),
+                      held, tuple((name, *bind(parameter))
+                                  for name, parameter in child.named_parameters(remove_duplicate=False)))
+        args, kwargs = node.args, node.kwargs
+        if target is torch._assert:     # its message names the trace's proxies, not the computation
+            args = args[:1]
+            kwargs = {key: value for key, value in kwargs.items() if key != "message"}
+        result.append((node.op, target, encode(args), encode(kwargs)))
     return tuple(result), tuple(names)
 
 
@@ -3955,6 +4132,7 @@ class _Builder:
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
         self.current_stack: str | None = None
+        self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible), softmax applies
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.unscaled: list[tuple] = []            # `Unscaled`'s (where, the nodes reading it, law)
@@ -4096,7 +4274,10 @@ class _Builder:
         """The engine dim for an axis with these sizes in each build (base first)."""
         if sizes in self.dims:
             return self.dims[sizes]
-        exps = self.exponents(sizes)
+        try:
+            exps = self.exponents(sizes)
+        except FrontendError as error:
+            raise FrontendError(f"{error}{self.split_blocks(sizes)}") from error
         stem = f"n{sizes[0]}" if exps else f"f{sizes[0]}"
         name, i = stem, 1
         while name in self.g.dims:
@@ -4112,6 +4293,30 @@ class _Builder:
                 bounds.append(((sizes[at] - 1) / ratio, (sizes[at] + 1) / ratio))
         self.traced.base_bounds[name] = (max(lo for lo, _ in bounds), min(hi for _, hi in bounds))
         return d
+
+    def split_blocks(self, sizes: tuple[int, ...]) -> str:
+        """Why an axis of the current node with these ``sizes`` is refused where every read of it splits it into blocks
+        (a fused projection's rows): which block is no power law, else that the blocks need a dim of their sum."""
+        if self.current_node not in self.groups:
+            return ""
+        node = self.groups[self.current_node][0]
+        users = list(node.users)
+        if not users or any(op_key(user) not in {"split", "chunk", "tensor_split"} for user in users):
+            return ""
+        # each build's block sizes along an axis of ``sizes`` its pieces tile
+        blocks = {tuple(tuple(piece.shape[k] for piece in r[user.name]) for r in self.records)
+                  for user in users for k in range(len(self.shapes(node)[0])) if self.sizes(node, k) == sizes}
+        blocks = {b for b in blocks if len(b[0]) > 1 and tuple(map(sum, b)) == sizes}
+        if len(blocks) != 1:
+            return ""
+        blocks = list(zip(*blocks.pop()))
+        for k, block in enumerate(blocks):
+            try:
+                self.exponents(block)
+            except FrontendError:
+                return f"; it is read split into blocks {blocks}, and block {k} is no power law either"
+        return (f"; it is read split into blocks {blocks}, each a power law: blocks of different growth (a fused "
+                "projection) need a dim of their sum, which the engine does not have")
 
     def factor(self, *values: float) -> Mono:
         return Mono.from_dict(self.exponents(values))
@@ -4307,7 +4512,7 @@ class _Builder:
         if not isinstance(arg, fx.Node):
             return arg
         prefix = self.current_stack
-        if prefix is not None and self.stream_input.get(prefix) == arg.name:
+        if prefix is not None and self.stream_input.get(prefix) == identity_root(arg).name:
             return self.streams[prefix]
         return self.values[arg.name]
 
@@ -4769,29 +4974,26 @@ class _Builder:
             tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor", base_factor=law["factor"])
         return replace(x, tensor=tensor)
 
-    def handles_layout(self, n1, target: str, operands, tensors, physical, token_order: bool) -> bool:
-        """Whether node ``n1`` acts on its inputs' physical (executor-order) layouts (`LAYOUT_OPS`)."""
+    def handles_layout(self, n1, target: str, physical) -> bool:
+        """Whether node ``n1`` acts on its inputs' physical (executor-order) layouts (`LAYOUT_NAMES`)."""
         if n1.op == "output":
             return True
-        called = n1.op in ("call_function", "call_method")
         trailing = bool(physical) and all(value.axes[-1].role == "feat" for value in physical)
-        for needs, ops_of in LAYOUT_OPS.items():
-            if needs is Layout.TOKEN_ORDER and not token_order or needs is Layout.TRAILING_FEAT and not trailing:
-                continue
-            if called and target in ops_of.names or n1.target in ops_of.targets or op_key(n1) in ops_of.keys:
-                return True
-        if n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target) \
-                or _is_interpolate_target(n1.target):
-            return True
-        if op_key(n1) in ("add", *SUBTRACTIONS) and (len(tensors) == 2 and physical and all(
-                value.axes == physical[0].axes for value in tensors)
-                or any(isinstance(value, Value) and value.kind == "const" for value in operands)):
-            return True      # same layouts, or a fixed table added (`add_table`)
-        return False
+        return (n1.op in ("call_function", "call_method") and target in LAYOUT_NAMES or n1.target in LAYOUT_TARGETS
+                or op_key(n1) in LAYOUT_KEYS or trailing and n1.target in TRAILING_FEATURE_TARGETS
+                or n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target)
+                or _is_interpolate_target(n1.target))
 
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS:
             raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
+        if op_key(n1) in RANDOM_DRAWS:
+            return self.random_draw(n1)
+        if op_key(n1) in SORTS | {"topk"}:      # a top-k here is no dispatch (`topk_dispatch.off_members`)
+            raise self.selection_refusal(n1)
+        if op_key(n1) in INDEX_READS | INDEX_WRITES and self.indexed_by_data(n1):
+            raise FrontendError(f"{n1.name}: {op_key(n1)} at an integer input's values is a data-dependent gather or "
+                                "scatter (e.g. message passing over an edge-list input), which no primitive models")
         operands = []
         fx.map_arg((n1.args, n1.kwargs), lambda node: operands.append(self.values.get(node.name)))
         if n1.op != "output" and any(isinstance(value, Value) and value.kind == "objective" for value in operands):
@@ -4801,8 +5003,7 @@ class _Builder:
         physical = [value for value in tensors if value.physical_axes is not None]
         target = getattr(n1.target, "__name__", str(n1.target))
         entrywise = (n1.target in ACTIVATION_FUNCTIONS or n1.target in ACTIVATION_METHODS
-                     or n1.target in (operator.neg, torch.neg)
-                     or target in {"neg", "clone"} or n1.op == "call_method" and target in IDENTITY_METHODS)
+                     or n1.op == "call_method" and target in IDENTITY_METHODS)
         if n1.op == "call_module":
             entrywise = kind_of(self.modules[0][n1.target]) in ACTIVATION_MODULES or all(
                 isinstance(modules[n1.target], nn.Dropout) and (modules[n1.target].p == 0
@@ -4814,7 +5015,7 @@ class _Builder:
                 for axis in value.axes if axis.role == role)
             and len(value.axes) > 1 and value.axes[0].role == "batch" and value.axes[1].role == "pos"
             and value.axes[-1].role == "feat" for value in physical)
-        handles_layout = self.handles_layout(n1, target, operands, tensors, physical, token_order)
+        handles_layout = self.handles_layout(n1, target, physical)
         if target == "dropout" and n1.op == "call_function":
             entrywise = entrywise or all(rate == 0 for rate in self.literal(n1, 1, "p", 0.5))
         if physical and not token_order and target == "repeat_interleave":
@@ -4853,7 +5054,7 @@ class _Builder:
                 raise FrontendError("module outputs must be tensors, a traced objective only the first")
             for k, ((item, _), value) in enumerate(zip(returned, values)):
                 read = value.loss_roles()
-                # a node returned more than once or a tuple value gets no roles, so module conformance raises
+                # a node returned more than once, a tuple value or a batch mean gets no roles: module conformance raises
                 single = isinstance(item, torch.fx.Node) and sum(other is item for other, _ in returned) == 1
                 if single and read is not None:
                     self.traced.loss_roles[item.name] = read
@@ -4865,6 +5066,12 @@ class _Builder:
             self.g.loss(values[0].tensor, self.boundary_objective(values[0]))
             if values[0].kind == "objective":
                 self.traced.objective_reduction = values[0].objective.batch
+            if len(values) > 1:
+                self.g.stated.append(Stated(
+                    "first return is the loss",
+                    f"of the {len(values)} returned tensors only the first is a loss input; the others are returned "
+                    "values the derivation does not differentiate (a loss returned in parts, e.g. a VAE's "
+                    "(reconstruction, KL), keeps only its first part: return the summed loss)"))
             return None
         if op == "get_attr":
             if n1.target in self.params[0]:
@@ -4896,6 +5103,8 @@ class _Builder:
             return Value(None, [], "const")   # values independent of the operands', e.g. new_ones, torch.ones(n)
         integer = any(v.kind == "ids" and ops.ENCODINGS[v.encoding].from_ids for v in values)
         feature_map = any(v.kind == "feature_map" for v in values)
+        if scalars and op_key(n1) in RELABELS and not r1.is_floating_point() and (ids := self.relabel(n1)):
+            return ids
         if scalars and all(v.kind in ("const", "ids", "feature_map") for v in values) and (
                 feature_map or integer and any(v.kind == "const" for v in values)):
             return Value(None, [], "feature_map")
@@ -4912,7 +5121,7 @@ class _Builder:
                                     "frozen at the traced batch size")
             return Value(None, [], "const")
         if not operand_nodes and isinstance(r1, torch.Tensor) and n1.target is not torch.arange \
-                and n1.target not in RANDOM_OPS:
+                and op_key(n1) not in RANDOM_DRAWS:
             return Value(None, [], "const")   # a tensor literal, e.g. torch.tensor(2)
         if not isinstance(r1, torch.Tensor):
             # Metadata reads from parameters and activations are Python-side values, not scale operations.
@@ -5227,8 +5436,10 @@ class _Builder:
                 return current
             if current.name not in values:
                 source = self.values.get(current.name)
-                if current.op in ("placeholder", "get_attr"):
-                    data = current.op == "placeholder" and getattr(source, "kind", None) in ("ids", "feature_map")
+                drawn = op_key(current) in RANDOM_DRAWS
+                if current.op in ("placeholder", "get_attr") or drawn:
+                    data = (current.op == "placeholder" or drawn) and getattr(source, "kind", None) in (
+                        "ids", "feature_map")
                     base, own = (record[current.name] for record in (self.exact_records[0], self.exact_records[k]))
                     values[current.name] = base if data and base.shape == own.shape else own
                 else:
@@ -5376,15 +5587,113 @@ class _Builder:
                              source_extent=("input", n.name, k) if role != "feat" else None))
         if not self.records[0][n.name].is_floating_point():
             return Value(None, axes, "ids")
+        return self.data_value(n.name, axes)
+
+    def data_value(self, name: str, axes: list[Axis]) -> Value:
+        """Floating data of these axes: a per-sample scalar without feature or position axes, else a dense input."""
         roles = [axis.role for axis in axes]
         if not {"feat", "pos"} & set(roles):
             return Value(None, axes, "feature_map")    # a per-sample scalar (a diffusion timestep), read as features
-        value = Value(self.g.input(n.name, self.feat_dims(axes), encoding=DENSE), axes)
+        value = Value(self.g.input(name, self.feat_dims(axes), encoding=DENSE), axes)
         if roles != ["batch", "feat"]:
             value.tensor.layout = self.input_layout(value.tensor, axes)
             if not self.standard_layout(value):
                 value.physical_axes = [axis.role for axis in axes]
         return value
+
+    def random_draw(self, n1) -> Value:
+        """A draw in the forward independent of the parameters and the data is data: a standard-normal draw (e.g.
+        reparameterisation noise) or a per-sample uniform draw (e.g. a label-drop coin) is an input of its traced
+        axes, which the graph check feeds the module's draw (`_ReplayedDraws`). Masks and index draws are refused."""
+        key = op_key(n1)
+        if key not in DATA_DRAWS:
+            raise FrontendError(f"{n1.name}: {key} is a random draw the engine does not read as data (it reads "
+                                "standard-normal noise, randn / randn_like / normal_, and per-sample uniform draws); "
+                                f"{HAND_WRITTEN_MASK}; any other draw needs a rule the engine does not have: pass it as "
+                                "an input")
+        if (stack := self.stack_of(n1)) is not None:
+            raise FrontendError(f"{n1.name}: {key} draws inside a repeated block of stack {stack!r}: a fresh draw in "
+                                "every block, which one data input read by every block does not model; draw it outside "
+                                f"the stack or pass one noise input per block ({HAND_WRITTEN_MASK})")
+        if key == "normal_" and any(value != default for value, default in zip(
+                (self.literal(n1, 1, "mean", 0.0)[0], self.literal(n1, 2, "std", 1.0)[0]), (0.0, 1.0))):
+            raise FrontendError(f"{n1.name}: normal_ with a mean or std other than (0, 1); draw standard-normal noise "
+                                "and scale or shift it")
+        axes = self.drawn_axes(n1, key)
+        if key in UNIFORM_DRAWS and {"feat", "pos"} & {axis.role for axis in axes}:
+            raise FrontendError(f"{n1.name}: {key} draws uniform features on [0, 1): their mean 1/2 is not the "
+                                "sign-symmetric law a dense input is read with; draw centred noise (torch.randn_like)")
+        return self.data_value(n1.name, axes)
+
+    def drawn_axes(self, n1, key: str) -> list[Axis]:
+        """The axes of a draw: its like-tensor's (``randn_like(x)``, ``torch.zeros_like(x).normal_()``), or those its
+        sizes read from traced tensors (``randn(x.shape)``, ``rand(x.shape[0])``)."""
+        source = n1.args[0] if n1.args else n1.kwargs.get("input")
+        if key == "normal_":
+            fresh = isinstance(source, fx.Node) and (op_key(source) or "").endswith("_like") \
+                and op_key(source) in VALUE_FREE and len(source.users) == 1
+            if not fresh:
+                raise FrontendError(f"{n1.name}: normal_ overwrites a tensor that is not a fresh *_like one read only "
+                                    "by it; write torch.randn_like(x)")
+            source = source.args[0]
+        if key.endswith("_like") or key == "normal_":
+            axes = self.axes_of(source)
+            if axes is None:
+                raise FrontendError(f"{n1.name}: {key} of a tensor that is not traced data or an activation")
+        else:
+            sizes = n1.args or (n1.kwargs.get("size"),)
+            axes = self.shape_axes(sizes[0]) if len(sizes) == 1 else None
+            if axes is None:
+                extents = sizes[0] if len(sizes) == 1 and isinstance(sizes[0], (tuple, list)) else sizes
+                axes = [self.read_axis(extent) for extent in extents]
+            if None in axes:
+                raise FrontendError(f"{n1.name}: {key} sizes that are not read from traced tensors' shapes (e.g. "
+                                    "a literal) give no axis roles; write torch.randn_like(x) or torch.randn(x.shape)"
+                                    + (f" ({HAND_WRITTEN_MASK})" if key in UNIFORM_DRAWS else ""))
+        if any(axis.merged or axis.keys or axis.keys is None for axis in axes):
+            raise FrontendError(f"{n1.name}: {key} over flattened axes or pairwise scores' keys is not modelled")
+        return list(axes)
+
+    def indexed_by_data(self, n1) -> bool:
+        """Whether ``n1`` reads or writes activations (not a parameter or a fixed table: a lookup) at integer data."""
+        nodes = []
+        fx.map_arg((n1.args, n1.kwargs), nodes.append)
+        kinds = [getattr(self.values.get(node.name), "kind", None) for node in nodes]
+
+        def data(node, kind) -> bool:        # token ids, or integers computed from them
+            return kind == "ids" and self.values[node.name].encoding == ONE_HOT or kind == "feature_map" \
+                and not self.records[0][node.name].is_floating_point()
+        return "float" in kinds and any(map(data, nodes, kinds))
+
+    def selection_refusal(self, n1) -> FrontendError:
+        """A sort (a data-dependent permutation) or a top-k off a linear map's output axis, named as expert-choice
+        routing where it selects over a token axis (or one flattening tokens) and its result gates or gathers expert computations
+        (`routes_experts`)."""
+        key, source = op_key(n1), node_argument(n1, "input", 0)
+        sort = (f"{key} gives " + ("the indices of " if key == "argsort" else "") + "a data-dependent permutation of "
+                "entries along an axis, which no primitive models")
+        found = off_members(n1, self.records[0])
+        axis = self.values[source.name].axes[found[1]] if found else None
+        tokens = axis is not None and "pos" in (p.role for p, _ in axis.merged or ((axis, None),))
+        if tokens and routes_experts(n1, found[0]):
+            scores = "" if key == "topk" else f"{key} of a router's scores over the token axis per expert: "
+            return FrontendError(f"{n1.name}: {scores}{EXPERT_CHOICE}" + ("" if key == "topk" else f"; {sort}"))
+        if key == "topk":
+            return FrontendError(f"{n1.name}: {NOT_ROUTING}")
+        return FrontendError(f"{n1.name}: {sort}")
+
+    def relabel(self, n1) -> Value | None:
+        """``where`` / ``masked_fill`` of token ids by a fixed id at entries a data condition chooses (e.g. a label drop
+        to a null class), or a clamp to constant bounds: new ids of the same axes, an input independent of the
+        parameters. None for anything else."""
+        nodes = [node for node in (*n1.args, *n1.kwargs.values()) if isinstance(node, fx.Node)]
+        ids = [node for node in nodes if getattr(self.values.get(node.name), "kind", None) == "ids"]
+        if len(ids) != 1 or self.values[ids[0].name].encoding != ONE_HOT or self.values[ids[0].name].rolled \
+                or any(getattr(self.values.get(node.name), "kind", None) not in ("const", "feature_map")
+                       for node in nodes if node not in ids) \
+                or self.shapes(n1) != self.shapes(ids[0]):
+            return None
+        return Value(None, list(self.values[ids[0].name].axes), "ids")
 
     # ----- modules ------------------------------------------------------------------------------
     def call_module(self, n) -> Value:
@@ -5402,6 +5711,8 @@ class _Builder:
                 reason = EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE
                 raise FrontendError(f"{path}: {reason}")
             x = self.feature_input(n.args[0])
+        if all(returns_input(modules[path]) for modules in self.modules):
+            return x            # no op of its own: a stream read through it stays the stream (`identity_root`)
         return rule(self, n, x, mod, path)
 
     def check_reads(self) -> None:
@@ -5525,6 +5836,8 @@ class _Builder:
         """`nn.ConvNd`, grouped or not."""
         rank, kind = len(mod.kernel_size), type(mod).__name__
         roles = ("batch", "feat") + ("pos",) * rank
+        if len(x.axes) > 1 and x.axes[1].role == "pos":
+            raise FrontendError(TOKEN_MIXING.format(f"{n.name}: {kind} with a position axis as its channels"))
         if tuple(axis.role for axis in x.axes) != roles:
             raise FrontendError(f"{n.name}: {kind} requires batch, channel, and {rank} spatial axes")
         if x.physical_axes is None and x.storage_axes != roles:     # e.g. tokens transposed to channels-first
@@ -5707,6 +6020,24 @@ class _Builder:
         return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
                                              "coordinate")
 
+    def score_mask(self, n, x: Value, mask, fills: tuple, true_means_visible: bool) -> Value:
+        """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (the fill may be the
+        dtype's lowest value: exp underflows to 0 as at -inf in a row keeping a key, and `attention_mask` refuses a row
+        keeping none), read only by softmaxes over the last (key) axis: their attention mask (`softmax`), so ``x``
+        passes through unchanged to them. Contract limit: a visible score exactly equal to the lowest value ties
+        with the finite fill in native softmax, which the engine's zero mass for hidden keys does not follow."""
+        lowest = torch.finfo(self.records[0][n.name].dtype).min
+        readers = [user.name for user in n.users if op_key(user) != "softmax"
+                   or not isinstance(dim := node_argument(user, "dim", 1), int) or dim % len(x.axes) != len(x.axes) - 1]
+        fills = {float(fill) for fill in fills}
+        if x.kind != "float" or fills - {float("-inf"), lowest} or readers or self.val(mask).kind != "const" \
+                or not self.fixed_reads(mask):
+            raise FrontendError(f"{n.name}: {op_key(n)} of a computed tensor is modelled only as a fixed attention "
+                                "mask: a fixed table filling scores with -inf, read only by softmaxes over their last "
+                                f"(key) axis (fills {sorted(fills)}, other readers {readers})")
+        self.score_masks[n.name] = mask, true_means_visible
+        return x
+
     def softmax(self, n1, x: Value, dim) -> Value:
         """softmax over axis ``dim`` of ``x`` (`F.softmax`, `Tensor.softmax`): over features, or over the
         keys of a query/key position layout."""
@@ -5720,6 +6051,9 @@ class _Builder:
             raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive "
                                 "mask or position bias) is not modelled")
         if x.axes[dim].role == "feat":
+            if n1.args[0].name in self.score_masks:
+                raise FrontendError(f"{n1.name}: a softmax over features of a masked tensor has no rule; a fixed mask "
+                                    "is modelled on scores, a softmax over their keys")
             return self.feature_softmax(n1, x, dim)
         if x.axes[dim].role != "pos":
             raise FrontendError(f"{n1.name}: softmax over the batch axis is not supported")
@@ -5727,15 +6061,24 @@ class _Builder:
         if (len(positions) != 2 or dim % len(x.axes) != positions[-1]
                 or any(size == 1 for size in self.sizes(n1.args[0], positions[0]))):
             raise FrontendError(f"{n1.name}: softmax requires an executable query/key position layout")
-        # every key the code computes scores for is attended: masking is only expressible by adding a fixed
-        # table (refused above) or masked_fill (unsupported)
+        # masking is expressible by a fixed masked_fill (`score_mask`); an added fixed table is refused above
         query_sizes, key_sizes = self.sizes(n1.args[0], positions[0]), self.sizes(n1.args[0], positions[-1])
         shown = self.traced_pair_counts(visible_counts(x.tensor, MASKED), query_sizes, key_sizes)
         x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
         query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
         count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
-        return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
-                                    key_count=count), x.axes)
+        masked = self.score_masks.get(n1.args[0].name)
+        mask, mask_count, attending = ("none", None, None) if masked is None else self.attention_mask(
+            n1, masked[0], query_sizes, key_sizes, true_means_visible=masked[1], is_causal=False)
+        if mask == "none":
+            return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
+                                        key_count=count), x.axes)
+        scores, keys = x.tensor, self.factor(*key_sizes)
+        if mask == "window":            # as `attention` masks a window
+            scores = self.g.keymask(scores, n1.name + "_mask", "window", count=mask_count, queries=attending,
+                                    keys=mask_count.size if isinstance(mask_count, Dim) else ONE)
+            mask, keys = "none", None
+        return Value(self.g.softmax(scores, n1.name, mask=mask, keys=keys, queries=attending, key_count=count), x.axes)
 
     def group_norm(self, n, x: Value, groups: tuple, weight, bias, epses: tuple) -> Value:
         """GroupNorm: each of a fixed number of channel groups centred and normalised over its channels and the
@@ -5941,7 +6284,7 @@ class _Builder:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention attn_mask or is_causal with appended key/value "
                                 "positions requires rectangular mask semantics")
         inputs = [self.val(node) for node in n.args[:3]]
-        trace_nodes = [self.traced.tensor_nodes[value.tensor.name] for value in inputs]
+        trace_nodes = [node.name for node in n.args[:3]]
         expected = ["batch", "pos", "feat"] if mod.batch_first else ["pos", "batch", "feat"]
         if any([axis.role for axis in value.axes] != expected for value in inputs):
             raise FrontendError(f"{n.name}: MultiheadAttention input layouts do not match batch_first")
@@ -6265,7 +6608,9 @@ class _Builder:
             return replace(args[0], tensor=output)
         if t is torch.log or t == "log":
             raise FrontendError(f"{n1.name}: log has no scale rule (unbounded near 0, undefined below it: not an "
-                                "O(1)-preserving map of an O(1) input); not supported")
+                                "O(1)-preserving map of an O(1) input; on a positively floored input it would be, "
+                                "but log has no floored claims, as sqrt has); log(sigmoid(x)) traces as "
+                                "F.logsigmoid(x)")
         if t in (torch.pow, operator.pow, torch.square) or t in ("pow", "square"):
             return self.power(n1, args)
         if t is torch.rsqrt or t == "rsqrt":
@@ -6281,8 +6626,7 @@ class _Builder:
         if t in (F.rms_norm, F.layer_norm):
             is_layer_norm = t is F.layer_norm
             x = args[0]
-            counts = [len(node_argument(node, "normalized_shape", 1))
-                      for node in self.groups[n1.name]]
+            counts = [len(shape) for shape in self.literal(n1, 1, "normalized_shape")]    # a shape read is a node
             count = counts[0]
             if any(value != count for value in counts[1:]):
                 raise FrontendError(f"{n1.name}: normalized trailing axis count differs between builds")
@@ -6367,6 +6711,8 @@ class _Builder:
                 x = self.feature_input(n1.args[0])
             if not isinstance(weight, Value) or weight.kind != "param":
                 raise FrontendError(f"{n1.name}: F.linear weight must be a parameter")
+            if x.axes and x.axes[-1].role == "pos":
+                raise FrontendError(TOKEN_MIXING.format(f"{n1.name}: F.linear over a position axis"))
             if not x.axes or x.axes[-1].role != "feat":
                 raise FrontendError(f"{n1.name}: F.linear requires a trailing feature axis")
             out = self.dim(*self.sizes(n1, -1))
@@ -6424,7 +6770,7 @@ class _Builder:
             return self.sdpa(n1, args)
         if t in (F.softmax, torch.softmax) or t == "softmax":
             return self.softmax(n1, args[0], node_argument(n1, "dim", 1))
-        if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
+        if n1.op == "call_method" and t in ("view", "reshape", "unflatten") or t in (torch.reshape, torch.unflatten):
             return self.reshape(n1, args[0])
         if n1.op == "call_method" and t == "unflatten" or t is torch.unflatten:
             return self.reshape(n1, args[0], unflattened=(node_argument(n1, "dim", 1), node_argument(n1, "sizes", 2)))
@@ -6440,6 +6786,12 @@ class _Builder:
             return self.reduction(n1, args, getattr(t, "__name__", t))
         if t is operator.getitem:
             return self.getitem(n1, args)
+        if op_key(n1) == "index_select":                  # x[:, ..., index] at axis dim
+            dims = {d % len(args[0].axes) for d in self.literal(n1, 1, "dim")}
+            index = node_argument(n1, "index", 2)
+            if len(dims) != 1:
+                raise FrontendError(f"{n1.name}: index_select dimension varies across builds: {sorted(dims)}")
+            return self.gather(n1, args[0], [index], [slice(None)] * dims.pop() + [index])
         if n1.op == "call_method" and t == "unsqueeze" or t is torch.unsqueeze:
             dim = node_argument(n1, "dim", 1)
             axes = list(args[0].axes)
@@ -6456,6 +6808,11 @@ class _Builder:
             if all(all(size == 1 for size in self.sizes(n1.args[0], k)) for k in positions):
                 return self.regroup(n1, x, axes)
             return replace(x, axes=axes)
+        if n1.op == "call_method" and t == "expand_as" and args[0].kind == "float":
+            if self.implicit_broadcast(n1):
+                return args[0]
+            raise FrontendError(f"{n1.name}: expand_as is traced as the broadcast it is where every use is an "
+                                "elementwise op with an operand of its shape; elsewhere write expand with its sizes")
         if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "float":
             return self.copies(n1, args[0])
         if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "ids":
@@ -6505,10 +6862,11 @@ class _Builder:
             return replace(args[0], axes=axes)
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding=POSITION_INDEX)
-        if t in RANDOM_OPS:
-            raise FrontendError(f"unsupported op {_unsupported(t, n1)}: a hand-written random mask. Dropout traces as "
-                                "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
-                                "StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them")
+        if op_key(n1) == "masked_fill":
+            return self.score_mask(n1, args[0], node_argument(n1, "mask", 1), self.literal(n1, 2, "value"), False)
+        if t is torch.where and len(n1.args) == 3 and any(isinstance(arg, numbers.Real) for arg in n1.args[1:]):
+            k = 1 if isinstance(n1.args[2], numbers.Real) else 2       # the scores' argument position
+            return self.score_mask(n1, args[k], n1.args[0], self.literal(n1, 3 - k), k == 1)
         if t is torch.einsum:           # the others are matmuls (`einsums_as_matmul`)
             raise FrontendError(f"{n1.name}: an einsum with no contracted label (an outer product) is modelled only as "
                                 "rope's angle table")
@@ -6824,9 +7182,12 @@ class _Builder:
             for skip, branch in ((a, b), (b, a)):
                 if self.is_stream(skip, prefix) and not self.is_stream(branch, prefix):
                     return replace(skip, tensor=self.g.residual(skip.tensor, branch.tensor, n.name, scale=ONE))
+        a, b = self.materialize_virtual_broadcast(n, a, b)
+        if self.feat_dims(a.axes) != self.feat_dims(b.axes):     # size-1 axes broadcast as copies (an outer sum)
+            a, b = (self.broadcast(n, a, n.args[0], "_operand0", against=b),
+                    self.broadcast(n, b, n.args[1], "_operand1", against=a))
         if self.feat_dims(a.axes) != self.feat_dims(b.axes):
             raise FrontendError(f"{n.name}: adding tensors with different features")
-        a, b = self.materialize_virtual_broadcast(n, a, b)
         axes = a.axes if len(a.axes) >= len(b.axes) else b.axes
         return replace(a, tensor=self.g.add(a.tensor, b.tensor, n.name), axes=axes)
 
@@ -6834,6 +7195,10 @@ class _Builder:
         """Expose differently aligned metadata-only axes before torch broadcasts two graph tensors."""
         sources = n.args[:2]
         shapes = [self.shapes(source) for source in sources]
+        batches = {len(value.axes) - k for value in (a, b) for k, axis in enumerate(value.axes) if axis.role == "batch"}
+        if len(batches) > 1:            # by role, however the size-1 axes were spelled
+            raise FrontendError(f"{n.name}: the operands' batch axes do not align (the broadcast pairs one's samples "
+                                "with another axis of the other)")
         if any(len(left) != len(right) for left, right in zip(*shapes)):
             shorter, longer = sorted((a, b), key=lambda value: len(value.axes))
             if (all(axis.role != "batch" for axis in shorter.axes)
@@ -6846,7 +7211,7 @@ class _Builder:
         native_layouts = [[axis.role for axis in value.axes] for value in values]
         if layouts[0] != layouts[1] or native_layouts[0] != native_layouts[1]:
             for k, value in enumerate(values):
-                if value.physical_axes is None:
+                if value.physical_axes is None or len(layouts[k]) != len(value.axes):   # or an axis not yet stored
                     values[k] = self.materialize_layout(n, value, sources[k], force=True, suffix=f"_operand{k}")
             a, b = values
         if shapes[0] == shapes[1]:
@@ -7182,8 +7547,10 @@ class _Builder:
             raise FrontendError(f"{n.name}: physical layout requires one batch and {positions} position axes")
         return [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
 
-    def broadcast(self, n, x: Value, source, suffix: str = "") -> Value:
-        """Materialise feature-axis broadcasting as an expand op in the engine graph, named ``n.name + suffix``."""
+    def broadcast(self, n, x: Value, source, suffix: str = "", against: Value | None = None) -> Value:
+        """Materialise feature-axis broadcasting as an expand op in the engine graph, named ``n.name + suffix``. A size-1
+        axis broadcast against an axis of the other operand ``against`` takes that axis's role: copies of features
+        against a feature axis, a position broadcast (implicit) against a position axis."""
         source_shapes = self.shapes(source)
         output_shapes = self.shapes(n)
         if source_shapes == output_shapes:
@@ -7198,7 +7565,16 @@ class _Builder:
                 continue
             if any(a != 1 for a in before):
                 raise FrontendError(f"{n.name}: broadcast expansion from {source_shapes} to {output_shapes} is invalid")
-            if axis.role != "feat" and not trailing_copies(x.axes, k):
+            if axis.role != "feat" and against is not None:
+                j = k - len(x.axes) + len(against.axes)
+                consumer = against.axes[j].role if j >= 0 else None
+                if consumer == "pos":
+                    continue
+                if consumer != "feat" or not (axis.inserted or trailing_copies(x.axes, k)):
+                    raise FrontendError(f"{n.name}: broadcast of size-1 {axis.role} axis {k} against "
+                                        f"{'a ' + consumer if consumer else 'no'} axis of the other operand is not "
+                                        "modelled: only an inserted axis (None, unsqueeze) broadcasts as feature copies")
+            elif axis.role != "feat" and not trailing_copies(x.axes, k):
                 raise FrontendError(f"{n.name}: broadcast expansion along {axis.role} axis {k} is not modelled")
             axes[k] = Axis("feat", self.dim(*after))
         if any(a.role != b.role for a, b in zip(x.axes, axes)):     # e.g. a score per position copied over features
@@ -7459,7 +7835,8 @@ class _Builder:
             a, b = self.materialize_virtual_broadcast(n, a, b)
             if self.feat_dims(a.axes) != self.feat_dims(b.axes):
                 # a size-1 feature axis broadcasts as copies (e.g. a per-token gate); the backward sums over them
-                a, b = self.broadcast(n, a, n.args[0], "_operand0"), self.broadcast(n, b, n.args[1], "_operand1")
+                a, b = (self.broadcast(n, a, n.args[0], "_operand0", against=b),
+                        self.broadcast(n, b, n.args[1], "_operand1", against=a))
             return replace(a, tensor=self.g.mul(a.tensor, b.tensor, n.name))
         k = 1 if isinstance(a, Value) else 0           # the constant's argument position
         x, c = (a, b) if k == 1 else (b, a)
@@ -7513,7 +7890,9 @@ class _Builder:
             raise FrontendError(f"{n.name}: a power of a value of kind {x.kind!r} (not a computed activation) has no "
                                 "traced rule: integer powers trace as products of computed activations only")
         if isinstance(exponent, Value):
-            raise FrontendError(f"{n.name}: a power with a tensor exponent has no scale rule")
+            raise FrontendError(f"{n.name}: a power x ** y with a tensor exponent has no scale rule: it is "
+                                "exp(y log x), and log of a computed tensor has none; write exp(y * l) with l a map "
+                                "the engine reads, e.g. F.logsigmoid(s) = log(sigmoid(s))")
         ks = (2,) * len(self.records) if op_key(n) == "square" else self.literal(n, 1, "exponent")
         if len(set(ks)) != 1:
             raise FrontendError(f"{n.name}: the exponent of pow varies with a scaling axis (read from a shape or the "
@@ -7568,6 +7947,15 @@ class _Builder:
         return replace(x, tensor=tensor, physical_axes=None,
                        storage_axes=tuple(x.axes[k].role for k in order))
 
+    def without_singletons(self, n, x: Value, source, singletons: list[int], suffix: str) -> Value:
+        """``x`` executed without its size-1 axes ``singletons`` (sizes read at ``source``), named ``n.name + suffix``."""
+        kept = [k for k in range(len(x.axes)) if k not in singletons]
+        tensor = self.g.reshape(x.tensor, self.feat_dims([x.axes[k] for k in kept]), n.name + suffix)
+        tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
+        if "batch" in x.storage_axes:
+            tensor.producer.attrs["source_batch_axis"] = x.storage_axes.index("batch")
+        return Value(tensor, [x.axes[k] for k in kept], physical_axes=[x.axes[k].role for k in kept])
+
     def attention_operand(self, n, x: Value, source, suffix: str, *, positions: int,
                           singleton_indices=(), target_features: list[Axis] | None = None,
                           grouped: bool = False, shared_role: str | None = None) -> Value:
@@ -7577,13 +7965,7 @@ class _Builder:
         if singletons:
             if any(size != 1 for k in singletons for size in self.sizes(source, k)):
                 raise FrontendError(f"{n.name}: attention shared feature axes must be physical singletons")
-            kept = [k for k in range(len(x.axes)) if k not in singletons]
-            tensor = self.g.reshape(x.tensor, self.feat_dims([x.axes[k] for k in kept]),
-                                    n.name + suffix + "_singletons")
-            tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
-            if "batch" in x.storage_axes:
-                tensor.producer.attrs["source_batch_axis"] = x.storage_axes.index("batch")
-            x = Value(tensor, [x.axes[k] for k in kept], physical_axes=[x.axes[k].role for k in kept])
+            x = self.without_singletons(n, x, source, singletons, suffix + "_singletons")
         if grouped and not any(axis.role == "batch" for axis in x.axes):
             tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_batch")
             tensor.producer.attrs["physical_shape"] = (1,) + tuple(self.physical_shape(source, x.axes))
@@ -7620,8 +8002,11 @@ class _Builder:
         self.refuse_ids_as_data(n, a, b)
         roles = usable_roles(n)[0]
         if any(isinstance(v, Value) and v.kind == "param" for v in (a, b)):
-            raise FrontendError(TOKEN_MIXING.format(f"{n.name}: matmul with a parameter used directly") + "; a "
-                                "feature map should be an nn.Linear")
+            other, at = (b, -2) if isinstance(a, Value) and a.kind == "param" else (a, -1)
+            if isinstance(other, Value) and len(other.axes) >= 2 and other.axes[at].role == "pos":
+                raise FrontendError(TOKEN_MIXING.format(f"{n.name}: matmul of a parameter over a position axis"))
+            raise FrontendError(f"{n.name}: matmul with a parameter used directly is not traced; a feature map "
+                                "should be an nn.Linear or F.linear")
         if isinstance(a, Value) and a.kind == "const":
             table = self.fixed_index_table(n, n.args[0], "matmul's fixed left operand")
             if not (isinstance(b, Value) and b.kind == "float" and table.dim() == 2 and len(b.axes) >= 2):
@@ -7716,7 +8101,12 @@ class _Builder:
         if len(set(enable_gqa)) != 1 or not all(type(value) is bool for value in enable_gqa):
             raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa must be one fixed boolean")
 
-        q = self.canonical_operand(n, args[0], "_operand0_canonical")
+        # an axis every operand gained as an inserted size 1 ahead of its (position, feature) pair is one head: the
+        # attention runs without it, as attention with no head axis
+        single = [j for j in range(-len(args[0].axes), -2)
+                  if all(len(x.axes) >= -j and x.axes[j].role == "pos" and x.axes[j].inserted for x in args[:3])]
+        q = self.attention_operand(n, args[0], n.args[0], "_operand0", positions=1,
+                                   singleton_indices=[len(args[0].axes) + j for j in single])
         if enable_gqa[0]:
             q_heads = self.sizes(n.args[0], -3)
             k_heads = self.sizes(n.args[1], -3)
@@ -7725,18 +8115,19 @@ class _Builder:
                 _validate_gqa_heads(n.name, *heads)
         key_singleton_heads = ((len(args[1].axes) - 3,) if enable_gqa[0] else self.broadcast_heads(n, args, 1))
         value_singleton_heads = ((len(args[2].axes) - 3,) if enable_gqa[0] else self.broadcast_heads(n, args, 2))
+        key_singles, value_singles = ([len(args[i].axes) + j for j in single] for i in (1, 2))
         query_features = [axis for axis in q.axes if axis.role == "feat"]
         k_features = [axis for axis in args[1].axes if axis.role == "feat"]
         v_features = [axis for axis in args[2].axes if axis.role == "feat"]
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
         roles, obstacle = usable_roles(n, dropout_p=rates)
         k = self.attention_operand(n, args[1], n.args[1], "_key", positions=1,
-                                   singleton_indices=key_singleton_heads,
+                                   singleton_indices=(*key_singleton_heads, *key_singles),
                                    target_features=query_features[:-1] + k_features[-1:]
                                    if enable_gqa[0] or key_singleton_heads else None,
                                    grouped=enable_gqa[0], shared_role=operand_role(n, 1, roles))
         v = self.attention_operand(n, args[2], n.args[2], "_value", positions=1,
-                                   singleton_indices=value_singleton_heads,
+                                   singleton_indices=(*value_singleton_heads, *value_singles),
                                    target_features=query_features[:-1] + v_features[-1:]
                                    if enable_gqa[0] or value_singleton_heads else None,
                                    grouped=enable_gqa[0], shared_role=operand_role(n, 2, roles))
@@ -7772,7 +8163,22 @@ class _Builder:
                                      attention_layout=False, query_axis=position_axis(n, q),
                                      key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes,
                                      bias=bias, roles=op_roles(n, roles), obstacle=obstacle)
-        return attended
+        return self.reinserted(n, attended, [len(args[0].axes) + j for j in single], args[0].axes)
+
+    def reinserted(self, n, x: Value, ks: list[int], like: list[Axis]) -> Value:
+        """``x`` with the inserted size-1 axes ``ks`` of ``like`` put back, as executed at ``n``."""
+        if not ks:
+            return x
+        axes = list(x.axes)
+        for k in ks:
+            axes.insert(k, like[k])
+        stored = x.physical_axes if x.physical_axes is not None else list(x.storage_axes)
+        if stored != [axis.role for axis in x.axes]:
+            raise FrontendError(f"{n.name}: an output stored as {stored} cannot take back its inserted size-1 axes")
+        output = self.g.reshape(x.tensor, x.tensor.dims, n.name + "_inserted")
+        output.producer.attrs["source_batch_axis"] = stored.index("batch")
+        output.producer.attrs["physical_shape"] = tuple(self.physical_shape(n, axes))
+        return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def reshape(self, n, x: Value, unflattened: tuple | None = None) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products
@@ -7784,7 +8190,7 @@ class _Builder:
         if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
                 and x.part_roles() == x.storage_axes:
             return x                            # the identity, e.g. flattened token rows flattened again
-        shape_args = n.args[1:]
+        shape_args = n.args[1:] or (n.kwargs["shape"],)    # sizes, or one shape (e.g. reshape(shape=...))
         if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
@@ -7818,7 +8224,13 @@ class _Builder:
               and whole_shape.target == "size" and len(whole_shape.args) == 1):
             whole_source = whole_shape.args[0]
         shaped = self.values.get(whole_source.name) if isinstance(whole_source, fx.Node) else None
-        if isinstance(shaped, Value) and len(shaped.axes) == len(outs):
+        if op_key(n) == "unflatten":            # x.unflatten(dim, sizes): the other axes kept as they are
+            dim = node_argument(n, "dim", 1) % len(ins)
+            sizes = tuple(node_argument(n, "sizes", 2))
+            shape_args = (None,) * dim + sizes + (None,) * (len(ins) - dim - 1)
+            runtime_shape = [axis.runtime_position for axis in x.axes[:dim]] + [
+                runtime_expression(size) for size in sizes] + [axis.runtime_position for axis in x.axes[dim + 1:]]
+        elif isinstance(shaped, Value) and len(shaped.axes) == len(outs):
             shape_args = (None,) * len(outs)
             runtime_shape = [axis.runtime_position for axis in shaped.axes]
         else:
@@ -7897,7 +8309,11 @@ class _Builder:
             elif (runtime_inputs and not runtime_outputs
                   and (len(group_out) > 1 or any(x.axes[k].role != "pos" for k in group_in))):
                 raise FrontendError(
-                    f"{n.name}: runtime position axis split/merged by reshape is not supported")
+                    f"{n.name}: reshape regroups a runtime position axis (traced sizes "
+                    f"{[ins[k][0] for k in group_in]} into {[outs[k][0] for k in group_out]}) into extents it does not "
+                    "read from the runtime extents (literal sizes, or an expression other than products and floor "
+                    "quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an "
+                    "unpatchify's grid as x.shape[-2] // patch)")
             kept = x.axes[group_in[0]].merged if len(group_in) == len(group_out) == 1 else None   # rows kept whole
             axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None,
                          runtime_position=runtime_outputs.get(k), merged=kept) for k in group_out]
@@ -7948,7 +8364,7 @@ class _Builder:
         new = self.feat_dims(axes)
         positions = sum(axis.role == "pos" for axis in axes)
         source_positions = sum(axis.role == "pos" for axis in x.axes)
-        split_positions = (self.standard_layout(x) and positions > 1
+        split_positions = ((self.standard_layout(x) or positions > source_positions) and positions > 1
                            and sum(self.sizes(n, k)[0] > 1 for k, axis in enumerate(axes) if axis.role == "pos") > 1)
         physical = x.physical_axes is not None or source_positions == 0 or split_positions
         spatial = (x.tensor is not None and select is None and physical and positions
@@ -7974,12 +8390,50 @@ class _Builder:
         if same_features:
             return replace(x, axes=axes)
         if x.physical_axes is not None:
-            raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
-                                f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
-                                "features needs a redistribution rule")
+            return self.regroup_features(n, x, axes)
         if select is None and sum((d.size for d in new), ONE) == x.tensor.size:
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
         return Value(self.g.slice(x.tensor, new, n.name, select), axes)   # e.g. positions folded into features
+
+    def regroup_features(self, n, x: Value, axes: list[Axis]) -> Value:
+        """A reshape of a tensor in a recorded executed layout that changes its features (e.g. a head split, in token or
+        conv layout): where each contiguous run of feature axes regroups within itself, the canonical (batch,
+        positions, features) order's feature regroup; refused where it mixes features with the batch or positions."""
+        def runs(node, value_axes):
+            items = []
+            for k, axis in enumerate(value_axes):
+                sizes = self.sizes(node, k)
+                if axis.role == "feat" and items and items[-1][0] == "feat":
+                    items[-1] = ("feat", tuple(a * b for a, b in zip(items[-1][1], sizes)))
+                else:
+                    items.append((axis.role, sizes))
+            return items
+        before, after = runs(n.args[0], x.axes), runs(n, axes)
+        if before != after:
+            ins, outs = self.shapes(n.args[0])[0], self.shapes(n)[0]
+            i = j = 0
+            while i < len(ins) and j < len(outs):       # the reshape's groups of axes with equal size products
+                group_in, group_out = [i], [j]
+                while math.prod(ins[k] for k in group_in) != math.prod(outs[k] for k in group_out):
+                    if math.prod(ins[k] for k in group_in) < math.prod(outs[k] for k in group_out):
+                        group_in.append(group_in[-1] + 1)
+                    else:
+                        group_out.append(group_out[-1] + 1)
+                roles = {x.axes[k].role for k in group_in if ins[k] != 1}
+                if len(roles) > 1:
+                    raise FrontendError(
+                        f"{n.name}: reshape regroups the axes {[f'{x.axes[k].role} {ins[k]}' for k in group_in]} of a "
+                        f"recorded physical layout {x.physical_axes} into axes of sizes "
+                        f"{[outs[k] for k in group_out]}: {' with '.join(sorted(roles))} mix (a redistribution of "
+                        "entries the frontend does not model)")
+                i, j = group_in[-1] + 1, group_out[-1] + 1
+            raise FrontendError(f"{n.name}: reshape turns the axes {[axis.role for axis in x.axes]} of a recorded "
+                                f"physical layout into {[axis.role for axis in axes]}, not a regroup of features only")
+        order = [k for role in ("batch", "pos", "feat") for k, stored in enumerate(x.physical_axes) if stored == role]
+        tensor = x.tensor
+        if order != list(range(len(order))):      # executed as the canonical (batch, positions, features) first
+            tensor = self.g.reshape(tensor, tensor.dims, n.name + "_tokens", order=order)
+        return Value(self.g.reshape(tensor, self.feat_dims(axes), n.name), axes)
 
     def kept_fraction(self, n, src, k: int, starts: tuple, stops: tuple) -> tuple[Fraction, Fraction]:
         """Require identical fractional slice bounds across builds."""
@@ -8011,8 +8465,6 @@ class _Builder:
             if new == self.feat_dims(x.axes):
                 return replace(x, axes=axes)
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
-        if new != self.feat_dims(x.axes):
-            raise FrontendError(f"{n.name}: permutation changes features in non-token physical layout")
         if order == list(range(len(order))):
             return x
         physical_axes = [x.physical_axes[k] for k in order]
@@ -8378,15 +8830,36 @@ class _Builder:
         parts = [v for _, v in pairs]
         if any(v.kind != "float" for v in parts):
             raise FrontendError(f"{n.name}: concatenating a parameter or table along features is not supported")
+        x = max(parts, key=lambda v: sum(axis.role == "pos" and not axis.inserted for axis in v.axes))
+        roles = [axis.role for axis in x.axes]
+        parts = [self.position_copies(n, node, v, roles, f"_part{k}") for k, (node, v) in enumerate(pairs)]
+        if any([axis.role for axis in v.axes] != roles for v in parts):
+            raise FrontendError(f"{n.name}: concatenating features of tensors whose axes differ in role "
+                                f"({[[axis.role for axis in v.axes] for v in parts]})")
         physical = any(v.physical_axes is not None for v in parts)
         if physical:      # the executor joins features in token order
-            positions = sum(axis.role == "pos" for axis in x.axes)
+            positions = roles.count("pos")
             parts = [self.canonical_operand(n, v, f"_part{k}_canonical", positions=positions)
                      for k, v in enumerate(parts)]
         axes = list(x.axes)
         axes[dim] = Axis("feat", self.dim(*self.sizes(n, dim)))
         joined = Value(self.g.concat([p.tensor for p in parts], self.feat_dims(axes), n.name), axes)
         return self.materialize_layout(n, joined, n, force=True) if physical else joined
+
+    def position_copies(self, n, node, v: Value, roles: list[str], suffix: str) -> Value:
+        """A part ``v`` of a feature concatenation, as broadcast along the positions ``roles`` puts it on: an expand /
+        repeat of inserted size-1 axes where the other parts have positions copies it along those positions (e.g. a
+        node's features onto a pairwise grid), so it is its source executed with them as size-1 positions."""
+        if op_key(node) not in ("expand", "repeat"):
+            return v
+        source = node.args[0]
+        u = self.val(source)
+        copied = [k for k in range(len(roles)) if self.sizes(source, k) != self.sizes(node, k)]
+        if not (copied and isinstance(u, Value) and len(u.axes) == len(roles) and all(
+                u.axes[k].inserted and u.axes[k].role == roles[k] == "pos" if k in copied else u.axes[k] == v.axes[k]
+                for k in range(len(roles)))):
+            return v
+        return u if u.physical_axes is not None else self.materialize_layout(n, u, source, force=True, suffix=suffix)
 
     def repeat(self, n, x: Value) -> Value:
         """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
@@ -8412,6 +8885,10 @@ class _Builder:
         counts = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else n.args[1:]
         if len(counts) != len(x.axes):
             raise FrontendError(f"{n.name}: the sizes of {op_key(n)} are read passed positionally, one per axis")
+        if any(self.depends_on_runtime_extent(count) for count in counts) and self.implicit_broadcast(n):
+            if x.physical_axes is not None and len(x.physical_axes) != len(x.axes):     # an inserted axis not yet stored
+                x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
+            return x            # copied to runtime extents only to be broadcast against them
         for k, a in enumerate(x.axes):
             if self.sizes(n.args[0], k) != self.sizes(n, k):
                 if a.role == "feat" and any(size != 1 for size in self.sizes(n.args[0], k)):
@@ -8457,6 +8934,21 @@ class _Builder:
                                            positions=remaining.count("pos"))
         return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new=new), axes)
 
+    def implicit_broadcast(self, n) -> bool:
+        """Whether ``n`` (an expand of a value) only grows size-1 axes, and every use is an elementwise arithmetic op
+        with another operand of that op's shape in every build: there the unexpanded value broadcasts to the same
+        result."""
+        def tensor(a):
+            return isinstance(a, fx.Node) and isinstance(self.records[0].get(a.name), torch.Tensor)
+
+        def full(user):
+            return (op_key(user) in ARITHMETIC and not user.kwargs and list(user.args).count(n) == 1
+                    and any(tensor(a) and a is not n and self.shapes(a) == self.shapes(user) for a in user.args))
+
+        grown = all(len(source) == len(out) and all(s in (1, o) for s, o in zip(source, out))
+                    for source, out in zip(self.shapes(n.args[0]), self.shapes(n)))
+        return grown and bool(n.users) and all(map(full, n.users))
+
     def copy_axis(self, n, x: Value, k: int, count) -> Axis:
         """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries (``count``: the size or repeat
         argument setting how many) becomes. A count reading a runtime position extent copies positions (a broadcast
@@ -8467,6 +8959,8 @@ class _Builder:
         if any(s != 1 for s in self.sizes(n.args[0], k)):
             raise FrontendError(f"{n.name}: only size-1 axes can be copied into new axes")
         if self.depends_on_runtime_extent(count):
+            if x.axes[k].inserted and n.users and all(op_key(user) == "cat" for user in n.users):
+                return x.axes[k]        # copied along positions where the concatenation reads it (`position_copies`)
             raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): their count "
                                 "reads a runtime position extent; broadcast over positions implicitly")
         if trailing_copies(x.axes, k):
@@ -8503,7 +8997,7 @@ class _Builder:
         fx.map_arg(n.args[1], lambda node: tensor_indices.append(node)
                    if isinstance(self.records[0][node.name], torch.Tensor) else None)
         if tensor_indices:
-            return self.gather(n, x, tensor_indices)
+            return self.gather(n, x, tensor_indices, _index_items(n.args[1], rank))
         per_build = [_index_items(resolve(node.args[1], record), rank)
                      for node, record in zip(self.groups[n.name], self.records)]
         raw_items = _index_items(n.args[1], rank)
@@ -8577,6 +9071,13 @@ class _Builder:
                         axes.append(Axis("pos", runtime_position=len(it)))
                 i += 1
         axes += x.axes[i:]
+        # size-1 axes inserted after the selected position: selected without them, then put back
+        singletons = [k for k, axis in enumerate(x.axes) if axis.inserted and axis.role == "pos"]
+        kept = [x.axes[k].role for k in range(len(x.axes)) if k not in singletons]
+        inserted = (position_index is not None and bool(singletons) and min(singletons) > position_index[0]
+                    and (x.physical_axes or list(x.storage_axes)) in (kept, [axis.role for axis in x.axes]))
+        if inserted:
+            x = self.without_singletons(n, x, n.args[0], singletons, "_uninserted")
         if position_index is not None and (not self.standard_layout(x)
                                            or x.storage_axes != tuple(axis.role for axis in x.axes)):
             raise FrontendError(f"{n.name}: position selection requires a canonical token layout")
@@ -8585,7 +9086,7 @@ class _Builder:
         for k, a in enumerate(axes):
             if a.role == "feat" and self.dims.get(self.sizes(n, k)) is not a.dim:
                 axes[k] = Axis("feat", self.dim(*self.sizes(n, k)))
-        inserted_axes = any(item is None for item in items)
+        inserted_axes = inserted or any(item is None for item in items)
         users = list(n.users)
         metadata_only_insert = (len(users) == 1
                                 and getattr(users[0].target, "__name__", str(users[0].target)) in {"reshape", "view"})
@@ -8597,6 +9098,8 @@ class _Builder:
             storage_axes = list(x.storage_axes)
             if position_index is not None and isinstance(position_index[1], int):
                 storage_axes.pop(position_index[0])
+            if output.layout is None and storage_axes == ["batch"] + ["feat"] * len(output.dims):
+                output.layout = ("batch", *output.dims)         # one position selected from tokens
             if inserted_axes:
                 output = self.g.reshape(output, self.feat_dims(axes), n.name + "_insert_axes")
                 output.producer.attrs["source_batch_axis"] = storage_axes.index("batch")
@@ -8696,10 +9199,10 @@ class _Builder:
                                 "modelled")
         return tables[0]
 
-    def gather(self, n, x: Value, index_nodes) -> Value:
-        """``x[..., idx, ...]`` at a fixed integer table ``idx`` over a position axis: a selection of positions (repeats
-        allowed, `assumptions.REPEATED_SELECTION`), as a literal list selects them (`Reshape.slice`)."""
-        items = _index_items(n.args[1], len(x.axes))
+    def gather(self, n, x: Value, index_nodes, items: list) -> Value:
+        """``x[..., idx, ...]`` (index ``items``) at a fixed integer table ``idx`` over a position axis: a selection of
+        positions (repeats allowed, `assumptions.REPEATED_SELECTION`), as a literal list selects them
+        (`Reshape.slice`)."""
         if len(index_nodes) != 1 or index_nodes[0] not in items:
             raise FrontendError(f"{n.name}: a gather is modelled at one fixed index table")
         index = self.fixed_index_table(n, index_nodes[0], "the index table")
@@ -8961,6 +9464,10 @@ class _Builder:
             kept = {executor_axis: self.kept_fraction(n, source, dim, starts, stops)}
             if nonsingleton_positions <= 1:
                 select = kept
+            elif src.physical_axes is not None and src.physical_axes[-1] != "feat":
+                raise FrontendError(f"{n.name}: {container[0]} of the features of a tensor with {nonsingleton_positions} "
+                                    f"position axes in a recorded physical layout {src.physical_axes} is not executed: "
+                                    "a feature selection is recorded with one position axis")
             if select is not None and src.physical_axes is not None:
                 src = self.canonical_operand(
                     n, src, "_split_canonical", positions=sum(axis.role == "pos" for axis in src.axes))

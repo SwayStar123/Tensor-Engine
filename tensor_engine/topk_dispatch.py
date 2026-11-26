@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 
 import torch
 import torch.fx as fx
+import torch.nn as nn
 import torch.nn.functional as F
 
 from .errors import FrontendError
@@ -32,6 +33,13 @@ ZEROS = {"zeros", "zeros_like", "new_zeros"}
 RESHAPES = {"reshape", "view", "flatten"}
 SHAPES = RESHAPES | {"unsqueeze"}
 ROW_ARITHMETIC = ARITHMETIC | {"iadd", "sub", "isub", "imul", "itruediv"}
+EXPERT_CHOICE = ("expert-choice routing (a top-k over the token axis per expert: each expert selects its tokens) "
+                 "needs a routing rule the engine does not have; its dispatch rule (`route`) covers token choice only "
+                 "(a top-k over each token's experts, the router's output axis)")
+NOT_ROUTING = ("a top-k off a linear map's output axis is no token-choice dispatch (the largest scores over a router's "
+               "members) and is not recognised as expert-choice routing (looked for: a selection over a token axis "
+               "whose result, through ops that keep its entries, gates or gathers a parameterised map of the router's "
+               "input); no primitive models it (e.g. k-max pooling, token pruning)")
 
 
 @dataclass(frozen=True)
@@ -99,6 +107,88 @@ def matmul_operands(node) -> tuple:
 def _single(index):
     """An index, unwrapped from a one-element index tuple."""
     return index[0] if isinstance(index, (tuple, list)) and len(index) == 1 else index
+
+
+def router_axis(node: fx.Node, dim: int, rank: int) -> tuple[fx.Node, bool] | None:
+    """The linear map ``node`` (of ``rank`` axes) follows back to through axis permutations and ops that keep every
+    axis (softmax, activations, casts), and whether axis ``dim`` is its output axis (the members); None where they
+    reach none."""
+    while isinstance(node, fx.Node):
+        key = op_key(node)
+        if key == "linear" or node.op == "call_module" and isinstance(
+                node.graph.owning_module.get_submodule(node.target), nn.Linear):
+            return node, dim == rank - 1
+        if key in ("t", "transpose", "swapaxes"):
+            a, b = (0, 1) if key == "t" else (node_argument(node, f"dim{k}", k + 1) % rank for k in (0, 1))
+            dim = b if dim == a else a if dim == b else dim
+        elif key == "permute":
+            order = node_argument(node, "dims", 1)
+            dim = (order if isinstance(order, (tuple, list)) else node.args[1:])[dim] % rank
+        elif not (key in ("softmax", "log_softmax") or node.target in ACTIVATION_FUNCTIONS
+                  or node.op == "call_method" and (key in ACTIVATION_METHODS or key in IDENTITY_METHODS)):
+            return None
+        node = tensor_input(node)
+    return None
+
+
+def off_members(selection: fx.Node, record) -> tuple[fx.Node, int] | None:
+    """``(linear, dim)`` where a top-k, sort or argsort selects over axis ``dim`` of a linear map's output that is not
+    its output axis (`router_axis`): no token-choice dispatch."""
+    source = tensor_input(selection)
+    rank = record[source.name].dim()
+    dim = node_argument(selection, "dim", 2 if op_key(selection) == "topk" else 1, -1)
+    dim = (record[dim.name] if isinstance(dim, fx.Node) else dim) % rank
+    found = router_axis(source, dim, rank)
+    return (found[0], dim) if found and not found[1] else None
+
+
+# ops through which a selection's result keeps its selected entries aligned (per-entry maps, axis moves, slices,
+# broadcasts; no reduction), and those by which it gates or gathers another tensor
+SELECTION_KEEPS = IDENTITY_METHODS | SHAPES | ROW_ARITHMETIC | {
+    "getitem", "getattr", "t", "transpose", "permute", "expand", "expand_as", "squeeze", "narrow", "select",
+    "ge", "gt", "le", "lt", "eq", "ne", "where", "masked_fill", "scatter", "gather", "one_hot", "neg", "log",
+    "rsqrt", "pow", "softmax", "log_softmax"}
+GATES = {"mul", "getitem", "gather", "index_select", "index_add", "index_add_", "scatter_add", "scatter_add_",
+         "matmul", "bmm", "mm"}
+
+
+def _forward(starts, stop) -> set:
+    """The nodes reachable from ``starts`` through users, ``stop``'s nodes excluded."""
+    reached, pending = set(), list(starts)
+    while pending:
+        node = pending.pop()
+        if node not in reached and not stop(node):
+            reached.add(node)
+            pending += node.users
+    return reached
+
+
+def routes_experts(selection: fx.Node, router: fx.Node) -> bool:
+    """Whether ``selection``'s result, through ops that keep its entries (`SELECTION_KEEPS`), gates or gathers
+    (`GATES`) an expert computation: a parameterised map of the router's input (not the input itself) that does not
+    read the router, or a computation on its result. Routing evidence."""
+    gm = router.graph.owning_module
+    parameters = dict(gm.named_parameters())
+    source = tensor_input(router)
+    data = _forward([source], lambda node: node is router or size_read(node) or op_key(node) in VALUE_FREE)
+    weights = _forward([node for node in gm.graph.nodes if node.op == "get_attr" and node.target in parameters],
+                       lambda node: node in data)
+    experts = _forward([node for node in data - {source} if set(node.all_input_nodes) & weights
+                        or node.op == "call_module" and any(True for _ in gm.get_submodule(node.target).parameters())],
+                       lambda node: node not in data)
+    pending, seen = [selection], set()
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        for user in node.users:
+            if op_key(user) in GATES and experts & set(user.all_input_nodes) - {node}:
+                return True
+            if op_key(user) in SELECTION_KEEPS or user.target in ACTIVATION_FUNCTIONS or \
+                    user.op == "call_method" and op_key(user) in ACTIVATION_METHODS:
+                pending.append(user)
+    return False
 
 
 class _Region:
@@ -581,7 +671,8 @@ class _Region:
 def canonical_routes(gm: fx.GraphModule, record) -> bool:
     """Rewrite each top-k dispatch to `route` over dense member evaluations (module docstring). Returns whether it
     rewrote."""
-    regions = [_Region(gm, record, node) for node in gm.graph.nodes if op_key(node) == "topk"]
+    regions = [_Region(gm, record, node) for node in gm.graph.nodes
+               if op_key(node) == "topk" and not off_members(node, record)]       # the frontend refuses the others
     for region in regions:
         region.run()
     replaced: dict = {}

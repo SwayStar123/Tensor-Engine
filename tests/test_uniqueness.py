@@ -10,7 +10,6 @@ priority orders. Then the analysis on small synthetic LPs (a gauge, a choice, a 
 violation), the hook that lets `report` re-run a derivation's solves, and the derivation's own report."""
 import dataclasses
 import random
-import re
 from fractions import Fraction
 
 import pytest
@@ -20,6 +19,7 @@ from tensor_engine import primitives, rules
 from tensor_engine.primitives.base import RegimeRead
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
+from tensor_engine.errors import CaseSplitLimitError, CertificateValidationError
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.cached import cache
@@ -664,6 +664,31 @@ def test_tradeoff_gain_is_the_union_maximum(relaxed_cap):
     assert sc.verify_uniqueness(analysis.certificate) == []
 
 
+def test_a_gain_whose_case_split_runs_out_of_budget_is_reported_as_not_computed(monkeypatch):
+    """The partner's maximum over the union of the desiderata's alternatives is a budgeted search (`solve._enforce`):
+    out of budget, the choice is reported with the witness's rise as what is known, not raised. A partner unbounded
+    on the witness's own piece (a <= 0, a + b <= 0, 2a + b <= 0: no gauge, b <= a) is unbounded without the search."""
+    split = solve.Desideratum("non_lazy", (_alt({A: -1}, 1), _alt({B: 1}, 2)), "split")
+    calls = [_lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0)], [split]),
+             _lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0), ({A: 2, B: 1}, 0)])]
+    certs = [sc.certify(call, "lp") for call in calls]         # the levels' solves search the union too
+    searched = [uq.analyse(call, cert).tradeoffs for call, cert in zip(calls, certs)]
+    assert [[(t.objective, t.partner, t.gain, t.gain_unchecked) for t in ts] for ts in searched] == [
+        [(A, B, 2, "")], [(A, B, None, "")]]
+    why = "the case split over the desiderata's alternatives is too large"
+
+    def out_of_budget(*args):
+        raise CaseSplitLimitError(why)
+
+    monkeypatch.setattr(solve, "_enforce", out_of_budget)
+    (bounded,), (unbounded,) = [uq.analyse(call, cert).tradeoffs for call, cert in zip(calls, certs)]
+    (known,), (free,) = searched
+    assert (bounded.alternative, unbounded.alternative) == (known.alternative, free.alternative)
+    assert bounded.gain is None and bounded.gain_unchecked == why
+    assert f"rises (to {bounded.alternative[B]} at least; maximum not computed: {why})" in str(bounded)
+    assert unbounded.gain is None and unbounded.gain_unchecked == "" and "rises (unbounded)" in str(unbounded)
+
+
 def test_a_pivot_determined_both_ways_is_rigid():
     """a <= 0 and -a <= 0 pin a; a + b <= 0 then determines b: a is rigid wherever it is a pivot (b alone is bounded
     too, so there may be no pivot at all)."""
@@ -744,3 +769,44 @@ def test_the_cached_pure_order_transformer_equals_a_fresh_derivation():
         assert ([(str(t), t.exact) for t in cached.uniqueness().undetermined()]
                 == [(str(t), t.exact) for t in fresh.uniqueness().undetermined()])
         assert cached.uniqueness().summary() == fresh.uniqueness().summary()
+
+
+def test_a_gain_is_called_unbounded_only_on_an_exact_ray():
+    """`uniqueness._ray`: x <= y with y free has the exact ray (1, 1) along x; x <= y with y held, and x <= 1, have
+    none."""
+    one, half = Fraction(1), Fraction(1, 2)
+    rows = [({0: one, 1: -one}, half)]
+    ray = uq._ray(rows, 2, {}, 0)
+    assert ray[0] == 1 and all(sum(c * ray[i] for i, c in form.items()) <= 0 for form, _ in rows)
+    assert uq._ray(rows, 2, {1: half}, 0) is None
+    assert uq._ray([({0: one}, one)], 1, {}, 0) is None
+
+
+
+def _rounding_tie(*alternatives):
+    """The bounded tradeoff |a| + b <= 1 (a, b in [-1, 1]; x* = (1, 0)) with the desideratum (``alternatives``): b's
+    maximiser, the witness's float point, is (0, 1)."""
+    rows = [({A: 1, B: 1}, 1), ({A: -1, B: 1}, 1), ({A: 1}, 1), ({B: 1}, 1), ({A: -1}, 1), ({B: -1}, 1)]
+    return _lp([A, B], rows, [solve.Desideratum("non_lazy", alternatives, "tie")])
+
+
+TINY = F(1, 10 ** 8)        # below `HELD`: a float point violating a row by it holds the row
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_a_witness_skips_a_tied_alternative_that_rounding_breaks(first):
+    """At (0, 1), a <= -TINY ties with b <= 2: rounded, a is 0 and only b <= 2 holds. The witness lies on it, exactly,
+    whichever alternative comes first."""
+    assert TINY < uq.HELD
+    broken, held = _alt({A: 1}, -TINY), _alt({B: 1}, 2)
+    a = uq.analyse(_rounding_tie(*((broken, held) if first else (held, broken))))
+    (t,) = a.tradeoffs
+    assert (t.objective, t.partner, t.alternative) == (A, B, {A: 0, B: 1})
+    assert sc.verify_uniqueness(a.certificate) == []
+
+
+def test_a_bound_neither_alternative_decides_once_rounded_is_refused():
+    """At (0, 1), a <= -TINY and b <= 1 - TINY both hold within `HELD` and neither once rounded: no dual bound and no
+    exact point decides b's rise, which is refused (not reported from the float point)."""
+    with pytest.raises(CertificateValidationError, match="made exact neither by a dual bound nor by a point beating it"):
+        uq.analyse(_rounding_tie(_alt({A: 1}, -TINY), _alt({B: 1}, 1 - TINY)))

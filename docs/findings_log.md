@@ -131,6 +131,35 @@ degree too large or too small fails exactly the parameters it moves. Found:
   Their layer 0 sits at roundoff in float32 and shrinks 1e5-1e17x in float64: exact cancellations of identical copies.
 - Variance: the experts' damped slopes correlate 0.2-0.4 with their parameter or tensor gradient slopes (one member
   against a pool), so neither is a control worth its cost; the seed counts stay at the power rule's.
+## 2026-11-24 — Inits float on joint rays where a dim crosses the axes; the heads coordinates agree
+
+Resolves the entry below. Each ray's own derivation already agreed: the (width, heads) graph projected on heads at a
+fixed head_dim gives k's init t^-1/2, as the (head_dim, heads) trace does. The joint solve held every non-crossed init
+at its per-axis product, and along heads at fixed width (head_dim shrinking) k's init is bound by its init score, so
+the product n^-1 missed the joint maximum min(heads^1/2 n^-1, n^-1/2). Inits now float on joint rays along axes some
+dim grows and shrinks across (`solve._solve_rows`'s `floating`, as crossed fans' do): separate q / k, fused MHA and a
+per-head block map agree on both shared rays and under the change of coordinates
+(`tests/test_frontend_cases_heads.py`); the moe goldens (ff = width / granularity) are unchanged.
+`attend._grows_apart` read coordinate axes, leaving `head-averaged scores` unstated in the (width, heads) trace; it
+now reads the edges of the cone its fixed size is fixed on. The timm fused-qkv vs MHA eps gap is not addressed.
+## 2026-11-24 — Packed `nn.MultiheadAttention` takes timm's fused-qkv eps (correction)
+
+The n^-5/4 vs n^-3/4 eps gap below was the frontend's packed in_proj (three uses of one weight, one per q / k / v
+slice) being refused by `parts.sliced` as shared, so its eps read the fused gradient (n^-3/4) instead of the smallest
+slice's (n^-5/4, correct). Uses that each reach only slices reading disjoint rows now split like one fused use: packed
+self- and cross-attention derive the hand-written rules (`test_frontend_cases_split.py`, `test_fused_slices.py`).
+
+## 2026-11-24 — Attention's rules depend on the coordinates of the heads axis
+
+Blind wave 7 (DiT) traced attention along (width, heads) with head_dim = n/H; it crashed (`sum_gains` left two terms
+for a size growing on one ray and shrinking on another; now their max). With the crash fixed the (width, heads) rules
+carry no heads exponent and equal each axis traced alone, while the (head_dim, heads) trace does carry heads. On the
+ray both describe (heads growing at fixed head_dim) they differ: separate q / k (q eps −3/2 vs −1, k init −1 vs −1/2,
+k.bias init −1/2 vs 0) and fused MHA (`in_proj` and `out_proj` init, lr, eps, wd). They agree along width alone
+(`tests/test_frontend_cases_heads.py`, strict xfail on that ray). Unexplained: either the heads-at-fixed-width
+derivation (also on master) misses a head-count dependence, or the joint solve extrapolates from its coordinate rays.
+The wave's DiT table used (head_dim, heads). Also open: timm's fused qkv and `nn.MultiheadAttention` differ in Adam eps
+on the fused projection (n^-5/4 vs n^-3/4) with the same init and no layout involved.
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's

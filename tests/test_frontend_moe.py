@@ -319,9 +319,12 @@ class _Selection(nn.Module):
 
 @pytest.mark.parametrize("topk", [{"largest": False}, {"dim": 0}, {"dim": -2}])
 def test_selection_other_than_the_largest_over_the_members_rejects(topk):
+    """A selection over the tokens (the router's other axis) whose values route nothing is no dispatch and no expert
+    choice; the smallest members are no dispatch."""
     with pytest.raises(FrontendError) as error:
         trace(lambda width: _Selection(width, **topk), TOKENS, (8, 16), {"tokens": "BT"})
-    assert str(error.value) == "topk: a dispatch selects the largest scores over their last axis (the members)"
+    assert str(error.value) == ("topk: a dispatch selects the largest scores over their last axis (the members)"
+                                if "largest" in topk else f"topk: {topk_dispatch.NOT_ROUTING}")
 
 
 def test_selection_over_unflattened_scores_traces():
