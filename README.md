@@ -631,6 +631,8 @@ pip install -e ".[dev,torch]"          # pytest, pytest-xdist, mpmath; torch
 pip install -e ".[experiments]"        # also matplotlib, for the experiments that plot
 ```
 
+Contributors: read `CONTRIBUTING.md` first.
+
 `highspy` (the LP solver of the derivation) is a runtime dependency and comes with the base install.
 
 ```bash
@@ -641,8 +643,8 @@ python -m experiments.coord_check --axis depth
 
 `tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`.
 `tools/golden_diff.py` classifies a derivation-golden change.
-`python -m tools.code_check --list` runs the source checker (the design rules as AST invariants over resolved names,
-plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
+`python -m tools.code_check --list` runs the source checker (`CONTRIBUTING.md`'s rules as AST invariants over resolved
+names, plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
 stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 

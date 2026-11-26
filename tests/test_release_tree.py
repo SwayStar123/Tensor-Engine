@@ -30,7 +30,7 @@ def export(head):
 
 @pytest.mark.parametrize("path, shipped", [
     ("tensor_engine/graph.py", True), ("docs/todo.md", True), ("LICENSE", True), ("NOTICE", True),
-    ("README.md", True), ("README.md.bak", False), ("notes.txt", False), ("references/papers/tp5/main.tex", False),
+    ("README.md", True), ("CONTRIBUTING.md", True), ("README.md.bak", False), ("notes.txt", False), ("references/papers/tp5/main.tex", False),
 ])
 def test_the_allowlist(path, shipped):
     assert release_tree.public(path, ()) is shipped
@@ -38,7 +38,7 @@ def test_the_allowlist(path, shipped):
 
 def test_the_export_drops_only_the_excluded_paths(head, export):
     dropped = set(head) - set(export)
-    assert {"LICENSE", "NOTICE", "README.md", "pyproject.toml", "tools/release_tree.py"} <= set(export)
+    assert {"LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", "pyproject.toml", "tools/release_tree.py"} <= set(export)
     assert all(path.startswith(EXCLUDE) for path in dropped), sorted(dropped)
     ignored = subprocess.run(["git", "ls-files", "-ci", "--exclude-standard"], cwd=ROOT, capture_output=True,
                              text=True, check=True).stdout.split()

@@ -1,4 +1,4 @@
-"""Static source checker: the project's design rules and the review history's recurring bug classes as AST invariants.
+"""Static source checker: CONTRIBUTING.md's rules and the review history's recurring bug classes as AST invariants.
 
 Every rule reads one shared layer: `Source` (tree, parents, statements, comments, lexical scopes and their bindings)
 and `Project` (LEGB resolution, qualified names, constant folding, aliases, reachability). A violation's site is
@@ -37,7 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE, TESTS = "tensor_engine", "tests"
 READERS = ("tools", "experiments")                # code whose references keep engine defs alive
-# the exact-rational layer (the LP is exact rational)
+# the exact-rational layer (CONTRIBUTING.md: the LP is exact rational)
 EXACT = ("tensor_engine/solve.py", "tensor_engine/exponents.py", "tensor_engine/calculus.py", "tensor_engine/sde.py",
          "tensor_engine/parameterization.py", "tensor_engine/rulelang/", "tensor_engine/claims/")
 EXACT_APIS = ("tensor_engine.exponents", "tensor_engine.solve", "tensor_engine.lp")    # their defs are exact values
@@ -117,7 +117,7 @@ class Rule:
 
 
 RULES = {r.name: r for r in (
-    Rule("bare-except", "'no silent fallbacks': a bare except also swallows KeyboardInterrupt and bugs"),
+    Rule("bare-except", "CONTRIBUTING.md 'no silent fallbacks': a bare except also swallows KeyboardInterrupt and bugs"),
     Rule("broad-except", "an `except Exception` that does not re-raise turns an engine bug into a silent fallback"),
     Rule("swallow-except", "a handler turning a built-in error (a bug's signature) into a constant hides the bug"),
     Rule("getattr-default", "a getattr default on a rule-facing object silently fills in a missing hook or attr"),
@@ -130,21 +130,21 @@ RULES = {r.name: r for r in (
     Rule("star-import", "a star import binds names the resolver cannot see, so every rule reading them goes blind"),
     Rule("dynamic-import", "`__import__`, `importlib`, eval / exec and getattr on a library module hide what the code "
                            "reads"),
-    Rule("role-from-name", "design rule: roles are derived from graph structure, never from names"),
+    Rule("role-from-name", "CONTRIBUTING.md: roles are derived from graph structure, never from names"),
     Rule("frontend-direct-read", f"builder code reads module state and fx node arguments only through {ACCESSOR}, "
                                  "so the target replay sees every value it consumes (#443)"),
-    Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case"),
-    Rule("handwritten-exponent", "tests compare against the derivation, never hand-written exponents"),
-    Rule("count-only-test", "a test asserting only counts does not test what it claims"),
-    Rule("unconditional-skip", "an unconditional skip is a silent opt-out"),
+    Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CONTRIBUTING.md)"),
+    Rule("handwritten-exponent", "tests compare against the derivation, never hand-written exponents (CONTRIBUTING.md)"),
+    Rule("count-only-test", "a test asserting only counts does not test what it claims (CONTRIBUTING.md)"),
+    Rule("unconditional-skip", "an unconditional skip is a silent opt-out (CONTRIBUTING.md)"),
     Rule("xfail-not-strict", "a non-strict xfail passes silently once the bug is fixed or changes"),
-    Rule("bare-tolerance", "a sampled statistic's tolerance is no calibrated band (experiment protocol)"),
-    Rule("semicolon", "design rule: no `;`-chained lines"),
-    Rule("dead-code", "design rule: no dead code (a def no live resolved reference reaches)"),
-    Rule("duplicate-function", "design rule: no duplication (functions equal up to renaming)"),
+    Rule("bare-tolerance", "a sampled statistic's tolerance is no calibrated band (CONTRIBUTING.md, 'Experiment protocol')"),
+    Rule("semicolon", "CONTRIBUTING.md: no `;`-chained lines"),
+    Rule("dead-code", "CONTRIBUTING.md: no dead code (a def no live resolved reference reaches)"),
+    Rule("duplicate-function", "CONTRIBUTING.md: no duplication (functions equal up to renaming)"),
     # the off-the-shelf layer: ruff, pinned in pyproject's dev extra, with the codes selected in [tool.ruff.lint]
-    Rule("ruff-F401", "'no dead code': an unused import"),
-    Rule("ruff-F841", "'no dead code': a local assigned and never read (often a forgotten check)"),
+    Rule("ruff-F401", "CONTRIBUTING.md 'no dead code': an unused import"),
+    Rule("ruff-F841", "CONTRIBUTING.md 'no dead code': a local assigned and never read (often a forgotten check)"),
 )}
 
 
@@ -752,7 +752,7 @@ def in_exact(path: str) -> bool:
 
 
 # ----- rule 1: no silent fallbacks -----------------------------------------------------------------------------------
-RULE_HIERARCHIES = ("tensor_engine/primitives/", "tensor_engine/calculus.py")   # design rule: where knowledge lives
+RULE_HIERARCHIES = ("tensor_engine/primitives/", "tensor_engine/calculus.py")   # CONTRIBUTING.md: where knowledge lives
 BUILTIN_ERRORS = {f"builtins.{n}" for n in dir(builtins) if n.endswith("Error") or n == "StopIteration"}
 BROAD = {"builtins.Exception", "builtins.BaseException"}
 

@@ -686,7 +686,7 @@ before they are relied on.
   CPU) without excluding ½; neither p23's cap nor its spectrum law is excluded (batch-256 q 0.55 [0.28, 0.82]);
   the SDE rules state the optimum-transfer assumption (todo P1.7, findings 2026-11-07).
 - **Rerun the key pre-fix results** with 3 seeds.
-- **Paper conflicts (moved from the agent instructions, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
+- **Paper conflicts (2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
 
