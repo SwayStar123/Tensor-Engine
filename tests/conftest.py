@@ -6,6 +6,7 @@ with one key run consecutively, for a `tests.cached.single` value); an unmarked 
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
   * ``corpus``: needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run.
+  * ``release``: the release tier, deselected unless ``--release`` (the release verification) selects it.
   * ``full_replica``: the test asserts the full frontier replicas' exact configuration (op names that depend on the
     layer count, exposure constants, the frozen snapshot); skipped under ``--replicas reduced``.
 
@@ -95,7 +96,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_archfuzz_fixtures.py::test_the_relu_mlps_first_step_change_passes_the_referee",
     "test_archfuzz_synth.py::test_every_class_of_rewrite_is_established_as_the_same_function",
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
-    "test_conformance_coverage_replica.py::test_the_replica_fails_along_width_only_its_listed_cells",
+    "test_conformance_coverage_replica.py::test_a_parameter_fails_along_width_only_its_listed_cells",
+    "test_conformance_coverage_replica.py::test_the_tests_cover_every_parameter_and_every_listed_cell",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",
@@ -425,6 +427,12 @@ def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the
     (`tests.rulecheck_differential_shared`)."""
 
 
+@shared_build("tests.coverage_replica:prebuild", ("replica-conformance",), per_machine=True)
+def replica_conformance():  # test-select: tests.coverage_replica (the builder it declares)
+    """Requested by the replica coverage tests that read their width conformance, measured once per machine under a
+    pinned numerical configuration (`tests.coverage_replica.NUMERICS`; `tools/replica_digests.py` checks the copies)."""
+
+
 @shared_build("tests.cross_arch_gpt:build_gpt_setup", ("cross-arch-gpt",), on_demand=True)
 def cross_arch_gpt_setup():
     from tests.cross_arch_gpt import gpt_setup
@@ -440,6 +448,8 @@ def primcheck_replays():  # test-select: tests.primcheck_replay (the builder it 
 
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
+    parser.addoption("--release", action="store_true",
+                     help="also run the release tier (`release` marker; deselected otherwise)")
     parser.addoption("--write-file-times", action="store_true",
                      help="merge per-file durations and peak RSS into file_times.json and file_memory.json")
     parser.addoption("--memory-budget", type=float, metavar="GiB",
@@ -578,8 +588,9 @@ class FileTimes:
 
 
 def time_class(keywords):
-    """The class of a test: lean, else slow, else fast (`keywords` holds node names too: none may be named so)."""
-    return "lean" if "lean" in keywords else "slow" if "slow" in keywords else "fast"
+    """The class of a test: release, else lean, else slow, else fast (`keywords` holds node names too: none may be
+    named so)."""
+    return next((kind for kind in ("release", "lean", "slow") if kind in keywords), "fast")
 
 
 def measured(seconds):
@@ -660,6 +671,7 @@ def pytest_configure(config):
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
+                 "release: runs only with --release (the release verification, README's Release)",
                  "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
@@ -824,6 +836,16 @@ def file_weights(times, files, classes=None):
     return {file: known.get(file, default) for file in files}
 
 
+def shard_weights(times, files, release):
+    """`file_weights` for `--shard`: without ``release``, its tier's seconds left out and a file of only those
+    weighing nothing (its tests are deselected)."""
+    if release:
+        return file_weights(times, files)
+    rest = {file: {kind: seconds for kind, seconds in row.items() if kind != "release"} for file, row in times.items()}
+    weights = file_weights(rest, files)
+    return {file: 0.0 if times.get(file) and not rest[file] else weight for file, weight in weights.items()}
+
+
 def assign_shards(weights, count):
     """Unit -> 0-based shard by greedy longest-processing-time (ties: key, then lowest shard)."""
     loads = [0.0] * count
@@ -911,13 +933,17 @@ def shard_units(weights, unit_of):
     return {unit: math.fsum(unit_weights) for unit, unit_weights in members.items()}
 
 
-def shard_plan(items, times, count):
+def shard_plan(items, times, count, release):
     """(node id -> its `--shard` unit, unit -> 0-based shard, file -> tests of each split file) for the collection
-    ``items``: every test file on disk weighed by ``times`` (all classes), the long ones split (`split_units`), the
-    units reading a shared build joined (`reader_units`)."""
-    weights = file_weights(times, suite_files())
-    split, split_seconds = split_units(times, weights, [item.nodeid for item in items], shares_of(items))
-    joined = reader_units(prebuild.readers(items), split)
+    ``items``: every test file on disk weighed by ``times`` (`shard_weights`: without ``release``, no release rows), the
+    long ones split (`split_units`), the units reading a shared build joined (`reader_units`) unless every machine
+    builds its own identical copy (`prebuild.PER_MACHINE`)."""
+    weights = shard_weights(times, suite_files(), release)
+    rows = times if release else {file: {kind: value for kind, value in row.items() if kind != "release"}
+                                  for file, row in times.items()}
+    split, split_seconds = split_units(rows, weights, [item.nodeid for item in items], shares_of(items))
+    joined = reader_units({build: ids for build, ids in prebuild.readers(items).items()
+                           if build not in prebuild.PER_MACHINE}, split)
     unit_of = {}
     for item in items:
         unit = split.get(item.nodeid, file_of(item.nodeid))
@@ -958,7 +984,8 @@ def select_shard(config, items):
     outside = sorted({file_of(item.nodeid) for item in items} - set(suite_files()))
     if outside:
         raise pytest.UsageError(f"--shard only splits tests/test_*.py files, got {outside}")
-    unit_of, shard_of, split = shard_plan(items, json.loads(FILE_TIMES.read_text()), count)
+    unit_of, shard_of, split = shard_plan(items, json.loads(FILE_TIMES.read_text()), count,
+                                          config.getoption("release"))
     config.stash[SHARD_PLAN] = {"split": split}
     kept, dropped = [], []
     for item in items:
@@ -1162,6 +1189,10 @@ def pytest_terminal_summary(terminalreporter):
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_collection_modifyitems(config, items):
+    if not config.getoption("release"):
+        release = [item for item in items if item.get_closest_marker("release")]
+        items[:] = [item for item in items if not item.get_closest_marker("release")]
+        config.hook.pytest_deselected(items=release)
     if config.getoption("shard") is not None:
         select_shard(config, items)
     if MAP_SELECTION in config.stash:

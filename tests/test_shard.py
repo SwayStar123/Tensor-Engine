@@ -173,6 +173,16 @@ def test_every_test_file_has_a_positive_recorded_weight():
     assert unweighed == [], f"no recorded weight: {unweighed}"
 
 
+def test_a_train_shard_weighs_the_release_tier_at_nothing():
+    """Without ``--release`` its tests are deselected: a file of only them weighs 0, a mixed one its other classes."""
+    from tests.conftest import shard_weights
+
+    times = {"only": {"release": 900.0}, "mixed": {"slow": 4.0, "release": 900.0}, "plain": {"fast": 2.0}}
+    files = ["only", "mixed", "plain"]
+    assert shard_weights(times, files, release=False) == {"only": 0.0, "mixed": 4.0, "plain": 2.0}
+    assert shard_weights(times, files, release=True) == {"only": 900.0, "mixed": 904.0, "plain": 2.0}
+
+
 def test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored():
     times = {"a": {"fast": 10}, "b": {"fast": 2}, "gone": {"fast": 1000}}
     assert file_weights(times, ["a", "b", "c"]) == {"a": 10, "b": 2, "c": 6}
