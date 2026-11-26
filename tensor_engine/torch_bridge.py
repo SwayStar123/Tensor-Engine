@@ -73,13 +73,16 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
             return moving(value, ratios, f"{name}.{coefficient}")
 
-        lr = read("lr")     # an undetermined lr is refused before any base value is asked for
+        # refused when undetermined (as master's up-front check did) before any base value is asked for
+        lr = read("lr")
+        eps = None if rule.eps is None else read("eps")
+        weight_decay = None if rule.weight_decay is None else read("weight_decay")
         chosen = [o for o in rule.decided if o.name == DECAY_BOX.name]
         if chosen and (base_steps is None or base_weight_decay is None
                        or chosen != [run_record(DecayRun(base_lr, base_weight_decay, base_steps))]):
             raise ValueError(f"{name}: its decay reading was chosen for a run ({chosen[0].reason}) that base_lr "
                              f"{base_lr}, base_weight_decay {base_weight_decay} and base_steps {base_steps} are not")
-        if base_eps is None and rule.eps is not None and not isinstance(rule.eps, Undetermined):   # else `read` refuses
+        if base_eps is None and eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
         on_run_clock = clock == [horizon_bound_record(tuple(base_betas), base_eps)]
@@ -108,10 +111,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if rule.verification is not None:       # how the group's step coefficients are verified (`Rule.verification`)
             group["verification"] = {c: v.level.value for c, v in rule.verification.items()
                                      if c not in ("multiplier", "init_std")}
-        if rule.eps is not None:
-            group["eps"] = read("eps").value(ratios, base_eps)
-        no_decay = base_weight_decay is None or rule.weight_decay is None
-        group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
+        if eps is not None:
+            group["eps"] = eps.value(ratios, base_eps)
+        no_decay = base_weight_decay is None or weight_decay is None
+        group["weight_decay"] = 0.0 if no_decay else weight_decay.value(ratios, base_weight_decay)
         if chosen:
             outside = _decay_range(rule, ratios, group["lr"], base_lr, group["weight_decay"], base_steps)
             if outside:

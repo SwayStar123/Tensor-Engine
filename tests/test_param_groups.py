@@ -1,4 +1,5 @@
 """One param-group builder (`torch_bridge.param_groups`) for engine graphs and traced nn.Modules alike."""
+import dataclasses
 from fractions import Fraction
 
 import pytest
@@ -6,7 +7,9 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, SGD, Sphere, TrainingScale, derive_for, parameterize
+from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
+from tensor_engine.sde import Undetermined
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_bridge import param_groups, stream_sides
 from tensor_engine.torch_optim import EngineOptimizer
@@ -308,3 +311,14 @@ def test_scale_bases_cannot_replace_a_traced_stack_base():
     with pytest.raises(ValueError, match="scaling axis 'depth' already has a base value"):
         trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"},
               stacks={"h": "depth"}, scale_bases={"depth": 8})
+
+
+@pytest.mark.parametrize("coefficient", ["eps", "weight_decay"])
+def test_an_undetermined_coefficient_is_refused_whatever_base_values_are_given(coefficient):
+    """Without base_eps or base_weight_decay, an undetermined eps or decay is refused as undetermined, never asked for
+    a base value or rendered as no decay."""
+    rule = parameterize(derive_for(mlp(), ADAM), ADAM)["W_h1"]
+    rules = {"W_h1": dataclasses.replace(rule, **{coefficient: Undetermined("planted")})}
+    with pytest.raises(DerivationError, match=f"W_h1: {coefficient} is undetermined: planted"):
+        param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1.0}, 1e-2,
+                     base_betas=(0.9, 0.99))
