@@ -33,19 +33,19 @@ steps, seed blocks 0 / 8 / 16):
   in test_conformance, e.g. `grad dec.W_A` -1.53 for -1, `grad xf` -0.69 for 0): the mixings contract the start's
   disagreement to one block's write (0.048 -> 0.011 at L 8 -> 32, `STREAM_CONSENSUS`), which the engine, reading no
   copy flow below a projection, carries unshrunk. A fix chooses which block's disagreement sets `W_B`'s init and lr.
-- Both mix premises are read as population means (re-review of #473). `nonnegative_terms` tests the seeds' mean raw
-  cross moment with `cantelli_mean_test` (Cantelli at the estimated standard error): the earlier sign-flip null
-  refuted a valid law (u = (1, v), v = -1 w.p. 0.9 else +9, E[u1 u2] = 0) at p = 1/256; this test's size is simulated
-  within the level at 32 seeds up to skewness 13 (33 needs 64). No mean test holds for every law at finite seeds
-  (Bahadur-Savage); draws all equal read no variance and never reject. `term_moments` reads the slope of the
-  population mean squares with a paired delta-method error (a seed-mean log read 0 where the means' slope is 1/2).
-- At the current heads: V4.1's 6 stream mixes powered and not rejected in each of three 32-seed blocks (uniform ids
-  declared data); zoo `multi_stream`'s 5 mixes powered and not rejected by both checks (term moments margins 3.1-8.1).
-  `tools/release_rule_rows.py` now exports each row's premises: at #456's 6cd7b0f8 and this branch the value, level
-  and attainment columns of all 581 rows are byte-identical (md5 4542b826); the premises differ in 565 rows, exactly
-  `orthogonal mixed terms` (and its remainder) replaced by the two premises above (and theirs). #456's head could not
-  derive the replica: its compressor `pool` had no vanishing-rows rule once defaults stopped asserting
-  (`Pool.vanishing_rows`, whole blocks of its values', added here).
+- The mix premises' checks (re-review of #473). The sign-flip null refuted a valid law (u = (1, v), v = -1 w.p. 0.9
+  else +9, E[u1 u2] = 0) at p = 1/256. No test of a raw mean is exact at finite seeds without a bound (Bahadur-Savage),
+  and the raw cross moment has none; its share of the terms' second moments lies in [-1, K - 1]. The premise is now
+  stated given each draw's term second moments (E[cross | D] >= 0, implying the unconditional sandwich) and its share
+  tested by #456's exact `mean_test`: exact under every law, so that law, whose conditional cross moment is -1 on most
+  draws, is refuted as a premise though its unconditional sandwich holds (stronger than needed, stated so). A bet
+  bounded by K - 1 = 3 needs about 64 seeds. `term_moments` reads the slope of the population mean squares with a
+  paired delta-method error (a seed-mean log read 0 where the means' slope is 1/2).
+- At #456's 7bff0f45 merged: V4.1's 6 stream mixes powered and not rejected in each of three 64-seed blocks; zoo
+  `multi_stream`'s 5 mixes powered and not rejected by both checks (term moments margins 3.1-8.1).
+  `tools/release_rule_rows.py` exports each row's premises: at #456's head and this branch the value, level and
+  attainment columns of all 581 rows are byte-identical (md5 4542b826); the premises differ in 565 rows, exactly
+  `orthogonal mixed terms` (and its remainder) replaced by the two premises above (and theirs).
 
 ## 2026-11-24 — Premise checks refute stated assumptions on zoo models
 
