@@ -95,21 +95,29 @@
  },
  "llama gdn": {
   "release conformance": {
+   "[\"width\", \"damped\", \"blocks.0.mixer.wk.weight\"]": [
+    "underpowered",
+    "damped  blocks.0.mixer.wk.weight engine -1.00 measured -0.92 se 0.057: underpowered, needs ~50 seeds"
+   ],
    "[\"width\", \"delta\", \"out.weight\"]": [
     "miss",
     "delta   out.weight       engine +0.00 measured -0.45 se 0.007"
    ],
    "[\"width\", \"own\", \"blocks.0.mixer.wo.weight\"]": [
-    "miss",
-    "own     blocks.0.mixer.wo.weight engine +0.00 measured -0.30 se 0.001"
+    "undetermined (its own change reads `first-step alignment`, refuted on the executed first steps)",
+    "own     blocks.0.mixer.wo.weight UNDETERMINED measured -0.31: its own change reads `first-step alignment`, refuted on the executed first steps: its rows' overlaps (nu up to 6.26) move its action by -0.28 (se 0.001) along the axis, beyond the allowance"
    ],
    "[\"width\", \"own\", \"blocks.0.mlp.w1.weight\"]": [
     "miss",
-    "own     blocks.0.mlp.w1.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.0.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.0.mlp.w3.weight\"]": [
     "miss",
-    "own     blocks.0.mlp.w3.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.0.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.1.mixer.b_proj.weight\"]": [
+    "miss",
+    "own     blocks.1.mixer.b_proj.weight engine +0.00 measured -0.26 se 0.002"
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.g_proj.weight\"]": [
     "miss",
@@ -117,11 +125,11 @@
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wk.weight\"]": [
     "miss",
-    "own     blocks.1.mixer.wk.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.1.mixer.wk.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wo.weight\"]": [
-    "miss",
-    "own     blocks.1.mixer.wo.weight engine +0.00 measured -0.30 se 0.002"
+    "undetermined (its own change reads `first-step alignment`, refuted on the executed first steps)",
+    "own     blocks.1.mixer.wo.weight UNDETERMINED measured -0.31: its own change reads `first-step alignment`, refuted on the executed first steps: its rows' overlaps (nu up to 6.81) move its action by -0.29 (se 0.002) along the axis, beyond the allowance"
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wq.weight\"]": [
     "miss",
@@ -129,7 +137,7 @@
    ],
    "[\"width\", \"own\", \"blocks.1.mixer.wv.weight\"]": [
     "miss",
-    "own     blocks.1.mixer.wv.weight engine +0.00 measured -0.26 se 0.002"
+    "own     blocks.1.mixer.wv.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.1.mlp.w1.weight\"]": [
     "miss",
@@ -149,15 +157,15 @@
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.g_proj.weight\"]": [
     "miss",
-    "own     blocks.2.mixer.g_proj.weight engine +0.00 measured -0.27 se 0.001"
+    "own     blocks.2.mixer.g_proj.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wk.weight\"]": [
     "miss",
-    "own     blocks.2.mixer.wk.weight engine +0.00 measured -0.27 se 0.001"
+    "own     blocks.2.mixer.wk.weight engine +0.00 measured -0.26 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wo.weight\"]": [
-    "miss",
-    "own     blocks.2.mixer.wo.weight engine +0.00 measured -0.29 se 0.003"
+    "undetermined (its own change reads `first-step alignment`, refuted on the executed first steps)",
+    "own     blocks.2.mixer.wo.weight UNDETERMINED measured -0.31: its own change reads `first-step alignment`, refuted on the executed first steps: its rows' overlaps (nu up to 6.21) move its action by -0.28 (se 0.002) along the axis, beyond the allowance"
    ],
    "[\"width\", \"own\", \"blocks.2.mixer.wq.weight\"]": [
     "miss",
@@ -169,11 +177,11 @@
    ],
    "[\"width\", \"own\", \"blocks.2.mlp.w1.weight\"]": [
     "miss",
-    "own     blocks.2.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+    "own     blocks.2.mlp.w1.weight engine +0.00 measured -0.27 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.2.mlp.w3.weight\"]": [
     "miss",
-    "own     blocks.2.mlp.w3.weight engine +0.00 measured -0.26 se 0.001"
+    "own     blocks.2.mlp.w3.weight engine +0.00 measured -0.27 se 0.001"
    ],
    "[\"width\", \"own\", \"blocks.3.mixer.wk.weight\"]": [
     "miss",
@@ -183,9 +191,17 @@
     "miss",
     "own     blocks.3.mixer.wq.weight engine +0.00 measured -0.27 se 0.001"
    ],
+   "[\"width\", \"own\", \"blocks.3.mixer.wv.weight\"]": [
+    "miss",
+    "own     blocks.3.mixer.wv.weight engine +0.00 measured -0.27 se 0.002"
+   ],
    "[\"width\", \"own\", \"blocks.3.mlp.w1.weight\"]": [
     "miss",
-    "own     blocks.3.mlp.w1.weight engine +0.00 measured -0.26 se 0.001"
+    "own     blocks.3.mlp.w1.weight engine +0.00 measured -0.27 se 0.001"
+   ],
+   "[\"width\", \"own\", \"blocks.3.mlp.w3.weight\"]": [
+    "miss",
+    "own     blocks.3.mlp.w3.weight engine +0.00 measured -0.27 se 0.001"
    ]
   },
   "release first step": {
