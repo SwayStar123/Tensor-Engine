@@ -141,31 +141,25 @@ class LawNull:
     power: float
 
 
-def _resampled(x, draws: np.ndarray, count: int, rng, predictive: bool):
+def _resampled(x, draws: np.ndarray, count: int, rng):
     """(error, se) of ``count`` resamples (`law_statistic`) picking, per size and seed, one of the cell's ``draws``
-    (sizes x seeds x K x (move, law), iid under the premise given the cell): the seeds stay the row's own. Plain picks
-    (``predictive`` False) are, over the draws, exact draws of the conditional law; ``predictive`` widens each cell's
-    logs about their mean by sqrt((K + 1) / (K − 1)), a fresh draw's spread about a K-draw mean, so the resamples
-    also cover the error of the cells' means they centre on."""
+    (sizes x seeds x K x (move, law)): the seeds stay the row's own."""
     sizes, seeds, k, _ = draws.shape
-    if not (draws > 0).all():
-        raise ValueError("a null draw's move or law is not positive")
-    logs = np.log(draws)
-    mean = logs.mean(2, keepdims=True)
-    widened = np.exp(mean + (logs - mean) * (math.sqrt((k + 1) / (k - 1)) if predictive else 1))
     pick = rng.integers(0, k, (count, sizes, seeds))
-    chosen = widened[np.arange(sizes)[:, None], np.arange(seeds)[None, :], pick]
+    chosen = draws[np.arange(sizes)[:, None], np.arange(seeds)[None, :], pick]
     return law_statistic(x, chosen[..., 0], chosen[..., 1])
 
 
 def row_null(x, draws: np.ndarray, level: float, target: float, alarms: int, batch: int = 2 ** 14) -> LawNull:
-    """The row's null at ``level`` from ceil(``alarms`` / level) predictive resamples (`_resampled`) of its cells'
-    `null_draws`: the conditional law given the cells under the premise, whatever the shape; ``target``: the power
-    target."""
+    """The row's null at ``level`` from ceil(``alarms`` / level) resamples (`_resampled`) of ``draws``: per cell the
+    row's own (move, law) and its `null_draws`. Under the premise they are exchangeable within the cell (each an iid
+    Haar rotation of one orbit) and independent across cells, so given the cells' sets the row's own statistic is
+    one uniform pick per cell: an exact randomization test at any shape and level (to the resamples' resolution);
+    ``target``: the power target."""
     rng, t, se = np.random.default_rng(0), [], []
     total = math.ceil(alarms / level)
     for start in range(0, total, batch):
-        error, s = _resampled(x, draws, min(batch, total - start), rng, predictive=True)
+        error, s = _resampled(x, draws, min(batch, total - start), rng)
         t.append(error / s)
         se.append(s)
     t, se = np.concatenate(t), np.concatenate(se)

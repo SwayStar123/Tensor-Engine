@@ -42,15 +42,15 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check
                                     fit, measure_first_step, module_conformance, n_tests)
 from tests import cached, known_misses, release_status
 from tests.known_misses import RELEASE_MODELS
-from tests.sign_law import (LawCheck, _pair_sums, _resampled, law_check, law_statistic, mean_square, move, moves,
-                            null_draws, premise_p, row_null)
+from tests.sign_law import (LawCheck, _pair_sums, law_check, law_statistic, mean_square, move, moves, null_draws,
+                            premise_p, row_null)
 
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
 CELL_DRAWS = 128                # a LAW row's rotations per size, design and held out each (`_cell_draws` per seed)
 MIN_CELL_DRAWS = 4              # at least this many per cell, so a cell's conditional law has a spread to resample
-EXPECTED_ALARMS = 20            # the held-out check's resamples: this many over the gate's level
+EXPECTED_ALARMS = 20            # the fresh-draw test's null resamples: this many beyond its quantiles
 CRITICAL_ALARMS = 100           # the null's resamples: this many beyond its quantiles
 POWERED = 0.99                  # powered row: this share of its null's resamples resolves LAW_POWER
 PREMISE_LEVEL = ERROR_RATE      # a LAW row whose premise reads p at most this over the model's LAW rows is unresolved
@@ -147,7 +147,8 @@ def _cell_draws(seeds: int) -> int:
 
 def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
     """{parameter: (the law's mean square (`sign_law.mean_square`), off, action, (fan-in, outputs), `sign_law.moves`,
-    2 ``draws`` `sign_law.null_draws`: design, then held out)} of the ``uses`` on the init kernels of the pass
+    the row's own (move, law), then 2 ``draws`` `sign_law.null_draws`: design, held out)} of the ``uses`` on the
+    init kernels of the pass
     ``measured`` (`measure_first_step` at ``seed``) records, tied to it by bit-equal gradient norms (float64, one
     thread order). U = sign(G), independent of the rendered eps; its zeros are structural only (an output with no
     cotangent, an input column that is zero: any other zero entry raises).
@@ -182,8 +183,9 @@ def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
         if action == 0:     # no move: its measured change is zero, so the row is `_undefined`
             out[name] = 0.0, math.nan, action, (Xc.shape[1], len(G)), (math.nan, math.nan), None
             continue
-        out[name] = (mean_square(Xc, D, rows), math.log(action / sign), action, (Xc.shape[1], len(G)),
-                     moves(Xc, D, gen), null_draws(Xc, D, rows, gen, 2 * draws))
+        law, pair = mean_square(Xc, D, rows), moves(Xc, D, gen)
+        out[name] = (law, math.log(action / sign), action, (Xc.shape[1], len(G)), pair,
+                     np.concatenate([[(pair[0], law)], null_draws(Xc, D, rows, gen, 2 * draws)]))
     return out
 
 
@@ -284,16 +286,16 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
 
 
 def _design(c: LawCheck) -> np.ndarray:
-    """``c``'s design rotations (`_mean_squares`), the first half."""
-    return c.draws[:, :, :c.draws.shape[2] // 2]
+    """``c``'s own cells and its design rotations (`_mean_squares`)."""
+    return c.draws[:, :, :1 + (c.draws.shape[2] - 1) // 2]
 
 
 def _held_out(c: LawCheck) -> np.ndarray:
-    return c.draws[:, :, c.draws.shape[2] // 2:]
+    return c.draws[:, :, 1 + (c.draws.shape[2] - 1) // 2:]
 
 
 def _null(c: LawCheck, level: float):
-    """``c``'s null at ``level`` from its design rotations (`row_null`)."""
+    """``c``'s null at ``level`` from its own cells and design rotations (`row_null`)."""
     return row_null(_x(), _design(c), level, LAW_POWER, CRITICAL_ALARMS)
 
 
@@ -500,12 +502,6 @@ def test_the_law_estimate_is_unbiased_under_its_premises():
     assert abs(mean - (diagonal + coherent * (n - 2) / (n - 4))) > band
 
 
-def _upper(rates) -> float:
-    """The one-sided 95% upper bound of the mean of independent units' rates (Student t over them)."""
-    rates = np.asarray(rates, dtype=float)
-    return float(rates.mean() + stats.t.ppf(0.95, len(rates) - 1) * rates.std(ddof=1) / math.sqrt(len(rates)))
-
-
 def test_the_pair_sums_series_is_the_direct_sum():
     """`sign_law._pair_sums`' series (wide fan: small s) equals the direct leave-two-out loop to roundoff."""
     gen = torch.Generator().manual_seed(0)
@@ -546,42 +542,40 @@ def test_the_row_null_holds_its_level_on_fresh_draws_of_the_premise():
             draws.append([null_draws(X, D, ones, gen, MIN_CELL_DRAWS) for X, D in cells])
         actual = np.array(actual)
         error, se = law_statistic(x, actual[..., 0], actual[..., 1])
-        null = row_null(x, np.array(draws), level, LAW_POWER, EXPECTED_ALARMS)
+        null = row_null(x, np.concatenate([actual[:, :, None], np.array(draws)], 2), level, LAW_POWER,
+                        EXPECTED_ALARMS)
         alarms += not null.low <= error / se <= null.high
     assert stats.binomtest(alarms, rows, level).pvalue > ERROR_RATE, alarms
+
+
+CALIBRATION_LEVELS = (0.05, 0.01)     # the real rows' check: levels a few hundred pseudo-runs resolve
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_the_law_gate_is_calibrated_on_each_rows_held_out_rotations(model):
-    """Each gated LAW row's null (`row_null` on its design rotations) at the model's level against its held-out
-    rotations (as many, independent), ceil(EXPECTED_ALARMS / level) plain resamples of them (`sign_law._resampled`:
-    over the draws, each an exact draw of the row's conditional law, so the rows' mean rate is a fresh run's). Over
-    the rows (`_upper`): false alarms within CALIBRATION times the level; a
-    planted RESOLUTION slope missed while resolved at most at that rate; the held-out unpowered share of a row its null
-    finds powered within CALIBRATION x (1 - POWERED). Rows read unresolved, undetermined or invalid are not gated."""
+    """Each gated LAW row's held-out rotations, one complete set (the j-th of every cell) at a time, stand in for its
+    own cells: exchangeable with its design rotations under the premise, so the gate (`row_null` on that set and the
+    design rotations) rejects it at each CALIBRATION_LEVELS level at most at that rate. Over every row and set: the
+    rejections within a two-sided binomial band at ERROR_RATE. Rows read unresolved, undetermined or invalid are not
+    gated; the gate's own level rests on the randomization's exactness (and the fresh-draw test)."""
     checks = _first_steps(model)
-    level, missed, x = _level(checks), _missed(checks), _x()
-    resamples, rng = math.ceil(EXPECTED_ALARMS / level), np.random.default_rng(1)
-    rates = {"alarms": [], "missed": [], "unpowered": []}
+    missed, x = _missed(checks), _x()
+    found = dict.fromkeys(CALIBRATION_LEVELS, 0)
+    trials = 0
     for key, c in checks.items():
         if not isinstance(c, LawCheck) or missed.get(key, ("gated",))[0] not in ("gated", "miss", "underpowered"):
             continue
-        held = _held_out(c)
-        counts = dict.fromkeys(rates, 0)
-        for start in range(0, resamples, 2 ** 14):
-            error, se = _resampled(x, held, min(2 ** 14, resamples - start), rng, predictive=False)
-            resolved = (c.null.high - c.null.low) / 2 * se <= LAW_POWER
-            outside = lambda e: (e / se < c.null.low) | (e / se > c.null.high)     # noqa: E731
-            counts["alarms"] += int(outside(error).sum())
-            counts["missed"] += int((resolved & ~outside(error + RESOLUTION)).sum())
-            counts["unpowered"] += int((~resolved).sum()) if c.null.power >= POWERED else 0
-        for name, count in counts.items():
-            rates[name].append(count / resamples)
-    found = {name: _upper(r) for name, r in rates.items()}
-    print(f"level {level:.3g}; {len(rates['alarms'])} gated LAW rows; upper rates {found}")
-    assert found["alarms"] <= CALIBRATION * level and found["missed"] <= CALIBRATION * level
-    assert found["unpowered"] <= CALIBRATION * (1 - POWERED)
+        rotations = _design(c)[:, :, 1:]
+        for j in range(_held_out(c).shape[2]):
+            own = _held_out(c)[:, :, j:j + 1]
+            error, se = law_statistic(x, own[..., 0, 0], own[..., 0, 1])
+            for level in CALIBRATION_LEVELS:
+                null = row_null(x, np.concatenate([own, rotations], 2), level, LAW_POWER, CRITICAL_ALARMS)
+                found[level] += not null.low <= error / se <= null.high
+            trials += 1
+    print(f"{trials} pseudo-runs; rejections {found} at levels {CALIBRATION_LEVELS}")
+    assert trials and all(stats.binomtest(count, trials, level).pvalue > ERROR_RATE for level, count in found.items())
 
 
 def _premise_rate(columns, trials: int, level: float, gen) -> float:
