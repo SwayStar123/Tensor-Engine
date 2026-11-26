@@ -83,9 +83,8 @@ TORCH_OPS = {
         (ValueError, ValueError, UnsupportedMeasurementError, ValueError))),
     "tensor_engine.torch_ops:_one_hot_ids": guards(torch_ops._one_hot_ids, (torch.eye(3),), [(torch.ones(3, 3),)],
                                                    UnsupportedMeasurementError),
-    "tensor_engine.torch_ops:convolution": guards(
-        torch_ops.convolution, (torch.ones(1, 2, 5), torch.ones(3, 2, 3), 1.0, (3,)),
-        [(torch.ones(1, 2, 5), torch.ones(3, 2, 3), 1.0, (3,), 1, 0, 1, 1, "reflect")]),
+    "tensor_engine.torch_ops:_pre_padded": guards(torch_ops._pre_padded, (torch.ones(1, 2, 5), 0, "reflect", (1, 1)),
+                                                  [(torch.ones(1, 2, 5), 0, "reflect", None)]),
     "tensor_engine.torch_ops:indexed_bias": guards(torch_ops.indexed_bias, (X, torch.ones(2, 4), [[0, 1, -1]] * 3),
                                                    [(X, torch.ones(2, 4), [[0, 1]] * 3)]),
     "tensor_engine.torch_ops:norm": guards(
