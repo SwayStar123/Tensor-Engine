@@ -175,7 +175,7 @@ def test_a_step_other_than_sign_or_a_wider_producer_refuses_b_perp():
         with pytest.raises(kappa.LimitRefusal, match=f"column response {response}"):
             kappa._perp(gain, "norm", op, classes, optimizer, None)
     g = Graph()
-    g.loss(g.linear(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), g.dim("out"), "out"))
+    g.loss(g.linear(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), g.dim("out"), "out"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM)
     wide = GraphModel(g, derivation, parameterize(derivation, ADAM),
                       Shape({"in": 8, "hidden": 1, "out": 64}, _ratios_of({"width": float(WIDTH)}), {}))
@@ -224,7 +224,7 @@ def test_a_sphere_reached_through_mixed_coordinates_refuses_b_perp():
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
     s = g.gain(h, "s", (n,))
     z = g.norm(g.act(g.linear(s, n, "W"), "tanh", name="t"), "norm", gain=False, eps=0.0)
-    g.loss(g.linear(z, g.dim("out"), "out"))
+    g.loss(g.linear(z, g.dim("out"), "out"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM)
     m = GraphModel(g, derivation, parameterize(derivation, ADAM),
                    Shape({"in": 8, "hidden": 1, "out": 64}, _ratios_of({"width": float(WIDTH)}), {}))
@@ -246,7 +246,7 @@ def test_a_sphere_reached_through_one_slice_for_every_coordinate_or_a_reused_par
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
     s = g.gain(g.gain(h, "s1", (n,), param_name="S"), "s2", (n,), param_name="S") if shared else g.gain(h, "S", ())
-    g.loss(g.linear(g.norm(s, "norm", gain=False, eps=0.0), g.dim("out"), "out"))
+    g.loss(g.linear(g.norm(s, "norm", gain=False, eps=0.0), g.dim("out"), "out"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM)
     m = GraphModel(g, derivation, parameterize(derivation, ADAM),
                    Shape({"in": 8, "hidden": 1, "out": 64}, _ratios_of({"width": float(WIDTH)}), {}))
