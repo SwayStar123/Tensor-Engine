@@ -1,0 +1,570 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:48 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1428 items]
+
+........................................................................ [  5%]
+......................................................................F. [ 10%]
+....F.....F.F........................................................... [ 15%]
+........................................................................ [ 20%]
+........................................................................ [ 25%]
+........................................................................ [ 30%]
+........................................................................ [ 35%]
+........................................................................ [ 40%]
+........................................................................ [ 45%]
+........................................................................ [ 50%]
+........................................................................ [ 55%]
+........................................................................ [ 60%]
+........................................................................ [ 65%]
+........................................................................ [ 70%]
+........................................................................ [ 75%]
+........................................................................ [ 80%]
+........................................................................ [ 85%]
+........................................................................ [ 90%]
+........................................................................ [ 95%]
+............................................................             [100%]
+=================================== FAILURES ===================================
+_________________ test_no_merged_mean_is_read_as_zero[graph0] __________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+graph = {'twice': True}
+
+    @pytest.mark.parametrize("graph", [dict(twice=True), dict(offset=True), dict(squash=True)])
+    def test_no_merged_mean_is_read_as_zero(graph):
+        """Each parameter's readings keep its coherent reading, the mean over the fewest groups its terms are merged into
+        open: a second pool's maps and bias over B T / (r1 r2), the first's over B T / r1. With a fixed per-position offset
+        on the values (slot j of every block reads 1 + (-1)^j, say, out = 1: the bias's slot gradient is (-1)^j g / r, a
+        mean wherever g has one) no noise reading applies either."""
+        from tensor_engine.counts import position_counts
+        from tensor_engine.solve import _at_other_scale, executed_eps_readings
+>       d = derive_for(_pooled(**graph), ADAM)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_damped.py:297: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/solve.py:3224: in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3629: in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4216: in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4426: in _derive
+    return held(False)
+           ^^^^^^^^^^^
+tensor_engine/solve.py:4418: in held
+    return _derived_propagation(
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6655: in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6534: in nothing_built
+    whole, _ = solved(step, Propagation())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6524: in solved
+    result = step(assumed[id(current)][1])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4411: in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4641: in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+tensor_engine/solve.py:5225: in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+tensor_engine/solve.py:5435: in _solve_rows
+    derivation = settle()
+                 ^^^^^^^^
+tensor_engine/solve.py:5366: in settle
+    derivation = solved()
+                 ^^^^^^^^
+tensor_engine/solve.py:5377: in solved
+    derivation = evaluate_at(values, unsettled=True)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:5299: in evaluate_at
+    return _evaluated(g, solved, a, factors, unsettled)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6402: in _evaluated
+    return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
+tensor_engine/rule_memo.py:298: in once
+    return compute() if memo is None else memo.call(key, kept, compute)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/rule_memo.py:289: in call
+    value, logs = recorded(compute)
+                  ^^^^^^^^^^^^^^^^^
+tensor_engine/rule_memo.py:245: in recorded
+    result = compute()
+             ^^^^^^^^^
+tensor_engine/solve.py:6402: in <lambda>
+    return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
+tensor_engine/solve.py:6432: in _evaluation
+    return evaluate_with_shares(graph, scales, assumptions, factors)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6441: in evaluate_with_shares
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6512: in _derived_propagation
+    return _nested_stated(final(assumptions), True)
+                          ^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6441: in <lambda>
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:7082: in evaluate_resolved
+    return _resolved(graph, scales, assumptions, factors, unsettled, limit)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:7110: in _resolved
+    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:8698: in _backward
+    _, grad, centered, reads, updated = sweep(streams)
+                                        ^^^^^^^^^^^^^^
+tensor_engine/solve.py:8674: in sweep
+    grad, centered, reads = _backward_sweep(graph, fwd, scales, target, repeated, stream_of, state, ignored,
+tensor_engine/solve.py:8761: in _backward_sweep
+    seeds = {t: [objective_seed(graph, t)] for t in graph.loss_inputs}
+                 ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/objectives.py:57: in seed
+    positions = _count(objective.positions, None if count is None or count.source is not None else count.scale, t,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+reduction = None, count = compression^-2, t = Tensor(W_out: classes)
+what = 'positions per example'
+
+    def _count(reduction: str | None, count: Mono | None, t, what: str) -> Mono:
+        """The count a reduction reads (None: not derived, so no coefficient reads its growth): a growing one must be
+        declared, and a sum over an underived one is refused."""
+        if count is None:
+            if reduction == "sum":
+                raise ValueError(f"{t.name}: a sum over its {what}, whose count is not derived")
+            return ONE
+        if count.powers and reduction is None:
+>           raise ValueError(f"{t.name}'s {what} grow as {count}: declare how its objective reduces them, Graph.loss(t, "
+                             "Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out's positions per example grow as compression^-2: declare how its objective reduces them, Graph.loss(t, Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:91: ValueError
+_________________ test_no_merged_mean_is_read_as_zero[graph1] __________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+graph = {'offset': True}
+
+    @pytest.mark.parametrize("graph", [dict(twice=True), dict(offset=True), dict(squash=True)])
+    def test_no_merged_mean_is_read_as_zero(graph):
+        """Each parameter's readings keep its coherent reading, the mean over the fewest groups its terms are merged into
+        open: a second pool's maps and bias over B T / (r1 r2), the first's over B T / r1. With a fixed per-position offset
+        on the values (slot j of every block reads 1 + (-1)^j, say, out = 1: the bias's slot gradient is (-1)^j g / r, a
+        mean wherever g has one) no noise reading applies either."""
+        from tensor_engine.counts import position_counts
+        from tensor_engine.solve import _at_other_scale, executed_eps_readings
+>       d = derive_for(_pooled(**graph), ADAM)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_damped.py:297: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/solve.py:3224: in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3629: in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4216: in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4426: in _derive
+    return held(False)
+           ^^^^^^^^^^^
+tensor_engine/solve.py:4418: in held
+    return _derived_propagation(
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6655: in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6534: in nothing_built
+    whole, _ = solved(step, Propagation())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6524: in solved
+    result = step(assumed[id(current)][1])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4411: in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4641: in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+tensor_engine/solve.py:5225: in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+tensor_engine/solve.py:5435: in _solve_rows
+    derivation = settle()
+                 ^^^^^^^^
+tensor_engine/solve.py:5366: in settle
+    derivation = solved()
+                 ^^^^^^^^
+tensor_engine/solve.py:5377: in solved
+    derivation = evaluate_at(values, unsettled=True)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:5299: in evaluate_at
+    return _evaluated(g, solved, a, factors, unsettled)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6402: in _evaluated
+    return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
+tensor_engine/rule_memo.py:298: in once
+    return compute() if memo is None else memo.call(key, kept, compute)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/rule_memo.py:289: in call
+    value, logs = recorded(compute)
+                  ^^^^^^^^^^^^^^^^^
+tensor_engine/rule_memo.py:245: in recorded
+    result = compute()
+             ^^^^^^^^^
+tensor_engine/solve.py:6402: in <lambda>
+    return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
+tensor_engine/solve.py:6432: in _evaluation
+    return evaluate_with_shares(graph, scales, assumptions, factors)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6441: in evaluate_with_shares
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6512: in _derived_propagation
+    return _nested_stated(final(assumptions), True)
+                          ^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6441: in <lambda>
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:7082: in evaluate_resolved
+    return _resolved(graph, scales, assumptions, factors, unsettled, limit)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:7110: in _resolved
+    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:8698: in _backward
+    _, grad, centered, reads, updated = sweep(streams)
+                                        ^^^^^^^^^^^^^^
+tensor_engine/solve.py:8674: in sweep
+    grad, centered, reads = _backward_sweep(graph, fwd, scales, target, repeated, stream_of, state, ignored,
+tensor_engine/solve.py:8761: in _backward_sweep
+    seeds = {t: [objective_seed(graph, t)] for t in graph.loss_inputs}
+                 ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/objectives.py:57: in seed
+    positions = _count(objective.positions, None if count is None or count.source is not None else count.scale, t,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+reduction = None, count = compression^-1, t = Tensor(W_out: classes)
+what = 'positions per example'
+
+    def _count(reduction: str | None, count: Mono | None, t, what: str) -> Mono:
+        """The count a reduction reads (None: not derived, so no coefficient reads its growth): a growing one must be
+        declared, and a sum over an underived one is refused."""
+        if count is None:
+            if reduction == "sum":
+                raise ValueError(f"{t.name}: a sum over its {what}, whose count is not derived")
+            return ONE
+        if count.powers and reduction is None:
+>           raise ValueError(f"{t.name}'s {what} grow as {count}: declare how its objective reduces them, Graph.loss(t, "
+                             "Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out's positions per example grow as compression^-1: declare how its objective reduces them, Graph.loss(t, Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:91: ValueError
+_________________ test_no_merged_mean_is_read_as_zero[graph2] __________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+graph = {'squash': True}
+
+    @pytest.mark.parametrize("graph", [dict(twice=True), dict(offset=True), dict(squash=True)])
+    def test_no_merged_mean_is_read_as_zero(graph):
+        """Each parameter's readings keep its coherent reading, the mean over the fewest groups its terms are merged into
+        open: a second pool's maps and bias over B T / (r1 r2), the first's over B T / r1. With a fixed per-position offset
+        on the values (slot j of every block reads 1 + (-1)^j, say, out = 1: the bias's slot gradient is (-1)^j g / r, a
+        mean wherever g has one) no noise reading applies either."""
+        from tensor_engine.counts import position_counts
+        from tensor_engine.solve import _at_other_scale, executed_eps_readings
+>       d = derive_for(_pooled(**graph), ADAM)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_damped.py:297: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/solve.py:3224: in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3629: in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4216: in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4426: in _derive
+    return held(False)
+           ^^^^^^^^^^^
+tensor_engine/solve.py:4418: in held
+    return _derived_propagation(
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6655: in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6534: in nothing_built
+    whole, _ = solved(step, Propagation())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6524: in solved
+    result = step(assumed[id(current)][1])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4411: in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4641: in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+tensor_engine/solve.py:5225: in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+tensor_engine/solve.py:5435: in _solve_rows
+    derivation = settle()
+                 ^^^^^^^^
+tensor_engine/solve.py:5366: in settle
+    derivation = solved()
+                 ^^^^^^^^
+tensor_engine/solve.py:5377: in solved
+    derivation = evaluate_at(values, unsettled=True)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:5299: in evaluate_at
+    return _evaluated(g, solved, a, factors, unsettled)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6402: in _evaluated
+    return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
+tensor_engine/rule_memo.py:298: in once
+    return compute() if memo is None else memo.call(key, kept, compute)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/rule_memo.py:289: in call
+    value, logs = recorded(compute)
+                  ^^^^^^^^^^^^^^^^^
+tensor_engine/rule_memo.py:245: in recorded
+    result = compute()
+             ^^^^^^^^^
+tensor_engine/solve.py:6402: in <lambda>
+    return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
+tensor_engine/solve.py:6432: in _evaluation
+    return evaluate_with_shares(graph, scales, assumptions, factors)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6441: in evaluate_with_shares
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6512: in _derived_propagation
+    return _nested_stated(final(assumptions), True)
+                          ^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6441: in <lambda>
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:7082: in evaluate_resolved
+    return _resolved(graph, scales, assumptions, factors, unsettled, limit)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:7110: in _resolved
+    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:8698: in _backward
+    _, grad, centered, reads, updated = sweep(streams)
+                                        ^^^^^^^^^^^^^^
+tensor_engine/solve.py:8674: in sweep
+    grad, centered, reads = _backward_sweep(graph, fwd, scales, target, repeated, stream_of, state, ignored,
+tensor_engine/solve.py:8761: in _backward_sweep
+    seeds = {t: [objective_seed(graph, t)] for t in graph.loss_inputs}
+                 ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/objectives.py:57: in seed
+    positions = _count(objective.positions, None if count is None or count.source is not None else count.scale, t,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+reduction = None, count = compression^-1, t = Tensor(W_out: classes)
+what = 'positions per example'
+
+    def _count(reduction: str | None, count: Mono | None, t, what: str) -> Mono:
+        """The count a reduction reads (None: not derived, so no coefficient reads its growth): a growing one must be
+        declared, and a sum over an underived one is refused."""
+        if count is None:
+            if reduction == "sum":
+                raise ValueError(f"{t.name}: a sum over its {what}, whose count is not derived")
+            return ONE
+        if count.powers and reduction is None:
+>           raise ValueError(f"{t.name}'s {what} grow as {count}: declare how its objective reduces them, Graph.loss(t, "
+                             "Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out's positions per example grow as compression^-1: declare how its objective reduces them, Graph.loss(t, Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:91: ValueError
+_______ test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero _______
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero():
+        """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
+        input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its eps keeps
+        the coherent reading, a lower bound that passes; the noise reading (+1/2 along compression) fails the same run."""
+        from dataclasses import replace
+>       checks = conformance(_pooled(squash=True), ADAM, "compression", **SQUASHED)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_damped.py:321: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1618: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1148: in measure
+    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3224: in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3629: in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4216: in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4426: in _derive
+    return held(False)
+           ^^^^^^^^^^^
+tensor_engine/solve.py:4418: in held
+    return _derived_propagation(
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6655: in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6534: in nothing_built
+    whole, _ = solved(step, Propagation())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6524: in solved
+    result = step(assumed[id(current)][1])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4411: in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4641: in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+tensor_engine/solve.py:5225: in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+tensor_engine/solve.py:5435: in _solve_rows
+    derivation = settle()
+                 ^^^^^^^^
+tensor_engine/solve.py:5366: in settle
+    derivation = solved()
+                 ^^^^^^^^
+tensor_engine/solve.py:5377: in solved
+    derivation = evaluate_at(values, unsettled=True)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:5299: in evaluate_at
+    return _evaluated(g, solved, a, factors, unsettled)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6402: in _evaluated
+    return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
+tensor_engine/rule_memo.py:298: in once
+    return compute() if memo is None else memo.call(key, kept, compute)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/rule_memo.py:289: in call
+    value, logs = recorded(compute)
+                  ^^^^^^^^^^^^^^^^^
+tensor_engine/rule_memo.py:245: in recorded
+    result = compute()
+             ^^^^^^^^^
+tensor_engine/solve.py:6402: in <lambda>
+    return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
+tensor_engine/solve.py:6432: in _evaluation
+    return evaluate_with_shares(graph, scales, assumptions, factors)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6441: in evaluate_with_shares
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6512: in _derived_propagation
+    return _nested_stated(final(assumptions), True)
+                          ^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6441: in <lambda>
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:7082: in evaluate_resolved
+    return _resolved(graph, scales, assumptions, factors, unsettled, limit)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:7110: in _resolved
+    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:8698: in _backward
+    _, grad, centered, reads, updated = sweep(streams)
+                                        ^^^^^^^^^^^^^^
+tensor_engine/solve.py:8674: in sweep
+    grad, centered, reads = _backward_sweep(graph, fwd, scales, target, repeated, stream_of, state, ignored,
+tensor_engine/solve.py:8761: in _backward_sweep
+    seeds = {t: [objective_seed(graph, t)] for t in graph.loss_inputs}
+                 ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/objectives.py:57: in seed
+    positions = _count(objective.positions, None if count is None or count.source is not None else count.scale, t,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+reduction = None, count = compression^-1, t = Tensor(W_out: classes)
+what = 'positions per example'
+
+    def _count(reduction: str | None, count: Mono | None, t, what: str) -> Mono:
+        """The count a reduction reads (None: not derived, so no coefficient reads its growth): a growing one must be
+        declared, and a sum over an underived one is refused."""
+        if count is None:
+            if reduction == "sum":
+                raise ValueError(f"{t.name}: a sum over its {what}, whose count is not derived")
+            return ONE
+        if count.powers and reduction is None:
+>           raise ValueError(f"{t.name}'s {what} grow as {count}: declare how its objective reduces them, Graph.loss(t, "
+                             "Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out's positions per example grow as compression^-1: declare how its objective reduces them, Graph.loss(t, Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:91: ValueError
+=============================== warnings summary ===============================
+tests/test_normalized_stream_transport.py::test_transport_measurement_measures_the_init_and_the_interpolated_adam_path
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_normalized_stream_transport.py::test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path
+  /home/user/Tensor-Engine/tests/test_normalized_stream_transport.py:361: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return float(loss), [state.detach() for state in states], [u.reshape(-1) for u in cotangents]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 2
+============================= slowest 15 durations =============================
+298.12s call     tests/test_damped.py::test_the_damped_rows_hold_their_error_rate_under_the_null[1]
+252.23s call     tests/test_damped.py::test_the_damped_rows_hold_their_error_rate_under_the_null[3]
+202.94s call     tests/test_damped.py::test_wave_7s_eps_cases_and_their_controls_pass[N3 class token]
+189.26s call     tests/test_damped.py::test_wave_7s_eps_cases_and_their_controls_pass[N3 control mean]
+95.15s call     tests/test_damped.py::test_wave_7s_eps_cases_and_their_controls_pass[N2 control shampoo]
+90.95s call     tests/test_damped.py::test_wave_7s_eps_cases_and_their_controls_pass[N2 soap]
+45.18s call     tests/test_measurable.py::test_odd_slots_and_flip_sums_hold_numerically
+41.13s call     tests/test_demos_power.py::test_command_prints_a_quiet_laws_known_counts
+39.88s call     tests/test_damped.py::test_wave_7s_eps_cases_and_their_controls_pass[N2 control muon]
+38.12s call     tests/test_measurable.py::test_parameter_values_cover_every_copy_execution_draws[readout_stack]
+32.58s call     tests/test_coupled_gate.py::test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau
+31.72s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_the_tolerance[0.125]
+27.77s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_the_tolerance[-0.125]
+25.83s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_zero_drift_for_falls
+25.74s call     tests/test_damped.py::test_wave_7s_eps_cases_and_their_controls_pass[N2 control adam, per slice]
+=========================== short test summary info ============================
+FAILED tests/test_damped.py::test_no_merged_mean_is_read_as_zero[graph0] - Va...
+FAILED tests/test_damped.py::test_no_merged_mean_is_read_as_zero[graph1] - Va...
+FAILED tests/test_damped.py::test_no_merged_mean_is_read_as_zero[graph2] - Va...
+FAILED tests/test_damped.py::test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero
+=========== 4 failed, 1424 passed, 2 warnings in 1413.06s (0:23:33) ============
+EXIT=1
+Thu Nov 26 14:39:03 UTC 2026
