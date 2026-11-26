@@ -696,20 +696,19 @@ def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j
     return found[:len(inputs)], found[len(inputs)] if param is not None else None
 
 
-def reads(run, inputs: list, param_shape: tuple | None, slot: int, entries: torch.Tensor,
-          out: torch.Tensor | bool = True) -> bool:
-    """Whether the forward of ``run`` varies at its ``out`` entries with the ``entries`` alone of operand ``slot`` (the
-    inputs, ``inputs`` as for `gradients`, then the parameter), the other operands' entries held at a generic point: a
-    read, whatever the backward does. No `_Guard`: it would make a custom `autograd.Function`'s output vary
+def reads(run, inputs: list, param_shape: tuple | None, entries: list) -> torch.Tensor:
+    """The output entries the forward of ``run`` varies with, given which entries of each operand vary (``entries``:
+    per operand, the inputs, ``inputs`` as for `gradients`, then the parameter; None: none), the rest held at a generic
+    point: a read, whatever the backward does. No `_Guard`: it would make a custom `autograd.Function`'s output vary
     everywhere."""
     ip = _Interpreter()
     operands = [*inputs, *([] if param_shape is None else [(param_shape, None)])]
     leaves = [generic(shape, fixed, k)[0] for k, (shape, fixed) in enumerate(operands)]
-    for k, leaf in enumerate(leaves):
-        ip.set(leaf, entries if k == slot else torch.zeros(leaf.shape, dtype=torch.bool))
+    for leaf, varies in zip(leaves, entries):
+        ip.set(leaf, torch.zeros(leaf.shape, dtype=torch.bool) if varies is None else varies)
     with torch.no_grad(), ip:
         y = run(leaves[:len(inputs)], None if param_shape is None else leaves[-1])
-    return bool((ip.mask(y) & torch.as_tensor(out).expand(y.shape)).any())
+    return ip.mask(y)
 
 
 def _fields(v: Verdict) -> tuple:

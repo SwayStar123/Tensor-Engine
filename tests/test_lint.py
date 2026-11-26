@@ -30,6 +30,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.errors import CaseSplitLimitError, DerivationError
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import evaluate
+import tensor_engine.liveness as live_module
 from tensor_engine.liveness import executed
 from tests.cached import cache, copied
 from tests.patching import patch_depth_coherence
@@ -692,9 +693,9 @@ def test_a_gain_before_a_norm_is_never_redundant(vector, eps):
 
 def test_a_carried_cut_names_only_the_read_that_carries():
     """One fused bias: its key part shifts the scores (exactly invariant), its routing part sits before normalised top-1
-    weights (invariant to small changes only), its last part is read out only through a stop-gradient. That
-    stop-gradient carries a finite change of the last part, not of the routing part, whose change matters through the
-    route already: the bias is dead by the route's local cut, with no ``carried`` cut."""
+    weights (invariant to small changes only), its last part is read out only through a stop-gradient. No invariant
+    entry is carried (the routing part's finite change matters through the route, the last part is not invariant), so
+    the stop-gradient downstream of the bias is named nowhere: dead by the route's local cut, no ``carried`` cut."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
@@ -714,6 +715,52 @@ def test_a_carried_cut_names_only_the_read_that_carries():
     (dead,) = [f for f in found if f.params == ("b_fused",) and f.kind == "dead"]
     assert "route 'routed'@0 is invariant to its small changes only" in dead.reason
     assert "carries" not in dead.reason and "reaches the loss through" not in dead.fix
+
+
+def detached_key_reads(chains: tuple[int, ...]) -> Graph:
+    """`fused_attention_graph` whose keys are also read out by one linear map per chain, through ``chains[c]``
+    stop-gradients in series."""
+    g = fused_attention_graph()
+    for c, depth in enumerate(chains):
+        keys = g.tensors["k_flat"]
+        for j in range(depth):
+            keys = g.stop_gradient(keys, f"k_detached{c}_{j}")
+        g.loss(g.linear(keys, g.dims["out"], f"W_read{c}"))
+    return g
+
+
+def carried_by(names) -> str:
+    return "; ".join(sorted(f"softmax 'probs'@0 is invariant to its changes, but {name} carries them to the loss with "
+                            "no gradient" for name in names))
+
+
+@pytest.mark.parametrize("chains", [(2,), (1, 1), (2, 2)], ids=["series", "parallel", "parallel series"])
+def test_every_read_that_carries_is_named(chains):
+    """The fused bias's key slice carried to the loss by detached readouts in series, in parallel, and in parallel
+    chains of two (where no single stop-gradient is needed, nor suffices alone): every stop-gradient is named."""
+    (dead,) = [f for f in lint(detached_key_reads(chains), sizes=FUSED) if f.params == ("b_qkv",)]
+    names = [f"stop_gradient 'k_detached{c}_{j}'@0" for c, depth in enumerate(chains) for j in range(depth)]
+    assert (dead.kind, dead.reason) == ("dead", f"gets no gradient from the loss (fused [4-7]): {carried_by(names)}")
+
+
+def test_a_refused_forward_read_is_unproved(monkeypatch):
+    """Where the interpreter refuses the stop-gradient's forward, its read still counts (a finite change may reach the
+    loss), but it is not called a carrier: unproved, with a fix to check it."""
+    varies = live_module._varies
+
+    def refuse(step, entries):
+        if step.op.kind == "stop_gradient":
+            raise structural.Refused("test")
+        return varies(step, entries)
+
+    monkeypatch.setattr(live_module, "_varies", refuse)
+    (dead,) = [f for f in lint(detached_key_reads((1,)), sizes=FUSED) if f.params == ("b_qkv",)]
+    read = "stop_gradient 'k_detached0_0'@0"
+    assert (dead.kind, dead.reason, dead.fix) == (
+        "dead", f"gets no gradient from the loss (fused [4-7]): softmax 'probs'@0 is invariant to its changes; whether "
+                f"{read} carries them to the loss is unchecked (the interpreter refused its forward)",
+        f"check whether {read}'s forward reads it (the interpreter refused it): if it does, freeze it; if not, those "
+        "entries are redundant")
 
 
 def test_a_bias_before_a_top1_route_is_not_redundant():

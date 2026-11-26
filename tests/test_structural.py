@@ -454,7 +454,7 @@ def test_a_fixed_zero_read_as_bits_varies():
 
 
 def reads(run, entries):
-    return structural.reads(run, [((3,), None)], (5,), 1, torch.tensor(entries))
+    return bool(structural.reads(run, [((3,), None)], (5,), [None, torch.tensor(entries)]).any())
 
 
 def test_a_forward_read_is_read_off_the_forward():
