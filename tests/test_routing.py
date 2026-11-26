@@ -348,7 +348,7 @@ def test_no_public_path_yields_an_applicable_refused_rule():
     scores = g.feature_softmax(g.input("logits", members, encoding="dense"), members, "scores")
     values = g.input("values", (members, g.dim("hidden", width=1)), encoding="dense")
     g.loss(g.linear(g.route(scores, values, members, g.dim("top", base_size=2), "routed", eps=0.5),
-                    g.dim("classes"), "W_out"))
+                    g.dim("classes"), "W_out"), CROSS_ENTROPY)
     _, rules, _, _ = measure(g, ADAM, "experts", (1, 2), {"members": 4, "hidden": 4, "classes": 2, "top": 2}, {},
                              seeds=1, batch=2, seq=2)
     assert rules["W_out"].refused
