@@ -12,6 +12,8 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.index_maps import ALL, SOME, exactly, pulled
+from tensor_engine.validate import SMALL_SIZES
+from tests import bands
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
 TOLERANCE = 0.2
@@ -198,59 +200,41 @@ def test_a_one_position_input_a_residual_broadcasts_is_read_whole():
 
 
 class FeatureHalves(nn.Module):
-    """cat([p, q], -1)[..., :w].sum(-1) + w^-1 q.sum(-1): q reaches the loss through its sum alone, n^-1 per entry."""
+    """cat([p, q], -1)[..., :w].sum(-1) + w^-1 q.sum(-1), at every position or (``first``) the first only: q reaches the
+    loss through its sum alone, n^-1 per entry."""
 
-    def __init__(self, width):
+    def __init__(self, width, first=False):
         super().__init__()
-        self.width = width
+        self.width, self.first = width, first
         self.p = nn.Linear(FEATURES, width)
         self.q = nn.Linear(FEATURES, width)
 
     def forward(self, x):
         p, q = self.p(x), self.q(x)
+        if self.first:      # one selection of a position and a feature part
+            return torch.cat([p, q], -1)[:, 0, :self.width].sum(-1) + q[:, 0].sum(-1) / self.width
         return torch.cat([p, q], -1)[..., :self.width].sum(-1) + q.sum(-1) / self.width
 
 
-def test_a_feature_part_a_slice_drops_sends_none_and_eps_reads_the_live_gradient():
-    """q's concat part is read at no feature (the slice keeps p's half): its eps is its live n^-1 gradient's, not the
-    dropped part's O(1), two-sided against the measured slope."""
-    traced = trace(FeatureHalves, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"},
-                   axes={"width": (32, 64)})
+@pytest.mark.parametrize("first", [False, True])
+def test_a_feature_part_a_slice_drops_sends_none_and_eps_reads_the_live_gradient(first):
+    """q's concat part is read at no feature (the slice keeps p's half, with or without a position pick): its eps is its
+    live n^-1 gradient's, not the dropped part's O(1), two-sided against the measured slope."""
+    traced = trace(lambda width: FeatureHalves(width, first), lambda m: (torch.randn(4, 5, FEATURES),), None,
+                   {"x": "BTF"}, axes={"width": (32, 64)})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    points = []
-    for width in (32, 64, 128, 256, 512):
-        for seed in range(SEEDS):
+    slopes = []
+    for seed in range(SEEDS):
+        points = []
+        for width in (32, 64, 128, 256, 512):
             torch.manual_seed(seed)
-            model = FeatureHalves(width).double()
+            model = FeatureHalves(width, first).double()
             model(torch.randn(8, 5, FEATURES, dtype=torch.float64)).mean().backward()
             points.append((width, model.q.weight.grad.square().mean().sqrt().item()))
-    eps, measured = rules["q.weight"].eps, slope(points)
-    assert eps is not None and abs(float(eps.get("width")) - measured) < TOLERANCE, (eps, measured)
-
-
-class FirstTokenHalves(FeatureHalves):
-    """cat([p, q], -1)[:, 0, :w].sum(-1) + w^-1 q[:, 0].sum(-1): the first token's p half alone through the concat."""
-
-    def forward(self, x):
-        p, q = self.p(x), self.q(x)
-        return torch.cat([p, q], -1)[:, 0, :self.width].sum(-1) + q[:, 0].sum(-1) / self.width
-
-
-def test_a_feature_part_dropped_at_a_read_position_sends_none():
-    """The concat output is read at one position only (no stream branch reads the others): q's part, read at no
-    feature, still sends none, so q's eps follows its live n^-1 gradient, two-sided against the measured slope."""
-    traced = trace(FirstTokenHalves, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"},
-                   axes={"width": (32, 64)})
-    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    points = []
-    for width in (32, 64, 128, 256, 512):
-        for seed in range(SEEDS):
-            torch.manual_seed(seed)
-            model = FirstTokenHalves(width).double()
-            model(torch.randn(8, 5, FEATURES, dtype=torch.float64)).mean().backward()
-            points.append((width, model.q.weight.grad.square().mean().sqrt().item()))
-    eps, measured = rules["q.weight"].eps, slope(points)
-    assert eps is not None and abs(float(eps.get("width")) - measured) < TOLERANCE, (eps, measured)
+        slopes.append(slope(points))
+    eps, measured = rules["q.weight"].eps, sum(slopes) / len(slopes)
+    assert eps is not None, rules["q.weight"]
+    assert abs(float(eps.get("width")) - measured) <= SMALL_SIZES + bands.mean(slopes), (eps, slopes)
 
 
 def test_a_repeated_dim_is_read_whole_not_by_one_axis():

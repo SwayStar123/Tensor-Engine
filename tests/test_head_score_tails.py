@@ -3,7 +3,8 @@ fixed head dimension d the engine's exponents read scores and shares as head ave
 uniform over heads holds. Executed through the shipped ops (`torch_ops.contract` at the factor d^-1/2, `causal_softmax`,
 `attend`) on the exact init law of the projected queries / keys / values given the tokens (iid N(0, 1) per head and
 coordinate, independent across positions for orthogonal tokens, equal for identical ones). A maximum over H iid heads
-is checked against its exact law: its CDF value (1 - p(max))^H, p the exact one-head tail, lies in [ALPHA, 1 - ALPHA]."""
+is checked against its exact law: its CDF value (1 - p(max))^H, p the exact one-head tail, lies within the two tails its
+test's family allots it (`_allotted`); the head mean square likewise against its exact law (`_mean_square_cdf`)."""
 from __future__ import annotations
 
 import functools
@@ -11,17 +12,22 @@ import math
 
 import pytest
 import torch
+from scipy import integrate
+from scipy.special import gamma, roots_genlaguerre
 
 from tensor_engine import ADAM, derive_for, torch_ops
 from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
 from tensor_engine.model_zoo.models import attention_block
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
+from tests import bands
+from tests.slope_null import LEVEL
 
 D64 = torch.float64
 SEEDS = range(3)
-ALPHA = 1e-3            # two-sided level per check
-SE = 4                  # band of an average, in standard errors
+GROWTH_SEEDS = range(16)     # the seed spread of ln(max / mean) is estimated from them (a t band needs several)
+CF_NODES, INVERSION_NODES = 200, 8192     # Gauss-Laguerre nodes of the one-head law, midpoints of the inversion
+CHANGE_ANGLES = 512     # midpoints over the polar angle of `_change_moment`
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
@@ -53,6 +59,36 @@ def _tail(t, d, spread=1.0):
     return torch.trapezoid(torch.erfc(t * math.sqrt(d / spread) / (u * math.sqrt(2))) * chi, u).item()
 
 
+def _allotted(tests):
+    """One tail's probability of one of ``tests`` two-sided checks sharing LEVEL (`bands`)."""
+    return (1 - LEVEL) / (2 * tests)
+
+
+@functools.cache
+def _mean_square_cf(H, d):
+    """(t, H log E e^{i (t / H) s^2}, step) on the inversion's midpoints: given |q| the score is N(0, |q|^2 / d), so
+    E e^{i tau s^2} = E (1 - 2 i tau |q|^2 / d)^-1/2 over |q|^2 ~ chi^2_d (generalised Gauss-Laguerre). The grid ends
+    where the mean's |characteristic function| is below e^-50."""
+    x, w = roots_genlaguerre(CF_NODES, d / 2 - 1)
+    c, w = torch.tensor(2 * x / d, dtype=torch.complex128), torch.tensor(w / gamma(d / 2), dtype=torch.complex128)
+
+    def log_cf(tau):
+        return torch.log1p(((1 - 2j * torch.outer(tau.to(torch.complex128), c)) ** -0.5 - 1) @ w)
+    tau = math.sqrt(100 / ((3 * (1 + 2 / d) - 1) * H))      # e^-50 for the Gaussian of the same variance
+    while H * log_cf(torch.tensor([tau], dtype=D64)).real.item() > -50:
+        tau *= 2
+    step = tau * H / INVERSION_NODES
+    t = (torch.arange(INVERSION_NODES, dtype=D64) + 0.5) * step
+    return t, H * log_cf(t / H), step
+
+
+def _mean_square_cdf(x, H, d):
+    """P(mean of s^2 over H iid heads <= x), Gil-Pelaez: 1/2 - (1/pi) int_0^inf Im(e^{-itx} phi(t)) / t dt (midpoint
+    rule; doubling the nodes moves it by < 1e-11 at the H and d used here)."""
+    t, log_phi, step = _mean_square_cf(H, d)
+    return 0.5 - (torch.exp(log_phi - 1j * t * x).imag / t).sum().item() * step / math.pi
+
+
 def _max_cdf(top, H, d, spread=1.0):
     return (1 - _tail(top, d, spread)) ** H
 
@@ -71,25 +107,28 @@ def test_growing_heads_state_the_head_average_reading():
     d = derive_for(attention_block(grow="heads"), ADAM)
     assert HEAD_AVERAGED_SCORES in d.stated
     assert d.forward["scores"].powers == ()
-    for H in (10 ** 3, 10 ** 5):
+    heads = (10 ** 3, 10 ** 5)
+    for H in heads:
         ms = _scores(*_heads(H, 1, 2, 0)[:2])[0, 1, 0].pow(2).mean().item()
-        assert abs(ms - 1) <= SE * math.sqrt(8 / H)                # Var s^2 = 8 at d = 1
+        assert _allotted(len(heads)) <= _mean_square_cdf(ms, H, 1) <= 1 - _allotted(len(heads)), (H, ms)
 
 
 @pytest.mark.parametrize("d", [1, 4])
 def test_head_mean_square_converges_while_the_max_follows_the_product_law(d):
-    """The quantity the rules read, the head mean square of s_10 = d^-1/2 q_1.k_0, is within SE standard errors of
-    E s^2 = 1; its max over heads follows the exact product law (median diverging like ln H / sqrt(d)) and is rejected
-    by a Gaussian of the same mean square (sqrt(2 ln H)) at 10^6 heads."""
-    var = 3 * (1 + 2 / d) - 1                              # Var s^2: E s^4 = 3 E|q|^4 / d^2
+    """The quantity the rules read, the head mean square of s_10 = d^-1/2 q_1.k_0, is within its band of
+    E s^2 = 1 (its exact law); its max over heads follows the exact product law (median diverging like ln H / sqrt(d))
+    and is rejected by a Gaussian of the same mean square (sqrt(2 ln H)) at 10^6 heads."""
     assert _max_median(10 ** 3, d) < _max_median(10 ** 6, d) < _max_median(10 ** 9, d)
-    for H in (10 ** 3, 10 ** 6):
+    heads = (10 ** 3, 10 ** 6)
+    tail = _allotted(2 * len(heads) * len(SEEDS))       # the mean square's and the max's check per H and seed
+    for H in heads:
         for seed in SEEDS:
             s = _scores(*_heads(H, d, 2, seed)[:2])[0, 1, 0]
-            assert abs(s.pow(2).mean().item() - 1) <= SE * math.sqrt(var / H)
+            ms = s.pow(2).mean().item()
+            assert tail <= _mean_square_cdf(ms, H, d) <= 1 - tail, (H, seed, ms)
             top = s.abs().max().item()
-            assert ALPHA <= _max_cdf(top, H, d) <= 1 - ALPHA, (H, seed, top)
-            assert H < 10 ** 6 or (1 - math.erfc(top / math.sqrt(2))) ** H > 1 - ALPHA, (seed, top)
+            assert tail <= _max_cdf(top, H, d) <= 1 - tail, (H, seed, top)
+            assert H < 10 ** 6 or (1 - math.erfc(top / math.sqrt(2))) ** H > 1 - tail, (seed, top)
 
 
 @pytest.mark.parametrize("d", [1, 4])
@@ -105,7 +144,7 @@ def test_smallest_weight_over_heads_is_a_power_of_heads(d):
     for seed in SEEDS:
         q, k, _, _ = _heads(H, d, 2, seed)
         top = math.log(1 / causal_softmax(_scores(q, k))[0, 1, :2].min().item() - 1)
-        assert ALPHA <= _max_cdf(top, H, d, 2.0) <= 1 - ALPHA, (seed, top)
+        assert _allotted(len(SEEDS)) <= _max_cdf(top, H, d, 2.0) <= 1 - _allotted(len(SEEDS)), (seed, top)
         q, k, _, _ = _heads(H, d, 2, seed, identical=True)
         assert torch.equal(causal_softmax(_scores(q, k))[0, 1], torch.full((2, H), 0.5, dtype=D64))
 
@@ -120,22 +159,57 @@ def _changes(H, seed):
     return ((_scores(q.detach() - q.grad, k) - _scores(q.detach(), k))[0] * causal).pow(2).sum((0, 1))
 
 
+@functools.cache
+def _change_moment(k):
+    """E (D^h)^k exactly. At d = 1 the step moves q_1 by -b P_0 P_1 (k_1 - k_0)(v_1 - v_0) and s_1j by that times
+    k_j, so D = (b P_0 P_1 (k_1 - k_0)(v_1 - v_0))^2 (k_0^2 + k_1^2), P_0 P_1 = sigma'(q_1 (k_1 - k_0)). With u, w =
+    (k_1 -+ k_0) / sqrt(2): E D^k = ((2k - 1)!!)^2 2^k E sigma'(sqrt(2) q u)^2k (2 u^2)^k E_w (u^2 + w^2)^k over q, u
+    iid N(0, 1); in polar coordinates (q, u) = sqrt(rho) (sin, cos) of theta, quadrature over rho ~ Exp(1/2) and a
+    midpoint rule over theta (halving its nodes moves E D^3 by < 1e-4 relative)."""
+    def sigma_prime(x):
+        e = math.exp(-abs(x))
+        return e / (1 + e) ** 2
+
+    def double_factorial(m):
+        return math.prod(range(m, 0, -2))
+
+    total = 0.0
+    for theta in (torch.arange(CHANGE_ANGLES, dtype=D64) + 0.5) * 2 * math.pi / CHANGE_ANGLES:
+        s, c2 = math.sin(2 * theta) / math.sqrt(2), math.cos(theta) ** 2
+
+        def density(rho):
+            u2 = rho * c2
+            w_moment = sum(math.comb(k, j) * u2 ** (k - j) * double_factorial(2 * j - 1) for j in range(k + 1))
+            return math.exp(-rho / 2) / 2 * sigma_prime(rho * s) ** (2 * k) * (2 * u2) ** k * w_moment
+        total += integrate.quad(density, 0, math.inf, epsabs=0, epsrel=1e-12, limit=400)[0]
+    return double_factorial(2 * k - 1) ** 2 * 2 ** k * total / CHANGE_ANGLES
+
+
 def test_changes_only_head_shares_grow_with_heads():
     """Removing the init part and keeping the change linear in the backward signal does not bound the max / mean share
-    (Theta_P(ln^4 H) at S = 2: it grows with H), while the mean change converges to its positive limit mu_1 (a 10^6-head
-    reference within SE standard errors, itself SE above 0). The growth is
-    tested on ln(max / mean) over seeds: the large-H mean exceeds the small-H one by SE standard errors of the difference."""
-    reference = _changes(10 ** 6, 100)
-    mu, se = reference.mean().item(), reference.std().item() / 10 ** 3
-    assert mu > SE * se
+    (Theta_P(ln^4 H) at S = 2: it grows with H), while the mean change converges to its positive limit mu_1 = E D
+    (`_change_moment`): the means of blocks of 10^5 iid heads (a 10^6-head reference's ten, one per growth seed) are
+    its replicates. D's skewness (~104) leaves the block means skewed, so their studentised mean is read against t's
+    quantiles shifted by its one-term Edgeworth correction, from D's exact moments. The growth is tested on
+    ln(max / mean) over seeds: the large-H mean exceeds the small-H one by the band of the difference."""
+    block = 10 ** 5
+    blocks = list(_changes(10 ** 6, 100).split(block))
+    tests = 2
     logs = {H: [] for H in (10 ** 3, 10 ** 5)}
-    for seed in SEEDS:
-        small, large = _changes(10 ** 3, seed), _changes(10 ** 5, seed)
-        for H, c in ((10 ** 3, small), (10 ** 5, large)):
+    for seed in GROWTH_SEEDS:
+        small, large = _changes(10 ** 3, seed), _changes(block, seed)
+        for H, c in ((10 ** 3, small), (block, large)):
             logs[H].append(math.log((c.max() / c.mean()).item()))
-        assert abs(large.mean().item() - mu) <= SE * math.hypot(se, large.std().item() / math.sqrt(10 ** 5))
+        blocks.append(large)
+    means = torch.stack([c.mean() for c in blocks])
+    m1, m2, m3 = (_change_moment(k) for k in (1, 2, 3))
+    skew = (m3 - 3 * m1 * m2 + 2 * m1 ** 3) / (m2 - m1 ** 2) ** 1.5 / math.sqrt(block)    # of one block mean
+    n = len(means)
+    t, quantile = (means.mean().item() - m1) / (means.std().item() / math.sqrt(n)), bands.t(n - 1, tests)
+    # P(T <= x) = G(x) + skew (2 x^2 + 1) phi(x) / (6 sqrt(n)) + O(1 / n): both quantiles sit that shift below t's
+    assert m1 > 0 and abs(t + skew * (2 * quantile ** 2 + 1) / (6 * math.sqrt(n))) <= quantile, (t, m1)
     low, high = (torch.tensor(logs[H]) for H in (10 ** 3, 10 ** 5))
-    assert (high.mean() - low.mean()).item() > SE * math.sqrt((low.var() + high.var()).item() / len(SEEDS))
+    assert (high.mean() - low.mean()).item() > bands.mean((high - low).numpy(), tests)     # seeds are the replicates
 
 
 def _raw_query_gram(n, seed):

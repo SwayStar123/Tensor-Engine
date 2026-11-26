@@ -31,6 +31,7 @@ from tensor_engine.finite_width import AFTER, SignAction, report
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests.finite_width_measure import (_row_damping, first_steps, law_change, lookup_matrices, normed_input_matrices,
                                         paired_slopes)
+from tests import bands
 from tests.slope_null import LEVEL, Mean
 
 pytestmark = [pytest.mark.slow, pytest.mark.torch_threads(2)]
@@ -46,6 +47,7 @@ SOME = 2                # 32 tokens: widths 32-512 start at the meeting and end 
 FEW = 1                 # 16 tokens: widths 256-1024 are past every matrix's meeting
 PAST = (8, 16, 32)
 SEEDS = range(12)       # power: at 8 a wrong prediction (KDA b_proj, no 1/n) fell inside band + REJECT_SE se
+READS = range(64)       # kernel-read seeds: their 1/P_eff is skewed (~1 at 12 seeds), the bootstrap's minimum
 
 
 @cache
@@ -232,15 +234,20 @@ def test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_
     assert not steep, f"no less drift past the meeting: {steep}"
 
 
-def test_block_zero_p_eff_is_the_collision_count(crossing):
-    """The lookup reads' kernel 1/P_eff (the law is an expectation of the inverse), averaged over seeds, is the
-    collision count's within REJECT_SE se, and not the hard count's."""
-    model, _, steps = crossing
+@pytest.mark.parametrize("model", ["llama dense", "llama kda"])
+def test_block_zero_p_eff_is_the_collision_count(model):
+    """The lookup reads' kernel 1/P_eff (the law is an expectation of the inverse), averaged over READS seeds, is the
+    collision count's within the bootstrap-t band of the mean (the reads are skewed), and the hard count's band
+    excludes it."""
+    release = _release(model)
     expected = collisions(BATCH, SEQ, vocab=VOCAB).inverse
-    names = lookup_matrices(_release(model).traced.graph)
+    names = lookup_matrices(release.traced.graph)
     assert names
+    steps = [first_steps(release, CROSSING[-1], seed, names, batch=BATCH, seq=SEQ) for seed in READS]
+    ones = np.ones(len(READS))      # the bootstrap-t of mean(read) / 1: of the mean
     for name in names:
-        read = np.array([steps[CROSSING[-1]][seed][name].kernels.inverse for seed in SEEDS])
-        se = read.std(ddof=1) / math.sqrt(len(read))
-        assert abs(read.mean() - expected) <= REJECT_SE * se, (name, read)
-        assert abs(read.mean() - 1 / (BATCH * SEQ)) > REJECT_SE * se, (name, read)
+        read = np.array([by[name].kernels.inverse for by in steps])
+        lo, hi = bands.ratio_bootstrap(read, ones, expected, len(names))
+        assert lo <= read.mean() <= hi, (name, lo, hi, read.mean())
+        lo, hi = bands.ratio_bootstrap(read, ones, 1 / (BATCH * SEQ), len(names))
+        assert not lo <= read.mean() <= hi, (name, lo, hi, read.mean())

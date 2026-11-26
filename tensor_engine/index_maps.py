@@ -334,7 +334,9 @@ def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Rea
         return NONE
     if kind == "top":
         return TOP
-    if kind in ("all", "across", "reduce"):
+    if kind == "all":           # every position where the output's every one is read, else some (which: not known)
+        return TOP if not out.some else replace(ALL, missing=out.missing) if out.must is None else SOME
+    if kind in ("across", "reduce"):
         return replace(ALL, missing=out.missing) if out.some else TOP
     if extent is FREE or kind in ("identity", "prefix") and _one(extent) and not _one(out_extent):
         return ALL if out.some else TOP         # its entries read wherever the output is: all, if any is
@@ -459,8 +461,8 @@ def _features(m: Map, out: Reads, x: Tensor, y: Tensor) -> tuple:
     related = set()
     for kind, out_dim, in_dim, lo, hi in m.features:
         related.add(in_dim)
-        parts = dict(out.features).get(out_dim)
-        if parts is None or x.dims.count(in_dim) != 1 or y.dims.count(out_dim) != 1:
+        parts = dict(out.features).get(out_dim, ((0, 1),))      # absent: the whole dim
+        if x.dims.count(in_dim) != 1 or y.dims.count(out_dim) != 1:
             continue
         if kind == "place":     # its fraction x lands at lo + x (hi - lo) of the output's
             found.append((in_dim, _merged(((max(a, lo) - lo) / (hi - lo), (min(b, hi) - lo) / (hi - lo))

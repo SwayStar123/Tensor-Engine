@@ -17,10 +17,10 @@ import torch
 from tensor_engine import Mono
 from tensor_engine.claims.dropout import (AREA, CLAIMS, DROPOUT_FORWARD, DROPOUT_FRESH_PAIR, DROPOUT_NOISE,
                                           DROPOUT_NOISE_SUM)
+from tests import bands
 
 F = Fraction
 DT = torch.float64
-SIGMAS = 5.0                                   # tolerance in standard errors
 
 
 def r2(q):
@@ -184,12 +184,12 @@ def _mask(shape, q, g):
     return (torch.rand(shape, generator=g, dtype=DT) < q).to(DT)
 
 
-def _check(samples, target, label=""):
-    """The sample mean equals `target` within SIGMAS standard errors (per-sample std)."""
+def _check(samples, target, tests, label=""):
+    """The sample mean equals `target` within its band, one of the `tests` such checks its test function makes."""
     samples = samples.reshape(-1)
-    se = samples.std().item() / math.sqrt(samples.numel())
+    band = bands.mean(samples.numpy(), tests)
     err = abs(samples.mean().item() - target)
-    assert err <= SIGMAS * se + 1e-12, f"{label}: mean {samples.mean().item():.6g} vs {target:.6g} (se {se:.2g})"
+    assert err <= band, f"{label}: mean {samples.mean().item():.6g} vs {target:.6g} (band {band:.2g})"
 
 
 def _correlated_inputs(shape, g, mean=1.0):
@@ -205,31 +205,32 @@ def test_forward_moments_monte_carlo(q):
     N = 1_000_000
     x = 0.7 + torch.randn(N, generator=g, dtype=DT)                  # E x = 0.7, E x^2 = 1.49
     y = _mask(N, q, g) * x / q
-    _check(y, 0.7, "E y")
-    _check(y ** 2, (1 + r2(q)) * 1.49, "E y^2")
-    _check(y ** 2 - (1 + r2(q)) * x ** 2, 0.0, "E y^2 - (1+r^2) x^2")
+    _check(y, 0.7, 5, "E y")
+    _check(y ** 2, (1 + r2(q)) * 1.49, 5, "E y^2")
+    _check(y ** 2 - (1 + r2(q)) * x ** 2, 0.0, 5, "E y^2 - (1+r^2) x^2")
     # backward: the same map on a gradient independent of the mask
     gr = torch.randn(N, generator=g, dtype=DT) * 2.0 + 0.2
     gin = _mask(N, q, g) * gr / q
-    _check(gin, 0.2, "E gin")
-    _check(gin ** 2, (1 + r2(q)) * (4.0 + 0.04), "E gin^2")
+    _check(gin, 0.2, 5, "E gin")
+    _check(gin ** 2, (1 + r2(q)) * (4.0 + 0.04), 5, "E gin^2")
 
 
 @pytest.mark.parametrize("q", (0.3, 0.8))
 def test_noise_moments_monte_carlo(q):
     g = _gen(2)
     N, n = 500_000, 6
+    tests = n * (3 + n + (n - 1))                                      # the checks of the loops below
     x = _correlated_inputs((N, n), g)
     nu = (_mask((N, n), q, g) / q - 1.0) * x
     s = torch.tanh(x.sum(1) - 2.0)                                    # a bounded function of the whole input
     for i in range(n):
-        _check(nu[:, i] * s, 0.0, f"E nu_{i} f(x)")
-        _check(nu[:, i], 0.0, f"E nu_{i}")
-        _check(nu[:, i] ** 2 - r2(q) * x[:, i] ** 2, 0.0, f"E nu_{i}^2")
+        _check(nu[:, i] * s, 0.0, tests, f"E nu_{i} f(x)")
+        _check(nu[:, i], 0.0, tests, f"E nu_{i}")
+        _check(nu[:, i] ** 2 - r2(q) * x[:, i] ** 2, 0.0, tests, f"E nu_{i}^2")
         for j in range(n):
-            _check(nu[:, i] * x[:, j], 0.0, f"E nu_{i} x_{j}")
+            _check(nu[:, i] * x[:, j], 0.0, tests, f"E nu_{i} x_{j}")
             if i != j:
-                _check(nu[:, i] * nu[:, j], 0.0, f"E nu_{i} nu_{j}")
+                _check(nu[:, i] * nu[:, j], 0.0, tests, f"E nu_{i} nu_{j}")
     # the inputs themselves are strongly correlated across coordinates (so the zero above is not trivial)
     assert (x[:, 0] * x[:, 1]).mean().item() > 1.0 + 0.5
 
@@ -244,8 +245,8 @@ def test_noise_sum_aligned_is_clt_not_lln():
         x = 1.0 + torch.randn((N, n), generator=g, dtype=DT)
         nu = (_mask((N, n), q, g) / q - 1.0) * x
         noise_sq = (x * nu).sum(1) ** 2
-        _check(noise_sq, r2(q) * n * 10.0, f"n={n}")
-        _check(noise_sq - r2(q) * (x ** 4).sum(1), 0.0, f"n={n} exact per-sample form")
+        _check(noise_sq, r2(q) * n * 10.0, 6, f"n={n}")
+        _check(noise_sq - r2(q) * (x ** 4).sum(1), 0.0, 6, f"n={n} exact per-sample form")
         means[n] = noise_sq.mean().item()
         coherent[n] = ((x * x).sum(1) ** 2).mean().item()
     slope = lambda d: math.log(d[256] / d[16]) / math.log(256 / 16)
@@ -262,8 +263,8 @@ def test_noise_sum_with_dependent_nonlinear_weights():
     w = torch.tanh(x.roll(1, dims=1) + 0.3 * x.sum(1, keepdim=True)) * 2.0
     nu = (_mask((N, n), q, g) / q - 1.0) * x
     s = (w * nu).sum(1)
-    _check(s, 0.0, "mean zero")
-    _check(s ** 2 - r2(q) * ((w * x) ** 2).sum(1), 0.0, "second moment")
+    _check(s, 0.0, 2, "mean zero")
+    _check(s ** 2 - r2(q) * ((w * x) ** 2).sum(1), 0.0, 2, "second moment")
 
 
 def test_noise_sum_shared_mask_fails():
@@ -287,11 +288,11 @@ def test_fresh_pair_and_same_mask_monte_carlo(q):
     ya, yb = m * xa / q, mp * xb / q
     coh = (xa * xb).sum(1)
     assert coh.mean().item() > 5.0                                     # a genuinely coherent sum
-    _check((ya * yb).sum(1) - coh, 0.0, "fresh pair: factor exactly 1")
-    _check((m * mp * xa * xb).sum(1) - q ** 2 * coh, 0.0, "non-inverted masks: factor q^2")
-    _check((ya ** 2).sum(1) - (1 + r2(q)) * (xa ** 2).sum(1), 0.0, "same mask: 1 + r^2")
+    _check((ya * yb).sum(1) - coh, 0.0, 4, "fresh pair: factor exactly 1")
+    _check((m * mp * xa * xb).sum(1) - q ** 2 * coh, 0.0, 4, "non-inverted masks: factor q^2")
+    _check((ya ** 2).sum(1) - (1 + r2(q)) * (xa ** 2).sum(1), 0.0, 4, "same mask: 1 + r^2")
     # the same mask on both factors also gives 1/q on the cross product of one input with itself
-    _check((ya * (m * xb / q)).sum(1) - (1 / q) * coh, 0.0, "same mask cross: 1/q")
+    _check((ya * (m * xb / q)).sum(1) - (1 / q) * coh, 0.0, 4, "same mask cross: 1/q")
 
 
 @pytest.mark.parametrize("q", (0.5, 0.8))
@@ -303,11 +304,10 @@ def test_fresh_pair_variance_monte_carlo(q):
     s = ((_mask((N, n), q, g) * a / q) * (_mask((N, n), q, g) * b / q)).sum(1)
     want_mean = (a * b).sum().item()
     want_var = ((a * b) ** 2).sum().item() * (1 / q ** 2 - 1)
-    _check(s, want_mean, "mean")
+    _check(s, want_mean, 2, "mean")
     got = s.var().item()
-    m4 = ((s - s.mean()) ** 4).mean().item()
-    se = math.sqrt((m4 - got ** 2) / N)                              # standard error of a sample variance
-    assert abs(got - want_var) <= SIGMAS * se, (got, want_var, se)
+    band = bands.mean(((s - s.mean()) ** 2).numpy(), tests=2)        # the sample variance is that mean of squares
+    assert abs(got - want_var) <= band, (got, want_var, band)
 
 
 # ---------------------------------------------------------------- (c) Lean templates

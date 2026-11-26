@@ -50,15 +50,11 @@ Along = Literal["features", "positions"]
 ALONG = get_args(Along)
 
 
-def _placed(op: Op) -> list[tuple] | None:
+def _placed(prim, op: Op) -> list[tuple] | None:
     """Per part of a feature concat, ("place", the output's joined dim, its own, lo, hi): its share [lo, hi) of the
-    joined dim, the same at every shape (every part growing as the joint does); None where not."""
-    out = op.output.dims
-    axes = {a for x in op.inputs for a in range(len(out)) if x.dims[a] is not out[a]}
-    if len(axes) != 1:
-        return None
-    (axis,) = axes
-    joint, parts = out[axis], [x.dims[axis] for x in op.inputs]
+    joined dim (`run`'s axis), the same at every shape (every part growing as the joint does); None where not."""
+    axis = attr_axes(prim, op, None, "axis")[0]
+    joint, parts = op.output.dims[axis], [x.dims[axis] for x in op.inputs]
     if joint.base_size is None or any(d.base_size is None or d.size != joint.size for d in parts) or \
             sum(d.base_size for d in parts) != joint.base_size:
         return None
@@ -132,7 +128,7 @@ class Concat(Gather, Primitive):
             if _joined_axis(op, _rank(op.inputs[0])) == 1:
                 return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
             return IndexMap((Map(keys="part"),) * n, None)
-        placed = _placed(op)
+        placed = _placed(self, op)
         if placed is None:
             return IndexMap((Map(),) * n)
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))

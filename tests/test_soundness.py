@@ -54,12 +54,16 @@ def _one_row_members():
 
 
 def _feature_halves():
-    """cat([p, q]) along the features, read through the first half (p's): q's part is read at no feature."""
+    """cat([p, q]) along the features, read through the first half (p's): q's concat part is read at no feature, q
+    itself through its own head."""
     g = Graph()
     d, e, joint, half = (g.dim(name, width=1) for name in ("d", "e", "joint", "half"))
+    out = g.dim("out")
     x = g.input("x", d, encoding="dense")
-    joined = g.concat([g.linear(x, d, "W_p"), g.linear(x, e, "W_q")], (joint,), "joined")
-    g.loss(g.linear(g.slice(joined, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))}), g.dim("out"), "head"))
+    q = g.linear(x, e, "W_q")
+    joined = g.concat([g.linear(x, d, "W_p"), q], (joint,), "joined")
+    first = g.slice(joined, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))})
+    g.loss(g.add(g.linear(first, out, "head"), g.linear(q, out, "head_q"), "sum"))
     return g
 
 
