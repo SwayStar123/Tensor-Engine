@@ -100,7 +100,7 @@ class Verdict:
         return "".join(f"; {part(item)}" for item in self.components) + "".join(f"; waiting: {w}" for w in self.waiting)
 
 
-def _settle(number, components, waiting):
+def _settle(number, components, waiting) -> Verdict:
     """A gate's status from its components: MISSING while an input is incomplete or a component is; else FAIL, FLAG,
     PASS in that order."""
     statuses = {item.status for item in components}
@@ -251,9 +251,11 @@ def _compared(labels):
 
 
 def _landscapes(runs, root, variant):
-    missing, stable, duplicated = landscapes(runs, variant)
-    final = duplicated or not stable    # two outcomes of one point, or a complete curve unstable: no run changes it
-    return Input(None if final else missing, (stable, duplicated))
+    """Complete once no run can change its FAIL (a duplicate, an irreversible instability): its waiting kept as
+    context."""
+    missing, unstable, duplicated = landscapes(runs, variant)
+    final = duplicated or any(cause.final for cause in unstable.values())
+    return Input(None if final else missing, (unstable, duplicated, missing))
 
 
 RUN_SETS = {
@@ -385,11 +387,14 @@ def _decide24(found, variant):
 def _decide25(found, variant):
     if found["landscapes"].missing:
         return [Component("landscapes", "MISSING", found["landscapes"].missing)]
-    stable, duplicated = found["landscapes"].value
+    unstable, duplicated, waiting = found["landscapes"].value
+    failures = [f"{label}: {cause.text}" for label, cause in unstable.items()]
     if duplicated:
-        return [Component("landscapes", "FAIL", "two terminal runs of one recipe")]
-    return [Component("landscapes", "PASS" if stable else "FAIL",
-                      "every registered curve's minimum finite and interior" if stable else "an unstable curve")]
+        failures.insert(0, "two terminal runs of one recipe")
+    if not failures:
+        return [Component("landscapes", "PASS", "every registered curve's minimum finite and interior")]
+    context = f" (final; still waiting: {waiting})" if waiting else ""
+    return [Component("landscapes", "FAIL", "; ".join(failures) + context)]
 
 
 DECIDERS = {"2.1": _decide21, "2.2": _decide22, "2.3": _decide23, "2.4": _decide24, "2.5": _decide25}
@@ -482,16 +487,22 @@ def _required(runs, variant):
     return curves
 
 
+class Unstable(NamedTuple):
+    text: str
+    final: bool    # no later run can change it: seed 1's grid is fixed and an infinite loss never averages back
+
+
 def landscapes(runs, variant):
-    """Gate 2.5's input as (missing reason or None, stable, whether two read runs share a recipe), on terminal runs at
-    registered points only (`_required`): every required curve holds a terminal run at each registered seed-1 point (its
-    extension included once the grid is in) and at each follow-up point its phases register (W / L / D / P: at every
-    look reached, `sweep.registered_points`; T and the retuned transfer: their compared seeds at the best); the
-    single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is interior with finite
-    neighbours, and its seed-averaged curve (over the points read) has a finite interior minimum. Every curve readable
-    is read, past the first missing one, so a duplicate among the registered points is found whatever else waits."""
+    """Gate 2.5's input as (missing reason or None, {unstable curve: `Unstable`}, whether two read runs share a recipe),
+    on terminal runs at registered points only (`_required`): every required curve holds a terminal run at each
+    registered seed-1 point (its extension included once the grid is in) and at each follow-up point its phases register
+    (W / L / D / P: at every look reached, `sweep.registered_points`; T and the retuned transfer: their compared seeds
+    at the best); the single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is
+    interior with finite neighbours, and its seed-averaged curve (over the points read) has a finite interior minimum;
+    only the last can change as later looks add seeds. Every curve readable is read, past the first missing one, so a
+    duplicate among the registered points is found whatever else waits."""
     terminal = [row for row in runs if analyze.terminal(row)]
-    waiting, stable, read = None, True, {}
+    waiting, unstable, read = None, {}, {}
     try:
         counts = {arch: analyze.arch_seed_count(terminal, arch) for arch in ARCHS}
     except ValueError as error:    # Pending or undetermined: the seeded curves cannot be complete
@@ -510,9 +521,11 @@ def landscapes(runs, variant):
         xs = sorted(losses)
         try:
             best = analyze.finite_min([losses[x] for x in xs], label)
-        except ValueError:    # every seed-1 run diverged: no finite minimum
-            stable = False
+        except ValueError:
+            unstable[label] = Unstable("every seed-1 run diverged", True)
             continue
+        if best in (0, len(xs) - 1):
+            unstable[label] = Unstable("seed 1's best on the grid edge", True)
         try:
             follow = follow_of(terminal)
         except ValueError as error:
@@ -530,9 +543,12 @@ def landscapes(runs, variant):
         for row in rows:
             by_point[coordinate(row)].append(analyze.measured_loss(row))
         ys = [sum(by_point[x]) / len(by_point[x]) for x in xs]
-        stable &= best not in (0, len(xs) - 1)
-        stable &= all(math.isfinite(ys[index]) for index in range(max(0, best - 1), min(len(ys), best + 2)))
-        stable &= analyze.interior_minimum(ys) is not None
+        if label in unstable:
+            continue
+        if not all(math.isfinite(ys[index]) for index in range(max(0, best - 1), min(len(ys), best + 2))):
+            unstable[label] = Unstable("a diverged run at seed 1's best or a neighbour", True)
+        elif analyze.interior_minimum(ys) is None:
+            unstable[label] = Unstable("no finite interior minimum of its seed average", False)
     single = [row for phase in ("xfinal", "xtransfer") for row in sweep.registered(terminal, sweep.shared(
         lambda v, phase=phase: sweep.derivable(lambda: sweep.phase_configs(v, "X", phase, terminal))))]
     read.update((id(row), row) for row in single)
@@ -543,7 +559,7 @@ def landscapes(runs, variant):
             seeds = {row["seed"] for row in single if row["arch"] == arch and row["transfer_source"] == source}
             if not set(needed) <= seeds:
                 waiting = waiting or f"X {arch} {source}: seeds {list(needed)} not all in"
-    return waiting, stable, _duplicated(read)
+    return waiting, unstable, _duplicated(read)
 
 
 def _duplicated(read):

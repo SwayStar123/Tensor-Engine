@@ -765,7 +765,9 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
   every reader recomputes it, and a mismatch is stale: no calibration, no launch, until recollected and reapproved.
 - **Verdicts.** One pure function per gate maps the record to a verdict (status plus components); a gate with an
   incomplete input or component is MISSING whatever its other components say (a FAIL among them included, shown as a
-  diagnostic: the verdict waits for its inputs). `collect`'s summary and `analyze`'s gates.md render the verdicts
+  diagnostic: the verdict waits for its inputs), except gate 2.5's FAIL that no run can change: a duplicate, a curve
+  whose seed-1 runs all diverged or whose seed-1 best is on the grid edge, or a diverged run at seed 1's best or a
+  neighbour. `collect`'s summary and `analyze`'s gates.md render the verdicts
   alone; `collect` also persists them (`collect/<stage>/verdicts.json`), which a later stage's launch reads.
 - **Launch and authorization.** Per variant the gates its stage decides, the earlier gates it needs passed (medium:
   all of Stage 2, 2.4's FLAG once accepted for that row) and its approval (GO_MEDIUM). `advance.sh` launches no stage
@@ -1680,5 +1682,5 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   reached (`sweep.registered_points`: gate 2.1's later W looks, κ's P looks) and wait until each has an outcome; Stage
   1a's packed trainers name one rank per node, and a finished run prunes before the topology check. A registered point
   with two terminal runs is refused by gate 2.5 and the tuned-SP fit, and fails gate 2.1's walk at the look that reads
-  it, so a reached look stays reached. Gate 2.5's FAIL on a duplicate or a complete unstable curve stands whatever
-  else is missing.
+  it, so a reached look stays reached. Gate 2.5's FAIL stands whatever else is missing only when no run can change
+  it ("Verdicts"); a seed average without an interior minimum waits, as later looks add seeds.

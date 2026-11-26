@@ -1388,8 +1388,11 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path, plant
     row = json.loads(neighbour.read_text())
     row["val_loss"] = None
     neighbour.write_text(json.dumps(row))
-    assert _gate_status("2", tmp_path, "2.5") == "FAIL"    # a complete curve unstable: final, though L, D and X wait
-    assert any(r.get("name") == row["name"] for r in analyze.load_runs(tmp_path))
+    assert not {"L", "D", "X"} & {r["stage"] for r in analyze.load_runs(tmp_path)}
+    assert _gate_status("2", tmp_path, "2.5") == "FAIL"    # a diverged neighbour of the best: final while L, D, X wait
+    detail = gates.verdicts_of("small", collect_runs(tmp_path), tmp_path)["2.5"].text()
+    assert "W llama engine d1024: a diverged run at seed 1's best or a neighbour" in detail
+    assert "still waiting: " in detail
 
 
 def _sp(seed):
