@@ -268,6 +268,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Release gate 2.1's step-conformance executor.** Record each read's change across updates 1/8/16/32 themselves
+  (not cumulative from init) of the W configuration on both release models with real batches, its sweep phase,
+  collect's reading, and #418's finite-size prediction validated there at ±⅛ with both controls (PROTOCOL "Gate 2.1,
+  step conformance"). Until then gate 2.1's pending input (`gates.GATES`) holds it at MISSING and `advance.sh` launches nothing.
 - **Checker follow-ups (findings 2026-11-24).** hyper_residual's depth `grad` rows (−1.71 to −1.73) still pool block
   0, a tensor null no derivation gives. A varying-copy row's mean-square reading runs above its level: 1.05-1.4x at
   0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that

@@ -25,7 +25,7 @@ from experiments.fuzz import clocks, controls, gate, mutants, run, understate
 from experiments.fuzz.graphs import OPTIMIZERS, build, random_recipe
 from experiments.fuzz.optimum import Slope
 from experiments.fuzz.run import op_kinds
-from experiments.release import analyze, collect, coord, preprocess, sweep
+from experiments.release import analyze, collect, coord, gates, preprocess, sweep
 from experiments.release.train import NO_EDITS, next_logged
 from tensor_engine import primitives
 from tensor_engine.bounds import LOWER, UPPER
@@ -40,8 +40,9 @@ from tests.release_coord import MIXES, NOISE, _coord_args, _fit_on, _gram_mix, _
 from tests.test_fuzz_clocks import _rate
 from tests.test_fuzz_gate import slope, synthetic
 from tests.test_fuzz_understate import entry_of, reproducer_of, verdict
-from tests.release_fixtures import CURVATURE, planted_optimum
-from tests.test_release_paired import AXIS, ENDS, GRID, TAU, drifting_seeds
+from tests.release_fixtures import CURVATURE
+from tests.test_release_paired import (AXIS, ENDS, GRID, TAU, WIDTHS, X, drifting_seeds, landscape, read,
+                                       regret_targets)
 from tests.test_release_tools import _data_records, _environment_payload, _passing_parity, _synthetic_small_run
 
 NOT_CHECKS = {
@@ -427,6 +428,16 @@ def _scratch() -> Path:
     return Path(tempfile.mkdtemp(dir=_scratch_root()))
 
 
+@cache
+def _release() -> Path:
+    """A release root (no data): its registered diagnostic runs' content names are what `collect` reads."""
+    return _scratch()
+
+
+def _diagnostic(phase: str) -> list[dict]:
+    return sweep.diagnostic_phase(_release(), phase)
+
+
 def _run(name: str, events=(), **row) -> dict:
     """A run row named ``name`` whose log holds ``events``."""
     path = _scratch()
@@ -480,9 +491,16 @@ def _resume_pairs(change: str | None = None) -> list[dict]:
         if stopped and mode == "det" and change == "a record more":
             found.append({"kind": "train", "step": 11, "loss": 1.0})
         return found
-    return [_run(f"gpuresume-{arch}-{mode}-{kind}", records(mode, kind == "stop"))
-            for arch in ("llama", "deepseek") for mode in ("det", "bf16") for kind in ("full", "stop")
-            if not (change == "missing" and (arch, mode, kind) == ("deepseek", "bf16", "stop"))]
+    rows = []
+    for config in _diagnostic("gpuresume"):
+        mode, stopped = "det" if config["deterministic"] else "bf16", bool(config["stop_at_step"])
+        if not (change == "missing" and (config["arch"], mode, stopped) == ("deepseek", "bf16", True)):
+            rows.append(_run(config["name"], records(mode, stopped)))
+    return rows
+
+
+def _resume(change: str | None = None) -> str:
+    return collect._resume_status(_resume_pairs(change), _release())
 
 
 REQUEUE = {"finished": True, "batch_seqs": 8, "seq": 128, "steps": 40}
@@ -490,7 +508,7 @@ JOB = {"slurm_job_id": "77", "slurm_array_job_id": "70", "slurm_array_task_id": 
 
 
 def _requeue_events(stop: int = 15) -> list[dict]:
-    """The trainer's requeue-llama log: stopped at ``stop`` (restart 0), resumed by the same job (restart 1)."""
+    """The trainer's requeue log: stopped at ``stop`` (restart 0), resumed by the same job (restart 1)."""
     def train(step: int) -> dict:
         return {"kind": "train", "step": step, "tokens": step * REQUEUE["batch_seqs"] * REQUEUE["seq"]}
     resumed = next_logged(stop, REQUEUE["steps"])
@@ -522,14 +540,17 @@ def _resumed(edit=lambda events: events) -> bool:
 
 
 def _requeue(edit=lambda events: events, rows: int = 1, **row) -> str:
-    return collect._requeue([_run("requeue-llama", edit(_requeue_events()), **{**REQUEUE, **row})
-                             for _ in range(rows)])
+    (config,) = _diagnostic("requeue")
+    return collect._requeue([_run(config["name"], edit(_requeue_events()), **{**REQUEUE, **row})
+                             for _ in range(rows)], _release())
 
 
 def _data_order(edit=lambda events: events, probes: int = 1) -> str:
     start = {"kind": "start", "world": 8, "hosts": ["node-a", "node-b"], "order_windows": 500}
     events = edit([start, *_data_records(5, 500, 16)])
-    return collect._data_order([_run("requeue-llama", events, seed=5, batch_seqs=16) for _ in range(probes)])
+    (config,) = _diagnostic("requeue")
+    return collect._data_order([_run(config["name"], events, seed=5, batch_seqs=16) for _ in range(probes)],
+                               _release())
 
 
 DATA_FAULTS = {
@@ -541,27 +562,19 @@ DATA_FAULTS = {
     "ranks swapped": lambda events: [*events[:2], {**events[2], "ranks": events[2]["ranks"][::-1]}, *events[3:]],
 }
 
-REFERENCE = {"test_loss": 2.0, "tokens": 4096}
-
-
-def _parity(loss: float = 1.5, tokens: int = 4096, rows: int = 1, evaluated: bool = True) -> tuple:
-    events = [{"kind": "eval", "step": 100, "split": "test" if evaluated else "val", "loss": loss, "tokens": tokens}]
-    return collect._parity([_run("parity", events, test_loss=loss) for _ in range(rows)], REFERENCE)
-
-
 @cache
-def _bench_rows(variants: tuple[str, ...] = collect.BENCH_VARIANTS) -> tuple[dict, ...]:
-    """Every planned bench config of ``variants``, finished at 60 steps with throughput, within memory."""
-    configs = {c["name"]: c for variant in variants
-               for c in sweep.generate(variant, "1b", "bench", Path("/nonexistent"))}
+def _bench_rows(small_only: bool = False) -> tuple[dict, ...]:
+    """Every registered bench run (``small_only``: the pilot's shapes alone), finished at 60 steps with throughput,
+    within memory."""
+    small = {sweep.stamped(c, _release())["name"] for c in sweep.phase_configs("small", "1b", "bench", [])}
     return tuple({**config, "finished": True, "steps": 60, "tokens_per_s": 10.0, "mfu": 0.2, "max_mem_gb": 80.0}
-                 for config in configs.values())
+                 for config in sweep.bench_configs(_release()) if not small_only or config["name"] in small)
 
 
 def _bench(select=lambda row: False, drop: bool = False, **fields) -> tuple:
     """`collect._bench_calibration` with the rows ``select`` picks dropped or changed by ``fields``."""
     rows = [dict(row) for row in _bench_rows() if not (drop and select(row))]
-    return collect._bench_calibration([{**row, **fields} if select(row) else row for row in rows])
+    return collect._bench_calibration([{**row, **fields} if select(row) else row for row in rows], _release())
 
 
 def _shape_of(arch: str):
@@ -650,8 +663,9 @@ def _target(label: str, arch: str = "llama"):
     return lambda row: row["stage"] == "T" and row["arch"] == arch and analyze.target_arm(row) == label
 
 
-def _count(arch: str = "llama") -> int:
-    return sweep.seed_counts("small", _ladder()[0] / "runs")[arch]
+def _last_engine_seed(row: dict) -> bool:
+    """The Engine's T run at its last compared seed (Llama)."""
+    return _target("engine")(row) and row["seed"] == max(r["seed"] for r in _ladder()[1] if _target("engine")(r))
 
 
 DIVERGED = {"test_loss": None, "val_loss": None, "diverged": 40, "finished": False}
@@ -679,21 +693,31 @@ def _flat_512(row: dict) -> bool:
 MISSING_W = _picks(stage="W", arch="llama", arm="engine", width=256, seed=3, log2_lr=-8.0)
 
 
-def _p_spread(row: dict) -> bool:
-    return row["stage"] == "P" and row["arch"] == "llama"
+def _regret_look(late: float = 0.0, look: int = 0) -> dict:
+    """`verdicts.regret_look` on look 0's seeds (κ 1, Δ its tolerance), the widest optimum ``late`` from carried 0."""
+    seeds = verdicts.drift_seeds(0)
+    losses = landscape(np.random.default_rng(0), (0.0, 0.0, 0.0, late), seeds)
+    return verdicts.regret_look(regret_targets(losses, 0.0), verdicts.tolerance(1.0), look)
 
 
-def _sp_seed_1(row: dict) -> bool:
-    return _target("tuned sp")(row) and row["seed"] == 1
+def _difference(slope: float, look: int = 0) -> dict:
+    """`verdicts.drift_difference` of an arm whose optima move ``slope`` per doubling against an Engine's −0.3."""
+    rng, seeds = np.random.default_rng(5), verdicts.drift_seeds(0)
+
+    def curves(rate: float) -> list:
+        losses = landscape(rng, [rate * (x - np.mean(AXIS)) for x in AXIS], seeds, noise=1e-3)
+        return [(X, [[losses[width][x][seed] for x in X] for seed in seeds]) for width in WIDTHS]
+    return verdicts.drift_difference(curves(slope), curves(-0.3), AXIS, look)
 
 
-def _p_seed_3(row: dict) -> bool:
-    anchor = analyze.best_lr([r for r in _ladder()[1] if _picks(stage="P", arch="llama", arm="sp")(r)])
-    return _picks(stage="P", arch="llama", arm="sp", seed=3)(row) and row["log2_lr"] == anchor + 0.5
+def _authorized(**edit) -> str | None:
+    """`gates.authorizer`'s check of a registered tiny-landscape config, edited in place by ``edit``."""
+    config = _diagnostic("tiny")[0]
+    return gates.authorizer(_release())({**config, **edit})
 
 
 def _stage2(**edit) -> list:
-    return collect._stage2(_runs(**edit), _ladder()[0])
+    return collect._stage2(_runs(**edit), _ladder()[0], "small")
 
 
 def _scan(row: dict) -> bool:
@@ -1054,13 +1078,6 @@ PLANTS = {
         Plant(lambda fault=fault: collect.coord_passed(_coord_result(**fault)),
               lambda: collect.coord_passed(_coord_result(row={"passed": False, "reported": True})))
         for fault in COORD_PASS_FAULTS),
-    "experiments.release.collect:_combine": (
-        Plant(lambda: collect._combine(["MISSING", "FAIL"], "FLAG"), lambda: collect._combine(["PASS", "PASS"], "FLAG"),
-              fired=_gate_is("FAIL"), silent=_passes),
-        Plant(lambda: collect._combine(["FLAG", "MISSING"], "FLAG"), lambda: collect._combine(["PASS"], "FLAG"),
-              fired=_gate_is("MISSING"), silent=_passes),
-        Plant(lambda: collect._combine(["PASS", "FLAG"], "FLAG"), lambda: collect._combine(["PASS"], "FLAG"),
-              fired=_gate_is("FLAG"), silent=_passes)),
     "experiments.release.collect:_present": tuple(
         Plant(lambda item=item, other=other: collect._present(item, {other}),
               lambda item=item, key=key: collect._present(item, {key})) for item, key, other in PRESENT),
@@ -1070,13 +1087,10 @@ PLANTS = {
         Plant(lambda: collect._environment(_scratch() / "check_env.json"), _environment, fired=_gate_is("MISSING"),
               silent=_passes)),
     "experiments.release.collect:_resume_status": (
-        *(Plant(lambda change=change: collect._resume_status(_resume_pairs(change)),
-                lambda: collect._resume_status(_resume_pairs()), fired=_gate_is("FAIL"), silent=_passes)
+        *(Plant(lambda change=change: _resume(change), _resume, fired=_gate_is("FAIL"), silent=_passes)
           for change in ("bf16 off", "det off", "a record more")),
-        Plant(lambda: collect._resume_status(_resume_pairs("missing")), lambda: collect._resume_status(_resume_pairs()),
-              fired=_gate_is("MISSING"), silent=_passes),
-        Plant(lambda: collect._resume_status(_resume_pairs("bf16 off")),
-              lambda: collect._resume_status(_resume_pairs("bf16 near")), fired=_gate_is("FAIL"), silent=_passes)),
+        Plant(lambda: _resume("missing"), _resume, fired=_gate_is("MISSING"), silent=_passes),
+        Plant(lambda: _resume("bf16 off"), lambda: _resume("bf16 near"), fired=_gate_is("FAIL"), silent=_passes)),
     "experiments.release.collect:_resumed_exactly": tuple(
         Plant(lambda edit=edit: _resumed(edit), _resumed) for edit in REQUEUE_FAULTS.values()),
     "experiments.release.collect:_requeue": (
@@ -1091,14 +1105,9 @@ PLANTS = {
         *(Plant(lambda edit=edit: _data_order(edit), _data_order, fired=_gate_is("FAIL"), silent=_passes)
           for edit in DATA_FAULTS.values()),
         Plant(lambda: _data_order(probes=2), _data_order, fired=_gate_is("MISSING"), silent=_passes)),
-    "experiments.release.collect:_parity": (
-        Plant(lambda: _parity(loss=2.0), _parity, fired=_gate_is("FAIL"), silent=_passes),
-        Plant(lambda: _parity(tokens=2048), _parity, fired=_gate_is("FAIL"), silent=_passes),
-        Plant(lambda: _parity(evaluated=False), _parity, fired=_gate_is("FAIL"), silent=_passes),
-        Plant(lambda: _parity(rows=2), _parity, fired=_gate_is("FAIL"), silent=_passes)),
     "experiments.release.collect:_bench_calibration": (
         Plant(lambda: _bench(lambda row: True, drop=True), _bench, fired=_gate_is("MISSING"), silent=_passes),
-        Plant(lambda: collect._bench_calibration([dict(row) for row in _bench_rows(("small",))]), _bench,
+        Plant(lambda: collect._bench_calibration([dict(row) for row in _bench_rows(True)], _release()), _bench,
               fired=_gate_is("FAIL"), silent=_passes),
         Plant(lambda: _bench(_largest_micro, tokens_per_s=None), _bench, fired=_gate_is("FAIL"), silent=_passes),
         Plant(lambda: _bench(_shape_of("llama"), max_mem_gb=89.0), lambda: _bench(_largest_micro, max_mem_gb=89.0),
@@ -1123,30 +1132,6 @@ PLANTS = {
         Plant(lambda: _stage1a(plots=False), _stage1a, fired=_gate_row("1a.2", "MISSING"),
               silent=_gate_row("1a.2", "PASS")),
         Plant(lambda: collect.gate_rows("4", _scratch(), [], _scratch()), _stage1a, raises=ValueError)),
-    "experiments.release.collect:_target_gates": (
-        Plant(lambda: collect._target_gates(_runs(_target("engine"), lambda row: {"test_loss": row["test_loss"] + 1})),
-              lambda: collect._target_gates(_runs()), fired=lambda found: found[0][0] == "FAIL",
-              silent=lambda found: found[0][0] == "PASS", slow=True),
-        Plant(lambda: collect._target_gates(_runs(_target("beta control"),
-                                                  lambda row: {"test_loss": row["test_loss"] - 1})),
-              lambda: collect._target_gates(_runs()), fired=lambda found: found[1][0] == "FLAG",
-              silent=lambda found: found[1][0] == "PASS", slow=True),
-        Plant(lambda: collect._target_gates(_runs(lambda row: _target("engine")(row) and row["seed"] == _count() + 1)),
-              lambda: collect._target_gates(_runs()), fired=lambda found: found[0][0] == "MISSING",
-              silent=lambda found: found[0][0] == "PASS", slow=True),
-        Plant(lambda: collect._target_gates(_runs(_sp_seed_1, lambda row: DIVERGED)),
-              lambda: collect._target_gates(_runs()), fired=lambda found: found[0][0] == "FAIL",
-              silent=lambda found: found[0][0] == "PASS", slow=True),
-        Plant(lambda: collect._target_gates(_runs(_p_seed_3)), lambda: collect._target_gates(_runs()),
-              fired=lambda found: found[0][0] == found[1][0] == "MISSING",
-              silent=lambda found: found[0][0] == found[1][0] == "PASS", slow=True),
-        Plant(lambda: collect._target_gates(_runs(_p_spread, lambda row: {
-                  "val_loss": 1 + 0.2 * (row["log2_lr"] - planted_optimum(row)) ** 2})),
-              lambda: collect._target_gates(_runs()), fired=lambda found: found[0][0] == found[1][0] == "FAIL",
-              silent=lambda found: found[0][0] == found[1][0] == "PASS", slow=True),
-        Plant(lambda: collect._target_gates(_runs(extra=[r for r in _ladder()[1] if _target("engine")(r)][:1])),
-              lambda: collect._target_gates(_runs()), fired=lambda found: found[0][0] == found[1][0] == "FAIL",
-              silent=lambda found: found[0][0] == found[1][0] == "PASS", slow=True)),
     "experiments.release.collect:_arm21": (
         Plant(lambda: collect._arm21(_runs(_drifting, _seed_drift(4 * TAU)), "llama", "engine"),
               lambda: collect._arm21(_runs(), "llama", "engine"), fired=_gate_is("FAIL"), silent=_passes, slow=True),
@@ -1156,12 +1141,25 @@ PLANTS = {
         Plant(lambda: collect._arm21(_runs(MISSING_W), "llama", "engine"),
               lambda: collect._arm21(_runs(), "llama", "engine"), fired=_gate_is("MISSING"), silent=_passes,
               slow=True)),
-    "experiments.release.collect:_gate21": (
-        Plant(lambda: collect._gate21(_runs(_drifting, _seed_drift(4 * TAU))), lambda: collect._gate21(_runs()),
-              fired=_gate_is("FAIL"), silent=_passes, slow=True),
-        Plant(lambda: collect._gate21(_runs(MISSING_W)), lambda: collect._gate21(_runs()), fired=_gate_is("MISSING"),
-              silent=_passes, slow=True)),
     "experiments.release.collect:_stage2": (
+        Plant(lambda: _stage2(select=_picks(stage="parity"), change=lambda row: {"test_loss": 99.0}), _stage2,
+              fired=_gate_row("2.2", "FAIL"), silent=_gate_row("2.2", "PASS"), slow=True),
+        Plant(lambda: _stage2(extra=[{**next(r for r in _ladder()[1] if r["stage"] == "parity"), "name": "again"}]),
+              _stage2, fired=_gate_row("2.2", "FAIL"), silent=_gate_row("2.2", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=_target("engine"), change=lambda row: {"test_loss": row["test_loss"] + 1}),
+              _stage2, fired=_gate_row("2.3", "FAIL"), silent=_gate_row("2.3", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=_last_engine_seed), _stage2, fired=_gate_row("2.3", "MISSING"),
+              silent=_gate_row("2.3", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=lambda row: _target("tuned sp")(row) and row["seed"] == 1,
+                              change=lambda row: DIVERGED),
+              _stage2, fired=_gate_row("2.3", "FAIL"), silent=_gate_row("2.3", "PASS"), slow=True),
+        Plant(lambda: _stage2(extra=[{**next(r for r in _ladder()[1] if _last_engine_seed(r)), "name": "again"}]),
+              _stage2, fired=_gate_row("2.3", "FAIL"), silent=_gate_row("2.3", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=_target("beta control"), change=lambda row: {"test_loss": row["test_loss"] - 1}),
+              _stage2, fired=_gate_row("2.4", "FLAG"), silent=_gate_row("2.4", "PASS"), slow=True),
+        Plant(lambda: collect._stage2([r for r in _runs(_w_256, _edge_average) if not _own(r)], _ladder()[0], "small"),
+              lambda: collect._stage2([r for r in _runs() if not _own(r)], _ladder()[0], "small"),
+              fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "MISSING"), slow=True),
         Plant(lambda: _stage2(extra=[{**next(r for r in _ladder()[1] if _w_256(r)), "name": "duplicate"}]), _stage2,
               fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "PASS"), slow=True),
         Plant(lambda: _stage2(select=_scan), _stage2, fired=_gate_row(STABILITY, "MISSING"),
@@ -1180,6 +1178,24 @@ PLANTS = {
         Plant(lambda: _stage2(select=lambda row: _w_256(row) and row["seed"] == 2 and row["log2_lr"] == -7.5,
                               change=lambda row: DIVERGED),
               _stage2, fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "PASS"), slow=True)),
+    "experiments.verdicts:regret_look": (
+        Plant(lambda: _regret_look(0.375), _regret_look, fired=lambda found: not found["shown"],
+              silent=lambda found: found["shown"]),
+        Plant(lambda: _regret_look(look=1), _regret_look, raises=ValueError)),
+    "experiments.verdicts:drift_difference": (
+        Plant(lambda: _difference(-0.55), lambda: _difference(-0.3), fired=lambda found: found["falls"],
+              silent=lambda found: not found["falls"]),
+        Plant(lambda: _difference(-0.55, look=1), lambda: _difference(-0.3), raises=ValueError)),
+    "experiments.verdicts:step_conformance": Plant(
+        lambda: verdicts.step_conformance([read(0.0), read(0.11)]),
+        lambda: verdicts.step_conformance([read(0.0), read(0.1)]),
+        fired=lambda found: not found["shown"], silent=lambda found: found["shown"]),
+    "experiments.verdicts:step_control": tuple(
+        Plant(lambda side=side: verdicts.step_control(read(0.25 * side), 0.25 * side),
+              lambda side=side: verdicts.step_control(read(0.12 * side), 0.25 * side)) for side in (1, -1)),
+    "experiments.verdicts:tost": Plant(lambda: verdicts.tost(0.11, 0.01, 32, 0.125, verdicts.LEVEL),
+                                       lambda: verdicts.tost(0.1, 0.01, 32, 0.125, verdicts.LEVEL)),
+    "experiments.release.gates:authorizer.<locals>.check": Plant(lambda: _authorized(seed=99), _authorized),
     "experiments.verdicts:powered": (
         Plant(lambda: verdicts.powered(1.0, 1.0, _bracket()[0]), lambda: verdicts.powered(1.0, 1.0, _bracket()[1])),
         Plant(lambda: verdicts.powered(0.0, 1.0, 20), lambda: verdicts.powered(1.0, 1.0, 20), raises=ValueError),
