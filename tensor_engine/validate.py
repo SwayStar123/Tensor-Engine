@@ -709,9 +709,10 @@ def _cotangent(shape, roles: tuple[str, ...], index: int) -> torch.Tensor:
     cross-entropy ignores a shift (`onset.loss_invariance`: one feature dim of several classes; several feature dims
     have none, one class is read live, as the derivation's seed). A probe for a fixed-class shift-invariant objective
     only (`MODULE_LOSS_PROBE`, stated on the checks it reaches, `_probed`)."""
-    # the value's key mixed before any index is folded in: keys one bit apart (an even seed's values 0 and 1) would
-    # otherwise read each other's entries with the first index's low bit flipped
-    h = _mix(torch.full(tuple(shape), _signed(torch.initial_seed() * 1_000_003 + index), dtype=torch.int64))
+    # the value's index mixed into the seed's key (value 0's key is the seed's): keys one bit apart, as seed + index
+    # gave an even seed's values 0 and 1, read each other's entries with the first index's low bit flipped
+    key = _signed(torch.initial_seed() * 1_000_003) ^ int(_mix(torch.tensor(index, dtype=torch.int64)))
+    h = torch.full(tuple(shape), key, dtype=torch.int64)
     for axis, size in enumerate(shape):
         h = _mix(h ^ torch.arange(size).view(*(-1 if k == axis else 1 for k in range(len(shape)))))
     u, v = ((((g >> 11) & (2 ** 53 - 1)).double() + 0.5) / 2 ** 53 for g in (_mix(h), _mix(h ^ 1)))

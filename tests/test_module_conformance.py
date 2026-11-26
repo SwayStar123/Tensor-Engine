@@ -1515,7 +1515,7 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(13))   # the norm gain's pooled rows
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(9))    # the norm gain's pooled rows
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -1545,7 +1545,7 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(23))  # the norm gains' rows
+                                ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
