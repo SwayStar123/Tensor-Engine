@@ -252,7 +252,7 @@ def _compared(labels):
 
 def _landscapes(runs, root, variant):
     missing, stable, duplicated = landscapes(runs, variant)
-    return Input(missing, (stable, duplicated))
+    return Input(None if duplicated else missing, (stable, duplicated))    # two outcomes of one point: final
 
 
 RUN_SETS = {
@@ -487,21 +487,24 @@ def landscapes(runs, variant):
     extension included once the grid is in) and at each follow-up point its phases register (W / L / D / P: at every
     look reached, `sweep.registered_points`; T and the retuned transfer: their compared seeds at the best); the
     single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is interior with finite
-    neighbours, and its seed-averaged curve (over the points read) has a finite interior minimum."""
+    neighbours, and its seed-averaged curve (over the points read) has a finite interior minimum. Every curve readable
+    is read, past the first missing one, so a duplicate among the registered points is found whatever else waits."""
     terminal = [row for row in runs if analyze.terminal(row)]
+    waiting, stable, read = None, True, {}
     try:
         counts = {arch: analyze.arch_seed_count(terminal, arch) for arch in ARCHS}
     except ValueError as error:    # Pending or undetermined: the seeded curves cannot be complete
-        return f"the paired seed counts: {error}", True, False
-    stable, read = True, {}
+        waiting, counts = f"the paired seed counts: {error}", None
     for label, first_of, follow_of, coordinate in _required(terminal, variant):
         try:
             grid, first = first_of(terminal)
         except ValueError as error:    # not known yet: P's or W's optima, the role fits
-            return f"{label}: {error}", stable, _duplicated(read)
-        if not set(grid) <= {coordinate(row) for row in first}:
-            return f"{label}: a registered seed-1 point has no terminal run", stable, _duplicated(read)
+            waiting = waiting or f"{label}: {error}"
+            continue
         read.update((id(row), row) for row in first)
+        if not set(grid) <= {coordinate(row) for row in first}:
+            waiting = waiting or f"{label}: a registered seed-1 point has no terminal run"
+            continue
         losses = {coordinate(row): analyze.measured_loss(row) for row in first}
         xs = sorted(losses)
         try:
@@ -512,11 +515,13 @@ def landscapes(runs, variant):
         try:
             follow = follow_of(terminal)
         except ValueError as error:
-            return f"{label}: {error}", stable, _duplicated(read)
+            waiting = waiting or f"{label}: {error}"
+            continue
         rows = sweep.registered(terminal, follow)
-        if {sweep.recipe_id(c) for c in follow} - {sweep.row_recipe(row) for row in rows}:
-            return f"{label}: a registered follow-up point has no terminal run", stable, _duplicated(read)
         read.update((id(row), row) for row in rows)
+        if {sweep.recipe_id(c) for c in follow} - {sweep.row_recipe(row) for row in rows}:
+            waiting = waiting or f"{label}: a registered follow-up point has no terminal run"
+            continue
         rows += first
         if len({sweep.row_recipe(row) for row in rows}) != len(rows):    # a point with two outcomes: refused (FAIL)
             continue
@@ -527,16 +532,17 @@ def landscapes(runs, variant):
         stable &= best not in (0, len(xs) - 1)
         stable &= all(math.isfinite(ys[index]) for index in range(max(0, best - 1), min(len(ys), best + 2)))
         stable &= analyze.interior_minimum(ys) is not None
-    compared = sweep.exploratory_seeds(counts["deepseek"])
-    single = [row for phase in ("xfinal", "xtransfer") for row in sweep.registered(
-        terminal, sweep.shared(lambda v, phase=phase: sweep.derivable(lambda: sweep.phase_configs(v, "X", phase, terminal))))]
+    single = [row for phase in ("xfinal", "xtransfer") for row in sweep.registered(terminal, sweep.shared(
+        lambda v, phase=phase: sweep.derivable(lambda: sweep.phase_configs(v, "X", phase, terminal))))]
     read.update((id(row), row) for row in single)
-    for arch, source, needed in (("llama", "own", sweep.PROTOCOL["seeds"]), ("deepseek", "own", compared),
-                                 ("deepseek", "llama-zero", compared)):
-        seeds = {row["seed"] for row in single if row["arch"] == arch and row["transfer_source"] == source}
-        if not set(needed) <= seeds:
-            return f"X {arch} {source}: seeds {list(needed)} not all in", stable, _duplicated(read)
-    return None, stable, _duplicated(read)
+    if counts is not None:
+        compared = sweep.exploratory_seeds(counts["deepseek"])
+        for arch, source, needed in (("llama", "own", sweep.PROTOCOL["seeds"]), ("deepseek", "own", compared),
+                                     ("deepseek", "llama-zero", compared)):
+            seeds = {row["seed"] for row in single if row["arch"] == arch and row["transfer_source"] == source}
+            if not set(needed) <= seeds:
+                waiting = waiting or f"X {arch} {source}: seeds {list(needed)} not all in"
+    return waiting, stable, _duplicated(read)
 
 
 def _duplicated(read):

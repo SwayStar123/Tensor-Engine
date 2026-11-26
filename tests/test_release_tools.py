@@ -1378,7 +1378,7 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path, plant
     row["name"] = "duplicate"
     _write_run(tmp_path, row)
     assert _regret_status(tmp_path) == "FAIL"
-    assert _gate_status("2", tmp_path, "2.5") == "MISSING"
+    assert _gate_status("2", tmp_path, "2.5") == "FAIL"    # two outcomes of one point: final, though L, D and X wait
 
     duplicate = tmp_path / "runs" / "duplicate"
     for path in duplicate.iterdir():

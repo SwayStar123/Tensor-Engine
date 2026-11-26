@@ -1679,5 +1679,5 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   Pre-train review (CTO, 2026-11-26): gate 2.5 and tuned SP's target fit read a curve's follow-ups at every look
   reached (`sweep.registered_points`: gate 2.1's later W looks, κ's P looks) and wait until each has an outcome; Stage
   1a's packed trainers name one rank per node, and a finished run prunes before the topology check. A registered point
-  with two terminal runs is refused by gate 2.5 and the tuned-SP fit, and fails gate 2.1's walk at the look that reads
-  it, so a reached look stays reached.
+  with two terminal runs is refused by gate 2.5 (FAIL, whatever else is missing) and the tuned-SP fit, and fails gate
+  2.1's walk at the look that reads it, so a reached look stays reached.
