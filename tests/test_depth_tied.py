@@ -999,6 +999,7 @@ def test_an_evaluation_of_buffered_writes_states_their_attainment_premise():
 SHARED = {"bias": "b", "gain": "s", "conditioned": "s", "scalar": "s"}     # kind -> the parameter shared across depth
 SHARED_DEPTHS = (2, 4, 8, 16)
 SHARED_STEPS = 2        # Adam steps of the trained weights before the trained reading is measured
+SHARED_LR = 1e-2        # their base lr (at 1 the readout's and embedding's steps decorrelate the shared cotangent)
 # kind, frozen weights, zero-init weights -> (identical copies, a training-built common part): s is odd in W_l (or zero
 # with a zero-init W_l), so only the training of what the layer computes s's input from (W_l, the norm's gain ln, a
 # per-layer gain a after W_l) builds a part common to the layers; a scalar a shared across depth ("scalar") does not
@@ -1072,6 +1073,19 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
         assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
 
 
+def test_a_depth_tied_source_is_decided_by_its_step():
+    """s * a * W_l norm(h), a a scalar shared across depth: a's update sums every layer's contributions S, so it builds
+    a part ~ da S over the layers, of the CLT sum's order under a scale-invariant step (Adam: stated on s) and coherent
+    under a linear one (SGD: s not derived)."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import NotDerived
+    g = _shared_parameter_stack("scalar", frozen=("W", "ln"))
+    adam, sgd = (derive_for(g, opt, Assumptions(gradient_scale=GradientScale.TRAINING)) for opt in (ADAM, SGD))
+    assert "scale-invariant depth-tied source at s" in {s.name for s in adam.param_stated["s"]}
+    assert not any(isinstance(i, NotDerived) and "depth-tied a" in i for i in adam.issues)
+    assert [i.params for i in sgd.issues if isinstance(i, NotDerived) and "depth-tied a" in i] == [("s",)]
+
+
 def test_a_trainable_gain_after_the_shared_one_makes_its_depth_sum_a_stated_bound():
     """h + L^-1 a_l * (s * W_l norm(h)): s's contributions reach the write through a_l, trained per layer, so their
     Jacobian differs per block: neither identical nor shown mean zero, read coherent as a stated bound at either
@@ -1136,7 +1150,7 @@ def _shared_contribution_gains(kind: str, frozen: tuple[str, ...], zero: tuple[s
     torch.manual_seed(seed)
     shape = Shape({"vocab": 32, "d": 256}, _ratios("depth", depth / SHARED_DEPTHS[0]), {"stream": SHARED_DEPTHS[0]})
     model = GraphModel(graph, d, rules_, shape)
-    groups = param_groups(model, 1e-2, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
+    groups = param_groups(model, SHARED_LR, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
     for group in groups:
         group["lr"] *= group["name"].rsplit("__", 1)[0] != SHARED[kind]
     opt = EngineOptimizer(groups)
@@ -1163,8 +1177,8 @@ def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, fro
     Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
     passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
     rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
-    Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope does not exceed
-    it: that part's size is not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+    Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope lies between
+    the CLT sum, which that part adds to, and the bound: the part's size is not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
     only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
     is measured."""
     from tensor_engine.exponents import mono_max
@@ -1179,11 +1193,11 @@ def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, fro
         curves = [[sum(seed[i] for seed in at) / SEEDS_PER_SET for at in run] for run in runs]
         last = slope_null.windows(curves, SHARED_DEPTHS)[-1]
         derived = float(_shared_gain(kind, frozen, zero, scale).get("depth"))
-        if scale == GradientScale.TRAINING and copies.common:
-            assert last.value - last.band <= derived, (scale, last, derived)
-            continue
         other, = {float(mono_max(rules.sum_gains(Mono.of(depth=1), how)).get("depth"))
                   for how in ("aligned", "independent")} - {derived}
+        if scale == GradientScale.TRAINING and copies.common:      # between the CLT sum and its coherent bound
+            assert last.value - last.band <= derived and last.value + last.band >= other, (scale, last, derived)
+            continue
         assert last.rejects(other, at=derived) and last.resolves(derived, other), (scale, last, derived, other)
         assert gate([Check(slope_null.SLOPE, "gain", derived, last.value, last.se, round(last.df) + 1)],
                     SMALL_SIZES) == ([], []), (scale, last, derived)

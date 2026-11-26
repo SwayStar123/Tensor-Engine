@@ -882,6 +882,10 @@ ASSUMPTION_DISPOSITIONS = {
                                                  "gradient contributions are identical (`roles.tied_gradient_means`) "
                                                  "given the stream's cotangent shares the identity path's part at "
                                                  "every write; not proved"),
+    "scale-invariant depth-tied source at " + PREFIX_MARK: ("conditional modelling assumption — a depth-tied "
+                                                            "parameter a depth sum's copies are computed from steps "
+                                                            "invariantly to its gradient's scale (`solve."
+                                                            "_tied_sources_stated`); a linear step is refused"),
     "independent depth copies at " + PREFIX_MARK: ("width-limit approximation — mean-zero depth copies "
                                                    "(`roles.tied_gradient_means`) read as uncorrelated, a CLT sum; "
                                                    "finite width leaves correlations through the shared stream"),

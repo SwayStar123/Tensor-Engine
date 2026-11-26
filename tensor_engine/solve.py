@@ -3551,6 +3551,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
+                              *_tied_sources_stated(graph, d, optimizer, geometry).items(),
                               *_copy_param_stated(d).items(),
                               *_coherent_copies_param_stated(graph, d.assumptions).items()):
         if name in by_param:
@@ -7290,6 +7291,32 @@ def _depth_copy_stated(c: CopySum, a: Assumptions) -> Stated:
                   "(through its layer's own draws, none of them trained, or fresh noise), are read as uncorrelated: a "
                   "CLT sum (sqrt L), exact in the width limit only (finite width leaves correlations through the "
                   "shared stream)")
+
+
+def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
+    """A depth sum read as a CLT sum at the training scale whose copies are computed from a trained depth-tied
+    parameter q (`CopySum.tied`): q's update sums every layer's contributions S, so it builds sum_l dq T_l ~ dq S, of
+    the CLT part's order sqrt L where q's step is scale-invariant in its gradient (dq ~ sign S: stated), but ~ S^2 ~ L,
+    coherent, where it is linear (dq ~ S): that sum's size is not derived (`NotDerived` on its parameter)."""
+    if d.assumptions.gradient_scale != GradientScale.TRAINING:
+        return {}
+    result: dict[str, tuple[Stated, ...]] = {}
+    for c, _ in depth_copy_sums(graph):
+        if not c.tied or c.identical or c.common or c.bound is not None:
+            continue
+        name = graph.tensors[c.site].producer.param.name
+        linear = [q for q in c.tied if optimizer.gradient_linear(graph.params[q], geometry[q])]
+        if linear:
+            d.issues.append(NotDerived(
+                f"unresolved: {name}'s depth sum at {c.site}: the depth-tied {', '.join(linear)} it is computed from "
+                "steps linearly in its gradient, so its update builds a part coherent over the layers (premise: a "
+                "scale-invariant step of a depth-tied source)", (name,)))
+        else:
+            result[name] = result.get(name, ()) + (Stated(
+                f"scale-invariant depth-tied source at {c.site}", f"{', '.join(c.tied)}, shared across depth, step "
+                "invariantly to their gradient's scale: the part their update builds over the layers is of the CLT "
+                "sum's order (sqrt L)"),)
+    return result
 
 
 def _coherent_copies_param_stated(graph: Graph, a: Assumptions) -> dict[str, tuple[Stated, ...]]:
