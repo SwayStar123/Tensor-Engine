@@ -808,20 +808,21 @@ def check_changes(site: Site):
 
 # ----- the defaults' own claims ---------------------------------------------------------------------------------------
 def check_eps_moment(site: Site):
-    """`Primitive.eps_moment` None (the default's claim: the op adds no fixed epsilon): its output does not move with
-    its own numeric ``eps`` attribute."""
+    """`Primitive.eps_moment`: an op declaring a fixed epsilon has its output move with its own numeric ``eps``
+    attribute, and (the default's claim) one declaring none does not. An epsilon held elsewhere is not probed."""
     op = site.op
     eps = op.attrs.get("eps")
-    if not isinstance(eps, (int, float)) or eps == 0 or of(op).eps_moment(op, [ONE] * len(op.inputs)) is not None:
+    if not isinstance(eps, (int, float)) or eps == 0:
         return None
+    declared = of(op).eps_moment(op, [ONE] * len(op.inputs)) is not None
     out = site.run()
     op.attrs["eps"] = max(10 * eps, 0.1)
     try:
-        bumped = site.run()
+        moves = not _finite_same(out, site.run())
     finally:
         op.attrs["eps"] = eps
-    return [] if _finite_same(out, bumped) else [refute(site, "eps_moment", f"its output moves with its eps {eps}, "
-                                                                           "undeclared")]
+    return [] if moves == declared else [refute(site, "eps_moment", f"its output {'moves' if moves else 'stays'} "
+                                                f"as its eps {eps} moves, {'un' if moves else ''}declared")]
 
 
 def check_added_table(site: Site):

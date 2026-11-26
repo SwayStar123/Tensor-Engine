@@ -972,7 +972,7 @@ class Primitive:
         first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block whose scale the loss
         sees (`solve.profiled_reads`), the gradient it sends per copy; `solve._backward` reports every gradient at it.
         None: a stream each block adds into (a residual stream, read once per layer). Every stream start declares it."""
-        raise DerivationError(f"{self.kind} {op.output.name}: its stream's earliest gradient is not declared")
+        raise NotImplementedError(f"{self.kind}: a stream start's earliest gradient not declared")
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`).
