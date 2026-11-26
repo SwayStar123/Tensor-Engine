@@ -14,6 +14,7 @@ import torch
 from scipy.stats import binom, chi2, norm
 
 from tensor_engine import Assumptions, Graph, derive_for, torch_ops
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 from tensor_engine.calculus import ADAM, SGD
 
@@ -127,7 +128,7 @@ def _ordered_graph(act: str, rho: int) -> Graph:
     """The graph `_backward_terms` executes; its loss is `Graph.loss`'s, not the quadratic one."""
     g = Graph()
     vocab, n, m = g.dim("vocab"), g.dim("n", width=1), g.dim("m", width=1, base_size=rho)
-    g.loss(g.act(g.linear(g.linear(g.input("tok", vocab), n, "E"), m, "W"), act, "h"))
+    g.loss(g.act(g.linear(g.linear(g.input("tok", vocab), n, "E"), m, "W"), act, "h"), CROSS_ENTROPY)
     return g
 
 
@@ -306,7 +307,8 @@ def _tied_critical(n: int) -> torch.Tensor:
 def _tied_graph() -> Graph:
     g = Graph()
     vocab, n = g.dim("vocab", width=1), g.dim("n", width=1)
-    g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), vocab, "U", shared="E", parameter_transpose=True))
+    g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), vocab, "U", shared="E", parameter_transpose=True),
+           CROSS_ENTROPY)
     return g
 
 

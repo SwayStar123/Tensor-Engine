@@ -251,6 +251,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
+  - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
+    reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
+    derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
+    reads y at its trained size (n^0, measured n^-1/2). Strict xfails per row (`test_conformance.py`).
+  - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
+    up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
+    10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
+  - **O24 Earliest-layer stream evaluation in the solver.** Solve the stream state at a block's earliest layer by the
+    representative's rules; replaces `layer_spread`, `earliest_gradient` and `EARLY_READS`.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -282,6 +291,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   is linear, also for gradients read once (order > 4 suffices) or feeding only Adam groups (findings 2026-11-18).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
+- **Loss objective lemma (external review, 2026-11-24).** The backward sweep seeds `objectives.seed` (feature count
+  under a mean, position count under a sum); prove that seed, tied to `_backward_sweep`, and give
+  `absint_step_sound`'s `hU` the premise.
+- **A traced objective summing growing entries is infeasible** (`Infeasible: ... sum is O(1) at init`): the stability
+  rows hold the loss value itself to Theta(1), though only its gradient trains. Declared outside it derives.
+- **First-step constants of a traced objective (law "value") refuse.** Compose its cotangent and curvature through its
+  own ops (square + mean: MSE's); the exponents already read them. Cross-entropy over growing classes keeps
+  `UNIT_LOSS_GRADIENT` stated (RMS classes^-1/2): derive its seed from the law.
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
@@ -362,8 +379,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   per optimizer; equivalent rewrites must get equal rules. Confirmed buckets: 14 fixtures
   (`experiments/archfuzz/fixtures.py`); findings 2026-11-25.
   - Each fixture lands as a passing test with its fix: 64ef9156 (post-norm and normalised-stream stacks along depth),
-    1976ea9b (attention scores, GLU, zero first steps, the MHA KeyError, MHA / fused qkv rules), 3a058f61 (the ReLU
-    MLP forward, the normalised-stream layer before an MLP, Conv1d layout (2), the concat certificate).
+    1976ea9b (attention scores, GLU, zero first steps, the MHA KeyError, MHA / fused qkv rules); 3a058f61's five
+    are fixed but for O22 and O23 (findings 2026-11-25 "Fuzzer buckets").
+  - A Linear as a kernel-1 Conv1d drops the "dense gradient support" assumptions from its stated list.
   - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
   - Switch `gate.measure` to `validate.verify` when #426 lands.
   - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and
@@ -373,6 +391,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic
     rewrites"): ops on the stream and between blocks, interleaved feature stacks, LayerNorm-form bias init,
     width + fixed fused rows, a concat slice straddling its parts;
+  - in-stream maps (`stream_map`, findings 2026-11-23): a post-norm graph in the derivation grid and the execution
+    golden; a map's own noise, second inputs and copy deviations (refused); attainment of the maps' writes;
+    `stream_map.TRANSPORT` beyond the no-write case (the write factor, the gains' spread, α < 1); the decay
+    objective for a gain on a stream (shipped lr·wd constant; the per-step share and the init radius' equilibrium
+    each break or change other rules, findings 2026-11-23); maps refused though bounded (adjacent normalisers, a
+    rectifier's range); its two AbsInt obligations (`tools/absint_queue.py`);
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);
@@ -381,6 +405,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reach; the task 68 rule suspects.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
+- **eps classes.** hyper_residual's `W_res`, `S_res`: derive the mixing's gradient (now only bounded above), then size their eps.
+- **eps at a merged gradient's noise.** `solve.merged_counts` leaves every merged mean open (the pool's maps, bias and readout: one-sided). Derive the symmetry argument that proves one zero (a zero-sum local backward over the group, exchangeable slots from position-wise ops with no per-position table) to size eps at the noise.
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
   - Muon's unsplit-router refusal resolved by the selected-row bound sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).
@@ -388,13 +414,37 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the
     bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
     reading); the grown backward (`per-block grown action`) keeps the spread reading.
-  - Coverage (`coverage`, `validate.verify`, findings 2026-11-23), open: post-norm depth rules (P420 B1: #421); a
-    trained-regime check (every cell is an init or first-step observation); known misses: vitmoe's own steps along
+  - Coverage (`coverage`, `validate.verify`, findings 2026-11-23), open: a trained-regime check (every cell is an init or
+    first-step observation); known misses: vitmoe's own steps along
     depth (lead c412647d; a reconstruction conforms), the replica's width misses (O21); the GQA score change's
     small-width miss (zoo Llama); isolate the quantities left consistent (a masked init's effect on
     its use, eps against the statistic it is added to, decay at its equilibrium radius); a zero-init class's decay (a
     second-step check); `verify` does not run the `UserModule` assumption checks; refused: a declared SOAP spread,
     nGPT's plain-torch trace.
+  - Archfuzz depth / stream (findings 2026-11-25), open:
+    - a stream map whose scale differs from its start's (undetermined now);
+    - gradient rows behind a zero-init weight's grown backward read at step 0 against the steady reading
+      (`onset.orders` step 0);
+    - an unshrunk single-module candidate: seed 204 (Lion param row);
+    - archfuzz seed 10: a block with a dropout and a post-norm layer is refused by the deeper-build graph
+      check (output 0.012 off at depth 2; either part alone traces): likely the dropout draws' alignment, unverified.
+  - lr detection (findings 2026-11-25), open: a ±¼ lr error is inside `SMALL_SIZES` (0.25), so it is not seen
+    (0.04–0.21); the `update` row's null spread is near zero for sign-like steps, so a calibrated per-row allowance
+    would see it. Strict xfails owned by the lr-conformance lead (diagnoses and the release Llama proxy's
+    `FIRST_STEP_ALIGNMENT` reading: findings 2026-11-25): AdaMuon own rows; depth push / stack pooled reads;
+    pool-compression pooled_bias; SOAP zoo c_proj / wo update (each scoped to its rows). Routed experts under Muon:
+    first-step rows undetermined (routing-share count unverified from one step, even where the fans bind the rank).
+    Grouped W_block's −0.31 own row is undetermined on an undecided `FIRST_STEP_ALIGNMENT` (~30 seeds needed).
+    Tangent-step update rows are undetermined on `TANGENT_STEP` (its LMO share at a first step's rank-one gradient, ≈ n^-1/4 on the sphere, is not
+    derived).
+    Stiefel retraction stated (`SMALL_POLAR_RETRACTION`): derivable from the polar perturbation bound.
+    `newton_schulz.polar` (Muon's exact polar, float32) runs LAPACK's full SVD, which fails or returns wrong factors on
+    clustered nonzero spectra (MKL single-thread gesdd; the Stiefel retraction's cause); unseen on its rank-1..16 or
+    Gaussian inputs, and the Stiefel Newton-Schulz cannot share its rank cut (zeroing sub-cut directions needs vectors).
+    Refused on the release Llama proxy: Muon (fixed-beta stationary response), SOAP / Shampoo (`tok.weight` lag lift).
+    The fuzz gates judge only their calibrated quantities (`experiments/fuzz/gate.QUANTITIES`); the archfuzz gate
+    (#464) crashes on `validate.Finding` rows and its SOAP / Shampoo refusal count predates #426.
+    `provenance.share_owners` walks plain consumers only, not a stream's accumulated change.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
@@ -518,6 +568,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- `codegen.init_` redraws an embedding's padding_idx row (torch keeps it at zero; liveness's `stops` cut freezes it).
+- **Stack-wide weight tying (ALBERT-style).** One tensor read by every block of a stack is refused at trace time
+  (`_check_parameter_sharing`: the tie set grows with depth). It is a legitimate depth-tied parameter: derive its
+  update as the sum of L block uses (its depth exponents from the tie), and let the sharing check elide block indices
+  in the tie set itself.
 - **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver, each analysis a domain; migrate
   index maps and vanishing order first (a `Jet` through forward and the executed pullback, replacing
   `Act.vanishing_order`'s float grid of zeros and slopes): a top distinct from "all read", sound transfer through
@@ -820,7 +875,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
-- **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 62 open obligations (tasks 70–72).
+- **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 64 open obligations (tasks 70–72).
 - **P0.3 Nondegeneracy.** 16 of 121 coefficients uncertified (eight per transformer: `mu[W_q]`, `mu[W_k]`, …);
   GELU / SiLU readouts for every lr.
 - **P0.4 Master Theorem.** Almost-sure beyond `StableLipAt`, engine soundness beyond one step (task 43), Adam ε → 0
@@ -846,7 +901,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   - Experiments: PROTOCOL deliverable (a)'s drift slope; `p06_jupiter` verdict labels need registered criteria;
     `coord.py` on validate's privates; ten lr-optimum fitters; six unreferenced scripts and `tools/coverage_lines.py`.
   - Structural top-20 items #1, #4–#6, #9, #11–#13, #15–#19: task 128 or the owner's.
-- **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (43 of 43 kinds generated; Python-only parts left),
+- **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (44 of 44 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **P40 / P41 open parts (task 114b).** Measure-theoretic: fixed-P entry-share convergence, Gaussian ReLU F(0), the
   small-ball transfer bounds, the scalar sign response (1) with its log-concave constants and the kernel criterion,
@@ -870,7 +925,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P1.7 Duration exponent γ.** → `research/adam_clock_rule.md` "Open work (from todo P1.7)"
 - **P1.8, P2.16, P2.17a-b GPU validation runs** (pre-fix reruns, wd transfer, frontier rules, larger / longer runs).
   → `research/gpu_validation_queue.md`
-- **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2; UD10 is F-1, the hook review
+- **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2; UD10 is F-1 (undeclared probe: #475), the hook review
   P-8). → `research/generality_audit.md`
 - **Routed lookup row gradient.** Refuses: needs the routing's dependence on the looked-up id. → `research/generality_audit.md`
 - **P0.10.5 PyPI release.** Needs the license (user decision). → `research/library.md`

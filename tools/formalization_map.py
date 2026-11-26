@@ -580,6 +580,10 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption — under a step sized by the run's largest gradient the zero-init writes keep "
         "the init bound: the init-time gradient with the writes at zero is not read, so a trained reading is not "
         "derived; non-maximal after the first step"),
+    "stream map transport": (
+        "conditional modelling assumption — along a mapped stream the products of the maps' and branches' Jacobians "
+        "stay bounded in depth; proved without writes (a normaliser's Jacobian telescopes to the last radius over the "
+        "first), assumed with them"),
     "streams read at their start's change": (
         "conditional modelling assumption — the start's change overtakes the stream's init only above a crossover "
         "width set by the base lr; the zero-init writes' depth bound reads the larger"),
@@ -596,6 +600,9 @@ ASSUMPTION_DISPOSITIONS = {
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
     "grown-map near identity": "conditional modelling assumption — the block's full Jacobian change (init factors, update operators, sandwiched gate term) within K / L at every depth on one event; a 1/L update-gain budget does not give it (counterexample tested); the certificates are proved (claims.GROWN_DEPTH_CERTIFICATE, claims.GROWN_STEP_CERTIFICATE), their hypotheses are not derived",
     "grown update operator: decay": "conditional modelling assumption — decoupled decay moves W by lr wd W, whose operator depends on the trained weight's spectrum, not fixed by the graph",
+    "first step row space": "conditional measurement premise, not proved: a first step running another rank than its rules read acts on its own inputs with the update's gain at that rank (`validate._first_gain`)",
+    "first-step alignment": "conditional measurement premise, checked on the executed first steps, not proved: the rows' overlaps nu move an aligned or sign first update's action within the allowance (`validate.aligned_rows`; `validate.first_step_alignment` at the base build)",
+    "small polar retraction": "conditional measurement premise, not proved: a Stiefel first step's polar retraction moves the weight no farther than the step to within the conformance allowance (the sphere's radial excess is derived, `validate._update_checks`)",
     "grown update operator: retraction": "conditional modelling assumption — a constraint's retraction term depends on the trained weight; raw spheres lack a certified invariant radius, raw Stiefel iterates can lose equal singular values under post-step coordinate scaling, and non-raw steps change the transform's direction",
     "grown update operator: sign": "conditional modelling assumption — a sign update's operator needs best-direction coherence P_* and t = O(fan_out); tested positions do not certify it (rank-one counterexample tested)",
     "grown update operator: independent": "conditional modelling assumption — random-matrix asymptotics (Bai-Yin) for iid Rademacher / normalised Gaussian updates, not formalised; refuted for draw-then-normalise heavy tails",
@@ -607,9 +614,9 @@ ASSUMPTION_DISPOSITIONS = {
     "shift-invariant loss": ("conditional modelling assumption — the loss is the executed cross-entropy (over the "
                              "classes, or a pairwise objective's keys); under another loss a parameter frozen through "
                              "its shift invariance would train"),
-    "unit loss gradient per coordinate": ("conditional modelling assumption — a loss over a scaled dim need not have a "
-                                           "Theta(1) gradient per coordinate (cross-entropy with them as classes: RMS "
-                                           "classes^-1/2)"),
+    "unit loss gradient per entry": ("conditional modelling assumption — a loss over a scaled dim need not have a "
+                                     "Theta(1) derivative per entry (cross-entropy with them as classes: RMS "
+                                     "classes^-1/2)"),
     "grown-map attainment": ("conditional modelling assumption — nothing proves it: `claims.FORCED_RESPONSE_EXACT` "
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
                              "engine's grown-map depth sum is attained"),
@@ -874,11 +881,27 @@ ASSUMPTION_DISPOSITIONS = {
     "common part of copy sum at " + PREFIX_MARK: ("conditional modelling assumption — a structural, necessary but "
                                                   "not sufficient criterion (`provenance.copy_common`) reads a sum "
                                                   "over copies as coherent; the common part's size is not derived"),
+    "common part of depth copies at " + PREFIX_MARK: ("conditional modelling assumption, an upper bound — a depth-tied "
+                                                      "parameter's L gradient contributions read coherent once a draw "
+                                                      "their mean zero rests on trains (`provenance.depth_copy_sums`); "
+                                                      "the common part's size is not derived"),
+    "identical depth copies at " + PREFIX_MARK: ("conditional modelling assumption — a depth-tied parameter's L "
+                                                 "gradient contributions are identical (`roles.tied_gradient_means`) "
+                                                 "given the stream's cotangent shares the identity path's part at "
+                                                 "every write; not proved"),
+    "depth-tied source of degree at most 0 at " + PREFIX_MARK: ("conditional modelling assumption — a depth-tied "
+                                                                "parameter a depth sum's copies are computed from "
+                                                                "steps at gradient degree <= 0 (`solve."
+                                                                "_tied_sources_stated`); a higher degree is refused"),
+    "independent depth copies at " + PREFIX_MARK: ("width-limit approximation — mean-zero depth copies "
+                                                   "(`roles.tied_gradient_means`) read as uncorrelated, a CLT sum; "
+                                                   "finite width leaves correlations through the shared stream"),
     "coherent copies at " + PREFIX_MARK: ("upper bound or user declaration — a sum over copies not derived identical "
                                           "read coherent: where neither identical nor mean-zero copies are "
                                           "derived, or given (`Assumptions.init_coherent`; "
                                           "`provenance.coherent_copies_stated`)"),
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
+    "squared-error targets": "data input of the first-step constants — a squared error's target law (`DataLaw.gaussian_target_rms`) is not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
                                            "the traced count; C and rho < 1 are proved under bounded logits, C n-free "

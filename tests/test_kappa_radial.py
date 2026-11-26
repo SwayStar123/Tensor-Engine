@@ -19,6 +19,7 @@ generators), so z = (executed - engine) / hypot of their se's, per set s = 1 / 2
            none +648.6 / +632.4 / +652.1
 (keep K = 8's seeds and replicas: its (K - 2) margin over the band is about 2; (K - 2) is asserted at K = 8 only).
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 from dataclasses import replace
 
@@ -52,7 +53,7 @@ def graph() -> Graph:
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
     z = g.norm(g.linear(h, n, "W"), "norm", eps=0.0)
-    g.loss(g.linear(z, g.dim("out"), "out"))
+    g.loss(g.linear(z, g.dim("out"), "out"), CROSS_ENTROPY)
     return g
 
 
@@ -151,7 +152,7 @@ def test_a_moving_readout_input_off_any_sphere_refuses_b_perp():
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
-    g.loss(g.linear(g.act(g.linear(h, n, "W"), "tanh"), g.dim("out"), "out"))
+    g.loss(g.linear(g.act(g.linear(h, n, "W"), "tanh"), g.dim("out"), "out"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM)
     m = GraphModel(g, derivation, parameterize(derivation, ADAM),
                    Shape({"in": 8, "hidden": 16, "out": 8}, _ratios_of({"width": 1.0}), {}))

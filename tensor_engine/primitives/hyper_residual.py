@@ -9,6 +9,7 @@ from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
+from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
@@ -440,7 +441,7 @@ class HyperResidual(Primitive):
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
                                        ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4),
-                                       ("seeds", powered_seeds(36)), ("gradient_scale", "init"),
+                                       ("seeds", powered_seeds(58)), ("gradient_scale", "init"),
                                        ("init_independent_of", ())),
                                deviations=lambda: deviations)
 
@@ -469,5 +470,5 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
     xf = g.norm(X, "xf", gain=False)
     pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre", zero_init=not random_biases), "sigmoid", name="head_pre")
     y = g.norm(g.mix(pre, X, n, "collapse"), "ln_f")
-    g.loss(g.linear(y, vocab, "head"))
+    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
     return g

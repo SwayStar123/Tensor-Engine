@@ -11,6 +11,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
+from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
 from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
@@ -225,7 +226,7 @@ def _module_checks(init_law, seeds, edit=lambda rules: rules):
     d = derive(traced.graph)
     checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)), ADAM, ratios=(4, 8, 16),
                                          seeds=seeds, init_law=init_law)
-    stepped = {(q, name) for q in ("step", "own", "eps", "decay", "signal", "init") for name in d.params
+    stepped = {(q, name) for q in ("step", "own", "update", "eps", "decay", "signal", "init") for name in d.params
                if name in traced.graph.params}
     assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")} | stepped  # and input
     return checks["width"]
@@ -325,7 +326,7 @@ def _hidden_only():
     g = Graph()
     d = g.dim("d", width=1)
     h = g.norm(g.linear(g.input("x", d), d, "W1"), "ln")
-    g.loss(g.linear(g.act(h, "relu"), d, "W2"))
+    g.loss(g.linear(g.act(h, "relu"), d, "W2"), CROSS_ENTROPY)
     return g
 
 
@@ -374,7 +375,8 @@ def test_traced_constants_start_where_the_module_does_and_predict_reads_them():
     """`Traced.engine_model` keeps the module's constant gain 0.1 and bias -4 (`Traced.base_values`), its draws at the
     trace's std, and `predict`'s gain value (`init_value`) is the executed one."""
     from tensor_engine.primitives.base import init_value
-    traced = trace(_Scaled, lambda m: (torch.randn(4, 8),), widths=(16, 32), layouts={"x": "BF"})
+    traced = trace(_Scaled, lambda m: (torch.randn(4, 8),), widths=(16, 32), layouts={"x": "BF"},
+                   objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     model = traced.engine_model(dict(traced.bases), rules, derivation)
@@ -387,11 +389,11 @@ def test_traced_constants_start_where_the_module_does_and_predict_reads_them():
 
 
 class _Shifted(nn.Module):
-    """A constant bias -4 on a zero-mean pre-activation and on a sigmoid's (positive-mean) output."""
-    def __init__(self, width, after_sigmoid: bool):
+    """A constant bias (-4) on a zero-mean pre-activation and on a sigmoid's (positive-mean) output."""
+    def __init__(self, width, after_sigmoid: bool, value: float = -4.0):
         super().__init__()
         self.inp, self.out, self.after_sigmoid = nn.Linear(8, width, bias=False), nn.Linear(width, 4), after_sigmoid
-        self.shift = nn.Parameter(torch.full((width,), -4.0))
+        self.shift = nn.Parameter(torch.full((width,), value))
 
     def forward(self, x):
         h = self.inp(x)
@@ -407,7 +409,7 @@ def test_a_traced_constant_bias_is_predicted_on_a_zero_mean_input_and_refused_ot
     from tensor_engine.errors import DerivationError, FirstStepRefused
     from tensor_engine.step_constants import step_constants
     traced = trace(lambda w: _Shifted(w, after_sigmoid), lambda m: (torch.randn(4, 8),), widths=(16, 32),
-                   layouts={"x": "BF"})
+                   layouts={"x": "BF"}, objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     model = traced.engine_model(dict(traced.bases), rules, derivation)

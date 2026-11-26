@@ -21,8 +21,9 @@ From that the module derives what the engine otherwise configures:
   entries one of them reads (`apart`).
 * `correlated_operands`: the ops whose rules read two operands as independent that read one source entry at one
   coordinate (each tensor's `lineage`, tracked in the same sweep): their exponents rest on a stated non-cancellation
-  (`solve.derive`), every constant read from their independence rejects (`Correlated.reject`), except the init moment
-  of a scalar function of one Gaussian tensor (`scalar_maps`) and of a use reading its weight's own rows (`own_rows`).
+  (`solve.derive`), every constant read from their independence is refused (`Correlated.refusal`), except the
+  init moment of a scalar function of one Gaussian tensor (`scalar_maps`) and of a use reading its weight's own rows
+  (`own_rows`).
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
   passed through W^T (TP's Z-dot term): a coherent part of the init action. (Same order as the
   Gaussian part for a matrix whose sides grow alike, so no exponent changes.)
@@ -894,9 +895,6 @@ class Correlated:
     def refusal(self, what: str) -> str:
         return f"{self}: its {what} has no rule for correlated operands"
 
-    def reject(self, what: str):
-        raise DerivationError(self.refusal(what))
-
 
 def _dim_names(dims) -> str:
     return ", ".join(d.name for d in dims)
@@ -1609,6 +1607,9 @@ def built_parts(d) -> list[BuiltPart]:
         if whole is None:
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, None, None))
             continue
+
+        def at_bound(error):     # this use alone is read at the bound
+            return BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error))
         try:
             seeds = {}
             for v in graph.ops:
@@ -1653,20 +1654,22 @@ def built_parts(d) -> list[BuiltPart]:
 
             start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
             if start < 1:
-                raise refused.with_traceback(None)
+                parts.append(at_bound(refused))
+                continue
             try:
                 ((built_settled, built_change, bounds), truncated), refused, budget = _coarsened(
                     scaled_updates, built_sweep, unscaled, start, refused)
             except (ScaleTooComplex, SearchExhausted) as error:
                 ceilings[use.output.name] = 0, error
-                raise
+                parts.append(at_bound(error))
+                continue
             if refused is not None:
                 ceilings[use.output.name] = budget, refused
                 truncated.append(_coarsened_note(refused, budget))
             built = _size(built_change[x])
             forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
-        except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
-            parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
+        except (ScaleTooComplex, SearchExhausted) as error:
+            parts.append(at_bound(error))
             continue
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
@@ -1911,6 +1914,7 @@ class CopySum:
     common: bool = False        # training builds a common part (`Assumptions.copy_common`)
     mean: bool = False          # a broadcast use's copies, apart in the forward, of no derived zero mean at init
     bound: str | None = None    # why it is read coherent as an upper bound: neither identical nor mean-zero derived
+    tied: tuple[str, ...] = ()  # depth sums: the trained depth-tied parameters the mean-zero copies are computed from
 
 
 def copy_sums(graph: Graph) -> list[CopySum]:
@@ -1970,6 +1974,35 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             out.append(CopySum(op.output.name, count, over, False, common, bound=bound))
         return out
     return cached(("copy sums",), graph, compute)      # its verdicts read the zero set (`init_provenance`)
+
+
+def depth_copy_sums(graph: Graph) -> list[tuple[CopySum, tuple[str, ...]]]:
+    """A depth-tied parameter's L uses in its block (`Graph.tie_depth`) as copies of one parameter
+    (`roles.tied_gradient_means`): identical; mean zero at init, odd in the layer's own draws or zero through its zero
+    parameters, with a common part once a parameter of the layer's own it is computed from trains (its update is built
+    from the cotangent every layer shares; a depth-tied one's sums every layer's: ``tied``, decided by its step,
+    `solve._tied_sources_stated`); else coherent, an upper bound
+    (``bound``). With the block's stream updates. Not among `copy_sums`, which are indexed by summed feature dims and
+    read by an op's own backward rule: a depth sum is read where the uses are summed (`solve._param_uses`)."""
+    from .primitives import of
+    from .roles import WHOLE, ZERO_MEAN, blocks, tied_gradient_means
+
+    def compute():
+        means, out = tied_gradient_means(graph), []
+        for block in blocks(graph).values():
+            depth = of(block.stream.producer).stream_depth(block.stream.producer)
+            updates = tuple(op.output.name for op in block.updates)
+            for op in (op for op in block.ops if op.output.name in means):
+                m, odd = means[op.output.name]
+                bound = None if m in (WHOLE, ZERO_MEAN) else (
+                    f"the L layers' contributions to {op.param.name}'s gradient at {op.output.name} are neither "
+                    f"identical nor of mean zero at init ({m.rest}): their common part's size is not derived")
+                trained = {k for k in odd if graph.params[k].trainable}
+                common = m == ZERO_MEAN and bool(trained - graph.depth_tied)
+                tied = tuple(sorted(trained & graph.depth_tied)) if m == ZERO_MEAN else ()
+                out.append((CopySum(op.output.name, depth, (), m == WHOLE, common, bound=bound, tied=tied), updates))
+        return out
+    return cached(("depth copy sums",), graph, compute)
 
 
 def broadcast_axes(op) -> tuple[int, ...]:

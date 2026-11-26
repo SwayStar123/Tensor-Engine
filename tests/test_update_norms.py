@@ -12,6 +12,7 @@ import pytest
 import torch
 
 from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
@@ -220,7 +221,7 @@ def test_block_unit_rms_graph_groups_execute_each_member_separately():
     members = graph.dim("members", groups=1)
     rows = graph.dim("rows")
     cols = graph.dim("cols")
-    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"))
+    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"), CROSS_ENTROPY)
     optimizer = PRESETS["block_unit_rms"].optimizer
     derivation = derive_for(graph, optimizer)
     rules = parameterize(derivation, optimizer)
@@ -724,7 +725,7 @@ def test_adamuon_step_three_is_flat_only_below_a_width_window():
     assert max(_step_three_ratio(size) for size in (256, 1024)) <= 0.6
     assert _step_three_ratio(4096) >= 0.8
     shipped = newton_schulz.RULES[newton_schulz.Orthogonaliser.NEWTON_SCHULZ]
-    two = replace(shipped, execute=lambda g, eps: newton_schulz.orthogonalise(g, 2, eps))
+    two = replace(shipped, execute=lambda g, eps, quantity: newton_schulz.orthogonalise(g, 2, eps, quantity))
     with mock.patch.dict(newton_schulz.RULES, {newton_schulz.Orthogonaliser.NEWTON_SCHULZ: two}):
         assert _step_three_ratio(1024) / _step_three_ratio(256) == pytest.approx(2.0, rel=0.15)
 
@@ -904,7 +905,8 @@ NORMUON_AUTO = NORMUON.with_settings(rank="auto")
 
 def _momentum_checks(chain, act, **kwargs):
     """The checks at step 4 (one example, one position); the rows measured across a crossover (engine NaN) are
-    exactly the derivation's `crossed_along` at the measurement's counts (`validate.at_measurement`)."""
+    exactly the derivation's `crossed_along` at the measurement's counts (`validate.at_measurement`), and the damped
+    rows across their eps's (`Optimizer.eps_crossovers`, naming the premise)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
     checks = conformance(zoo_mlp(act=act), chain, "width", ratios=MOMENTUM_RATIOS, base=MOMENTUM_BASE, batch=1, seq=1,
@@ -912,7 +914,9 @@ def _momentum_checks(chain, act, **kwargs):
     assert measured(checks) == expected_quantities(zoo_mlp(act=act))
     crossed = derive_for(at_measurement(zoo_mlp(act=act), MOMENTUM_BASE, {}, batch=1, seq=1), chain).crossed_along(
         "width", MOMENTUM_RATIOS, step=4)
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == set(crossed)
+    undetermined = [c for c in checks if c.undetermined is not None]
+    assert {(c.quantity, c.name) for c in undetermined if c.quantity != "damped"} == set(crossed)
+    assert all(" under [" in c.undetermined for c in undetermined if c.quantity == "damped")
     return [c for c in checks if c.undetermined is None]
 
 
@@ -1365,13 +1369,15 @@ def _deepseek_checks(optimizer):
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
     checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
-    assert measured(checks) == expected_quantities(deep_transformer(modern=True))
+    assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return checks
 
 
 @pytest.mark.slow
 def test_deepseek_v41_assignment_conforms_on_the_transformer():
-    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor."""
+    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor, the
+    first-step rows included (RMS-matched Muon's shape factor reads its inner rank, which its first step runs at the
+    rows per step: `validate.first_update`, `validate._first_gain`)."""
     from tensor_engine.validate import off
     assert off(_deepseek_checks(DEEPSEEK_V41), DEEPSEEK_SIZES) == []
 

@@ -36,6 +36,7 @@ import numpy as np
 
 from .assumptions import Choice, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
+from .damped import consumed
 from .grades import Expression, Formed, Polynomial
 from .working_precision import working_dtype
 
@@ -72,12 +73,14 @@ POLAR_HIGHER = (
 )
 
 
-def orthogonalise(g, steps: int = NEWTON_SCHULZ_STEPS, eps: float = NEWTON_SCHULZ_EPS):
+def orthogonalise(g, steps: int = NEWTON_SCHULZ_STEPS, eps: float = NEWTON_SCHULZ_EPS, quantity=None):
     """Newton-Schulz iteration towards the nearest semi-orthogonal matrix (Muon's quintic) of a 2-d torch
-    tensor. ``eps`` damps the normalisation by ||G||_F (the engine's `Orthogonal.eps` rule)."""
+    tensor. ``eps`` damps the normalisation by ||G||_F (the engine's `Orthogonal.eps` rule), consumed on ``quantity``
+    (`damped.consumed`)."""
     a, b, c = NEWTON_SCHULZ
     working = _working(g, Orthogonaliser.NEWTON_SCHULZ)
-    x = (working / (working.norm() + eps)).to(g.dtype)
+    norm = working.norm()
+    x = (working / (norm + consumed(eps, quantity, norm))).to(g.dtype)
     transposed = x.shape[0] > x.shape[1]
     if transposed:
         x = x.T
@@ -239,7 +242,7 @@ def _polar_span_core(k, a, b, eps):
 @dataclass(frozen=True)
 class OrthogonaliserRules:
     """What one orthogonaliser declares; `Orthogonaliser` reads it."""
-    execute: Callable               # (g, eps) -> the executed step on a 2-d torch tensor
+    execute: Callable               # (g, eps, quantity) -> the executed step on a 2-d torch tensor
     singular_value_map: Callable    # what it does to each singular value of G / ||G||_F (numpy)
     monotonicity: Monotonicity
     higher_chaos: tuple             # its tabulated normalised higher-chaos part h (`correlation_map`)
@@ -269,21 +272,22 @@ class Orthogonaliser(Choice):
     def rules(self) -> OrthogonaliserRules:
         return RULES[self]
 
-    def __call__(self, g, eps: float = NEWTON_SCHULZ_EPS):
-        """The executed orthogonalisation of a 2-d torch tensor; ``eps`` damps the quintic's normalisation by ||G||_F
-        (the polar factor is invariant to it)."""
-        return self.rules.execute(g, eps)
+    def __call__(self, g, eps: float = NEWTON_SCHULZ_EPS, quantity=None):
+        """The executed orthogonalisation of a 2-d torch tensor; ``eps`` damps the quintic's normalisation by ||G||_F,
+        consumed on ``quantity`` (`damped.consumed`; the polar factor is invariant to it)."""
+        return self.rules.execute(g, eps, quantity)
 
 
 RULES = {
     Orthogonaliser.NEWTON_SCHULZ: OrthogonaliserRules(
-        lambda g, eps: orthogonalise(g, eps=eps), newton_schulz_polynomial, QUINTIC_MONOTONICITY, ORTHOGONAL_HIGHER,
+        lambda g, eps, quantity: orthogonalise(g, eps=eps, quantity=quantity), newton_schulz_polynomial,
+        QUINTIC_MONOTONICITY, ORTHOGONAL_HIGHER,
         _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
         flat_spectrum=True),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
-        lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
+        lambda g, eps, quantity: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True),
