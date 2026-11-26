@@ -2363,8 +2363,9 @@ def _forward_state(model: nn.Module) -> bytes | None:
 
 def _state(model: nn.Module, contents: list | None, memo: dict | None = None) -> bytes:
     digest, memo = hashlib.sha256(), {} if memo is None else memo
-    for _, module in model.named_modules(remove_duplicate=False):    # encoded here: met again, only their index
-        memo.setdefault(id(module), (len(memo), module))
+    for path, module in model.named_modules(remove_duplicate=False):    # encoded below: met again, only their index
+        if "parametrizations" not in path.split("."):
+            memo.setdefault(id(module), (len(memo), module))
     encode = functools.partial(_encoded, memo=memo, contents=contents, modules=True)
     for path, module in model.named_modules(remove_duplicate=False):
         if "parametrizations" in path.split("."):

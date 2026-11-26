@@ -314,11 +314,11 @@ def check(base: tuple[Entry, ...], carried: Mapping[str, Mapping[int, tuple[Ref,
         deeper build, the traced block's one output read outside it (the stream, by `_same_block`)."""
         if stack in carried:
             return carried[stack][at] == backs
-        if len(outputs[stack]) != 1:
-            refuse(f"stack {stack!r}: no deeper build shows which of its traced block's outputs "
-                   f"{sorted(outputs[stack])} a later block reads; trace its depth axis")
-        return all(ref.index == (1, *outputs[stack]) for ref in backs)
-
+        read = sorted(outputs.get(stack, ()))
+        if len(read) != 1:
+            refuse(f"stack {stack!r}: no deeper build shows which of its traced block's outputs read outside it "
+                   f"({read}) a later block reads; trace its depth axis")
+        return all(ref.index == (1, *read) for ref in backs)
 
     for k, entry in enumerate(target):
         expected = base[folded[k]]

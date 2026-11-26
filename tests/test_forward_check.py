@@ -670,8 +670,8 @@ def test_a_declared_stack_with_two_outputs_read_after_it_and_no_deeper_build_is_
     traced = trace(lambda width: Carried(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
                    stacks={"blocks": "depth"})
     _refused_unchanged(traced, *_rules(traced), Carried(32, 4), {"width": 32, "depth": 4},
-                       r"stack 'blocks': no deeper build shows which of its traced block's outputs \[\d+, \d+\] a "
-                       r"later block reads; trace its depth axis")
+                       r"stack 'blocks': no deeper build shows which of its traced block's outputs read outside it "
+                       r"\(\[\d+, \d+\]\) a later block reads; trace its depth axis")
 
 
 def test_a_weight_tied_across_blocks_is_refused():
