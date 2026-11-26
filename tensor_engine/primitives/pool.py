@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 import collections
+import dataclasses
 import functools
 import math
 
@@ -441,6 +442,15 @@ class Pool(Primitive):
         from ..errors import FrontendError
         from ..frontend import Axis, Value
         values, logits = args[0], args[1]
+        if values.kind == "float" and logits.kind == "const":    # only zeros (zeros_like(v): the block average)
+            if not (builder.traced_zero(node.args[1]) and builder.fixed_reads(builder.table_source(node.args[1]),
+                                                                              zero=True)
+                    and builder.shapes(node.args[1]) == builder.shapes(node.args[0])):
+                raise FrontendError(f"{node.name}: pool's fixed logits must be a zero table of the values' shape")
+            logits = dataclasses.replace(values, tensor=builder.g.zero(values.tensor, f"{node.name}_logits"))
+        if values.kind != "float" or logits.kind != "float":
+            raise FrontendError(f"{node.name}: pool reads activations, not {values.kind} values and {logits.kind} "
+                                "logits")
         if values.axes[1].role != "pos" or values.axes[-1].role != "feat":
             raise FrontendError(f"{node.name}: pool needs (batch, positions, ..., channels)")
         block = builder.dim(*(int(r) for r in builder.literal(node, 2, "ratio")))

@@ -11,6 +11,8 @@ from torch.nn.utils import parametrize
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.frontend import _canonical_rms_norms, _record, _symbolic_trace, trace
+from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.pool import pool
 
 TOKENS = lambda m: (torch.randn(2, 5, m.width),)  # noqa: E731
 
@@ -344,3 +346,100 @@ def test_a_free_entry_naming_no_module_is_refused():
     with pytest.raises(FrontendError, match=r"free names \['missing'\]"):
         trace(lambda w: _Block(w, lambda self, x, y: x + y), TOKENS, (32, 64), {"x": "BTF"},
               free={"missing": ("width",)})
+
+
+class _HeadSplit(nn.Module):
+    """Tokens (the mean over 4 copies with ``mean``) projected and split into heads of 4: a linear and a view, or a
+    per-head stack (``stacked``)."""
+
+    def __init__(self, width, mean, stacked):
+        super().__init__()
+        self.mean, self.stacked = mean, stacked
+        self.embed, self.head = nn.Embedding(32, width), nn.Linear(width, 32, bias=False)
+        self.proj = (nn.Parameter(torch.randn(width // 4, 4, width) / width ** 0.5) if stacked else
+                     nn.Linear(width, width, bias=False))
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        if self.mean:
+            x = x.unsqueeze(2).expand(-1, -1, 4, -1).mean(dim=-2)
+        B, T, d = x.shape
+        heads = grouped_linear(x, self.proj) if self.stacked else self.proj(x).view(B, T, d // 4, 4)
+        return self.head(heads.reshape(B, T, d))
+
+
+def _ops(graph):
+    return [(op.kind, op.output.dims, op.param and op.param.name, op.attrs) for op in graph.ops]
+
+
+def _head_split(mean, stacked=False):
+    torch.manual_seed(0)
+    return _ops(trace(lambda width: _HeadSplit(width, mean, stacked), lambda m: (torch.randint(0, 32, (2, 5)),),
+                      (16, 32), {"idx": "BT"}).graph)
+
+
+def test_a_feature_split_after_a_mean_over_a_fixed_axis_is_the_tokens_feature_split():
+    """The mean over a fixed feature axis leaves (batch, positions, features): the graph is the plain tokens' with the
+    copies and the mean added, the view's heads a per-head stack's (it was refused as a conv's layout)."""
+    split = _head_split(mean=True)
+    assert [op for op in split if op[0] not in ("expand", "feature_reduce")] == _head_split(mean=False)
+    (view,) = [dims for kind, dims, *_ in split if kind == "reshape" and len(dims) == 2]
+    (stack,) = [dims for kind, dims, *_ in _head_split(mean=True, stacked=True) if kind == "grouped"]
+    assert view == stack
+
+
+class _ConvChannelSplit(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv1d(width, width, 3, padding=1)
+
+    def forward(self, x):
+        y = self.conv(x)
+        return y.view(y.shape[0], 2, y.shape[1] // 2, y.shape[2])
+
+
+def test_a_feature_split_in_a_conv_layout_is_refused():
+    """A conv's (batch, channels, positions) output is not the executor's token layout: splitting its channels needs a
+    redistribution rule."""
+    with pytest.raises(FrontendError, match=re.escape(
+            "reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
+            "layout ['batch', 'feat', 'pos']); splitting its features needs a redistribution rule")):
+        trace(_ConvChannelSplit, lambda m: (torch.randn(2, m.conv.in_channels, 6),), (8, 16), {"x": "BCT"})
+
+
+@pytest.mark.parametrize("axes", [1, 2])
+def test_a_norm_shape_read_off_the_traced_shape_is_its_trailing_axes(axes):
+    """``F.rms_norm(y, y.shape[-k:])`` traces as the shape written out (it raised TypeError)."""
+    def norm(read):
+        def body(m, q, k):
+            written = (2, m.width // 2) if axes == 2 else (m.width,)
+            y = q.unflatten(-1, written)
+            return F.rms_norm(y, y.shape[-axes:] if read else written).flatten(-axes)
+        return _ops(_trace(body).graph)
+    read = norm(read=True)
+    assert read == norm(read=False) and [op[0] for op in read].count("norm") == 1
+
+
+class _BlockAverage(nn.Module):
+    def __init__(self, width, logits):
+        super().__init__()
+        self.width, self.logits = width, logits
+        self.v = nn.Linear(width, width)
+
+    def forward(self, x):
+        v = self.v(x)
+        return pool(v, self.logits(v), 2)
+
+
+def test_zero_pool_logits_are_a_zero_tensor_of_the_values_layout():
+    """``pool(v, torch.zeros_like(v), r)``, the block average, pools over an exact zero of v's layout (it raised
+    AttributeError)."""
+    graph = trace(lambda width: _BlockAverage(width, torch.zeros_like), TOKENS, (8, 16), {"x": "BTF"}).graph
+    (pooled,) = [op for op in graph.ops if op.kind == "pool"]
+    values, logits = pooled.inputs
+    assert logits.producer.kind == "zero" and logits.producer.inputs == (values,)
+
+
+def test_nonzero_fixed_pool_logits_are_refused():
+    with pytest.raises(FrontendError, match=r"^pool: pool's fixed logits must be a zero table of the values' shape$"):
+        trace(lambda width: _BlockAverage(width, torch.ones_like), TOKENS, (8, 16), {"x": "BTF"})

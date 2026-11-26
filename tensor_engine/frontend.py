@@ -6281,8 +6281,9 @@ class _Builder:
         if t in (F.rms_norm, F.layer_norm):
             is_layer_norm = t is F.layer_norm
             x = args[0]
-            counts = [len(node_argument(node, "normalized_shape", 1))
-                      for node in self.groups[n1.name]]
+            # a shape as written, read off a traced shape (``x.shape[-k:]``) or one int
+            counts = [1 if isinstance(shape, int) else len(shape)
+                      for shape in self.literal(n1, 1, "normalized_shape")]
             count = counts[0]
             if any(value != count for value in counts[1:]):
                 raise FrontendError(f"{n1.name}: normalized trailing axis count differs between builds")
@@ -7131,6 +7132,10 @@ class _Builder:
         return not any(m.op == "placeholder" for m in tensors) and not any(
             self.depends_on_runtime_extent(m) for m in scalars)
 
+    def traced_zero(self, table_node) -> bool:
+        """Whether fixed table ``table_node`` is all zeros in every traced build."""
+        return not any(torch.count_nonzero(record[self.table_source(table_node).name]) for record in self.exact_records)
+
     def input_free(self, node) -> bool:
         """Whether ``node`` reads no model input, so not its runtime extents either (buffers and literals only)."""
         return all(current.op != "placeholder" for current in _ancestors([node]))
@@ -7389,8 +7394,7 @@ class _Builder:
             if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "const":
                 table_node = next(node for node in n.args if isinstance(node, fx.Node) and self.val(node) is c)
                 source = next(node for node in n.args if isinstance(node, fx.Node) and self.val(node) is x)
-                if not divide and not any(torch.count_nonzero(record[self.table_source(table_node).name])
-                                          for record in self.exact_records):
+                if not divide and self.traced_zero(table_node):
                     if not self.fixed_reads(self.table_source(table_node), zero=True):
                         raise FrontendError(f"{n.name}: a table multiplier, zero as traced, is computed from the "
                                             "input's values or runtime position extents, so it may be nonzero at "
@@ -7784,7 +7788,7 @@ class _Builder:
         if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
                 and x.part_roles() == x.storage_axes:
             return x                            # the identity, e.g. flattened token rows flattened again
-        shape_args = n.args[1:]
+        shape_args = n.args[1:] or tuple(n.kwargs[k] for k in ("shape", "size") if k in n.kwargs)   # x.reshape(shape=)
         if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
@@ -7973,7 +7977,9 @@ class _Builder:
             return result
         if same_features:
             return replace(x, axes=axes)
-        if x.physical_axes is not None:
+        # a recorded (batch, positions, *features) is the executor's own layout: its features regroup as unrecorded
+        if x.physical_axes is not None and not (self.standard_layout(x)
+                                                and x.physical_axes == [axis.role for axis in x.axes]):
             raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
                                 f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
                                 "features needs a redistribution rule")

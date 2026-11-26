@@ -28,8 +28,7 @@ VIT_REDUNDANT = ("redundant", (K_BIAS,), "(layer 0: all of it, layer 1: all of i
 TIMM_REDUNDANT = ("redundant", (QKV_BIAS,), KEY_THIRD)      # which the real-model test below perturbs
 GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
                 "weighted by the top-k values")
-SD3 = ("view: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
-       "layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution rule")
+SD3 = "hidden_states_19: permutation changes features in non-token physical layout"     # the unpatchify einsum
 
 LLAMA, LLAMA_LAYER = "model.model.", "model.model.layers.0."
 LLAMA_GAUGES = [
