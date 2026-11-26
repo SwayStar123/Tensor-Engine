@@ -1036,7 +1036,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed, retraction, alignment = {}, {}, {}, {}
-    unread = _unverified_rows(d, unverified)      # only first-step rows rest on these counts
+    measures = expected_quantities(graph, first_step=True)      # only first-step rows rest on these counts
+    unread = {key: why for key, why in _unverified_rows(d, unverified).items() if key in measures}
     earliest = earliest_layer(graph)
     flags, residues, pooled = _null_flags(d, step), {}, {}
     uses = _class_uses(d, rules)
