@@ -124,6 +124,10 @@ FILES = {
     "nspkg/other.py": "",
     "tests/test_nsspec.py": "import importlib.util\n\n\ndef test_nsspec():\n"
                             "    assert importlib.util.find_spec('nspkg.maybe') is not None\n",
+    "pkg/text.py": "def f():\n    return 1\n",
+    "tests/test_spec_source.py": "import importlib.util\n\n\ndef test_spec_source():\n"
+                                 "    source = importlib.util.find_spec('pkg.text').loader.get_source('pkg.text')\n"
+                                 "    assert 'return 1' in source\n",
     "rw/state.txt": "1\n",
     "rw/flags.txt": "1\n",
     "tests/test_rdwr.py": "import os\n\n\ndef test_rdwr():\n    fd = os.open('rw/flags.txt', os.O_RDWR)\n"
@@ -233,6 +237,9 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"nspkg/maybe.py": None}, {"tests/test_nsspec.py"}),
     ({"rw/state.txt": "2\n"}, {"tests/test_rplus.py"}),
     ({"rw/flags.txt": "2\n"}, {"tests/test_rdwr.py"}),
+    pytest.param({"pkg/text.py": "def f():\n    return 2\n"}, {"tests/test_spec_source.py"},
+                 marks=pytest.mark.xfail(strict=True, reason="known limit of tools/dep_map.py (owner: the train-speed "
+                                         "lead): a source read through find_spec(...).loader.get_source is not seen")),
 ], ids=["read-and-probed-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file",
         "linecache-source", "imported-unrun-function", "session-fixture-and-getfixturevalue", "conftest-hook",
         "fixture-value", "module-level", "imported-function-not-run", "comment-only", "own-change", "new-test",
@@ -240,10 +247,33 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
         "stat-same-size", "module-at-a-failed-import", "namespace-under-a-failed-import",
         "module-at-a-missed-find-spec", "find-spec-target-removed",
         "find-spec-target-removed-in-a-namespace-package", "read-write-open",
-        "read-write-os-open"])
+        "read-write-os-open", "source-read-through-a-loader"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     found = changed(files)
     assert found.keys() == expected | ALWAYS, found
+
+
+def test_the_selectors_collection_refuses_what_the_recorder_refuses(repository, monkeypatch):
+    """An inherited PYTEST_PLUGINS, an `-o` override, an ignored conftest (with a change, so the collection runs)."""
+    found = read_map(repository.parent / "map.json.gz")
+    (repository / "data/table.txt").write_text("2\n")
+    steering = repository / "tests/ignored/conftest.py"
+    try:
+        for env, expected in ((("PYTEST_PLUGINS", "pkg"), "['PYTEST_PLUGINS'] set"),
+                              (("PYTEST_ADDOPTS", "-o python_functions=test_x"), "narrowed by ['override_ini']")):
+            with monkeypatch.context() as patch:
+                patch.setenv(*env)
+                with pytest.raises(RuntimeError, match=re.escape(expected)):
+                    map_select(found, 4, repository)
+        steering.parent.mkdir()
+        steering.write_text("")
+        with pytest.raises(RuntimeError, match=re.escape("conftest would steer it: ['tests/ignored/conftest.py']")):
+            map_select(found, 4, repository)
+        steering.unlink()
+        assert map_select(found, 4, repository).keys() == {"tests/test_reads.py"} | ALWAYS
+    finally:
+        git(repository, "checkout", "--", ".")
+        shutil.rmtree(steering.parent, ignore_errors=True)
 
 
 @pytest.mark.parametrize("files", [
@@ -277,7 +307,8 @@ def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tm
              "tests/test_raising.py": "from pkg import cfg\ncfg.SET['other'] = 1\nraise ImportError('late')\n",
              "tests/test_plain.py": "from pkg import cfg\n"}
     built(tmp_path, files)
-    git(tmp_path, "init", "-q")     # the tracked configuration (none)
+    git(tmp_path, "init", "-q")     # tracked: the configuration (none) and the conftest
+    git(tmp_path, "add", ".")
     subprocess.run([sys.executable, "tools/dep_map.py", "collection", "out.json"], cwd=tmp_path, check=True)
     assert json.loads((tmp_path / "out.json").read_text())["flagged"] == {
         "tests/test_flag.py": ["globals of pkg/cfg.py"], "tests/test_global.py": ["globals of pkg/cfg.py"],

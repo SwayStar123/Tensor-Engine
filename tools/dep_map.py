@@ -29,7 +29,8 @@ files; outside the repository, only what `environment` digests (interpreter, pla
 thread share, PYTHONHASHSEED, TE_*) matters, GPU / CUDA availability included; repository files read without an `open`
 audit event (C readers such as mmap or safetensors) and the stats of `os.scandir` entries are unchanged; an outcome does
 not depend on line numbers of code it does not read as text, nor on a path's times, owner or permissions but the
-executable bit; the checkout is reached by its own path.
+executable bit; the checkout is reached by its own path. Known limit: a module's source read without importing it
+(`find_spec(...).loader.get_source(...)`, through the import system's reader) is not seen.
 """
 import argparse
 import ast
@@ -645,21 +646,36 @@ class Collection:
                 self.flagged[repository_file(str(collector.path))] = changed
 
 
+def unsteered(variables: tuple[str, ...]):
+    """Exits when a run would be steered outside the tracked suite: by one of ``variables``, or by an untracked or
+    ignored conftest."""
+    if steering := [name for name in variables if name in os.environ]:
+        sys.exit(f"dep_map: {steering} set (the map is the unrestricted suite's)")
+    if untracked := git(ROOT, "ls-files", "--others", "*conftest.py"):  # test-select: conftest names only
+        sys.exit(f"dep_map: an untracked or ignored conftest would steer it: {untracked.split()}")
+
+
 def collection(out: str):
     """Collect every test file as a full run's worker does and name those whose collection changes `fingerprint`:
-    each file's recording imports them, in collection order around its own, so it starts from that worker's state."""
-    start, plugin = time.monotonic(), Collection()
+    each file's recording imports them, in collection order around its own, so it starts from that worker's state.
+    Refuses what `record` refuses (it also runs at `select`)."""
+    unsteered(("PYTEST_PLUGINS",))
+    start, plugin, inventory = time.monotonic(), Collection(), Inventory()
     pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: test modules
-                 *suite_config("tests"), "tests"], plugins=[plugin])
+                 *suite_config("tests"), "tests"], plugins=[plugin, inventory])
+    if inventory.narrowed:
+        sys.exit(f"dep_map: the collection is narrowed by {inventory.narrowed}")
     Path(out).write_text(json.dumps({"seconds": round(time.monotonic() - start, 1), "flagged": plugin.flagged}))
 
 
 def subcommand(root: Path, name: str, stdin: str = "", env: dict | None = None) -> dict:
-    """What this script's ``name`` subcommand (`collection`, `resolve`) writes, run in ``root``."""
+    """What this script's ``name`` subcommand (`collection`, `resolve`) writes, run in ``root``; its error, raised."""
     with tempfile.TemporaryDirectory(prefix="dep-map-") as scratch:
         out = Path(scratch, "out.json")
         command = [sys.executable, str(root / "tools/dep_map.py"), name, str(out)]  # test-select: this script
-        subprocess.run(command, cwd=root, check=True, capture_output=True, text=True, input=stdin, env=env)
+        done = subprocess.run(command, cwd=root, capture_output=True, text=True, input=stdin, env=env)
+        if done.returncode:
+            raise RuntimeError(f"dep_map {name} exited {done.returncode}: {done.stderr.strip()[-3000:]}")
         return json.loads(out.read_text())
 
 
@@ -759,10 +775,7 @@ def weighted_parts(files: list[str], count: int) -> list[list[str]]:
 def record(out: str, jobs: int, workers: int, part: str | None, files: list[str] | None):
     if git(ROOT, "status", "--porcelain", "--untracked-files=no"):
         sys.exit("dep_map record: needs a clean tree (the map is keyed by HEAD)")
-    if steering := [name for name in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS") if name in os.environ]:
-        sys.exit(f"dep_map record: {steering} set (the map is the unrestricted suite's)")
-    if untracked := git(ROOT, "ls-files", "--others", "*conftest.py"):  # test-select: conftest names only
-        sys.exit(f"dep_map record: an untracked or ignored conftest would steer it: {untracked.split()}")
+    unsteered(("PYTEST_ADDOPTS", "PYTEST_PLUGINS"))
     status = git(ROOT, "status", "--porcelain")
     if part is not None:
         index, count = map(int, part.split("/"))
