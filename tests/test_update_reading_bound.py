@@ -10,9 +10,12 @@ from tensor_engine import ADAM, Graph, Mono
 from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
-from tensor_engine.bounds import UPPER
+from tensor_engine.bounds import UPPER, Bound
 from tensor_engine.claims.attainment import attains_table
-from tensor_engine.validate import ERROR_RATE, Deviation, conformance, expect, fired, n_tests, off
+from tensor_engine.validate import (ERROR_RATE, SLOPE_ROUNDING, Deviation, conformance, engine_slope, expect,
+                                    fired, measure, n_tests, off)
+
+from tests.slope_checks import slope_check
 
 
 n = Mono.of(width=1)
@@ -41,16 +44,38 @@ def _mlp(positions: Mono) -> Graph:
 
 # Finite-size allowance (`validate.off`) on the per-step change's slope over width 64..1024: the default is within it, the
 # misdeclared reading beyond it, the unaligned one's deviation beyond it; and the seeds that resolve the unaligned one's
-# miss (~0.2) at the run's level (3 resolve it at one check's only)
+# miss (~0.2) at the run's level (3 resolve it at one check's only). The paired gate (`_under_learns`) needs 6: held-out
+# seeds 100-159 give the paired difference -0.217, per-seed sd 0.096, so `Check.seeds_for` at POWER against its 0.117
+# beyond -READING_SIZES, one-sided at ERROR_RATE, is 6 (powered_seeds: 8)
 READING_SIZES, READING_SEEDS = 0.1, 10
+READING_RATIOS, READING_BASE = (1, 4, 16), {"in": 16, "hidden": 64, "out": 16}
 UNALIGNED = Deviation("delta", "a2", UPPER, "executed positions growing with width dilute what the default reads as "
                                             "aligned: its alignment fails and the step under-learns")
 
 
 def _run(declared, executed):
     """A run's checks over width (`validate.conformance`) for the declared P_eff, with ``executed`` the positions run."""
-    return conformance(_mlp(declared), ADAM, "width", (1, 4, 16), {"in": 16, "hidden": 64, "out": 16}, batch=1,
+    return conformance(_mlp(declared), ADAM, "width", READING_RATIOS, READING_BASE, batch=1,
                        seq=1 if executed == ONE else 4, positions=executed, seeds=READING_SEEDS)
+
+
+def _paired(executed, seed_offset: int = 0):
+    """The hidden activation's per-step change run at ``executed`` positions (seeds from ``seed_offset``) over the
+    default run's (P_eff 1, seeds from 0), per seed: their slope difference, paired by seed, against the derivation's
+    (the aligned default bounds every reading from above)."""
+    runs = [measure(_mlp(ONE), ADAM, "width", READING_RATIOS, READING_BASE, {}, batch=1, seq=1 if e == ONE else 4,
+                    positions=e, seeds=READING_SEEDS, seed_offset=offset)
+            for e, offset in ((executed, seed_offset), (ONE, 0))]
+    (d, _, data, _), (base, _, base_data, _) = runs
+    key = ("delta", "a2")
+    return slope_check(*key, engine_slope(d.delta["a2"] - base.delta["a2"], "width", READING_RATIOS), READING_RATIOS,
+                       [[a / b for a, b in zip(data[r][key], base_data[r][key])] for r in READING_RATIOS],
+                       varying=False, bound=Bound(UPPER, "the aligned gain bounds every structure's"))
+
+
+def _under_learns(paired) -> bool:
+    """One-sided at ERROR_RATE: the paired slope difference is below -READING_SIZES (the effect beyond the allowance)."""
+    return paired.error + paired.margin(ERROR_RATE) < -READING_SIZES
 
 
 def _change(checks):
@@ -79,9 +104,17 @@ def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
     with pytest.raises(ValueError, match="the derivation marks it"):     # the stated deviation is now derived
         expect([change], [UNALIGNED], "width")
     assert off([change], READING_SIZES) == []
-    # the effect itself: read two-sided, at the run's level, the gate fires below the default's slope, and the
-    # deviation on that side is seen (powered, beyond the allowance)
+    # the effect itself: paired by seed, the unaligned slope is below the default's by more than the allowance
+    # (one-sided, powered: READING_SEEDS), a common downward shift cancelling; read two-sided, at the run's level, the
+    # gate fires below the derived slope, and the deviation on that side is seen (powered, beyond the allowance)
+    paired = _paired(n)
+    assert abs(paired.measured - (change.measured - _change(default).measured)) < SLOPE_ROUNDING
+    assert _under_learns(paired), paired
     two_sided = replace(change, bound=None)
-    assert change.measured < _change(default).measured
     assert str(two_sided) in fired([two_sided if c is change else c for c in unaligned], READING_SIZES)
     assert replace(two_sided, expected=UNALIGNED).seen(READING_SIZES, ERROR_RATE / n_tests(unaligned))
+
+
+def test_the_paired_gate_does_not_pass_without_the_effect():
+    """The default run over itself on fresh seeds (no unaligned positions): the paired gate does not see an effect."""
+    assert not _under_learns(_paired(ONE, seed_offset=READING_SEEDS))
