@@ -17,6 +17,10 @@ queries. On each axis alone the queries' eps is unchanged (Adam, aligned: L^-2, 
   that asserted coherence and has no executed check; the init reading's joint ray passes the same test.
 An un-normed read (`_plain_stack`) drives block 1's maps to Θ(L): the derived parameterization undoes the
 representative read's 1/L. This was formerly stated as `EARLY_READS`; it is now reported as an issue.
+The step-1 earliest reading now sizes the AttnRes case's query eps, so the damped rows are two-sided. Their limiting
+unit is block 2's copy. At the case's 2 .. 8 blocks it slopes −0.73, −1.39, −1.53, −0.96 against −2. At 8 .. 32 blocks
+it slopes −2.15, −2.12, −1.88, −1.83. `query_moments` predicts that copy's finite-depth bend (+0.82, +0.36, +0.53,
++0.78; +0.03 .. +0.07 at 8 .. 32). The case carries it as a derived offset (`depth_read.EARLIEST_SHARE`).
 
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 

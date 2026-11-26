@@ -542,6 +542,9 @@ STATE_SHARE = ("at these depths a query's sources are not yet a dominant start b
                "above, block 1's read of the start alone has no gradient, and the blocks' copies pool by their "
                "consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
 
+EARLIEST_SHARE = ("at these depths a query's earliest live copy (block 2's: block 1 reads the start alone) is not yet "
+                  "its earliest layer's limit (`solve.earliest_layer`): its share of its sources' mean square "
+                  "(`query_moments`) falls to that exponent from above; its damped statistic is limited by that copy")
 
 SHARE_TOLERANCE = 0.002    # `key_share`'s quadrature: its relative standard error (a slope error ~0.001)
 SHARE_ENTRIES, SHARE_MAX_DRAWS = 1 << 22, 1 << 18       # key entries drawn per batch (32 MB), draws at most
@@ -643,11 +646,18 @@ def state_share(moments: list[tuple[float, float]]) -> float | None:
     return 0.5 * math.log(pooled) if pooled else None
 
 
-def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
+def earliest_share(moments: list[tuple[float, float]]) -> float | None:
+    """`EARLIEST_SHARE`: 1/2 log of a query's earliest live copy's gradient's mean square (`query_moments`), the copy
+    its damped statistic is limited by. None where no copy has a gradient."""
+    return next((0.5 * math.log(gradient * share) for gradient, share in moments if gradient * share), None)
+
+
+def state_direction_bends(graph, optimizer, kwargs: dict, earliest: bool = False) -> dict[str, float]:
     """`STATE_SHARE`'s bend of each query's gradient slope along depth at a conformance case's settings (``kwargs``),
     by query: the least-squares slope of `state_share` over the ratios, less the depth exponent the derivation gives
     the query's init gradient over the gradient after the stack's last read's consumer (`query_moments`' unit). A query
-    without a gradient at some ratio, or of a stack `query_moments` does not model, has none."""
+    without a gradient at some ratio, or of a stack `query_moments` does not model, has none. ``earliest``: of
+    `earliest_share`, less its earliest layer's reading (`solve.earliest_layer`), for the queries that have one."""
     import numpy as np
     from dataclasses import replace
     from ..assumptions import GradientScale
@@ -667,19 +677,23 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
         last = [op for op in graph.ops if op.kind == DepthRead.kind and stack_start(op.inputs[0]) is start][-1]
         (consumer,) = (op for op in graph.ops if last.output in op.inputs)      # `query_moments`' unit
         for query in by_model[0]:
-            shares = [state_share(moments[query]) for moments in by_model]
+            shares = [(earliest_share if earliest else state_share)(moments[query]) for moments in by_model]
+            layers = init.params[query].layer_grads
+            if earliest and len(layers) < 2:
+                continue        # no earliest reading apart from the representative's
             if None not in shares:      # a query whose copies read one source at some ratio has no gradient there
                 ray = {"depth": Fraction(1)}
-                exponent = init.params[query].grad.at(ray) - init.grad[consumer.output.name].at(ray)
+                read = layers[-1] if earliest else init.params[query].grad
+                exponent = read.at(ray) - init.grad[consumer.output.name].at(ray)
                 bends[query] = float(np.polyfit(np.log(ratios), shares, 1)[0]) - float(exponent)
     return bends
 
 
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     """The known deviations along ``axes`` (`validate.Deviation`): along depth, the pushed stack's forward, recorded as
-    its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), and each query's gradient
-    (`STATE_SHARE`: offset by its bend, derived under `STATE_DIRECTION` and `ORTHOGONAL_KEYS`, on the side of its
-    sign, `state_direction_bends`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
+    its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), each query's gradient (`STATE_SHARE`)
+    and damped statistic (`EARLIEST_SHARE`), each offset by its bend, derived under `STATE_DIRECTION` and
+    `ORTHOGONAL_KEYS`, on the side of its sign (`state_direction_bends`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
     ``kwargs``) and the head's change (also the plain transformer's)."""
     from ..calculus import ADAM
     from ..validate import Deviation
@@ -693,6 +707,10 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
                                  offset=bend, derived=True,
                                  premises=(STATE_DIRECTION, ORTHOGONAL_KEYS))
                        for query, bend in state_direction_bends(g, ADAM, kwargs).items() if bend)
+        # a vector query's damped statistic, Adam's sqrt(v), has the gradient's degree
+        depth += tuple(Deviation("damped", query, "lower" if bend > 0 else "upper", EARLIEST_SHARE, axis="depth",
+                                 offset=bend, derived=True, premises=(STATE_DIRECTION, ORTHOGONAL_KEYS))
+                       for query, bend in state_direction_bends(g, ADAM, kwargs, earliest=True).items() if bend)
     if "width" not in axes:
         return depth if "depth" in axes else ()
     width = (*final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
