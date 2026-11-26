@@ -73,19 +73,20 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
             return moving(value, ratios, f"{name}.{coefficient}")
 
+        lr = read("lr")     # an undetermined lr is refused before any base value is asked for
         chosen = [o for o in rule.decided if o.name == DECAY_BOX.name]
         if chosen and (base_steps is None or base_weight_decay is None
                        or chosen != [run_record(DecayRun(base_lr, base_weight_decay, base_steps))]):
             raise ValueError(f"{name}: its decay reading was chosen for a run ({chosen[0].reason}) that base_lr "
                              f"{base_lr}, base_weight_decay {base_weight_decay} and base_steps {base_steps} are not")
-        if base_eps is None and rule.eps is not None:
+        if base_eps is None and rule.eps is not None and not isinstance(rule.eps, Undetermined):   # else `read` refuses
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
         on_run_clock = clock == [horizon_bound_record(tuple(base_betas), base_eps)]
         if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
-        group = {"params": [p], "name": key, "lr": read("lr").value(ratios, base_lr)}
+        group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
         if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
         steps = [None if beta >= 1 else _Step(read(f"one_minus_beta{index}"), ratios, 1 - Fraction(beta))
