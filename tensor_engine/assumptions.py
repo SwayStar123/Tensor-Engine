@@ -1938,7 +1938,8 @@ SYMMETRIC_ACT_INPUT = Stated(
     "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
     "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
     "put the output below the bound (relu's, silu's and gelu's backward bounds pair phi'(z) with phi'(-z) alike: "
-    "the gradient); relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
+    "the gradient); relu6's also reads E z^4 = 3 v^2, and relu's and sin's forwards a centred Gaussian's moments "
+    "(relu(z - 8) and sin(pi + z) fall below them). Discharged for the "
     "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
     "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)",
     consequence=("act_hardsigmoid_forward",))

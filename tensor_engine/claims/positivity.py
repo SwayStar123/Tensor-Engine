@@ -24,9 +24,9 @@ from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDEN
                            CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
-                        ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
+                        ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER, ACT_SIN_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
-from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .elementwise import ACT_HARDSIGMOID_FORWARD, ACT_RELU_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
                    RMS_NORM_OUTPUT)
 
@@ -777,7 +777,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
     ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
     ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'): 'lower: act_hardsigmoid_forward',
-    ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
+    # homogeneity scales, it does not shift: a shifted input (relu(z - 8) = 0) reads below its scale
+    ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'lower: act_relu_forward',
     ('act', 'forward', 'act_abs_forward', 0, 'abs: x0'): 'exact',
     ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
@@ -1382,10 +1383,12 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
-# the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input;
-# act_backward_lower pairs them for relu (P(z > 0) = 1/2) and silu only, its tanh / sigmoid clause holds for any law
+# the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), or read a centred Gaussian's
+# moments (relu, sin), so rest on a symmetric input; act_backward_lower pairs them for relu (P(z > 0) = 1/2) and silu
+# only, its tanh / sigmoid clause holds for any law
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
-                                    ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD, ACT_GELU_BACKWARD_LOWER)}
+                                    ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD, ACT_GELU_BACKWARD_LOWER,
+                                    ACT_RELU_FORWARD, ACT_SIN_LOWER)}
 _PAIRED_FUNCTIONS = {ACT_BACKWARD_LOWER.name: ("relu", "silu")}
 
 
@@ -1404,10 +1407,11 @@ READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
-# flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
+# flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's, relu's and sin's forwards and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated
 _GAUSSIAN_ONLY = frozenset(f'lower: {claim.name}' for claim in (ACT_RELU6_LOWER, ACT_BACKWARD_LOWER,
-                                                                ACT_GELU_BACKWARD_LOWER))
+                                                                ACT_GELU_BACKWARD_LOWER, ACT_RELU_FORWARD,
+                                                                ACT_SIN_LOWER))
 SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
                             and ATTAINS[key] not in _GAUSSIAN_ONLY)
 

@@ -70,7 +70,7 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
         if other.side != UPPER or other.lift is not None:
             raise DerivationError(f"{key}: two lifts or a lift on a lower bound ({a.why}; {b.why})")
         raising = lifted.lift > 0
-        a, b = other, Bound(UPPER, lifted.why, lifted.stated, other.floor if raising else None, lifted.lift)
+        a, b = other, replace(lifted, side=UPPER, floor=other.floor if raising else None)
         if not raising:
             a = replace(a, floor=None)
     if a.side != b.side:

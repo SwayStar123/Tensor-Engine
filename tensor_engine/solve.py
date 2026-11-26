@@ -1214,7 +1214,7 @@ class UnattainedPaths(NamedTuple):
     typed_uses: frozenset[str]              # uses cut by a claim reading alone: their witnessed part counts
     zeroed: frozenset[tuple[int, int]]      # edges a weight zero at init cuts
     # what cuts each edge (id(op), input index) or use (output name): the claims read unattained there, or a coherent
-    # copy sum; a zero-init weight's grown-only edge names none
+    # copy sum; a zero-init weight's grown-only edge is absent
     why: dict
 
 
@@ -1865,7 +1865,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         if with_desiderata and learns:
             why = f"{out.name}'s own change is not below its init scale"
             # no own terms: the change is all inherited, through init and grown maps alike (`Derivation.lazy`'s total),
-            # but only through witnessed terms: none reading the change of an input with an unattained part (a partial
+            # but only through witnessed terms: none reading any channel of an input with an unattained part (a partial
             # stream's grown sum is its writes' coherent bound); with none, the tensor is left open
             unwitnessed = {v for t in rules.operands(op) if t in partial for x in change[t].values() if x is not None
                            for v, _ in x.coeffs}
@@ -1873,7 +1873,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                          if not ctx.read_vars(t) & unwitnessed] + start_terms
             own = lower(typed(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or inherited, False, weak_updates),
                         why)
-            if own is None and at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]:
+            if own is None and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] and (
+                    at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]):
                 exempt.append(out.name)
             if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
                 carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
