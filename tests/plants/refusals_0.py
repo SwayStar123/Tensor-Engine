@@ -508,7 +508,7 @@ def _declared(families):
 
 
 def _linspace(high: float):
-    from tensor_engine import BufferFamily
+    from tensor_engine.buffers import BufferFamily
     return BufferFamily("linspace profile", lambda op, ctx: torch.linspace(1.0, high, ctx.size(op.inputs[0].dims[-1])))
 
 

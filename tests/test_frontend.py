@@ -6280,7 +6280,7 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
     """A table buffer (an added growing buffer, or eval batch-norm running variance) carries its declared family on
     its op when the family's sample reproduces the buffer at every traced width, and is refused when it does not; a
     target declaring it sets up (`Traced.check_forward` folds it with its families)."""
-    from tensor_engine import BufferFamily
+    from tensor_engine.buffers import BufferFamily
 
     high = 2.0 if declared == "matching" else 2.5
     family = BufferFamily("linspace profile",
@@ -6318,7 +6318,7 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
 
 
 def _tabled(families):
-    from tensor_engine import BufferFamily
+    from tensor_engine.buffers import BufferFamily
 
     class Tabled(nn.Module):
         def __init__(self, width):
@@ -6351,7 +6351,8 @@ def test_family_built_per_build_is_accepted_when_it_reproduces_every_buffer():
 
 
 def test_family_that_cannot_sample_its_op_is_a_frontend_error():
-    from tensor_engine import AlibiSlopes, BufferFamily, RotaryFrequencies
+    from tensor_engine import AlibiSlopes, RotaryFrequencies
+    from tensor_engine.buffers import BufferFamily
 
     for family in (BufferFamily("needs an absent dim", lambda op, ctx: ctx.size(op.attrs["over"])),
                    RotaryFrequencies(), AlibiSlopes(("x", 1))):
