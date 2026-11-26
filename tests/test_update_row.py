@@ -21,6 +21,7 @@ from tensor_engine import validate
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (SMALL_SIZES, conformance, engine_slope, expected_quantities, first_scales,
                                     first_update, measured, module_conformance, own_change, param_uses)
+from tests import bands
 
 OPTIMIZERS = {o.name: o for o in (SGD, ADAM, LION, ADAFACTOR, MUON, SOAP, SHAMPOO)}
 BASE = {"in": 16, "hidden": 16, "out": 16}
@@ -192,7 +193,7 @@ def test_a_planted_multiplier_moves_adams_update_row_by_the_derived_shift():
     planted, correct = (_rows(r)["update", MODULE_HIDDEN] for r in (result, _module("adam")[2]))
     moved = _Shifts(derivation, rules, "width", result.ratios["width"]).moved(MODULE_HIDDEN, "multiplier", "update",
                                                                               MODULE_HIDDEN)
-    assert abs(planted.error - correct.error - moved[1]) <= 3 * math.hypot(planted.se, correct.se)
+    assert abs(planted.error - correct.error - moved[1]) <= bands.z() * math.hypot(planted.se, correct.se)
 
 
 @pytest.mark.parametrize("per", ["matrix", "row"])

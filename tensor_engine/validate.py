@@ -987,12 +987,12 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
             total += counts[0] * distinct
             explained += counts[0] * (executions if first and coincident and distinct == 1 else distinct)
-        cap = caps.get(name, math.inf)
+        cap = caps.get(name, total + declared)        # no cap: above both
         if min(total, cap) != min(declared, cap) and min(explained, cap) == min(declared, cap):
             uncounted.add(name)
         elif min(total, cap) != min(declared, cap):
             raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
-                             f"declares {declared}" + ("" if cap == math.inf else f" (both read below the fans' {cap})"))
+                             f"declares {declared}" + (f" (both read below the fans' {cap})" if name in caps else ""))
     return frozenset(uncounted)
 
 
