@@ -659,6 +659,15 @@ def _picks(**fields):
     return lambda row: all(row.get(key) == value for key, value in fields.items())
 
 
+def _target(label: str, arch: str = "llama"):
+    return lambda row: row["stage"] == "T" and row["arch"] == arch and analyze.target_arm(row) == label
+
+
+def _last_engine_seed(row: dict) -> bool:
+    """The Engine's T run at its last compared seed (Llama)."""
+    return _target("engine")(row) and row["seed"] == max(r["seed"] for r in _ladder()[1] if _target("engine")(r))
+
+
 DIVERGED = {"test_loss": None, "val_loss": None, "diverged": 40, "finished": False}
 
 
@@ -685,7 +694,7 @@ MISSING_W = _picks(stage="W", arch="llama", arm="engine", width=256, seed=3, log
 
 
 def _regret_look(late: float = 0.0, look: int = 0) -> dict:
-    """`verdicts.regret_look` on look 0's seeds (κ 1, Δ its tolerance), the widest optimum ``late`` from the carried 0."""
+    """`verdicts.regret_look` on look 0's seeds (κ 1, Δ its tolerance), the widest optimum ``late`` from carried 0."""
     seeds = verdicts.drift_seeds(0)
     losses = landscape(np.random.default_rng(0), (0.0, 0.0, 0.0, late), seeds)
     return verdicts.regret_look(regret_targets(losses, 0.0), verdicts.tolerance(1.0), look)
@@ -1133,6 +1142,24 @@ PLANTS = {
               lambda: collect._arm21(_runs(), "llama", "engine"), fired=_gate_is("MISSING"), silent=_passes,
               slow=True)),
     "experiments.release.collect:_stage2": (
+        Plant(lambda: _stage2(select=_picks(stage="parity"), change=lambda row: {"test_loss": 99.0}), _stage2,
+              fired=_gate_row("2.2", "FAIL"), silent=_gate_row("2.2", "PASS"), slow=True),
+        Plant(lambda: _stage2(extra=[{**next(r for r in _ladder()[1] if r["stage"] == "parity"), "name": "again"}]),
+              _stage2, fired=_gate_row("2.2", "FAIL"), silent=_gate_row("2.2", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=_target("engine"), change=lambda row: {"test_loss": row["test_loss"] + 1}),
+              _stage2, fired=_gate_row("2.3", "FAIL"), silent=_gate_row("2.3", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=_last_engine_seed), _stage2, fired=_gate_row("2.3", "MISSING"),
+              silent=_gate_row("2.3", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=lambda row: _target("tuned sp")(row) and row["seed"] == 1,
+                              change=lambda row: DIVERGED),
+              _stage2, fired=_gate_row("2.3", "FAIL"), silent=_gate_row("2.3", "PASS"), slow=True),
+        Plant(lambda: _stage2(extra=[{**next(r for r in _ladder()[1] if _last_engine_seed(r)), "name": "again"}]),
+              _stage2, fired=_gate_row("2.3", "FAIL"), silent=_gate_row("2.3", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=_target("beta control"), change=lambda row: {"test_loss": row["test_loss"] - 1}),
+              _stage2, fired=_gate_row("2.4", "FLAG"), silent=_gate_row("2.4", "PASS"), slow=True),
+        Plant(lambda: collect._stage2([r for r in _runs(_w_256, _edge_average) if not _own(r)], _ladder()[0], "small"),
+              lambda: collect._stage2([r for r in _runs() if not _own(r)], _ladder()[0], "small"),
+              fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "MISSING"), slow=True),
         Plant(lambda: _stage2(extra=[{**next(r for r in _ladder()[1] if _w_256(r)), "name": "duplicate"}]), _stage2,
               fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "PASS"), slow=True),
         Plant(lambda: _stage2(select=_scan), _stage2, fired=_gate_row(STABILITY, "MISSING"),
@@ -1163,8 +1190,9 @@ PLANTS = {
         lambda: verdicts.step_conformance([read(0.0), read(0.11)]),
         lambda: verdicts.step_conformance([read(0.0), read(0.1)]),
         fired=lambda found: not found["shown"], silent=lambda found: found["shown"]),
-    "experiments.verdicts:step_control": Plant(lambda: verdicts.step_control(read(0.25), 0.25),
-                                               lambda: verdicts.step_control(read(0.14), 0.25)),
+    "experiments.verdicts:step_control": tuple(
+        Plant(lambda side=side: verdicts.step_control(read(0.25 * side), 0.25 * side),
+              lambda side=side: verdicts.step_control(read(0.12 * side), 0.25 * side)) for side in (1, -1)),
     "experiments.verdicts:tost": Plant(lambda: verdicts.tost(0.11, 0.01, 32, 0.125, verdicts.LEVEL),
                                        lambda: verdicts.tost(0.1, 0.01, 32, 0.125, verdicts.LEVEL)),
     "experiments.release.gates:authorizer.<locals>.check": Plant(lambda: _authorized(seed=99), _authorized),
