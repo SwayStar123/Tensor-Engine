@@ -158,9 +158,25 @@ def _gated(found) -> bool:
     return any(V.gate(checks, MODULE_SIZES, result.level)[0] for checks in result.values())
 
 
+def _powered(found) -> bool:
+    """A confirmation measuring every expected quantity on every traced axis, each gated without a miss or an
+    underpowered test at the pilot's level: a clean run with evidence, not an empty one."""
+    traced, d, _ = _mlp()
+    result = found[0]
+    return set(result) == set(traced.build_axes) and all(
+        V.expected_quantities(d.graph) <= V.measured(checks) and V.gate(checks, MODULE_SIZES, result.level) == ([], [])
+        for checks in result.values())
+
+
 def _unverified(verified) -> bool:
     return bool(verified.refused) or any(cell.status is Outcome.FAILED for by_coefficient in verified.cells.values()
                                          for by_axis in by_coefficient.values() for cell in by_axis.values())
+
+
+def _verified_clean(verified) -> bool:
+    """Not `_unverified`, and the coefficient `_wrong` perturbs measured and passed on every axis."""
+    return not _unverified(verified) and all(cell.status is Outcome.PASSED
+                                             for cell in verified.cells[NAME]["init_std"].values())
 
 
 def _rendered(wrong: bool):
@@ -208,11 +224,11 @@ PLANTS = {
     "tensor_engine.validate:_eps_checks": Plant(lambda: _eps_run(_closed()), lambda: _eps_run(0), fired=_eps_fired,
                                                 silent=lambda found: bool(found[0]) and not _eps_fired(found)),
     "tensor_engine.validate:confirmed": (
-        Plant(lambda: _confirmed(True), _confirmed, fired=_gated, silent=lambda found: not _gated(found)),
+        Plant(lambda: _confirmed(True), _confirmed, fired=_gated, silent=_powered),
         Plant(lambda: _confirmed(pilot_seeds=1), lambda: _confirmed(max_seeds=2), raises=ValueError)),
     "tensor_engine.validate:verify_traced": Plant(lambda: _verified_traced(True),
                                                   lambda: _verified_traced(False), fired=_unverified,
-                                                  silent=lambda v: not _unverified(v)),
+                                                  silent=_verified_clean),
     "tensor_engine.validate:verify": Plant(lambda: _verified(True), lambda: _verified(False),
-                                           fired=_unverified, silent=lambda v: not _unverified(v)),
+                                           fired=_unverified, silent=_verified_clean),
 }
