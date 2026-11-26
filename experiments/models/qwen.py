@@ -12,8 +12,8 @@ model stay fixed: head dims, the indexer's heads, block size and token budget, n
   zero-centred per-head q / k RMSNorm, partial RoPE (a quarter of the head); ``qsa=False`` dense, as in pre-training;
   ``qsa=True`` adds QSA (report Eqs. 12-16): an indexer (an MQA of fixed heads and one key head, zero-centred RMSNorm,
   keys pooled over blocks of r, ReLU scores summed over heads over sqrt(d_I), fed to `objective` as its KL
-  distillation) whose block scores pick the top K tokens of whole blocks, joined by a causal window of r keys for the
-  incomplete block's tail; the frontend refuses it (`tests/test_qwen_flash_next.py`);
+  distillation) whose block scores pick the top K / r blocks, expanded to their K tokens (`keymask`'s grouped top-k),
+  joined by a causal window of r keys for the incomplete block's tail;
 * MoE in every layer: softmax router, top-k renormalised, SwiGLU experts of width d / 4, one shared SwiGLU expert of
   width d / 4 scaled by a sigmoid scalar gate;
 * Gated Residual (report Eqs. 30-34): the embedding repeated into 4 branches; per sublayer a per-branch RMSNorm with a
@@ -147,10 +147,9 @@ class Attention(nn.Module):
         if self.indexer is None:
             y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         else:
-            blocks = self.indexer(x).unsqueeze(-1).expand(-1, -1, -1, BLOCK).flatten(-2)    # each key its block's score
             scores = q @ k.transpose(-1, -2) * HEAD_DIM ** -0.5
             near = keymask(scores, "window", count=BLOCK)
-            far = keymask(scores, "topk", count=BUDGET, selector=blocks)
+            far = keymask(scores, "topk", count=BUDGET // BLOCK, block=BLOCK, selector=self.indexer(x))
             y = torch.softmax(torch.cat([near, far], dim=-1), dim=-1) @ torch.cat([v, v], dim=-2)
         gate = torch.sigmoid(grouped_linear(x, self.wg))
         return self.o_proj((gate * y.transpose(1, 2)).reshape(B, T, self.heads * HEAD_DIM))

@@ -6,7 +6,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from experiments.models.qwen import BRANCHES, GatedResidual, QwenFlashNext
+from experiments.models.qwen import BLOCK, BRANCHES, BUDGET, GatedResidual, QwenFlashNext
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.activations import bounded_decay
 from tensor_engine.depth_law import OP_FACTOR, depth_factors
@@ -21,9 +21,6 @@ from tests.propagation_prereg_shared import HELD_INIT_ISSUE, Issue
 from tests.test_community_model_corpus import require_pinned
 
 AXES = {"width": (64, 128), "depth": (1, 2), "experts": (4, 8)}
-# QSA's selection is top-k over blocks of r keys, expanded to the blocks' tokens: no keymask mode reads it (docs/todo.md)
-QSA_EXPANSION = ("flattening into features a batch axis or a position axis whose extent grows or is read at runtime is "
-                 "not modelled (only a fixed block of positions folds)")
 # the released indexer loops over queries in Python and branches on each query's count of complete blocks
 HF_INDEXER = ("Caused by: if num_complete_blocks > 0:  # transformers/models/qwen4_exp/modeling_qwen4_exp.py:727 in "
               "forward")
@@ -120,12 +117,18 @@ def _derived(name: str):
     return derive_for(_traced().graph, OPTIMIZERS[name])
 
 
-def test_qsa_runs_eagerly_and_refuses_at_the_block_to_token_expansion():
-    torch.manual_seed(0)
-    assert torch.isfinite(QwenFlashNext(qsa=True, gdn_layers=1)(torch.randint(0, 256, (2, 64)))).all()
-    with pytest.raises(FrontendError) as error:
-        _trace(qsa=True, gdn_layers=1)
-    assert str(error.value).endswith(QSA_EXPANSION)
+@pytest.mark.slow
+def test_qsa_replica_derives_with_its_selection_a_grouped_topk():
+    """QSA's top K / r blocks expanded to their tokens trace as one grouped top-k keymask over the indexer's block
+    scores; the replica derives every parameter, its issues each router's held init as the dense form's."""
+    traced = _trace(qsa=True, gdn_layers=1)
+    (grouped,) = [op for op in traced.graph.ops if op.kind == "keymask" and op.attrs["mode"] == "topk"]
+    assert (grouped.attrs["count"], grouped.attrs["block"].base_size) == (BUDGET // BLOCK, BLOCK)
+    assert grouped.inputs[1].producer.attrs["mode"] == "blocks"           # selected among complete earlier blocks
+    derivation = derive_for(traced.graph, ADAM)
+    assert set(parameterize(derivation, ADAM)) == set(traced.graph.params) and not derivation.unresolved
+    routers = sorted(p for p in traced.graph.params if p.endswith("router.weight"))
+    assert derivation.issues == [Issue(HELD_INIT_ISSUE, router) for router in routers]
 
 
 @pytest.mark.slow

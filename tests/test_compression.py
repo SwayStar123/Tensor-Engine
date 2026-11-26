@@ -295,6 +295,42 @@ def test_topk_selects_among_finite_selector_entries_and_passes_no_gradient():
     assert (scores.grad[~finite] == 0).all() and scores.grad[finite].abs().sum() > 0
 
 
+def test_grouped_topk_selects_whole_groups_of_keys_and_passes_no_gradient():
+    """With a block r, the top groups of the selector (one entry per group of r keys) are expanded to their member keys;
+    keys past the last complete group are never selected; the init-time `Visibility` draws whole allowed groups."""
+    torch.manual_seed(0)
+    r, Tk = 3, 11                                                               # 3 complete groups, a tail of 2
+    scores = torch.randn(2, 4, 9, Tk, dtype=DT, requires_grad=True)
+    sel = keymask(torch.randn(2, 9, Tk // r, dtype=DT), "blocks", block=r).requires_grad_(True)
+    out = keymask(scores, "topk", count=2, block=r, selector=sel)
+    for t in range(9):
+        allowed = [i for i in range(Tk // r) if i < t // r]
+        groups = sorted(allowed, key=lambda i: -float(sel[1, t, i].detach()))[:2]
+        assert [s for s in range(Tk) if torch.isfinite(out[1, 2, t, s])] == sorted(s for i in groups
+                                                                                   for s in range(i * r, i * r + r))
+    torch.softmax(torch.cat([out, torch.zeros(2, 4, 9, 1, dtype=DT)], dim=-1), dim=-1).sum().backward()
+    assert sel.grad is None and (scores.grad[~torch.isfinite(out)] == 0).all()
+    shown = Visibility("topk", count=2, block=r, within=Visibility("blocks", block=r)).mask(9, 9)
+    for t in range(9):
+        groups = {s // r for s in np.flatnonzero(shown[t])}
+        assert len(groups) == min(2, t // r) and shown[t].sum() == r * len(groups) and max(groups, default=-1) < t // r
+
+
+def test_grouped_topk_counts_its_member_keys():
+    """The builder's visible count is the selected groups times r, its extent the product; a block groups top-k keys
+    only."""
+    g = Graph(seq=T)
+    hd, block, w = g.dim("hd"), g.dim("block", base_size=4), g.dim("w", seq=F(1, 2))
+    h = g.input("x", g.dim("d", width=1), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    selector = g.contract(g.linear(h, hd, "W_i"), g.linear(h, hd, "W_j"), over=hd, name="selector")
+    grouped = g.keymask(scores, "grouped", "topk", selector=selector, count=w, block=block)
+    assert grouped.producer.attrs["keys"] == w.size + block.size
+    assert of(grouped.producer).visible_key_extent(grouped.producer) == ("mul", w, block)
+    with pytest.raises(ValueError, match="groups the keys of modes 'blocks' and 'topk' only"):
+        g.keymask(scores, "windowed", "window", count=2, block=block)
+
+
 def test_softmax_of_masked_scores_is_the_restricted_softmax():
     s = torch.randn(4, 5, 5, dtype=DT)
     m = keymask(s, "window", count=2)
