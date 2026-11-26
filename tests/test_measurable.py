@@ -21,6 +21,7 @@ Exactness: negation and equal-operand arithmetic are bitwise under IEEE rounding
 comparisons are `torch.equal`, except that a structural -inf (a masked score) is a position, not a value, and stays
 -inf when the entries around it are negated.
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
 
 import pytest
@@ -362,7 +363,7 @@ def _one_hot_gain():
     d = g.dim("d", width=1)
     g.init_laws["gn"] = "normal"
     z = g.gain(g.input("pos", d, encoding="position_index"), "gn", (d,))
-    g.loss(g.linear(z, g.dim("out"), "U"))
+    g.loss(g.linear(z, g.dim("out"), "U"), CROSS_ENTROPY)
     return g
 
 

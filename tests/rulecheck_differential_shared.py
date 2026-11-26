@@ -60,6 +60,7 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
 from tensor_engine.activations import ACTIVATIONS
@@ -71,7 +72,7 @@ from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Ten
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache
-from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
+from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, unreviewed, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
@@ -81,6 +82,7 @@ from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
+from tensor_engine.primitives.stream_map import conformance_graph as stream_map_graph
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph
@@ -110,7 +112,7 @@ def depth_stack_graph() -> Graph:
     g = Graph()
     d = g.dim("hidden", width=1)
     x = g.linear(g.input("x", d), d, "W")
-    g.loss(g.depth_stack(x, "stack", depth=Mono.of(depth=1)))
+    g.loss(g.depth_stack(x, "stack", depth=Mono.of(depth=1)), CROSS_ENTROPY)
     return g
 
 
@@ -139,7 +141,7 @@ def random_bias_pool_graph() -> Graph:
     block = g.dim("block", compression=1)
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
     pooled = g.pool(h, g.linear(h, d, "W_logits", zero_init=True), block, "pooled", zero_init=False)
-    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -163,7 +165,7 @@ def random_query_depth_read_graph() -> Graph:
     g = Graph()
     d = g.dim("hidden", width=1)
     stack = g.depth_stack(g.input("x", d), "stack", depth=Mono.of(depth=1))
-    g.loss(g.depth_read(stack, "read", zero_init=False))
+    g.loss(g.depth_read(stack, "read", zero_init=False), CROSS_ENTROPY)
     return g
 
 
@@ -173,7 +175,7 @@ def keyed_mix_graph() -> Graph:
     n, keys, d = g.dim("n"), g.dim("keys", positions=1), g.dim("hidden", width=1)
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
-    g.loss(g.mix(weights, values, n, "mix", keys=keys.size))
+    g.loss(g.mix(weights, values, n, "mix", keys=keys.size), CROSS_ENTROPY)
     return g
 
 
@@ -183,7 +185,7 @@ def targets_mix_graph() -> Graph:
     n, targets, d = g.dim("n"), g.dim("targets", width=1), g.dim("hidden", width=1)
     weights = g.input("weights", (n, targets), encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
-    g.loss(g.mix(weights, values, n, "mix"))
+    g.loss(g.mix(weights, values, n, "mix"), CROSS_ENTROPY)
     return g
 
 
@@ -193,7 +195,7 @@ def growing_mix_graph() -> Graph:
     n, d = g.dim("terms", heads=1), g.dim("hidden", width=1)
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
-    g.loss(g.mix(weights, values, n, "mix"))
+    g.loss(g.mix(weights, values, n, "mix"), CROSS_ENTROPY)
     return g
 
 
@@ -240,7 +242,7 @@ def depth_push_graph() -> Graph:
     g = Graph()
     d = g.dim("hidden", width=1)
     stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1))
-    g.loss(g.depth_push(stack, g.input("entry", d), "push"))
+    g.loss(g.depth_push(stack, g.input("entry", d), "push"), CROSS_ENTROPY)
     return g
 
 
@@ -250,7 +252,7 @@ def partial_depth_read_graph() -> Graph:
     d = g.dim("hidden", width=1)
     stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1))
     g.loss(g.depth_read(stack, "read", partial=g.input("partial", d), zero_init=False,
-                        positions=Mono.of(positions=Fraction(2, 3))))
+                        positions=Mono.of(positions=Fraction(2, 3))), CROSS_ENTROPY)
     return g
 
 
@@ -322,7 +324,7 @@ def grouped_routed_graph(*, zero_init: bool = False) -> Graph:
 def asymmetric_grouped_graph() -> Graph:
     g = Graph()
     inp, out = g.dim("in", width=1), g.dim("out", width=2)
-    g.loss(g.grouped(g.input("x", inp, encoding="dense"), g.dim("members", groups=1), out, "W"))
+    g.loss(g.grouped(g.input("x", inp, encoding="dense"), g.dim("members", groups=1), out, "W"), CROSS_ENTROPY)
     return g
 
 
@@ -391,7 +393,7 @@ def routed_linear_graph(*, transpose: bool = False) -> Graph:
     else:
         op = g.linear(g.input("x", inp, encoding="dense"), (block, out), "W").producer
     op.attrs.update(support_over=block, support=Mono())
-    g.loss(op.output)
+    g.loss(op.output, CROSS_ENTROPY)
     return g
 
 
@@ -415,7 +417,7 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
     # memory n next to a decay (its decay -> 1 regime); an erasing scan's growing memory is refused: its default
     out = g.delta_rule(q, k, v, gate, beta, "scan", memory=None if unbounded or erase else Mono.of(width=1),
                       erase=erase)
-    g.loss(out)
+    g.loss(out, CROSS_ENTROPY)
     return g
 
 
@@ -493,6 +495,8 @@ GRAPHS = {
     "frontier_scan": scan_graph,
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
+    # post-norm: the map's own gains' and biases' writes beside the matrices' changes passing through it
+    "frontier_stream_map": lambda: stream_map_graph(weights=True),
     **SHARED_GRAPHS,
 
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
@@ -1634,12 +1638,10 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     assert taken[GROWN_PART] is True
     files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
     assert "rules.py" in files, files
-    missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
-    unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
-    assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
-                          "does, or list them in UNEXERCISED_BRANCHES with a reason):\n"
-                          + "\n".join(f"  {missing[key]}\n    key = {key}" for key in unlisted))
-    stale = sorted(set(UNEXERCISED_BRANCHES) - set(missing))
+    unlisted = unreviewed(arms, UNEXERCISED_BRANCHES)
+    assert unlisted is None, ("branches of the modelled rules no differential query reaches (add a graph or a query "
+                              "that does, or list them in UNEXERCISED_BRANCHES with a reason):\n" + unlisted)
+    stale = sorted(set(UNEXERCISED_BRANCHES) - {arm.key for arm, was_taken in arms if not was_taken})
     assert not stale, f"UNEXERCISED_BRANCHES lists branches that are exercised or gone (remove them): {stale}"
     assert all(UNEXERCISED_BRANCHES.values())
 
@@ -2208,7 +2210,7 @@ def _coherent_reduction_query() -> dict:
     g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
-    g.loss(g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True))
+    g.loss(g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True), CROSS_ENTROPY)
     g.loss(g.contract(x, x, over=d, name="self"))
     queries.update(_direct_query(g, "position_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
                                  assumptions=Assumptions(init_coherent=((g.tensors["mean"], (SUMMED,)),))))

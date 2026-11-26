@@ -21,6 +21,7 @@ from scipy import linalg, optimize
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.release.coord import lack_of_fit_threshold
+from tensor_engine.checks import Passed, Record
 
 iv.dps = 40
 RNG = random.Random(37)
@@ -34,6 +35,13 @@ def say(verdict, claim, method):
 
 def verdict(ok):
     return "VERIFIED" if ok else "REFUTED"
+
+
+def report(lines) -> dict[str, bool]:
+    """Say each (claim, ok, method); claim -> ok."""
+    for claim, ok, method in lines:
+        say(verdict(ok), claim, method)
+    return {claim: bool(ok) for claim, ok, _ in lines}
 
 
 # --- exact linear algebra over Fraction ---------------------------------------------------------------------------
@@ -98,7 +106,7 @@ def sample_moments(rows):
 
 # --- Theorem 9 ----------------------------------------------------------------------------------------------------
 
-def check_line_identity(trials=60):
+def check_line_identity(trials=60) -> Passed:
     """(28) and its proof: inf over the line of the S⁻¹ quadratic equals the projected one, for two kernels R."""
     for _ in range(trials):
         d = RNG.randint(2, 5)
@@ -130,7 +138,7 @@ def check_line_identity(trials=60):
     return True
 
 
-def check_hotelling_reduction(trials=20):
+def check_hotelling_reduction(trials=20) -> Passed:
     """n (R Z̄)ᵀ (R S Rᵀ)⁻¹ (R Z̄) is the p-dimensional Hotelling T² of the samples R Z_s (S unbiased)."""
     for _ in range(trials):
         d = RNG.randint(2, 4)
@@ -146,7 +154,7 @@ def check_hotelling_reduction(trials=20):
     return True
 
 
-def check_shortcut(trials=300):
+def check_shortcut(trials=300) -> Passed:
     """The deterministic shortcut: every c with c₀ ≤ 0 has (x − c)ᵀS⁻¹(x − c) ≥ x₀² / S₀₀ when x₀ > 0 (exact, at
     random points; the claim is Mahalanobis Cauchy-Schwarz)."""
     for _ in range(trials):
@@ -167,18 +175,18 @@ def cone_distances(z, cov, gens):
     return optimize.nnls(a, b)[1] ** 2, optimize.nnls(-a, b)[1] ** 2
 
 
-def mc_rates(gens, mean, cov, n, p, rng):
+def mc_rates(gens, mean, cov, n, p, rng, reps):
     """Rejection rates at ETA under Gaussian Z_s ~ N(mean, cov): T± at q(p), one cone at q(p + 1), one cone at q(p)."""
     q_p, q_d = lack_of_fit_threshold(ETA, p, n), lack_of_fit_threshold(ETA, p + 1, n)
     hits = np.zeros(3)
-    for _ in range(MC_REPS):
+    for _ in range(reps):
         z = rng.multivariate_normal(mean, cov, size=n)
         plus, minus = cone_distances(z.mean(axis=0), np.cov(z, rowvar=False), gens)
         hits += [n * min(plus, minus) > q_p, n * plus > q_d, n * plus > q_p]
-    return hits / MC_REPS
+    return hits / reps
 
 
-def check_level_mc():
+def check_level_mc(reps=MC_REPS) -> Record:
     """(26) and (27) at a boundary ray of a 16-ray cone and on a single-ray cone (where T± is the line's Hotelling,
     exactly T²(p, n − 1)); the one-cone distance at q(p) at the single ray's apex is the detector that must exceed
     ETA (half the time Z̄ projects behind the apex and the distance is the (p + 1)-dim one)."""
@@ -188,10 +196,10 @@ def check_level_mc():
     wide = np.stack([np.ones(16), np.cos(angles), np.sin(angles)])
     ray = wide[:, :1]
     cov = np.array([[1.0, 0.6, -0.3], [0.6, 2.0, 0.4], [-0.3, 0.4, 0.5]])
-    se = 3 * math.sqrt(ETA * (1 - ETA) / MC_REPS)
-    wide_rates = mc_rates(wide, wide[:, 0], cov, n, p, rng)
-    ray_rates = mc_rates(ray, ray[:, 0], cov, n, p, rng)
-    apex_rates = mc_rates(ray, np.zeros(3), cov, n, p, rng)
+    se = 3 * math.sqrt(ETA * (1 - ETA) / reps)
+    wide_rates = mc_rates(wide, wide[:, 0], cov, n, p, rng, reps)
+    ray_rates = mc_rates(ray, ray[:, 0], cov, n, p, rng, reps)
+    apex_rates = mc_rates(ray, np.zeros(3), cov, n, p, rng, reps)
     lines = [
         ("Thm 9 (27) level, boundary ray of a 16-ray cone", wide_rates[0] <= ETA + se, wide_rates[0]),
         ("Thm 9 (27) exactness, single-ray cone (T± = line Hotelling)", abs(ray_rates[0] - ETA) <= se, ray_rates[0]),
@@ -201,14 +209,13 @@ def check_level_mc():
         ("detector: one cone at q(p) at a single ray's apex exceeds the level", apex_rates[2] > ETA + se,
          apex_rates[2]),
     ]
-    for claim, ok, rate in lines:
-        say("VERIFIED" if ok else "REFUTED", claim,
-            f"Monte Carlo, n = {n}, p = {p}, {MC_REPS} reps, rate {rate:.4f} vs {ETA} ± {se:.4f} (3 se)")
+    return report([(claim, ok, f"Monte Carlo, n = {n}, p = {p}, {reps} reps, rate {rate:.4f} vs {ETA} ± {se:.4f} (3 se)")
+                   for claim, ok, rate in lines])
 
 
 # --- Theorem 8 ----------------------------------------------------------------------------------------------------
 
-def check_convex_weights(trials=100):
+def check_convex_weights(trials=100) -> Passed:
     """Bᵀm / tᵀm = Σ_k w_k Bᵀf_k / tᵀf_k with w ≥ 0 summing to 1, for m = Σ_k G_k f_k(β), G ≥ 0."""
     for _ in range(trials):
         w_count, p = 5, RNG.randint(1, 3)
@@ -250,7 +257,7 @@ def scalar_contrast_sq(m):
     return Fraction(dot(B_SCALAR, m)) ** 2 / sum(b * b * x * x for b, x in zip(B_SCALAR, m))
 
 
-def check_plug_in():
+def check_plug_in() -> Record:
     """(21) at a = c m*, and (23)'s setup: W = 5, K = 3, α = 2, S = 2, γ = 1, β̄ = 1, all exact."""
     annihilates = all(dot(B_SCALAR, [x ** j for x in U1]) == 0 for j in range(4))
     oriented = dot(B_SCALAR, [x ** 4 for x in U1]) > 0
@@ -283,19 +290,19 @@ def check_plug_in():
     shifted = all(scalar_contrast_sq([c * x for x in m_star]) == r_star_sq      # F is scale invariant ...
                   and Fraction(dot(B_SCALAR, m_star)) ** 2 / sum(b * b * (c * x) ** 2 for b, x in zip(B_SCALAR, m_star))
                   == r_star_sq / c ** 2 for c in pilots)                         # ... the pilot-normalised mean is not
-    say(verdict(annihilates and oriented), "Lemma 7 / (23) annihilator b = (1, -15, 70, -120, 64)",
-        "exact: bᵀu^j = 0, j ≤ 3, bᵀu⁴ > 0 at u = 2^-(w-1)")
-    say(verdict(fitted and quartic), "(23) the null's numerators: 0 for the constant and quadratic factors, "
-        "β⁴ bᵀu⁴ for the quartic", "exact polynomial identities (9 points, degree ≤ 4)")
-    say(verdict(increasing), "(23) the quartic singleton's contrast is strictly increasing in β",
-        "exact: 8D − βD' = 8 Σ b²(1+βu)⁷ (9 points, degree 8), so d(r²)/dβ > 0")
-    say(verdict(dominated), "(23) every mixture's contrast lies in [0, r*]",
-        "exact, 300 random mixtures G ≥ 0 at β ∈ (0, 1]")
-    say(verdict(shifted), "(21)/(23) a pilot a = c m* moves the projected mean to r*/c > r* (c < 1)",
-        "exact squared means at c = 1/2, 3/4, 99/100 (r*²/c² > r*²)")
+    return report([
+        ("Lemma 7 / (23) annihilator b = (1, -15, 70, -120, 64)", annihilates and oriented,
+         "exact: bᵀu^j = 0, j ≤ 3, bᵀu⁴ > 0 at u = 2^-(w-1)"),
+        ("(23) the null's numerators: 0 for the constant and quadratic factors, β⁴ bᵀu⁴ for the quartic",
+         fitted and quartic, "exact polynomial identities (9 points, degree ≤ 4)"),
+        ("(23) the quartic singleton's contrast is strictly increasing in β", increasing,
+         "exact: 8D − βD' = 8 Σ b²(1+βu)⁷ (9 points, degree 8), so d(r²)/dβ > 0"),
+        ("(23) every mixture's contrast lies in [0, r*]", dominated, "exact, 300 random mixtures G ≥ 0 at β ∈ (0, 1]"),
+        ("(21)/(23) a pilot a = c m* moves the projected mean to r*/c > r* (c < 1)", shifted,
+         "exact squared means at c = 1/2, 3/4, 99/100 (r*²/c² > r*²)")])
 
 
-def check_coherent_invariance(trials=30):
+def check_coherent_invariance(trials=30) -> Passed:
     """Lemma 7's remark: an invertible map A applied to both the mean and the covariance leaves Hotelling unchanged."""
     for _ in range(trials):
         d = RNG.randint(2, 4)
@@ -377,21 +384,23 @@ def cover(fn, lo, hi, holds, depth=24):
     return True, used
 
 
-def check_cone_counterexample():
+def check_cone_counterexample() -> Record:
     """Theorem 4 at W = 5, K = 2, α = 2, S = 2, β̄ = 1/4, ε = 1/100, B = [p3, p4]: the singleton's ρ₂ ≤ 0 and the
     mixture's ρ₂ > 0 on all of [0, 1/4] (the β⁴ factor divided out), at geometric nodes for three γ."""
     eps = Fraction(1, 100)
     singleton = [iv.mpf(comb(4, j)) for j in range(5)]
     mixture = [iv.mpf(1)] + [iv.mpf(eps.numerator) / eps.denominator * comb(4, j) for j in range(1, 5)]
+    lines = []
     for num, den in ((1, 4), (1, 2), (1, 1)):
         u = geometric(num, den)
         neg, used_neg = cover(sign_numerator(u, singleton), 0, 0.25, lambda x: x.b < 0)
         pos, used_pos = cover(sign_numerator(u, mixture), 0, 0.25, lambda x: x.a > 0)
-        say(verdict(neg and pos), f"Thm 4 singleton ρ₂ < 0 and mixture ρ₂ > 0 on β ∈ (0, 1/4], γ = {num}/{den}",
-            f"interval cover of [0, 1/4] ({used_neg} + {used_pos} intervals, {iv.dps} digits)")
+        lines.append((f"Thm 4 singleton ρ₂ < 0 and mixture ρ₂ > 0 on β ∈ (0, 1/4], γ = {num}/{den}", neg and pos,
+                      f"interval cover of [0, 1/4] ({used_neg} + {used_pos} intervals, {iv.dps} digits)"))
+    return report(lines)
 
 
-def check_sqrt_formula(trials=50):
+def check_sqrt_formula(trials=50) -> Passed:
     """H^(-1/2) = √(tr H + 2√det H) (H + √det H I)⁻¹ for 2 × 2 H ≻ 0: (H + sI)² = (tr H + 2s) H iff Cayley-Hamilton
     H² − tr H · H + det H · I = 0 (exact)."""
     for _ in range(trials):
@@ -409,7 +418,7 @@ def scalar_contrast_iv(m):
     return sum(b * x for b, x in zip(B_SCALAR, m)) / iv.sqrt(sum(b * b * x * x for b, x in zip(B_SCALAR, m)))
 
 
-def check_scalar_hull():
+def check_scalar_hull() -> Record:
     """W = 5, K = 3, γ = 1, α = 1/2, S = 6, β̄ = 40: p37's three bounds at β = 40, and every singleton contrast over
     β ∈ [0, 40] above the mixture's (interval cover), so the mixture lies outside the singleton hull."""
     u = [iv.mpf(1) / 2 ** w for w in range(5)]
@@ -419,9 +428,9 @@ def check_scalar_hull():
     ff, fg, fm = scalar_contrast_iv(f), scalar_contrast_iv(g), scalar_contrast_iv([39 * a + b for a, b in zip(f, g)])
     exact_q = [1 + 40 * x for x in U1] == [41, 21, 11, 6, Fraction(7, 2)]
     bounds = ff.a > (iv.mpf(-11) / 1000).b and fg.a > (iv.mpf(-131) / 10000).b and fm.b < (iv.mpf(-133) / 10000).a
-    say(verdict(exact_q and bounds), "Thm 4 scalar: F(f) > -0.011, F(g) > -0.0131, F(39f + g) < -0.0133 at β = 40",
-        f"intervals at {iv.dps} digits: F(f) = {float(ff.mid):.6f}, F(g) = {float(fg.mid):.6f}, "
-        f"F(39f+g) = {float(fm.mid):.6f}")
+    bounded = ("Thm 4 scalar: F(f) > -0.011, F(g) > -0.0131, F(39f + g) < -0.0133 at β = 40", exact_q and bounds,
+               f"intervals at {iv.dps} digits: F(f) = {float(ff.mid):.6f}, F(g) = {float(fg.mid):.6f}, "
+               f"F(39f+g) = {float(fm.mid):.6f}")
     integer_zero = all(dot(B_SCALAR, [x ** j for x in U1]) == 0 for j in range(4))
     held = integer_zero
     used = 0
@@ -430,13 +439,14 @@ def check_scalar_hull():
                       lambda x: x.a > fm.b)
         held &= ok
         used += n
-    say(verdict(held), "Thm 4 scalar: every singleton contrast on β ∈ [0, 40] exceeds F(39f + g)",
-        f"exact zeros for s ∈ {{0, 1, 2, 3}}, interval cover for s ∈ {{1/2, 3/2, 5/2}} ({used} intervals)")
+    return report([bounded, ("Thm 4 scalar: every singleton contrast on β ∈ [0, 40] exceeds F(39f + g)", held,
+                             f"exact zeros for s ∈ {{0, 1, 2, 3}}, interval cover for s ∈ {{1/2, 3/2, 5/2}} "
+                             f"({used} intervals)")])
 
 
 # --- Lemma 13 / Theorem 14 ----------------------------------------------------------------------------------------
 
-def check_gram(trials=200):
+def check_gram(trials=200) -> Passed:
     """Lemma 13 at M = 1 (G₁² ≤ 4 G₀ G₂) and (35) (0 ≤ O / m ≤ 1 − 1/N) for nonnegative path vectors (correlations ≥ 0)."""
     for _ in range(trials):
         n_paths, dim = RNG.randint(1, 4), RNG.randint(1, 4)

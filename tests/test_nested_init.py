@@ -161,7 +161,8 @@ def _arm_config(arm, width):
         head_dim=16, qk_norm=True, log2_lr=-8, seed=SEED, batch_seqs=8, tokens=8 * 16 * 2, micro_seqs=8,
         warmup_frac=0.1, final_lr_frac=0.1, betas=[0.9, 0.95], eps=1e-8, weight_decay=0.1,
         clip=None if arm == "engine" else 1.0, sp_init_std=0.02, mup_base_width=64,
-        trace_axes={"width": [64, 128], "depth": [1, 2]}, reference={"batch_seqs": 8, "tokens": 8 * 16 * 2},
+        trace_axes={"width": [64, 128], "depth": [1, 2]},
+        reference={"width": 64, "depth": 1, "batch_seqs": 8, "tokens": 8 * 16 * 2},
         eval_every=1, eval_tokens=16, final_eval_tokens=16, data_dir="data", compile=False, act_ckpt=False,
         parallel="ddp", ckpt_minutes=0, deterministic=True, engine_hold_betas=False, nodes=1, nested_init=True)
 

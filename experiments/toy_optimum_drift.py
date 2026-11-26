@@ -32,7 +32,7 @@ def make(arm, steps, width, lr, seed, data, tag="", extra=None):
     """The registered-design toy config of one run; the engine arm is unclipped, the others clip at 1."""
     c = co.config("registered", width, lr, seed, 0, 0, data)
     tokens = steps * co.BATCH * co.SEQ
-    c.update(arm=arm, tokens=tokens, reference={"batch_seqs": co.BATCH, "tokens": tokens},
+    c.update(arm=arm, tokens=tokens, reference={**c["reference"], "tokens": tokens},
              clip=None if arm == "engine" else 1.0, name=f"{arm}{tag}-T{steps}-d{width}-lr{lr:g}-s{seed}")
     c.update(extra or {})
     return c

@@ -74,8 +74,24 @@ def test_sweep_grid_and_reference():
     ]
     assert [r["log2_lr"] for r in curve] == [-9.5, -9, -8.5, -8, -7.5, -7, -6.5]
     assert all(
-        r["reference"] == {"batch_seqs": 256, "tokens": 2_100_000_000} for r in curve
+        r["reference"] == {"width": 512, "depth": 8, "batch_seqs": 256, "tokens": 2_100_000_000} for r in curve
     )
+
+
+@pytest.mark.parametrize("arch", sweep.ARCHS)
+def test_every_stage_reads_its_base_constants_at_the_p_build(arch):
+    """P tunes the base constants at the proxy, so its reference is its own build; every other stage's is the proxy's
+    shape, and T / XT, which transfer in batch and duration too, the whole P build."""
+    proxy = sweep.PROTOCOL["proxy"][arch]
+    tuning = sweep.base_config("medium", "P", arch, "engine", *proxy, 0.0, 1)
+    shape = ("width", "depth", *(("experts",) if arch == "deepseek" else ()))
+    built = {field: tuning[field] for field in (*shape, "batch_seqs", "tokens")}
+    assert tuning["reference"] == built
+    for stage in ("W", "L", "D", "X", "T", "XT"):
+        config = sweep.base_config("medium", stage, arch, "engine",
+                                   *(proxy if stage == "X" else sweep._shape(stage, arch, "medium")[0]), 0.0, 1)
+        own = {field: config[field] for field in ("batch_seqs", "tokens")}
+        assert config["reference"] == ({**built, **own} if stage in ("W", "L", "D", "X") else built), stage
 
 
 def test_tiny_grid_and_pack_decision(tmp_path):
@@ -124,7 +140,7 @@ def test_duration_parity_smoke_and_requeue_matrices(tmp_path):
         row for row in duration if row["arch"] == "llama" and row["arm"] == "engine"
     ]
     proxy = next(row for row in llama_engine if row["duration_factor"] == 1.0)
-    assert proxy["reference"] == {"batch_seqs": 128, "tokens": proxy["tokens"]}
+    assert proxy["reference"] == {field: proxy[field] for field in ("width", "depth", "batch_seqs", "tokens")}
     # every duration keeps the 1x proxy as its reference, so the engine's duration rule sees tokens / reference
     assert {
         (row["duration_factor"], row["tokens"] / row["reference"]["tokens"])
@@ -141,6 +157,7 @@ def test_duration_parity_smoke_and_requeue_matrices(tmp_path):
         row["head_dim"] == 16 and row["batch_seqs"] == 8 and row["micro_seqs"] == 4
         for row in smoke
     )
+    assert all(row["reference"] == {**sweep.trace_base(row), "batch_seqs": 8, "tokens": row["tokens"]} for row in smoke)
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])

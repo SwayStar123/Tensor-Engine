@@ -1,5 +1,6 @@
 """The trained reader's first step in the limit when the loss derivative vanishes at the LLN logits (balanced targets:
 one token twice with opposite targets), so the step is driven by the logits' r^-1/2 fluctuation."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import dataclasses
 import math
 from fractions import Fraction
@@ -31,7 +32,7 @@ def _graph(grown: bool = False) -> Graph:
     g = Graph()
     vocab, d, classes = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
     h = g.linear(g.input("tok", vocab), d, "E")
-    g.loss(g.linear(g.linear(h, d, "W") if grown else h, classes, "head"))
+    g.loss(g.linear(g.linear(h, d, "W") if grown else h, classes, "head"), CROSS_ENTROPY)
     return g
 
 

@@ -20,6 +20,7 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine.errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
                            Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
@@ -79,7 +80,7 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
             return self.linear(source.transpose(1, 2))
 
     traced = trace(Projection, lambda model: (torch.randn(2, model.linear.in_features, 5),),
-                   (4, 8), {"source": "BFT"})
+                   (4, 8), {"source": "BFT"}, objective=CROSS_ENTROPY)
     assert traced.graph.position_extents == {("source", 2): (5, Mono())}
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
@@ -174,7 +175,7 @@ def _selection_graph(index, between="tanh"):
     h = g.slice(h, (width,), "selected", position_index=(1, index))
     if between == "selected tanh":
         h = g.act(h, "tanh", name="act")
-    g.loss(g.linear(h, g.dim("classes"), "W_out"))
+    g.loss(g.linear(h, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -278,7 +279,7 @@ def test_a_feature_concat_of_parts_of_different_scale_is_refused():
     width = g.dim("width")
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     joined = g.concat([h, g.act(h, "tanh", name="act")], (g.dim("both"),), "both")
-    g.loss(g.linear(joined, g.dim("classes"), "W_out"))
+    g.loss(g.linear(joined, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     with pytest.raises(FirstStepRefused, match="concat.*feature parts of mean squares"):
         predict(g, ADAM, {"in": 8, "width": 8, "both": 16, "classes": 3}, {}, 2, 3)
 
@@ -296,7 +297,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
     scores = g.concat([s1, s2], (), "scores", along="positions")
     values = g.concat([v1, v2], (head,), "values", along="positions")
     attended = g.attend(g.softmax(scores, "probs", mask="none"), values, "attended")
-    g.loss(g.linear(attended, classes, "W_out"))
+    g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
     logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
@@ -325,7 +326,7 @@ def _keymasked_attention(mode, **keymask):
     masked = g.keymask(score, "masked", mode, **keymask)
     probs = g.softmax(masked, "probs", mask="none")
     attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
-    g.loss(g.linear(attended, classes, "W_out"))
+    g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -386,7 +387,7 @@ def test_scores_joined_along_keys_are_rejected():
     probs = g.softmax(g.concat(parts, (), "scores", along="positions"), "probs", mask="none")
     values = g.concat([g.linear(h, head, f"W_v{i}", zero_init=i == 1) for i in range(2)], (head,), "values",
                       along="positions")
-    g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"))
+    g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match=r"scores joined along keys from several parts"):
         predict(g, ADAM, {"positions": 4, "width": 8, "head": 4, "classes": 3}, {"width": 1}, 2, 4)
 
@@ -406,7 +407,8 @@ def _rectangular_attention(cap=False, query_extent=None, keys=6):
     if cap:
         scores = g.act(scores, "tanh", "capped")
     probs = g.softmax(scores, "probs", mask="none", key_count=count)
-    g.loss(g.linear(g.attend(probs, g.linear(memory, head, "W_v"), "attended", key_count=count), classes, "W_out"))
+    g.loss(g.linear(g.attend(probs, g.linear(memory, head, "W_v"), "attended", key_count=count), classes, "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -519,7 +521,7 @@ def test_first_step_runs_through_attention_layer_norm_and_an_activation():
     h = graph.residual(h, graph.linear(graph.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     u = graph.act(graph.linear(graph.norm(h, "ln_mlp", kind="layer"), d_ff, "W_up"), "relu", name="act")
     h = graph.residual(h, graph.linear(u, d, "W_down"), "res_mlp")
-    graph.loss(graph.linear(graph.norm(h, "ln_f", kind="layer"), vocab, "unembed"))
+    graph.loss(graph.linear(graph.norm(h, "ln_f", kind="layer"), vocab, "unembed"), CROSS_ENTROPY)
     base = {"vocab": 64, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     derivation = derive_for(graph, ADAM)
     torch.manual_seed(0)
@@ -718,7 +720,7 @@ def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=No
     logits = g.linear(x, classes, "W_out")
     if readout_scale != 1.0:
         logits = g.scale(logits, Mono(), "logits", base_factor=readout_scale)
-    g.loss(logits)
+    g.loss(logits, CROSS_ENTROPY)
     return g
 
 
@@ -1029,7 +1031,7 @@ def test_position_wise_ops_pass_the_score_classes_on(monkeypatch):
         probs = g.softmax(scores, "probs", mask="none", key_count=count)
         if drop:
             probs = g.dropout(probs, 0.1, name="dropped")
-        g.loss(g.linear(g.attend(probs, v, "attended", key_count=count), classes, "W_out"))
+        g.loss(g.linear(g.attend(probs, v, "attended", key_count=count), classes, "W_out"), CROSS_ENTROPY)
         return g
 
     def first_step(scale, drop):
@@ -1061,7 +1063,8 @@ def test_each_depth_instance_carries_its_own_score_classes():
     x = g.stream(g.input("x", width, encoding="dense"), "stream", depth=Mono.of(depth=1))
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
     attended = g.attend(g.softmax(scores, "probs", mask="none"), g.linear(x, head, "W_v"), "attended")
-    g.loss(g.linear(g.residual(x, g.linear(attended, width, "W_o"), "write", scale=Mono()), classes, "W_out"))
+    g.loss(g.linear(g.residual(x, g.linear(attended, width, "W_o"), "write", scale=Mono()), classes, "W_out"),
+           CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {"depth": 1, "width": 1}, {"stream": 2}))
     result = step_constants(model, ADAM, batch=4, seq_len=4, betas=DEFAULT_BETAS)
@@ -1088,7 +1091,7 @@ def test_scores_read_by_two_softmaxes_merge_without_row_moments():
         scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
         read = [g.linear(g.attend(g.softmax(scores, f"p{i}", mask="none", key_count=count), v, f"a{i}",
                                   key_count=count), classes, f"W_out{i}") for i in range(2)]
-        g.loss(g.add(*read, "summed"))
+        g.loss(g.add(*read, "summed"), CROSS_ENTROPY)
         return g
     assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4).stated
     with pytest.raises(DerivationError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
@@ -1244,7 +1247,7 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
             values = g.dim("values", width=1)
             dense = g.linear(g.input("y", width, encoding="dense"), values, "W_v2")
             logits = g.add(logits, g.linear(g.attend(probs, dense, "attended2"), classes, "W_out2"), "sum")
-        g.loss(logits)
+        g.loss(logits, CROSS_ENTROPY)
         return g
     seen = []
 
@@ -1273,7 +1276,8 @@ def test_an_elementwise_map_of_the_scores_drops_the_softmax_row_structure():
     x = g.input("x", width, encoding="dense")
     q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
     capped = g.act(g.contract(q, k, over=head, name="scores"), "tanh", "capped")
-    g.loss(g.linear(g.attend(g.softmax(capped, "probs", mask="causal"), v, "attended"), classes, "W_out"))
+    g.loss(g.linear(g.attend(g.softmax(capped, "probs", mask="causal"), v, "attended"), classes, "W_out"),
+           CROSS_ENTROPY)
     from tensor_engine.primitives.contract import INDEPENDENT_ROWS
     from tensor_engine.primitives.softmax import SCORE_ROWS
     result = predict(g, ADAM, ATTENTION_BASE, {}, 4, 4)
@@ -1363,7 +1367,8 @@ def test_auxiliary_stats_keep_the_source_position_extent():
         base_init={},
         unit=True,
     )
-    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset())
+    # a lerp reads the population gradient: its law and seed
+    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), law="cross_entropy", loss_seed=1.0)
     within = equicorrelated(5, 0.25)
     across = np.full((5, 5), 0.1)
     source_uses = Uses(within, across)
@@ -2139,7 +2144,7 @@ def test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics():
     graph = Graph()
     feats, d, out = graph.dim("feats"), graph.dim("d", width=1), graph.dim("out")
     h = graph.act(graph.linear(graph.input("f", feats, encoding="dense"), d, "W"), "relu", name="a")
-    graph.loss(graph.linear(graph.bias(h, "b", zero_init=False), out, "head"))
+    graph.loss(graph.linear(graph.bias(h, "b", zero_init=False), out, "head"), CROSS_ENTROPY)
     d_ = derive_for(graph, ADAM)
     torch.manual_seed(0)
     feats, width = 256, 1 << 15
@@ -2282,7 +2287,7 @@ def _head(g):
 def _offset_graph():
     g = Graph()
     vocab, d, h = _head(g)
-    g.loss(g.linear(g.offset(h, "off", value=0.7), vocab, "out"))
+    g.loss(g.linear(g.offset(h, "off", value=0.7), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
@@ -2290,17 +2295,17 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     g = Graph()
     vocab, d, h = _head(g)
     centred = g.norm(h, "layer", kind="layer", eps=0.25)
-    g.loss(g.linear(centred, vocab, "out"))
+    g.loss(g.linear(centred, vocab, "out"), CROSS_ENTROPY)
     result = predict(g, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
     rms_graph = Graph()
     vocab, d, h = _head(rms_graph)
     rms = rms_graph.norm(h, "layer", kind="rms", eps=0.25)
-    rms_graph.loss(rms_graph.linear(rms, vocab, "out"))
+    rms_graph.loss(rms_graph.linear(rms, vocab, "out"), CROSS_ENTROPY)
     rms_result = predict(rms_graph, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
     no_eps_graph = Graph()
     vocab, d, h = _head(no_eps_graph)
     no_eps = no_eps_graph.norm(h, "layer", kind="layer", eps=0.0)
-    no_eps_graph.loss(no_eps_graph.linear(no_eps, vocab, "out"))
+    no_eps_graph.loss(no_eps_graph.linear(no_eps, vocab, "out"), CROSS_ENTROPY)
     no_eps_result = predict(no_eps_graph, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
     gain = result.params[("layer", 0)].gain
     assert gain != pytest.approx(rms_result.params[("layer", 0)].gain)
@@ -2355,7 +2360,7 @@ def test_norm_prediction_includes_epsilon_and_layer_centring(kind):
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, kind=kind, eps=4.0)
-    graph.loss(output)
+    graph.loss(output, CROSS_ENTROPY)
     model = GraphModel(graph, None, {}, Shape({"d": 8}, {"width": 1.0}, {}))
     x = torch.randn(2000, 1, 8, generator=torch.Generator().manual_seed(42))
     if kind != "layer":
@@ -2377,7 +2382,7 @@ def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execu
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, default_eps=True)
-    graph.loss(output)
+    graph.loss(output, CROSS_ENTROPY)
     model = GraphModel(graph, None, {}, Shape({"d": 4}, {"width": 1.0}, {})).double()
     x = torch.full((1, 1, 4), 1e-5, dtype=torch.float64)
     executed = model(None, inputs={"x": x})[0][0].square().mean().sqrt()
@@ -2393,7 +2398,7 @@ def test_l2_prediction_matches_torch_across_dimensions_and_epsilon(dimensions, e
     graph = Graph()
     dims = tuple(graph.dim(f"d{i}", width=1) for i in range(len(dimensions)))
     output = graph.norm(graph.input("x", dims), "norm", gain=False, kind="l2", eps=eps)
-    graph.loss(output)
+    graph.loss(output, CROSS_ENTROPY)
     shape = Shape({d.name: size for d, size in zip(dims, dimensions)}, {"width": 1.0}, {})
     model = GraphModel(graph, None, {}, shape).double()
     x = torch.ones((1, 1, *dimensions), dtype=torch.float64)
@@ -2417,7 +2422,7 @@ def test_layer_norm_states_its_centring_assumption(source):
     else:
         x = graph.norm(x, "first", gain=False, kind="layer", eps=0.0)
     output = graph.norm(x, "norm", gain=False, kind="layer", eps=4.0)
-    graph.loss(output)
+    graph.loss(output, CROSS_ENTROPY)
     stated = PRIMITIVES["norm"].stated(output.producer)
     assumption = next(item for item in stated if item.name == "LayerNorm uncorrelated coordinates")
     assert "sum_{i != j} E[x_i x_j] = 0" in assumption.statement      # what `centred_mean_square` needs
@@ -2474,7 +2479,7 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
 def _dropout_graph():
     g = Graph()
     vocab, d, h = _head(g)
-    g.loss(g.linear(g.dropout(h, 0.3, name="drop"), vocab, "out"))
+    g.loss(g.linear(g.dropout(h, 0.3, name="drop"), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
@@ -2482,14 +2487,14 @@ def _expand_graph():
     g = Graph()
     vocab, d, n, c = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("c", width=1)
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
-    g.loss(g.linear(g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex", new=(0,)), vocab, "out"))
+    g.loss(g.linear(g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex", new=(0,)), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
 def _lerp_graph():
     g = Graph()
     vocab, d, h = _head(g)
-    g.loss(g.linear(g.lerp(h, g.linear(h, d, "W_b"), "lp", "w_lerp", dims=(d,)), vocab, "out"))
+    g.loss(g.linear(g.lerp(h, g.linear(h, d, "W_b"), "lp", "w_lerp", dims=(d,)), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
@@ -2500,14 +2505,14 @@ def _mix_graph():
     vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n", width=1), g.dim("m", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     y = g.mix(g.act(g.linear(x, n, "W_w"), "sigmoid", name="weights"), g.linear(x, (n, m), "W_v"), n, "mix")
-    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
 def _shortconv_graph():
     g = Graph()
     vocab, d, h = _head(g)
-    g.loss(g.linear(g.shortconv(h, g.dim("kernel"), "sc"), vocab, "out"))
+    g.loss(g.linear(g.shortconv(h, g.dim("kernel"), "sc"), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
@@ -2703,7 +2708,7 @@ def _chain(cut=False, detached=False):
     if detached:
         pre.producer.attrs["parameter_detached"] = True
     h = g.act(pre, "tanh", "h")
-    g.loss(g.linear(g.stop_gradient(h, "cut") if cut else h, g.dim("out"), "W_out"))
+    g.loss(g.linear(g.stop_gradient(h, "cut") if cut else h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2712,14 +2717,15 @@ def _expanded():
     g = Graph()
     n = g.dim("n", width=1)
     x = g.expand(g.linear(g.input("tok", g.dim("vocab")), n, "E"), (g.dim("copies", width=1), n), "x_c", new=(0,))
-    g.loss(g.linear(g.act(x, "tanh", "t"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.act(x, "tanh", "t"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
 def _rotated():
     g = Graph()
     hd = g.dim("hd", width=1)
-    g.loss(g.linear(g.rope(g.linear(g.input("x", g.dim("in")), hd, "W_q"), "q_rope", over=hd), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.rope(g.linear(g.input("x", g.dim("in")), hd, "W_q"), "q_rope", over=hd), g.dim("out"), "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -2727,7 +2733,7 @@ def _convolved():
     g = Graph(seq=Mono.of(width=0))
     d = g.dim("d", width=1)
     g.loss(g.linear(g.shortconv(g.linear(g.input("x", g.dim("in")), d, "W_in"), g.dim("kernel", base_size=3), "conv"),
-                    g.dim("out"), "W_out"))
+                    g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2735,7 +2741,8 @@ def _mixed():
     g = Graph()
     n, d = g.dim("n"), g.dim("d", width=1)
     x = g.input("x", d)
-    g.loss(g.linear(g.mix(g.linear(x, n, "W_w"), g.linear(x, (n, d), "W_v"), n, "mixed"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.mix(g.linear(x, n, "W_w"), g.linear(x, (n, d), "W_v"), n, "mixed"), g.dim("out"), "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -2817,7 +2824,7 @@ def _self_attention_on_input():
     width, head = g.dim("width", width=1), g.dim("head", width=1)
     x = g.input("x", width, encoding="dense")
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
-    g.loss(g.attend(g.softmax(scores, "probs", mask="causal"), x, "attended"))
+    g.loss(g.attend(g.softmax(scores, "probs", mask="causal"), x, "attended"), CROSS_ENTROPY)
     return g
 
 
@@ -2828,7 +2835,7 @@ def _tanh_stack(layers):
     h = g.input("x", g.dim("in"), encoding="dense")
     for i in range(1, layers + 1):
         h = g.act(g.linear(h, width, f"W_{i}"), "tanh", f"h{i}")
-    g.loss(h)
+    g.loss(h, CROSS_ENTROPY)
     return g
 
 
@@ -2855,9 +2862,10 @@ def _contract_head(readout=False):
     head = g.dim("head", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
     if readout:
-        g.loss(g.linear(x, g.dim("out"), "W_out"))
+        g.loss(g.linear(x, g.dim("out"), "W_out"), CROSS_ENTROPY)
         return g
-    g.loss(g.act(g.contract(g.linear(x, head, "W_a"), g.linear(x, head, "W_b"), over=head, name="s"), "tanh", "t"))
+    g.loss(g.act(g.contract(g.linear(x, head, "W_a"), g.linear(x, head, "W_b"), over=head, name="s"), "tanh", "t"),
+           CROSS_ENTROPY)
     return g
 
 

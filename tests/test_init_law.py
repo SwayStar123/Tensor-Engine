@@ -11,6 +11,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
+from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
 from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
@@ -225,7 +226,7 @@ def _module_checks(init_law, seeds, edit=lambda rules: rules):
     d = derive(traced.graph)
     checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)), ADAM, ratios=(4, 8, 16),
                                          seeds=seeds, init_law=init_law)
-    stepped = {(q, name) for q in ("step", "own", "eps", "decay", "signal", "init") for name in d.params
+    stepped = {(q, name) for q in ("step", "own", "update", "eps", "decay", "signal", "init") for name in d.params
                if name in traced.graph.params}
     assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")} | stepped  # and input
     return checks["width"]
@@ -325,7 +326,7 @@ def _hidden_only():
     g = Graph()
     d = g.dim("d", width=1)
     h = g.norm(g.linear(g.input("x", d), d, "W1"), "ln")
-    g.loss(g.linear(g.act(h, "relu"), d, "W2"))
+    g.loss(g.linear(g.act(h, "relu"), d, "W2"), CROSS_ENTROPY)
     return g
 
 

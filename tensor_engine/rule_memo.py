@@ -70,12 +70,13 @@ class _Unkeyable(TypeError):
     def __init__(self, value):
         self.value, self.current, self.path = value, value, []
 
-    def within(self, container, items):
-        """This error, one level out: ``items`` are ``container``'s (step, item) pairs, one of them the failing one."""
+    def within(self, container, items) -> _Unkeyable:
+        """This error one level out, as a new one: ``items`` are ``container``'s (step, item) pairs, one failing."""
+        error = _Unkeyable(self.value)
         # "[?]": a field read back as a new object (a property building it per access) is not found by identity
-        self.path.append(next((step for step, item in items if item is self.current), "[?]"))
-        self.current = container
-        return self
+        error.path = [*self.path, next((step for step, item in items if item is self.current), "[?]")]
+        error.current = container
+        return error
 
     def __str__(self):
         field = "assumptions" + "".join(reversed(self.path))

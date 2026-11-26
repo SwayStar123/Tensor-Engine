@@ -134,6 +134,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..exponents import Mono
+from ..objectives import law as objective_law
+from ..objectives import seed as objective_seed
 from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS
 from . import act_lower
@@ -1180,7 +1182,11 @@ def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str
 
 # ----- backward (init) ----------------------------------------------------------------------------------------
 
-def _loss_gradient(t, fwd, cfg: Config):
+def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono):
+    """The cross-entropy gradient's per-entry reading, times its objective's seed (`objectives.seed`, one at the
+    base); another law has none."""
+    if law != "cross_entropy":
+        return Unavailable(f"loss gradient: law {law!r} has no reading")
     logits = fwd[t.name]
     if isinstance(logits, Unavailable):
         return Unavailable(f"loss gradient: {logits.reason}")
@@ -1190,9 +1196,10 @@ def _loss_gradient(t, fwd, cfg: Config):
     v = cfg.size(t.dims)
     vi = v.inv()
     one_minus = Q(sub(ONE_E, vi.e))
-    return _reading(vi * one_minus, None, "deterministic", ("cross_entropy_uniform_gradient",),
+    reduced = Q(ONE_E, seed)
+    return _reading(vi * one_minus * reduced * reduced, None, "deterministic", ("cross_entropy_uniform_gradient",),
                     ("vanishing_logits",),
-                    abs_=vi * one_minus * C(2), exact=True)
+                    abs_=vi * one_minus * C(2) * reduced, exact=True)
 
 
 def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=None):
@@ -1418,7 +1425,9 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
         if op.param is not None:
             occurrences += (op.param.name,)
         forward_occurrences[op.output.name] = occurrences
-    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg) for t in graph.loss_inputs}
+    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg, objective_law(graph, t),
+                                                                    objective_seed(graph, t))
+                                               for t in graph.loss_inputs}
     parts: dict[str, list] = {}
     for op in reversed(graph.ops):
         if op.output.name not in out:
@@ -1845,7 +1854,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
             gaussian_abs = C(2).sqrt() * Q(inv(sqrt(PI)))
             factor = q_sub(C(1), C(bound.derivative_lipschitz) * gaussian_abs * tau)
-            assert factor is not None
+            if factor is None:
+                t.reason = f"the Taylor remainder of the shift is not comparable to its first-order term ({p})"
+                return
             side.append(Entry(f"{t.target} side: 1 - S2 sqrt(2/pi) c sqrt(E u^2) > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
             mean = shift_exp.sgd_expectation_bound(
@@ -1894,9 +1905,10 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
             factor = q_sub(moment * C(bound.derivative_sup).inv(),
                            C(bound.derivative_lipschitz) * shift.scale(Fraction(1, 2)))
-            assert factor is not None
+            if factor is None:
+                t.reason = f"the Taylor remainder of the shift is not comparable to its first-order term ({p})"
+                return
             bracket = q_sub(k * u.abs * factor, C(0) if eps is None else eps)
-            assert bracket is not None
             side.append(Entry(f"{t.target} side: E[F'(s)^2] / sup F' - S2 k eta / 2 > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
             signal = k * u.abs * factor
@@ -1908,10 +1920,11 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             moment = Q(gauss(act_lower.MOMENTS[chain[0]][1], pre.ms.e))              # E F'(s)^2
             bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
             factor = q_sub(moment * C(sup1).inv(), C(low) * C(s2nd).scale(Fraction(1, 2)))
-            assert factor is not None
+            if factor is None:
+                t.reason = f"the Taylor remainder of the shift is not comparable to its first-order term ({p})"
+                return
             signal = k * u.abs * factor
             bracket = q_sub(signal, C(0) if eps is None else eps)
-            assert bracket is not None
             what_side = "k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps > 0 (Adam step 1 sign-like where the entries matter)"
         else:
             signal = k * u.abs * a_x

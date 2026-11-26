@@ -20,6 +20,7 @@ import torch
 from experiments.precision_emulation import recursive_sum, relative_rms_error
 from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
                                        TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
 from tensor_engine.exponents import ONE, mono_max
@@ -103,7 +104,7 @@ def reductions() -> Graph:
     width = g.dim("width", width=1)
     h = g.linear(x, width, "W_in")
     g.loss(g.linear(g.feature_reduce(h, width, g.dim("one", base_size=1), "mean", "mean", (2,), True),
-                    g.dim("out"), "W_mean"))
+                    g.dim("out"), "W_mean"), CROSS_ENTROPY)
     return g
 
 
@@ -115,7 +116,7 @@ def pooled() -> Graph:
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
     logits = g.linear(g.input("x_z", g.dim("in_z"), encoding="dense"), d, "W_z")
     pool = g.pool(g.linear(h, d, "W_v"), logits, g.dim("block", compression=1), "pooled")
-    g.loss(g.linear(pool, g.dim("out"), "W_out"))
+    g.loss(g.linear(pool, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -149,7 +150,7 @@ def sink_attention() -> Graph:
     q, k, v = (g.linear(h, (heads, hd), name) for name in ("W_q", "W_k", "W_v"))
     scores = g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",))
     probs = g.sink_softmax(scores, "probs", sink="sink", mask="causal")
-    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -971,7 +972,7 @@ def test_traced_weight_gradient_counts_each_position_once():
     """On a traced model a use's ``uses`` is the measured batch x positions count (`frontend.parameter_uses`), and P_eff
     (``positions``) is not counted again: every weight gradient sums over B x seq terms, for a hand graph too."""
     traced = trace(_Positions, lambda m: (torch.randn(2, m.seq, 32),), None, {"x": "BTF"},
-                   axes={"width": (32, 64), "seq": (8, 16)})
+                   axes={"width": (32, 64), "seq": (8, 16)}, objective=CROSS_ENTROPY)
     d = derive(traced.graph)
     gradients = {op.output.name: s for op in traced.graph.ops for s in of(op).accumulations(op, d)
                  if s.what == "weight gradient"}
@@ -995,7 +996,7 @@ def test_a_linear_use_reads_its_own_output_gradient():
     d = g.dim("d", width=1)
     y = g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), d, "W")
     y.producer.attrs["parameter_detached"] = True
-    g.loss(g.linear(y, d, "W_out"))
+    g.loss(g.linear(y, d, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert d.params["W"].mu is None and d.grad["W"] is not None
     op = next(op for op in d.graph.ops if op.output.name == "W")
@@ -1009,7 +1010,7 @@ def _per_sequence_lookups():
     d = g.dim("d", width=1)
     x = g.add(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"),
               g.linear(g.input("positions", g.dim("ctx", seq=1), encoding="position_index"), d, "pos_embed"), "x")
-    g.loss(g.linear(x, g.dim("out"), "W_out"))
+    g.loss(g.linear(x, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
