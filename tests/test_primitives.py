@@ -16,7 +16,8 @@ from tensor_engine.rulelang import DIRECTIONS
 from tensor_engine.model_zoo import models as M
 from tests.models_pretrained import pretrained_mlp
 
-REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity")
+REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity", "run",
+            "predict")
 
 
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
@@ -26,8 +27,6 @@ def test_every_primitive_defines_the_required_rules(kind):
     for name in REQUIRED:
         assert primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not \
             getattr(Primitive, name), f"{kind} does not define {name}"
-    if primitive.executed:
-        assert type(primitive).predict is not Primitive.predict, f"{kind} runs but predicts no init RMS"
     assert primitive.stream_role in (None, "start", "update")
 
 

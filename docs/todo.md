@@ -478,6 +478,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
   `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
   test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
+  The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
+  5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
@@ -515,6 +517,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- `codegen.init_` redraws an embedding's padding_idx row (torch keeps it at zero; liveness's `stops` cut freezes it).
 - **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver, each analysis a domain; migrate
   index maps and vanishing order first (a `Jet` through forward and the executed pullback, replacing
   `Act.vanishing_order`'s float grid of zeros and slopes): a top distinct from "all read", sound transfer through

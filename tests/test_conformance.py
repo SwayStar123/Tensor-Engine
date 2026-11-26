@@ -46,6 +46,7 @@ from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
+from tests import bands
 from tests.cached import cache, copied
 from tests.conftest import is_slow
 from tests.known_misses import listed
@@ -246,14 +247,19 @@ def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
     assert checks and off(checks, MLP_SIZES) == []
 
 
-def _gain_slope(tied: bool) -> float:
-    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip`: 0 where W is independent of
-    its input (the CLT reading at W's fan-in scale), positive where the input is built from W's own entries."""
+GAIN_SEEDS = 40     # the slope's seed spread (sd ~0.3 per seed at 4 seeds) brings its t-margin to the size of MLP_SIZES
+
+
+def _gain_slope(tied: bool) -> tuple[float, float]:
+    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip` and its t-margin (two
+    tests per caller, the two slopes' standard errors combined): 0 where W is independent of its input (the CLT
+    reading at W's fan-in scale), positive where the input is built from W's own entries."""
     from tensor_engine.model_zoo.models import tied_roundtrip
     checks = {c.name: c for c in conformance(tied_roundtrip(tied), ADAM, "width", ratios=(2, 8, 32),
-                                             base={"in": 8, "hidden": 32, "code": 8}, batch=1, seq=1, seeds=4)
+                                             base={"in": 8, "hidden": 32, "code": 8}, batch=1, seq=1, seeds=GAIN_SEEDS)
               if c.quantity == "forward"}
-    return checks["Wf"].measured - checks["a_detached"].measured
+    wf, base = checks["Wf"], checks["a_detached"]
+    return wf.measured - base.measured, bands.t(GAIN_SEEDS - 1, tests=2) * math.hypot(wf.se, base.se)
 
 
 def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading():
@@ -264,8 +270,9 @@ def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading
     from tensor_engine.model_zoo.models import tied_roundtrip
     assert VANISHING_Z_DOT in derive_for(tied_roundtrip(True), ADAM).stated
     assert VANISHING_Z_DOT not in derive_for(tied_roundtrip(False), ADAM).stated
-    tied, untied = _gain_slope(True), _gain_slope(False)
-    assert abs(untied) < MLP_SIZES and tied - untied > 0.5 - MLP_SIZES, (tied, untied)
+    (tied, tied_margin), (untied, untied_margin) = _gain_slope(True), _gain_slope(False)
+    assert abs(untied) < MLP_SIZES + untied_margin, (untied, untied_margin)
+    assert tied - untied > 0.5 - MLP_SIZES - math.hypot(tied_margin, untied_margin), (tied, untied)
 
 
 def _stream_read(read: str, crossed: bool) -> Graph:
@@ -300,7 +307,7 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
         b = next(op for op in d.graph.ops if op.output.name == "B")
         (check,) = (c for c in conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8),
                                            base={"vocab": 16, "d_model": 64, "code": 8},
-                                           base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=3)
+                                           base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=MLP_SEEDS)
                     if (c.quantity, c.name) == ("forward", "B"))
         facts = measurable.analyse(d.graph)
         stated = VANISHING_Z_DOT in measurable.stated(b, facts) and VANISHING_Z_DOT in d.stated
@@ -309,7 +316,7 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
     assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
     assert start[2].engine == update[2].engine and all(c.measured < c.engine + MLP_SIZES for c in (start[2], update[2]))
     assert crossed or start[2].measured == update[2].measured
-    assert abs(control[2].measured - control[2].engine) < MLP_SIZES, control[2]
+    assert control[2].failure(MLP_SIZES, 1 - LEVEL) is None, control[2]       # the allowance plus the seeds' t-margin
 
 
 class _ConstantMiddle(nn.Module):
@@ -1642,7 +1649,7 @@ def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_readin
     assert all(("grad", name) not in found for found in marked.values() for name in "CA")
 
 
-@pytest.mark.parametrize("step", [0, -1, True, 1.5])
+@pytest.mark.parametrize("step", [0, -1, True, 1.5, (), (3, 1), (1, 1), (1, True)])
 def test_measure_rejects_invalid_selected_steps(step):
     with pytest.raises(ValueError, match="positive integer selected step"):
         validate.measure(mlp(), ADAM, "width", **MLP, base_depth={}, step=step)
@@ -1694,7 +1701,7 @@ class _DrawingOptimizer(validate.EngineOptimizer):
 
 @pytest.mark.parametrize("kind", ["dropout", "keymask", "norm ball", "drawing step"])
 def test_one_run_measures_every_selected_step_as_a_run_per_step(kind, monkeypatch):
-    """`validate.measure_steps` at steps 1 and 3 equals `measure` at each, exactly, where the passes draw dropout masks
+    """`validate.measure` at steps (1, 3) equals it at each step, exactly, where the passes draw dropout masks
     or top-k selections, the after-step forward renormalises a norm ball's columns, or the update draws from the RNG
     (a measured update leaves the parameters and the RNG as an unmeasured one)."""
     if kind == "norm ball":
@@ -1707,9 +1714,38 @@ def test_one_run_measures_every_selected_step_as_a_run_per_step(kind, monkeypatc
         monkeypatch.setattr(validate, "EngineOptimizer", _DrawingOptimizer)
     graph = validate.at_measurement(graph, kwargs["base"], {}, batch=kwargs["batch"], seq=kwargs["seq"])
     run = dict(kwargs, base_depth={}, seeds=2, derivation=derive_for(graph, ADAM))
-    together = validate.measure_steps(graph, ADAM, "width", (1, 2), **run, steps=(1, 3))
+    together = validate.measure(graph, ADAM, "width", (1, 2), **run, step=(1, 3))
     for step in (1, 3):
         assert repr(together[step][2:]) == repr(validate.measure(graph, ADAM, "width", (1, 2), **run, step=step)[2:])
+
+
+class _ThirdStepFails(validate.EngineOptimizer):
+    """An update that raises at its third step."""
+
+    def step(self):
+        self.taken = getattr(self, "taken", 0) + 1
+        if self.taken == 3:
+            raise RuntimeError("third step")
+        super().step()
+
+
+@pytest.mark.parametrize("first_fails", [False, True])
+def test_one_run_raises_a_later_steps_error_after_the_earlier_steps_null_check(first_fails, monkeypatch):
+    """An error at step 3 surfaces after step 1's float64 null check (`_cancellations`) runs and only if that passes,
+    as separate runs raise them."""
+    real, checked = validate._cancellations, []
+
+    def cancellations(residues, seeds, run, remeasure, nulls):
+        checked.append(run[2])
+        if first_fails:
+            raise ValueError("step 1's null check")
+        return real(residues, seeds, run, remeasure, nulls)
+
+    monkeypatch.setattr(validate, "EngineOptimizer", _ThirdStepFails)
+    monkeypatch.setattr(validate, "_cancellations", cancellations)
+    with pytest.raises(ValueError if first_fails else RuntimeError, match="null check" if first_fails else "third"):
+        validate.measure(mlp(), ADAM, "width", (1, 2), MLP["base"], {}, batch=1, seq=1, seeds=2, step=(1, 3))
+    assert checked == [1]
 
 
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------

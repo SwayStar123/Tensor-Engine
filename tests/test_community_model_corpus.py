@@ -499,7 +499,7 @@ def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
     bias = "model.transformer.h.0.attn.c_attn.bias"
     live = module.live()
     third = live.params[f"{bias}__0"].numel() // 3
-    assert live.proved(f"{bias}__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
+    assert (~live.params[f"{bias}__0"]).nonzero().flatten().tolist() == list(range(third, 2 * third))
     found = validate.dense_gradient_support(module, seeds=3)
     assert bias in found.refuted and found.failures[bias].endswith("assumes: exact cancellation")
 
@@ -523,13 +523,14 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     assert aliases[head_name] is embedding
     assert traced.engine_name(head_name) == traced.engine_name(embedding_name) == embedding_name
     traced.init_(model, rules, scale)
-    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases)
     assert [group["name"] for group in groups] == list(parameters)
     for group in groups:
         (parameter,) = group["params"]
         assert parameter is parameters[group["name"]]
     generated = codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                                 premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales)
+                                 premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
+                                 reference=traced.bases)
     assert [group["name"] for group in generated.groups] == list(parameters)
     traced.apply_multipliers(model, rules, scale)
 

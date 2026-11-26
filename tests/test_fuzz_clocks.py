@@ -15,6 +15,7 @@ from tensor_engine import SGD, Chain, Mono
 from tensor_engine.calculus import Elementwise
 from tensor_engine.sde import NO_ISO_HORIZON_FAMILY
 from tensor_engine.torch_optim import EngineOptimizer
+from tests import bands
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -26,7 +27,7 @@ QUADRATICS = (*clocks.FAMILIES.values(), Quadratic(scaling="offset"))
 def test_the_quadratic_meets_the_stated_constants(quad, tokens_ratio):
     """A1 ||H d||_1 <= L ||d||_inf, A3 ||grad f||_1 >= mu f on the ball ||x||_inf <= ||x0||_inf (A3 is global in the
     paper; mu here only holds on that ball), A2 ||x||_1 <= rho ||x||_2, and A4 E||xi||_2^2 = sigma*^2 / B, the last by
-    Monte Carlo within 4 standard errors of its own sample."""
+    Monte Carlo within the band of its own sample."""
     c = clocks.constants(quad, tokens_ratio)
     h = quad.curvature(tokens_ratio).expand(quad.shape).flatten()
     radius = float(quad.offset(tokens_ratio).abs().max())
@@ -39,7 +40,7 @@ def test_the_quadratic_meets_the_stated_constants(quad, tokens_ratio):
     assert (d.abs().sum(1) <= c.rho * d.norm(dim=1) * (1 + 1e-12)).all()
     for batch in (1, 4):
         squares = quad.noise(generator, 20000, batch).flatten(1).square().sum(1)
-        error = 4 * float(squares.std()) / math.sqrt(len(squares))
+        error = bands.mean(squares.numpy(), tests=2)
         assert float(squares.mean()) == pytest.approx(c.sigma_star ** 2 / batch, abs=error)
 
 

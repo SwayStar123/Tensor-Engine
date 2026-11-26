@@ -36,6 +36,7 @@ from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_CLAIMS_SPREAD, ATTE
                                   ATTEND_RANDOM_WEIGHTS, ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL,
                                   RESIDUAL_CLAIMS_LAST_MATRIX, RESIDUAL_CLAIMS_REAL, RESIDUAL_DEPTH_SUMS,
                                   RESIDUAL_STACK_FORWARD_REAL, FORCED_RESPONSE_EXACT, FORCED_RESPONSE_NEAR_IDENTITY)
+from tests import bands
 
 D = torch.float64
 ROOT = Path(__file__).resolve().parent.parent
@@ -179,17 +180,19 @@ def test_attend_random_weights_forward(mean, score_sd):
     p = probs(s)
     z = attend(p, v)
     q = T - 1                                                      # the last query attends to every key
-    qz = ms(z[:, q]).mean().item()                                  # E ms Z (mean over draws and features)
-    e_sum_p2 = p[:, q].pow(2).sum(-1).mean().item()
+    ms_z = ms(z[:, q])                                              # per draw: ms Z over the features
+    sum_p2 = p[:, q].pow(2).sum(-1)
+    qz, e_sum_p2 = ms_z.mean().item(), sum_p2.mean().item()         # E ms Z over the draws
     qm, qv = mean ** 2, mean ** 2 + sd ** 2
     qw = e_sum_p2 / T
     bound_chain = qm + qv * e_sum_p2
     engine = T ** 2 * qw * qm + T * qw * qv                         # AttendClaims' forward bound with K = 1
-    tol = 1 + 6 * math.sqrt(2.0 / (B * d))                          # Monte Carlo error of E z^2 over B d entries
-    assert qz <= bound_chain * tol
+    # the B draws are independent: E z^2 - bound is the mean of the per-draw ms Z - qv sum P^2 - qm (paired with sum P^2)
+    assert qz - bound_chain <= bands.mean((ms_z - qv * sum_p2).numpy(), tests=2)
     assert bound_chain <= engine * (1 + 1e-12)                      # since T E sum P^2 >= 1
     if mean == 0.0:                                                 # exact for mean-zero independent values
-        assert qz == pytest.approx(sd ** 2 * e_sum_p2, rel=6 * math.sqrt(2.0 / (B * d)))
+        band = bands.ratio(ms_z.numpy(), sum_p2.numpy(), sd ** 2, tests=2)    # the paired ratio E ms Z / E sum P^2 against sigma^2
+        assert qz == pytest.approx(sd ** 2 * e_sum_p2, abs=band * e_sum_p2)
 
 
 def test_attend_change_channels_independent():
@@ -268,7 +271,7 @@ def test_attend_linear_values_gram_and_exact_second_moment(kind):
     cov = torch.einsum("bkj,blj->kl", v, v) / (B * d)
     tol = 8 * kv ** 2 * n * math.sqrt(2.0 / (B * d))
     assert (cov - kv ** 2 * gram).abs().max() < tol
-    assert cov.diagonal().mean().item() == pytest.approx(kv ** 2 * n, rel=0.02)
+    assert cov.diagonal().mean().item() == pytest.approx(kv ** 2 * n, rel=bands.second_moment_rel(B * d, 3, tests=2))
     # the weights: softmax of scores independent of W (scores from their own draws), spread attention
     s = torch.randn(B, T, T, dtype=D, generator=g) * 0.8
     p = probs(s)
@@ -277,7 +280,8 @@ def test_attend_linear_values_gram_and_exact_second_moment(kind):
     lhs = z_out.pow(2).mean().item()
     epp = torch.einsum("bk,bl->kl", p[:, q], p[:, q]) / B                # E[P_k P_k']
     rhs = (epp * kv ** 2 * gram).sum().item()                            # exact identity, sd^2 = 1
-    assert lhs == pytest.approx(rhs, rel=0.04)
+    var = kv ** 2 * torch.einsum("bk,kl,bl->b", p[:, q], gram, p[:, q])  # Var(z_out | p) per draw
+    assert lhs == pytest.approx(rhs, abs=bands.mean((z_out.pow(2).mean(-1) - var).numpy(), tests=2))
     # the P-weighted off-diagonal mass relative to the second moment: the engine's common part qm / qv
     off = epp * (1 - torch.eye(T, dtype=D))
     common = (off * kv ** 2 * gram).sum().item() / (kv ** 2 * n)
@@ -371,8 +375,8 @@ def test_residual_stack_is_torch_ops_residual():
 
 
 def _cross(a, b):
-    """E cross(a, b) = E (sum_i a_i b_i)/n over the draws (leading dim)."""
-    return (a * b).mean(-1).mean(0)
+    """cross(a, b) = (sum_i a_i b_i) / n per draw (leading dim)."""
+    return (a * b).mean(-1)
 
 
 def test_residual_forward_and_orthogonality_at_init():
@@ -383,18 +387,20 @@ def test_residual_forward_and_orthogonality_at_init():
     x0 = torch.randn(1, n, dtype=D, generator=g).expand(B, n)             # a fixed start (any law works)
     weights = [torch.randn(B, n, n, dtype=D, generator=g) for _ in range(L)]
     branches, streams, z = _stack(x0, weights, factor, n)
-    scale = max(ms(b).mean().item() for b in branches)
-    err = 6 / math.sqrt(B * n)
+    tests = L + L * (L - 1) // 2 + 2                                      # the cross bands below, then the two means
     for l in range(L):
-        assert abs(_cross(x0, branches[l]).item()) < err * scale ** 0.5 * x0.pow(2).mean().sqrt().item() * 4
+        cross = _cross(x0, branches[l])                                   # B independent draws, mean zero
+        assert abs(cross.mean().item()) < bands.mean(cross.numpy(), tests)
         for l2 in range(l + 1, L):
-            assert abs(_cross(branches[l], branches[l2]).item()) < err * scale * 4
+            cross = _cross(branches[l], branches[l2])
+            assert abs(cross.mean().item()) < bands.mean(cross.numpy(), tests)
     lhs = ms(z).mean().item()
     rhs = ms(x0).mean().item() + factor ** 2 * sum(ms(b).mean().item() for b in branches)
-    assert lhs == pytest.approx(rhs, rel=1e-2)
+    cross = ms(z) - ms(x0) - factor ** 2 * sum(ms(b) for b in branches)      # zero-mean cross terms, one per draw
+    assert lhs == pytest.approx(rhs, abs=bands.mean(cross.numpy(), tests))
     # the three depth-sum readings are consistent: orthogonal blocks give E ms(sum b) = sum E ms b
-    total = ms(sum(branches)).mean().item()
-    assert total == pytest.approx(sum(ms(b).mean().item() for b in branches), rel=2e-2)
+    off = ms(sum(branches)) - sum(ms(b) for b in branches)
+    assert off.mean().item() == pytest.approx(0, abs=bands.mean(off.numpy(), tests))
 
 
 def test_depth_sums_coherent_bound_every_draw():

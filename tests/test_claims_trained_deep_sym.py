@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 import torch
 
+from . import bands
 from .prenorm_scaffolding import D, PrenormStack, lin_chg, loglog_slope, mean_square
 
 
@@ -90,7 +91,8 @@ def test_sign_symmetry_gives_orthogonality():
         diag.append(sum(mean_square(w) for w in o["W"]))
         cross.append([float((o["x"][l] * o["b"][l]).mean()) for l in range(L)])
     agg, diag, cross = np.array(agg), np.array(diag), np.array(cross)
-    assert abs(agg.mean() / diag.mean() - 1) < 0.2, (agg.mean(), diag.mean())            # kappa_W = 1 in expectation
+    # kappa_W = 1 in expectation: the ratio of means over the independent init draws
+    assert abs(agg.mean() / diag.mean() - 1) < bands.ratio_rel(agg, diag, 1.0), (agg.mean(), diag.mean())
     # HORTH: every block's mean cross term is within sampling error of 0 (relative to its spread)
     z = cross.mean(0) / (cross.std(0) / np.sqrt(draws) + 1e-30)
     assert np.all(np.abs(z) < 4.5), z
