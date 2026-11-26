@@ -2,7 +2,8 @@
 
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss, get no gradient from it, or whose changes it cancels (`liveness`; a traced module's parameters its forward never
-reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), reads that vanish along a ray
+reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), a trace's forward numbers
+the graph holds at their base value (`Traced.unscaled`), reads that vanish along a ray
 (`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
@@ -86,6 +87,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     live = [(f, f if f.kind in ("dead", "redundant") else
              replace(f, params=tuple(p for p in f.params if p not in whole))) for f in found]
     found = [kept for f, kept in live if kept.params or not f.params]
+    # a size_scalar is of the forward, not of its parameters: kept when every parameter it names is dead
+    found += [replace(f, params=tuple(p for p in f.params if p not in whole)) for f in _size_scalars(model, graph)]
     if precision is not None:
         found += precision_findings(derivation, optimizer, training, precision)
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason, f.scaling, f.fix,
@@ -309,7 +312,7 @@ def _lazy(graph, derivation) -> list[Finding]:
     by_change: dict[str, list[str]] = {}
     for tensor, change in derivation.lazy().items():
         by_change.setdefault(str(change), []).append(tensor)
-    return [Finding("lazy", tuple(sorted(set().union(*(nearest_params(graph, t) for t in tensors)))),
+    return [Finding("lazy", nearest_params(graph, *tensors),
                     f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
                     "(init, at most 1)",
                     f"changes like {change} per step",
@@ -645,6 +648,23 @@ def _rank_saturated(limit) -> list[Finding]:
         f"rerun the limit with virtual >= {s.clearing}: its particles then exceed the {s.bound} columns the run could "
         "span")
         for s in limit.rank_saturated.values()]
+
+
+def _size_scalars(model, graph) -> list[Finding]:
+    """A trace's `Traced.unscaled`."""
+    found = []
+    for u in () if isinstance(model, Graph) else model.unscaled:
+        law = " * ".join(f"{axis}^{e}" for axis, e in u.law.exponents.items())
+        values = ", ".join(map(repr, u.law.values))
+        found.append(Finding(
+            "size_scalar", nearest_params(graph, *u.tensors),
+            f"the forward reads {u.where} = {values} over the probe builds, a power law {law}, but the graph holds "
+            f"{u.law.values[0]!r} at every size",
+            "the derivation holds the base value while the forward (and setup's target check) follows the law: off "
+            "the base, the coefficients are for a different function",
+            "hold it fixed across builds (e.g. a constant eps or slope), or write its size dependence as an operation "
+            "the trace reads in every build (a multiplier on a tensor)"))
+    return found
 
 
 def _not_maximal(derivation) -> list[Finding]:

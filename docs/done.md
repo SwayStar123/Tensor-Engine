@@ -2081,6 +2081,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   curvature), certificates and the TP limit; kappa refuses any other than a cross-entropy at seed one
   (`tests/test_objectives.py`).
 - **Target forward check (2026-11-24).** Setup refuses, before any change, a target whose forward is not the traced graph at its scale: its FX operations and wiring, every block run once, and every value the builder consumes on the target's folds continuing the probes' laws (`Traced.check_forward`, `forward_check`); the builder reads the target only through `read_log`'s logging views, each reading logged with its law in `Traced.reads`; hooks and meta tensors refused.
+- **Lint v2, size_scalar (2026-11-25).** The trace records a forward number that moves with the build size by a power
+  law while the graph holds its base value (`Traced.unscaled`: a width-dependent LayerNorm eps or slope); `lint`
+  reports it as `size_scalar`, also where every parameter it names is dead. A count a lowering carries into the graph
+  (`_Builder.carry`: repeat_interleave's) is not unscaled.
 - **Adam eps along batch / duration (2026-11-23).** An emitted eps states its response (`co-scaled eps`,
   `dominant eps`, generated from the grade records: lr * eps^p, p = -1/2 for eps on g^2); Complete(d)P's eps
   recorded as a differing assumption (Malladi's rule with kappa = m_B/m_D; theorem in

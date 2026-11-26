@@ -80,7 +80,7 @@ from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structu
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import Reads, kind_of
-from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, check, entries, links, qualified,
+from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
 from .exponents import ONE, Envelope, Mono, moved
 from .fused_reference import op_roles, operand_role, usable_roles
@@ -689,6 +689,7 @@ class Traced:
     forward: TracedForward | None = None         # the base build's operations and the builder's inputs (`check_forward`)
     # every quantity the builder read from the probe builds: (where, its value in each probe, its law; None: fixed)
     reads: tuple = ()
+    unscaled: tuple[Unscaled, ...] = ()          # `lint`'s size_scalar
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
@@ -1434,6 +1435,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.build_axes = tuple(base)
     builder.result.use_export = use_export
     builder.result.reads = tuple(builder.reads)
+    builder.result.unscaled = tuple(Unscaled(name, builder.node_tensors(readers), law)
+                                    for name, readers, law in builder.unscaled)
     _check_families_consumed(models, builder.attached)
     builder.result.forward = TracedForward(tuple(forward), traced_links, probes, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
@@ -3693,6 +3696,8 @@ class _Builder:
         self.current_stack: str | None = None
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
+        self.unscaled: list[tuple] = []            # `Unscaled`'s (where, the nodes reading it, law)
+        self.carried: set[tuple] = set()           # readings a lowering carries into the graph (`carry`)
         self.values: dict[str, Any] = {}
         self.groups: dict[str, tuple] = {}         # node name -> the node in every build (base first)
         self.lookup_balls: dict[str, set] = {}     # parameter -> its lookups' norm balls (None: none)
@@ -5035,24 +5040,48 @@ class _Builder:
                 self.compare(name, [_parameter_fact(self.raw_modules[k][""], sharing[k], common, outside, where, slot)
                                     if kind == "parameter"
                                     else self.read_log.value(kind, where, slot, k, self.raw_modules)
-                                    for k in range(builds)])
+                                    for k in range(builds)],
+                             None if (kind, where, slot) in self.carried else self.reading_nodes(kind, where),
+                             kind == "arg" and len(slot) > 2)
 
-    def compare(self, name: str, values: list) -> None:
+    def compare(self, name: str, values: list, readers: list[fx.Node] | None = None, nested: bool = False) -> None:
+        """``values`` of the reading ``name`` in each build; ``readers``: the base build's nodes reading it if the graph
+        holds its base value (none `carry` it), ``nested`` if an entry of a sequence. A number that moves with the
+        build size is `Unscaled` unless it is an extent: an entry of a sequence, or an argument of a shape op
+        (`SHAPE_ONLY`)."""
         if all(isinstance(value, fx.Node) for value in values):
             return
         self.current_node = name
         if all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in values):
-            self.law(values)
+            law = self.law(values)
+            if readers is not None and law.exponents and not nested \
+                    and not any(op_key(node) in SHAPE_ONLY for node in readers):
+                self.unscaled.append((name, readers, law))
             return
         if all(isinstance(v, (tuple, list)) and len(v) == len(values[0]) for v in values):
             for slot in zip(*values):
-                self.compare(name, list(slot))
+                self.compare(name, list(slot), readers, True)
             return
         labels = ["a probe build"] * (self.probe_count - 1) + [label for label, _ in self.targets]
         for label, value in zip(labels, values[1:], strict=True):
             if _state_of(value) != _state_of(values[0]):
                 raise FrontendError(f"{name}: {label} reads {value!r}, the base build {values[0]!r}")
         self.reads.append((name, tuple(values[:self.probe_count]), None))
+
+    def reading_nodes(self, kind: str, where: str) -> list[fx.Node]:
+        """The base build's nodes that read a module setting (its call sites; ``where``: its path) or a node's
+        argument (that node; ``where``: its name)."""
+        return [n for n in self.gms[0].graph.nodes
+                if (n.op == "call_module" and n.target == where if kind == "setting" else n.name == where)]
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+        self.carried.add(("arg", n.name, path))
+
+    def node_tensors(self, nodes: list[fx.Node]) -> tuple[str, ...]:
+        values = (self.values.get(n.name) for n in nodes)
+        return tuple(sorted({v.tensor.name for v in values if isinstance(v, Value) and v.tensor is not None}))
 
     def embedding_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Embedding`: a lookup of runtime ids, or a fixed-index gather."""
@@ -5283,11 +5312,11 @@ class _Builder:
     def activation(self, n, names: Mapping[tuple, str], options: list) -> tuple[str, dict]:
         """The registry activation and parameters (`_activation`) the base build's ``options`` select, each build's
         selecting the same member (a value at a family's endpoint selects another function) with its parameters on
-        the probes' laws (`compare`)."""
+        the probes' laws (`compare`; the graph holds the base build's)."""
         selected = [_activation(n, names, build) for build in options]
         self.compare(f"{n.name} activation", [(fn, tuple(sorted(params))) for fn, params in selected])
         for option in selected[0][1]:
-            self.compare(f"{n.name} {option}", [params[option] for _, params in selected])
+            self.compare(f"{n.name} {option}", [params[option] for _, params in selected], [n])
         self.current_node = n.name
         return selected[0]
 
@@ -7982,6 +8011,7 @@ class _Builder:
         """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
         key / value heads); a size-1 axis repeated is a new axis of copies (`copy_axis`)."""
         repeats = n.kwargs.get("repeats", n.args[1] if len(n.args) > 1 else None)
+        self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
         counts = self.records[0][repeats.name] if isinstance(repeats, fx.Node) else repeats
         if isinstance(counts, torch.Tensor) and counts.numel() != 1:
             raise FrontendError(f"{n.name}: repeat_interleave with a tensor of repeats (each entry its own count) is "

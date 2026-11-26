@@ -378,7 +378,8 @@ stream's writers), which nothing restores without weight decay or a fixed-radius
 from per-primitive rescaling rules checked on the executed ops); undetermined coefficients; then `redundant`
 (harmless to the loss in exact arithmetic; its rounding residue may be stepped): entries whose every change the loss is
 invariant to (the same pass carries, per tensor entry, the primitives' invariances: a key bias, or the key slice of a
-fused one).
+fused one). A trace also warns (`size_scalar`) of a forward number that changes with a scaling axis (a norm eps, an
+activation slope) while the graph holds its base value (`Traced.unscaled`).
 
 `lint(..., limit=trace)` reports the saturated Gaussian bases of an already-run Tensor Programs limit
 (`rank_saturation`, `Trace.rank_saturated`: its rows reading them are refused) with the `virtual` that clears them (none given for a run that stopped early) and the rows it refused; the

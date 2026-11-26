@@ -120,6 +120,15 @@ class Law:
 
 
 @dataclass(frozen=True)
+class Unscaled:
+    """A forward number (``where``) that changes with the build size (``law``) while the graph holds its base value (a
+    rule takes the base build's and no lowering carries it); ``tensors``: those of the nodes that read it."""
+    where: str
+    tensors: tuple[str, ...]
+    law: Law
+
+
+@dataclass(frozen=True)
 class TracedForward:
     """The base build's operations, where a deeper build's later blocks read earlier ones (`links`), the builder's
     inputs from the probe builds (`Probes`, kept unconsumed), and how to bind a target: its ``example`` inputs and the
