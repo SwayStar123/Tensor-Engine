@@ -1402,14 +1402,14 @@ def test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op():
     model.act_axes = lambda _: (d,)
     model.smooth = lambda fn, op, x, axes, name: fn(x.value.coef(0))
 
-    def forward(c):
+    def forward(c, decayed=True):
         value = Series.of((1 - c) * init.coef(0))
         x = SimpleNamespace(axes=(d,), shape=(2,), value=value)
         return of(op).limit(op, model, [x], 0, "k@0")
 
     with pytest.raises(LimitRefusal, match=r"^no admissible step: at c = .*smooth region of k@0 \(reach "):
         kappa._admissible(SimpleNamespace(limit=model, forward=forward), 2.0)
-    unchanged = SimpleNamespace(limit=model, forward=lambda _: forward(0))
+    unchanged = SimpleNamespace(limit=model, forward=lambda *_: forward(0))
     logits, reach = kappa._admissible(unchanged, 2.0)
     assert torch.equal(logits, init.coef(0).abs()) and reach == 0.0
 
