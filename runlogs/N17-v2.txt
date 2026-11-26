@@ -1,0 +1,89 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:57 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1418 items]
+
+........................................................................ [  5%]
+...........................................F............................ [ 10%]
+........................................................................ [ 15%]
+........................................................................ [ 20%]
+........................................................................ [ 25%]
+........................................................................ [ 30%]
+........................................................................ [ 35%]
+........................................................................ [ 40%]
+........................................................................ [ 45%]
+........................................................................ [ 50%]
+........................................................................ [ 55%]
+........................................................................ [ 60%]
+........................................................................ [ 66%]
+........................................................................ [ 71%]
+........................................................................ [ 76%]
+........................................................................ [ 81%]
+........................................................................ [ 86%]
+........................................................................ [ 91%]
+........................................................................ [ 96%]
+..................................................                       [100%]
+=================================== FAILURES ===================================
+___ test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd] ____
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+        """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+        per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+        gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+        d = derive_for(scalar_gate(), optimizer)
+        rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+        found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+>       assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+E       AssertionError: assert {('grad', 'W_... 'scalar', 2)} <= {('grad', 'W_... 'W_gate', 2)}
+E         
+E         Extra items in the left set:
+E         ('grad', 'gate', 2)
+E         ('grad', 'W_gate', 2)
+E         ('grad', 'scalar', 2)
+
+tests/test_tp_reference.py:827: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+tests/test_tp_parity.py::test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
+  /home/user/Tensor-Engine/tests/test_position_means.py:82: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================= slowest 15 durations =============================
+457.98s call     tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[muon-one-token]
+117.99s call     tests/test_frontier_replicas_deepseek_v4_muon.py::test_mhc_mixing_only_gradients_are_upper_bounds[deepseek_v4-muon]
+115.30s call     tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[muon-tokens]
+104.29s call     tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[adam]
+103.70s call     tests/test_release_design.py::test_the_registered_llama_design_certifies_and_is_what_the_search_returns
+103.55s call     tests/test_fused_slices.py::test_slices_move_at_their_realised_steps[sgd]
+90.99s call     tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[sgd-stability]
+87.26s call     tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[adam-stability]
+67.65s call     tests/test_tied_head_gauge.py::test_measured_gauge_equivalence
+56.33s call     tests/test_release_design.py::test_the_search_does_not_certify_while_an_arm_is_not_derived
+49.69s call     tests/test_fused_slices.py::test_fused_projection_is_the_separate_rule_up_to_exchanges
+48.65s call     tests/test_fused_slices.py::test_starved_value_slice_moves_the_stream_less_than_the_separate_one
+42.87s call     tests/test_positivity_init_survey.py::test_normalized_residual_init_rows_are_attained_for_the_structural_reason
+42.44s call     tests/test_hf_transfer.py::test_only_sp_and_mup_clip_and_matched_policies_clip_nothing[llama]
+39.26s setup    tests/test_release_design.py::test_the_pilot_design_is_refused_with_its_crossovers_and_proposes_one_past_its_window
+=========================== short test summary info ============================
+FAILED tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]
+=========== 1 failed, 1417 passed, 3 warnings in 1033.47s (0:17:13) ============
+EXIT=1
+Thu Nov 26 14:32:47 UTC 2026

@@ -1,0 +1,32 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [196 items]
+
+........................................................................ [ 36%]
+...................................................F.................... [ 73%]
+....................................................                     [100%]--write-file-times: unexpected failures ['tests/test_stream_map_decay.py::test_executed_depth_slopes_hold_under_decay'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_________________ test_executed_depth_slopes_hold_under_decay __________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+decayed_depth_checks = [Check(quantity='forward', name='W_e', engine=0.0, measured=-0.009226390635436526, se=0.024451797176060178, seeds=13, ...), undetermined=None, ceiling=None, incomplete=None, unmeasured=None, uncalibrated=None, share=1.0, pooled=False), ...]
+
+    def test_executed_depth_slopes_hold_under_decay(decayed_depth_checks):
+>       assert off(decayed_depth_checks, SMALL_SIZES) == []
+E       AssertionError: assert ['update  ln1... seed scale)'] == []
+E         
+E         Left contains 2 more items, first extra item: 'update  ln1              engine -1.00 measured -0.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)'
+E         Use -v to get more diff
+
+tests/test_stream_map_decay.py:84: AssertionError
+lean skips: 0
+=========================== short test summary info ============================
+FAILED tests/test_stream_map_decay.py::test_executed_depth_slopes_hold_under_decay
+================== 1 failed, 195 passed in 374.19s (0:06:14) ===================
+EXIT=1
