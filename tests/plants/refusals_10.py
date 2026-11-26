@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tests.plants import Plant
-from tests.test_frontend_moe import (TOKENS, _MoE, _SharedRows, _batched, _cloned_target, _descending,
+from tests.test_frontend_moe import (TOKENS, _MoE, _ParameterBias, _SharedRows, _batched, _cloned_target, _descending,
                                      _offset_target, _ranks_mixed, _rows_as_weight, _rows_of_another_order,
                                      _scatter_at_members, _shape_read_outside, _trace, _unrouted,
                                      _weights_of_another_order)
@@ -84,6 +84,19 @@ def _gated_rows(self, ids, rows):
     return torch.bmm(rows.unsqueeze(1), up).squeeze(1)
 
 
+def _normalised(eps):
+    """The batched dispatch weighted by raw weights over their sum plus ``eps``."""
+    def dispatch(self, x, members, weights):
+        return _batched(self, x, members, weights / (weights.sum(-1, keepdim=True) + eps))
+    return _dispatch(dispatch, normalize=False)
+
+
+def _scaled_normalised(self, x, members, weights):
+    """The batched dispatch weighted by zero-scaled weights over their sum plus an eps."""
+    scaled = weights * 0.0
+    return _batched(self, x, members, scaled / (scaled.sum(-1, keepdim=True) + 1e-20))
+
+
 BATCHED, SCATTERED = _dispatch("batched"), _dispatch("scattered")
 EXITS = {   # check: (clean, faults)
     "run": (BATCHED, (lambda: trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"}),
@@ -94,7 +107,8 @@ EXITS = {   # check: (clean, faults)
                            _dispatch(lambda self, x, members, weights: _batched(
                                self, x, members, (weights * 1000).to(torch.int64))),
                            _dispatch(lambda self, x, members, weights: x * members.cumsum(-1).sum()))),
-    "item": (BATCHED, (partial(_body, lambda self, h, x, scores: self.head(h) + torch.topk(scores, 2)[-1].sum()),)),
+    "item": (BATCHED, (partial(_body, lambda self, h, x, scores: self.head(h) + torch.topk(scores, 2)[-1].sum()),
+                       _dispatch("batched", variant="biased_values"))),
     "sort": (SCATTERED, (_dispatch(_descending),
                          _dispatch(lambda self, x, members, weights: x * members.argsort().sum()),
                          _scattered(lambda x, ids, order, *_: x * ids[order].argsort().sum()))),
@@ -122,7 +136,12 @@ EXITS = {   # check: (clean, faults)
                       _summed(lambda y: y.view(-1, 2, y.shape[-1]).sum(1, keepdim=True).squeeze(1)),
                       _summed(lambda y: y.view(-1, 1, 2, y.shape[-1]).sum(2)))),
     "weight_op": (BATCHED, (_dispatch(lambda self, x, members, weights: _batched(self, x, members, weights / 0)),
-                            _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights + 1)))),
+                            _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights + 1)),
+                            _dispatch(_scaled_normalised, normalize=False))),
+    "offset_sum": (_normalised(1e-20), (_normalised(-0.5),)),
+    "selection": (_dispatch("batched", variant="biased"),
+                  (_dispatch("batched", variant="grouped", groups=2),
+                   partial(trace, _ParameterBias, TOKENS, (8, 16), {"tokens": "BT"}))),
     "weighted": (BATCHED, (_dispatch(lambda self, x, members, weights: _batched(
         self, x, members, weights, sink=lambda y: (y * weights.reshape(-1, 1)).view(-1, 2, y.shape[-1]).sum(1))),
                            _dispatch(_weights_of_another_order),

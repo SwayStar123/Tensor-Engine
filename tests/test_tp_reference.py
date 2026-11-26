@@ -696,11 +696,15 @@ _ZETA, _WIDTH = Mono.from_dict({"zero[W_out]": 1}), Mono.of(hidden=1)
     (mono_min([_WIDTH + _ZETA, _WIDTH / 2]), "h1", True)])  # its rising monomial is dropped (an over-read): n^1/2
 def test_a_forward_requirement_is_read_at_the_state(monkeypatch, excess, tensor, refused):
     """A failed forward requirement (planted) at init, where zero-init W_out is exactly zero: read as W_out vanishes,
-    and on a tensor still zero also at the bound its forward is reported at; refused as an invalid state."""
+    and on a tensor still zero also at the bound its forward is reported at; refused as an invalid state. The planted
+    reading runs on its own derivation: `init_forward` is memoised on the one it reads."""
     d = derive_for(mlp_zero_readout(), ADAM)
-    real, unplanted = onset.forward_scales, init_forward(d)
+    real, unplanted = onset.forward_scales, init_forward(derive_for(mlp_zero_readout(), ADAM))
+
+    calls = []
 
     def planted(*args):
+        calls.append(args)
         return real(*args)[0], [Violation(tensor, "forward", "violated: planted", excess)]
     monkeypatch.setattr(onset, "forward_scales", planted)
     if refused:
@@ -708,6 +712,7 @@ def test_a_forward_requirement_is_read_at_the_state(monkeypatch, excess, tensor,
             init_forward(d)
     else:
         assert init_forward(d) == unplanted
+    assert calls
 
 
 def test_a_planted_lr_fault_is_real_from_its_first_step():

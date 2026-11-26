@@ -204,7 +204,7 @@ STRS: dict[str, Callable] = {
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, env.op, env.a),
     "gradient_scale": lambda env: env.a.gradient_scale,
     "gradient_coherence": _gradient_coherence,
-    "activation_alignment": lambda env: env.a.activation_alignment,
+    "activation_alignment": lambda env: rules.activation_alignment(env.op, env.a),
     "value_independence": lambda env: env.a.value_independence,
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],

@@ -506,13 +506,16 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
 
 @_isolated
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,
-             seq: int | None = None):
+             seq: int | None = None, buffers: Mapping[str, tuple[torch.Tensor, tuple]] | None = None,
+             layouts: Mapping[str, tuple[int, ...]] | None = None):
     """A float64 `GraphModel` of ``graph`` and a batch of its inputs (dense, standard normal: a generic point of every
     input encoding, one-hot ones included) laid out as each input's executed layout, for `liveness`: every dim its exact
     extent, else what its op's contract fixes (a concatenation's sum, `Primitive.derived_extents`), else ``size``
     (``sizes``: per-dim overrides, e.g. a trace's `Traced.base_sizes`), each stream ``depth`` blocks, ``seq`` positions
     where the trace recorded no count (default: more than twice every dim, so a block, window or kernel of positions
-    fits twice with an incomplete tail). Structure only: plain unit rules, multipliers 1."""
+    fits twice with an incomplete tail). ``buffers``: the module buffers the graph loads, each serving every layer, with
+    their extents (a trace's `Traced.buffers`); ``layouts``: a trace's `Traced.executed_layouts`, by which an input
+    executed without its position axes gets none. Structure only: plain unit rules, multipliers 1."""
     rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
                         role=None, plain_step=True, status=Status.STEPPED if p.trainable else Status.FROZEN)
              for name, p in graph.params.items()}
@@ -535,6 +538,18 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
+    at_base = all(sizes[d.name] == d.base_size for d in graph.dims.values())
+    for (name, _), storage in model._fixed_buffer_names.items():
+        if name in (buffers or {}):
+            value, extents = buffers[name]
+            held = tuple(value.shape)
+            needed = tuple(sizes[e] if isinstance(e, str) else held[k] if e is None and at_base else e
+                           for k, e in enumerate(extents))
+            if held != needed:
+                raise Unexecuted(f"the module buffer {name!r} is held at the trace's base shape {held}, not at its "
+                                 f"shape {needed} at these sizes")
+            setattr(model, storage, value.to(model._dtype_anchor.device, copy=True,       # a trace's device may differ
+                                             dtype=torch.float64 if value.is_floating_point() else value.dtype))
     seq = seq or 2 * max((shape.size(graph, d) for d in graph.dims), default=2) + 1
 
     def extent(t, axis: int, entry) -> int:
@@ -547,6 +562,16 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
         recorded = graph.position_extents.get((t.name, axis))     # (base extent, scale): every ratio here is 1
         return seq if recorded is None else recorded[0]
 
-    inputs = {t.name: torch.randn([extent(t, a, e) for a, e in enumerate(t.physical_layout)], dtype=torch.float64)
+    def axes(t) -> list[int]:
+        """The physical layout's axes the executed input holds: every one, or (an executed layout of an axis per
+        entry but the positions) all but the positions."""
+        kept = [a for a, e in enumerate(t.physical_layout) if e == "batch" or isinstance(e, Dim)]
+        count = len((layouts or {}).get(t.name, t.physical_layout))
+        if count not in (len(t.physical_layout), len(kept)):
+            raise Unexecuted(f"input {t.name}: an executed layout of {count} axes is neither its physical layout "
+                             f"{t.physical_layout} nor that layout without its positions")
+        return list(range(len(t.physical_layout))) if count == len(t.physical_layout) else kept
+
+    inputs = {t.name: torch.randn([extent(t, a, t.physical_layout[a]) for a in axes(t)], dtype=torch.float64)
               for t in graph.tensors.values() if t.producer is None}
     return model, inputs

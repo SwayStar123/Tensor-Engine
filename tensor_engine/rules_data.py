@@ -26,7 +26,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -245,11 +245,11 @@ def _ablations(derivation: Derivation):
                       + [(name, (AVERAGED,)) for name in averages(graph)])
     for item in fields(assumptions):
         name = item.name
-        # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary;
-        # rescaled steps and weight reads are the optimizer's executed ones, the steps the run's, the earliest layer an
-        # evaluation point: no choice
-        if name in ("desiderata", "held_selection", "route_margin_exponent", "fraction_steps", "weight_reads", "steps",
-                    "earliest"):
+        # desiderata below; held selections and per-op activation alignments are a measurement's readings (the latter
+        # a first step's, `bounds`); the margin law's beta has no vocabulary; rescaled steps and weight reads are the
+        # optimizer's executed ones, the steps the run's, the earliest layer an evaluation point: no choice
+        if name in ("desiderata", "held_selection", "activation_alignments", "route_margin_exponent", "fraction_steps",
+                    "weight_reads", "steps", "earliest"):
             continue
         value = getattr(assumptions, name)
         if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):
@@ -539,6 +539,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
             "verification": _links(rule.verification),
+            "refused": list(rule.refused),
             "entries": entries,
         }
     rests_on = [_stated(item) for item in charged(derivation, rules)]
@@ -587,6 +588,13 @@ def _load_conformance(notes, where: str) -> tuple:
         return tuple((note["axis"], Conformance(note["outcome"]), note["why"]) for note in notes)
     except ValueError:
         raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
+
+
+def _load_refused(value, name: str) -> tuple[str, ...]:
+    """A rule's refusals: a list of nonempty strings."""
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+        raise ValueError(f"{name}.refused: expected a list of nonempty strings, got {value!r}")
+    return tuple(value)
 
 
 def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:
@@ -770,6 +778,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             qualified_by=kept,
                             status=rule_status, unit=unit,
                             verification=verification,
+                            refused=_load_refused(parameter["refused"], name),
                             step_share=_load_share(parameter["step_share"], f"{name}.step_share"),
                             decay_reading=(None if parameter["decay_reading"] is None
                                            else DecayReading(parameter["decay_reading"])),
