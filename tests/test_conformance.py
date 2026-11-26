@@ -1838,11 +1838,12 @@ def test_one_run_measures_every_selected_step_as_a_run_per_step(kind, monkeypatc
     run = dict(kwargs, base_depth={}, seeds=2, derivation=derive_for(graph, ADAM),
                base_weight_decay=0.1 if kind == "decay" else None)
     together = validate.measure(graph, ADAM, "width", (1, 2), **run, step=(1, 3))
+    # per ratio and seed, the one rerun's prefixes: step 1's, then step 3's
+    assert reread == ([1, 3] * 4 if kind == "float64 rerun" else [])
     for step in (1, 3):
         assert repr(together[step][2:]) == repr(validate.measure(graph, ADAM, "width", (1, 2), **run, step=step)[2:])
     first = {quantity for quantity, _ in together[1][2][1]}
     assert together[1][3].first_step is not None and "own" in first and ("update" in first) == (kind != "decay")
-    assert (sorted(set(reread)) == [1, 3]) == (kind == "float64 rerun")
 
 
 class _FailingUpdate(validate.EngineOptimizer):

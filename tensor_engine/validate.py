@@ -1152,8 +1152,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     if not steps or any(isinstance(s, bool) or not isinstance(s, int) or s < 1 for s in steps) \
             or list(steps) != sorted(set(steps)):
         raise ValueError("measurement requires a positive integer selected step or a strictly increasing tuple of them")
-    if not one_step and nulls is not None and not isinstance(nulls, Mapping):
-        raise ValueError("a tuple of steps takes nulls as {step: an earlier null check}")
+    if nulls is not None and isinstance(nulls, Mapping) == one_step:
+        raise ValueError("nulls: an earlier null check for one step, {step: one} for a tuple of steps")
     nulls = {step: nulls} if one_step else nulls or {}
     live, failed = steps, None      # the steps still measured; the error at the next one
 
