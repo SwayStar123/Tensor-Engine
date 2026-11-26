@@ -675,7 +675,7 @@ python tools/shard_run.py rerun --sha SHA --tier full --shards 12 --invocation I
 Bars: (a) every failure passes on rerun or fails identically on master (`rerun --at`: same phase, crash
 `file:line: Type` and normalised message); (b) every failed id and the affected tests (every test in a failed id's file)
 pass on rerun (`rerun`, which keeps pytest's exit code; an unrun or uncalled target fails, a skip passes only for a
-listed id that did not fail).
+listed id that did not fail; a failed id must pass, not xfail).
 
 A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
 collected and ran ids and table rows (full tier only: the fast tier's `-m` forbids `--write-file-times`). `collect`

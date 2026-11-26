@@ -13,9 +13,9 @@ A shard is complete when each collected id has exactly one JUnit outcome (pytest
 counts once) and either ran its test function (the conftest's `called` property: an `xfail(run=False)` did not), failed,
 or is a skip listed in tests/expected_skips.txt.
 A failure's identity is its phase, crash line (`file:line: Type`, the last of its JUnit traceback) and message after
-normalising object addresses (` at 0x...`), the run's basetemp and checkout root; one without a crash line matches
-nothing. The inventory collects without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since
-they would select tests for the inventory and the shards alike.
+normalising object reprs' addresses (`<... at 0x...>`) and the run's basetemp, worker directories and checkout root
+as path prefixes; one without a crash line matches nothing. The inventory collects without the ini `addopts`;
+`PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since they would select tests for the inventory and the shards alike.
 The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
 `-n 4` and refuse a machine of fewer cores. The fast tier runs without `--write-file-times` (conftest refuses it with
 `-m`), so it records no table rows. The full tier's collecting checkout must collect the same set as the shards (Lean
@@ -45,7 +45,8 @@ FAST = ["-m", "not slow and not lean"]
 WORKERS = 4             # the documented `-n 4`, so numerical-library threading matches
 SUMMARY = re.compile(r"^=+ (.+ in [\d.]+s.*?) =+$", re.M)
 LEAN_SKIPS = re.compile(r"^lean skips: \d+$", re.M)
-ADDRESS = re.compile(r" at 0x[0-9a-fA-F]+")
+ADDRESS = re.compile(r"(<[^<>\n]* at )0x[0-9a-fA-F]+>")     # an object repr's address: `<Foo object at 0x7f..>`
+WORKER_DIR = re.compile(r"<tmp>([/\\])popen-gw\d+(?![\w-])")    # an xdist worker's basetemp subdirectory
 CRASH = re.compile(r"^\S.*:\d+: \w+$", re.M)     # a traceback entry's `file:line: Type` line
 SERIAL_LIMIT = 8        # more affected ids than this rerun on WORKERS workers
 MARKER = Path("/tmp/shard_run.done")     # `run` writes its exit code here when it ends
@@ -341,8 +342,12 @@ def partition_problems(shard_ids, expected):
 
 
 def normalise(message, basetemp, root):
-    """``message`` without object addresses (` at 0x...`), the run's basetemp (tails kept) and checkout root."""
-    return ADDRESS.sub(" at 0x?", message).replace(basetemp, "<tmp>").replace(root, "<root>")
+    """``message`` with object reprs' addresses, and the run's basetemp, its xdist worker directories and checkout root
+    as whole path prefixes (relative suffixes kept), made run-independent; nothing else changes."""
+    message = ADDRESS.sub(r"\g<1>0x?>", message)
+    for prefix, name in sorted(((basetemp, "<tmp>"), (root, "<root>")), key=lambda pair: -len(pair[0])):
+        message = re.sub(re.escape(prefix) + r"(?![\w.-])", name, message)
+    return WORKER_DIR.sub(r"<tmp>\g<1><worker>", message)
 
 
 def excused(result, failure):
@@ -489,8 +494,8 @@ def pytest_run(tier, files, ids, cwd, tmp):
 
 
 def rerun_verdicts(ids, records, failed):
-    """Each id's rerun outcome. Passing: "passed", "xfailed", the "... on rerun (flaky in the shard)" of a failed id,
-    and "skipped (expected)" of an id that did not fail; anything else fails."""
+    """Each id's rerun outcome. Passing: "passed" and "xfailed" of an id that did not fail, "passed on rerun (flaky in
+    the shard)" of one that did, and "skipped (expected)" of an id that did not fail; anything else fails."""
     failures, skipped, repeated, uncalled = outcomes(records)
     again, approved = {failure["id"] for failure in failures}, expected_skips()
     verdicts = {}
@@ -507,7 +512,10 @@ def rerun_verdicts(ids, records, failed):
             verdicts[nodeid] = "skipped (expected)" if nodeid in approved and nodeid not in failed else "skipped"
         else:
             outcome = records[nodeid][0]["outcome"]
-            verdicts[nodeid] = f"{outcome} on rerun (flaky in the shard)" if nodeid in failed else outcome
+            if nodeid not in failed:
+                verdicts[nodeid] = outcome
+            else:     # a failed id needs a real pass
+                verdicts[nodeid] = "passed on rerun (flaky in the shard)" if outcome == "passed" else f"{outcome} on rerun"
     return verdicts
 
 

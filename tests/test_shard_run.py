@@ -111,6 +111,17 @@ def test_messages_normalise_object_addresses_the_basetemp_and_the_checkout_root_
     assert normalise("err 1.0000001", *rules) != normalise("err 1.0000002", *rules)
 
 
+def test_messages_keep_bare_hex_values_operands_and_paths_that_only_share_a_prefix():
+    rules = ("/tmp/shard-1/base", "/srv/vm/Tensor-Engine")
+    assert normalise("wrong data at 0x1234", *rules) != normalise("wrong data at 0x5678", *rules)
+    assert normalise("assert 0.31 < 0.3 at 0x10", *rules) == "assert 0.31 < 0.3 at 0x10"
+    for path in ("/tmp/shard-1/base2/x", "/srv/vm/Tensor-Engine.old/t.py", "/tmp/shard-1/base-x"):
+        assert normalise(path, *rules) == path
+    workers = [f"/tmp/shard-1/base/popen-gw{index}/test_x0/f" for index in (0, 3)]
+    assert {normalise(path, *rules) for path in workers} == {"<tmp>/<worker>/test_x0/f"}
+    assert normalise("/tmp/shard-1/base/popen-gw3x/f", *rules) == "<tmp>/popen-gw3x/f"
+
+
 def failures_of(*cases):
     return shard_run.failure_map([fake_result("s", 1, 1, [], cases)])
 
@@ -431,6 +442,18 @@ def test_a_rerun_runs_the_failed_ids_files_lists_the_flaky_ids_and_keeps_pytests
     assert shard_run.main(rerun_args(tmp_path, sha)) == 2
     out = capsys.readouterr().out
     assert "pytest exit code: 2" in out and f"not run: {B}" in out
+
+
+def test_a_failed_id_needs_a_real_pass_on_rerun_not_an_xfail(tmp_path, monkeypatch, capsys, skips):
+    sha, store = head(), DirStore(tmp_path / "store")
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B], [(A, "x")])])
+    xfailed = [{"outcome": "xfailed", "called": True, "message": ""}]
+    fake_rerun(monkeypatch, {A: xfailed, B: xfailed, C: PASSED}, 0)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    out = capsys.readouterr().out
+    assert f"xfailed on rerun: {A}" in out and f"xfailed: {B}" in out and "FLAKY" not in out
+    fake_rerun(monkeypatch, {A: PASSED, B: xfailed, C: PASSED}, 0)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 0
 
 
 def test_a_skipped_rerun_target_is_not_passed(tmp_path, monkeypatch, capsys, skips):
