@@ -6,6 +6,7 @@ bounded decay gate).
 (c) the identities numerically (exact for the deterministic ones, Monte Carlo for the moments);
 (d) the Lean templates fill and render.
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 import random
 from dataclasses import replace
@@ -97,7 +98,7 @@ def _graph(memory=None, l2=True, erase=True):
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
     o = g.delta_rule(q, k, v, decay, beta, "o", memory=memory, erase=erase)
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 

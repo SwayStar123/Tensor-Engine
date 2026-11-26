@@ -40,6 +40,7 @@ GRID_TOL = 'todo: calibrated tolerance bands; a band set by a scan grid spacing,
 GUARD462 = ('#462: a divisor guard written before the checker landed (an attrs default, a dtype probe in a rule, a '
             'constant default): classify')
 HOOK = '#455: a constant-default hook predating the rule'
+LAYER_SPREAD = 'todo: O24 (earliest-layer stream evaluation in the solver) replaces this per-family hook'
 INF = 'an infinity sentinel: compared exactly'
 ITER_TOL = 'todo: calibrated tolerance bands; an iteration convergence band, not a statistic'
 KNOWN_MISS = 'a listed known miss (tests/known_misses.py) xfailed by hand; XPASS fails'
@@ -59,14 +60,12 @@ REPORT = 'a report value formatted for people, not an exact quantity'
 ROUNDOFF451 = '#451: compares a quantity round-off can leave nonzero'
 ROUND_TOL = 'todo: calibrated tolerance bands; a float32 round-off band'
 RULE_KEY = 'a rule-table key (a primitive kind), not a parameter name'
-SAME_TEXT = 'same text, but `_conformance_graph` is a different module-level graph in each file'
 STAR = 'todo: explicit re-exports (a star import blinds the resolver)'
 STEERING = 'steers which rows the exact solve takes; the point is re-verified exactly, a miss raises'
 TERM_CONSTANTS = '#451: `Claim.term_constants` typed float (Lean reads Fraction(c)); should be Fraction'
 TEST_DUP = 'todo: deduplicate test helpers (`--rule duplicate-function --list`)'
 UNUSED = '#452: unused import or local'
 UNUSED_TEST_IMPORT = 'todo: unused test import (surfaced when the tests F401 ignore was dropped)'
-VARS_VALUE = '#443: reads module setting values through vars(), not only their names; values go through the view'
 ZOO = "model-zoo user models: each file is a self-contained copy of the user's code"
 
 
@@ -119,10 +118,6 @@ BENIGN: tuple[Site, ...] = (
          FRAMEWORK),
     Site('duplicate-function', 'tensor_engine/model_zoo/hdit.py', 'rotate_half', 'def rotate_half', 1, ZOO),
     Site('duplicate-function', 'tensor_engine/model_zoo/torch_models.py', 'rotate_half', 'def rotate_half', 1, ZOO),
-    Site('duplicate-function', 'tensor_engine/primitives/mix.py', 'Mix.conformance_case', 'def conformance_case', 1,
-         SAME_TEXT),
-    Site('duplicate-function', 'tensor_engine/primitives/sinkhorn.py', 'Sinkhorn.conformance_case',
-         'def conformance_case', 1, SAME_TEXT),
     Site('dynamic-import', 'tensor_engine/__init__.py', '__getattr__', "import_module(f'.{module}', __name__)", 1,
          DYNAMIC),
     Site('dynamic-import', 'tensor_engine/activations.py', 'Activation.derivative_vanishes', 'getattr(torch, dtype)', 1,
@@ -235,7 +230,7 @@ BENIGN: tuple[Site, ...] = (
     Site('numeric-in-derivation', 'tensor_engine/validate.py', '_objective', 'torch.multinomial', 1, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', '_objective', 'torch.randint', 1, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure',
-         'mean_loss(graph, logits, targets, batch).backward', 2, CLASS_EDGE),
+         'mean_loss(graph, logits, targets, batch, shape.ratios).backward', 2, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure', 'torch.manual_seed', 1, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure.batch_and_targets', 'torch.randint', 1,
          CLASS_EDGE),
@@ -297,8 +292,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-equality', 'tensor_engine/finite_width.py', 'SignAction.deficit', 'h == math.inf', 1, INF),
     Site('float-equality', 'tensor_engine/rules_data.py', '_infinite', 'value == math.inf', 1, INF),
     Site('float-in-exact', 'tensor_engine/calculus.py', 'Elementwise.action_law', '0.0', 1, EXACT_GUARD),
-    Site('swallow-except', 'tensor_engine/validate.py', '_checks',
-         'except UNSOLVED: checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), shar', 1, PROBE),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.entry_tail',
          "op.attrs.get('bias_dims', op.param.shape)", 1, OPTIONAL_ATTR),
     Site('float-equality', 'tensor_engine/primitives/feature_softmax.py', 'FeatureSoftmax.divisor_nonzero',
@@ -713,10 +706,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/calculus.py', '_lifted_crossings.log_value', 'math.log(term.base)', 1,
          FLOAT_DECISION),
     Site('float-in-exact', 'tensor_engine/sde.py', 'TrainingScale.noise_dominated', '0.5', 1, FLOAT_DECISION),
-    Site('frontend-direct-read', 'tensor_engine/frontend.py', '_Builder.activation_module', 'vars(mod)', 1,
-         VARS_VALUE),
-    Site('frontend-direct-read', 'tensor_engine/frontend.py', '_Builder.activation_module', 'vars(type(mod)())', 1,
-         VARS_VALUE),
     Site('getattr-default', 'tensor_engine/calculus.py', 'Transform.unresolved_rank', "getattr(self, 'rank', None)", 1,
          RANK),
     Site('numeric-in-derivation', 'tensor_engine/primitives/act.py', 'Act.vanishing_order', 'import torch', 1, GRID),
@@ -1051,4 +1040,5 @@ DEFECTS: tuple[Site, ...] = (
          GUARD462),
     Site('numeric-in-derivation', 'tensor_engine/primitives/route.py', 'Route.divisor_nonzero', 'import torch', 1,
          GUARD462),
+    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.layer_spread', 'return None', 1, LAYER_SPREAD),
 )

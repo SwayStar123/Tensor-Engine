@@ -14,6 +14,7 @@ from fractions import Fraction
 import pytest
 
 from experiments.tp_engine_check import base_lr
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
                            parameterize, rules, solve)
 from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict, nested_share
@@ -367,7 +368,7 @@ def fixed_bottleneck() -> Graph:
     h0 = g.act(g.linear(g.input("x", d_in), n, "V"), "relu", name="h0")
     h = g.act(g.linear(g.linear(h0, code, "A"), n, "B"), "relu", name="h")
     g.freeze("B")
-    g.loss(g.linear(h, d_out, "W"))
+    g.loss(g.linear(h, d_out, "W"), CROSS_ENTROPY)
     return g
 
 
@@ -457,7 +458,7 @@ def _uses() -> Graph:
     """x -> u -> v -> w -> loss: the uses the fake steps name."""
     g = Graph()
     n = g.dim("hidden", width=1)
-    g.loss(g.linear(g.linear(g.linear(g.input("x", n), n, "u"), n, "v"), n, "w"))
+    g.loss(g.linear(g.linear(g.linear(g.input("x", n), n, "u"), n, "v"), n, "w"), CROSS_ENTROPY)
     return g
 
 

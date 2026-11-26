@@ -30,14 +30,14 @@ from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import canonical_graph
 from tensor_engine.solve import Unsettled
-from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
+from tensor_engine.validate import (STACK_RATIOS, Check, Executed, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
                                     _structural_position, compare, gate, held_reading, n_tests)
 
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
 from . import design
-from .arms import _builders, _engine_key, build, engine, engine_conformance, predicted
+from .arms import _builders, _engine_key, build, engine, engine_conformance, predicted, reference_executors
 from .config import RunConfig
 from .train import _sync, _write_durable, git_commit, git_edits, training_loss
 
@@ -227,7 +227,7 @@ def _record(model, graph, inputs, traced, positions) -> tuple[dict, int]:
     """(the values at ``positions`` of one eval-mode pass of ``model``'s canonical ``graph``, the number of
     `objective` values it executed)."""
     model.eval()
-    with torch.no_grad(), _without_indexer_kl(model):
+    with torch.no_grad(), reference_executors(model):
         recorder = _ModuleRecorder(graph, traced, frozenset(at for at, role in positions.values() if role is not None))
         recorder.run(inputs)
     values = {name: [x.detach().clone() for x in _recorded_values(recorder, name, *position)]
@@ -1152,9 +1152,9 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             comparable.append((quantity, name))
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
-              for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps,
-                                   first_step=ADAM if steps == 1 else None,     # AdamW, as `measure` runs
-                                   varying=frozenset())     # width at a fixed depth: no pooled copy count varies
+              for check in compare(derivation.graph, derivation, "width", ratios, data, executed=Executed(
+                  tuple(np.log(np.array(ratios, dtype=float))), ADAM if steps == 1 else None,  # AdamW, as `measure` runs
+                  True, steps=steps))     # the forward rows are read before any step (`measure`)     # width at a fixed depth: no pooled copy count varies
               } if comparable else {}
     rows = []
     for key in keys:

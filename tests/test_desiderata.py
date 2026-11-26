@@ -2,6 +2,7 @@
 (an input an op reads against an O(1) scale of its own has trained scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
 empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
 pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import copy
 import dataclasses
 import re
@@ -11,8 +12,10 @@ from unittest import mock
 
 import numpy as np
 import pytest
+import torch
+from torch import nn
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve, trace
 from tensor_engine import desiderata as desiderata_module, onset
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import CROSS_ENTROPY_SHIFT, DESIDERATA, Coherence, Decision
@@ -203,7 +206,7 @@ def test_a_failed_nondegenerate_read_is_measured_degenerate():
         g = Graph()
         d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
         h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "tanh", name="h0")
-        g.loss(g.linear(g.act(g.linear(h, n, "W_h"), "tanh", name="h1"), d_out, "W_out"))
+        g.loss(g.linear(g.act(g.linear(h, n, "W_h"), "tanh", name="h1"), d_out, "W_out"), CROSS_ENTROPY)
         g.freeze("W_in")
         return g
     d = derive_for(graph(), ADAM, init={"W_in": Mono.of(width=F(-1, 2))})
@@ -226,7 +229,7 @@ def _key_bias_attention(query: bool) -> Graph:
     g.freeze("embed", "W_k", "b_k" if query else "W_q")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
-    g.loss(g.linear(o, vocab, "unembed"))
+    g.loss(g.linear(o, vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -272,7 +275,7 @@ def _scale_into_norm() -> Graph:
     x = g.input("x", d_in, encoding="dense")
     z = g.norm(g.gain(g.linear(x, n, "W_in"), "a", dims=()), "z", gain=False)
     side = g.gain(g.linear(x, d_out, "W_side"), "a_side", dims=(), param_name="a")
-    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"), CROSS_ENTROPY)
     g.freeze("W_in")
     return g
 
@@ -286,7 +289,7 @@ def _feature_shift_into_layer_norm() -> Graph:
     shifted = g.add(g.linear(x, n, "W_in"), g.expand(g.linear(x, one, "w"), (n,), "a", new=()), "shifted")
     z = g.norm(shifted, "z", gain=False, kind="layer")
     side = g.linear(g.linear(x, one, "w_side", shared="w"), d_out, "W_s")
-    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"), CROSS_ENTROPY)
     g.freeze("W_in")
     return g
 
@@ -303,7 +306,7 @@ def _gate_into_norm(per_feature: bool) -> Graph:
     y = g.mul(g.linear(x1, n, "W_in"), gate if per_feature else g.expand(gate, (n,), "a_b", new=()), "y")
     z = g.norm(y, "z", gain=False)
     side = g.linear(g.linear(h2, n if per_feature else one, "w_side", shared="w"), d_out, "W_s")
-    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"), CROSS_ENTROPY)
     g.freeze("W_in", "W_h2")
     return g
 
@@ -319,7 +322,7 @@ def _shift_into_feature_softmax() -> Graph:
     logits = g.add(g.linear(x1, experts, "W_r"), g.expand(g.linear(h2, one, "w"), (experts,), "a", new=()), "mixed")
     z = g.feature_softmax(logits, experts, "z")
     side = g.linear(g.linear(h2, one, "w_side", shared="w"), d_out, "W_s")
-    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"), CROSS_ENTROPY)
     g.freeze("W_h2", "W_r")
     return g
 
@@ -330,7 +333,7 @@ def _one_entry(normalise, frozen=()) -> Graph:
     g = Graph()
     d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
     a = g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_h"), "tanh", "h"), (one,), "a")
-    g.loss(g.add(g.linear(normalise(g, a, one), d_out, "W_out"), g.linear(a, d_out, "W_a"), "logits"))
+    g.loss(g.add(g.linear(normalise(g, a, one), d_out, "W_out"), g.linear(a, d_out, "W_a"), "logits"), CROSS_ENTROPY)
     g.freeze(*frozen)
     return g
 
@@ -343,7 +346,7 @@ def _head_gain_into_head_norm() -> Graph:
     x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
     z = g.norm(g.gain(g.linear(x1, (heads, n), "W_q"), "a", (heads,)), "z", gain=False, over=(n,))
     side = g.gain(g.linear(x2, (heads, n), "W_q2"), "a_side", (heads,), param_name="a")
-    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"))
+    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"), CROSS_ENTROPY)
     g.freeze("W_q", "W_q2")
     return g
 
@@ -356,7 +359,7 @@ def _bias_into_group_softmax() -> Graph:
     x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
     z = g.group_softmax(g.bias(g.linear(x1, n, "W_in"), "a"), 1, (0, 0, 1, 1), "z")
     side = g.bias(g.linear(x2, n, "W_s0"), "a_side", param_name="a")
-    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"))
+    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"), CROSS_ENTROPY)
     g.freeze("W_in", "W_s0")
     return g
 
@@ -455,7 +458,7 @@ def _lerp_of_equal_operands() -> Graph:
     y2 = g.act(g.linear(g.input("x2", d_in, encoding="dense"), n, "W_2"), "tanh", "y2")
     z = g.lerp(y, y, "z", "a", (n,))
     side = g.lerp(y2, g.act(y2, "sigmoid", "y2b"), "side", "a", (n,))
-    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"))
+    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"), CROSS_ENTROPY)
     g.freeze("W_in", "W_2")
     return g
 
@@ -472,7 +475,8 @@ def _attention_over_key_constant_values() -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "z"), (d,), "merge")
     side = g.linear(a, (heads, head_dim), "W_q_side", shared="W_q")
-    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(g.reshape(side, (d,), "side_r"), vocab, "W_s"), "logits"))
+    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(g.reshape(side, (d,), "side_r"), vocab, "W_s"), "logits"),
+           CROSS_ENTROPY)
     g.freeze("embed", "W_k", "W_v", "unembed", "W_s", "c")
     return g
 
@@ -521,7 +525,7 @@ def _rescaled_query_into_qk_norm() -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
     side = g.gain(g.linear(a, vocab, "W_side"), "aq_side", dims=(), param_name="aq")
-    g.loss(g.add(g.linear(o, vocab, "unembed"), side, "logits"))
+    g.loss(g.add(g.linear(o, vocab, "unembed"), side, "logits"), CROSS_ENTROPY)
     return g
 
 
@@ -541,7 +545,7 @@ def _gated_query_into_qk_norm() -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
     side = g.reshape(g.linear(a2, (heads, one), "w_side", shared="w_gate"), (heads,), "side_r")
-    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(side, vocab, "W_side"), "logits"))
+    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(side, vocab, "W_side"), "logits"), CROSS_ENTROPY)
     return g
 
 
@@ -557,7 +561,8 @@ def _head_gain_query_into_qk_norm() -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
     side = g.gain(g.linear(a, (heads, head_dim), "W_side"), "aq_side", (heads,), param_name="aq")
-    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(g.reshape(side, (d,), "side_r"), vocab, "W_s"), "logits"))
+    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(g.reshape(side, (d,), "side_r"), vocab, "W_s"), "logits"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -741,6 +746,56 @@ def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desidera
     assert set(off.lazy()) >= {"W_in", "h0", "W_h1", "h1"} and on.lazy() == {}
     assert on.enforced == {"non_lazy": ("width",)}
     assert on.issues == [] and on.params["W_out"].mu == Mono.of(width=F(-1, 2)) and off.params["W_out"].mu == Mono.of(width=-1)
+
+
+class _Merge(nn.Module):
+    """``x + merge(cat([x, relu(side(x))]))``, or (``summed``) the merge's two column blocks as two maps added."""
+
+    def __init__(self, d, summed):
+        super().__init__()
+        self.summed, self.side = summed, nn.Linear(d, d)
+        if summed:
+            self.merge_x, self.merge_side = nn.Linear(d, d, bias=False), nn.Linear(d, d, bias=False)
+        else:
+            self.merge = nn.Linear(2 * d, d, bias=False)
+
+    def forward(self, x):
+        side = torch.relu(self.side(x))
+        return x + (self.merge_x(x) + self.merge_side(side) if self.summed else self.merge(torch.cat([x, side], -1)))
+
+
+class _Patches(nn.Module):
+    """Image patches (a biased strided conv) as tokens, the merge blocks, the tokens' mean read out."""
+
+    def __init__(self, width, depth, summed):
+        super().__init__()
+        self.stem = nn.Module()
+        self.stem.embed = nn.Conv2d(3, width, 2, stride=2)
+        self.blocks = nn.ModuleList(_Merge(width, summed) for _ in range(depth))
+        self.head = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        x = self.stem.embed(x).flatten(2).transpose(1, 2)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x.mean(1))
+
+
+def test_a_parameterless_ops_change_through_grown_maps_counts_toward_its_non_laziness():
+    """The non-lazy desideratum on a parameterless op (the head's token mean) reads all its inherited change, through
+    grown maps too (`Derivation.lazy`'s total). The merge written as two added maps, whose x map the order leaves lazy
+    along depth, then gets the concatenated writing's stem rules, not a stream start shrunk to the stream's init-map
+    change (L^-1/2, whose stem bias rule the sampled-rule certificate check refused)."""
+    def rules(summed):
+        traced = trace(lambda width, depth: _Patches(width, depth, summed), lambda m: (torch.randn(4, 3, 8, 8),),
+                       None, {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+        return parameterize(derive_for(traced.graph, ADAM), ADAM)
+
+    concatenated, summed = rules(False), rules(True)
+    for name in ("stem.embed.weight", "stem.embed.bias"):
+        assert (summed[name].init_std, summed[name].multiplier, summed[name].lr) == (
+            concatenated[name].init_std, concatenated[name].multiplier, concatenated[name].lr)
+    assert (summed["stem.embed.weight"].init_std.get("depth"), summed["stem.embed.bias"].lr.get("depth")) == (0, 0)
 
 
 def test_pruning_drops_only_what_changes_no_feasible_point():

@@ -1,4 +1,5 @@
 """DeepSeek-V4.1-Flash replica: the head-wise Muon derivation and optimizer assignment."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 
 import pytest
@@ -79,7 +80,7 @@ def _per_head_graph():
     width, heads = graph.dim("width", width=1), graph.dim("heads", heads=1)
     head_dim, classes = graph.dim("head_dim"), graph.dim("classes")
     q = graph.grouped(graph.input("x", width, encoding="dense"), heads, head_dim, "query")
-    graph.loss(graph.linear(q, classes, "readout"))
+    graph.loss(graph.linear(q, classes, "readout"), CROSS_ENTROPY)
     return graph
 
 
@@ -119,5 +120,5 @@ def test_per_head_unit_rms_conforms_to_ratio_16(axis):
     checks = validate.conformance(_per_head_graph(), BLOCK_UNIT_RMS, axis, ratios=(1, 2, 4, 8, 16), base=PER_HEAD_BASE,
                                   batch=PER_HEAD_BATCH, seq=PER_HEAD_SEQ, seeds=12, gradient_scale="init")
     query = [check for check in checks if check.name == "query"]
-    assert {check.quantity for check in query} == {"forward", "grad", "delta", "param"}
+    assert {check.quantity for check in query} == {"forward", "grad", "delta", "param", "update", "own"}
     assert validate.off(query, validate.SMALL_SIZES) == []

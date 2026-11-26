@@ -4,6 +4,7 @@ the Lean rule export."""
 from __future__ import annotations
 
 import copy
+import math
 import sys
 from dataclasses import replace
 from fractions import Fraction
@@ -30,6 +31,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.dropout import Dropout, drop_path
@@ -42,6 +44,7 @@ from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule,
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
+from tensor_engine import torch_optim
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, update_config
 from tensor_engine.use_kernels import Uses, _variance
 from tests.plants import Plant, calls, guards
@@ -306,6 +309,14 @@ def _update_config(optimizer):
     return update_config(optimizer, param, geometry)
 
 
+def _polar(m: torch.Tensor, steps: int | None = None) -> torch.Tensor:
+    """`torch_optim._polar` of ``m``; ``steps``: Newton-Schulz run that many steps, not its convergence bound."""
+    with mock.patch.object(torch_optim, "math", SimpleNamespace(
+            ceil=lambda bound: math.ceil(bound) if steps is None else steps - 8, log=math.log, sqrt=math.sqrt)):
+        return torch_optim._polar(m)
+
+
+GAUSSIAN = torch.randn(3, 4, generator=torch.Generator().manual_seed(0))
 SHAMPOO_BLOCKS = Chain(Kronecker(block=4))      # blocked Shampoo: no torch execution
 TANGENT = {"step": "tangent", "sphere": True}
 
@@ -332,6 +343,9 @@ TORCH_OPTIM = {
     "tensor_engine.torch_optim:EngineOptimizer._project_stiefel": guards(
         lambda w: _optimizer(transform=MUON.transform, weight=w, sphere=True, constraint="stiefel"), (None,),
         [(torch.zeros(3, 4),)], UnsupportedMeasurementError),
+    "tensor_engine.torch_optim:_polar": guards(_polar, (GAUSSIAN,), [
+        (torch.full((3, 4), math.nan),), (torch.zeros(3, 4),), (torch.ones(3, 4),), (GAUSSIAN, 1)],
+        UnsupportedMeasurementError),
     "tensor_engine.torch_optim:EngineOptimizer.step": guards(lambda kw: _stepped(**kw), (
         {"transform": SGD.transform},), [({"transform": SGD.transform, "sparse": True},),
         ({"transform": SGD.transform, "step": "raw", "constraint": "spectral_ball", "weight_decay": 10.0},)],
@@ -634,6 +648,13 @@ def _readout(out=4):
     return _contract_head(readout=True), {"in": 8, "head": 16, "out": out}
 
 
+def _valued():
+    """The readout's entries declared the loss terms (law "value"): no derived first-step moments."""
+    g = Graph()
+    g.loss(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("out"), "W_out"), Objective("value", "sum"))
+    return g, {"in": 8, "out": 4}
+
+
 def _clean_step():
     return _step(*_readout())
 
@@ -660,7 +681,7 @@ def _series():
     g = Graph()
     d = g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", d, encoding="dense"), d, "W1"), "tanh")
-    g.loss(g.linear(g.linear(h, d, "W2", shared="W1"), g.dim("out"), "W"))
+    g.loss(g.linear(g.linear(h, d, "W2", shared="W1"), g.dim("out"), "W"), CROSS_ENTROPY)
     return g, {"d": 8, "out": 4}
 
 
@@ -693,7 +714,7 @@ def _projected(layout):
     """A traced projection of an input laid out as ``layout`` ("BTF", or "BHWF": two position axes)."""
     from tensor_engine.frontend import trace
     shape = (2, 4, 3) if layout == "BTF" else (2, 4, 4, 3)
-    traced = trace(_Projection, lambda m: (torch.randn(*shape),), (8, 16), {"x": layout})
+    traced = trace(_Projection, lambda m: (torch.randn(*shape),), (8, 16), {"x": layout}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, d, parameterize(d, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
@@ -717,7 +738,7 @@ def _vocabulary_step(tokens=None):
     """Steps of an embedding of one-hot tokens read out, at the token law ``tokens``."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
-    g.loss(g.linear(g.act(g.linear(g.input("tokens", vocab), d, "embed"), "tanh"), vocab, "readout"))
+    g.loss(g.linear(g.act(g.linear(g.input("tokens", vocab), d, "embed"), "tanh"), vocab, "readout"), CROSS_ENTROPY)
     return _step(g, {"vocab": 4, "d": 8}, seq_len=4, data=DataLaw(tokens=tokens) if tokens else None)
 
 
@@ -811,6 +832,7 @@ STEP = {
         Plant(_tied_depth, _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(), input_stats={"ghost": None}), _clean_step, raises=ValueError),
         Plant(lambda: _step(*_two_losses()), _clean_step, raises=FirstStepRefused),
+        Plant(lambda: _step(*_valued()), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(_contract_head(), {"in": 8, "head": 16}), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
     "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
