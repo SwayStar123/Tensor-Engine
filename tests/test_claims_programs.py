@@ -56,6 +56,7 @@ from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_
                                   NETSOR_MLP_T_STEPS_EXECUTED_FREE,
                                   NETSOR_TRANSPOSE_RESAMPLE_LAW)
 
+from . import bands
 from .cached import cache
 from .quadrature import normal_nodes
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _limit_m_xi, _moment, _opp_g, _tsteps_layout
@@ -469,12 +470,15 @@ def test_transpose_master_theorem_and_gia_numeric():
         theta, z = _limit_t(kind)
         targets = np.array(_stats_t(kind, z, np))
         if kind == "reuse":
-            assert abs(theta[2][1] - 0.9) < 5e-3                   # b* = sigma of the backward use of W1
+            # b* = sigma of the backward use of W1: exactly 0.9 mean(ξ²), ξ iid N(0, 1)
+            sigma = 0.9
+            assert abs(theta[2][1] - sigma) < sigma * bands.second_moment_rel(len(z[0]), 3, tests=3)
             assert abs(theta[3][1]) > 0.05                           # and a nonzero Ż for W0ᵀ
             assert abs(targets[0]) > 0.3 and abs(targets[1]) > 0.1   # GIA predicts 0 for both
         else:
             assert all(abs(b) < 5e-3 for _, b in theta)            # every Ż coefficient vanishes: GIA
-            assert abs(targets[0]) < 5e-3 and abs(targets[1]) < 5e-3
+            for target, draws in zip(targets[:2], (z[3] * np.tanh(z[0]), z[4])):   # iid over ξ, mean 0 under GIA
+                assert abs(target) < bands.mean(draws, tests=3)
         widths, seeds = (256, 1024, 4096), 8
         errors = []
         for width in widths:
@@ -623,8 +627,12 @@ def test_general_master_theorem_numeric():
     c, L, z = _limit_g()
     targets = np.array(_stats_g(z, np))
     _, z3 = _limit_t("reuse", samples=1_000_000, seed=0)
-    assert np.allclose(_stats_t("reuse", z[:4], np), _stats_t("reuse", z3, np), atol=5e-3)
-    assert abs(c[2, 1] - 0.9 * L[1, 1]) < 5e-3
+    # one Gaussian draw feeds both limits: they agree to the rounding of a pairwise-summed mean of n terms
+    rounding = np.finfo(float).eps * math.ceil(math.log2(len(z3[0])))
+    assert np.allclose(_stats_t("reuse", z[:4], np), _stats_t("reuse", z3, np), rtol=rounding, atol=0)
+    # c_21 = 0.9 L_11 mean(ξ_1²) exactly: W1ᵀ reads Z_1 = L_11 ξ_1 alone
+    want = 0.9 * L[1, 1]
+    assert abs(c[2, 1] - want) < want * bands.second_moment_rel(len(z[0]), 3)
     mat_g = _prog_g()[0]
     for k in range(len(mat_g)):                                          # the pivots NonDegenerateG requires
         if any(mat_g[j] == mat_g[k] for j in range(k + 1, len(mat_g))):
@@ -748,8 +756,19 @@ def _run_m(prog, n, gen, keep=False, w=None):
 
 @cache
 def _limit_of(builder, samples=1_000_000, seed=0):
-    """`_limit_m` of the program ``builder()``, once per equal arguments (the limit is a function of them alone)."""
-    return _limit_m(builder(), samples=samples, seed=seed)
+    """`_limit_m_xi` of the program ``builder()``, once per equal arguments (the limit is a function of them alone)."""
+    return _limit_m_xi(builder(), samples=samples, seed=seed)
+
+
+def _c_terms(prog, limit, k, t):
+    """The per-sample terms ξ_t res_k whose mean is the limit's c*_kt (the same draws as ``limit``)."""
+    c, L, _, m, xi = limit
+    return xi[t] * _rowmap_m(prog, L, c, m, xi)[1][k]
+
+
+def _gap(a, b, tests):
+    """Half-width for mean(a) - mean(b) of independent draws."""
+    return math.hypot(bands.mean(a, tests), bands.mean(b, tests))
 
 
 def _rowmap_m(prog, L, c, m, xi):
@@ -898,10 +917,11 @@ def test_mlp_sgd_step_limit_numeric():
     use of W) are positive; the Ż term of Wᵀ vanishes (v is independent of h2 with mean 0: GIA) while the second
     forward use of W has a nonzero Ż term (its input depends on Wᵀ's output)."""
     prog = _prog_mlp()
-    c, L, z, m = _limit_of(_prog_mlp)
+    limit = _limit_of(_prog_mlp)
+    c, L, z, m, _ = limit
     targets = np.array(_stats_mlp(z, m, np))
     assert L[3, 3] > 0.3 and L[5, 5] > 0.1                                # the needed (first-of-class) pivots
-    assert abs(c[5, 3]) < 5e-3                                            # GIA at Wᵀ
+    assert abs(c[5, 3]) < bands.mean(_c_terms(prog, limit, 5, 3))         # GIA at Wᵀ
     assert abs(c[6, 5]) > 0.02                                            # Ż term at the second forward use of W
     assert targets[2] > 0.1 and targets[4] > 1e-3                         # feature learning: ⟨x1, x̄1'⟩, Δh̄1
     widths, seeds = (256, 1024, 4096), 6
@@ -922,7 +942,7 @@ def test_matrix_used_forward_twice_then_again_numeric():
     again: the pivots NonDegenerateG requires (uses 2, 3, 4 of W, incl. the second forward use, a residual pivot)
     are positive, and the averages approach the limit row map (errors shrinking like n^-1/2)."""
     prog = _prog_w3()
-    c, L, z, _ = _limit_of(_prog_w3)
+    c, L, z, *_ = _limit_of(_prog_w3)
     assert L[2, 2] > 0.3 and L[3, 3] > 0.3 and L[4, 4] > 0.1              # needed pivots (3: a later-use pivot)
     assert abs(c[5, 4]) > 0.02                                            # Ż term of W's last forward use
     targets = np.array(_stats_w3(z, np))
@@ -944,20 +964,33 @@ def test_zdot_stein_numeric():
     (c*_54) and for the SGD-step program (c*_65). Yang's form (not formalized): Σ_t c*_4t dir_t = Σ_j x~^j
     E[∂x~^4/∂Ẑ_j], with x~^4 = 0.9 (tanh(g2) + g2 g3): c*_42 = 0.9 E[sech²(Z_2)] L*_22, c*_43 = 0."""
     h = 1e-4
+    tests = 6       # the four derivatives, c*_42 against Yang's form and c*_43 against 0
     for builder, pairs in ((_prog_w3, ((4, 2), (4, 3), (5, 4))), (_prog_mlp, ((6, 5),))):
         prog = builder()
-        c, L, z, m = _limit_of(builder)
+        limit = _limit_of(builder)
+        c, L, z, m, _ = limit
         xi = np.random.default_rng(1).standard_normal((len(prog[0]), 400_000))
         for k, t in pairs:
             xp, xm = xi.copy(), xi.copy()
             xp[t] += h
             xm[t] -= h
-            deriv = float(np.mean((_rowmap_m(prog, L, c, m, xp)[1][k] - _rowmap_m(prog, L, c, m, xm)[1][k]) / (2 * h)))
-            assert abs(deriv - c[k, t]) < 6e-3, (k, t, deriv, c[k, t])
-    c, L, z, m = _limit_of(_prog_w3)
-    yang = 0.9 * float(np.mean(1 - np.tanh(z[2]) ** 2)) * L[2, 2]
-    assert abs(c[4, 2] - yang) < 5e-3 and abs(c[4, 2]) > 0.2, (c[4, 2], yang)
-    assert abs(c[4, 3]) < 5e-3
+            slopes = (_rowmap_m(prog, L, c, m, xp)[1][k] - _rowmap_m(prog, L, c, m, xm)[1][k]) / (2 * h)
+            deriv = float(np.mean(slopes))
+            assert abs(deriv - c[k, t]) < _gap(slopes, _c_terms(prog, limit, k, t), tests), (k, t, deriv, c[k, t])
+    prog = _prog_w3()
+    limit = _limit_of(_prog_w3)
+    c, L, z, m, _ = limit
+    yang = 0.9 * L[2, 2] * (1 - np.tanh(z[2]) ** 2)
+    assert abs(c[4, 2] - yang.mean()) < bands.mean(_c_terms(prog, limit, 4, 2) - yang, tests) and abs(c[4, 2]) > 0.2
+    assert abs(c[4, 3]) < bands.mean(_c_terms(prog, limit, 4, 3), tests)
+
+
+def _back_substituted(coef, S, L):
+    """Yang's a_j = (coef_j - Σ_(i>j) a_i L_ij) / L_jj, for scalar or per-sample coefficients."""
+    a = {}
+    for j in reversed(S):
+        a[j] = (coef[j] - sum(a[i] * L[i, j] for i in S if i > j)) / L[j, j]
+    return a
 
 
 def test_yang_form_numeric():
@@ -967,11 +1000,12 @@ def test_yang_form_numeric():
     substitution), by central differences on fresh rows, and match Yang's E[∂x~^4/∂Ẑ_j]: 0.9 E[sech²(Z_2) + Z_3]
     for j = 2 and 0.9 E[Z_2] = 0 for j = 3."""
     prog = _prog_w3()
-    c, L, z, m = _limit_of(_prog_w3)
+    limit = _limit_of(_prog_w3)
+    c, L, z, m, _ = limit
     S, k = (2, 3), 4
-    a = {}
-    for j in reversed(S):
-        a[j] = (c[k, j] - sum(a[i] * L[i, j] for i in S if i > j)) / L[j, j]
+    a = _back_substituted({j: c[k, j] for j in S}, S, L)
+    a_terms = _back_substituted({j: _c_terms(prog, limit, k, j) for j in S}, S, L)     # the draws whose mean is a_j
+    tests = 4       # the two derivatives, a_2 against Yang's form and a_3 against 0
     for t in S:                                                    # c*_t = Σ_j a_j L_jt
         assert abs(c[k, t] - sum(a[j] * L[j, t] for j in S if j >= t)) < 1e-12
     xi = np.random.default_rng(3).standard_normal((len(prog[0]), 400_000))
@@ -986,10 +1020,12 @@ def test_yang_form_numeric():
         for t in S:
             xp[t] += h * w[t]
             xm[t] -= h * w[t]
-        deriv = float(np.mean((_rowmap_m(prog, L, c, m, xp)[1][k] - _rowmap_m(prog, L, c, m, xm)[1][k]) / (2 * h)))
-        assert abs(deriv - a[j]) < 6e-3, (j, deriv, a[j])
-    assert abs(a[2] - 0.9 * float(np.mean(1 - np.tanh(z[2]) ** 2 + z[3]))) < 5e-3
-    assert abs(a[3]) < 5e-3
+        slopes = (_rowmap_m(prog, L, c, m, xp)[1][k] - _rowmap_m(prog, L, c, m, xm)[1][k]) / (2 * h)
+        deriv = float(np.mean(slopes))
+        assert abs(deriv - a[j]) < _gap(slopes, a_terms[j], tests), (j, deriv, a[j])
+    yang = 0.9 * (1 - np.tanh(z[2]) ** 2 + z[3])
+    assert abs(a[2] - yang.mean()) < bands.mean(a_terms[2] - yang, tests)
+    assert abs(a[3]) < bands.mean(a_terms[3], tests)
 
 
 def _zdot_identification_check(prog, k, opp, unwinding, samples=400_000):
@@ -1011,12 +1047,15 @@ def _zdot_identification_check(prog, k, opp, unwinding, samples=400_000):
     zdot = z[k] - zhat[k]
     gram = np.array([[np.mean(x[a] * x[b]) for b in opp] for a in opp])
     b = np.array([np.mean(zhat[t] * x[k]) for t in opp])
+    tests = 2 * len(opp)        # (4) per t in opp, for each of the two solutions
     for t, bt in zip(opp, b):
         assert abs(np.mean(x[t] * zdot) - bt) < 5e-3, (t, np.mean(x[t] * zdot), bt)
     pinv, unw = np.linalg.pinv(gram, rcond=1e-10) @ b, np.asarray(unwinding(m), dtype=float)
     for a in (pinv, unw):
-        assert np.allclose(gram @ a, b, atol=3e-2)                         # MC error of b
-        err = np.max(np.abs(zdot - sum(at * x[t] for at, t in zip(a, opp))))
+        fit = sum(at * x[t] for at, t in zip(a, opp))
+        band = np.array([bands.mean(x[t] * fit - zhat[t] * x[k], tests) for t in opp])
+        assert np.all(np.abs(gram @ a - b) < band), (gram @ a - b, band)
+        err = np.max(np.abs(zdot - fit))
         assert err < 1e-2 * (1 + np.max(np.abs(zdot))), err                 # MC error of the coefficients
     assert np.mean(zdot ** 2) > 0.3                                          # Ż is not trivially 0
     return pinv, unw

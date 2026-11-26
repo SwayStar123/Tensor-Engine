@@ -23,6 +23,7 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.claims.rates_pair import MLP_KERNEL_RATE, MLP_PAIR_RATE_UNBOUNDED, MLP_TRAINING_STEP_RATE
+from tests import bands
 from tests.quadrature import gauss_pair_avg, normal_grid
 
 _NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh, "sigmoid": lambda z: 1 / (1 + np.exp(-z)),
@@ -117,7 +118,8 @@ def test_gaussian_average_does_not_depend_on_the_factor():
     z = rng.standard_normal((400000, 3))
     f = lambda y: np.maximum(y[:, 0], 0) * np.abs(y[:, 1] - y[:, 2]) + np.sin(y[:, 2])
     assert np.allclose(root @ root.T, s) and np.allclose(chol @ chol.T, s)
-    assert abs(f(z @ root.T).mean() - f(z @ chol.T).mean()) < 6e-3
+    gap = f(z @ root.T) - f(z @ chol.T)      # the same samples: the per-sample gap has mean 0
+    assert abs(gap.mean()) < bands.mean(gap)
 
 
 def test_pair_kernel_is_kernel2_and_lambda_bound():
