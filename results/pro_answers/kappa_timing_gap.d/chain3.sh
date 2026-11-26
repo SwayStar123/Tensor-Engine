@@ -9,6 +9,8 @@ r p430_dense_out_v32_B1_mf1 --root /home/user/wt430 --variant dense --virtual 32
 r p430_dense_out_v64_B1_mf1 --root /home/user/wt430 --variant dense --virtual 64
 r cur_gdn_out_v64_B1_mf1 --root $C --variant gdn --virtual 64
 # contention test: 3 busy loops + GDN v8
-for i in 1 2 3; do (timeout 400 python -c "while 1: pass" &) ; done
+busy=()
+for i in 1 2 3; do timeout 400 python -c "while 1: pass" & busy+=($!); done
 r contended3_cur_gdn_out_v8_B1_mf1 --root $C --variant gdn --virtual 8
-pkill -f "while 1: pass"
+kill "${busy[@]}" 2>/dev/null
+wait "${busy[@]}" 2>/dev/null

@@ -56,13 +56,19 @@ The #437/#440 descriptions are not in `git log`/this VM; I could not read the PR
 
 Replica = init + backward + 7 stepped forwards (full replicas measured only for dense v4; the rest composed from measured phases **[num composed]**, v64/v128 **[extr]**).
 Dense growth: init ≈ 25.5 + 0.11 V s, others ≈ flat; GDN ×1.17 per V doubling (from v8→v32); KDA time flat in V (v8→v16), memory linear (0.46 GB/V).
+**KDA never completed a stepped forward on the current code.** Measured lower bounds **[num]**: v8 init 512 s (563 cpu-s), backward 868 s
+(1397 cpu-s), first stepped forward > 390 s (cut by the 30-min cap); v16 init 521 s, backward > 142 s (RSS cap); v32 init > 268 s (RSS cap).
+So a v8 replica costs > 1960 cpu-s (> 0.54 cpu-h) from its two completed phases alone, and "flat in V" rests on the v8/v16 init forwards only.
+The 1.8 cpu-h figure ((512 + 868 + 7 × 512) s × 1.3) is **scenario S** (assumed, not measured): each of the 7 stepped forwards costs one init forward (512 s wall, ×1.3 cpu),
+as it does for dense, GDN and #430's KDA (stepped 117 s vs init 128 s), and the cost stays flat from v8 to v128.
 All three groups priced like `out.weight`: a **lower bound** (`tok` / `norm` groups were slower and over the RAM cap in the earlier worker's runs).
 
 | model, current code | v32 | v64 | v128 | RSS (v32 / v64 / v128) |
 |---|---|---|---|---|
 | dense, cpu-h per replica | 0.076 [num composed] | 0.080 [extr] | 0.090 [extr] | 6.7 [num] / ≥ 10.3 init, > 12 bwd [num] / ≈ 20 [extr] GB |
 | GDN | 0.22 [num composed] | 0.26 [extr] | 0.30 [extr] | 8.1 [num] / > 12 [num] ≈ 14 / ≈ 28 [extr] GB |
-| KDA | ≈ 1.9 [extr from v8] | ≈ 1.9 [extr] | ≈ 1.9 [extr] | > 12 (≈ 16) / ≈ 31 / ≈ 60 [extr] GB |
+| KDA, measured floor | > 0.54 [num at v8; v32 ≥ v8 assumed] | – | – | > 12 [num] / – / – |
+| KDA, scenario S | ≈ 1.8 [extr from v8, assumes S] | ≈ 1.8 [extr] | ≈ 1.8 [extr] | > 12 (≈ 16) / ≈ 31 / ≈ 60 [extr] GB |
 
 Total cpu-hours for R replicas × 3 groups × the three widths (v32, v64, v128) **[extr]**:
 
@@ -70,8 +76,9 @@ Total cpu-hours for R replicas × 3 groups × the three widths (v32, v64, v128) 
 |---|---|---|---|
 | dense (current code) | 9 | 47 | 118 |
 | GDN | 28 | 150 | 374 |
-| KDA | 205 | 1090 | 2740 |
+| KDA, scenario S | 193 | 1030 | 2580 |
+| KDA, measured floor (v8 floor at every width, cost assumed non-decreasing in V) | > 58 | > 313 | > 784 |
 
-Dense with #430's id compaction (wall s per replica composed from the phases, 4 threads: v32 ≈ 9, v64 ≈ 21, v128 ≈ 50 [extr], RSS ≈ 6 GB): R = 160 × 3 groups × 3 widths ≈ 11 h wall, against ≈ 98 h wall (118 cpu-h) on the current code: ~10–25× cheaper per replica.
+Dense with #430's id compaction (wall s per replica composed from the phases, 4 threads: v32 ≈ 9, v64 ≈ 21, v128 ≈ 50 [extr], RSS ≈ 6 GB): R = 160 × 3 groups × 3 widths ≈ 11 h wall, against ≈ 98 h wall (118 cpu-h) on the current code: ~5–25× cheaper per replica (v128 to v32).
 Memory, not time, binds on a 15 GB box: dense v64 (and GDN v64, KDA v32) do not fit in the current code; v128 needs ≈ 20 / 28 / 60 GB.
-KDA is ≈ 20–25× GDN per replica and has no compaction-style fix measured here; its time is in `Tape.bilinear` (earlier profile), unchanged by `present_ids` beyond the init forward (128 s on #430).
+Under scenario S, KDA is ≈ 6–8× GDN per replica (v32 to v128; on the measured floor > 4.7× GDN's 0.115 cpu-h at v8) and has no compaction-style fix measured here; its time is in `Tape.bilinear` (earlier profile), unchanged by `present_ids` beyond the init forward (128 s on #430).
