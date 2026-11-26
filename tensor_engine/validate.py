@@ -946,22 +946,19 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     if not one_step and nulls is not None and not isinstance(nulls, Mapping):
         raise ValueError("a tuple of steps takes nulls as {step: an earlier null check}")
     nulls = {step: nulls} if one_step else nulls or {}
-    live, failed = steps, None      # the steps still measured; the error that dropped the next one
-
-    def drop(at: int, error: Exception) -> None:
-        """``error`` at ``live[at]``: raised now at the first step, else once the earlier steps are complete."""
-        nonlocal live, failed
-        if at == 0:
-            raise error
-        live, failed = live[:at], error
+    # the steps still measured; the error at the next one, raised once these are complete (at the first: now)
+    live, failed = steps, None
 
     def per_step(compute: Callable[[int], object]) -> dict:
+        nonlocal live, failed
         found = {}
         for at, s in enumerate(live):
             try:
                 found[s] = compute(s)
-            except Exception as error:      # deferred, not swallowed (`drop`)
-                drop(at, error)
+            except Exception as error:
+                if at == 0:
+                    raise
+                live, failed = live[:at], error
                 break
         return found
 
@@ -1063,8 +1060,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                  for a, b in zip(xs, before[name])]
                         acc.setdefault(("delta", name), []).append(_rms(diffs))
                         pool.setdefault(("delta", name), set()).add((ratio, len(diffs)))
-            except Exception as error:      # deferred, not swallowed (`drop`)
-                drop(bisect_left(live, update), error)
+            except Exception as error:
+                if (at := bisect_left(live, update)) == 0:
+                    raise
+                live, failed = live[:at], error
         for s in live:
             out[s][ratio] = {k: tuple(v) for k, v in accs[s].items()}
     x = np.log(np.array(ratios, dtype=float))
