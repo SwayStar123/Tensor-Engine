@@ -7,6 +7,7 @@ import torch
 
 from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
+from tensor_engine.objectives import MSE
 from tests.cached import cache
 from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, LENGTH, ChannelsFirstNorm, ConvGLU, FiLM, FixedScores,
                                          FusedHeads, MaskedAttention, MessagePassing, PixelAttention, SegmentSum,
@@ -15,22 +16,22 @@ from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, LENGTH, ChannelsFir
 from tests.test_frontend_cases import rendered
 
 CASES = {
-    "film": (FiLM, film_example, FILM_LAYOUTS),
-    "norm": (ChannelsFirstNorm, image_example, {"x": "BCHW"}),
-    "messages": (MessagePassing, nodes_example, {"x": "TF"}),
-    "attention": (PixelAttention, image_example, {"x": "BCHW"}),
-    "shape_read": (ShapeReadNorm, tokens_example, {"x": "BTF"}),
-    "masked": (MaskedAttention, attention_example, {"x": "BTF"}),
-    "heads": (FusedHeads, signal_example, {"x": "BCT"}),
+    "film": (FiLM, film_example, FILM_LAYOUTS, None),
+    "norm": (ChannelsFirstNorm, image_example, {"x": "BCHW"}, None),
+    "messages": (MessagePassing, nodes_example, {"x": "TF"}, None),
+    "attention": (PixelAttention, image_example, {"x": "BCHW"}, None),
+    "shape_read": (ShapeReadNorm, tokens_example, {"x": "BTF"}, MSE),   # width-wide outputs: their objective declared
+    "masked": (MaskedAttention, attention_example, {"x": "BTF"}, MSE),
+    "heads": (FusedHeads, signal_example, {"x": "BCT"}, None),
 }
 
 
 @cache
 def derived(case, form, kind=None):
-    module, example, layouts = CASES[case]
+    module, example, layouts, objective = CASES[case]
     options = {} if kind is None else {"kind": kind}
-    return derive_for(trace(lambda width: module(width, form, **options), example, None, layouts, axes=AXES).graph,
-                      ADAM)
+    return derive_for(trace(lambda width: module(width, form, **options), example, None, layouts, axes=AXES,
+                            objective=objective).graph, ADAM)
 
 
 @pytest.mark.parametrize("form", ["chunk_after_unsqueeze", "scalar_add"])

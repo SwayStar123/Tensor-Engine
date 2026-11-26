@@ -288,6 +288,7 @@ CROPPED_SUM = lambda m, q, k: SEGMENT_SUM(m, q[:, : q.shape[1]], k)  # noqa: E73
 SIZED_SUM = lambda m, q, k: SEGMENT_SUM(m, q.reshape(2, q.shape[1], m.width), k)  # noqa: E731
 ADJACENCY = lambda m, q, k: torch.eye(5) @ q  # noqa: E731
 CHUNK = lambda m, q, k: q.chunk(2, -1)[0]  # noqa: E731
+FEATURE_CAT = lambda m, q, k: torch.cat([q, k], -1)  # noqa: E731
 # q transposed back and q's first example: other layouts and sizes to stand in for the second operand
 CAT = lambda m, q, k: torch.cat([q, k + q.transpose(1, 2).transpose(1, 2) + q[:1]], 1)  # noqa: E731
 MEAN = lambda m, q, k: q.mean(-1, keepdim=True)  # noqa: E731
@@ -438,6 +439,14 @@ def _float_index(args):
     return [_Overridden(builder, records=[{**record, n.args[1][1].name: 2.5} for record in builder.records]), *args[1:]]
 
 
+def _wide_table(args):
+    """An edit of `multiply`'s recorded builder to records holding its fixed table with two extra leading axes."""
+    builder, n = args[:2]
+    table = next(node for node in n.args if isinstance(node, torch.fx.Node) and builder.records[0][node.name].dim() == 2)
+    return [_Overridden(builder, records=[{**record, table.name: record[table.name][None, None]}
+                                          for record in builder.records]), *args[1:]]
+
+
 def _grid(view):
     """`tests.test_frontend_reach`'s width x width buffer added through ``view``."""
     return trace(lambda width: _Grid(width, view), lambda m: (torch.randn(2, m.width ** 2),), (8, 16), {"x": "BF"},
@@ -478,6 +487,7 @@ F_ = "test_frontend::"
 P_ = "test_physical_layouts::"
 R_ = "test_frontend_refusals::"
 G_ = "test_frontend_gather::"
+L_ = "test_frontend_cases_layout::"
 # a `_Builder` method: a case tracing a model through it, and cases refused at its raises (tests of the repo run with
 # their refusal passed on, model bodies, or a recorded call again on an internal value the models do not produce)
 BUILDER = {
@@ -500,7 +510,7 @@ BUILDER = {
         F_ + "test_fixed_table_products_execute_or_reject_reciprocal[2.0-False-reverse_div]",
         _a("multiply", TABLE_PRODUCT, _overridden(fixed_table_values=lambda real, n, node: [torch.ones(5, 1),
                                                                                            torch.ones(1, 1)])),
-        _b(lambda m, q, k: q / torch.zeros(5, 1)), _b(lambda m, q, k: q * torch.full((5, 1), float("inf"))),
+        _a("multiply", TABLE_PRODUCT, _wide_table), _b(lambda m, q, k: q / torch.zeros(5, 1)), _b(lambda m, q, k: q * torch.full((5, 1), float("inf"))),
         _b(lambda m, q, k: q * torch.ones(3, 1, 1, 1)), _b(lambda m, q, k: q / m.q.bias),
         P_ + "test_a_view_of_a_gain_over_two_feature_axes_of_a_physical_layout_is_refused",
         _b(lambda m, q, k: q / k), F_ + "test_a_constant_divided_by_a_tensor_is_not_a_scale",
@@ -525,6 +535,7 @@ BUILDER = {
             "feat", _recorded("attention_operand", ATTENTION)[0][2].axes[-1].dim)] * 3))),
     "matmul": (_b(ATTENTION), (
         _b(lambda m, q, k: q @ m.q.bias), _b(lambda m, q, k: torch.ones(2, 5, 5) @ q),
+        _a("matmul", ATTENTION, lambda a: [*a[:2], [a[2][0], replace(a[2][1], kind="param")]]),
         R_ + "test_a_fixed_projection_of_a_frozen_value_is_refused_for_its_derived_scale",
         F_ + "test_handlers_materialize_metadata_layout_or_reject[matmul]")),
     "batch_scores": (CONTRASTIVE, (
@@ -541,13 +552,10 @@ BUILDER = {
         P_ + "test_one_traced_window_merged_into_the_batch_is_refused", _b(lambda m, q, k: q.reshape(2, -1)),
         _b(lambda m, q, k: q.reshape(2, 5 * m.width)), _b(lambda m, q, k: q.reshape(10, 2, m.width // 2)))),
     "regroup_rows": (WINDOWS, (_a("regroup_rows", WINDOWS, lambda a: [*a[:3], [*a[3][:-1], Axis("feat")]]),)),
-    "regroup": (_b(lambda m, q, k: q.view(2, 5, 2, m.width // 2)),
-                (_b(lambda m, q, k: q.mean(1, keepdim=True).view(2, 1, 2, m.width // 2)),)),
     "kept_fraction": (_b(lambda m, q, k: q[..., : m.width // 2]), (_b(lambda m, q, k: q[..., :4]),)),
     "permute": (_b(HEADS_FIRST), (
         _a("permute", HEADS_FIRST, _as_positions(2)),
-        F_ + "test_physical_permutation_rejects_unrepresented_order[False]",
-        _b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).mean(1, keepdim=True).permute(0, 1, 3, 2)))),
+        F_ + "test_physical_permutation_rejects_unrepresented_order[False]")),
     "fold_positions": (FOLDED, (_b(lambda m, q, k: q.flatten(1)),)),
     "reduction": (_b(MEAN), (
         _b(lambda m, q, k: q.sum(-1, keepdim=True, dtype=torch.float64 if m.width > 8 else torch.float32)),
@@ -579,7 +587,9 @@ BUILDER = {
         _a("concat", CAT, lambda a: [*a[:2], [a[2][0], _node(a, "transpose")]]),
         _a("concat", CAT, lambda a: [*a[:2], [a[2][0], _node(a, "getitem")]]),
         _a("concat", GATHERED_CAT, _overridden(sizes=lambda real, node, k: (3, 4, 5) if k == 1 else real(node, k))),
-        _b(lambda m, q, k: torch.cat([q, torch.ones(2, 5, 3)], -1)))),
+        _b(lambda m, q, k: torch.cat([q, torch.ones(2, 5, 3)], -1)),
+        _a("concat", FEATURE_CAT, _overridden(position_copies=lambda real, n, node, v, roles, suffix: replace(
+            v, axes=[Axis("pos"), *v.axes[1:]]) if suffix == "_part1" else real(n, node, v, roles, suffix))))),
     "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain-False]",
                (R_ + "test_tensor_repeats_are_refused",)),
     "copies": (_b(COPIES), (
@@ -599,8 +609,7 @@ BUILDER = {
         _b(lambda m, q, k: q.transpose(0, 1)[None][:, 1:3, 0:1, : m.width // 2]), _b(lambda m, q, k: q[..., ::2]),
         _b(lambda m, q, k: q[:, :, 0, None]), _b(lambda m, q, k: q[:, None][:, :, 2]),
         _a("index", PICKED, _float_index),
-        F_ + "test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_composition[True-after-position_list-"
-             "False]",
+        _b(lambda m, q, k: q.transpose(0, 1)[:, :1]),
         F_ + "test_handlers_materialize_metadata_layout_or_reject[feature_slice]")),
     "feature_index": (F_ + "test_unbind_last_feature_axis_executes_exactly[-1]", (
         F_ + "test_unbind_varying_selection_is_rejected[last]",
@@ -617,9 +626,9 @@ BUILDER = {
         _b(lambda m, q, k: torch.ones(m.width, 5) @ q),
         R_ + "test_a_matmul_with_a_fixed_left_operand_drawn_per_build_is_refused[False]")),
     "gather": (_b(GATHER), (
-        F_ + "test_gather_with_index_tensors_rejects_precisely",
         _b(lambda m, q, k: q[:, torch.tensor([[0, 1]])].flatten(2)), _b(lambda m, q, k: q[torch.tensor([0, 1])]),
-        _a("gather", GATHER, _overridden(sizes=lambda real, node, k: (5, 6, 7))))),
+        _a("gather", GATHER, _overridden(sizes=lambda real, node, k: (5, 6, 7))),
+        _a("gather", GATHER, lambda a: [*a[:3], [], a[4]]))),
     "segment_base": (_b(SEGMENT_SUM), (_b(lambda m, q, k: q.new_zeros(2, 3, 2 * m.width).scatter_add(
         1, SEGMENTS[None, :, None].expand(2, 5, m.width), q)),)),
     "fresh_zeros": (_b(SEGMENT_SUM), (_b(lambda m, q, k: torch.zeros(2, 3, m.width).index_add_(1, SEGMENTS, q)),
@@ -647,7 +656,8 @@ BUILDER = {
     "tuple_value": (_b(CHUNK), (F_ + "test_unsupported_tensor_tuple_producer_is_explicit",)),
     "getitem": (_b(CHUNK), (
         _a("getitem", CHUNK, lambda a: [*a[:2], [("chunk", SimpleNamespace(name="chunk", args=(), kwargs={})), 0]]),
-        R_ + "test_a_chunk_of_a_parameter_is_refused",
+        _a("getitem", CHUNK, _overridden(val=lambda real, node: replace(real(node), kind="param"))),
+        L_ + "test_a_feature_chunk_over_several_position_axes_is_refused_by_its_reason",
         F_ + "test_tuple_slice_varying_arguments_are_rejected[dimension-chunk]",
         F_ + "test_tuple_slice_varying_arguments_are_rejected[selector-chunk]", _b(lambda m, q, k: q.chunk(5, 1)[0]),
         _a("getitem", CHUNK, lambda a: [*a[:2], [(None,), 0]]), _a("getitem", CHUNK, lambda a: [*a[:2], [5, 0]]))),

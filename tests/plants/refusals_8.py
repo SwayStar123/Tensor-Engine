@@ -474,13 +474,15 @@ def _route(fault=None):
     top, top_base = {"outgrows": lambda: (WIDE, 2), "base": lambda: (Mono(), None),
                      "derived": lambda: (g.dim("k", base_size=2), 2)}.get(fault,
                                                                           lambda: (g.dim("k", base_size=2), None))()
+    misused = {"eps": {"eps": 0.5, "normalize": False}, "negative": {"eps": -0.5}, "buffer": {"buffer": "bias"}}
     return g.route(values if fault == "scores" else scores, scores if fault == "values" else values, over, top,
-                   "routed", top_base_size=top_base)
+                   "routed", top_base_size=top_base, **misused.get(fault, {}))
 
 
 def _routed(fault=None) -> Graph:
     """A dense MoE layer (router, expert stack, route, readout); ``fault`` "wide" / "mono": its top count a Mono growing
-    with width / with the experts, "declared": its expert stack declaring a support over another group."""
+    with width / with the experts, "declared": its expert stack declaring a support over another group, "biased": selecting
+    on scores + the buffer "bias"."""
     g = Graph()
     over = g.dim("experts", base_size=4, **{"wide": {"width": 1}, "mono": {"experts": 1}}.get(fault, {}))
     x = g.input("x", g.dim("in", base_size=2), encoding="dense")
@@ -489,13 +491,16 @@ def _routed(fault=None) -> Graph:
     if fault == "declared":
         values.producer.attrs["support_over"] = g.dim("other", base_size=2)
     top = {"wide": WIDE, "mono": Mono.of(experts=1)}.get(fault)
-    g.route(scores, values, over, top or g.dim("k", base_size=2), "routed", top_base_size=top and 2)
+    g.route(scores, values, over, top or g.dim("k", base_size=2), "routed", top_base_size=top and 2,
+            **({"selection_bias": True, "buffer": "bias"} if fault == "biased" else {}))
     g.loss(g.linear(g.tensors["routed"], g.dim("out", base_size=2), "W_out"))
     return g
 
 
 def _routed_limit(fault=None):
-    return _limit(_routed(fault)).forward(TOKENS, inputs={"x": torch.ones(2, 3, 2, dtype=torch.float64)})
+    buffers = {"bias": torch.arange(4.0)} if fault == "biased" else {}
+    return _limit(_routed(fault), buffers=buffers).forward(
+        TOKENS, inputs={"x": torch.ones(2, 3, 2, dtype=torch.float64)})
 
 
 def _executed_k(fault, ratios=None, k=4):
@@ -518,17 +523,20 @@ def _selections(fault=None):
 
 
 class _Routing(nn.Module):
-    """`route` of its inputs at its build's width; ``fault`` "configured" / "normalize": a routing configuration, a
-    normalize flag differing between builds."""
+    """`route` of its inputs at its build's width; ``fault`` "configured" / "normalize" / "eps": a routing
+    configuration, a normalize flag or an eps differing between builds, "bias": a selection bias that is a parameter, no buffer."""
 
     def __init__(self, width: int, fault: str | None):
         super().__init__()
         self.width, self.fault = width, fault
         self.configuration = AuxFreeBias(4, step=0.25) if fault == "configured" else None
+        self.offset = nn.Parameter(torch.zeros(4)) if fault == "bias" else None
 
     def forward(self, scores, values):
         normalize = self.width == 2 if self.fault == "normalize" else True
-        return route(scores, values, 1, normalize=normalize, configuration=self.configuration)
+        eps = 0.5 * (self.width == 2) if self.fault == "eps" else 0.0
+        return route(scores, values, 1, normalize=normalize, configuration=self.configuration, eps=eps,
+                     bias=self.offset)
 
 
 ROUTE_LAYOUTS = {"transposed": (((2, 4, 3), (2, 4, 3, 0)), {"scores": "BFT", "values": "BFTF"}),
@@ -547,10 +555,12 @@ def _route_trace(fault=None):
 
 ROUTE = {
     "tensor_engine.primitives.route:Route.route": _keyed(lambda fault=None: _route(fault), [
-        {"fault": f} for f in ("scores", "values", "outgrows", "base", "derived", "missing")]),
-    "tensor_engine.primitives.route:Route.limit": _keyed(_routed_limit, [{"fault": "wide"}], LimitRefusal),
+        {"fault": f} for f in ("scores", "values", "outgrows", "base", "derived", "missing", "eps", "negative",
+                               "buffer")]),
+    "tensor_engine.primitives.route:Route.limit": _keyed(_routed_limit, [{"fault": "wide"}, {"fault": "biased"}],
+                                                                  LimitRefusal),
     "tensor_engine.primitives.route:Route.trace": _keyed(_route_trace, [
-        {"fault": f} for f in ("configured", "transposed", "values", "normalize")], FrontendError),
+        {"fault": f} for f in ("configured", "transposed", "values", "normalize", "eps", "bias")], FrontendError),
     "tensor_engine.primitives.route:_exposure": guards(_exposure, ("r", Mono(), Dim("e", Mono(), 4), 2),
                                                        [("r", Mono(), Dim("e", Mono(), 4), 5)]),
     "tensor_engine.primitives.route:carried_selections": _keyed(_selections, [{"fault": "mixed"}, {"fault": "twice"}],

@@ -5656,19 +5656,18 @@ class _Builder:
                                     "by it; write torch.randn_like(x)")
             source = source.args[0]
         if key.endswith("_like") or key == "normal_":
-            axes = self.axes_of(source)
-            if axes is None:
-                raise FrontendError(f"{n1.name}: {key} of a tensor that is not traced data or an activation")
+            axes = self.axes_of(source) or [None]       # (None: not traced data or an activation)
         else:
             sizes = n1.args or (n1.kwargs.get("size"),)
             axes = self.shape_axes(sizes[0]) if len(sizes) == 1 else None
             if axes is None:
                 extents = sizes[0] if len(sizes) == 1 and isinstance(sizes[0], (tuple, list)) else sizes
                 axes = [self.read_axis(extent) for extent in extents]
-            if None in axes:
-                raise FrontendError(f"{n1.name}: {key} sizes that are not read from traced tensors' shapes (e.g. "
-                                    "a literal) give no axis roles; write torch.randn_like(x) or torch.randn(x.shape)"
-                                    + (f" ({HAND_WRITTEN_MASK})" if key in UNIFORM_DRAWS else ""))
+        if None in axes:
+            raise FrontendError(f"{n1.name}: {key} sizes that are not read from traced tensors' shapes (e.g. a "
+                                "literal, or a value that is not traced data or an activation) give no axis roles; "
+                                "write torch.randn_like(x) or torch.randn(x.shape)"
+                                + (f" ({HAND_WRITTEN_MASK})" if key in UNIFORM_DRAWS else ""))
         if any(axis.merged or axis.keys or axis.keys is None for axis in axes):
             raise FrontendError(f"{n1.name}: {key} over flattened axes or pairwise scores' keys is not modelled")
         return list(axes)
