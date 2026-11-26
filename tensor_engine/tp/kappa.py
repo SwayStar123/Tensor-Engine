@@ -761,11 +761,11 @@ def _within(line: _Line, step: float) -> float:
     raise LimitRefusal(f"its stencil's rho does not shrink with the step: {reach:.3g} after its rescalings")
 
 
-def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
-    """The forward at c and its largest rho, refused where its change leaves a rule's smooth region
-    (`LimitModel.smooth_reach` at 1: its nearest singularity in c, `cross_arch_conversion.md` §2 R3):
+def _admissible(line: _Line, c: float, decayed: bool = True) -> tuple[torch.Tensor, float]:
+    """The forward at c (``decayed``: `_Line.forward`'s) and its largest rho, refused where its change leaves a rule's
+    smooth region (`LimitModel.smooth_reach` at 1: its nearest singularity in c, `cross_arch_conversion.md` §2 R3):
     outside it no step is admissible."""
-    logits = line.forward(c)
+    logits = line.forward(c, decayed)
     left = [f"{name} (reach {r:.3g})" for name, r in line.limit.smooth_reach.items() if not r < 1]
     if left:
         raise LimitRefusal(f"no admissible step: at c = {c:.3g} its change leaves the smooth region of {', '.join(left)}, "
@@ -815,8 +815,8 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
         bent, e_bent = plus + minus, e_plus + e_minus      # f(c) + f(-c), f(0) = 0: the second difference's
         if decaying:
             for s in (c, -c):
-                bent = bent - line.forward(s, decayed=False)
-                e_bent = e_bent + line.resolution()
+                undecayed, r_s = _admissible(line, s, decayed=False)
+                bent, e_bent, reach = bent - undecayed, e_bent + line.resolution(), max(reach, r_s)
         stencils.append((c, plus - minus, e_plus + e_minus, z_plus - z_minus, ez_plus + ez_minus, bent, e_bent))
         reach = max(reach, r_plus, r_minus)
     noise = max(noise, line.running(step))

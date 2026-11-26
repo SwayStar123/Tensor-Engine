@@ -716,7 +716,7 @@ KAPPA_LIMIT_READOUT = Stated(
     "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
     "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
     "along the undecayed line theta0 + c u vanishes in the limit (given, not derived; decoupled decay's share "
-    "r0^T (fddot - fddot_0) is measured, -2 lambda a behind a scale-invariant map); the tangent lies in the span of "
+    "r0^T (fddot - fddot_0) is measured: -2 lambda a behind a scale-invariant map); the tangent lies in the span of "
     "the step targets' residuals. The data law draws targets i.i.d., independently of the inputs. At the model's own width n and vocabulary K the readout's "
     "components outside that span add b_perp = (K - 1 - D) v / (2K) d^2/dc^2 ||z||^2 (z the readout's input, v its "
     "entry variance, D the step's distinct targets: the executed Gauss-Newton and network-curvature K / n pieces, to "

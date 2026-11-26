@@ -137,8 +137,8 @@ def test_decoupled_decay_behind_a_scale_invariant_norm_bends_the_line_by_minus_t
     the decay's own logit curvature (`kappa._replica`); on the same replicas its a and b hold that shift within their
     error estimates, and its kappa holds the executed one at width ratio 16 with decay on, every id in every seed's step
     batch (no zero-gradient row for the sign step; the held-out ids overlap them), while the undecayed curvature b_0 / a
-    (the term dropped) is excluded. A decay past kappa_0 / 2 leaves no quadratic optimum (b_lambda < 0): refused, saying
-    so."""
+    (the term dropped) is excluded. Past lambda = kappa_0 / 2 no quadratic optimum is left (b_lambda < 0): at
+    lambda = 2 kappa_0 refused, saying so."""
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import DEFAULT_BETAS
     base, seeds = {"vocab": 4, "classes": 8, "d_model": 16}, range(64)
