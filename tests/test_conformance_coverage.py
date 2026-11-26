@@ -17,12 +17,12 @@ from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICI
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS
-from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection,
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, Finding, HeldSelection,
                                     _eps_checks, _gradient_signal, _node_positions, engine_slope, fired,
                                     module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
-from tests import bands
 from tests.known_misses import listed
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
@@ -247,10 +247,11 @@ def _signal(body, w=1.0):
     return None if found is None else found["w"]
 
 
-def test_the_signal_reads_values_that_cancel_under_a_sum_as_real():
-    """Logits (z, -z) sum to zero, so the measured loss (their sum) reads residue; the cross entropy depends on z. The
-    random cotangent reads the real gradient: the outputs depend on it, only the summed loss's slopes are not read."""
-    outputs, loss = _signal(lambda z: torch.cat([z, -z], -1))
+def test_the_signal_reads_values_the_loss_ignores_as_real():
+    """Logits the same at every class shift them, which the measured loss ignores (`_cotangent` is centred over the
+    classes, as the cross entropy ignores the shift), so it reads residue. The random cotangent reads the real
+    gradient: the outputs depend on it, only the loss's slopes are not read."""
+    outputs, loss = _signal(lambda z: z.sum(-1, keepdim=True).repeat(1, 4))
     assert abs(outputs - 1) < 1e-6 and loss < SIGNAL_FLOOR, (outputs, loss)
 
 
@@ -366,8 +367,7 @@ def test_own_carries_its_leading_uses_bound(monkeypatch):
     traced, derivation, rules = _mlp()
     (use,) = [op.output.name for op in param_uses(derivation.graph, "fc2.weight")]
     real = validate.bounds
-    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, first, short: {**real(d, grads, axis, first, short),
-                                                                                  ("delta", use): Bound(UPPER, "planted")})
+    monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", use): Bound(UPPER, "planted")})
     m, bound = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
     assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
 
@@ -380,8 +380,7 @@ def test_own_is_two_sided_where_an_unbounded_use_ties_its_lead(monkeypatch):
     derivation = derive_for(traced.graph, ADAM)
     first, second = [op.output.name for op in param_uses(derivation.graph, "fc.weight")]
     real = validate.bounds
-    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, step, short: {**real(d, grads, axis, step, short),
-                                                                                 ("delta", first): Bound(UPPER, "planted")})
+    monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", first): Bound(UPPER, "planted")})
     slopes = [engine_slope(own_change(derivation, "fc.weight", "width", [use]), "width", (1, 2, 4))
               for use in (first, second)]
     assert abs(slopes[0] - slopes[1]) < 1e-9, slopes
@@ -448,9 +447,10 @@ def test_the_power_is_the_gates_simulated_rejection_rate_and_its_null_holds_the_
     level, runs = 0.01, 20000
     beyond = sum(c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES + DEPARTURE, se, seeds)) / runs
     null = sum(c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES, se, seeds)) / runs
-    predicted = Check("forward", "x", 0.0, 0.0, se, seeds).power(DEPARTURE, level)     # exact: the gate's noncentral t
-    assert abs(beyond - predicted) < bands.proportion(runs, predicted, 2), (beyond, predicted)
-    assert null < level / 2 + bands.proportion(runs, level / 2, 2), null
+    predicted = Check("forward", "x", 0.0, 0.0, se, seeds).power(DEPARTURE, level)
+    noise = 3 * (predicted * (1 - predicted) / runs) ** 0.5 + 0.01      # plus the plug-in se's own spread
+    assert abs(beyond - predicted) < noise and null < level / 2 + 3 * (level / 2 / runs) ** 0.5, (beyond, predicted,
+                                                                                                 null)
 
 
 def test_a_pooled_checks_power_uses_its_effective_seeds():
@@ -483,6 +483,17 @@ def test_verify_sizes_a_fresh_confirmation_from_an_independent_pilot(monkeypatch
     assert verified.result.level == level == ERROR_RATE / tests
     assert ("forward", "planted") not in quantities(verified.result["width"])
     assert "frozen family" in verified.result.unchecked["width"]["forward", "planted"]
+
+
+def test_verify_records_a_step_that_moves_nothing_as_failed_cells(monkeypatch):
+    """Its exactly zero rows are failed `Finding`s: no spread to size the held-out run by, a failure at any count."""
+    import tensor_engine.validate as validate
+    monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
+    verified = validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, max_seeds=4)
+    zeros = {(c.quantity, c.name) for c in verified.result["width"] if isinstance(c, Finding) and c.unexpected_zero}
+    assert "delta" in {q for q, _ in zeros}
+    cell = verified.cells["fc2.weight"]["lr"]["width"]
+    assert cell.status is Outcome.FAILED and "exactly zero" in cell.reason, cell
 
 
 @pytest.mark.parametrize("pilot, cap", [(1, 12), (13, 12)])

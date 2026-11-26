@@ -3,31 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-26 — The fuzzer's attention, GLU and zero-first-step buckets: no coefficient was wrong; two readings were
-
-Fix lead 1976ea9b's buckets (findings 2026-11-25), each fixture refereed on seeds 2000+ (the fuzzer's three looks).
-- **Zero first steps** (conv, or a zero-init gate, before BatchNorm): a referee artefact. `module_conformance` sums
-  the returned logits, a cotangent equal at every row and along the class shift the cross-entropy ignores; a training
-  BatchNorm centres it to exactly zero. Under the derivation's cross-entropy the gradient differs per row: with a
-  row-varying, class-centred cotangent both fixtures measure and pass (seeds 2000+). Not shipped: that surrogate makes
-  the fuzzer's null fire at the stored band (cnn holdout unit 152 among others), so it needs `null.select` rerun; real
-  cross-entropy is no fix either (V = 2, balanced classes at p = 1/2 zero a bias gradient, `test_tied_head_gauge`).
-- **Attention scores under SGD** (scores −0.9 below Θ(1); q / k own step −1.0 below n^-1/4): a first-step reading.
-  The rules size q / k's lr at their training-scale gradient n^-3/4, but a first step reads the init-scale n^-5/4:
-  the scores start vanishing (q, k at n^-3/4), so the training-built part of the probs' gradient lies along the
-  softmax's key shift and cancels until the scores grow (measured: the q gradient stays n^-1.1 over four steps). SGD's
-  first step is n^-1/2 short; onset's recurrence already had it (`_peak_onset`), the referee compared the steady rows.
-  `bounds.first_step_shortfalls` now makes every change it reaches an upper bound, as a rank-one lift does. Open: the
-  contract's change coherence reads q's whole change as aligned with k (`Contract.change_coherence`), its propagated
-  part W_q Δx included, so onset's step-one score change is Θ(1) where measurement gives n^-0.9.
-- **GLU at a fixed hidden width under Muon** (gate / up −0.5, product / down −1): exponents right, crossover not
-  located. The gate's own step is flat in n to n = 4096; the input's change through W0 (n^-1/2) leads below
-  n ≈ hidden × pooled positions ≈ 2000 (the stem bias's step is coherent over the 64 pooled positions, the pooled
-  forward is not). No crossover is recorded for the gate's change (`unit crossover constant` reads it at n ≈ hidden).
-  Under SGD the gate's first step is short too (bounded), and its class step rounds to zero in float32: a zero row.
-- **Fused qkv** (out projection n^-1/4 vs n^-1/2): one rule per parameter puts v on q / k's init n^-3/4; the out
-  projection compensates along the v / out rescaling, `out · v` unchanged. Per-slice rules would remove it.
-- The fuzzer's `_root` lacked the `own`, `step`, `decay` and `eps` quantities (v44): the attention fixture crashed.
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's
@@ -86,6 +61,49 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
   mean field's second-order term is underived.
 - Open: `gamma_root`'s approximation (-0.45%), the softmax rules' 20000-draw tables (`softmax.SAMPLES`) as an
   engine-side sampling error, and `test_tp_limit`'s participation slope (finite-size bias +0.065 at the rank-8 null).
+## 2026-11-25 — #464's ReLU fixture: conformance read zero-init biases at their grown size at init
+
+x + down(relu(up x + b)) at a fixed hidden width: `up` is readout-like along width (init n^-1), b zero, so relu is
+n^-1/2 at init (shipped path, widths 8-1024, three seed sets: -0.497 / -0.508 / -0.492), as `onset.init_forward`
+derives; `validate` compared it with `Derivation.forward` (b at its grown size, n^0). Init forward rows a zero-init
+parameter reaches now read `init_forward`. The delta rows' -0.4 is a finite-size crossover (per-doubling slopes -0.33
+to -0.08 over 16-1024). Open (todo): the init gradient reading's same convention, attnres's depth-read query.
+
+## 2026-11-25 — #464's fixed-hidden GLU / fixed-rank bottleneck misses are crossovers and step-one readings
+
+A fixed h behind a fan-in-n matrix (init n^-1) puts its output at n^-1/2 at init: change terms reading it (a db, W0 dx
+at CLT) are n^-1/2 with large constants against a derived Θ(1) term that is second order in the step, eps-damped or
+small-constant. Shipped path, first step, widths up to 4096-32768:
+- Bucket 12 (Adam): delta mul -0.7 at 16-64 (seeds 0 / 100 / 200), -0.4 by 1024 at lr 1e-3, ~0 from 128 at lr 1e-1.
+- Bucket 8 (Adafactor): eps on g^2 (degree 2), executed at BASE_EPS/T, damps dW x 100x at G ~ 1e-3; undamped at
+  eps 1e-12 (todo).
+- Buckets 5, 16 (Muon): the h x n gradient turns rank one, a constant factor (dW x flat 4096-32768). The #464 GLU
+  fixture's delta up stays a miss (-0.51 / -0.48 / -0.46): dW x0 flat at 3.7e-5, W0 dx (the stem bias's step, kept by
+  the pool) falling as n^-1/2 from 4.1e-4 against x0 = 0.065, the pool's P^-1/2: a fixed count read as a unit
+  constant (todo).
+- Seeds 557, 591 (SGD bottleneck): step one's backward over up's fixed fan-in is CLT, so its updates sit below the
+  trained ones; `validate` now reads a first step's changes at the step-1 updates (`first_updates`): no miss.
+
+## 2026-11-25 — The fuzzer's attention-score misses were the first step compared with trained readings
+
+archfuzz buckets 2, 17, 46, 53 (SGD, Adam): first-step score / probs change and W_q / W_k own change below the
+engine's Theta(1) and n^-1/4. A hand-written run (bucket 2, widths 16 .. 512, three seed sets) gives score gradient
+n^-1/2 (init reading), own dq n^-3/4, score change n^-1/2. No coefficient is wrong: those are the trained step's
+orders (onset's fixed point, step 2). At step 1 SGD steps at the init-scale gradient (W_q's update n^-7/4, not
+n^-5/4), and dq . k is read aligned through the scores' gradient, still at its init order; the upstream part W_q dx is
+independent of k (2026-11-06). Validation now reads own changes at the step-1 update and, downstream of such a
+contraction, an independently lower change as an upper bound floored there. Bucket 63 (Muon) is another cause.
+
+## 2026-11-25 — archfuzz's "unexpected zero RMS" crashes were the module loss's constant cotangent, not structural zeros
+
+PR #464's buckets 1, 13 and 40 (a train-mode BatchNorm before a linear readout, through a mean pool or a zero-init
+gate or neither) read a stem's step, a gate's change or a gradient exactly zero. `_ModuleRecorder.loss` summed the
+logits: one cotangent at every example, so the readout's cotangent on BatchNorm's output is constant over the batch
+(and positions), and BatchNorm's backward (centring and radial part, its output summing to zero) cancels it: stem
+gradient 1e-17 in float64, 1e-8 in float32 (an SGD step below one ulp). Under the derivation's loss (cross-entropy,
+per-example cotangents; `BATCH_COUPLED_STATISTICS`) it is O(1) and the derivation (no zero, every parameter stepped)
+holds. The module loss now reads each returned value with features against a per-seed Gaussian cotangent, centred over
+a single feature axis; an exact zero onset does not predict is a failing `Finding`, not a ValueError.
 
 ## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
 

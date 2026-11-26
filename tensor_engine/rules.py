@@ -87,7 +87,9 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
     independent = dict(propagation=Propagation(default=None))
     if channel == Channel.NOISE:
         independent.update(update_alignment=Structure.INDEPENDENT, activation_alignment=Coherence.INDEPENDENT,
-                           structures=tuple((name, Structure.INDEPENDENT) for name, _ in a.structures))
+                           structures=tuple((name, Structure.INDEPENDENT) for name, _ in a.structures),
+                           activation_alignments=tuple((name, Coherence.INDEPENDENT)
+                                                       for name, _ in a.activation_alignments))
     return replace(a, **independent)
 
 
@@ -441,6 +443,12 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
     terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
     return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
+
+
+def activation_alignment(op: Op, a: Assumptions) -> Coherence:
+    """How op's activation changes contract with what they meet: its own entry of `Assumptions.activation_alignments`,
+    else the global one."""
+    return dict(a.activation_alignments).get(op.output.name, a.activation_alignment)
 
 
 def param_structure(op: Op, a: Assumptions) -> Structure | str:

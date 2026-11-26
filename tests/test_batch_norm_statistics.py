@@ -22,7 +22,8 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.validate import CLASS_QUANTITIES
+from tensor_engine.validate import (CLASS_QUANTITIES, SMALL_SIZES, _returned_loss, expected_quantities, fired, measured,
+                                    module_conformance)
 from tests.cached import cache
 from tests.slope_null import Mean, predicted, shifted, slopes
 
@@ -351,3 +352,57 @@ def test_a_regroup_passes_a_position_shift_only_carrying_every_feature_axis_whol
     assert {name: POSITION in of(op).invariance(op, shift, [frozenset()])[0] for name, op in ops.items()} == {
         "plain": True, "transposed": True, "head_transposed": True, "merged": True,
         "mixed": False, "channel_last": False, "missized": False}
+
+
+class PooledReadout(nn.Module):
+    """A stem, an affine-free BatchNorm2d, a global average pool and a linear readout (no biases)."""
+    def __init__(self, width):
+        super().__init__()
+        self.stem = nn.Conv2d(3, width, 3, padding=1, bias=False)
+        self.bn = nn.BatchNorm2d(width, affine=False)
+        self.head = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.head(self.bn(self.stem(x)).mean((2, 3)))
+
+
+class GatedReadout(nn.Module):
+    """A stem, x + x sigmoid(W x) with W zero at init, a BatchNorm1d and a linear readout."""
+    def __init__(self, width):
+        super().__init__()
+        self.stem, self.gate = nn.Linear(16, width, bias=False), nn.Linear(width, width, bias=False)
+        nn.init.zeros_(self.gate.weight)
+        self.bn, self.head = nn.BatchNorm1d(width), nn.Linear(width, 8)
+
+    def forward(self, x):
+        h = self.stem(x)
+        return self.head(self.bn(h + h * torch.sigmoid(self.gate(h))))
+
+
+READOUTS = {"pooled": (PooledReadout, _images(4), "BCHW"), "gated": (GatedReadout, _rows(4), "BF")}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case", READOUTS)
+def test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live(case):
+    """BatchNorm's output sums to zero over the batch (and positions) per channel and the readout's logits are linear
+    in it, so a cotangent the same at every example (a plain sum of the logits) back-propagates to a float64
+    cancellation residue: the stem's first step rounds to exactly zero. The module loss's cotangent (`_returned_loss`)
+    varies over the batch, so the stem's gradient is O(1), as the derivation (every parameter stepped) has it, and the
+    module's conformance measures every expected quantity with no check failing."""
+    build, example, layout = READOUTS[case]
+    torch.manual_seed(0)
+    model = build(16).double()
+    (x,) = example(model)
+    grads = {}
+    for name, loss in (("sum", torch.sum), ("module", lambda y: _returned_loss(y, ("batch", "feat"), 0))):
+        model.zero_grad()
+        loss(model(x.double())).backward()
+        grads[name] = model.stem.weight.grad.norm().item()
+    assert grads["sum"] < 1e-12 * grads["module"] and grads["module"] > 1e-3, grads
+    traced = trace(build, example, (16, 32), {"x": layout})
+    derivation = derive_for(traced.graph, ADAM)
+    assert not derivation.unstepped
+    checks = module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM)
+    assert expected_quantities(traced.graph) <= measured(checks["width"])
+    assert fired(checks["width"], SMALL_SIZES) == []

@@ -48,7 +48,7 @@ from . import gate, run, synth
 RATIOS = (2, 4, 8)      # of the traced base, as the synthesizer's width and depth axes
 CANDIDATES = tuple(round(SMALL_SIZES + 0.05 * i, 2) for i in range(6))     # from the engine's stated allowance up
 HALVES = ("selection", "holdout")
-JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered")     # the referee's verdicts
+JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered", "finding")     # the referee's verdicts
 
 
 def _mlp(width, d_in, d_out) -> synth.Case:

@@ -1,7 +1,7 @@
 """Which derived exponents are one-sided bounds along an axis, on which side, and what each rests on.
 
 A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
-claim attained. Three such places, all read from the derivation's structure:
+claim attained. Four such places, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
     (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
     (`Derivation.unattained_grads`) are upper bounds, the gradient only along the axes on which its reading is the
@@ -13,26 +13,29 @@ claim attained. Three such places, all read from the derivation's structure:
     broadcast copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain
     differs from its resolved gain it moves above or below its rule by that ratio; its output's change and every
     change downstream are lower or upper bounds respectively;
-  * a first step growing with its gradient (`first_step_shortfalls`): it reads the init-scale gradient, so where that
-    is below the gradient its lr is sized at it moves below its rule, and every change downstream is an upper bound.
+  * a first step's unbuilt activation alignment: a contraction reads its change aligned through its own output's
+    gradient (dq ~ sum_k dS k); where that gradient is below its steady order at step 1, the first step has not built
+    the alignment, so a change that re-reading only those contractions independently puts lower (their term leads it)
+    is an upper bound floored there (findings 2026-11-25).
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
-from types import MappingProxyType
 
 from . import claims, primitives, roles, rulelang
-from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
-from .errors import DerivationError, UnsupportedMeasurementError
+from .assumptions import ACTIVATION_ALIGNMENT, GROWN_MAP_ATTAINMENT, Coherence, Stated, Structure
+from .errors import REFUSALS, DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, mono_max
 from .primitives.base import use_positions
+from .readings import reading, step_one_orders
 from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
+from .provenance import change_coherence
 from .solve import unattained_below
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
+UNDETERMINED = "undetermined"       # its sides cannot be read: the check is undetermined, ``why`` its reason
 
 
 @dataclass(frozen=True)
@@ -43,29 +46,102 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
 
 
-def bounds(d, grads, axis: str, first_step, short: Mapping[str, Fraction] = MappingProxyType({})
-           ) -> dict[tuple[str, str], Bound]:
-    """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
-    gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
-    update compared is the first (None: a later one); ``short``: its `first_step_shortfalls`."""
+def bounds(d, grads, axis: str, first_step, source=None, stepped=None) -> dict[tuple[str, str], Bound]:
+    """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` (at a
+    first step its step-1 reading, `validate.first_step_reading`) and gradients of ``grads`` (``d`` at the gradient
+    scale compared). ``first_step``: the executed optimizer where the update compared is the first (None: a later
+    one). ``source``: the model's derivation whose step-1 gradient orders `_unbuilt` reads (default ``d``);
+    ``stepped``: the executed optimizer where the update compared is step 1 at any counts (default ``first_step``:
+    `validate.Executed.stepped`)."""
     found: dict[tuple[str, str], Bound] = {}
     for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
-                 _first_step(d, axis, first_step, short) if first_step is not None else {}):
+                 _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
+    stepped = first_step if stepped is None else stepped
+    if stepped is not None:
+        for key, bound in _unbuilt_alignment(d, axis, stepped, d if source is None else source).items():
+            found[key] = _merged(key, found[key], bound, axis) if key in found else bound
     return found
 
 
-def _merged(key, a: Bound, b: Bound) -> Bound:
+def _merged(key, a: Bound, b: Bound, axis: str | None = None) -> Bound:
     """One bound from two on the same side, their reasons joined; opposite sides, or two different assumptions or
-    floors, raise."""
+    floors, raise. Along ``axis`` they merge instead: opposite sides to `UNDETERMINED`, the lower floor (none where
+    either has none, deliberately: an unfloored bound's open side is not closed by the other's floor), the first's
+    assumption kept."""
+    if UNDETERMINED in (a.side, b.side):
+        return a if a.side == UNDETERMINED else b
     if a.side != b.side:
-        raise DerivationError(f"{key}: bounded on both sides ({a.why}; {b.why})")
+        if axis is None:
+            raise DerivationError(f"{key}: bounded on both sides ({a.why}; {b.why})")
+        return Bound(UNDETERMINED, f"bounded on both sides ({a.why}; {b.why})")
+    stated = a.stated if a.stated is not None else b.stated
+    if axis is not None:
+        floor = None if None in (a.floor, b.floor) else min(a.floor, b.floor, key=lambda f: f.get(axis))
+        return Bound(a.side, f"{a.why}; {b.why}", stated, floor)
     for field in ("stated", "floor"):
         if None not in (getattr(a, field), getattr(b, field)) and getattr(a, field) != getattr(b, field):
             raise DerivationError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
-    return Bound(a.side, f"{a.why}; {b.why}", a.stated if a.stated is not None else b.stated,
-                 a.floor if a.floor is not None else b.floor)
+    return Bound(a.side, f"{a.why}; {b.why}", stated, a.floor if a.floor is not None else b.floor)
+
+
+def _aligned_contractions(d) -> list[str]:
+    """The outputs of the contractions whose change the derivation reads aligned through their own output's gradient
+    (`Primitive.change_coherence` under `ACTIVATION_ALIGNMENT`, `rules.activation_alignment`)."""
+    return [c.op for c in change_coherence(d.graph, d.assumptions)
+            if c.assumption == "activation_alignment" and c.derived == c.configured == Coherence.ALIGNED]
+
+
+def _unbuilt(d, axis: str, optimizer) -> dict[str, str] | str:
+    """By `_aligned_contractions` output whose gradient's step-1 order (`readings.step_one_orders`) sits below its
+    steady one along ``axis`` (the first step has not built the alignment), why; a string where the step-1 orders are
+    not derived."""
+    try:
+        run = step_one_orders(d, optimizer)
+    except REFUSALS as error:
+        return f"its step-1 gradients are not derived ({type(error).__name__}: {error})"
+    out = {}
+    for name in _aligned_contractions(d):
+        first, steady = run.tensor_grad[0].get(name), run.steady["tensor_grad"].get(name)
+        if steady is not None and (first is None or first.get(axis) < steady.get(axis)):
+            out[name] = f"{name}'s gradient is {first} at step 1, below its steady {steady}"
+    return out
+
+
+def _independent(d, ops: tuple[str, ...]):
+    """``d`` read with ``ops``' activation sums contracting independently, every other as ``d`` reads it
+    (`readings.reading`), memoised on ``d``. A refusal is returned, not raised."""
+    key = ("independent activations", ops, d.assumptions)
+    if key not in d.orders_memo:
+        alignments = dict(d.assumptions.activation_alignments) | dict.fromkeys(ops, Coherence.INDEPENDENT)
+        try:
+            d.orders_memo[key] = reading(d, d.scales, activation_alignments=tuple(sorted(alignments.items())))
+        except (*REFUSALS, ValueError) as error:
+            d.orders_memo[key] = error
+    return d.orders_memo[key]
+
+
+def _unbuilt_alignment(d, axis: str, optimizer, source) -> dict[tuple[str, str], Bound]:
+    """The changes of ``d`` that re-reading only the `_unbuilt` contractions of ``source`` independently puts lower
+    (their term leads the change): upper bounds floored there; another term leading keeps a change two-sided.
+    `UNDETERMINED` where the step-1 orders or that reading are not derived."""
+    unbuilt = _unbuilt(source, axis, optimizer)
+    marks = dict.fromkeys(_aligned_contractions(d), unbuilt) if isinstance(unbuilt, str) else unbuilt
+    reached = forward_reach(d.graph, lambda op: (marks[op.output.name],) if op.output.name in marks else ())
+    e = _independent(d, tuple(sorted(marks))) if reached and not isinstance(unbuilt, str) else None
+    if isinstance(unbuilt, str) or isinstance(e, Exception):
+        why = unbuilt if isinstance(unbuilt, str) else f"its independent reading is not derived ({e})"
+        return {("delta", name): Bound(UNDETERMINED, f"a first step's activation alignment: {why}")
+                for name in reached if d.delta.get(name) is not None}
+    out = {}
+    for name, whys in reached.items():
+        delta, low = d.delta.get(name), e.delta.get(name)
+        if delta is not None and (low is None or low.get(axis) < delta.get(axis)):
+            floor = e.attained_delta.get(name) if low is not None and unattained_below(e, name, axis) else None
+            out["delta", name] = Bound(UPPER, f"a first step reads an activation sum aligned before its gradient has "
+                                              f"built it ({'; '.join(whys)})", ACTIVATION_ALIGNMENT, floor)
+    return out
 
 
 def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
@@ -271,39 +347,20 @@ def _damping_change(name, r, optimizer, one_optimizer, axis: str) -> str | None:
     return None
 
 
-def first_step_shortfalls(d, init, axis: str, optimizer) -> dict[str, Fraction]:
-    """Per stepped parameter whose first step under ``optimizer`` falls below its derived update along ``axis``, the
-    (negative) exponent by which it does: a step of gradient degree e (`Optimizer.noise_powers`) sized at P
-    (`Optimizer.step_gradient`) moves (g / P)^e of it, g a first step's init-scale gradient (``init``: ``d`` read at
-    `GradientScale.INIT`), as onset's recurrence reads step 1."""
-    short = {}
-    for name, r in d.params.items():
-        degree = optimizer.noise_powers(r.param, r.geometry)[0] if r.mu is not None else 0
-        first = init.params[name].grad
-        if degree and first is not None and (shift := (degree * (first - optimizer.step_gradient(r))).get(axis)) < 0:
-            short[name] = shift
-    return short
-
-
-def _first_step(d, axis: str, optimizer, short: Mapping[str, Fraction]) -> dict[tuple[str, str], Bound]:
-    """The changes a first step's shifted update gains reach (a rank-one lift, `rank_one_lifts`; a shortfall, ``short``;
-    both exact factors of one step's gain, so their exponents add): lower bounds where they rise, upper where they fall."""
+def _rank_one_lift(d, axis: str, optimizer) -> dict[tuple[str, str], Bound]:
     lifted = rank_one_lifts(d, axis, optimizer)
 
-    def marks(op):
-        name = None if op.param is None else op.param.name
-        shift = lifted.get(name, 0) + short.get(name, 0)
-        return ((name, shift),) if shift else ()
+    def lift(op):
+        return ((op.param.name, lifted[op.param.name]),) if op.param is not None and op.param.name in lifted else ()
     found = {}
-    for name, reached in forward_reach(d.graph, marks).items():
-        sides = {LOWER if value > 0 else UPPER for _, value in reached}
+    for name, marks in forward_reach(d.graph, lift).items():
+        sides = {LOWER if value > 0 else UPPER for _, value in marks}
         if len(sides) != 1:
-            raise UnsupportedMeasurementError(f"{name}: first steps shift its upstream gains in opposite directions along {axis}")
-        readings = (optimizer.rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in reached if p in lifted)
+            raise UnsupportedMeasurementError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
+        readings = (optimizer.rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in marks)
         premises = next((reading.premises for reading in readings if reading is not None and reading.premises), ())
-        why = "; ".join(f"{p} by {value}" + (" (rank one)" if p in lifted else "") + (
-            f" (its init-scale gradient below the one its lr is sized at, short {short[p]})" if p in short else "")
-            for p, value in reached)
-        found["delta", name] = Bound(sides.pop(), f"a first step changes the resolved update gain of {why} along {axis}",
-                                     premises[0] if premises else None)
+        found["delta", name] = Bound(
+            sides.pop(), "a rank-one first step changes the resolved update gain of "
+                         f"{', '.join(f'{p} by {value}' for p, value in marks)} along {axis}",
+            premises[0] if premises else None)
     return found

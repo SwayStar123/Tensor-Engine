@@ -1089,6 +1089,20 @@ CROSS_ENTROPY_SHIFT = Stated(
     "keys (`validate._objective`), so it ignores a shift the same at every class (key): logsumexp. A parameter whose "
     "gradient is zero only through that shift is live under another loss (MSE, BCE, a z-loss).")
 
+MODULE_LOSS_PROBE = Stated(
+    "module loss probe",
+    "`module_conformance` reads a module's logits against a class-centred Gaussian cotangent (`validate._cotangent`): "
+    "the derivation's loss seed for a fixed-class, shift-invariant objective (`CROSS_ENTROPY_SHIFT`), O(1) per entry. "
+    "A tensor or parameter the loss ignores only through the class shift is left unmeasured; under another objective "
+    "(MSE) it is live. Until the declared objective's law is read (todo P0.10.2 'Declared objectives'), the checks rest "
+    "on this one.")
+
+GROWING_CLASS_PROBE = Stated(
+    "growing classes under the probe",
+    "A loss input's class count grows along the measured axis: the probe's O(1) seed per entry is the derivation's "
+    "convention, not a cross-entropy's, whose seed per entry is C^-1/2 over C classes; the checks hold for the "
+    "convention's objective only.")
+
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
     "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "
@@ -2113,6 +2127,8 @@ class Assumptions:
     activation_alignment: how the *change* of one activation contracts with another (e.g. dq . k in
         attention), a `Coherence`: ALIGNED (training correlates them, LLN, which is why muP uses 1/d
         attention) or INDEPENDENT (CLT).
+    activation_alignments: per op output, its own `activation_alignment` (`rules.activation_alignment`; e.g. the
+        contractions a first step has not aligned yet, `bounds._unbuilt_alignment`).
     gradient_scale: which gradient scales to report (`GradientScale`). INIT: sums of independent terms
         cancel (CLT), as at init. TRAINING: training correlates the terms of sums such as sum_j g_j v_j or a
         shared parameter's gradient across heads, so they add coherently (LLN), and the update dW
@@ -2211,6 +2227,8 @@ class Assumptions:
         default=(), metadata={"names": "param", "fallback": "update_alignment"})
     propagation: Propagation | None = field(default=None, metadata={"nested": Propagation})
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
+    activation_alignments: tuple[tuple[str, Coherence], ...] = field(
+        default=(), metadata={"names": "tensor", "fallback": "activation_alignment"})
     gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)
     value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
     depth_coherence: Coherence | Beta = field(default=Coherence.ALIGNED, metadata=UNNAMED)
@@ -2240,6 +2258,8 @@ class Assumptions:
         if self.propagation is not None and not isinstance(self.propagation, Propagation):
             raise ValueError(f"propagation must be a Propagation or None, not {self.propagation!r}")
         put("activation_alignment", _parse(self.activation_alignment, Coherence, False, "activation_alignment"))
+        put("activation_alignments", tuple((name, _parse(how, Coherence, False, f"activation_alignment of {name}"))
+                                           for name, how in self.activation_alignments))
         put("gradient_scale", _parse(self.gradient_scale, GradientScale, False, "gradient_scale"))
         put("capture_joint_law", _parse(self.capture_joint_law, JointLaw, False, "capture_joint_law"))
         try:

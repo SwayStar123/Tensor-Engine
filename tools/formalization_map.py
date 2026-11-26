@@ -225,7 +225,9 @@ ASSUMPTION_DISPOSITIONS = {
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
-    "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
+    "growing classes under the probe": "validation-protocol convention — the module probe's O(1) seed per entry where a loss input's classes grow, not a cross-entropy's C^-1/2; the checks hold for that convention's objective only",
+    "module loss probe": "validation-protocol convention — module conformance reads logits against a class-centred Gaussian cotangent, the derivation's seed for a fixed-class shift-invariant objective; not a theorem about the engine",
+    "mars approximate correction":"conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
                               "moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base "
                               "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "

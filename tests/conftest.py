@@ -78,6 +78,8 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # An entry is `file::test` (every parametrisation) or a full node id with parameters (that case only), the other
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
+    "test_fuzz_open_misses.py::test_glu_at_a_fixed_hidden_width_conforms_in_its_delta_rows_along_width",
+    "test_fuzz_open_misses.py::test_relu_mlp_at_a_fixed_hidden_width_conforms_in_its_delta_rows_along_width",
     "test_coverage_misses.py::test_the_zoo_llama_misses_its_grouped_query_score_change_along_width",
     "test_coverage_misses.py::test_vitmoe_misses_three_classes_own_steps_along_depth",
     "test_demos_seeds.py::test_seed_designs_block_is_current",
@@ -85,9 +87,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_archfuzz.py::test_a_null_unit_of_each_stratum_does_not_fire_at_the_stored_band",
     "test_archfuzz.py::test_a_planted_rule_difference_fires_the_rewrite_comparison",
     "test_archfuzz.py::test_a_rewrite_that_leaves_parameters_untransferred_is_the_generators_bug_not_a_finding",
-    "test_archfuzz.py::test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash",
     "test_archfuzz.py::test_the_fixed_seed_subset_passes",
-    "test_archfuzz.py::test_the_referee_fires_on_a_planted_control_and_not_on_the_null",
+    "test_archfuzz.py::test_the_referee_fires_on_planted_controls_and_not_on_the_null",
     "test_archfuzz_synth.py::test_every_class_of_rewrite_is_established_as_the_same_function",
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
     "test_conformance_coverage_replica.py::test_the_replica_fails_along_width_only_its_listed_cells",
@@ -128,6 +129,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_solver.py::test_retained_searches_correspond_to_the_solve_requests",
     "test_claims_trained_attention.py::test_value_independence_is_one_over_T",
     "test_codegen.py::test_small_gpt_with_depth_and_weight_decay",
+    "test_conformance.py::test_forward_at_init_reads_zero_init_biases_at_zero",
     "test_conformance.py::test_mlp_width_tangent_step",
     "test_conformance.py::test_primitive_case[feature_softmax-experts-adam]",
     "test_conformance.py::test_primitive_case[feature_softmax-experts-muon]",
@@ -212,6 +214,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_kimi_k3_attnres_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3_attnres_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_fused_slices.py::test_a_depth_stacked_fused_projection_is_checked_along_both_axes",  # 48 s: ray conflicts
+    "test_fused_slices.py::test_slices_move_at_their_realised_steps[muon-one-token]",  # 280 s: widths to 512
     "test_frontend_cases.py::test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream",  # 49 s: two T5s
     "test_frontend_cases.py::test_the_uniqueness_report_captures_only_the_final_solve",  # 28 s: neox derived twice
     "test_frontend_cases.py::test_the_uniqueness_report_of_the_case_reads_only_the_final_solve",  # 400 s: two reports

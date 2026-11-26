@@ -35,7 +35,7 @@ from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
-from tensor_engine.onset import orders
+from tensor_engine.onset import init_forward, orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
@@ -908,6 +908,66 @@ def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_cr
     assert abs(check.measured - check.engine) > margin, (check, margin)
 
 
+class _ReluResidual(nn.Module):
+    """A series stem, then x + down(relu(up x + b) + c) at a hidden width of its own, then a readout; biases zero."""
+
+    def __init__(self, width, hidden):
+        super().__init__()
+        self.stem = nn.Conv1d(12, width, 3, padding=1, bias=False)
+        self.up, self.down = nn.Linear(width, hidden), nn.Linear(hidden, width)
+        self.head = nn.Linear(width, 32, bias=False)
+        nn.init.zeros_(self.up.bias)
+        nn.init.zeros_(self.down.bias)
+
+    def forward(self, x):
+        x = self.stem(x).transpose(1, 2)
+        return self.head(x + self.down(torch.relu(self.up(x))))
+
+
+def test_forward_at_init_reads_zero_init_biases_at_zero():
+    """At a fixed hidden width ``up`` is readout-like along width (init n^-1), so relu(up x + b) is n^-1/2 at init with
+    b zero (PR #464's fixture: -0.54 / -0.47); the derivation's forward reads b at its grown size. The init rows are
+    compared with `onset.init_forward`, which zeroes it, and pass; against the grown size relu misses."""
+    traced = trace(_ReluResidual, lambda model: (torch.randn(4, 12, 8),), None, {"x": "BCT"},
+                   axes={"width": (8, 16), "hidden": (16, 32)})
+    d = derive_for(traced.graph, ADAM)
+    ratios = (2, 4, 8)
+    checks = validate.module_conformance(_ReluResidual, lambda model: (torch.randn(4, 12, 8),), traced, d,
+                                         parameterize(d, ADAM), ADAM, ratios={"width": ratios}, seeds=6, device="cpu",
+                                         gradient_scale="init", axes=["width"])
+    forward = {c.name: c for c in checks["width"] if c.quantity == "forward"}
+    at_init, grown = (validate.engine_slope(reading["relu"], "width", ratios)
+                      for reading in (init_forward(d), d.forward))
+    assert forward["relu"].engine == at_init != grown
+    assert off(list(forward.values()), MLP_SIZES) == []
+    assert replace(forward["relu"], engine=grown).failure(MLP_SIZES, validate.ERROR_RATE) is not None
+
+
+def _relu_residual_graph() -> Graph:
+    """`_ReluResidual` as a graph: x + W_down relu(W_up x + b_up), b_up zero, the hidden width fixed."""
+    g = Graph()
+    n, ff = g.dim("d", width=1), g.dim("ff")
+    x = g.linear(g.input("x", g.dim("in")), n, "W_in")
+    h = g.act(g.bias(g.linear(x, ff, "W_up"), "b_up", zero_init=True), "relu", name="h")
+    g.loss(g.linear(g.add(x, g.linear(h, n, "W_down")), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("step", [1, 2])
+def test_graph_forward_rows_read_zero_init_biases_at_zero_at_init_only(step):
+    """On the graph path the forward rows of the first step's pass (at init) read b_up at zero, as the module path's;
+    a later step's pass reads `Derivation.forward` (b_up at its grown size)."""
+    d = derive_for(_relu_residual_graph(), ADAM)
+    ratios = (1, 2, 4, 8)
+    checks = conformance(_relu_residual_graph(), ADAM, "width", ratios, base={"in": 8, "d": 16, "ff": 16, "out": 4},
+                         gradient_scale="init", step=step, seeds=6)
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("forward", "h"))
+    reading = init_forward(d) if step == 1 else d.forward
+    assert check.engine == validate.engine_slope(reading["h"], "width", ratios)
+    if step == 1:
+        assert check.failure(MLP_SIZES, validate.ERROR_RATE) is None
+
+
 def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
     """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
     the derivation predicts but no FX node observes."""
@@ -1273,15 +1333,33 @@ def poisoned(monkeypatch, value, key=("forward", "h0")):
     monkeypatch.setattr(validate, "measure", measure)
 
 
-@pytest.mark.parametrize("value, error", [(float("nan"), UnsupportedMeasurementError),
-                                          (float("inf"), UnsupportedMeasurementError),
-                                          (-1.0, UnsupportedMeasurementError), (0.0, ValueError)])
-def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value, error):
-    """A NaN, infinite, negative (a typed refusal) or (unpredicted) zero RMS used to drop its check silently, and the
-    tests' ``>= 25`` count let it pass."""
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0])
+def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
+    """A NaN, infinite or negative RMS (a typed refusal) used to drop its check silently, and the tests' ``>= 25``
+    count let it pass."""
     poisoned(monkeypatch, value)
-    with pytest.raises(error, match="forward h0"):
+    with pytest.raises(UnsupportedMeasurementError, match="forward h0"):
         conformance(mlp(), ADAM, "width", **MLP)
+
+
+@pytest.mark.parametrize("zeros, failed", [((2, 8, 32), "exactly zero at every ratio"),
+                                           ((8,), "zero at ratios [8] only")])
+def test_an_unpredicted_zero_is_a_failing_finding(monkeypatch, zeros, failed):
+    """A zero RMS onset does not predict, at every ratio or at some, is a deterministic failure `gate` charges (no
+    statistical test), named for where it is zero."""
+    real = validate.measure
+
+    def measure(*args, **kwargs):
+        d, rules, data, executed = real(*args, **kwargs)
+        for ratio in zeros:
+            data[ratio][("forward", "h0")] = (0.0, 0.0)
+        return d, rules, data, executed
+    monkeypatch.setattr(validate, "measure", measure)
+    checks = conformance(mlp(), ADAM, "width", **MLP)
+    (zero,) = [c for c in checks if (c.quantity, c.name) == ("forward", "h0")]
+    assert isinstance(zero, validate.Finding) and zero.failed.startswith(failed)
+    assert any(line.startswith("forward h0") for line in gate(checks, validate.SMALL_SIZES)[0])
+    assert validate.n_tests([zero]) == 0
 
 
 @pytest.mark.parametrize("ratio", [2, 8, 32])
@@ -2232,9 +2310,10 @@ def test_frozen_stream_input_pins_typical_layer_limitation(tied):
     from tensor_engine.onset import onset
     assert onset(g).change["stream"] == 1
     assert ("delta", "stream") in expected_quantities(g)
-    with pytest.raises(ValueError, match="delta stream: unexpected zero RMS"):
-        conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER,
-                    base_depth={"stream": 2}, batch=1, seq=2, seeds=1)
+    checks = conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=2,
+                         seeds=1)
+    (zero,) = [c for c in checks if (c.quantity, c.name) == ("delta", "stream")]
+    assert isinstance(zero, validate.Finding) and "exactly zero" in zero.failure(validate.SMALL_SIZES, 0.05)
 
 
 def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):

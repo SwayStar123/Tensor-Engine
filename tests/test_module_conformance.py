@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine.assumptions import GROWING_CLASS_PROBE, MODULE_LOSS_PROBE
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
@@ -19,8 +20,8 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
 from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change, _corresponds,
-                                    _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _change, _corresponds,
+                                    _ModuleRecorder, _cotangent, _module_measure, _node_layout, _node_positions, _rms,
                                     expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
@@ -31,6 +32,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
 MODULE_SEEDS = 10
+Z = 5    # standard errors a sampled moment may sit from its law's value (two-sided 6e-7)
 
 
 class BiaslessMLP(nn.Module):
@@ -508,8 +510,9 @@ def test_a_class_probe_that_moves_nothing_reads_exactly_zero(monkeypatch):
     found, probed = [], validate._class_changes
     monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
     monkeypatch.setattr(validate, "_class_changes", lambda *a: found.append(probed(*a)) or found[-1])
-    with pytest.raises(ValueError, match="unexpected zero RMS"):
-        _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    _, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    zeros = [c for c in result["width"] if isinstance(c, Finding) and c.failed and "exactly zero" in c.failed]
+    assert {c.quantity for c in zeros} >= {"delta", "own", "step"}
     assert found and all(value == 0 for changes, _ in found for value in changes.values())
 
 
@@ -753,7 +756,8 @@ def test_the_recorded_roles_are_the_attention_tensors_of_the_engine_graph(cls, s
 
 
 def test_a_fixed_window_mask_of_a_fused_sdpa_is_measured_and_conforms():
-    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
+    # 12: the key_shared gradient's seed SE (0.11 at 10, the loss's random cotangent) needs ~12 for MODULE_SIZES
+    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=12)
     names = [SDPA + part for part in ("scores", "mask", "probs", "key_shared", "value_shared")]
     assert [traced.internal_nodes[name][1] for name in names] == [SCORES, MASKED, PROBS, KEY_SHARED, VALUE_SHARED]
     _assert_internals_measured_and_conform(traced, result, names)
@@ -994,6 +998,8 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
 
 
 def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scores_counting_queries():
+    """Over the 2 x 6 rows: each visible objective score's gradient is 1/12 (a masked one's 0); the returned logits' is
+    a cotangent over 12 that sums to zero over the classes, the loss linear in them."""
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
@@ -1004,8 +1010,107 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     assert traced.loss_roles[index] == ("batch", "pos", "key")
     assert recorder.rows(roles_at) == (2, 6)
     scores = recorder.values[index]
-    total = out.sum() + scores[~torch.isneginf(scores)].sum()
-    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-6)
+    loss = recorder.loss(roles_at)
+    logits, score = torch.autograd.grad(loss, [out, scores])
+    visible = ~torch.isneginf(scores)
+    assert torch.equal(score, torch.where(visible, 1 / 12, 0.0).to(score))
+    assert torch.allclose(12 * logits.sum(-1), torch.zeros_like(logits[..., 0]), atol=1e-5)
+    assert loss.item() == pytest.approx((logits * out).sum().item() + scores[visible].sum().item() / 12, rel=1e-5)
+
+
+@pytest.mark.parametrize("roles, shape", [(("batch", "feat"), (4096, 8)), (("batch", "pos", "feat"), (64, 64, 8))])
+def test_the_module_loss_cotangent_is_the_derivation_seed(roles, shape):
+    """`_cotangent`: centred over the classes (the shift the cross-entropy ignores) with the centred variance of unit
+    entries, (C - 1) / C; the same at both passes of a seed, different at another seed and for another returned
+    value."""
+    torch.manual_seed(3)
+    first, again, other = _cotangent(shape, roles, 0), _cotangent(shape, roles, 0), _cotangent(shape, roles, 1)
+    torch.manual_seed(4)
+    reseeded = _cotangent(shape, roles, 0)
+    assert torch.allclose(first.sum(-1), torch.zeros_like(first[..., 0]), atol=1e-12)
+    centred = 7 / 8            # (C - 1) / C at C = 8, over N (C - 1) / C free entries: standard error sqrt(2 / that)
+    assert abs(first.var().item() - centred) <= Z * centred * math.sqrt(2 / (first.numel() * centred))
+    assert torch.equal(first, again)
+    assert not torch.equal(first, other) and not torch.equal(first, reseeded)
+
+
+def test_the_module_loss_cotangent_reads_one_value_per_entry_at_every_size():
+    """Common random numbers across the ratios: before centring (no single feature axis), a smaller size's cotangent is
+    the leading block of a larger one's along every axis, and its entries are standard Gaussians."""
+    torch.manual_seed(5)
+    roles = ("batch", "pos", "feat", "feat")
+    large = _cotangent((64, 48, 32, 5), roles, 2)
+    for axis in range(4):
+        shape = [64, 48, 32, 5]
+        shape[axis] //= 2 if axis < 3 else 5
+        assert torch.equal(_cotangent(tuple(shape), roles, 2), large[tuple(slice(0, n) for n in shape)])
+    n = large.numel()          # standard errors of a unit Gaussian's sample moments: 1, sqrt(2), sqrt(96) over sqrt(n)
+    assert abs(large.mean().item()) <= Z / math.sqrt(n) and abs(large.var().item() - 1) <= Z * math.sqrt(2 / n)
+    assert abs((large ** 4).mean().item() - 3) <= Z * math.sqrt(96 / n)
+
+
+class ChannelShift(nn.Module):
+    """Logits plus one per-example scalar added to every class (a width-wide readout expanded over the classes);
+    ``split``: the classes laid out over two feature dims."""
+
+    def __init__(self, width, classes=8, split=False):
+        super().__init__()
+        self.classes, self.split = classes, split
+        self.up, self.head = nn.Linear(16, width, bias=False), nn.Linear(width, classes, bias=False)
+        self.shift = nn.Linear(width, 1, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.up(x))
+        logits = self.head(h) + self.shift(h).expand(-1, self.classes)
+        return logits.view(x.shape[0], 2, -1) if self.split else logits
+
+
+def _shift_conformance(build):
+    example = lambda model: (torch.randn(4, 16),)  # noqa: E731
+    traced = trace(build, example, (16, 32), {"x": "BF"})
+    derivation = derive_for(traced.graph, ADAM)
+    result = module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=3)
+    return derivation, result, [c for c in result["width"] if not isinstance(c, Finding)]
+
+
+def _reads_gradient(c) -> bool:
+    return c.quantity not in ("forward", "init")
+
+
+def test_a_scalar_added_to_every_class_is_not_read_as_a_silent_zero():
+    """The probe's centring cancels a shift the same at every class, as the cross-entropy does, so the shift's readout
+    has a zero gradient there but a live one under an uncentred cotangent (an MSE's). The derivation leaves it
+    unstepped (`LOSS_INVARIANT_PARAMETER`); conformance leaves its gradient unmeasured naming the probe's premise, which
+    the rows reading the centred gradient state (`MODULE_LOSS_PROBE`), the forward and init rows not."""
+    model = ChannelShift(16).double()
+    logits = model(torch.randn(4, 16, dtype=torch.float64))
+    centred = _cotangent(logits.shape, ("batch", "feat"), 0)
+    row_mean = torch.randn(4, 1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    for c, zero in ((centred, True), (centred + row_mean, False)):
+        (grad,) = torch.autograd.grad((logits * c).sum(), model.shift.weight, retain_graph=True)
+        assert (grad.norm().item() < 1e-12) is zero, grad.norm()
+    derivation, result, checks = _shift_conformance(ChannelShift)
+    assert "shift.weight" in derivation.unstepped
+    assert MODULE_LOSS_PROBE.name in result.unchecked["width"][("grad", "shift.weight")]
+    assert {_reads_gradient(c) for c in checks} == {True, False}
+    assert all((MODULE_LOSS_PROBE in c.stated) is _reads_gradient(c) and GROWING_CLASS_PROBE not in c.stated
+               for c in checks)
+
+
+def test_a_module_whose_loss_input_is_not_centred_states_no_probe():
+    """One class: `_cotangent` does not centre, so no check rests on the probe."""
+    _, _, checks = _shift_conformance(lambda width: ChannelShift(width, classes=1))
+    assert checks and not any({MODULE_LOSS_PROBE, GROWING_CLASS_PROBE} & set(c.stated) for c in checks)
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["one-dim", "two-dims"])
+def test_a_class_count_growing_along_the_axis_is_scoped_to_the_probe(split):
+    """Classes as wide as the model, on one feature dim or two: a cross-entropy's seed per entry would be C^-1/2, not
+    the probe's O(1), so every check states the scope (`GROWING_CLASS_PROBE`); the centring premise only where
+    `_cotangent` centres (one feature dim) and the row reads the gradient."""
+    _, _, checks = _shift_conformance(lambda width: ChannelShift(width, classes=width, split=split))
+    assert checks and all(GROWING_CLASS_PROBE in c.stated for c in checks)
+    assert all((MODULE_LOSS_PROBE in c.stated) is (not split and _reads_gradient(c)) for c in checks)
 
 
 class FlatScores(nn.Module):

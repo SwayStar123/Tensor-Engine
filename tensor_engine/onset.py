@@ -328,9 +328,9 @@ def loss_scale_invariant(graph: Graph) -> frozenset[str]:
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph)).kinds.items() if kinds & {SCALE, ANY}))
 
 
-def loss_upstream(graph: Graph) -> frozenset[str]:
-    """Tensors some forward path carries to the loss."""
-    upstream = {t.name for t in graph.loss_inputs}
+def loss_upstream(graph: Graph, inputs: Iterable | None = None) -> frozenset[str]:
+    """Tensors some forward path carries to the loss (to ``inputs``, some of its loss inputs, if given)."""
+    upstream = {t.name for t in (graph.loss_inputs if inputs is None else inputs)}
     for op in reversed(graph.ops):
         if op.output.name in upstream:
             upstream.update(t.name for t in op.inputs)
@@ -895,9 +895,25 @@ def zero_init_params(derivation) -> frozenset[str]:
     return frozenset(p for p, s in derivation.scales.items() if s.sigma is None and not graph.params[p].pretrained)
 
 
+def zero_init_reads(derivation) -> frozenset[str]:
+    """The tensors computed from a `zero_init_params` one (through a stream's earlier blocks too)."""
+    sources = _zero_sources(derivation.graph, zero_init_params(derivation))
+    return frozenset(t for t, found in sources.items() if found)
+
+
 def init_forward(derivation) -> dict[str, Scale | None]:
     """The forward at init (`_forward_at` with every `zero_init_params` one zero); None where a tensor is exactly zero
-    there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none."""
+    there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none. Memoised on the derivation
+    (`Derivation.orders_memo`, shared by a `dataclasses.replace` copy: keyed by what it reads, as `orders`)."""
+    read = (derivation.graph, derivation.assumptions, derivation.scales, derivation.params,
+            derivation.evaluated_factors)
+    key, memo = ("init forward", *map(id, read)), derivation.orders_memo
+    if key not in memo:
+        memo[key] = read, _init_forward(derivation)
+    return memo[key][1]
+
+
+def _init_forward(derivation) -> dict[str, Scale | None]:
     graph = derivation.graph
     zero = zero_init_params(derivation)
     trained = derivation.stepped

@@ -19,7 +19,8 @@ from .parameterization import COEFFICIENTS
 from .sde import Undetermined
 from .verification import Outcome
 from .validate import (DEPARTURE, POWER, SLOPE_ROUNDING, SMALL_SIZES, Finding, ModuleConformance, _structural_zeros,
-                       UNSOLVED, engine_slope, own_change, param_uses, reading)
+                       UNSOLVED, engine_slope, own_change, param_uses)
+from .readings import reading
 
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
 READS = {"init_std": ("forward", "init"), "multiplier": ("forward", "init", "own", "param"),
@@ -80,7 +81,7 @@ def identified(check, moved: Mapping[int, float | None]) -> set[str]:
 
 class _Shifts:
     """Each check's derived exponent with one coefficient of one parameter moved by +-`ALTERNATIVE`, read as the checks
-    read theirs (`validate.reading`, `validate.own_change`), against the unmoved one: how far it moves."""
+    read theirs (`readings.reading`, `validate.own_change`), against the unmoved one: how far it moves."""
 
     def __init__(self, derivation, axis: str, ratios):
         self.d, self.axis, self.ratios = derivation, axis, ratios

@@ -14,7 +14,8 @@ from scipy import stats
 from experiments.archfuzz import fixtures, gate, metamorphic, null, report, run, shrink, synth
 from tensor_engine import Mono, parameterize, trace
 from tensor_engine.errors import FrontendError
-from tensor_engine.validate import Check
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import Check, Finding, zero_seed
 
 # quick modules of the calibration run that pass under every judged optimizer and whose rewrites all agree
 SUBSET = (6, 13, 29, 76, 80, 112, 144, 146, 173, 182, 195, 210)
@@ -30,6 +31,36 @@ def _never():
 def test_a_run_without_a_suspect_passes_on_its_pilot_alone():
     verdict = gate.judge(_checks(0.1, seeds=gate.PILOT), _never, _never, 0.25)
     assert verdict.kind == "pass" and verdict.findings == () and verdict.checks == 2
+
+
+def _zero(seeds: int, failed: str | None = "exactly zero", everywhere: bool = True) -> gate.Look:
+    look = _checks(0.1, seeds=seeds)
+    look["width", "delta", "z"] = Finding("delta", "z", "RMS [0.0, 0.0]", failed, everywhere)
+    return look
+
+
+def test_an_unexpected_zero_row_is_a_miss_only_if_it_is_zero_again_at_the_confirmation():
+    """No slope suspect needed; no scale-up read; a zero the held-out seeds do not repeat passes."""
+    verdict = gate.judge(_zero(gate.PILOT), lambda: _zero(gate.CONFIRM), _never, 0.25)
+    assert verdict.kind == "miss" and [f.key for f in verdict.of("miss")] == [("width", "delta", "z")]
+    assert (verdict.checks, verdict.ungated) == (2, 1)
+    assert gate.judge(_zero(gate.PILOT), lambda: _checks(0.1), _never, 0.25).kind == "pass"
+    partly = _zero(gate.CONFIRM, "zero at ratios [2] only", everywhere=False)
+    assert gate.judge(_zero(gate.PILOT), lambda: partly, _never, 0.25).kind == "pass"
+    assert gate.judge(_zero(gate.PILOT, None, everywhere=False), _never, _never, 0.25).kind == "pass"
+
+
+def test_any_other_failed_finding_is_reported_as_a_finding_never_a_miss():
+    """A zero at some ratios only (or a signal at rounding residue) has no calibrated null: nothing more is measured."""
+    verdict = gate.judge(_zero(gate.PILOT, "zero at ratios [2] only", everywhere=False), _never, _never, 0.25)
+    assert verdict.kind == "finding" and not verdict.of("miss")
+
+
+def test_a_seed_zero_row_refused_by_validate_is_read_as_a_zero_row():
+    """The message `validate` raises, not a copy of it, through `gate._ZERO`."""
+    error = zero_seed("delta", "blocks.0.fc", [[0.0, 1e-3], [2e-3, 1e-3]], "width")
+    zero = gate._ZERO.match(str(error))
+    assert zero is not None and zero.groups() == ("delta", "blocks.0.fc", "width")
 
 
 def test_a_miss_is_a_suspect_failing_at_both_windows_on_the_same_side():
@@ -134,18 +165,10 @@ def test_the_root_of_a_miss_is_the_earliest_forward_else_the_gradient_nearest_th
     assert run.signature(traced, derivation, grads) == "miss:grad:norm:width:-0.5"
     forward = [*grads, finding("depth", "forward", "b", 1.1), finding("depth", "forward", "c", 0.3)]
     assert run.signature(traced, derivation, forward, "drifting") == "drifting:forward:act:depth:+1.0"
-
-
-def test_a_class_quantity_ranks_with_the_updates_and_is_named_by_its_parameters_uses():
-    """A parameter's own step (or step, decay, eps) is an update after the forward and gradient misses, and its op is
-    the kind of the ops using the parameter (the measured quantity v44's conformance added: once a KeyError)."""
-    use = SimpleNamespace(param=SimpleNamespace(name="w"), kind="linear", attrs={})
-    graph = SimpleNamespace(tensors={"b": SimpleNamespace(producer=SimpleNamespace(kind="act"))}, ops=[use])
-    derivation, traced = SimpleNamespace(graph=graph), SimpleNamespace(stacks={})
-    own = gate.Finding(("width", "own", "w"), "miss", -0.25, -0.8, 0.01)
-    assert run.signature(traced, derivation, [own]) == "miss:own:linear:width:-1.0"
-    forward = gate.Finding(("width", "forward", "b"), "miss", 0.0, 0.6, 0.01)
-    assert run.signature(traced, derivation, [own, forward]) == "miss:forward:act:width:+0.5"
+    zero = gate.Failed(("width", "delta", "b"), "miss", "exactly zero", True)
+    assert run.signature(traced, derivation, [zero]) == "zero_row:delta:act:width"
+    partly = gate.Failed(("width", "forward", "c"), "finding", "zero at ratios [2] only", False)
+    assert run.signature(traced, derivation, [partly], "finding") == "finding:forward:norm:width"
 
 
 def _talk(send, pause):
@@ -179,27 +202,6 @@ def test_the_stage_a_child_was_cut_in_is_a_timeout_or_a_crash_and_the_optimizers
     assert died["model"]["signature"] == "crash:trace:the process died" and died["optimizers"] == {}
     whole = run.assembled(messages[:4], None, ("adam",))
     assert whole == {"model": {"kind": "ok"}, "optimizers": {"adam": {"kind": "pass"}}}
-
-
-class _ZeroStep(torch.nn.Module):
-    """A conv before a BatchNorm, pooled and read out: under SGD its first step measures exactly zero."""
-
-    def __init__(self, width):
-        super().__init__()
-        self.embed = torch.nn.Conv2d(3, width, 3, padding=1, bias=False)
-        self.norm, self.head = torch.nn.BatchNorm2d(width, affine=False), torch.nn.Linear(width, 8, bias=False)
-
-    def forward(self, x):
-        return self.head(self.norm(self.embed(x)).mean((2, 3)))
-
-
-def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash():
-    """`validate` raises a zero row as a plain error; the referee names its quantity, op and axis."""
-    case = synth.Case(_ZeroStep, lambda model: (torch.randn(4, 3, 8, 8),), {"x": "BCHW"}, {"width": (8, 16)},
-                      {"width": (2, 4, 8)})
-    traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
-    outcome = run.optimizer_outcome(case, traced, "sgd")
-    assert (outcome["kind"], outcome["signature"]) == ("zero_row", "zero_row:delta:linear:width:mean"), outcome
 
 
 def test_a_run_under_an_optimizer_the_null_does_not_cover_is_reported_uncalibrated(monkeypatch):
@@ -265,7 +267,7 @@ def test_a_null_unit_keeps_each_bands_outcome_and_measures_a_raising_look_once(m
 
     def referee(case, traced, derivation, rules, optimizer, *, band, **rest):
         if band == mid:
-            raise gate.ZeroRow("delta", "h", "width", True)
+            raise gate.ZeroRow("delta", "h", "width")
         return SimpleNamespace(kind="miss" if band == low else "pass")
     monkeypatch.setattr(gate, "referee", referee)
     row = null.unit(task)
@@ -278,7 +280,7 @@ def test_a_null_unit_keeps_each_bands_outcome_and_measures_a_raising_look_once(m
 
     def measure(case, traced, derivation, rules, optimizer, **window):
         calls.append(optimizer.name)
-        raise gate.ZeroRow("delta", "h", "width", True)
+        raise gate.ZeroRow("delta", "h", "width")
     monkeypatch.setattr(gate, "measure", measure)
     row = null.unit(task)
     assert sorted(calls) == sorted(gate.OPTIMIZERS)       # the pilot of each optimizer, once for all six bands
@@ -439,13 +441,17 @@ def _half_power_off(rules):
     return rules
 
 
-def test_the_referee_fires_on_a_planted_control_and_not_on_the_null():
-    """Its detector can fire: a zoo MLP passes under Adam, and misses with a hidden weight's init half a power off."""
+def test_the_referee_fires_on_planted_controls_and_not_on_the_null(monkeypatch):
+    """Its detectors can fire: a zoo MLP passes under Adam, and misses with a hidden weight's init half a power off,
+    or with an optimizer step that moves nothing (its first changes exactly zero)."""
     case = null.FAMILIES["mlp"][0](16, 32, 10)
     traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
     assert run.optimizer_outcome(case, traced, "adam")["kind"] == "pass"
     planted = run.optimizer_outcome(case, traced, "adam", edit=_half_power_off)
-    assert planted["kind"] == "miss" and planted["signature"] == "miss:forward:bias:width:+0.5", planted
+    assert planted["kind"] == "miss" and planted["signature"] == "miss:forward:linear:width:+0.5", planted
+    monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
+    still = run.optimizer_outcome(case, traced, "adam")
+    assert still["kind"] == "miss" and still["signature"] == "zero_row:step:linear:width", still
 
 
 def test_a_later_optimizer_reuses_the_looks_its_init_time_suspects_already_have():
@@ -466,6 +472,22 @@ def test_a_later_optimizer_reuses_the_looks_its_init_time_suspects_already_have(
     assert calls == [(gate.PILOT, 1), (gate.CONFIRM, 1), (gate.CONFIRM, gate.SCALE_UP), (gate.PILOT, 1)]
     gate.referee(None, None, None, None, None, band=0.25, earlier=looks, look=stepped)
     assert len(calls) == 4 + 3
+
+
+def test_a_zero_row_is_never_confirmed_on_another_optimizers_looks():
+    """Equal zero rows at init on the same seeds: each optimizer measures its own confirmation."""
+    calls = []
+
+    def zero_at_init(*args, seeds, first_seed, scale=1):
+        calls.append((seeds, scale))
+        look = _checks(0.1, seeds=seeds)
+        look["width", "forward", "z"] = Finding("forward", "z", "RMS [0.0, 0.0]", "exactly zero", True)
+        return look
+    looks = []
+    verdicts = [gate.referee(None, None, None, None, None, band=0.25, earlier=looks, look=zero_at_init)
+                for _ in range(2)]
+    assert [v.kind for v in verdicts] == ["miss", "miss"]
+    assert calls == [(gate.PILOT, 1), (gate.CONFIRM, 1)] * 2
 
 
 def _identity(spec):
@@ -584,46 +606,3 @@ def test_a_rewrite_whose_comparison_is_cut_is_a_timeout_record(monkeypatch):
                                                                         "timeout"))
     (record,) = metamorphic.of_spec(synth.sample(0), ("adam",))
     assert (record["rewrite"], record["model"]["kind"]) == ("a->b", "timeout")
-
-
-def _fixture_case(name: str):
-    fixture = next(f for f in fixtures.FIXTURES if f.name == name)
-    case = synth.case(synth.from_json(fixture.spec))
-    return case, trace(case.build, case.example, None, case.layouts, axes=case.axes)
-
-
-def test_an_sgd_first_step_short_of_its_training_gradient_bounds_the_attention_scores_from_above():
-    """The attention-scores fixture: SGD sizes q and k's lr at their training-scale gradient, but a first step reads the
-    init-scale one (the scores start vanishing, so the probs' gradient has no training-built part yet). The shortfall
-    is onset's own step-1 update deficit, a separate path through the derivation, and every change it reaches (the
-    scores, the probs) is an upper bound; a normalised step is never short."""
-    from tensor_engine import ADAM, SGD, derive_for
-    from tensor_engine.bounds import UPPER, bounds, first_step_shortfalls
-    from tensor_engine.onset import orders
-    from tensor_engine.validate import gradient_reading
-    _, traced = _fixture_case("attention scores, update along width")
-    for optimizer in (SGD, ADAM):
-        d = derive_for(traced.graph, optimizer)
-        init = gradient_reading(d, "init")[0]
-        short = first_step_shortfalls(d, init, "width", optimizer)
-        run_ = orders(d, optimizer)
-        deficit = {p: (run_.at("update", p, 1) - run_.steady["update"][p]).get("width") for p in d.params
-                   if d.params[p].mu is not None}
-        assert short == {p: v for p, v in deficit.items() if v < 0}
-        assert bool(short) is (optimizer is SGD)
-        sided = bounds(d, d, "width", optimizer, short)
-        for row in ("scaled_dot_product_attention_scores", "scaled_dot_product_attention_probs"):
-            assert (("delta", row) in sided) is (optimizer is SGD)
-            assert optimizer is not SGD or (sided["delta", row].side == UPPER
-                                            and "init-scale gradient" in sided["delta", row].why)
-
-
-@pytest.mark.slow
-def test_the_attention_scores_fixture_no_longer_misses():
-    """The attention-scores bucket's shrunk repro under SGD, refereed on fresh seeds: no miss, and every suspect on its
-    rows (q, k, the scores, the probs) passes, their first step bounded above by q and k's shortfall."""
-    case, traced = _fixture_case("attention scores, update along width")
-    outcome = run.optimizer_outcome(case, traced, "sgd", first_seed=2000)
-    rows = ("q.weight", "k.weight", "attention_scores", "attention_probs")
-    assert outcome["kind"] != "miss", outcome
-    assert all(f.startswith("pass") for f in outcome["findings"] if any(row in f for row in rows)), outcome
