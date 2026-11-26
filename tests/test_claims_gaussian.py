@@ -19,6 +19,7 @@ import torch
 from tensor_engine import torch_ops
 from tensor_engine.claims import (GAUSSIAN_CONDITIONING_ONE_SIDED, GAUSSIAN_CONDITIONING_PROJECTIONS,
                                   GAUSSIAN_CONDITIONING_RANK_ONE, GAUSSIAN_CONDITIONING_TWO_SIDED)
+from tests import bands
 
 D = torch.float64
 MONTE_CARLO_FALSE_FAILURE_RATE = 1e-6
@@ -204,7 +205,7 @@ def test_monte_carlo_rank_one():
     for s in range(3):
         assert torch.allclose(torch_ops.linear(x, w[s], 1, 1, factor=kappa), h[s], atol=1e-14)
     var = v * kappa ** 2 * x.pow(2).sum().item()
-    assert torch.allclose(h.var(0), torch.full((n,), var, dtype=D), rtol=0.02)
+    assert torch.allclose(h.var(0), torch.full((n,), var, dtype=D), rtol=bands.second_moment_rel(samples, 3, tests=n))
     cov_h = torch.cov(h.T)
     assert (cov_h - torch.diag(torch.diagonal(cov_h))).abs().max().item() < 0.02 * var
     perp = torch.eye(m, dtype=D) - torch.outer(x, x) / x.pow(2).sum()

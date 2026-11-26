@@ -96,17 +96,19 @@ class _Shifts:
                                                       for part in MOVES[coefficient]})}
 
     def _exponent(self, param: str, coefficient: str | None, direction: int, quantity: str, name: str):
-        key = (param, coefficient, direction, quantity if quantity == "own" else None)
+        own = quantity == "own"
+        key = (param if own or coefficient is not None else None, coefficient, direction, own)   # unmoved: shared
         if key not in self.memo:
             scales = self._scales(param, coefficient, direction)
             try:
                 self.memo[key] = (own_change(self.d, param, self.axis, [op.output.name for op in param_uses(
-                    self.d.graph, param)], scales) if quantity == "own" else reading(self.d, scales))
+                    self.d.graph, param)], scales) if own else reading(self.d, scales)), None
             except UNSOLVED as error:
-                self.memo[key] = None
-                self.unread[param, coefficient] = f"{type(error).__name__}: {error}"
-        found = self.memo[key]
-        m = found if quantity == "own" else None if found is None else getattr(found, quantity).get(name)
+                self.memo[key] = None, f"{type(error).__name__}: {error}"
+        found, why = self.memo[key]
+        if why is not None:
+            self.unread[param, coefficient] = why
+        m = found if own else None if found is None else getattr(found, quantity).get(name)
         return None if m is None else engine_slope(m, self.axis, self.ratios)
 
     def moved(self, param: str, coefficient: str, quantity: str, name: str) -> dict[int, float | None]:

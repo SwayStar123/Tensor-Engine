@@ -14,6 +14,7 @@ from experiments import normalized_stream_depth as experiment
 from experiments import normalized_stream_drift_theory as theory
 from experiments import normalized_stream_sign_step as sign_step
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tests import bands
 from tests.normalized_stream_shared import derive_arm, shared_derivation  # noqa: F401
 
 
@@ -227,8 +228,13 @@ def test_analyse_drift_reports_a_width_effect():
 
 def test_analyse_drift_reports_genuine_depth_dependence():
     means = [0.9 * depth ** -0.2 for depth in DEPTHS]
-    [verdict] = experiment.analyse_drift([_record(64, DEPTHS, means)], resamples=100)
-    assert verdict["fits"]["power_exponent"] == pytest.approx(-0.2, abs=0.01)
+    record = _record(64, DEPTHS, means)
+    [verdict] = experiment.analyse_drift([record], resamples=100)
+    # the fit (the largest depth held out) reads exact means, a sample's mean of rounded terms: its slope moves by at most
+    # the log-depths' least-squares weights times the means' relative rounding, (samples + 2) ulps
+    dx = np.log(DEPTHS[:-1]) - np.log(DEPTHS[:-1]).mean()
+    rounding = (len(record["rows"][0]["samples"]["movement_1"]) + 2) * np.finfo(float).eps
+    assert verdict["fits"]["power_exponent"] == pytest.approx(-0.2, abs=np.abs(dx).sum() / (dx ** 2).sum() * rounding)
     assert verdict["bootstrap"]["power_win_fraction"] >= 0.9
     assert verdict["verdict"] == "genuine depth dependence"
 
@@ -648,7 +654,7 @@ def test_control_variate_drop_removes_the_branch_factor_noise(branch_rms_samples
     samples["moves"] = np.stack([np.full(seeds, 3.0), np.sqrt(9 - drop * slope ** 2 / n)])
     mean, error = sign_step.control_variate_drop(samples, 1, n, depth)
     raw = drop.std(ddof=1) / seeds ** 0.5
-    assert abs(mean - 2.0) < 3 * error
+    assert abs(mean - 2.0) < bands.z() * error             # 400 seeds: the t quantile is the normal's
     assert error < raw / 20
 
 

@@ -20,6 +20,7 @@ from tensor_engine.claims.routing import (ACT_SOFTPLUS_BACKWARD, ACT_SOFTPLUS_FO
                                           CLAIMS, ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER,
                                           ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_ALIGNED_SUM, SPARSE_RMS)
 from tensor_engine.newton_schulz import polar
+from tests import bands
 from tests.patching import patch_claim
 
 F = Fraction
@@ -248,7 +249,8 @@ def test_weights_split_identity_and_reading():
     xs = a * u * math.sqrt(D) + r
     along = (xs @ u).sum(1)
     assert math.isclose(along.pow(2).mean().item(), (k * a * math.sqrt(D)) ** 2, rel_tol=1e-9)
-    assert math.isclose((xs.sum(1) - along[:, None] * u).pow(2).sum(-1).mean().item(), k * (D - 1), rel_tol=0.02)
+    assert math.isclose((xs.sum(1) - along[:, None] * u).pow(2).sum(-1).mean().item(), k * (D - 1),
+                        rel_tol=bands.second_moment_rel(samples * (D - 1), 3))       # k chi^2_{D-1} per sample
 
 
 def test_backward_values_identity():
@@ -309,7 +311,7 @@ def test_forward_identity_monte_carlo():
     y = torch.randn(samples, k, dtype=torch.float64) * scales
     got = (c * (y * w).sum(1)).pow(2).mean().item()
     want = c ** 2 * (w.pow(2) * scales.pow(2)).sum().item()
-    assert math.isclose(got, want, rel_tol=0.01)
+    assert math.isclose(got, want, rel_tol=bands.second_moment_rel(samples, 3))      # a Gaussian's square
 
 
 def test_softplus_identities():
