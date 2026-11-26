@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, Exposure, Mono,
-                           NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
+from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
+                           SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine import calculus
 from tensor_engine.assumptions import Monotonicity, Stated
@@ -29,6 +29,7 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
+                               NO_JOINT_DRIFT_DIFFUSION_SCALING, EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,

@@ -673,7 +673,7 @@ def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
             pytest.fail(f"{name}: unexpected Muon transform {transform}")
 
 def test_manifold_names_are_str_enums():
-    from tensor_engine import Manifold, ManifoldPer, ManifoldStep
+    from tensor_engine.calculus import Manifold, ManifoldPer, ManifoldStep
 
     manifold = Manifold("row", "raw")
     assert manifold.per is ManifoldPer.ROW
