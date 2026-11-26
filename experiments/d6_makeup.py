@@ -19,6 +19,7 @@ import functools
 import json
 import math
 import os
+import sys
 import time
 import zlib
 from concurrent.futures import ProcessPoolExecutor
@@ -29,9 +30,11 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, depth_factors, derive_for, parameterize
-from tensor_engine.frontend import trace
-from tensor_engine.model_zoo.torch_models import GPT
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
+
+from tensor_engine import ADAM, depth_factors, derive_for, parameterize  # noqa: E402
+from tensor_engine.frontend import trace  # noqa: E402
+from tensor_engine.model_zoo.torch_models import GPT  # noqa: E402
 
 WIDTH, HEAD, SEQ, BATCH, PROBE = 64, 16, 64, 16, 32
 L0, EPS, BETAS, WARMUP = 4, 1e-8, (0.9, 0.99), 0.05

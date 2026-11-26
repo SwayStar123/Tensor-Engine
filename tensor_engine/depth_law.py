@@ -406,7 +406,8 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
         e_ind, e_coh = independent[key], coherent[key]
         limits = tuple(bound(e) for e in (e_ind, e_coh))
         factor = DepthFactor(e_ind, e_coh, None, (min(limits), max(limits)), d6 if e_ind != e_coh else (),
-                             half[key[0], OP_FACTOR if key[1] == OP_FACTOR else "param"])
+                             half.get((key[0], OP_FACTOR if key[1] == OP_FACTOR else "param"),
+                                      "absent from the unit-init split"))
         if coherence is not None:
             factor = replace(factor, ratio=_transfer(coherence, base_depth, target_depth, e_ind, e_coh))
         out[key] = factor
