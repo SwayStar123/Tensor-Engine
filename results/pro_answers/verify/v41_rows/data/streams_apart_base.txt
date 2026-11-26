@@ -1,0 +1,6 @@
+linear apart d=32 seeds=16 base depth 4 grad B: 4..64 -0.296 ± 0.021; doublings -0.11 ± 0.07, -0.29 ± 0.08, -0.44 ± 0.07, -0.28 ± 0.08
+linear apart d=32 seeds=16 base depth 4 grad C: 4..64 -0.774 ± 0.017; doublings -0.60 ± 0.09, -0.64 ± 0.06, -0.94 ± 0.05, -0.90 ± 0.04
+linear apart d=32 seeds=16 base depth 1 grad B: 4..64 -0.491 ± 0.017; doublings -0.50 ± 0.05, -0.43 ± 0.06, -0.66 ± 0.06, -0.31 ± 0.08
+linear apart d=32 seeds=16 base depth 1 grad C: 4..64 -0.983 ± 0.013; doublings -0.98 ± 0.09, -0.96 ± 0.05, -1.02 ± 0.04, -0.96 ± 0.04
+mlp apart d=32 seeds=16 base depth 4 grad B: 4..64 -0.418 ± 0.018; doublings -0.30 ± 0.09, -0.43 ± 0.09, -0.50 ± 0.07, -0.40 ± 0.07
+mlp apart d=32 seeds=16 base depth 4 grad C: 4..64 -0.863 ± 0.016; doublings -0.77 ± 0.07, -0.82 ± 0.05, -0.95 ± 0.03, -0.89 ± 0.04

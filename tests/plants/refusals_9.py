@@ -63,6 +63,7 @@ from tests.test_first_step_pool import BASE as POOL_BASE, BATCH, SEQ, pool_graph
 from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_used_pair
 from tests.test_streammix import _positive_eps_stream
 from tests.tp_models import dense_tanh_mlp
+from tests.witnessed_rows import witnessed
 from tools.solver_certificates import certificates, uniqueness
 
 
@@ -710,8 +711,8 @@ CONTRACT = {
 
 # ---- the desiderata's case split --------------------------------------------------------------------------------
 AT_MOST_ZERO = _row({A: 1}, 0)
-EITHER = solve.Desideratum("non_lazy", (_alt({A: 1}, 1), _alt({A: 1}, 2)), "either bound")
-NEITHER = solve.Desideratum("non_lazy", (_alt({A: -1}, -1), _alt({A: -1}, -2)), "a lower bound above zero")
+EITHER = witnessed("non_lazy", [_alt({A: 1}, 1), _alt({A: 1}, 2)], "either bound")
+NEITHER = witnessed("non_lazy", [_alt({A: -1}, -1), _alt({A: -1}, -2)], "a lower bound above zero")
 
 
 def _enforce(rows=(AT_MOST_ZERO,), choices=(EITHER,), certify: bool = False, cases: int | None = None,

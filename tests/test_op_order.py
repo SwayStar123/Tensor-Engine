@@ -153,12 +153,13 @@ def shuffled(graph, seed):
     raise AssertionError("the graph has one topological order")
 
 
-def rules(graph, optimizer):
-    """The derived rules, the derivation's issues and statements, independent of listing order."""
+def rules(graph, optimizer, texts=True):
+    """The derived rules, the derivation's issues and statements, independent of listing order; ``texts``: a rule's
+    statements whole, else by name (their texts list the tensors they cover)."""
     d = derive_for(graph, optimizer)
     found = {name: (*(getattr(r, f) for f in ("multiplier", "init_std", "lr", "eps", "weight_decay",
                                                 "one_minus_beta1", "one_minus_beta2")),
-                    sorted(map(repr, r.assumes)))
+                    sorted(map(repr if texts else (lambda s: s.name), r.assumes)))
              for name, r in parameterize(d, optimizer).items()}
     return found, d.factors, sorted(d.issues), sorted(map(repr, d.stated))
 
@@ -208,10 +209,11 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
 @pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
 def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the rules are the
-    bare graph's, in both sum orders."""
-    expected = rules(equal_depth(tied=tied), ADAM)
+    bare graph's, in both sum orders (their statements by name: 'attained change not cancelled' also lists the
+    carriers' outputs)."""
+    expected = rules(equal_depth(tied=tied), ADAM, texts=False)
     for swap in (False, True):
-        assert rules(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM)[:3] == expected[:3]
+        assert rules(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM, texts=False)[:3] == expected[:3]
 
 
 @pytest.mark.parametrize("kind, regime", [("tanh", True), ("stop", False)])

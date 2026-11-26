@@ -37,6 +37,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
 from tensor_engine.claims import attainment
+from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import DegenerateInit, zero_at_init
 from tensor_engine.provenance import memoized
@@ -47,7 +48,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
-from tensor_engine.graph import Tensor, total_size
+from tensor_engine.graph import AVERAGED, Tensor, total_size
 from tensor_engine.solve import Infeasible, resolve_assumptions
 from tensor_engine.primitives.base import entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
@@ -266,11 +267,11 @@ def _default_assumptions(graph, defaults):
     return defaults[graph]
 
 
-def rule_keys(ops, defaults=None) -> dict:
+def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
     (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
-    (`attainment.settled`)."""
+    (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone."""
     defaults = {} if defaults is None else defaults
     keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
@@ -283,6 +284,8 @@ def rule_keys(ops, defaults=None) -> dict:
             over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
             every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
             assumptions.append(resolve_assumptions(graph, every))
+        if op.kind == "delta_rule":     # the memory sum read coherent where scores and values meet
+            assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=((op.output, (AVERAGED,)),))))
         calls = set()                                   # variants that collapse to one call run once
         variants, op_calls = _param_variants(op), _calls(op)
         for a in assumptions:
@@ -295,10 +298,12 @@ def rule_keys(ops, defaults=None) -> dict:
                     noisy = channel in rules.NOISE_CHANNELS
                     a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
                     call = (direction, channel, sign, present, a_call, p)
-                    if call in calls:
+                    if call in calls or (copy and direction != "backward"):
                         continue
                     calls.add(call)
-                    for found in _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign):
+                    runs = ([symbolic.run(op, direction, channel, a_call, p, present, sign, copy=True) or []] if copy
+                            else _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign))
+                    for found in runs:
                         for f in found:
                             factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
                                              for source, index in factor) for factor in f.factors]
@@ -374,6 +379,18 @@ def _grouped_softmax() -> Graph:
 
 
 GRAPHS.append(_grouped_softmax)
+
+
+def _grouped_lookup() -> Graph:
+    """A stack of lookup tables, one per member, read by a token input (`linear_lookup_rows`: a row's gradient share)."""
+    g = Graph()
+    experts = g.dim("experts", base_size=8)
+    values = g.grouped(g.input("x", g.dim("vocab")), experts, g.dim("width", width=1), "W")
+    g.loss(g.route(g.input("scores", experts, encoding="dense"), values, experts, g.dim("top", base_size=2), "routed"))
+    return g
+
+
+GRAPHS.append(_grouped_lookup)
 
 
 def _coherent_sums() -> Graph:
@@ -661,14 +678,19 @@ def test_an_aliased_input_keeps_its_slots_symbol():
 
 @pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
 def test_symmetric_input_lower_bounds_state_their_reading(fn):
-    """The activations whose attained forward row pairs phi(z) with phi(-z) (`positivity.READINGS`) state the symmetric
-    input reading on a shifted input (an offset breaks every sign flip); on a fresh random map's output, odd under its
-    flip, only relu6's (it also reads a Gaussian's fourth moment) stays stated (`positivity.SYMMETRIC_READS`)."""
+    """The activations whose attained forward or backward row pairs phi(z) with phi(-z) (`positivity.READINGS`) state
+    the symmetric input reading on a shifted input (an offset breaks every sign flip); on a fresh random map's output,
+    odd under its flip, only those proved for a Gaussian alone stay stated (`positivity.SYMMETRIC_READS`): relu6's (a
+    Gaussian's fourth moment) and the backward pairings (relu's P(z > 0) = 1/2 needs no atom at 0)."""
     from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
-    paired = {key[4].split(":")[0] for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
-    assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid"}
-    assert {key[4].split(":")[0] for key in positivity.SYMMETRIC_READS} == paired - {"relu6"}
-    assert all((SYMMETRIC_ACT_INPUT in _activation_statements(_act_name(fn, before))) == (fn == "relu6")
+    readings = {key: reading for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
+    paired = {key[4].split(":")[0] for key in readings}
+    assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid", "relu"}
+    backward = {key[4].split(":")[0] for key in readings if key[1] == "backward"}
+    assert backward == {"relu", "silu", "gelu"}
+    assert positivity.SYMMETRIC_READS == {key for key in readings if key[1] == "forward" and key[4].split(":")[0]
+                                          != "relu6"}
+    assert all((SYMMETRIC_ACT_INPUT in _activation_statements(_act_name(fn, before))) == (fn in {"relu6", *backward})
                for before in _act_inputs(fn))
     if fn in paired:
         shifted = _divided(lambda g, h: g.act(g.offset(h, "shift", value=1.0), fn, "act"))
@@ -730,6 +752,23 @@ def returned():
     return rule_keys(distinct_ops(ops, defaults), defaults)
 
 
+@pytest.fixture(scope="module")
+def copy_returned():
+    defaults = {}
+    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
+    return rule_keys(distinct_ops(ops, defaults), defaults, copy=True)
+
+
+def test_every_upper_claim_term_a_copy_rule_reads_has_an_entry(copy_returned):
+    """A copy rule (`Primitive.copy_backward`) reading an UPPER claim's term has an ATTAINS entry for it at its op kind
+    (`Unattained.upper` raises without one); its roles may be the copy rule's own (centered parts)."""
+    table = attainment.attains_table()
+    listed = {key[:4] for key in table}
+    missing = sorted({k[:4] for k in copy_returned if k[2] != "passthrough"
+                      and CLAIMS[k[2]].bounds is Bounds.UPPER and k[:4] not in listed})
+    assert not missing, f"UPPER claim terms a copy rule reads without an ATTAINS entry: {missing}"
+
+
 def test_every_returned_term_is_attributed(returned):
     bad = sorted(k for k in returned if k[2] == "UNATTRIBUTED")
     assert not bad, f"terms the instrumentation cannot attribute (extend it): {bad}"
@@ -751,8 +790,8 @@ def test_an_unattained_claim_defaults_only_where_its_term_is_classified_upper_on
     assert ("mix", "backward", "coefficient_gradient", 1, "in0: new") not in table
 
 
-def test_attains_has_no_stale_entries(returned):
-    stale = sorted(k for k in ATTAINS if k not in returned)
+def test_attains_has_no_stale_entries(returned, copy_returned):
+    stale = sorted(k for k in ATTAINS if k not in returned and k not in copy_returned)
     assert not stale, f"ATTAINS entries no rule returns: {stale}"
 
 
@@ -813,7 +852,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     if key in STREAMMIX_ATTAINS:
         value = STREAMMIX_ATTAINS[key]
         assert ATTAINS[key] == value
-        assert value.partition(":")[0] in ("exact", "lower", "upper_only")
+        assert value.partition(":")[0] in ATTAIN_KINDS
     if source == "passthrough":
         assert term == 0
     else:
@@ -831,7 +870,8 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
-        assert set(filter(None, given.split("; "))) <= stated_by_kind.get(kind, set()), given
+        premises = stated_by_kind.get(kind, set()) | ({positivity.READINGS[key].name} if key in positivity.READINGS else set())
+        assert set(filter(None, given.split("; "))) <= premises, given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
         # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the
@@ -852,13 +892,15 @@ def test_attains_counts_match_the_named_statuses():
 
 def test_known_cancellation_cases_are_upper_only():
     """The cancellation / degenerate cases of the plan are recorded honestly."""
-    for key in [("add", "delta", "add_bound", 0, "dx0"), ("lerp", "forward", "lerp_forward", 2, "sigma+x0"),
+    for key in [("lerp", "forward", "lerp_forward", 2, "sigma+x0"),
                 ("lerp", "delta", "lerp_delta", 0, "dx0"), ("lerp", "delta", "lerp_delta", 1, "dx1+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in0: g+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
                 ("softmax", "backward", "softmax_derivative", 0, "in0: g"),
                 ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
+    tie = ("add", "delta", "add_bound", 0, "dx0")      # a tie cancels only anticorrelated terms: stated where read
+    assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie].name}")
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
     assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
     for fn in ("relu", "tanh", "sigmoid", "silu"):

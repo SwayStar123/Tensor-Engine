@@ -16,11 +16,14 @@ from torch import nn
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama as ReleaseLlama
-from tensor_engine import ADAM, Mono
+from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.errors import FrontendError
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP, Llama
 from tensor_engine.parameterization import Status
 from tensor_engine.rescaling import moved_rule
+from tensor_engine.torch_model import GraphModel, Shape
+from tests import references as ref
 from tests.metamorphic import (REWRITES, Case, _in_every_build, _prepared, _rewritten_build, compare, rules_of,
                                unchecked)
 
@@ -156,9 +159,9 @@ def test_the_tables_name_rewrites_and_cases():
 
 
 def test_the_lists_only_shrink():
-    """From the merge base with origin/master along every first-parent commit to the working tree, a known pair may
-    disappear or lose mismatches, never appear or otherwise change; a gauged pair (a waiver), once listed, may only
-    disappear. A shallow clone, a missing origin/master or no version to compare against fails."""
+    """From the merge base with origin/master along the first-parent commits that contain it to the working tree, a
+    known pair may disappear or lose mismatches, never appear or otherwise change; a gauged pair (a waiver), once
+    listed, may only disappear. A shallow clone, a missing origin/master or no version to compare against fails."""
     root = KNOWN_FILE.parents[1]
     path = KNOWN_FILE.relative_to(root).as_posix()
 
@@ -167,7 +170,9 @@ def test_the_lists_only_shrink():
 
     assert git("rev-parse", "--is-shallow-repository").stdout.strip() == "false", "a shallow clone has no history"
     base = git("merge-base", "HEAD", "origin/master").stdout.strip()
-    chain = [base, *git("rev-list", "--first-parent", "--reverse", f"{base}..HEAD").stdout.split()]
+    # only commits holding the base: a branch's commits from before it merged the base predate the lists
+    chain = [base, *(sha for sha in git("rev-list", "--first-parent", "--reverse", f"{base}..HEAD").stdout.split()
+                     if git("merge-base", "--is-ancestor", base, sha, check=False).returncode == 0)]
     shown = [git("show", f"{sha}:{path}", check=False) for sha in chain]
     present = [s.returncode == 0 for s in shown]
     assert all(present[present.index(True):]) if any(present) else True, "the lists removed in a commit"
@@ -346,6 +351,57 @@ def test_the_unit_gauge_executes_as_the_multiplier_free_rules(references):
         torch.testing.assert_close(unit.get_parameter(name.rpartition(".")[0] + ".parametrizations."
                                                       + name.rpartition(".")[2] + ".original")
                                    * factor(rules["unit"][traced.engine_name(name)].multiplier), p, rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("name", [None, "manual_norms"])
+def test_gpt_branch_biases_start_at_their_step(name, references):
+    """GPT's residual-branch biases, its norms modules or written out: each starts at its own derived step (the
+    non-lazy cap), CompleteP's appendix bias (`references.COMPLETEP_BRANCH_BIAS`): unit init and step inside the
+    L^-1 branch, which the unit gauge's multiplier carries."""
+    case = CASES["gpt"]
+    if name is None and "gpt" not in references:
+        references["gpt"] = rules_of(case, case.build)
+    _, d, rules = references["gpt"] if name is None else rules_of(case, _rewritten_build(case, _prepared(case, name)))
+    claims = ref.COMPLETEP_BRANCH_BIAS
+    biases = [t.producer.param.name for op in d.graph.ops if op.kind == "residual" for t in op.inputs
+              if t.producer is not None and t.producer.kind == "bias"]
+    assert biases == ["h.0.c_proj.bias", "h.0.c_out.bias"]
+    for bias in biases:
+        derived, unit = d.params[bias], rules["unit"][bias]
+        assert derived.sigma == derived.mu == claims[("bias", "update")] + claims[("branch", "multiplier")], bias
+        assert (unit.init_std, unit.multiplier) == (claims[("bias", "init_std")], claims[("branch", "multiplier")])
+        assert rules["mup"][bias].init_std == derived.sigma, bias
+
+
+def test_cancelling_writes_witness_no_non_lazy_read_downstream():
+    """Control: a frozen stream with equal and opposite residual writes (y and -y; an auxiliary loss keeps y's writer
+    trained) cancels exactly at the downstream norm, executed through `GraphModel`. The stream's grown channel is only
+    the writes' coherent bound there (the writes' outputs are partial), so the norm reading it gets no non-lazy row:
+    it stays open in the stated 'non-lazy tensors' rather than witnessed by that upper term."""
+    g = Graph()
+    vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("tokens", vocab), width, "W_e"), "stream", depth=Mono.of(depth=1))
+    y = g.linear(g.norm(h, "ln", gain=False), width, "W")
+    h = g.residual(g.residual(h, y, "plus"), g.scale(y, Mono(), name="neg", base_factor=-1.0), "minus")
+    g.loss(g.linear(g.norm(h, "read", gain=False), out, "W_out"))
+    g.loss(g.linear(y, out, "W_aux"))
+    g.freeze("W_e")
+    d = derive_for(g, ADAM)
+    shape = Shape({"vocab": 16, "d": 32, "out": 8}, {"width": 1.0, "depth": 1.0}, {"stream": 2})
+    model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+    tokens = torch.randint(0, 16, (4, 8), generator=torch.Generator().manual_seed(0))
+    logits, before = model(tokens, record=True)
+    sum(F.cross_entropy(z.flatten(0, -2), tokens.flatten() % 8) for z in logits).backward()
+    torch.optim.Adam([p for p in model.parameters() if p.grad is not None], lr=1e-2).step()
+    _, after = model(tokens, record=True)
+    moved = [(a - b).abs().max().item() for a, b in zip(after["plus"], before["plus"])]
+    assert max(moved) > 1e-3, moved                     # the auxiliary loss trains the last block's writer
+    (read_before,), (read_after,) = before["read"], after["read"]
+    assert (read_after - read_before).abs().max().item() < 1e-12 * max(moved)     # the writes cancel at the read
+    built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
+    assert not [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
+    (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
+    assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
 
 
 class _Cuts(nn.Module):

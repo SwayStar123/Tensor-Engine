@@ -462,7 +462,7 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
     if point is None:
         raise ValueError(f"no exact witness for the choice at {names[p]}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
-    pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)
+    pending = tuple(d.mapped(lambda alt, shift=sc._shift(call, level): alt + shift, frozen=False)
                     for d, level in zip(call.desiderata, cert.levels))
     fixed = {names[i]: value for i, value in space.fixed(others).items()}
     try:

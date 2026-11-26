@@ -98,8 +98,8 @@ def test_only_a_gainless_norm_reads_its_start_change(gain):
     derived = archfuzz_stack(False, gain, False, False)
     norms = {name for name in derived.forward if name.endswith("_norm")}
     uses = [s.statement for s in derived.stated if s.name == UNCANCELLED]
-    if gain:
-        assert derived.carried_reads == {} and uses == []
+    if gain:      # (head.bias's attained change may charge the statement for its own unattained part)
+        assert derived.carried_reads == {} and not any("its stream" in use for use in uses)
     else:
         assert set(derived.carried_reads) == norms and norms
         assert len(uses) == 1 and all(f"{name} (non-lazy, its stream" in uses[0] for name in norms)
@@ -187,9 +187,10 @@ def test_a_start_change_flows_through_parameter_free_ops_until_a_parameter_or_a_
 
 def test_an_op_reading_an_unattained_claim_ends_the_chain(monkeypatch):
     """Its change is not known attained: neither it nor the ops after it read the start's change."""
-    unattained = solve._unattained_inputs
-    monkeypatch.setattr(solve, "_unattained_inputs", lambda graph, op, used: frozenset({0}) if op.kind == "act"
-                        else unattained(graph, op, used))
+    from tensor_engine.claims.attainment import Unattained
+    inputs = Unattained.inputs
+    monkeypatch.setattr(Unattained, "inputs", lambda self, op, used, direction: frozenset({0}) if op.kind == "act"
+                        else inputs(self, op, used, direction))
     assert carried_kinds("chain") == ([], [])
 
 

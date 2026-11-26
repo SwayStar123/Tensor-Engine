@@ -18,8 +18,10 @@ from torch import nn
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve, trace
 from tensor_engine import desiderata as desiderata_module, onset
 from tensor_engine.solve import evaluate
+from tensor_engine.claims import positivity
+from tensor_engine.claims.attainment import attains_table
 from tensor_engine.assumptions import CROSS_ENTROPY_SHIFT, DESIDERATA, Coherence, Decision
-from tensor_engine.exponents import ONE, Affine, Var
+from tensor_engine.exponents import ONE, Affine, Var, mono_max
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
@@ -27,6 +29,7 @@ from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_cer
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_mlp, mlp, prenorm_tanh_stack,
                                             readout_into_stack, transformer)
 from tests.tp_models import attention_graph, unit
+from tests.witnessed_rows import witnessed
 from tensor_engine.primitives.route import moe_block
 from tests.derivation_grid import derivation_cases
 from tests.patching import patch_depth_coherence
@@ -38,12 +41,26 @@ FLOAT32_ROUNDING = 1e-6     # a relative change float32 rounding leaves (eps 1.2
 SIZES = 0.15        # finite-size allowance on a width slope over 16x (tests/test_conformance.py MLP_SIZES)
 OFF = Assumptions(desiderata=())
 CONFLICT = "the stated desiderata conflict with stability"   # prefix of `Derivation.unmet()["conflict"]` reasons
-NORMALIZED_DECISIVE = {
-    "stream stream's grown-map change is O(1) per step",
-    "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')",
-    "probs's own change is not below its init scale",
-    "saturated change of res_attn_norm",
-}
+# the normalized stream's decisive rows: the scores read (its change an upper bound) against the q / k exchange
+NORMALIZED_DECISIVE = {"scores is Theta(1) in training (read by probs)",
+                       "the exchange of k_norm, q_norm at its midpoint"}
+# upper_only ATTAINS rows the tests below isolate. A linear's action on its input's change (`PROPAGATION_SPLIT`):
+PROPAGATION_ROWS = (("linear", "delta", "propagation_split", 0, "dx0+factor+gain+sigma"),
+                    ("linear", "delta", "propagation_split", 1, "dx0+factor+gain+sigma"))
+# the score gradient's mean term (it needs g aligned with v) and the query / key gradients' (dS aligned with k / q):
+# W_q / W_k's gradients are upper bounds
+SCORE_GRADIENT_ROWS = (("attend", "backward", "attend_backward_probs", 0, "in0: g+x1"),
+                       ("contract", "backward", "contract_backward_keys", 0, "in0: factor+g+x1"),
+                       ("contract", "backward", "contract_backward_queries", 0, "in1: factor+g+x0"))
+BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")      # a bias's own update term: conditional (a sum's tie)
+TANH_CHANGE = ("act", "delta", "act_lipschitz", 0, "tanh: dx0")     # tanh's change: its Lipschitz bound, upper_only
+
+
+def _exempt(monkeypatch, *keys):
+    """Read the upper_only ATTAINS rows ``keys`` attained, to isolate their effect."""
+    for key in keys:
+        assert attains_table()[key][0] == "upper_only", key
+        monkeypatch.setitem(positivity.ATTAINS, key, "exact")
 
 
 def _same_rules(a, b) -> bool:
@@ -100,19 +117,22 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
 
 
 # graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads; None:
-# none, so every member is named open): in the readout stack every tensor fed by the stream, whose start is a readout of
-# the outer level, rests on one
-LEFT_OPEN = {"deep_transformer": (None, set(), None),
-             "readout_stack": ({"mid.up", "gelu(mid.up)"}, {"mid.down", "split", "tanh(split)", "W_out"},
-                               {"split (read by tanh(split))"})}
+# none, so every member is named open). Every change but the embedding lookup's own passes an upper-only term
+# (`attainment.Unattained`: an activation's Lipschitz bound, W's init on a change, a product's ties, attention's
+# backward mean terms); in the readout stack the stream's start is a readout of the outer level
+# deep_transformer's norms, scores, probs and merge reach their natural scale through their witnessed change (a tie under
+# a max read at its witnessed member, `bound_types.typed_run`): uncancelled, not open
+LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "unembed"},
+                                  {"k_norm", "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores"}, None),
+             "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split", "tanh(W_a)",
+                                "tanh(W_in)", "tanh(split)"}, {"mid.down"}, {"split (read by tanh(split))"})}
 
 
 @pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(LEFT_OPEN))
 def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, request):
     """A tensor non-lazy only through an unattained part of its change is named "non-lazy tensors" where its attained
-    part stays below its natural scale, else "attained change not cancelled" (never both). Each named read lacks an
-    attained alternative of scale Theta(1) (`regimes` "unknown"), and an enforced read with one is not named; both
-    graphs have such a read. Where no member is open every member is named all the same (`solve._decide_desiderata`:
+    part stays below its natural scale, else "attained change not cancelled" (never both). Each named open read lacks
+    an attained alternative of scale Theta(1) (`regimes` "unknown"), and an enforced read with one is not named. Where no member is open every member is named all the same (`solve._decide_desiderata`:
     an attained reading rests on `absorption`). Nothing fails on either."""
     d = derive_for(graph(), ADAM)
     expected_tensors, expected_uncancelled, expected_reads = LEFT_OPEN[request.node.callspec.id]
@@ -126,10 +146,10 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     assert tensors == (covered if expected_tensors is None else expected_tensors)
     assert reads == (named if expected_reads is None else expected_reads) and uncancelled == expected_uncancelled
     assert failed_tensors == failed_reads == set() and d.lazy() == {} and d.degenerate() == {}
-    if expected_tensors is None:
-        return
-    for name in tensors | uncancelled:
+    for name in tensors | uncancelled if expected_tensors is not None else ():
         assert d.unattained_delta.get(name) is not None
+    if expected_reads is None:
+        return
     regimes = d.regimes()
     attained = [r for r in d.reads if r.enforced and r.attained_scale(d) is not None and ONE.le(r.attained_scale(d))]
     assert attained and not {f"{r.tensor} (read by {r.op})" for r in attained} & reads
@@ -625,19 +645,29 @@ def test_reads_are_found_from_the_rules_not_from_names():
         ("norm", "ln", "embed", False), ("softmax", "probs", "scores", True), ("norm", "ln_f", "res", False)]
 
 
-def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
+def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch):
     """A relu MLP's hidden scales are a gauge (homogeneous); after a tanh the pre-activation's scale is pinned to Theta(1):
     no pivot, every objective determined. Without the desideratum the LP cannot see the nonlinearity and the gauge is
-    there for tanh as for relu."""
-    relu = derive_for(mlp(act="relu"), ADAM).uniqueness().solves[0]
-    tanh = derive_for(mlp(act="tanh"), ADAM).uniqueness().solves[0]
+    there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays; W_in's is
+    pinned through its bias's attained own update (`BIAS_UPDATE`), and stays a gauge with that row read upper_only."""
+    relu = derive_for(mlp(act="relu", biases=False), ADAM).uniqueness().solves[0]
+    tanh = derive_for(mlp(act="tanh", biases=False), ADAM).uniqueness().solves[0]
     assert len(relu.pivots) == 2 and tanh.pivots == [] and len(tanh.determined) == len(tanh.lp.order)
-    assert len(derive_for(mlp(act="tanh"), ADAM, OFF).uniqueness().solves[0].pivots) == 2
+    assert len(derive_for(mlp(act="tanh", biases=False), ADAM, OFF).uniqueness().solves[0].pivots) == 2
+
+    def biased_pivots():
+        return {pivot.owner for pivot in derive_for(mlp(act="tanh"), ADAM).uniqueness().solves[0].pivots}
+    assert biased_pivots() == {"W_h1"}
+    monkeypatch.setitem(positivity.ATTAINS, BIAS_UPDATE, "upper_only: read unattained")
+    assert biased_pivots() == {"W_in", "W_h1"}
 
 
-def test_an_evaluated_parameterization_reports_degenerate_reads():
+def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     """The audit distinguishes reads whose every trained-scale bound vanishes from reads that vanish only at init (the
-    attained Theta(1) update makes them nondegenerate)."""
+    attained Theta(1) update makes them nondegenerate). W_h1's input tanh(h0) vanishes at init and its Theta(1) change
+    is only tanh's Lipschitz bound (`TANH_CHANGE`): W_h1's attained change, its update on that vanishing init, stays
+    below Theta(1), so its read is unknown and fails the desideratum at its attained scale; with that row exempted it
+    is nondegenerate."""
     g = mlp(depth=2, biases=False, act="tanh")
     small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
              for name, p in g.params.items()}
@@ -645,13 +675,22 @@ def test_an_evaluated_parameterization_reports_degenerate_reads():
     assert {(read.op, read.tensor): scale for read, scale in d.degenerate().items()} == {
         ("h0", "W_in"): Mono.of(width=-1), ("h1", "W_h1"): Mono.of(width=-2)}
     late = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in) for name, p in g.params.items()}
-    d = evaluate(g, late)
-    assert {"W_in", "W_h1"} <= set(d.vanishing())
-    assert d.degenerate() == {}
-    assert {(read.op, read.tensor): verdict for read, verdict in d.regimes().items()} == {
-        ("h0", "W_in"): None, ("h1", "W_h1"): None}
-    assert d.unmet() == {}
+
+    def audit():
+        d = evaluate(g, late)
+        assert {"W_in", "W_h1"} <= set(d.vanishing())
+        assert d.degenerate() == {}
+        return d, {(read.op, read.tensor): verdict for read, verdict in d.regimes().items()}
+    d, regimes = audit()
+    assert regimes == {("h0", "W_in"): None, ("h1", "W_h1"): "unknown"}
+    (read,) = [read for read in d.reads if read.op == "h1"]
+    assert d.delta["W_h1"] == Mono() and not Mono().le(d.attained_delta["W_h1"])
+    assert d.unmet() == {"nondegenerate": {read: mono_max([d.forward["W_h1"], d.attained_delta["W_h1"]])}}
     assert derive_for(g, ADAM).degenerate() == {}
+    _exempt(monkeypatch, TANH_CHANGE)
+    d, regimes = audit()
+    assert regimes == {("h0", "W_in"): None, ("h1", "W_h1"): None}
+    assert d.unmet() == {}
 
 
 def test_relaxed_change_bounds_cannot_hide_a_nondegenerate_violation(monkeypatch):
@@ -694,7 +733,7 @@ def test_relaxed_change_bounds_cannot_hide_a_nondegenerate_violation(monkeypatch
 
 def test_a_forced_laziness_is_derived_and_reported():
     """Imposing alpha = 1/2 makes every block lazy (nothing stable avoids it): the solver derives it, as before, and
-    `unmet` says which desideratum fails; the derivation is the order's."""
+    `unmet` says which desideratum fails where a desideratum covers the tensor; the derivation is the order's."""
     d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, init_independent_of=("depth",))
     off = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, OFF, init_independent_of=("depth",))
     assert d.issues == [] and _same_rules(d, off)
@@ -702,19 +741,36 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert set(unmet) == {"non_lazy", "conflict"}
     assert set(unmet["conflict"]) == {"depth=1", "depth=1, width=1"}      # an axis ray and a sampled ray
     assert all(reason.startswith(CONFLICT) for reason in unmet["conflict"].values())
-    assert set(unmet["non_lazy"]) >= {"W_q", "W_up", "act", "W_down", "attn"}
-    assert unmet["non_lazy"] == d.lazy()
-    assert _listed(d, "non-lazy tensors")[1] == set(unmet["non_lazy"])
+    # the blocks' matrices, activation and attention read upper_only terms (`PROPAGATION_ROWS`, the activation's
+    # Lipschitz bound, the attention's product): lazy, stated failed, but `exempt` from the unmet desiderata
+    blocks = {"W_q", "W_up", "act", "W_down", "attn"}
+    assert set(d.lazy()) >= blocks and blocks <= set(d.exempt)
+    assert unmet["non_lazy"] == {t: c for t, c in d.lazy().items() if t not in d.exempt}
+    assert _listed(d, "non-lazy tensors")[1] == set(d.lazy())
     assert _listed(d, "non-lazy tensors")[0] == set(d.unattained_non_lazy() + d.exempt_non_lazy())
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
-def test_attention_logits_are_nondegenerate_through_an_attained_aligned_change(optimizer):
-    """muP's vanishing initial logits have a Theta(1) change under the stated update alignment (no unattained claim)."""
+def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(optimizer, monkeypatch):
+    """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
+    gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
+    (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read rests on
+    its vanishing init alone and its desideratum conflicts with stability; the rules are the order's either way."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
-    assert d.delta["scores0"] == Mono() and d.enforced == {}
-    assert d.unmet() == {}
+    assert d.delta["scores0"] == Mono() and d.enforced == {} and d.unmet() == {}
+    assert not {"W_q0", "W_k0", "W_q1", "W_k1"} & d.unattained_grads[0]
+    assert {"gradient independence", "coefficient-gradient independence"} <= {s.name for s in d.stated}
+    assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+    for key in SCORE_GRADIENT_ROWS:
+        assert attains_table()[key][0] == "conditional", key
+        monkeypatch.setitem(positivity.ATTAINS, key, "upper_only: the mean term read without its alignment")
+    d = derive_for(transformer(), optimizer)
+    assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
+    unmet = d.unmet()
+    assert set(unmet) == {"conflict", "nondegenerate"}
+    assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
+        (name, False, d.forward[name]) for name in ("scores0", "scores1")}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
 
@@ -723,13 +779,17 @@ def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
     """Why nondegeneracy is not asked at init (documents the conflict; the rule under test is `require_unit`): scores
     required Theta(1) at init (multiplier n^-1/2) leave the stream gradient's query / key path at n^-1/2, so the
     lexicographic maximum makes the embedding and the attention norm lazy with W_q, W_k, not only q and k. Measured:
-    `experiments/attention_desiderata.py`, condition B."""
+    `experiments/attention_desiderata.py`, condition B. W_q and W_k read their input's change through
+    `PROPAGATION_SPLIT`'s upper_only terms (`PROPAGATION_ROWS`), so no desideratum covers them (`exempt`): they are lazy
+    and stated failed, not among the unmet desiderata."""
     d = derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), optimizer)
     half = Mono.of(width=F(-1, 2))
     assert d.forward["scores"] == Mono() and d.factors["scores"] == half
+    assert all(attains_table()[key][0] == "upper_only" for key in PROPAGATION_ROWS)
+    assert d.lazy() == {t: half for t in ("embed", "ln_attn", "W_q", "W_k")} and {"W_q", "W_k"} <= set(d.exempt)
     unmet = d.unmet()
     assert set(unmet.pop("conflict")) == {"width=1"}
-    assert unmet == {"non_lazy": {t: half for t in ("embed", "ln_attn", "W_q", "W_k")}}
+    assert unmet == {"non_lazy": {t: half for t in ("embed", "ln_attn")}}
     assert _listed(d, "non-lazy tensors")[1] == {"embed", "ln_attn", "W_q", "W_k"}
     assert d.params["embed"].mu == half and d.params["ln_attn"].mu == half
 
@@ -804,11 +864,11 @@ def test_pruning_drops_only_what_changes_no_feasible_point():
     from tensor_engine.solve import _pruned
     mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
     weaker = mu - Mono.of(width=1)                      # mu <= n: implied by mu <= 1
-    first = solve.Desideratum("non_lazy", (mu, weaker, sigma), "first")
-    always = solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always")
-    implied = solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first")
+    first = witnessed("non_lazy", (mu, weaker, sigma), "first")
+    always = witnessed("non_lazy", (sigma, change - Mono.of(width=1)), "always")
+    implied = witnessed("non_lazy", (weaker, sigma, mu + sigma), "implied by first")
     pruning = _pruned([first, always, implied])
-    assert pruning.after == (solve.Desideratum("non_lazy", (weaker, sigma), "first"),)
+    assert pruning.after == (witnessed("non_lazy", (weaker, sigma), "first"),)
     assert [step.kind for step in pruning.steps] == ["alternative", "always", "desideratum"]
 
 
@@ -816,10 +876,10 @@ def test_pruning_steps_are_the_alternative_always_and_implied_removals():
     from tensor_engine.solve import _pruned
     mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
     weaker = mu - Mono.of(width=1)
-    items = [solve.Desideratum("non_lazy", (mu, weaker, sigma), "first"),
-             solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always"),
-             solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first"),
-             solve.Desideratum("non_lazy", (mu, sigma), "mixed"), solve.Desideratum("non_lazy", (sigma, mu), "mixed")]
+    items = [witnessed("non_lazy", (mu, weaker, sigma), "first"),
+             witnessed("non_lazy", (sigma, change - Mono.of(width=1)), "always"),
+             witnessed("non_lazy", (weaker, sigma, mu + sigma), "implied by first"),
+             witnessed("non_lazy", (mu, sigma), "mixed"), witnessed("non_lazy", (sigma, mu), "mixed")]
     kinds = ["alternative", "always", "desideratum", "desideratum", "desideratum"]
     assert [step.kind for step in _pruned(items).steps] == kinds
 
@@ -829,7 +889,7 @@ def test_duplicate_pruning_is_an_ordered_replay_of_single_removals():
     from tensor_engine.solve import _pruned
     mu, sigma = (Affine.var(Var(k, "p")) for k in ("mu", "sigma"))
     alternatives = (mu, mu, mu, sigma, mu, sigma)
-    item = solve.Desideratum("non_lazy", alternatives, "duplicates")
+    item = witnessed("non_lazy", alternatives, "duplicates")
     pruning = _pruned([item])
     expected = (
         (mu, mu, sigma, mu, sigma),
@@ -908,23 +968,22 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
-    # the canonical conflict: W_v's non-laziness against the saturated res_attn_norm change and the imposed step
-    rows = ("term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) per step; "
-            "term of Dshared[W_v]; term of F[probs]; term of Dshared[attn]; term of Dshared[merge]; "
-            "term of Dlocal[W_o]; term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: "
-            "saturated change of res_attn_norm; ")
+    # the canonical conflict: the scores read against the q / k norms' exchange midpoint; W_v's non-laziness has no
+    # desideratum (`PROPAGATION_ROWS`: W_v is exempt)
     every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
-                  "infeasible; conflicting rows: ")
-    conflict = {"depth=1": f"{CONFLICT} ({every_case}{rows}residual op 'res_attn' has imposed scale on input 1 "
-                           "(parameter 'step_attn'); W_v's own change is not below its init scale)"}
+                  "infeasible; conflicting ")
+    read = "scores is Theta(1) in training (read by probs)"
     assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
-    sampled = derived.unmet()["conflict"]["depth=1, width=1"]
-    assert sampled == (f"{CONFLICT} ({every_case}{rows}W_v's own change is not below its init scale, under the pinned "
-                       "values of sigma[step_attn])")
-    assert derived.unmet()["conflict"]["depth=1"] == conflict["depth=1"] == str(derived.desiderata_conflicts["depth=1"])
+    assert derived.unmet()["conflict"]["depth=1, width=1"] == (
+        f"{CONFLICT} ({every_case}desiderata: {read}, under the pinned values of alpha[scores], sigma[k_norm], "
+        "sigma[q_norm])")
+    assert derived.unmet()["conflict"]["depth=1"] == str(derived.desiderata_conflicts["depth=1"]) == (
+        f"{CONFLICT} ({every_case}rows: term of F[k_norm]; k_norm is O(1) at init; the exchange of k_norm, q_norm at "
+        f"its midpoint, with desiderata: {read}, under the pinned values of alpha[scores])")
     recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
-    assert "W_v's own change is not below its init scale" in {item.why for item in recorded.desiderata}
-    assert "term of Dshared[W_v]" in recorded.rows
+    assert {item.why for item in recorded.desiderata} == {read}
+    assert "the exchange of k_norm, q_norm at its midpoint" in recorded.rows
+    assert "W_v" in derived.exempt
     assert not any(CONFLICT in issue for issue in derived.issues)
 
     depth = next(c for c in derived.certificates if c.label == "depth" and c.point)
@@ -940,16 +999,19 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
 
     unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
     assert unit_gains.forward["scores"] == Mono.of()
-    assert unit_gains.unmet()["conflict"]["depth=1"] == (     # now W_q's non-laziness, through the unit gains
-        f"{CONFLICT} ({every_case}term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) "
-        "per step; term of Dshared[W_q]; term of F[W_v]; term of Dshared[q_norm]; term of F[k_norm]; "
-        "term of Dshared[scores]; term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; "
-        "term of Dlocal[W_o]; term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: "
-        "saturated change of q_norm; "
-        "saturated change of res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter "
-        "'step_attn'); W_q's own change is not below its init scale, under the pinned values of alpha[scores], "
-        "sigma[k_norm], sigma[q_norm])")
-    assert unit_gains.unmet()["non_lazy"] == unit_gains.lazy()
+    # now the scores' non-laziness, through the unit gains (q_norm's own row reads its update, whose gradient is only an
+    # upper bound: no witnessed term, no row)
+    assert "q_norm" in unit_gains.unattained_grads[0]
+    assert unit_gains.unmet()["conflict"]["depth=1"] == (
+        f"{CONFLICT} ({every_case}rows: term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is "
+        "O(1) per step; term of F[W_v]; term of F[q_norm]; term of F[k_norm]; term of Dshared[scores]; "
+        "term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; "
+        "term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: saturated change of "
+        "res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn'); scores's own "
+        "change is not below its init scale, under the pinned values of alpha[scores], sigma[k_norm], sigma[q_norm])")
+    # the matrices, the attention product and the activation read upper_only terms: lazy, but `exempt`
+    assert unit_gains.unmet()["non_lazy"] == {t: c for t, c in unit_gains.lazy().items() if t not in unit_gains.exempt}
+    assert {"W_q", "W_k", "W_v", "attn", "W_o", "W_up", "act", "W_down"} <= set(unit_gains.exempt)
     assert not any(CONFLICT in issue for issue in unit_gains.issues)
     half = Mono.of(depth=F(-1, 2))
     assert unit_gains.lazy() == {name: half for name in (
@@ -989,7 +1051,7 @@ def test_a_split_on_frozen_terms_is_ordered_last():
     """A split on a variable whose term rows read the previous solve's scales (`Frozen`) is recorded and ordered
     last."""
     u, v = Var("F", "u"), Var("F", "v")
-    wanted = solve.Desideratum("nondegenerate", (_alt({u: -1}), _alt({v: -1})), "u or v is Theta(1)")
+    wanted = witnessed("nondegenerate", (_alt({u: -1}), _alt({v: -1})), "u or v is Theta(1)")
     terms = {u: [_alt({A: 1})], v: [_alt({A: 1}), _alt({B: 1})]}
     splits = solve._term_splits((wanted,), terms, frozenset({u}), {})
     assert [(split.why, split.frozen) for split in splits] == [("F[v] attains one of its terms", False),
@@ -1013,7 +1075,7 @@ def test_a_held_split_on_frozen_term_rows_stays_frozen(arity):
     held, holding = solve._held_at_terms(solve._binding_reads(ctx), ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
     (split,) = held
     assert split.frozen and len(split.alternatives) == arity and x in holding
-    wanted = solve.Desideratum("nondegenerate", (_alt({x: -1}),), "x is Theta(1)")
+    wanted = witnessed("nondegenerate", (_alt({x: -1}),), "x is Theta(1)")
     assert solve._term_splits((wanted,), ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces, holding) == ()
     error, requested, marked = _frozen_case(frozen=True)
     assert marked.frozen and marked in error.conflict.desiderata
@@ -1031,7 +1093,7 @@ def _named_row(coefs, bound, why):
 def _frozen_case(*extra, frozen=False):
     """The split t <= a - 1 against a <= t: infeasible only with the split."""
     rows = [_named_row({A: 1, T: -1}, 0, "a <= t"), _named_row({T: 1}, 0, "t <= 0"), _named_row({A: 1}, 0, "a <= 0")]
-    wanted = solve.Desideratum("nondegenerate", (_alt({T: -1}),), "t >= 0")
+    wanted = witnessed("nondegenerate", (_alt({T: -1}),), "t >= 0")
     split = solve.Desideratum("stability", (_alt({T: 1, A: -1}, -1),), "t attains one of its terms", frozen)
     requested = (wanted, *extra, split)
     with pytest.raises(solve.Infeasible) as raised:
@@ -1053,7 +1115,7 @@ def test_a_conflict_resting_on_a_frozen_split_is_qualified():
 
 def test_a_conflict_that_also_holds_without_the_frozen_splits_is_not_qualified():
     """Frozen splits come last, so the canonical conflict drops them whenever the rest conflict without them."""
-    error, requested, split = _frozen_case(solve.Desideratum("non_lazy", (_alt({A: -1}, -1),), "a >= 1"))
+    error, requested, split = _frozen_case(witnessed("non_lazy", (_alt({A: -1}, -1),), "a >= 1"))
     assert error.conflict == solve.Conflict(("a <= t", "t <= 0"), (requested[1],))
     assert solve._frozen_note(error, requested, (split,)) == ""
 
@@ -1074,9 +1136,9 @@ def test_a_case_split_conflict_names_its_deciding_cases():
     """Each alternative of 'a or b reaches 1' conflicts with a row; so does each of the later 'a reaches 2 or b
     reaches 3', which the canonical conflict (reverse order deletion) drops first; the plain b <= 1 is not needed."""
     rows = [_named_row({A: 1}, 0, "a <= 0"), _named_row({B: 1}, 0, "b <= 0"), _named_row({A: -1}, 5, "a >= -5")]
-    plain = solve.Desideratum("non_lazy", (_alt({B: 1}, 1),), "b <= 1")
-    first = solve.Desideratum("non_lazy", (_alt({A: -1}, -1), _alt({B: -1}, -1)), "a or b reaches 1")
-    second = solve.Desideratum("non_lazy", (_alt({A: -1}, -2), _alt({B: -1}, -3)), "a reaches 2 or b reaches 3")
+    plain = witnessed("non_lazy", (_alt({B: 1}, 1),), "b <= 1")
+    first = witnessed("non_lazy", (_alt({A: -1}, -1), _alt({B: -1}, -1)), "a or b reaches 1")
+    second = witnessed("non_lazy", (_alt({A: -1}, -2), _alt({B: -1}, -3)), "a reaches 2 or b reaches 3")
     for requested, named in (((plain, first, second), first), ((plain, second, first), second)):
         with pytest.raises(solve.Infeasible) as raised:
             solve._solve_axis(rows, [A, B], [A, B], "width", {}, requested)
@@ -1095,11 +1157,12 @@ def _search_leaves(node):
 
 @pytest.mark.parametrize("stream,qk_norm,decisive", [
     ("normalized", True, NORMALIZED_DECISIVE),
-    ("normalized", False, NORMALIZED_DECISIVE),
-    ("prenorm", True, {     # the attention branch's instance (its q / k norms at their exchange midpoint)
+    ("normalized", False, {"scores is Theta(1) in training (read by probs)",
+                           "the exchange of W_k, W_q at its midpoint"}),
+    ("prenorm", True, {     # the MLP branch's instance (the attention's matrices are `exempt`: `PROPAGATION_ROWS`)
         "stream stream's grown-map change is O(1) per step",
-        "residual op 'res_attn' has imposed scale on input 1 (parameters 'W_o', 'W_v', 'ln_attn')",
-        "ln_attn's own change is not below its init scale",
+        "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp')",
+        "ln_mlp's own change is not below its init scale",
     }),
 ])
 def test_half_depth_attention_tradeoff_is_structural(stream, qk_norm, decisive):
@@ -1153,14 +1216,16 @@ def _held_renamed(s, params):
 
 
 def _relisted(statement, names, pattern):
-    """``statement`` with the sorted ``"; "``-separated list ``pattern`` matches renamed and sorted again."""
-    return re.sub(pattern, lambda m: "; ".join(sorted(_renamed(item, names) for item in m.group().split("; "))),
+    """``statement`` with the ``"; "``-separated list ``pattern`` matches renamed and sorted again by name."""
+    return re.sub(pattern, lambda m: "; ".join(sorted((_renamed(item, names) for item in m.group().split("; ")),
+                                                      key=lambda item: item.split(": ", 1)[0])),
                   statement, count=1)
 
 
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensors its broadcast-mean and attained-change statements name, the parameters its held-init
-    and one-sided statements name (the other statements name neither) and its gating parameters renamed."""
+    """``rule`` with the tensors its broadcast-mean, attained-change, consumer-sum and divisor statements name, the
+    parameters its held-init and one-sided statements name (the other statements name neither) and its gating
+    parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
@@ -1168,7 +1233,34 @@ def _rule_renamed(rule, tensors, params):
         else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
         if s.name == "one-sided gradient coefficients"
         else dataclasses.replace(s, statement=_relisted(s.statement, tensors, r"^[^:]*"))
-        if s.name == "attained change not cancelled" else s for s in rule.assumes))
+        if s.name == "attained change not cancelled"
+        else dataclasses.replace(s, statement=re.sub(_GRAPH_ORDER_LISTS[s.name], lambda m: _renamed(m[0], tensors),
+                                                     s.statement, count=1))
+        if s.name in _GRAPH_ORDER_LISTS else s for s in rule.assumes))
+
+
+# the statements listing tensors in graph order (renaming keeps it): the list's pattern
+_GRAPH_ORDER_LISTS = {"consumer-sum noncancellation": r"^[^:]*",
+                      "attained divisors": r"(?<=forward scales of ).*?(?=, which rest on)"}
+
+
+_NAME_LIST = re.compile(r"(the exchange of |under the pinned values of )([\w\[\]]+(?:, [\w\[\]]+)*)")
+
+
+def _name_lists_unordered(value):
+    """``value`` with the name lists a conflict prints in name order (an exchange's owners, the pinned variables) sorted
+    again: renaming reorders them, not their members."""
+    if isinstance(value, dict):
+        return {key: _name_lists_unordered(item) for key, item in value.items()}
+    if isinstance(value, str):
+        return _NAME_LIST.sub(lambda m: m[1] + ", ".join(sorted(m[2].split(", "))), value)
+    return value
+
+
+def _rule_unordered(rule):
+    """``rule`` with its statements' name lists unordered (`_name_lists_unordered`)."""
+    return dataclasses.replace(rule, assumes=tuple(dataclasses.replace(s, statement=_name_lists_unordered(s.statement))
+                                                   for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():
@@ -1186,16 +1278,17 @@ def test_half_depth_attention_result_does_not_depend_on_names():
     assert expected.unmet().keys() == actual.unmet().keys()
     original_names = {new: old for old, new in [*params.items(), *tensors.items()]}   # conflicts name parameters too
     for family, found in expected.unmet().items():      # renamed back: "stream stream" reads a kind and a name
-        assert found == _renamed(actual.unmet()[family], original_names), family
-    # no original name leaks into the renamed run: the only one left is the template's stream kind before a name
+        renamed_back = _renamed(actual.unmet()[family], original_names)
+        assert _name_lists_unordered(found) == _name_lists_unordered(renamed_back), family
+    # no original name leaks into the renamed run: the only one allowed is the template's stream kind before a name
     text = repr(actual.unmet())
     leaked = [(name, text[m.end():m.end() + 7]) for name in original_names.values()
               for m in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
-    assert leaked and all(item == ("stream", " value_") for item in leaked), leaked
+    assert "value_" in text and all(item == ("stream", " value_") for item in leaked), leaked
     assert expected.unmet()["conflict"]
     rules, rules_renamed = parameterize(expected, ADAM), parameterize(actual, ADAM)
-    assert {params[n]: _rule_renamed(dataclasses.replace(r, param=params[n]), tensors, params)
-            for n, r in rules.items()} == rules_renamed
+    assert {params[n]: _rule_unordered(_rule_renamed(dataclasses.replace(r, param=params[n]), tensors, params))
+            for n, r in rules.items()} == {n: _rule_unordered(r) for n, r in rules_renamed.items()}
 
 
 # ----- the case split ------------------------------------------------------------------------------------
@@ -1213,7 +1306,7 @@ def _alt(coefs, bound=0):
 
 def test_alternative_projection_preserves_root_failure_order(monkeypatch):
     rows = [_row({A: 1}, 0), _row({A: -1}, -1)]  # x <= 0 and x >= 1
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}, -10**400), _alt({A: -1})), "two alternatives")
+    either = witnessed("non_lazy", (_alt({A: 1}, -10**400), _alt({A: -1})), "two alternatives")
 
     def enforce(rows):
         return desiderata_module.enforce(rows, [A], [A], "width", {}, (either,))
@@ -1236,7 +1329,7 @@ def test_alternative_projection_preserves_root_failure_order(monkeypatch):
 def test_search_and_replay_visit_the_same_ordered_pieces(monkeypatch):
     from tensor_engine import lp
     rows = [_row({A: 1}, 4)]
-    choices = tuple(solve.Desideratum("non_lazy", tuple(_alt({A: 1}, b) for b in bounds), why)
+    choices = tuple(witnessed("non_lazy", tuple(_alt({A: 1}, b) for b in bounds), why)
                     for bounds, why in [((3, 2), "first"), ((1, -1), "second")])
     pieces, group_sizes = [], []
     lexmax, merged = solve._lexicographic_max, lp.merged
@@ -1270,7 +1363,7 @@ def test_cached_alternatives_still_charge_semantic_envelope_comparisons():
     w, d = Mono.of(width=1), Mono.of(depth=1)
     # max(w, d) and w + d agree on the coordinate rays (same hash) and differ on the diagonal.
     exprs = tuple(Affine(const) for const in (Envelope(((w,), (d,))), Envelope(((w + d,),))))
-    projected = desiderata_module.SearchRows([], [solve.Desideratum("non_lazy", exprs, "choice")], {}, {"width": F(1)})
+    projected = desiderata_module.SearchRows([], [witnessed("non_lazy", exprs, "choice")], {}, {"width": F(1)})
     projected.alternatives([0])  # a standalone projection does not perform the derive memo's comparisons
     token = solve._solve_memo.set({})
     try:
@@ -1283,7 +1376,7 @@ def test_cached_alternatives_still_charge_semantic_envelope_comparisons():
 
 def test_free_axis_alternatives_use_ordinary_projection():
     from tensor_engine.exponents import NotUniform, free, swept, unswept
-    choice = solve.Desideratum("non_lazy", (_alt({A: 1}, 1), _alt({A: -1}, -1)), "two alternatives")
+    choice = witnessed("non_lazy", (_alt({A: 1}, 1), _alt({A: -1}, -1)), "two alternatives")
     rows = [(Affine(Mono.of(depth=-1)), "base")]
     path = [(0, 0)]
     projected = desiderata_module.SearchRows(rows, [choice], {A: 0}, {"width": F(1), "depth": F(1)})
@@ -1307,7 +1400,7 @@ def test_free_axis_alternatives_use_ordinary_projection():
 def test_the_lexicographic_maximum_over_a_union_is_the_largest_of_the_pieces():
     """a <= 1, b <= 1 and (a <= 0 or b <= 0): the order (a, b) gives (1, 0), the order (b, a) gives (0, 1)."""
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 5), _row({B: -1}, 5)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "one of them is 0 or less")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "one of them is 0 or less")
     got = lambda order: solve._solve_axis(rows, [A, B], order, "width", {}, (either,))
     assert got([A, B]) == {A: 1, B: 0} and got([B, A]) == {A: 0, B: 1}
     assert solve._solve_axis(rows, [A, B], [A, B], "width", {}) == {A: 1, B: 1}      # without it
@@ -1315,7 +1408,7 @@ def test_the_lexicographic_maximum_over_a_union_is_the_largest_of_the_pieces():
 
 def test_certified_split_chooses_verified_branch_points(monkeypatch):
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
     original = solve._lexicographic_max
 
     def corrupted(*args, **kwargs):
@@ -1340,7 +1433,7 @@ def test_certified_split_chooses_verified_branch_points(monkeypatch):
 
 def test_large_split_certifies_a_falsely_rejected_leaf(monkeypatch):
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
     original = solve._lexicographic_max
 
     def falsely_reject(*args, **kwargs):
@@ -1364,7 +1457,7 @@ def test_large_split_certifies_a_falsely_rejected_leaf(monkeypatch):
 
 def _two_branch_certificate():
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
     certificates = []
     token = solve._solve_certificates.set(certificates)
     request_token = solve._branch_requests.set([])
@@ -1408,7 +1501,7 @@ def test_search_certificate_rejects_a_collapsed_tree_that_ignores_a_disjunction(
 
 def test_search_certificate_binds_a_pinned_nonobjective_result_coordinate():
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
     certificates = []
     token = solve._solve_certificates.set(certificates)
     request_token = solve._branch_requests.set([])
@@ -1426,7 +1519,7 @@ def test_search_certificate_binds_a_pinned_nonobjective_result_coordinate():
 @pytest.mark.parametrize("corruption", ["value", "deletion"])
 def test_branch_certification_rejects_a_pinned_result_corrupted_by_enforce(monkeypatch, corruption):
     rows = [_row({A: 1}, 1), _row({B: 1}, 7), _row({A: -1}, 0), _row({B: -1}, -7)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1}, 7)), "a <= 0 or b <= 7")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({B: 1}, 7)), "a <= 0 or b <= 7")
     original = solve._enforce
 
     def corrupted(*args, **kwargs):
@@ -1461,7 +1554,7 @@ def test_branch_certification_rejects_a_pinned_result_corrupted_by_enforce(monke
 
 def test_search_certificate_rejects_deleted_infeasible_leaf():
     rows = [_row({A: 1}, 1), _row({A: -1}, 0)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({A: -1}, -5)), "a <= 0 or a >= 5")
+    either = witnessed("non_lazy", (_alt({A: 1}), _alt({A: -1}, -5)), "a <= 0 or a >= 5")
     certificates = []
     token = solve._solve_certificates.set(certificates)
     request_token = solve._branch_requests.set([])
@@ -1505,9 +1598,9 @@ def test_derive_rejects_a_false_enforcement_rejection(monkeypatch):
 
 def test_an_alternative_that_cannot_hold_is_skipped_and_none_is_infeasible():
     rows = [_row({A: 1}, 1), _row({A: -1}, 0)]
-    unattainable = solve.Desideratum("non_lazy", (_alt({A: -1}, -5), _alt({A: 1}, 0)), "a >= 5 or a <= 0")
+    unattainable = witnessed("non_lazy", (_alt({A: -1}, -5), _alt({A: 1}, 0)), "a >= 5 or a <= 0")
     assert solve._solve_axis(rows, [A], [A], "width", {}, (unattainable,)) == {A: 0}
-    impossible = solve.Desideratum("non_lazy", (_alt({A: -1}, -5), _alt({A: -1}, -6)), "a >= 5 or a >= 6")
+    impossible = witnessed("non_lazy", (_alt({A: -1}, -5), _alt({A: -1}, -6)), "a >= 5 or a >= 6")
     with pytest.raises(solve.Infeasible):
         solve._solve_axis(rows, [A], [A], "width", {}, (impossible,))
 
@@ -1515,7 +1608,7 @@ def test_an_alternative_that_cannot_hold_is_skipped_and_none_is_infeasible():
 def test_a_single_alternative_is_a_row():
     rows = [_row({A: 1}, 1), _row({A: -1}, 5)]
     solve_with = lambda bound: solve._solve_axis(
-        rows, [A], [A], "width", {}, (solve.Desideratum("non_lazy", (_alt({A: 1}, bound),), "a <= bound"),))
+        rows, [A], [A], "width", {}, (witnessed("non_lazy", (_alt({A: 1}, bound),), "a <= bound"),))
     assert solve_with(1) == {A: 1} and solve_with(0) == {A: 0}
 
 
@@ -1523,11 +1616,11 @@ def test_a_relaxation_the_desiderata_bound_is_not_unbounded():
     """a <= b with b free above is unbounded, but (b <= 1 or b <= 2) bounds it: the maximum of the union is 2. Only a
     union all of whose pieces are unbounded is."""
     rows = [_row({A: 1, B: -1}, 0)]
-    bounded = solve.Desideratum("non_lazy", (_alt({B: 1}, 1), _alt({B: 1}, 2)), "b <= 1 or b <= 2")
+    bounded = witnessed("non_lazy", (_alt({B: 1}, 1), _alt({B: 1}, 2)), "b <= 1 or b <= 2")
     assert solve._solve_axis(rows, [A, B], [A, B], "width", {}, (bounded,)) == {A: 2, B: 2}
     with pytest.raises(solve.Unbounded):
         solve._solve_axis(rows, [A, B], [A, B], "width", {})
-    away = solve.Desideratum("non_lazy", (_alt({B: -1}, 1), _alt({B: -1}, 2)), "b >= -1 or b >= -2")
+    away = witnessed("non_lazy", (_alt({B: -1}, 1), _alt({B: -1}, 2)), "b >= -1 or b >= -2")
     with pytest.raises(solve.Unbounded):
         solve._solve_axis(rows, [A, B], [A, B], "width", {}, (away,))
 
@@ -1542,10 +1635,10 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
     assert on.enforced == {}
 
 
-def test_no_desideratum_is_imposed_through_an_unattained_gradient():
+def test_no_desideratum_is_imposed_through_an_unattained_gradient(monkeypatch):
     """An unattained Sinkhorn update cannot impose a nondegeneracy lower bound; copy-deviation scaling remains L^-1. Its
     gradient rests on two unattained claims (the Sinkhorn's and the mixing's own, `COEFFICIENT_GRADIENT`): with both
-    attained the read is enforced."""
+    attained (no `Claim.unattained`, their ATTAINS rows attained) the read is enforced."""
     from dataclasses import replace
     from tensor_engine import claims
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -1553,7 +1646,10 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     (read,) = [read for read in d.reads if read.kind == "sinkhorn"]
     assert not read.attained and not read.enforced and d.regimes()[read] == "unknown"
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
-    assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
+    assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and "B" in d.exempt
+    for key, how in positivity.ATTAINS.items():
+        if key[2] in (claims.SINKHORN_STEP_DERIVATIVE.name, claims.COEFFICIENT_GRADIENT.name) and how != "exact":
+            monkeypatch.setitem(positivity.ATTAINS, key, "exact")
     with (mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")),
           mock.patch.object(claims, "COEFFICIENT_GRADIENT", replace(claims.COEFFICIENT_GRADIENT, unattained=""))):
         forced = derive_for(conformance_graph(), ADAM)
@@ -1739,7 +1835,7 @@ def test_complete_is_the_completion_read_off_the_expressions():
         for _ in range(150):
             rows = [(Affine(Mono.of(width=-4), ((v, F(sign)),)), "box") for v in variables for sign in (1, -1)]
             rows += [(_random_affine(rng, variables), f"row {k}") for k in range(rng.randint(0, 6))]
-            choices = [solve.Desideratum("non_lazy", tuple(_random_affine(rng, variables) for _ in range(rng.randint(2, 3))),
+            choices = [witnessed("non_lazy", tuple(_random_affine(rng, variables) for _ in range(rng.randint(2, 3))),
                                          f"choice {k}") for k in range(rng.randint(1, 4))]
             order = rng.sample(variables, rng.randint(1, 5))
             pinned = {v: F(rng.randint(-2, 2)) for v in rng.sample([v for v in variables if v not in order],
@@ -1763,7 +1859,7 @@ def test_complete_is_the_completion_read_off_the_expressions():
 
 def _family(terms, shifts):
     """Desiderata whose k-th alternatives are terms[k] + shift (one per shift), as `lp.merged` groups."""
-    return [solve.Desideratum("non_lazy", tuple(term + shift for term in terms), f"shifted by {shift}") for shift in shifts]
+    return [witnessed("non_lazy", tuple(term + shift for term in terms), f"shifted by {shift}") for shift in shifts]
 
 
 def _merge_case(rng):
@@ -1778,13 +1874,13 @@ def _merge_case(rng):
         family = _family(terms, [_random_affine(rng, variables) for _ in range(rng.randint(1, 3))])
         if rng.random() < 0.3:      # one alternative off the shift: a desideratum of its own
             off = family[-1].alternatives
-            family[-1] = replace(family[-1], alternatives=(off[0] + Mono.of(width=1),) + off[1:])
+            family[-1] = witnessed("non_lazy", (off[0] + Mono.of(width=1),) + off[1:], family[-1].why)
             expected += [family[:-1], family[-1:]] if len(family) > 1 else [family]
         else:
             expected.append(family)
         desiderata += family
     for _ in range(rng.randint(0, 2)):
-        lone = solve.Desideratum("non_lazy", tuple(_random_affine(rng, variables) for _ in range(2)), "lone")
+        lone = witnessed("non_lazy", tuple(_random_affine(rng, variables) for _ in range(2)), "lone")
         desiderata.append(lone)
         expected.append([lone])
     order = rng.sample(desiderata, len(desiderata))
@@ -1903,7 +1999,7 @@ def test_desiderata_that_bind_only_together_are_stated_on_each():
     """`solve._bound_by`: two families each redundant given the other (dropping either alone, the other forces the same
     point) still bind together: what the solve without both moves rests on each. One that binds alone rests alone."""
     x, y = Var("mu", "x"), Var("sigma", "y")
-    lazy, degenerate = (solve.Desideratum(family, (Affine.var(x),), "x") for family in DESIDERATA)
+    lazy, degenerate = (witnessed(family, (Affine.var(x),), "x") for family in DESIDERATA)
     split = solve.Desideratum("stability", (Affine.var(y),), "a split")
     solution, free = {x: F(0), y: F(0)}, {x: F(1), y: F(0)}
     assert solve._bound_by(solution, (lazy, degenerate, split), lambda kept: solution if kept else free) == {

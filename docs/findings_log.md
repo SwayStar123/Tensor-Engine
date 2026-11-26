@@ -131,6 +131,38 @@ degree too large or too small fails exactly the parameters it moves. Found:
   Their layer 0 sits at roundoff in float32 and shrinks 1e5-1e17x in float64: exact cancellations of identical copies.
 - Variance: the experts' damped slopes correlate 0.2-0.4 with their parameter or tensor gradient slopes (one member
   against a pool), so neither is a control worth its cost; the seed counts stay at the power rule's.
+## 2026-11-26 — GPT's residual-branch biases start at their own step, L^-1, in both written forms
+
+GPT's `c_proj.bias` / `c_out.bias` init_std is L^-1 (μP; unit gauge: init 1 under an L^-1 multiplier), equal to the
+bias's own derived step, in the module form and with the norms written out. This is CompleteP's appendix bias at
+α = 1 ([app:112-114]: "initialized with unit variance", Δb = Θ(L^(α-1)), inside the L^-α branch). An earlier entry
+here took L^-1/2 as closing the forms' disagreement: that was the wrong side. Two causes, both fixed by general rules:
+- The bias's (and gain's) own-update row was upper_only, so the solver exempted the whole output from non-laziness.
+  Its stated cancellation is the sum's tie (`change terms not anticorrelated`, as the input-change row reads); the
+  update itself rests on the training statement linear's own update does, which cuts nothing. Both rows now read
+  conditional.
+- Master bug in the rewrite: a parameter-free norm reading the stream got a non-lazy row on its init-map change alone,
+  infeasible along depth, which dropped the desiderata there.
+An op no update reaches is non-lazy through its inherited change, read only where witnessed: no term reading the
+change of an input with an unattained part (a partial stream's grown sum is only its writes' coherent bound), the
+stream's grown sum under `grown-map attainment` (now charged for non-laziness too); with none, the tensor stays open.
+Executed control: equal and opposite writes cancel at the read, which gets no row. The bias's L^-1 rests on its own
+update. No derivation-grid exponent moved.
+
+## 2026-11-25 — The solver read upper-bound claims as attained
+
+The engine-claims audit found UPPER claims (activations' Lipschitz and backward bounds, `propagation_split`,
+`selected_rms`, `depthmix_spread_weights`, `hyper_stream_deviation`, column transport, softplus) whose ATTAINS rows are
+upper_only read as attained by reachability, desiderata and the attained change: only `Claim.unattained` was cut.
+- Executed control (`tests/test_upper_attainment_control.py`): relu6 behind a pretrained bias of -8 kills W's gradient
+  (exactly 0 at widths 64–1024); master read W's coefficients two-sided, now one-sided.
+- A tensor's gradient summed over several consumers was read as their max with nothing stated (PR #442's VAE): now
+  `consumer-sum noncancellation`, discharged by one consumer, strict dominance or fresh weights at init.
+- relu / silu / gelu backward lower bounds pair z with -z and are proved for a Gaussian only: they rest on `symmetric
+  activation input`, never discharged.
+- Attention backward mean terms (Cauchy–Schwarz) are attained exactly under the stated independence readings: typed
+  conditional, so W_q / W_k stay two-sided and muP transformers report no conflict.
+- No release exponent moved; one-sided coefficient lists and stated lists changed (PR body).
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's

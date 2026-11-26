@@ -6,6 +6,7 @@ slopes (`validate.measure_noise`, through the shipped path: derive_for -> parame
 EngineOptimizer) are compared with them at several widths and depths; `experiments/dropout_noise.py` is the wider run.
 """
 import functools
+from dataclasses import replace
 import importlib
 import math
 from fractions import Fraction
@@ -114,15 +115,24 @@ def test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument():
 @pytest.mark.parametrize("case", range(len(CASES)), ids=["mlp", "stack-half", "stack-one"])
 def test_dropout_changes_no_parameterization(case, per, opt):
     """The mask has mean one, so every parameter's (sigma, mu), every derived factor and the rendered rules are those of
-    the graph without the dropout ops, and the dropout adds no issue."""
+    the graph without the dropout ops, and the dropout adds no issue. Their statements but one: a dropout output is a
+    tensor of its own, non-lazy through the same attained change as its input, so 'attained change not cancelled'
+    lists those found non-lazy so (`Derivation.uncancelled_non_lazy`) too, on the parameters nearest them."""
     build_graph, kwargs, independent = CASES[case]
-    with_ = derive_for(build_graph(per=per, **kwargs), opt, init_independent_of=independent)
+    graph = build_graph(per=per, **kwargs)
+    with_ = derive_for(graph, opt, init_independent_of=independent)
     without, rules_without = without_dropout(case, opt)
     assert with_.unresolved == [] and without.unresolved == []
     assert with_.factors == without.factors
     for name, r in without.params.items():
         assert (with_.params[name].sigma, with_.params[name].mu) == (r.sigma, r.mu), name
-    assert parameterize(with_, opt) == rules_without
+    masks = {op.output.name for op in graph.ops if op.kind == "dropout"}
+    assert set(with_.uncancelled_non_lazy()) - set(without.uncancelled_non_lazy()) <= masks
+
+    def others(rules):
+        return {name: replace(r, assumes=tuple(s for s in r.assumes if s.name != "attained change not cancelled"))
+                for name, r in rules.items()}
+    assert others(parameterize(with_, opt)) == others(rules_without)
     for name, forward in without.forward.items():
         assert with_.forward[name] == forward and with_.delta[name] == without.delta[name], name
 

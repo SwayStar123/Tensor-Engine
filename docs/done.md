@@ -6,6 +6,11 @@
   (`input_set.use_terms`), position tables rebuilt from 1-D ids, routed members' update rows unchecked instead of the
   module refused. Planted ±½ lr detected 0.88–1.00 → 0.97–1.00 per optimizer; on the release Llama proxy a +½ plant
   1 / 6 → 8 / 8 (`experiments/lr_power.py`, findings 2026-11-25).
+- **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
+  claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
+  bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
+  terms not anticorrelated`; a gradient summed over consumers states `consumer-sum noncancellation` unless witnessed;
+  leaky ReLU's backward and change lower bounds proved (Lean). No release exponent moved; stated lists grew.
 - **Fuzz gates judge crossover rows beyond their derived range (2026-11-24).** A row crossovers reach is tested past the
   range their dropped terms add to its slope on the gate's grid (`crossover.slope_shift`); known-miss runs leave both
   halves (`gate.null`); held-out seeds from 48. Understate (0.08, 0.09), mismatch 0.14 (findings 2026-11-24).

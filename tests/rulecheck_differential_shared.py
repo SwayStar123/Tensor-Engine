@@ -65,6 +65,7 @@ from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primit
                            solve)
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.exponents import Envelope, exact_key, sweeping
+from tensor_engine.claims.core import shifted, unlogged
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -911,8 +912,8 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
 
     def once(key, keep, compute) -> None:
         """Record a call's queries once per key (rules are pure functions of their arguments and the graph is fixed
-        while it evaluates); a repeat replays the claim reads and rule branches the first run logged
-        (`solve._propagate`'s `claims_used` feeds `_unattained_inputs`)."""
+        while it evaluates); a repeat replays the rule branches the first run logged (its claim reads are `unlogged`:
+        the engine's `claims_used` around the recorded rule sees only that rule's)."""
         if not memoise:
             compute()
         elif key in done and done[key][1].replayable():
@@ -980,8 +981,9 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
                 record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies)
 
         devs = None if copies[1] is None else tuple(None if d is None else exact_key(d) for d in copies[1])
-        once((fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
-              exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs), (op, a), compute)
+        with unlogged(), shifted(None):     # the probes stay out of the rule's claim reads and tags (`bound_types`)
+            once((fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
+                  exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs), (op, a), compute)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
@@ -1053,11 +1055,12 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
                                       along_assumptions(ctx.assumptions, rates, graph, h),
                                       {name: _along(m, rates) for name, m in ctx.factors.items()})
 
-        once(("delta_terms", id(ctx.graph), id(op), exact_key(list(xs)),
-              tuple(tuple((c, exact_key(v)) for c, v in change[t].items()) for t in rules.operands(op)),
-              rule_memo.param_key(live), rule_memo.param_key(frozen), id(ctx.assumptions),
-              tuple((name, exact_key(m)) for name, m in ctx.factors.items())), (ctx.graph, op, ctx.assumptions),
-             queries_of)
+        with unlogged(), shifted(None):     # as `add`
+            once(("delta_terms", id(ctx.graph), id(op), exact_key(list(xs)),
+                  tuple(tuple((c, exact_key(v)) for c, v in change[t].items()) for t in rules.operands(op)),
+                  rule_memo.param_key(live), rule_memo.param_key(frozen), id(ctx.assumptions),
+                  tuple((name, exact_key(m)) for name, m in ctx.factors.items())), (ctx.graph, op, ctx.assumptions),
+                 queries_of)
         return out
 
     wrapped = {"forward": forward, "delta": delta, "backward": backward, "param_activation": param_activation}

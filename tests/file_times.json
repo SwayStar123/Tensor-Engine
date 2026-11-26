@@ -109,6 +109,9 @@
  "tests/test_beta_clocks.py": {
   "fast": 0.2
  },
+ "tests/test_bound_types.py": {
+  "fast": 175.9
+ },
  "tests/test_bounds_rank.py": {
   "fast": 50.6
  },
@@ -1248,7 +1251,7 @@
   "fast": 60.5
  },
  "tests/test_null_blocks.py": {
-  "fast": 30.9
+  "fast": 55.9
  },
  "tests/test_numeric_constants.py": {
   "fast": 3.5
@@ -1915,6 +1918,12 @@
  },
  "tests/test_update_row.py": {
   "fast": 64.8
+ },
+ "tests/test_upper_attainment.py": {
+  "fast": 29.2
+ },
+ "tests/test_upper_attainment_control.py": {
+  "fast": 0.7
  },
  "tests/test_use_count_reach.py": {
   "fast": 22.8

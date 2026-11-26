@@ -567,6 +567,31 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
+  claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
+  - **Type the 386 upper_only rows of non-UPPER claims (follow-up lead, after #484).** Plan, in order:
+    1. Classify every row (`attains_table()` with `bounds is not UPPER`) by the premise its attainment rests on,
+       as data beside ATTAINS: alignment (`ACTIVATION_ALIGNMENT`, 47), training statement / Pairing (158: the
+       update-action claims, `equicorrelated_sum`'s grown terms), `gradient_scale training` (20), declared P_eff
+       (22), ties (45: `change terms not anticorrelated`), depth coherence (13), lookup (13), built-through-Wᵀ (6),
+       other (49, each read individually). Biggest claims: equicorrelated_sum 159, sign_update_coherence 38,
+       aligned / flat / independent_update_action 24 each, routed_effective_positions 22.
+    2. Each class names an existing Stated whose text covers the attainment, or one new short Stated; the row becomes
+       `conditional: <claim> given <Stated>`. A row whose premise is only an upper bound (ACTIVATION_ALIGNMENT's own
+       text: "aligned" is the upper bound) gets a separate named attainment Stated, never the bound's.
+    3. Drop the bounds filter in `Unattained.upper` so every claim's rows type; the meta-test term half's
+       `EXPOSED` must be empty (strict xfail flips to a pass).
+    4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
+       entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
+  - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
+    `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
+    function (drops `_PAIRED_FUNCTIONS`).
+  - `attained score scale`, `attained memory sum`, `attained scan gradient` are charged per op kind (`attained score
+    scale` on every attention model, read or not) and have no `check=` (asymptotic constants, not base statistics).
+  - Fan-in witness 2: #442's entrywise cones (merged) are not yet a consumer-sum witness: the sweep replaces a
+    vanishing source's cone reads by its exits' exact orders, which `_state_consumer_sums` (per-op backward) does not
+    see; wiring it needs the exits as parts there (one exit: exact; several: still a max).
+  - Enforcement covers UPPER claims; the meta-test's term half (strict xfail, `EXPOSED`) lists what is untyped.
 - `codegen.init_` redraws an embedding's padding_idx row (torch keeps it at zero; liveness's `stops` cut freezes it).
 - **Stack-wide weight tying (ALBERT-style).** One tensor read by every block of a stack is refused at trace time
   (`_check_parameter_sharing`: the tie set grows with depth). It is a legitimate depth-tied parameter: derive its

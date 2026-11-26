@@ -1443,16 +1443,22 @@ def test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent(case):
         assert abs(total / draws - second) <= half < second, (n, total / draws, second, half)
 
 
+def _sum_gain(d, name: str) -> Fraction:
+    """The width exponent sum ``name`` adds to its summand's init scale (each derivation sizes the inits its own
+    way)."""
+    (op,) = [op for op in d.graph.ops if op.output.name == name]
+    return d.forward[name].get("width") - d.forward[op.inputs[0].name].get("width")
+
+
 def _stated_coherent_over_clt(g: Graph, name: str) -> Fraction:
     """A sum whose entries read one source at several coordinates: read coherent with the upper bound stated; returns its
-    width exponent over the CLT reading's (`Assumptions(init_coherent=())`)."""
+    gain's width exponent (`_sum_gain`) over the CLT reading's (`Assumptions(init_coherent=())`)."""
     from tensor_engine.primitives.feature_reduce import INIT_MEAN_READING
     (record,) = [c for c in init_provenance(g).contractions if c.op == name]
     assert record.coherent and "at several coordinates" in record.reason, record
     d = derive_for(g, SGD)
     assert INIT_MEAN_READING in d.stated
-    clt = derive_for(g, SGD, Assumptions(init_coherent=()))
-    return d.forward[name].get("width") - clt.forward[name].get("width")
+    return _sum_gain(d, name) - _sum_gain(derive_for(g, SGD, Assumptions(init_coherent=())), name)
 
 
 def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_product():
@@ -1571,9 +1577,7 @@ def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast, base_s
         assert _stated_coherent_over_clt(g, "s") == Fraction(1, 2)
     else:
         assert not next(c for c in init_provenance(g).contractions if c.op == "s").coherent
-        d = derive_for(g, SGD)
-        assert d.params["b"].sigma == d.params["W"].sigma
-        assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
+        assert _sum_gain(derive_for(g, SGD), "s") == Fraction(1, 2)
     draws, generator = 4096, torch.Generator().manual_seed(12)
     unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
     for width in (64, 256, 1024):
@@ -1633,15 +1637,13 @@ def test_a_joint_sum_bounds_partial_sharing_and_matches_successive_execution(axe
     serial = g.feature_reduce(inner, (k,), (), "serial", "sum", (2,), False)
     g.loss(serial)
     assert _stated_coherent_over_clt(g, "serial") == Fraction(1, 2)
-    d = derive_for(g, SGD)
-    assert d.forward["serial"].get("width") - d.params["W"].sigma.get("width") == Fraction(3, 2)
+    assert _sum_gain(derive_for(g, SGD), "serial") + _sum_gain(derive_for(g, SGD), "inner") == Fraction(3, 2)
 
     joint_y = joint_graph.tensors[y.name]
     joint = joint_graph.feature_reduce(joint_y, joint_y.dims, (), "joint", "sum", axes, False)
     joint_graph.loss(joint)
     assert _stated_coherent_over_clt(joint_graph, "joint") == Fraction(1, 2)
-    joint_d = derive_for(joint_graph, SGD)
-    assert joint_d.forward["joint"].get("width") - joint_d.params["W"].sigma.get("width") == Fraction(3, 2)
+    assert _sum_gain(derive_for(joint_graph, SGD), "joint") == Fraction(3, 2)
     key = ("feature_reduce", "forward", "equicorrelated_sum", 0, "factor+gain+gain+x0")
     assert attainment.attains_table()[key][0] == "upper_only"
 
@@ -1678,9 +1680,7 @@ def test_a_drawn_bias_keeps_independent_coordinates_when_broadcast_off_the_sum(s
     assert not record.coherent, record
     assert lineage.repeated_along(init.lineage[y.name], 0, k.base_size) == ["b"]
     assert lineage.repeated_along(init.lineage[y.name], 1, n.base_size) == []
-    d = derive_for(g, SGD)
-    assert d.params["b"].sigma == d.params["W"].sigma
-    assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
+    assert _sum_gain(derive_for(g, SGD), "s") == Fraction(1, 2)
     draws, columns, generator = 4096, 4, torch.Generator().manual_seed(17)
     for width in (64, 256, 1024):
         h = torch.randn(draws, columns, width, generator=generator, dtype=torch.float64)
@@ -1717,9 +1717,7 @@ def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
     else:
         (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
         assert not record.coherent
-        d = derive_for(g, SGD)
-        assert d.params["b"].sigma == d.params["W"].sigma
-        assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
+        assert _sum_gain(derive_for(g, SGD), "s") == Fraction(1, 2)
 
     draws, chunk, generator = 4096, 128, torch.Generator().manual_seed(29)
     unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
