@@ -6,7 +6,8 @@ namespace TensorEngine
 
 /-- At a ray, the piece tests identify pre-fixed candidates, and the least one is the least fixed point of the floored max-min-affine map. The largest decided threshold, floored at zero, is the least pre-fixed point when the remaining groups hold there.
     Used by: `fixpoint._least_candidate`, `fixpoint._least` and `fixpoint._by_cells` (slopes a >= 0: `fixpoint.check_monotone`).
-    Read by (generated): fixpoint._least, fixpoint._least_candidate. -/
+    Read by (generated): fixpoint._least.
+    Mentioned, not read, by (generated): fixpoint._least_candidate. -/
 def fixpoint_least_candidate_identity : Prop :=
   ∀ gs : Fixpoint.Groups, (∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1) →
     (∀ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k →

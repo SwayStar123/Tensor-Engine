@@ -641,8 +641,8 @@ MISSES: tuple[Miss, ...] = (
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
            "findings 2026-11-19 'Pool's shared input at random logits'")
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
-    # tests/test_conformance_coverage.py: the replica's failed coverage cells along width (8 seeds, widths 64 .. 256);
-    # measured: the use's one-step change's slope, derived: the engine's exponent
+    # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
+    # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
     *(Miss("deepseek_v41 replica width coverage", (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
            model="deepseek_v41")
       for name, measured, cause in (
@@ -654,9 +654,7 @@ MISSES: tuple[Miss, ...] = (
     # tests/test_conformance_coverage.py's post-norm stack (P420 B1): `x = LN(x + f(x))` twice per block
     *(Miss("post-norm stack class checks", key, measured, _POST_NORM, "todo P0.10.2 'Coverage'")
       for key, measured in ((("step", "blocks.0.n2.weight"), "+1.10 ± 0.045 over L = 2 .. 8 (bound 0)"),
-                            (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"),
-                            (("eps", "blocks.0.f1.0.weight"), "-2.21 ± 0.079 (engine -1)"),
-                            (("eps", "blocks.0.f1.2.weight"), "-1.27 ± 0.102 (engine 0)"))),
+                            (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"))),
     # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
     Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
          _GQA_SCORE, "todo P0.10.2 'Coverage'"),
@@ -673,7 +671,7 @@ MISSES += (
          "not run: the finite-2V estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, 2V = 128, pilot and R 12) does "
          "not fit a cloud VM; "
          "arm_d_inputs.json predates it (its fields renamed by hand, every kappa undetermined by a removed refusal)",
-         "the hybrids' limit ops' run time and the retained stencil values' memory "
+         "memory: ~26-29 GB per out / norm replica at 2V (extrapolated), tok OOM-killed already at V/2 on 15 GB "
          "(experiments/demos/PROTOCOL.md 'Cost')",
          "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment

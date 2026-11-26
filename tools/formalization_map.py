@@ -273,7 +273,11 @@ ASSUMPTION_DISPOSITIONS = {
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
+    "use effective positions": "conditional modelling assumption — a use's effective positions are the graph's declared P_eff where its position count is not derived (a pool's, a traced conv's)",
     "use positions": "conditional modelling assumption — a parameter's uses and the loss may sit at different position counts the lineage does not derive",
+    "use trace rounding": ("conditional modelling approximation — a use trace within 2^-48 of its absolute trace "
+                           "is read as a structural zero: the float-computed use structures' rounding is not told "
+                           "from a variance that small"),
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
@@ -319,8 +323,13 @@ ASSUMPTION_DISPOSITIONS = {
     "kappa step expansion": "estimator premise, stated — `tp.kappa._step_bound` widens the removed h^2 term by a "
                             "remainder bounded only if kappa's step expansion decays at the nearest recorded "
                             "singularity's rate",
-    "kappa particle bias": "estimator premise, stated — `tp.kappa` reads the particle bias at 2V as |kappa_V - "
-                           "kappa_2V|, exact only for an O(1/V) bias",
+    "kappa rounding estimate": "estimator component, stated — `tp.kappa` estimates each stencil's float64 rounding "
+                               "from the final readout's terms (not a bound) and refuses an unresolved stencil",
+    "kappa particle bias": "estimator caveat, stated — `tp.kappa` reads kappa at 2V for its width limit; the "
+                           "particle bias is uncertified (a reported extrapolation, never a bound) unless a width "
+                           "certificate bounds a mean (`tp.width`)",
+    "width certificate": "estimator premise, supplied — a mean's width limit lies in a derived certificate's "
+                         "identified set (`tp.width`), refuted only by the widths",
     "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
                         "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "
                         "not derived",
@@ -545,6 +554,7 @@ ASSUMPTION_DISPOSITIONS = {
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
     "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands, and dense data as sign-symmetric (an odd map of it keeps mean zero); a property of the data law",
     "correlated operands do not cancel": "conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are read coherent",
+    "uncancelled entrywise paths": "conditional modelling assumption — entrywise paths of one tensor that meet again and that no primitive's exact expansion resolves are read at their max, an upper bound where they cancel",
     "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse",
     "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
     "own-row readout": "approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as uncorrelated with them (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity",
@@ -633,7 +643,7 @@ ASSUMPTION_DISPOSITIONS = {
                               "at most 4; a bounded input density near 0, and the lower orders' tails, are stated"),
     "fixed-eps particles": ("limit-calculator assumption, not a derivation rule — where the limit keeps eps (order 0) "
                             "a normaliser over a fixed statistic of a low-order input has finite but uncertified "
-                            "particle moments; its error is the replicas' t-interval and the particle bias bound, "
+                            "particle moments; its error is the replicas' t-interval, its bias uncertified, "
                             "with a variance-doubling detector"),
     "clamp branch particles": ("limit-calculator assumption, not a derivation rule — a clamp's branch on untracked "
                                "particle noise, read continuous across its threshold"),
@@ -1049,6 +1059,7 @@ RESEARCH_AREA_REASONS = {
     "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
     "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
+    "BPLikePlus": "TP2's BP-like NETSOR⊤⁺ master theorem (#398, G2⁺), not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "ProgramsMeasurable": ("P76 Thms A/B, the master theorem for Borel polynomially bounded / controlled "
                            "nonlinearities; no rule reads it (all five claims research), not a shipped rule"),
@@ -1062,6 +1073,10 @@ RESEARCH_AREA_REASONS = {
     "Pairing": "update-pairing research, not a shipped rule",
     "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",
+    "TP4bDich": "TP4b abcd stability, dichotomy, NT, clipping and weight-decay limits (#417, #428), not a shipped rule",
+    "TP4bMu": "TP4b μ-limits for entrywise optimizers and their corrections (#414), not a shipped rule",
+    "TPCor": "TP / TP2b GP, NTK and training-limit corollaries (#415), not a shipped rule",
+    "TPRMT": "TP3's matrix laws (semicircle, Marchenko–Pastur, freeness, Jacobian spectra; #411), not a shipped rule",
     "Outer": "TP4b NE⊗OR⊤ master theorem (P73), research toward the Adam / outer-product limits, not a shipped rule",
     "NoRank": "NETSOR⊤+ master-theorem research without rank stability, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
