@@ -1,0 +1,41 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:47 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [40 items]
+
+........................................                                 [100%]
+=============================== warnings summary ===============================
+tests/test_cross_arch.py::test_an_embedding_feeding_several_projections_is_no_factor
+tests/test_cross_arch.py::test_writes_into_one_stream_are_told_apart_however_they_are_gated
+tests/test_cross_arch.py::test_a_low_rank_map_takes_its_side_from_its_own_stream_contact
+tests/test_cross_arch.py::test_a_chain_without_candidates_leaves_its_factors_unmatched
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+============================= slowest 15 durations =============================
+278.55s call     tests/test_cross_arch_attention.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[target]
+266.76s call     tests/test_cross_arch_attention.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[source]
+265.60s call     tests/test_cross_arch.py::test_a_chain_without_candidates_leaves_its_factors_unmatched
+165.41s call     tests/test_cross_arch.py::test_writes_into_one_stream_are_told_apart_however_they_are_gated
+160.69s call     tests/test_cross_arch.py::test_a_low_rank_map_takes_its_side_from_its_own_stream_contact
+33.53s call     tests/test_cross_arch.py::test_identical_models_match_name_blind
+32.96s call     tests/test_cross_arch_attention.py::test_a_latent_read_by_several_maps_is_no_factorisation
+32.41s call     tests/test_cross_arch_attention.py::test_an_activation_on_the_path_matches_by_embedded_path_not_by_graph_order
+24.07s call     tests/test_cross_arch.py::test_matching_without_first_steps_is_the_matching_with_them
+23.82s call     tests/test_cross_arch.py::test_layers_alike_by_structure_do_not_pair_in_graph_order[extra]
+22.98s call     tests/test_cross_arch.py::test_writes_align_by_structure_not_by_place[extra-write-in-front]
+19.47s call     tests/test_cross_arch.py::test_layers_alike_by_structure_do_not_pair_in_graph_order[identical]
+16.96s call     tests/test_cross_arch.py::test_writes_align_by_structure_not_by_place[reordered]
+16.57s call     tests/test_cross_arch.py::test_an_embedding_feeding_several_projections_is_no_factor
+13.99s call     tests/test_cross_arch.py::test_writes_left_two_a_side_are_ambiguous_not_aligned_by_a_lone_nesting
+================== 40 passed, 4 warnings in 635.54s (0:10:35) ==================
+EXIT=0
+Thu Nov 26 14:25:58 UTC 2026
