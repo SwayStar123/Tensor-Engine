@@ -156,6 +156,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--analyze", action="store_true")
+    ap.add_argument("--reference", type=int, default=256)
     ap.add_argument("--depths")
     ap.add_argument("--a", type=float)
     ap.add_argument("--steps", type=int)
@@ -166,7 +167,8 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
     if a.analyze:
-        print(json.dumps(analyze([json.loads(line) for line in Path(a.out).read_text().splitlines()]), indent=1))
+        rows = [json.loads(line) for line in Path(a.out).read_text().splitlines()]
+        print(json.dumps(analyze(rows, a.reference), indent=1))
         return
     lo, hi = map(int, a.seeds.split(":"))
     jobs = [(s, a.width, int(d), a.a, a.steps, a.update, a.n_train) for d in a.depths.split(",") for s in range(lo, hi)]

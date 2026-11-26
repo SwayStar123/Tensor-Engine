@@ -35,3 +35,7 @@ RMS. A seed's depths share the data, the head, the embedding and their first blo
   the precision rule; the profile fit puts p at its grid floor (Δ_64/Δ_4 = 0.45). The L = 256 reference has n/L = 4,
   outside n ≫ L: the width check (n = 2048) is the test of that.
 - R and R″ are float32 central differences (δ = 0.01): R′ carries about 5e-5 of roundoff, R″ about 10 %.
+- Width check: the L = 256 reference at n = 2048 ran out of memory (about 8 GB of parameters and gradients); its
+  reference is L = 128 (n/L = 16, nearer n ≫ L than the main run's 4), analysed with `--reference 128`.
+- At 48 seeds Δ_L is within about 2 SE of 0 at almost every L in every configuration: the noise-floor clause applies,
+  and no rate is read.
