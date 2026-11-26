@@ -1,0 +1,1 @@
+--dist load --durations=15 tests/test_cross_arch.py tests/test_cross_arch_attention.py
