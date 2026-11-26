@@ -430,9 +430,6 @@
  "tests/test_code_check.py": {
   "fast": 75.6
  },
- "tests/test_code_check.py": {
-  "fast": 75.6
- },
  "tests/test_codegen.py": {
   "fast": 17.0,
   "slow": 3.0
@@ -461,6 +458,9 @@
  },
  "tests/test_conformance_coverage.py": {
   "fast": 135.9
+ },
+ "tests/test_conformance_coverage_replica.py": {
+  "slow": 3060.0
  },
  "tests/test_conformance_depth_stack.py": {
   "slow": 3457.9
@@ -731,6 +731,9 @@
  },
  "tests/test_fixpoint.py": {
   "fast": 57.4
+ },
+ "tests/test_fixpoint_cells.py": {
+  "fast": 6.3
  },
  "tests/test_float_decisions_coefficients.py": {
   "fast": 1.0

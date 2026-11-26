@@ -219,6 +219,7 @@
  "tests/test_first_step_pool.py": 2.3,
  "tests/test_first_step_softmaxes.py": 1.2,
  "tests/test_fixpoint.py": 0.9,
+ "tests/test_fixpoint_cells.py": 0.5,
  "tests/test_float_decisions_coefficients.py": 0.3,
  "tests/test_float_decisions_lp.py": 0.3,
  "tests/test_float_decisions_numeric.py": 0.3,
