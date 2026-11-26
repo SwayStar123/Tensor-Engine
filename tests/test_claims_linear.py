@@ -8,7 +8,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Mono, claims, rules
+from tensor_engine import Assumptions, Mono, claims, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_ALIGNED,
                                   LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD, LINEAR_LOOKUP,
                                    LINEAR_LOOKUP_ROWS, LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
@@ -477,7 +477,12 @@ def test_a_depth_fold_on_an_inexact_path_is_noted(in_block):
     assert any("aligned over depth" in why for why in inexact) != in_block
 
 
-def _repeated_rows(write):
+# the pure upstream-first order: the rows at their maximal init, where the non-lazy desideratum lowers it (an embedding
+# whose writes' sum the stream does not attain cannot exceed it, so neither reading below is exercised there)
+ORDER = Assumptions(desiderata=())
+
+
+def _repeated_rows(write, assumptions=Assumptions()):
     """Rows looked up before a unit-scale stream, every block writing ``write(g, rows, stream)``, read by the tied
     head after a final norm."""
     from tensor_engine import ADAM, derive_for
@@ -487,7 +492,7 @@ def _repeated_rows(write):
     s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
     s = g.residual(s, write(g, rows, s), "r", scale=Mono())
     g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
-    return derive_for(g, ADAM)
+    return derive_for(g, ADAM, assumptions)
 
 
 def test_rows_every_block_repeats_beside_a_per_block_part_add_coherently():
@@ -507,13 +512,14 @@ def test_a_forward_reading_repeated_rows_as_a_clt_sum_is_a_violation(monkeypatch
     derivation says so (a violation: the path is attained)."""
     from tensor_engine import roles
     monkeypatch.setattr(roles, "write_means", lambda graph, op, buffers_differ=False: None)
-    d = _repeated_rows(lambda g, rows, s: g.add(rows, g.linear(g.norm(s, "ln", gain=False), rows.dims[-1], "W"), "w"))
+    d = _repeated_rows(lambda g, rows, s: g.add(rows, g.linear(g.norm(s, "ln", gain=False), rows.dims[-1], "W"), "w"),
+                       ORDER)
     assert not d.own_fractions["head"].fraction.le(ONE)
     assert any(i.startswith("violated: head's input's own component") for i in d.issues)
     assert d.unsound[("forward", "head")]
 
 
-def _gated_writes(gate, init=None):
+def _gated_writes(gate, init=None, assumptions=Assumptions()):
     """Rows looked up before a unit-scale stream, written in every block through ``gate`` (g, rows) -> tensor beside
     W norm(stream), read by the tied head after a final norm; ``init``: pinned inits."""
     from tensor_engine import ADAM, derive_for
@@ -523,7 +529,7 @@ def _gated_writes(gate, init=None):
     s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
     s = g.residual(s, g.add(gate(g, rows), g.linear(g.norm(s, "ln", gain=False), d, "W"), "w"), "r", scale=Mono())
     g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
-    return derive_for(g, ADAM, init=init or {})
+    return derive_for(g, ADAM, assumptions, init=init or {})
 
 
 def _scalar_gate(g, rows):
@@ -556,8 +562,10 @@ def test_gated_rows_add_coherently_unless_the_gate_is_mean_zero(gate, init, cohe
     """Rows written in every block through a gate beside W norm(stream): through a constant or additive gate their L
     writes add coherently (L); through a per-block sign-symmetric draw they are mean zero, a CLT sum (sqrt L), in the
     stream's forward and in the head's own component alike; through a pretrained per-block gain (a mean not known)
-    coherently, the upper bound, stated. Each sum is held within the stream and attains it."""
-    d = _gated_writes(gate, init)
+    coherently, the upper bound, stated. Each sum is held within the stream and attains it at the order's maximal rows;
+    the non-lazy desideratum lowers mean-zero rows to their change (L^-1 per block), a sum below the stream."""
+    assert not _gated_writes(gate, init).lazy()
+    d = _gated_writes(gate, init, ORDER)
     depth = d.graph.tensors["r"].producer.attrs["depth"]
     assert d.forward["embed"] + (depth if coherent else rules.init_gain(depth)) == d.forward["r"]
     assert d.own_fractions["head"].fraction.le(ONE) and not d.issues
@@ -580,7 +588,7 @@ def test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_vi
     s = g.residual(s, g.add(rows, g.linear(g.norm(s, "ln", gain=False), d, "W"), "w"), "r", scale=Mono())
     s = g.residual(s, g.linear(tokens, d, "embed1", shared="embed"), "r1", scale=Mono())
     g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
-    d = derive_for(g, ADAM)
+    d = derive_for(g, ADAM, ORDER)
     assert "head" not in d.own_fractions
     assert any(i.startswith("violated: head's input's own component") for i in d.issues)
     assert not any("overestimates" in i for i in d.issues)

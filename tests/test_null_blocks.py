@@ -115,7 +115,8 @@ def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(mo
 
 def _graph_copies(axis: str, ratios) -> dict:
     """Per row, the copies a `GraphModel` of the hyper-residual graph stores or records at each ratio along ``axis``:
-    a parameter's stored layers, a tensor's recorded layers."""
+    a parameter's stored layers (its gradient's and displacement's), a tensor's recorded layers, a parameter's own
+    change's its uses' recorded layers."""
     graph = conformance_graph(random_biases=True, eps=1e-6)
     d = derive_for(graph, ADAM, init_independent_of=())
     rules, counts = parameterize(d, ADAM), {}
@@ -127,21 +128,25 @@ def _graph_copies(axis: str, ratios) -> dict:
             for quantity in ("forward", "grad", "delta"):
                 counts.setdefault((quantity, name), set()).add(len(xs))
         for key in model.params:
-            counts.setdefault(("param", key.rsplit("__", 1)[0]), set()).add(
-                sum(k.rsplit("__", 1)[0] == key.rsplit("__", 1)[0] for k in model.params))
+            name = key.rsplit("__", 1)[0]
+            for quantity in ("param", "update"):
+                counts.setdefault((quantity, name), set()).add(sum(k.rsplit("__", 1)[0] == name for k in model.params))
+            counts.setdefault(("own", name), set()).add(sum(len(rec[op.output.name])
+                                                            for op in validate.param_uses(d.graph, name)))
     return d, counts
 
 
 @pytest.mark.parametrize("axis, ratios", [("depth", DEPTHS), ("width", (1, 2, 4))])
 def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies_vary(axis, ratios):
     """`Executed.varying` along each axis: the rows whose copies a model stores or records change across the ratios
-    (along depth the block rows; along width none), less those read at their earliest layer only (one copy)."""
+    (along depth the block rows; along width none), less those read at their earliest layer only (one copy) and the
+    damped rows (each its limiting unit's, `validate.limiting_unit`: no pool of copies)."""
     d, counts = _graph_copies(axis, ratios)
     *_, data, executed = validate.measure(d.graph, ADAM, axis, ratios, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
                                           derivation=d)
     earliest = validate.earliest_layer(d.graph)
-    expected = {key for key in data[ratios[0]] if len(counts[key]) > 1
-                and not (key[0] in ("grad", "param") and key[1] in earliest)}
+    expected = {key for key in data[ratios[0]] if key[0] != "damped" and len(counts[key]) > 1
+                and not (key[0] in ("grad", "param", "update") and key[1] in earliest)}
     assert executed.varying == expected and (bool(expected) == (axis == "depth")), executed.varying ^ expected
 
 

@@ -23,9 +23,8 @@ None open.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
-- **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. Resolved in theory
-  (findings 2026-11-08 'Conformance's cross-entropy...'): the linear loss −Σ t·y on both paths; landing needs the
-  33 cross-entropy calibrations redone (`cl-audit-frontend-f1`). M.
+- **F-1** module conformance backprops the output sum (UD10). Fixed for a declared objective (#441: its actual
+  loss, `validate._HeldObjective`); with none declared the sum remains a stated probe until #475's centred cotangent.
 - **F-4** norms matched by one text template (no isolable xfail). M.
 - **F-12** elementwise maps by registry name (leaky_relu now a registry family, task 80). Open: classifying unknown
   maps by probe, which would leave them with no proved claim (L-1). M.

@@ -140,10 +140,9 @@ def modify_engine_groups(groups, model, spec: dict, width: int, depth: int, task
         g["name"] = names[id(g["params"][0])]
     if spec.get("free_A"):
         traced, rules, _ = xc.engine(task.name, "mup")
-        depths = {a: depth for a in set(task.stacks.values())}
-        scale = {"width": width, **depths}
-        mup = {g["name"]: g for g in xc.trainable(traced.param_groups(model, rules, scale, 1.0, xc.ADAM_EPS,
-                                                                      base_betas=(0.9, 0.99)))}
+        mup = {g["name"]: g for g in xc.trainable(traced.param_groups(
+            model, rules, xc.scale_of(task, width, depth), 1.0, xc.ADAM_EPS, base_betas=(0.9, 0.99),
+            reference=xc.scale_of(task, *xc.trace_base(task))))}
         base_lr = 2.0 ** spec["lr"]
         for g in groups:
             if is_A(g["name"]):
@@ -172,7 +171,9 @@ def build_arm(spec: dict, width: int, depth: int, seed: int, allow_random_base: 
     def groups_hook(groups, model):
         modify_engine_groups(groups, model, spec, width, depth, task)
 
-    arm = xc.make_arm(task, method, width, depth, seed, lr, allow_random_base=allow_random_base,
+    # every variant's lr (BEST, the grids) is recorded as a base lr at the trace base (its unit, not a tuning
+    # build): each is swept per build and transferred from none
+    arm = xc.make_arm(task, method, width, depth, seed, lr, xc.trace_base(task), allow_random_base=allow_random_base,
                       model_hook=model_hook, groups_hook=groups_hook)
     model, opt = arm.model, arm.opt
     names = {id(p): n for n, p in model.named_parameters()}

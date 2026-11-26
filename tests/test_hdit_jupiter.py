@@ -95,7 +95,7 @@ def test_evaluation_chunks_live_on_the_device_and_training_batches_are_moved_eac
 
 
 @pytest.mark.slow
-def test_the_real_jupiter_protocol_derives_and_its_engine_proxy_carries_the_depth_ratio(monkeypatch):
+def test_the_real_jupiter_protocol_derives_and_its_engine_lr_is_the_base_lr_at_the_proxy(monkeypatch):
     hdit_engine = ht.hdit_engine
     traced = None
 
@@ -111,10 +111,10 @@ def test_the_real_jupiter_protocol_derives_and_its_engine_proxy_carries_the_dept
     cpu = dataclasses.replace(JUPITER, device="cpu", matmul="highest")
     setup = ht.Setup(traced, derived.factors, derived.rules)
     net, at_proxy = ht.make_arm(cpu, "engine", JUPITER.proxy, -10.0, 1, setup)
-    assert min(g["lr"] for g in at_proxy.param_groups) < 2.0 ** -10             # depth ratio 4 is not the identity
+    assert all(g["lr"] == pytest.approx(2.0 ** -10, rel=1e-12) for g in at_proxy.param_groups)    # tuned there
     del net, at_proxy
     _, at_base = ht.make_arm(cpu, "engine", (256, 512, 1, 1), -10.0, 1, setup)
-    assert {g["lr"] for g in at_base.param_groups} == {2.0 ** -10}                # depth ratio 1: the base values
+    assert max(g["lr"] for g in at_base.param_groups) > 2.0 ** -10    # the trace's depth 1 is not the proxy's
 
 
 # ---------------------------------------------------------------- the single-run entry point
@@ -242,8 +242,11 @@ def test_prepare_writes_the_registered_files_once_and_refuses_a_changed_report(t
     assert pin.current()["tree"] == ht.tree_hash() and re.fullmatch("[0-9a-f]{40}", pin.current()["commit"])
     assert ht.read_budget(out) == ht.Budget(None, (1, 2, 3), (1, 2, 3))            # the CPU budget rule is not used
     assert json.loads((out / "timing.json").read_text()) == {"time_scale": 1.0}
+    assert ht.read_refused(out) == {}
     with pytest.raises(ValueError, match="engine.txt differs"):
         stage.prepare(JUPITER, out, ht.Derived({}, {}, "another report\n"))
+    with pytest.raises(ValueError, match="refused.json differs"):
+        stage.prepare(JUPITER, out, SYNTHETIC._replace(refused={ht.target(JUPITER, "wo"): "synthetic refusal"}))
     with pytest.raises(ValueError, match="protocol.json differs"):
         stage.prepare(dataclasses.replace(JUPITER, steps=4000), out, SYNTHETIC)
 
@@ -296,17 +299,26 @@ def test_the_time_scale_sizes_nodes_and_limits_and_a_single_run_must_fit(tmp_pat
     assert huge["state"] == "failed" and "single run" in huge["reason"]
 
 
-def test_the_batch_wise_schedule_reaches_the_same_runs_as_the_cpu_sweeps_continuous_drive(tmp_path, monkeypatch):
+@pytest.mark.parametrize("refuse_wo", [False, True])
+def test_the_batch_wise_schedule_reaches_the_same_runs_as_the_cpu_sweeps_continuous_drive(tmp_path, monkeypatch,
+                                                                                         refuse_wo):
     p = dataclasses.replace(CPU, sweeps=("wo", "lm"))
+    refused = {cond: "synthetic refusal" for cond in ht.conditions(p, "wo")[1:]} if refuse_wo else {}
+    derived = SYNTHETIC._replace(refused=refused)
     out = tmp_path / "rounds"
-    stage.prepare(p, out, SYNTHETIC)
+    stage.prepare(p, out, derived)
     phases = play(out, p)
     assert phases[0] == "proxy" and "sweeps" in phases and phases[-1] == "transfer"
     assert phases == sorted(phases, key=ht.PHASES.index)
-    assert "load factor n/a" in ht.format_summary(ht.analyze(out))
+    summary = ht.analyze(out)
+    assert "load factor n/a" in ht.format_summary(summary)
+    assert summary["overall"]["refused"] == (["wo"] if refuse_wo else [])
+    runs = ht.load_runs(out, p)
+    assert not any(("engine", *cond) in runs for cond in refused)                  # never scheduled
+    assert all(("sp", *cond) in runs and ("mup", *cond) in runs for cond in refused)
     reference = tmp_path / "continuous"
     monkeypatch.setattr(ht, "train", landscape_train())
-    ht.execute(InlinePool(), p, reference, "unused", SYNTHETIC)
+    ht.execute(InlinePool(), p, reference, "unused", derived)
     names = lambda d: sorted(f.name for f in (d / "runs").glob("*.json"))  # noqa: E731
     assert names(out) == names(reference) and len(names(out)) > 100
     val = lambda d, n: json.loads((d / "runs" / n).read_text())["val"]  # noqa: E731
@@ -371,12 +383,15 @@ def test_the_driver_refuses_a_checkout_other_than_the_pinned_tree(tmp_path):
 
 
 def test_smoke_runs_the_engine_at_the_proxy_and_every_target_at_the_proxys_grid_point():
-    points = stage.smoke_points(JUPITER)
+    points = stage.smoke_points(JUPITER, {})
     assert {pt.arm for pt in points} == {"engine"}
     assert {pt.k for pt in points} == {hf.grid_index(JUPITER.centre)} == {-20}
     targets = (ht.target(JUPITER, sweep) for sweep in ht.SWEEPS)
     assert [pt.cond for pt in points] == list(dict.fromkeys([JUPITER.proxy, *targets]))
     assert len(points) == 10 and (1024, 2048, 4, 4) in [pt.cond for pt in points]
+    refused = ht.target(JUPITER, "wo")
+    swapped = stage.smoke_points(JUPITER, {refused: "synthetic refusal"})      # the target's other arms still run there
+    assert swapped == [pt._replace(arm="sp") if pt.cond == refused else pt for pt in points]
 
 
 def fake_smoke_dirs(root, peaks=None, parity=None, stops=1, executions=None):
@@ -384,7 +399,8 @@ def fake_smoke_dirs(root, peaks=None, parity=None, stops=1, executions=None):
     for name, p in (("probe", JUPITER), ("parity-gpu", stage.PARITY), ("parity-cpu", stage.PARITY),
                     ("requeue", stage.REQUEUE)):
         (root / name / "runs").mkdir(parents=True)
-    probe_points = stage.smoke_points(JUPITER)
+    (root / "probe" / "refused.json").write_text("[]")
+    probe_points = stage.smoke_points(JUPITER, {})
     (root / "probe" / probe.PROBES).write_text("".join(json.dumps({
         "name": ht.run_path(root / "probe", pt).stem, "cond": list(pt.cond), "peak_gib": (peaks or {}).get(i, 30.0),
         "step_seconds": budget.step_seconds(JUPITER, pt.cond) * (2.5 if i == 3 else 1.0)} ) + "\n"

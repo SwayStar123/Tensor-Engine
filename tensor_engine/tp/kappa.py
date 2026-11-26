@@ -49,8 +49,11 @@ from scipy import optimize, stats
 from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_GAUSSIAN_ENTRIES, KAPPA_ROUNDING_ESTIMATE, KAPPA_LIMIT_READOUT,
                            KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
+from ..exponents import ONE
 from ..graph import Dim, Op, Reduction
 from ..init_law import InitLaw, vector_like
+from ..objectives import law as objective_law
+from ..objectives import seed as objective_seed
 from ..parameterization import Status
 from ..sde import Undetermined
 from ..torch_ops import ENCODINGS
@@ -215,10 +218,16 @@ def _rms(x: torch.Tensor) -> float:
 
 def _readout(graph) -> Op:
     """The loss input's producer, refused unless it is the limit readout the estimator integrates (`KAPPA_LIMIT_READOUT`):
-    one loss input, a plain linear map of an untied parameter from growing to fixed dims, the classes one fixed dim."""
+    one loss input, a cross-entropy at seed one (`objectives.seed`, every axis) meaned over the batch, a plain linear
+    map of an untied parameter from growing to fixed dims, the classes one fixed dim."""
     if len(graph.loss_inputs) != 1:
         raise LimitRefusal(f"{len(graph.loss_inputs)} loss inputs: the limit readout reads one")
     (t,) = graph.loss_inputs
+    if (objective_law(graph, t) != "cross_entropy" or objective_seed(graph, t) != ONE
+            or graph.objectives[t].batch != "mean"):
+        raise LimitRefusal(f"{t.name}: the limit readout's residual and Hessian are a batch-mean cross-entropy's at "
+                           f"seed one (here law {objective_law(graph, t)!r}, seed {objective_seed(graph, t)}, batch "
+                           f"{graph.objectives[t].batch})")
     op = t.producer
     if op is None or op.param is None or not executes_plain_linear(op):
         raise LimitRefusal(f"the loss input {t.name} is not a plain linear readout's output: the class contractions of the "
@@ -1467,7 +1476,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
         (tokens, targets, inputs), held_out = batches
         controls.append(_controls(model.graph, model.shape.base, data, batches))
-        mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch).backward()
+        mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch, net.shape.ratios).backward()
         before = {k: p.detach().clone() for k, p in net.params.items()}
         EngineOptimizer([g for g in param_groups(net, 1.0, run.eps, optimizer=optimizer,
                                                  base_weight_decay=run.weight_decay or None, base_betas=betas)
@@ -1481,7 +1490,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             return net(held_out[0], inputs=held_out[2] or None)[0]
 
         def loss(c: float) -> float:
-            return expected_loss(model.graph, at(c), law, batch).item()
+            return expected_loss(model.graph, at(c), law, batch, net.shape.ratios).item()
         if h is None:
             if _uniform_targets(data) and _class_constant(at(0.0)):
                 raise UnsupportedMeasurementError(_NO_GRADIENT)

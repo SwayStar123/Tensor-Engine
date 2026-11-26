@@ -3,7 +3,7 @@
 import pytest
 
 from tests.lean_runner import requires_lean
-from tests.primcheck_audit import _certificate_refusal, _coverage, _declaration, _fixture_export, coverage_build
+from tests.primcheck_audit import _coverage, _declaration, _fixture_export, certificate_refusal, coverage_build
 from tests.primcheck_replay import OPS
 
 
@@ -58,4 +58,4 @@ def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
     covered = _coverage([dump])[1]
     assert OPS + "gainVjpX" not in covered
     declarations = {d["name"]: d for d in dump["declarations"]}
-    assert _certificate_refusal(declarations["bogus"], covered) == refusal
+    assert certificate_refusal(declarations["bogus"], covered) == refusal

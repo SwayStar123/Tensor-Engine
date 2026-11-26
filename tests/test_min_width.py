@@ -14,6 +14,7 @@ import torch
 from scipy import stats
 
 from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, constants, derive_for, min_width, parameterize
 from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
@@ -474,7 +475,7 @@ def test_outside_the_class_for_each_hypothesis():
     g = Graph()
     d, v = g.dim("d_model", width=1), g.dim("vocab")
     h = g.linear(g.input("tokens", v), d, "embed")
-    g.loss(g.linear(g.act(h, "softplus", name="a"), d, "W"))
+    g.loss(g.linear(g.act(h, "softplus", name="a"), d, "W"), CROSS_ENTROPY)
     assert "states no Lipschitz constant for 'softplus'" in min_width.min_widths(
         model_of(g, d_model=16, vocab=8), 2.0, 0.25)["W"]["init"].reason
 
@@ -515,7 +516,7 @@ def test_zero_bias_passes_its_input_through():
     assert "no dim growing with width" in result["b_out"]["init"].reason
     g = Graph()
     d = g.dim("d", width=1)
-    g.loss(g.linear(g.bias(g.input("x", d, encoding="dense"), "b", zero_init=True), d, "W"))
+    g.loss(g.linear(g.bias(g.input("x", d, encoding="dense"), "b", zero_init=True), d, "W"), CROSS_ENTROPY)
     assert "no random matrix upstream" in min_width.min_widths(model_of(g, d=8), 2.0, 0.25)["b"]["init"].reason
 
 
@@ -845,7 +846,7 @@ def test_module_constant_init_is_outside():
         def forward(self, x):
             return self.fc2(torch.tanh(self.fc1(x)))
 
-    traced = trace(Net, lambda m: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    traced = trace(Net, lambda m: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, SGD)
     result = min_width.min_widths_module(traced, {"width": 16}, 2.0, 0.25, parameterize(d, SGD), d, {"x": [1.0]})
     assert "constant 0.5" in result["fc1.weight"]["init"].reason
