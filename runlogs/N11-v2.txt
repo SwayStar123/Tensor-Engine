@@ -1,0 +1,83 @@
+038e4b1da78ee4cc2592be1de17348abac343838
+Thu Nov 26 15:35:02 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1887 items]
+
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+x....................................................................... [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 45%]
+........................................................................ [ 49%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+........................................................................ [ 76%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 95%]
+........................................................................ [ 99%]
+...............                                                          [100%]
+=============================== warnings summary ===============================
+tests/test_release_train.py: 56 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py: 19 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py::test_sparse_moe_runs_forward_and_backward_under_bf16_autocast
+  /usr/local/lib/python3.13/site-packages/torch/nn/functional.py:3012: UserWarning: Mismatch dtype between input and weight: input dtype = c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/layer_norm.cpp:347.)
+    return torch.rms_norm(input, normalized_shape, weight, eps)
+
+tests/test_tp_limit.py::test_the_limit_holds_a_lookup_input_as_ids_and_runs_as_on_its_one_hot
+tests/test_normalized_stream_attention.py::test_token_tangent_projection
+tests/test_tp_particle_noise.py::test_dropout_noise_orders_agree_with_the_engine
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_structural.py::test_a_nested_tensor_is_refused
+  /usr/local/lib/python3.13/site-packages/torch/nested/__init__.py:255: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+    return _nested.nested_tensor(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================= slowest 15 durations =============================
+1575.65s call     tests/test_hf_pergroup.py::test_toy_run_resume_and_analyze_with_real_training[llama]
+163.87s call     tests/test_release_paired.py::test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves[0.125]
+163.80s call     tests/test_release_paired.py::test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves[-0.125]
+111.04s call     tests/test_release_train.py::test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants[deepseek]
+110.02s call     tests/test_release_train.py::test_resume_is_bit_exact[deepseek]
+69.49s call     tests/test_release_paired.py::test_argmin_reach_passes_the_argmin_at_most_at_its_level_on_a_double_well[-0.6]
+68.90s call     tests/test_hf_pergroup.py::test_a_role_multiplier_reaches_exactly_that_roles_groups[llama]
+55.73s setup    tests/test_demos_seeds.py::test_the_dependency_set_is_the_whole_generation_and_only_the_projects_files
+51.48s call     tests/test_demos_seeds.py::test_rekey_refuses_a_gate_change_and_the_results_stay_stale
+47.68s call     tests/test_demos_seeds.py::test_rekey_stamps_a_change_that_leaves_the_results_bitwise_unchanged
+46.88s call     tests/test_release_paired.py::test_argmin_reach_passes_the_argmin_at_most_at_its_level_on_a_double_well[0.2]
+42.67s call     tests/test_release_paired.py::test_argmin_reach_passes_the_argmin_at_most_at_its_level_on_a_double_well[0.9]
+35.89s call     tests/test_hf_pergroup.py::test_train_runs_with_the_scaled_lrs_and_records_the_multipliers[llama]
+35.87s setup    tests/test_hdit_transfer.py::test_the_report_pins_what_the_engine_rests_on
+34.20s setup    tests/test_hdit_jupiter.py::test_make_arm_builds_the_groups_from_the_parameters_on_the_device[sp]
+========== 1886 passed, 1 xfailed, 80 warnings in 2386.01s (0:39:46) ===========
+EXIT=0
+Thu Nov 26 16:15:34 UTC 2026
