@@ -5,6 +5,7 @@ import pytest
 from experiments.archfuzz import fixtures, gate, metamorphic, run, synth
 from tensor_engine import derive_for, parameterize
 from tests.cached import cache
+from tests.diagnosed import DiagnosedMiss, expect_departure
 
 
 OPTIMIZERS = ("adam", "sgd", "muon")
@@ -60,27 +61,50 @@ RELU_DIAGNOSED = tuple(("width", "delta", f"blocks.0.layers.0.branch.0.{name}.we
 
 @cache
 def _relu_findings() -> dict:
-    """The ReLU MLP fixture refereed under its optimizer along width (seeds 0..): each suspect's verdict by key."""
+    """The ReLU MLP fixture refereed under its optimizer along width (seeds 0..): each suspect's `gate.Finding` by key."""
     fixture = _fixture(RELU_FIXTURE)
     _, (case, traced) = run.model(synth.from_json(fixture.spec))
     optimizer = gate.OPTIMIZERS[fixture.optimizer]
     derivation = derive_for(traced.graph, optimizer)
     verdict = gate.referee(case, traced, derivation, parameterize(derivation, optimizer), optimizer, first_seed=0)
-    return {f.key: f.verdict for f in verdict.findings}
+    return {f.key: f for f in verdict.findings}
 
 
 def test_the_relu_mlp_with_a_fixed_hidden_width_passes_the_referee_but_its_diagnosed_rows():
     """Its forward rows pass since the first pass reads zero-init parameters at zero (`onset.init_reading`); no row
     but the diagnosed first-step changes misses."""
-    assert {key: v for key, v in _relu_findings().items()
-            if key not in RELU_DIAGNOSED and v in ("miss", "drifting")} == {}
+    assert {key: str(f) for key, f in _relu_findings().items()
+            if key not in RELU_DIAGNOSED and f.verdict in ("miss", "drifting")} == {}
 
 
-@pytest.mark.xfail(strict=True, reason="owner: lead of PR 489 (todo O23): no crossover is derived between a change "
-                                       "rule's own-update and propagated terms at fixed counts")
+@pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
+                   reason="owner: lead of PR 489 (todo O23): no crossover is derived between a change rule's "
+                          "own-update and propagated terms at fixed counts")
 @pytest.mark.parametrize("key", RELU_DIAGNOSED, ids=lambda key: key[2])
 def test_the_relu_mlps_first_step_change_passes_the_referee(key):
-    """The first-step changes of up and down measure about -0.4 against their (asymptotically right) 0: each is the
-    larger of an own-update and a propagated term whose constants, set by fixed counts, cross near 10-60x the base
-    width."""
-    assert _relu_findings().get(key, "pass") not in ("miss", "drifting")
+    """The first-step changes of up and down measure about -0.4 against their (asymptotically right) 0, confirmed
+    below it at twice the sizes: each is the larger of an own-update and a propagated term whose constants, set by
+    fixed counts, cross near 10-60x the base width. Only that miss is expected; any other verdict that is not a pass
+    fails."""
+    _o23(_relu_findings().get(key))
+
+
+def _o23(f: gate.Finding | None) -> None:
+    """A diagnosed row passing (no finding, pass or finite-size), or its diagnosed miss: below 0 at both looks."""
+    if f is None or f.verdict in ("pass", "finite_size"):
+        return
+    assert f.verdict == "miss", str(f)
+    expect_departure(True, (f.error, f.scaled_error), -1, str(f))
+
+
+@pytest.mark.parametrize("verdict,error,scaled,expected", [
+    ("miss", -0.41, -0.36, DiagnosedMiss), ("miss", 0.41, 0.36, AssertionError),
+    ("miss", -0.41, float("nan"), AssertionError), ("underpowered", -0.41, None, AssertionError),
+    ("drifting", -0.41, -0.1, AssertionError), ("pass", 0.0, None, None)])
+def test_the_o23_xfail_expects_only_its_diagnosed_departure(verdict, error, scaled, expected):
+    f = gate.Finding(RELU_DIAGNOSED[0], verdict, 0.0, error, 0.04, scaled, None if scaled is None else 0.03)
+    if expected is None:
+        _o23(f)
+    else:
+        with pytest.raises(expected):
+            _o23(f)

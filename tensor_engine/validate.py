@@ -1253,7 +1253,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     crossed = {key: found for source, kinds in ((first, ("forward",)), (d, ("delta",)), (grads, ("param",)))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
-    one_sided = bounds(d, grads, axis, executed.first_step)
+    one_sided = bounds(d, grads, axis, executed.first_step, executed.varying)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key

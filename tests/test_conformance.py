@@ -47,6 +47,7 @@ from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests import bands
 from tests.cached import cache, copied
+from tests.diagnosed import DiagnosedMiss, expect_departure
 from tests.conftest import is_slow
 from tests.known_misses import listed
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
@@ -1847,6 +1848,23 @@ def test_a_depth_reads_forward_is_a_lower_bound_along_the_stacks_depth_only():
     assert high.failure(0.1, 0.05) is not None
 
 
+@pytest.mark.parametrize("pooled", [True, False])
+def test_an_in_block_reads_lower_bound_holds_only_on_a_measurement_pooling_its_copies(pooled):
+    """`validate.compare` given an in-block read half a power above its exponent along depth: pooled over the blocks
+    (its copy count varies, `Executed.varying`) the early reads lift it, a lower bound; the last block's alone has no
+    early copies, two-sided, and fails."""
+    from tensor_engine.primitives.depth_read import attnres_graph
+    d = derive_for(attnres_graph(), ADAM, init_independent_of=())
+    key, ratios = ("forward", "read_attn0"), (1, 2, 4, 8)
+    high = float(d.forward["read_attn0"].get("depth")) + 0.5
+    noise = np.random.default_rng(0).standard_normal((len(ratios), 8))
+    data = {r: {key: tuple(r ** high * (1 + 0.01 * noise[i]))} for i, r in enumerate(ratios)}
+    [check] = validate.compare(d.graph, d, "depth", ratios, data, step=1, first_step=None,
+                               varying=frozenset({key} if pooled else ()))
+    assert (check.side == LOWER) is pooled
+    assert (check.failure(0.1, 0.05) is None) is pooled
+
+
 def test_an_early_reads_lower_bound_crosses_only_a_rising_slot():
     """The bound follows a slot whose output rises with it, its tied slots moved along: a sum's tied addend carries
     it, a denominator (degree -1) or a pinned slot (an op without a rescaling rule) stops it."""
@@ -2329,18 +2347,37 @@ def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
         assert off(rows, MLP_SIZES) == [], scale
 
 
-@pytest.mark.xfail(strict=True, reason="owner: lead of PR 489 (todo O22): the readout's first-step change reads its "
-                                       "input at init, n^-1/2 below the grown branch's n^0 (measured -0.24); no "
-                                       "first-step change reading is derived")
+def _o22(check: Check) -> None:
+    """The O22 row present, powered, and either conforming or below its exponent (the diagnosed init reading)."""
+    failing, underpowered = gate([check], MLP_SIZES)
+    assert underpowered == [], underpowered
+    expect_departure(bool(failing), (check.error,), -1, str(check))
+
+
+@pytest.mark.parametrize("measured,se,expected", [(-0.24, 0.008, DiagnosedMiss), (0.24, 0.008, AssertionError),
+                                                   (-0.24, 0.5, AssertionError), (0.0, 0.008, None)])
+def test_the_o22_xfails_expect_only_their_diagnosed_departure(measured, se, expected):
+    """Below its exponent and powered: the diagnosed miss; above it, or underpowered: a failure; within: a pass."""
+    check = Check("delta", "W_out", 0.0, measured, se, 4)
+    if expected is None:
+        _o22(check)
+    else:
+        with pytest.raises(expected):
+            _o22(check)
+
+
+@pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
+                   reason="owner: lead of PR 489 (todo O22): the readout's first-step change reads its input at init, "
+                          "n^-1/2 below the grown branch's n^0 (measured -0.24); no first-step change reading is derived")
 def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
-    assert off([_grown_branch_checks("training")["delta", "W_out"]], MLP_SIZES) == []
+    _o22(_grown_branch_checks("training")["delta", "W_out"])
 
 
-@pytest.mark.xfail(strict=True, reason="owner: lead of PR 489 (todo O22): at the training gradient scale the "
-                                       "first-pass readout gradient reads y at its trained size (n^0); measured at "
-                                       "init it is n^-1/2")
+@pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
+                   reason="owner: lead of PR 489 (todo O22): at the training gradient scale the first-pass readout "
+                          "gradient reads y at its trained size (n^0); measured at init it is n^-1/2")
 def test_a_readout_of_a_zero_init_weights_grown_part_has_its_training_scale_gradient_at_the_first_pass():
-    assert off([_grown_branch_checks("training")["param", "W_out"]], MLP_SIZES) == []
+    _o22(_grown_branch_checks("training")["param", "W_out"])
 
 
 @pytest.mark.parametrize("ratio", [2, 32])

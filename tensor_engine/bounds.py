@@ -21,6 +21,7 @@ places, all read from the derivation's structure:
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -44,12 +45,16 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
 
 
-def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
+def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
     gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
-    update compared is the first (None: a later one)."""
+    update compared is the first (None: a later one). ``pooled``: the measured rows pooling copies whose count grows
+    along ``axis`` (`Executed.varying`), the only ones an early read lifts; None: the derivation's rows, unmeasured."""
     found: dict[tuple[str, str], Bound] = {}
-    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis), _early_reads(d.graph, axis),
+    reads = _early_reads(d.graph, axis)
+    if pooled is not None:
+        reads = {key: bound for key, bound in reads.items() if key in pooled}
+    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis), reads,
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
