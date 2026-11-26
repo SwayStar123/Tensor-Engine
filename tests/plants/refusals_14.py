@@ -195,11 +195,12 @@ def _underived():
 def _estimate(replicas: int = 12, virtual: int = 8):
     """`kappa.estimate` on a model carrying no derivation (refused as undetermined before any run)."""
     return kappa.estimate(_underived(), _underived(), "W_in", "W_h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4,
-                          data=DataLaw(), replicas=replicas, pilot=replicas, virtual=virtual)
+                          data=DataLaw(), run=kappa.Run(), replicas=replicas, pilot=replicas, virtual=virtual)
 
 
 def _unrun(derivation=object(), unit=False, init_law=InitLaw.GAUSSIAN):
-    return kappa._unrun(SimpleNamespace(derivation=derivation, unit=unit, init_law=init_law, base_std=0.0))
+    return kappa._unrun(SimpleNamespace(derivation=derivation, unit=unit, init_law=init_law,
+                                        graph=SimpleNamespace(params={})))
 
 
 def _range(reading=DecayReading.HORIZON, ratios=None, lr=1e-2):
