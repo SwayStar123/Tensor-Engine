@@ -181,6 +181,35 @@ upper_only read as attained by reachability, desiderata and the attained change:
 - Attention backward mean terms (Cauchy–Schwarz) are attained exactly under the stated independence readings: typed
   conditional, so W_q / W_k stay two-sided and muP transformers report no conflict.
 - No release exponent moved; one-sided coefficient lists and stated lists changed (PR body).
+## 2026-11-24 — Inits float on joint rays where a dim crosses the axes; the heads coordinates agree
+
+Resolves the entry below. Each ray's own derivation already agreed: the (width, heads) graph projected on heads at a
+fixed head_dim gives k's init t^-1/2, as the (head_dim, heads) trace does. The joint solve held every non-crossed init
+at its per-axis product, and along heads at fixed width (head_dim shrinking) k's init is bound by its init score, so
+the product n^-1 missed the joint maximum min(heads^1/2 n^-1, n^-1/2). Inits now float on joint rays along axes some
+dim grows and shrinks across (`solve._solve_rows`'s `floating`, as crossed fans' do): separate q / k, fused MHA and a
+per-head block map agree on both shared rays and under the change of coordinates
+(`tests/test_frontend_cases_heads.py`); the moe goldens (ff = width / granularity) are unchanged.
+`attend._grows_apart` read coordinate axes, leaving `head-averaged scores` unstated in the (width, heads) trace; it
+now reads the edges of the cone its fixed size is fixed on. The timm fused-qkv vs MHA eps gap is not addressed.
+## 2026-11-24 — Packed `nn.MultiheadAttention` takes timm's fused-qkv eps (correction)
+
+The n^-5/4 vs n^-3/4 eps gap below was the frontend's packed in_proj (three uses of one weight, one per q / k / v
+slice) being refused by `parts.sliced` as shared, so its eps read the fused gradient (n^-3/4) instead of the smallest
+slice's (n^-5/4, correct). Uses that each reach only slices reading disjoint rows now split like one fused use: packed
+self- and cross-attention derive the hand-written rules (`test_frontend_cases_split.py`, `test_fused_slices.py`).
+
+## 2026-11-24 — Attention's rules depend on the coordinates of the heads axis
+
+Blind wave 7 (DiT) traced attention along (width, heads) with head_dim = n/H; it crashed (`sum_gains` left two terms
+for a size growing on one ray and shrinking on another; now their max). With the crash fixed the (width, heads) rules
+carry no heads exponent and equal each axis traced alone, while the (head_dim, heads) trace does carry heads. On the
+ray both describe (heads growing at fixed head_dim) they differ: separate q / k (q eps −3/2 vs −1, k init −1 vs −1/2,
+k.bias init −1/2 vs 0) and fused MHA (`in_proj` and `out_proj` init, lr, eps, wd). They agree along width alone
+(`tests/test_frontend_cases_heads.py`, strict xfail on that ray). Unexplained: either the heads-at-fixed-width
+derivation (also on master) misses a head-count dependence, or the joint solve extrapolates from its coordinate rays.
+The wave's DiT table used (head_dim, heads). Also open: timm's fused qkv and `nn.MultiheadAttention` differ in Adam eps
+on the fused projection (n^-5/4 vs n^-3/4) with the same init and no layout involved.
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's
@@ -239,6 +268,49 @@ own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
   mean field's second-order term is underived.
 - Open: `gamma_root`'s approximation (-0.45%), the softmax rules' 20000-draw tables (`softmax.SAMPLES`) as an
   engine-side sampling error, and `test_tp_limit`'s participation slope (finite-size bias +0.065 at the rank-8 null).
+## 2026-11-25 — #464's ReLU fixture: conformance read zero-init biases at their grown size at init
+
+x + down(relu(up x + b)) at a fixed hidden width: `up` is readout-like along width (init n^-1), b zero, so relu is
+n^-1/2 at init (shipped path, widths 8-1024, three seed sets: -0.497 / -0.508 / -0.492), as `onset.init_forward`
+derives; `validate` compared it with `Derivation.forward` (b at its grown size, n^0). Init forward rows a zero-init
+parameter reaches now read `init_forward`. The delta rows' -0.4 is a finite-size crossover (per-doubling slopes -0.33
+to -0.08 over 16-1024). Open (todo): the init gradient reading's same convention, attnres's depth-read query.
+
+## 2026-11-25 — #464's fixed-hidden GLU / fixed-rank bottleneck misses are crossovers and step-one readings
+
+A fixed h behind a fan-in-n matrix (init n^-1) puts its output at n^-1/2 at init: change terms reading it (a db, W0 dx
+at CLT) are n^-1/2 with large constants against a derived Θ(1) term that is second order in the step, eps-damped or
+small-constant. Shipped path, first step, widths up to 4096-32768:
+- Bucket 12 (Adam): delta mul -0.7 at 16-64 (seeds 0 / 100 / 200), -0.4 by 1024 at lr 1e-3, ~0 from 128 at lr 1e-1.
+- Bucket 8 (Adafactor): eps on g^2 (degree 2), executed at BASE_EPS/T, damps dW x 100x at G ~ 1e-3; undamped at
+  eps 1e-12 (todo).
+- Buckets 5, 16 (Muon): the h x n gradient turns rank one, a constant factor (dW x flat 4096-32768). The #464 GLU
+  fixture's delta up stays a miss (-0.51 / -0.48 / -0.46): dW x0 flat at 3.7e-5, W0 dx (the stem bias's step, kept by
+  the pool) falling as n^-1/2 from 4.1e-4 against x0 = 0.065, the pool's P^-1/2: a fixed count read as a unit
+  constant (todo).
+- Seeds 557, 591 (SGD bottleneck): step one's backward over up's fixed fan-in is CLT, so its updates sit below the
+  trained ones; `validate` now reads a first step's changes at the step-1 updates (`first_updates`): no miss.
+
+## 2026-11-25 — The fuzzer's attention-score misses were the first step compared with trained readings
+
+archfuzz buckets 2, 17, 46, 53 (SGD, Adam): first-step score / probs change and W_q / W_k own change below the
+engine's Theta(1) and n^-1/4. A hand-written run (bucket 2, widths 16 .. 512, three seed sets) gives score gradient
+n^-1/2 (init reading), own dq n^-3/4, score change n^-1/2. No coefficient is wrong: those are the trained step's
+orders (onset's fixed point, step 2). At step 1 SGD steps at the init-scale gradient (W_q's update n^-7/4, not
+n^-5/4), and dq . k is read aligned through the scores' gradient, still at its init order; the upstream part W_q dx is
+independent of k (2026-11-06). Validation now reads own changes at the step-1 update and, downstream of such a
+contraction, an independently lower change as an upper bound floored there. Bucket 63 (Muon) is another cause.
+
+## 2026-11-25 — archfuzz's "unexpected zero RMS" crashes were the module loss's constant cotangent, not structural zeros
+
+PR #464's buckets 1, 13 and 40 (a train-mode BatchNorm before a linear readout, through a mean pool or a zero-init
+gate or neither) read a stem's step, a gate's change or a gradient exactly zero. `_ModuleRecorder.loss` summed the
+logits: one cotangent at every example, so the readout's cotangent on BatchNorm's output is constant over the batch
+(and positions), and BatchNorm's backward (centring and radial part, its output summing to zero) cancels it: stem
+gradient 1e-17 in float64, 1e-8 in float32 (an SGD step below one ulp). Under the derivation's loss (cross-entropy,
+per-example cotangents; `BATCH_COUPLED_STATISTICS`) it is O(1) and the derivation (no zero, every parameter stepped)
+holds. The module loss now reads each returned value with features against a per-seed Gaussian cotangent, centred over
+a single feature axis; an exact zero onset does not predict is a failing `Finding`, not a ValueError.
 
 ## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
 

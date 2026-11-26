@@ -435,6 +435,24 @@ def _padded(pads):
     return lambda builder, n, x, given, *args: (n, x, [pads] * len(given), *args)
 
 
+def _rankless(builder, n, *args):
+    """The second operand's first-build tensor recorded one axis short."""
+    node = n.args[1]
+    builder.records[0][node.name] = builder.records[0][node.name][0]
+    return (n, *args)
+
+
+def _flattened(builder, n, x, source, *rest):
+    """The broadcast source's first-build tensor recorded one axis short."""
+    builder.records[0][source.name] = builder.records[0][source.name][0]
+    return n, x, source, *rest
+
+
+def _headless(builder, n, p, p_node, like):
+    """The tensor a parameter is used with replaced by one with no axes."""
+    return n, p, p_node, replace(like, axes=[])
+
+
 def _unviewed(builder, n, ids, ids_node, weight):
     """The lookup's table view replaced by one returning a rank-three table."""
     return n, ids, ids_node, replace(weight, parameter_map=replace(weight.parameter_map,
@@ -462,6 +480,7 @@ FRONTEND = {
         _net(lambda m, x: m.unfold(x), lambda w: {"unfold": nn.Unfold(_by_width(2, 3)(w))}, "BFHW")]),
     "convolution_module": (_net(lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(w, w, 3)}, "BFT"), [
         _net(lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(5, w, 1)}),
+        _net(lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(2, 3, 1)}, "BF"),
         _net(lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(w, w, 1, groups=_by_width(1, 2)(w))}, "BFT"),
         _net(lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(w, w, _by_width(1, 3)(w))}, "BFT"),
         functools.partial(_corrupt, "call_module", _strided, _net(
@@ -479,7 +498,9 @@ FRONTEND = {
         _net(lambda m, x: (_heads(m, m.q(x)) @ _heads(m, m.k(x)).transpose(-1, -2) + m.table).softmax(-1),
             lambda w: _projections(w, table=torch.arange(25.0).view(5, 5) / 25)),
         _net(lambda m, x: x.softmax(0)),
-        _net(lambda m, x: x.softmax(1))]),
+        _net(lambda m, x: x.softmax(1)),
+        _net(lambda m, x: x.masked_fill(m.mask, -math.inf).softmax(-1),
+             lambda w: {"mask": torch.ones(5, w, dtype=torch.bool)})]),
     "group_norm": (GROUP_NORM, [
         _net(lambda m, x: m.norm(x), lambda w: {"norm": nn.GroupNorm(_by_width(2, 4)(w), w)}, "BFT"),
         _net(lambda m, x: m.norm(x), lambda w: {"norm": nn.GroupNorm(1, 5)}),
@@ -535,6 +556,9 @@ FRONTEND = {
         _ids(lambda m, x: F.embedding(x, m.wt.t(), max_norm=1.0), wt=nn.Parameter(torch.randn(4, 10))),
         _table(lambda w: torch.randn(w, w), lambda x, t: F.linear(x, t)),
         _net(lambda m, x: F.linear(x.transpose(1, 2), m.p), lambda w: {"p": nn.Parameter(torch.randn(4, 5))}),
+        _net(lambda m, x: F.linear(x.t(), m.p), lambda w: {"p": nn.Parameter(torch.randn(4, 2))}, "BF"),
+        _net(lambda m, x: torch.index_select(x, _by_width(1, 2)(m.width), m.idx), lambda w: {"idx": torch.arange(2)}),
+        _net(lambda m, x, y: y.unsqueeze(1).expand_as(x).sum(1, keepdim=True) + x, layout="BTF,BF"),
         _net(lambda m, x: F.linear(x, m.fc.weight, m.b), lambda w: {"fc": nn.Linear(w, w), "b": torch.zeros(w)}),
         _net(lambda m, x: F.normalize(x, p=1.0, dim=-1)),
         _net(lambda m, x: F.normalize(x, dim=-1, eps=1e-12 * m.width)),
@@ -546,7 +570,6 @@ FRONTEND = {
         functools.partial(trace, lambda width: _PositionTable(width, "expand", "mixed", reduce=True),
                           lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=True),
         functools.partial(_trace_positions, "expand", "literal", False, reduce=True),
-        _net(lambda m, x: x * (torch.rand_like(x) > 0.5)),
         _net(lambda m, x: torch.einsum("btf,of->btfo", m.fc(x), m.other),
             lambda w: {"fc": nn.Linear(w, w), "other": nn.Parameter(torch.randn(4, w))}),
         _net(lambda m, x: torch.atan2(x, x))]),
@@ -595,12 +618,16 @@ FRONTEND = {
     "combination": (_net(lambda m, x: torch.add(x, x, alpha=2.0)), [
         _net(lambda m, x: torch.add(x, x, alpha=_by_width(1.0, 2.0)(m.width))),
         _ids(lambda m, x: m.emb(torch.sub(x, x)))]),
-    "addition": (_net(lambda m, x: x + x), [_net(lambda m, x: x + x.mean(-1, keepdim=True))]),
+    "addition": (_net(lambda m, x: x + x), [
+        _net(lambda m, x: x.mean(-1, keepdim=True) + x.mean(-1).unsqueeze(1))]),
     "materialize_virtual_broadcast": (_net(lambda m, x: x + x), [
-        _net(lambda m, x: x.transpose(0, 1) + x.mean(1))]),
+        _net(lambda m, x: x + x.unsqueeze(1)),
+        functools.partial(_corrupt, "materialize_virtual_broadcast", _rankless, _net(
+            lambda m, x: x + x.mean(-1, keepdim=True)))]),
     "param_variation": (_param(lambda w: (w,)), [
         _param(lambda w: (1, 2, 5, w)), _param(lambda w: (2, 1, w)),
-        _param(lambda w: (2 * w,), lambda x, p: x + p.as_strided((5, x.shape[-1]), (1, 1)))]),
+        _param(lambda w: (2 * w,), lambda x, p: x + p.as_strided((5, x.shape[-1]), (1, 1))),
+        functools.partial(_corrupt, "param_variation", _headless, _param(lambda w: (w,)))]),
     "param_tensor": (_param(lambda w: (5, w)), [_param(lambda w: (5, 1))]),
     "add_param": (_param(lambda w: (w,)), [_param(lambda w: (1,))]),
     "gathered_lookup": (_scored(_bucket), [_scored(_bucket, padding_idx=0)]),
@@ -626,8 +653,9 @@ FRONTEND = {
         functools.partial(_corrupt, "executor_table", lambda builder, n, x, *args: (
             n, replace(x, axes=x.axes[:1]), *args), _table(lambda w: torch.ones(5, 1), lambda x, t: x + t))]),
     "broadcast": (_net(lambda m, x: x * x.mean(-1, keepdim=True)), [
-        _param(lambda w: (1, 1, 1, w), lambda x, p: x * p),
-        _net(lambda m, x: x * x.mean(-1, keepdim=True).mean(1, keepdim=True)),
+        _param(lambda w: (5, w), lambda x, p: x.mean(1, keepdim=True) * p),
+        _net(lambda m, x: x[:, 0] + x[:, 1:2].mean(-1)),
+        functools.partial(_corrupt, "broadcast", _flattened, _net(lambda m, x: x * x.mean(-1, keepdim=True))),
         functools.partial(_corrupt, "broadcast", _resized, _net(lambda m, x: x * x.mean(-1, keepdim=True)))]),
     "parameter_bias": (_net(lambda m, x: F.linear(x, m.fc.weight, m.fc.bias), lambda w: {"fc": nn.Linear(w, w)}), [
         _net(lambda m, x: F.linear(x, m.fc.weight, m.b.view(-1)),

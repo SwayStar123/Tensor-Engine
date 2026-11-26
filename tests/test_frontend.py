@@ -7,6 +7,7 @@ import re
 import weakref
 from dataclasses import replace
 from fractions import Fraction
+from functools import partial
 
 import numpy as np
 import pytest
@@ -1098,28 +1099,49 @@ def test_functional_layer_norm_and_position_selection_execute_exactly(selection)
 @pytest.mark.parametrize("batch_first", [False, True])
 def test_multihead_attention_need_weights_false(batch_first, widths):
     class Attention(nn.Module):
-        def __init__(self, width, batch, seq):
+        """``fused``: the same attention as one fused Linear (with bias), the output projection and SDPA."""
+
+        def __init__(self, width, batch, seq, fused=False):
             super().__init__()
-            self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
+            self.fused = fused
+            if fused:
+                self.qkv, self.out = nn.Linear(width, 3 * width), nn.Linear(width, width)
+            else:
+                self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
             self.read = nn.Linear(width, 3)
             self.batch = batch
             self.seq = seq
 
         def forward(self, x):
-            return self.read(self.attn(x, x, x, need_weights=False)[0])
+            if not self.fused:
+                return self.read(self.attn(x, x, x, need_weights=False)[0])
+            h = x if batch_first else x.transpose(0, 1)
+            b, t, c = h.shape
+            q, k, v = (z.view(b, t, 2, -1).transpose(1, 2) for z in self.qkv(h).chunk(3, -1))
+            a = self.out(F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, c))
+            return self.read(a if batch_first else a.transpose(0, 1))
 
     def example(model):
-        shape = ((model.batch, model.seq, model.attn.embed_dim) if batch_first else
-                 (model.seq, model.batch, model.attn.embed_dim))
-        return (torch.randn(shape),)
+        width = model.read.in_features
+        return (torch.randn((model.batch, model.seq, width) if batch_first else (model.seq, model.batch, width)),)
 
-    layout = "BTF" if batch_first else "TBF"
-    traced = trace(Attention, example, widths=None,
-                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout},
-                   objective=CROSS_ENTROPY)
-    # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound)
-    assert [issue.split(" across ")[0] for issue in derive(traced.graph).issues] == [
-        "attn_attended: attend reads attn_probs and attn_v_heads"]
+    def traced_as(fused):
+        return trace(partial(Attention, fused=fused), example, widths=None,
+                     axes={"width": widths, "batch": (2, 4), "seq": (3, 12)},
+                     layouts={"x": "BTF" if batch_first else "TBF"}, objective=CROSS_ENTROPY)
+
+    def issues(graph, names):
+        return sorted((type(i).__name__, tuple(names.get(p, p) for p in getattr(i, "params", ())))
+                      for i in derive(graph).issues)
+
+    traced = traced_as(False)
+    # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound); the
+    # packed projection is split by its slices, whose value slice its one rule starves: as the fused writing reports
+    names = {"attn.in_proj_weight": "qkv.weight", "attn.in_proj_bias": "qkv.bias"}
+    found = issues(traced.graph, names)
+    assert found == issues(traced_as(True).graph, {}) and len(found) == 3
+    assert "attn_attended: attend reads attn_probs and attn_v_heads" in [
+        str(issue).split(" across ")[0] for issue in derive(traced.graph).issues]
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)
@@ -1394,7 +1416,7 @@ def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
 
 def test_repeated_blocks_accepts_structurally_indexed_module_names():
     from collections import OrderedDict
-    from tensor_engine.frontend import repeated_blocks
+    from tensor_engine.frontend import _symbolic_trace, repeated_blocks
 
     class Block(nn.Module):
         def __init__(self):
@@ -1410,7 +1432,13 @@ def test_repeated_blocks_accepts_structurally_indexed_module_names():
             self.layers = nn.Sequential(OrderedDict(
                 (f"encoder_layer_{i}", Block()) for i in range(depth)))
 
-    assert repeated_blocks(Stack(1), Stack(2)) == {"layers": frozenset()}
+        def forward(self, x):
+            return self.layers(x)
+
+    def concrete(model):
+        return _symbolic_trace(model, (torch.randn(2, 4),))
+
+    assert repeated_blocks(Stack(1), Stack(2), concrete) == {"layers": frozenset()}
 
 
 class FunctionalNorms(nn.Module):
@@ -2247,7 +2275,7 @@ class ParameterOperation(nn.Module):
         elif self.operation == "floor": w = w.floor()
         elif self.operation == "sign": w = w.sign()
         elif self.operation == "round": w = w.round()
-        elif self.operation == "clamp": w = w.clamp(max=0.5)
+        elif self.operation == "clamp": w = w.clamp(max=0.0)
         elif self.operation == "bool": w = w > 0
         return x * w if self.operation in {"sum", "mean", "norm", "max"} else x * w[0]
 
@@ -4792,21 +4820,25 @@ def test_exported_two_layer_attention_walks_across_layers():
     assert str(error.value) == f"x_value: {runtime_mask_reason(['x'])}"
 
 
+class LastToken(nn.Module):
+    """A projection of token embeddings read at an integer input's values (each sequence's last token)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(10, width)
+        self.proj = nn.Linear(width, width)
+
+    def forward(self, tokens, lengths):
+        h = self.proj(self.embed(tokens))
+        return h[torch.arange(h.shape[0]), lengths]
+
+
 def test_gather_with_index_tensors_rejects_precisely():
-    class LastToken(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embed = nn.Embedding(10, width)
-            self.proj = nn.Linear(width, width)
-
-        def forward(self, tokens, lengths):
-            h = self.proj(self.embed(tokens))
-            return h[torch.arange(h.shape[0]), lengths]
-
     example = lambda _m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))  # noqa: E731
     with pytest.raises(FrontendError) as error:
         trace(LastToken, example, (8, 16), {"tokens": "BT", "lengths": "B"})
-    assert str(error.value) == "getitem_1: a gather is modelled at one fixed index table"
+    assert str(error.value) == ("getitem_1: getitem at an integer input's values is a data-dependent gather or scatter "
+                                "(e.g. message passing over an edge-list input), which no primitive models")
 
 
 CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
@@ -6202,9 +6234,10 @@ def test_parameter_map_callable_must_not_depend_on_a_scaling_axis_after_update()
             self.width = width
 
         def forward(self, x):
-            return x * self.gain.clamp(max=100 * self.width)
+            return x * (torch.relu(self.gain + -100 * self.width) + 100 * self.width)
 
-    with pytest.raises(FrontendError, match="parameter map clamp.*scaling-axis-dependent structure"):
+    # the shift by a width-dependent constant sits in its add
+    with pytest.raises(FrontendError, match="parameter map add of parameter 'gain' has scaling-axis-dependent structure"):
         trace(Net, lambda m: (torch.ones(2, m.gain.numel()),), (4, 8), {"x": "BF"})
 
 
@@ -7026,29 +7059,33 @@ def test_torchvision_vision_transformer_width_depth_corpus():
                      {"width": width / 8, "depth": float(depth)})
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["dropout", "add"])
-def test_non_token_layout_operations_reject_before_return(check, operation):
+def test_entrywise_operations_on_a_non_token_layout_have_the_rules_of_the_token_layout_form(operation):
+    from tests.test_frontend_cases import rendered
+
     class Model(nn.Module):
-        def __init__(self, width):
+        def __init__(self, width, tokens_first):
             super().__init__()
+            self.tokens_first = tokens_first
             self.conv = nn.Conv2d(3, width, 1)
+            self.out = nn.Linear(width, 2)
+
+        def entrywise(self, x):
+            return torch.nn.functional.dropout(x, p=0.2) if operation == "dropout" else x + 1
 
         def forward(self, x):
             x = self.conv(x)
-            if operation == "dropout":
-                x = torch.nn.functional.dropout(x, p=0.2)
-            elif operation == "add":
-                x = x + 1
-            x = x.flatten(2)
-            return x.transpose(1, 2)
+            if not self.tokens_first:
+                x = self.entrywise(x)
+            x = x.flatten(2).transpose(1, 2)
+            return self.out(self.entrywise(x) if self.tokens_first else x)
 
-    if operation == "dropout":
-        trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check, objective=CROSS_ENTROPY)
-    else:
-        with pytest.raises(FrontendError, match="non-token physical layout"):
-            trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check,
-                  objective=CROSS_ENTROPY)
+    def derived(tokens_first):
+        traced = trace(lambda width: Model(width, tokens_first), lambda _: (torch.randn(2, 3, 4, 4),), (4, 8),
+                       {"x": "BCHW"}, objective=CROSS_ENTROPY)
+        return rendered(derive_for(traced.graph, ADAM))
+
+    assert derived(False) == derived(True)
 
 
 def test_non_token_layout_scalar_multiplication_executes_exactly():
@@ -8467,10 +8504,6 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
             return y.reshape(2, -1, 2)
 
     inputs = (torch.randn(2, 5, 3),)
-    if unsqueeze and order == "after" and construct == "position_list":     # a slice off a token layout is a crop
-        with pytest.raises(FrontendError, match="getitem: position selection requires a canonical token layout"):
-            trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
-        return
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
     model = Model(4)
     gm = _symbolic_trace(model, inputs)
@@ -8713,21 +8746,45 @@ def test_mean_explicit_dtype_rejects(check, functional):
         trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
 
 
+# a lower-rank operand's leading size-1 axes, implicit or written out
+LEADING_AXIS = {"implicit": lambda y: y, "none": lambda y: y[None], "unsqueeze": lambda y: y.unsqueeze(0),
+                "view": lambda y: y.view(1, *y.shape)}
+
+
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["add", "multiply"])
-def test_unequal_rank_virtual_broadcast_rejects(check, operation):
+@pytest.mark.parametrize("spelling", LEADING_AXIS)
+def test_unequal_rank_virtual_broadcast_rejects(check, operation, spelling):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
 
         def forward(self, x, y):
-            left = x[:, None, :, :]
-            result = left + y if operation == "add" else left * y
-            return result.flatten(1, 2)
+            left, right = x[:, None, :, :], LEADING_AXIS[spelling](y)
+            return left + right if operation == "add" else left * right
 
     inputs = (torch.randn(2, 3, 4), torch.randn(2, 3, 4))
-    with pytest.raises(FrontendError, match="(add|mul).*unequal-rank"):
+    with pytest.raises(FrontendError, match="^(add|mul): the operands' batch axes do not align"):
         trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=check)
+
+
+@pytest.mark.parametrize("spelling", [*LEADING_AXIS, "per_sample"])
+def test_a_broadcast_of_samples_against_tokens_of_the_same_extent_rejects_by_role(spelling):
+    """Batch and token extents coincide, so torch broadcasts a per-sample vector's leading axis against the samples
+    and its samples against the tokens: refused whichever way the axis is spelled; written per sample it traces."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, v, y):
+            return (v[:, None] if spelling == "per_sample" else LEADING_AXIS[spelling](v)) * y
+
+    inputs = (torch.randn(2, 4), torch.randn(2, 2, 4))
+    if spelling == "per_sample":
+        trace(Model, lambda _: inputs, (4, 8), {"v": "BF", "y": "BTF"}, check=True)
+    else:
+        with pytest.raises(FrontendError, match="^mul: the operands' batch axes do not align"):
+            trace(Model, lambda _: inputs, (4, 8), {"v": "BF", "y": "BTF"}, check=True)
 
 
 @pytest.mark.parametrize("adaptive", [False, True])
@@ -8915,7 +8972,7 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
             return y.flatten(2).transpose(1, 2)
 
     inputs = (torch.randn(2, 4, 3),)
-    rejected = {"offset", "detach", "repeat", "softmax", "softmax_position", "normalize",
+    rejected = {"repeat", "softmax", "softmax_position", "normalize",
                 "linear", "matmul", "feature_slice"}     # a position slice off a token layout is a crop
     if operation == "repeat":
         native = Model(4)(*inputs)
@@ -9075,8 +9132,8 @@ def test_mean_equal_shape_broadcast_layout_values_and_both_gradients(operation, 
                 return torch.lerp(a, b, self.weight)
             return a + b if operation == "add" else a * b
 
-    inputs = (torch.randn(2, 3, 4), torch.randn(1, 2, 4))
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=check)
+    inputs = (torch.randn(2, 3, 4), torch.randn(1, 2, 4))     # y positions-first: its transpose meets x's samples
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "TBF"}, check=check)
     engine, _ = _build_check_graph(traced, Model(8))
     actual_inputs = tuple(x.clone().requires_grad_() for x in inputs)
     native_inputs = tuple(x.clone().requires_grad_() for x in inputs)

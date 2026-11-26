@@ -19,8 +19,9 @@ from experiments.fuzz.graphs import OPTIMIZERS
 from tensor_engine import derive_for, validate
 from tensor_engine.bound_types import quantity_types
 from tensor_engine.bounds import LOWER, UPPER
-from tensor_engine.calculus import ADAM
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.calculus import ADAM, SGD
+from tensor_engine.crossover import LOWERS
+from tensor_engine.model_zoo.models import mlp, readout_into_stack
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -60,21 +61,40 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
 
 def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     """`gate.slopes` on a measured graph: each quantity it judges (`gate.QUANTITIES`) has the engine slope and seed-mean
-    slope of `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side the
-    check's and its shift its crossovers' range on these ratios (`gate._shift`)."""
+    slope of `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side and
+    floor the check's and its shift its step-1 reading's crossovers' range on these ratios (`gate._shift`,
+    `step_reach`)."""
     base = {"in": 16, "hidden": 32, "out": 16}
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
                                                                      batch=2, seq=2) if c.quantity in gate.QUANTITIES}
-    reached = validate.held_reading(gate.judged(mlp(), ADAM, base, {}, batch=2, seq=2)[1]).crossover_reach("width")
+    reached = gate.step_reach(gate.judged(mlp(), ADAM, base, {}, batch=2, seq=2)[1], ADAM, "width", 1)
     compared = [s for s in stats if s.reason is None]
     assert {(s.quantity, s.name) for s in compared} == set(checks)
     assert any(s.shift != (0.0, 0.0) for s in compared)       # a crossover reaches some row
     for s in compared:
         c = checks[s.quantity, s.name]
         shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x)
-        assert (s.engine, s.side, s.shift) == (c.engine, c.side, shift), (s, c)
+        assert (s.engine, s.side, s.shift, s.floor) == (c.engine, c.side, shift, c.floor), (s, c)
         assert s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
+
+
+def test_a_trained_crossover_absent_at_step_one_does_not_hide_a_step_one_miss():
+    """readout_into_stack under SGD along its inner width: the trained reading's crossover lowers merge's change, the
+    step-1 reading (its step-1 updates) has none. Step 1 is judged at its own reading, so a slope under the exponent
+    fires there; at the trained reading's range the same slope would be unresolved or agree."""
+    d = derive_for(readout_into_stack(), SGD)
+    key = ("delta", "merge")
+    trained, first = (gate.step_reach(d, SGD, "inner", step).get(key, ()) for step in (2, 1))
+    assert any(r.direction == LOWERS for r in trained) and not any(r.direction == LOWERS for r in first)
+    x = tuple(np.log(np.array(RATIOS, dtype=float)))
+    rng = np.random.default_rng(4)
+    stat = dataclasses.replace(synthetic(rng, slope(-0.5), 0.02), quantity="delta", name="merge")
+    at = {step: dataclasses.replace(stat, shift=gate._shift(reach, RATIOS, x))
+          for step, reach in ((1, first), (2, trained))}
+    assert at[1].shift[0] == 0 and at[2].shift[0] < 0
+    assert CALIBRATED.judge([at[1]])[0].verdict == "mismatch"
+    assert CALIBRATED.judge([at[2]])[0].verdict != "mismatch"
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():
@@ -85,6 +105,17 @@ def test_a_bound_is_judged_on_its_closed_side_only():
     assert [v.verdict for v in CALIBRATED.judge([below, above])] == ["mismatch", "mismatch"]
     assert [v.verdict for v in CALIBRATED.judge(upper)] == ["agree", "mismatch"]
     assert [v.verdict for v in CALIBRATED.judge(lower)] == ["mismatch", "agree"]
+
+
+def test_an_upper_bounds_floor_closes_it_from_below():
+    """An upper bound with an attained floor (`validate.Check.floor`) at -1/2: a slope between agrees, one below the
+    floor fires; without the floor the same slope agrees."""
+    rng = np.random.default_rng(9)
+    between, below = (synthetic(rng, slope(offset), 0.02) for offset in (-0.3, -1.2))
+    floored = [dataclasses.replace(s, side=UPPER, floor=-0.5) for s in (between, below)]
+    open_below = [dataclasses.replace(s, side=UPPER) for s in (between, below)]
+    assert [v.verdict for v in CALIBRATED.judge(floored)] == ["agree", "mismatch"]
+    assert [v.verdict for v in CALIBRATED.judge(open_below)] == ["agree", "agree"]
 
 
 def test_a_crossover_range_shifts_both_closed_sides_and_the_exponent_stays_tested():

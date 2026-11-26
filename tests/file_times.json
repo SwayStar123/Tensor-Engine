@@ -717,6 +717,9 @@
   "fast": 6.0,
   "slow": 91.2
  },
+ "tests/test_first_step_changes.py": {
+  "fast": 6.6
+ },
  "tests/test_first_step_concat_slice.py": {
   "fast": 198.2
  },
@@ -738,6 +741,9 @@
  },
  "tests/test_first_step_pool.py": {
   "fast": 108.4
+ },
+ "tests/test_first_step_reading.py": {
+  "fast": 10.0
  },
  "tests/test_first_step_softmaxes.py": {
   "fast": 5.4,
@@ -773,6 +779,37 @@
  "tests/test_frontend_cases.py": {
   "fast": 6.4,
   "slow": 431.1
+ },
+ "tests/test_frontend_cases.py": {
+  "slow": 115.5,
+  "fast": 34.7
+ },
+ "tests/test_frontend_cases_broadcast.py": {
+  "fast": 26.6
+ },
+ "tests/test_frontend_cases_heads.py": {
+  "fast": 6.3
+ },
+ "tests/test_frontend_cases_layout.py": {
+  "fast": 13.9
+ },
+ "tests/test_frontend_cases_maps.py": {
+  "fast": 5.8
+ },
+ "tests/test_frontend_cases_misc.py": {
+  "fast": 28.4
+ },
+ "tests/test_frontend_cases_params.py": {
+  "fast": 4.3
+ },
+ "tests/test_frontend_cases_split.py": {
+  "fast": 18.3
+ },
+ "tests/test_frontend_cases_stacks.py": {
+  "fast": 18.3
+ },
+ "tests/test_frontend_cases_undet.py": {
+  "fast": 31.1
  },
  "tests/test_frontend_gather.py": {
   "fast": 26.3
@@ -858,7 +895,7 @@
  },
  "tests/test_fused_slices.py": {
   "fast": 203.2,
-  "slow": 53.0
+  "slow": 333.5
  },
  "tests/test_fuzz.py": {
   "fast": 78.2,
@@ -879,6 +916,9 @@
  "tests/test_fuzz_graphs.py": {
   "fast": 6.9,
   "slow": 65.4
+ },
+ "tests/test_fuzz_open_misses.py": {
+  "slow": 305.3
  },
  "tests/test_fuzz_ops.py": {
   "fast": 24.6
