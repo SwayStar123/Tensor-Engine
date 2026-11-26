@@ -101,7 +101,7 @@ def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
                 if unproven is not None:
                     raise FrontendError(f"{fresh.name}: copy_ into a slice of a fresh tensor needs a source whose "
                                         f"extent on axis {unproven} provably equals the tensor's at every input "
-                                        "shape (unproven here; a size-1 source broadcasts where a longer input's tensor is written)")
+                                        "shape, which is not proven (a size-1 source would broadcast)")
                 writes.append((cut, write))
             else:
                 reads.append(user)

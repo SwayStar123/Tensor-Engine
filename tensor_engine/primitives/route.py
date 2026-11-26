@@ -550,6 +550,8 @@ class Route(Primitive):
         (`NORMALIZER_EPS`)."""
         if eps and not normalize:
             raise ValueError(f"route {name}: eps is added to the normaliser of normalised weights only")
+        if eps < 0:
+            raise ValueError(f"route {name}: a negative eps can zero the normaliser of nonnegative scores")
         if buffer is not None and not selection_bias:
             raise ValueError(f"route {name}: a bias buffer is a selection bias")
         if scores.dims != (over,):
@@ -629,8 +631,8 @@ class Route(Primitive):
     # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there
     def divisor_nonzero(self, op, z, step=None):
         """S (+ eps) of the selected scores (normalised): per position, eps = 0: known scores all of one sign (a known
-        row's values win), else scores certified positive (`entry_floor`); eps > 0: known scores all nonnegative, else
-        scores zero or certified nonnegative."""
+        row's values win), else scores certified positive (`entry_floor`); eps > 0 (held by the executed dtype): known
+        scores all nonnegative, else scores zero or certified nonnegative."""
         import torch
         if not op.attrs["normalize"]:
             return True
@@ -638,7 +640,9 @@ class Route(Primitive):
         certified = (z[0] or floor in (POSITIVE, NONNEGATIVE)) if op.attrs["eps"] else not z[0] and floor == POSITIVE
         if step is None:
             return certified
-        s = step.constants[0]
+        if op.attrs["eps"] and not torch.tensor(op.attrs["eps"], dtype=step.ctx.dtype) > 0:     # eps underflows
+            return torch.zeros(step.constants[0].shape[:-1], dtype=torch.bool, device=step.constants[0].device)
+        s = step.constants[0]                   # every member's scores: a sufficient test for the selected ones
         known = (s >= 0).all(-1) if op.attrs["eps"] else (s > 0).all(-1) | (s < 0).all(-1)
         return torch.where(s.isnan().any(-1), certified, known)
 
