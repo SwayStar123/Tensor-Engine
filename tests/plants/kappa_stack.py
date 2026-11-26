@@ -1,4 +1,6 @@
-"""Plants of the kappa stack's checks: the readout's draw and its b_perp's paths and step guard, the line's decay, lookup-dim compaction, the limit's init and the bias's constant reading."""
+"""Plants of the kappa stack's checks: `DataLaw` streams and their windows, strata and pooling, the reduced class
+space, the readout's draw and its b_perp's paths and step guard, the line's decay, lookup-dim compaction, the limit's
+init and the bias's constant reading."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -7,21 +9,23 @@ from unittest import mock
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive, derive_for, parameterize
-from tensor_engine.assumptions import DataLaw
-from tensor_engine.errors import DerivationError, FirstStepRefused, LimitRefusal
+from tensor_engine.assumptions import DataLaw, TokenStream
+from tensor_engine.errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.frontend import trace
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.tp import kappa
+from tensor_engine.tp import kappa, strata
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.validate import _ratios_of
+from tensor_engine import validate as V
 from tests.plants import Plant, guards
 from tests.test_init_law import _Shifted as Shifted
+from tests.test_kappa_stream import BASE as STREAM_BASE, PERIODIC, _lookup_net as stream_net
 from tests.test_kappa_radial import SIGN, WIDTH, model as radial_model, probe as radial_probe
 from tests.test_tp_kappa import _lookup_net as compacted_net
-from tests.tp_kappa_helpers import MLP_BASE, _model, mlp
+from tests.tp_kappa_helpers import MLP_BASE, PROBE, _model, mlp, readout
 
 
 def present(ids: torch.Tensor) -> LimitModel:
@@ -36,6 +40,47 @@ def const_readout() -> Graph:
     g = mlp()
     g.params["W_out"].init_law = "const"
     return g
+
+
+STREAM = (0, 1, 2, 0)
+RECORD = TokenStream.of(STREAM).record
+
+
+def _stream_law(**fields):
+    return DataLaw(**{"stream": STREAM, "vocab": 3, **fields})
+
+
+def _classes(held_rows: int):
+    """The sampled reduced class space of 2 step targets over 4 classes, its gain read on ``held_rows`` rows against
+    2 held-out targets."""
+    law = torch.full((4,), 0.25, dtype=torch.float64)
+    c = kappa._classes(law, torch.tensor([[0, 1]]), 2, False, torch.Generator(), held=torch.tensor([[2, 3]]))
+    return c.gain(torch.zeros(held_rows, 3, dtype=torch.float64), torch.zeros(held_rows, dtype=torch.float64))
+
+
+def _pooled(replicas: int):
+    """`kappa._pooled` of zero rows over ``replicas`` periodic-stream probe batches (64 cover its strata, 2 do not)."""
+    gen = torch.Generator().manual_seed(0)
+    batches = [[kappa.probe(stream_net(), STREAM_BASE, 4, PROBE["seq_len"], PERIODIC, gen) for _ in range(2)]
+               for _ in range(replicas)]
+    rows = [torch.zeros(held[1].numel(), 4, dtype=torch.float64) for _, held in batches]
+    return kappa._pooled(rows, batches, PERIODIC)
+
+
+def _two_headed() -> Graph:
+    """The stream net with a second readout: two loss inputs, not the one (batch, position, class) a stream reads."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", vocab), d, "embed"), "tanh", name="h")
+    g.loss(readout(g, h, vocab, "unembed"), CROSS_ENTROPY)
+    g.loss(readout(g, g.act(h, "tanh", name="h2"), vocab, "unembed2"), CROSS_ENTROPY)
+    return g
+
+
+def _executed_stream(graph: Graph, group: str, seeds: int = 64):
+    """`kappa.executed` on the periodic stream (64 seeds cover its strata, 2 do not)."""
+    return kappa.executed(_model(graph, SGD, STREAM_BASE), SGD, group, **{**PROBE, "batch": 4, "data": PERIODIC},
+                          seeds=range(seeds))
 
 
 def _readout_op(model):
@@ -134,6 +179,26 @@ NOT_CHECKS = {"tensor_engine.tp.limits:LimitRule.damping": "a rule's declaration
                                                          "(always its reason; the Adam override decides)"}
 
 PLANTS = {
+    "tensor_engine.assumptions:DataLaw._check_stream": guards(
+        lambda fields: _stream_law(**fields), ({},),
+        [({"vocab": 0},), ({"stream": (0, 1, 5)},), ({"targets": (0.5, 0.25, 0.25)},)]),
+    "tensor_engine.assumptions:DataLaw.laws": guards(lambda stream: _stream_law(stream=stream).laws, (STREAM,),
+                                                     [(RECORD,)]),
+    "tensor_engine.assumptions:TokenStream.of": guards(TokenStream.of, ((0, 1),), [((0,),)]),
+    "tensor_engine.assumptions:TokenStream.recorded": guards(TokenStream.recorded, (RECORD,), [("sha256:00:2",)]),
+    "tensor_engine.tp.kappa:_Classes.gain": guards(_classes, (2,), [(3,)]),
+    "tensor_engine.tp.kappa:_pooled": guards(_pooled, (64,), [(2,)], LimitRefusal, slow=True),
+    "tensor_engine.tp.kappa:_windows": guards(
+        lambda sizes, data: kappa._windows(data, sizes, 2, 3, torch.Generator()), ((8, 8), PERIODIC),
+        [((8, 4), PERIODIC), ((8, 8), DataLaw(stream=TokenStream.of((0, 1, 2) * 20).record, vocab=8))]),
+    "tensor_engine.tp.kappa:executed.<locals>.loss": Plant(
+        lambda: _executed_stream(_two_headed(), "embed"), lambda: _executed_stream(stream_net(), "W"),
+        raises=UnsupportedMeasurementError, slow=True),
+    "tensor_engine.tp.strata:weights": guards(
+        lambda data, seq: strata.weights(data, 3, seq), (PERIODIC, 2),
+        [(DataLaw(stream=PERIODIC.stream.record, vocab=8), 2), (PERIODIC, 60)]),
+    "tensor_engine.validate:_independent": guards(V._independent, (DataLaw(),), [(PERIODIC,)],
+                                                  UnsupportedMeasurementError),
     "tensor_engine.primitives.bias:Bias.first_step": guards(_first_step, (0.0,), [(-4.0,)], FirstStepRefused),
     "tensor_engine.primitives.bias:_refuse_shift": guards(
         lambda kw: _shifted(-4.0, **kw).predicted_rms(2), ({},), [({"pretrained": True},), ({"after_sigmoid": True},)],
