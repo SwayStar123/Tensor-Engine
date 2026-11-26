@@ -214,7 +214,7 @@ def test_an_unread_premise_leaves_the_own_row_undetermined():
 def _executed_overlaps(case, traced, d, rules, stating, ratios, seeds):
     """Each stating class's nu per ratio and seed, from its linear's executed inputs in the training forward the update
     is built from (forward hooks, the explicit overlap matrix), the module built and initialised as `module_conformance`
-    builds it."""
+    builds it. Its dropout masks are not `module_conformance`'s draws: for a dropout-free module only."""
     found = {name: [[] for _ in ratios] for name in stating}
     fixed = {k: v for k, v in traced.bases.items() if k not in traced.build_axes}
     for i, ratio in enumerate(ratios):

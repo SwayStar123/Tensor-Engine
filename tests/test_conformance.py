@@ -2036,6 +2036,7 @@ def test_routed_experts_run_in_the_fast_tier():
     checks, d = _case_run("route", "experts", "muon")
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
+    assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 

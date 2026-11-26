@@ -855,26 +855,33 @@ def _stored_lead(x, lead: tuple) -> tuple:
 def counted_uses(d: Derivation, optimizer, lifted, *, first: bool
                  ) -> tuple[dict[str, ParamGeometry], dict[str, str], frozenset[str]]:
     """The parameters whose rules rest on their declared use count (`ParamGeometry.uses`): a first-step lift (one use,
-    `bounds.rank_one_lifts`), a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
-    full-rank premise's checks only the distinct-input cap), or with ``first`` (first-step rows compared) the first
-    step's rank (`Optimizer.first_step_reads_counts`), returned also as the third value where only that rank reads it
-    (it reads min(count, fans): `_rank_caps`). A routed member's count is its routing share, which no one executed
-    step reproduces: returned apart, with why, as unverifiable."""
+    `bounds.rank_one_lifts`) or a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
+    full-rank premise's checks only the distinct-input cap); with ``first``, also those whose first-step rows read it
+    (`first_step_reads_counts`), named apart as the third value (read below the fans only: `_rank_caps`). A routed
+    member's count is its routing share, which no one step shows: returned apart, with why, as unverifiable."""
     def reads_uses(r) -> bool:
         reading = optimizer.rank_reading(r.param, r.geometry)
         return reading is not None and any(term.input == "uses" for term in reading.terms)
 
-    def first_reads(r) -> bool:
-        return first and counts_declared(r.geometry) and optimizer.first_step_reads_counts(r.param, r.geometry)
-    declared = {name: r for name, r in d.params.items()
-                if r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None}
-    rules = {name for name, r in declared.items() if reads_uses(r)} | set(lifted)
-    out = {name: d.params[name].geometry for name in sorted(rules | {n for n, r in declared.items() if first_reads(r)})}
+    declared = {name: r for name, r in d.params.items() if r.mu is not None and r.param.is_matrix
+                and r.geometry.base_uses is not None}
+    steady = {name for name, r in declared.items() if reads_uses(r)} | set(lifted)
+    stepped = {name for name, r in declared.items() if first and counts_declared(r.geometry)
+               and first_step_reads_counts(optimizer, r)}
+    out = {name: d.params[name].geometry for name in sorted(steady | stepped)}
     unverifiable = {name: "a routed member's rank rests on its routing share of the step's uses, which one executed "
                           "step does not show"
                     for name, g in out.items() if any(share is not None for share in g.routed)}
     return ({name: g for name, g in out.items() if name not in unverifiable}, unverifiable,
-            frozenset(out.keys() - rules))
+            frozenset(out.keys() - steady))
+
+
+def first_step_reads_counts(optimizer, r) -> bool:
+    """Whether a first-step row reads ``r``'s declared counts (`calculus.step_one_rank`): its step's entry
+    (`Optimizer.first_step_reads_counts`) or its update's gain (`_first_gain`) reads the rank setting."""
+    probe = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="auto").first_step_probe()
+    return r.param.is_matrix and (optimizer.first_step_reads_counts(r.param, r.geometry)
+                                  or probe != optimizer.first_step_probe())
 
 
 def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple[str, str], str]:
@@ -939,8 +946,8 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
 
 def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool,
                        caps: Mapping[str, int] = MappingProxyType({})) -> frozenset[str]:
-    """Check each declared use count (`counted_uses`; with a cap, ``caps``, each side's min with it, `_rank_caps`)
-    against the gradient-contributing inputs and executions, copies
+    """Check each declared use count (`counted_uses`; where ``caps`` holds a cap, below it: `_rank_caps`) against the
+    gradient-contributing inputs and executions, copies
     included (a windowed use counts one per output position, `input_set.use_terms`); a depth-tied use counts each
     distinct input its executions recorded (the same input at every layer sums to one layer's outer products). The count holds at every step (`roles.layer_varying`). Returns the parameters not
     compared: at the ``first`` step, a shortfall exactly explained by uses whose layers' inputs coincide at init
@@ -1593,7 +1600,7 @@ def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mo
     if not r.param.is_matrix:
         return Mono()
     first = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="auto").first_step_probe()
-    if first == optimizer.first_step_probe():       # no rank setting: one update at every rank
+    if not first_step_reads_counts(optimizer, r):       # no rank setting: one update at every rank
         return Mono()
     if step_one_rank(r.geometry) is None:
         return Undetermined("its first step's rank counts are not declared")
@@ -2353,7 +2360,7 @@ def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: s
     """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``: its first step's rank
     (`step_one_rank`) and its uses' step crossovers (`solve.step_crossovers`)."""
     r, geometry = d.params[name], param_geometry(d.graph)
-    one = step_one_rank(r.geometry) if optimizer.first_step_reads_counts(r.param, r.geometry) else None
+    one = step_one_rank(r.geometry) if first_step_reads_counts(optimizer, r) else None
     found = (() if one is None else one.crossovers_at(name)) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
     return [c for c in found if c.axis == axis and c.applies(1) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]

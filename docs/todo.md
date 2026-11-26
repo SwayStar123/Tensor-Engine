@@ -399,9 +399,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     would see it. Strict xfails owned by the lr-conformance lead (diagnoses and the release Llama proxy's
     `FIRST_STEP_ALIGNMENT` reading: findings 2026-11-25): AdaMuon own rows; depth push / stack pooled reads;
     pool-compression pooled_bias; SOAP zoo c_proj / wo update (each scoped to its rows). Routed experts under Muon:
-    first-step rows undetermined (routing-share count unverified from one step). Grouped W_block's −0.31 own row is undetermined on an undecided
-    `FIRST_STEP_ALIGNMENT` (~30 seeds needed). Tangent-step update rows are
-    undetermined on `TANGENT_STEP` (its LMO share at a first step's rank-one gradient, ≈ n^-1/4 on the sphere, is not
+    first-step rows undetermined (routing-share count unverified from one step, even where the fans bind the rank).
+    Grouped W_block's −0.31 own row is undetermined on an undecided `FIRST_STEP_ALIGNMENT` (~30 seeds needed).
+    Tangent-step update rows are undetermined on `TANGENT_STEP` (its LMO share at a first step's rank-one gradient, ≈ n^-1/4 on the sphere, is not
     derived).
     Stiefel retraction stated (`SMALL_POLAR_RETRACTION`): derivable from the polar perturbation bound.
     `newton_schulz.polar` (Muon's exact polar, float32) runs LAPACK's full SVD, which fails or returns wrong factors on
