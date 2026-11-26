@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — Primitive defaults: 48 of 66 constant hooks are sound defaults, one claim is refuted by execution
+
+Stage 1 of the primitive-soundness work. Each constant default on `Primitive` was classified against its consumers.
+- **Top (claims nothing; 43 hooks):** each now says why in a `Top:` docstring line, which `tools.code_check`
+  accepts in place of an allowlist entry. **Probed (5):** `copy_axes`, `noise_channel`, `multiplicative_inputs`,
+  `parameter_multiplied_inputs` and `added_table` claim something. `soundness` refutes each where false, and a control
+  plants each base default on a kind where it is wrong. **Converted:** `divisor_nonzero` now defaults to not proven
+  (counted as top), `earliest_gradient` is required on stream starts, and `floored` is derived from `eps_moment`. **Left as
+  listed defects (16):** premise reporting (`*_stated`, `decided`), stream-update claims, `pair_restriction`,
+  `eps_moment`, `input_composition_depth`, `layer_spread`, and plumbing.
+- **Sinkhorn adds an undeclared epsilon** (refuted). `torch_ops.sinkhorn` adds `eps` to its Θ(1/n) softmax entries and
+  to every row and column sum, but `eps_moment` is None. No `norm eps dominance` crossover is recorded, so with n
+  growing the regime where eps sets the entries goes unreported. Repro: `soundness.check(site, ("eps_moment",))` on
+  any corpus sinkhorn site (`tests/test_soundness.py::REFUTED`). Open: its statistic is entries against eps, not a
+  norm's moment. A declaration needs that `Stated`.
+- **`floored` was None for the normalised residual and `depth_read`,** though both divide by sqrt(ms + eps). It is now
+  derived from their `eps_moment`. The derivation goldens are byte-identical.
+- **`input_composition_depth` None for `mix` (reasoned, not executed).** A Sinkhorn feeding `mix` inside a
+  depth-repeated block would keep a fixed eps while stating `POSITIVE_EPS_TRANSFER`. No shipped graph does this:
+  mHC's `multi_stream` is unrolled.
+- **`check_local_along` was blind to positions** and skipped every input lacking a dim. It now refutes an entry that
+  reaches every position of an axis (a key feeding every query), and it probes five sites it used to skip. No shipped
+  declaration is refuted.
+
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated
