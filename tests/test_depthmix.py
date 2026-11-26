@@ -889,7 +889,7 @@ def test_both_executors_measure_the_layer_the_compared_reading_selects():
     traced = trace(lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), None,
                    {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
-    earliest = validate.earliest_on(validate.gradient_reading(d, "init")[0], "depth", ratios)
+    earliest = validate.earliest_on(validate.gradient_reading(d, "init", True)[0], "depth", ratios)
     data, executed, *_ = validate._module_measure(
         lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), traced, d,
         parameterize(d, ADAM), ADAM, "depth", ratios, base_lr=1e-3, base_eps=validate.BASE_EPS,
@@ -901,7 +901,7 @@ def test_both_executors_measure_the_layer_the_compared_reading_selects():
     g, rules_, measured, graph_executed = validate.measure(graph, ADAM, "depth", ratios, dict(ATTNRES_BASE),
                                                            {"stack": 2}, batch=2, seq=4, seeds=2,
                                                            gradient_scale="init")
-    selected = validate.earliest_on(validate.gradient_reading(g, "init")[0], "depth", ratios)
+    selected = validate.earliest_on(validate.gradient_reading(g, "init", True)[0], "depth", ratios)
     assert graph_executed.earliest == selected != frozenset()
     with pytest.raises(ValueError, match="measured at the earliest layer"):
         validate._checks(g.graph, g, rules_, "depth", ratios, measured, "init",
