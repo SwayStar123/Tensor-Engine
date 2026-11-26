@@ -79,7 +79,8 @@ class ProbedEffectivePositions:
 from . import certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
-from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
+from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, WINDOW_IDS, Stated, structural_depth,
+                          traced_power_law)
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import Reads, kind_of
@@ -260,6 +261,9 @@ class Value:
     reads: tuple[Callable, ...] = ()   # for kind "gathered": per build, the parameter's value -> this tensor
     # for kind "ids": (the unrolled ids' node, ((shifts, dims), ...)): read only by a lookup, rolled after it
     rolled: tuple[str, tuple] | None = None
+    # for kind "ids" computed from token ids (`_Builder.window_ids`): the (token ids' FX node, d) pairs whose token at
+    # position i - d each entry at position i reads; None: the token ids themselves
+    window: frozenset[tuple[str, int]] | None = None
     # kind "objective" (a mean or sum over every axis, the batch's included): the reductions it folds into the loss
     # boundary, this value's tensor (`_Builder.objective_reduction`)
     objective: Objective | None = None
@@ -305,6 +309,10 @@ FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the giv
 EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor constant, as a module buffer
 EXPONENT_DENOMINATOR = 16     # `exponents` reads the nearest rational exponent with at most this denominator
 INDEX_READS = {"getitem", "__getitem__", "index_select", "take", "gather"}      # ops reading their first argument at indices
+# elementwise integer ops computing new ids from token ids and fixed integers (`_Builder.window_ids`): a hash
+ID_ARITHMETIC = {"add", "iadd", *SUBTRACTIONS, "mul", "imul", "neg", "mod", "remainder", "fmod", "floordiv",
+                 "floor_divide", "xor", "bitwise_xor", "and_", "bitwise_and", "or_", "bitwise_or", "lshift", "rshift",
+                 "bitwise_left_shift", "bitwise_right_shift"}
 # views and selections of a runtime-selected fixed table, replayed by its executor (`_Builder.select_table`)
 TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze", "expand"}
 SELECTOR_OPERATIONS = {operator.add: "add", operator.sub: "sub", operator.mul: "mul", operator.floordiv: "floordiv",
@@ -4895,6 +4903,9 @@ class _Builder:
         if values and scalars and target in VALUE_FREE or not values and scalars and n1.target in FACTORIES:
             return Value(None, [], "const")   # values independent of the operands', e.g. new_ones, torch.ones(n)
         integer = any(v.kind == "ids" and ops.ENCODINGS[v.encoding].from_ids for v in values)
+        if integer and scalars and op_key(n1) in ID_ARITHMETIC and isinstance(r1, torch.Tensor) \
+                and not (r1.is_floating_point() or r1.is_complex() or r1.dtype == torch.bool):
+            return self.window_ids(n1, operand_nodes)
         feature_map = any(v.kind == "feature_map" for v in values)
         if scalars and all(v.kind in ("const", "ids", "feature_map") for v in values) and (
                 feature_map or integer and any(v.kind == "const" for v in values)):
@@ -5474,6 +5485,7 @@ class _Builder:
             raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
         if mod.sparse and mod.scale_grad_by_freq:
             raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
+        self.window_lookup(n, x, n.args[0])
         vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
         ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
         self.traced.integer_inputs[ids.name] = self.ids_source(n.args[0], x)
@@ -6153,6 +6165,7 @@ class _Builder:
         shapes = [table.shape for table in tables]
         if any(len(shape) != 2 for shape in shapes):
             raise FrontendError(f"{n.name}: tensor indexing of parameter {weight.param!r} requires a rank-two table")
+        self.window_lookup(n, ids, ids_node)
         vocab = self.dim(*(shape[0] for shape in shapes))
         encoded = self.g.input(n.name + "_ids", vocab, encoding=ids.encoding)
         self.traced.integer_inputs[encoded.name] = self.ids_source(ids_node, ids)
@@ -6533,6 +6546,12 @@ class _Builder:
             builds = [tuple(node_argument(node, "pad", 1)) for node in self.groups[n.name]]
             traced = [tuple(record[amount.name] if isinstance(amount, fx.Node) else amount for amount in build)
                       for build, record in zip(builds, self.records)]
+        if x.kind == "ids" and ops.ENCODINGS[x.encoding].from_ids:
+            if len(set(traced)) != 1 or not literal and any(isinstance(amount, fx.Node) for amount in amounts):
+                raise FrontendError(f"{n.name}: a pad of token ids by amounts computed from runtime extents or "
+                                    "differing between builds reads a window that moves with them; only a fixed "
+                                    "shift is modelled")
+            return self.shift_ids(n, x, traced[0], value)
         rank = len(x.axes)
         if any(j < 2 * rank and x.axes[rank - 1 - j // 2].role == "feat" and amount
                for build in traced for j, amount in enumerate(build)):
@@ -6721,6 +6740,89 @@ class _Builder:
     def ids_source(node, ids: Value) -> str:
         """The FX node a lookup of ``ids`` (the value of ``node``) reads: the unrolled ids for rolled ones."""
         return ids.rolled[0] if ids.rolled else node.name
+
+    @staticmethod
+    def window_of(node, ids: Value) -> frozenset[tuple[str, int]]:
+        """`Value.window` of ``ids`` (the value of ``node``), token ids' own as reading themselves."""
+        return frozenset({(node.name, 0)}) if ids.window is None else ids.window
+
+    @staticmethod
+    def position_axis_of(n, ids: Value) -> int:
+        """The one position axis along which ``ids`` are shifted or sliced."""
+        positions = [k for k, axis in enumerate(ids.axes) if axis.role == "pos"]
+        if len(positions) != 1:
+            raise FrontendError(f"{n.name}: a shift or slice of token ids with {len(positions)} position axes; one "
+                                "sequence axis is modelled")
+        return positions[0]
+
+    def window_ids(self, n, operands: list) -> Value:
+        """Integer arithmetic of token ids and fixed integers (e.g. an n-gram's hash): ids reading the union of the
+        operands' windows. A fixed table must not vary along the batch or position axes: ids depending on the example
+        or on the absolute position are not a function of a window of tokens."""
+        ids = [node for node in operands if self.val(node).kind == "ids"]
+        values = [self.val(node) for node in ids]
+        if any(not ops.ENCODINGS[v.encoding].from_ids or v.encoding != values[0].encoding for v in values):
+            raise FrontendError(f"{n.name}: integer arithmetic of token ids with position indices: ids depending on "
+                                "the absolute position are not a function of a window of tokens")
+        if any(self.shapes(node) != self.shapes(n) for node in ids):
+            raise FrontendError(f"{n.name}: integer arithmetic broadcasts token ids to a new shape; ids computed from "
+                                "a window of tokens keep one id per position")
+        for node in operands:
+            value = self.val(node)
+            if value.kind == "ids":
+                continue
+            if value.kind != "const" or value.selection is not None:
+                raise FrontendError(f"{n.name}: integer arithmetic of token ids with a {value.kind} value; only "
+                                    "fixed integers and token ids combine into ids")
+            # the output has the ids' shape, so a table entry other than a broadcast one varies along their axes
+            if any(size != 1 for shape in self.shapes(node) for size in shape):
+                raise FrontendError(f"{n.name}: integer arithmetic of token ids with a fixed table varying along "
+                                    "the batch or positions; only a fixed integer combines with every id")
+        if len(set(ids)) == 1 and values[0].window is None:
+            return values[0]        # a relabelling of each position's own id: still token ids
+        window = frozenset().union(*(self.window_of(node, value) for node, value in zip(ids, values)))
+        return replace(values[0], window=window)
+
+    def shift_ids(self, n, ids: Value, pad: tuple, value) -> Value:
+        """F.pad of token ids by fixed amounts along their position axis: entry i reads what entry i - before did."""
+        k = self.position_axis_of(n, ids)
+        rank = len(ids.axes)
+        if len(pad) % 2 or len(pad) > 2 * rank or value is not None and not isinstance(value, int):
+            raise FrontendError(f"{n.name}: a pad of token ids needs an integer pad value and pairs of amounts")
+        amounts = {rank - 1 - j: tuple(pad[2 * j:2 * j + 2]) for j in range(len(pad) // 2)}
+        if any(amount != (0, 0) for axis, amount in amounts.items() if axis != k):
+            raise FrontendError(f"{n.name}: a pad of token ids along an axis other than their positions")
+        before = amounts.get(k, (0, 0))[0]
+        return replace(ids, window=frozenset((source, d + before) for source, d in self.window_of(n.args[0], ids)))
+
+    def slice_ids(self, n, ids: Value) -> Value:
+        """A slice of window ids (`Value.window`) along their position axis: entry i reads what entry i + start did.
+        Its start must be a fixed offset from the sequence's start and its stop from its end (literals, a start
+        nonnegative, a stop negative or open): the ids then keep the tokens' extent up to a constant at every length."""
+        k = self.position_axis_of(n, ids)
+        if len(set(self.literal(n, 1))) != 1 or self.depends_on_runtime_extent(n.args[1]):
+            raise FrontendError(f"{n.name}: a slice of window ids by bounds computed from runtime extents or "
+                                "differing between builds; only fixed offsets from the sequence's ends are modelled")
+        items = _index_items(n.args[1], len(ids.axes))
+        if len(items) > len(ids.axes) or any(item != slice(None) for axis, item in enumerate(items) if axis != k):
+            raise FrontendError(f"{n.name}: window ids are sliced along their position axis only")
+        item = items[k] if k < len(items) else slice(None)
+        if not (isinstance(item, slice) and item.step in (None, 1) and isinstance(item.start or 0, int)
+                and (item.start or 0) >= 0 and (item.stop is None or isinstance(item.stop, int) and item.stop < 0)):
+            raise FrontendError(f"{n.name}: a slice of window ids other than [start:stop] with a nonnegative start and "
+                                "a negative or open stop reads positions that move with the sequence extent")
+        return replace(ids, window=frozenset((source, d - (item.start or 0)) for source, d in ids.window))
+
+    def window_lookup(self, n, ids: Value, node) -> None:
+        """A lookup of window ids (`Value.window`) reads one id per token position (each source's extents); one reaching
+        other positions or several sources states `WINDOW_IDS`."""
+        if ids.window is None:
+            return
+        if any([tuple(r[source].shape) for r in self.records] != self.shapes(node) for source, _ in ids.window):
+            raise FrontendError(f"{n.name}: a lookup of ids computed from a window of tokens reads one id per token "
+                                "position; these ids' extents differ from the tokens'")
+        if (len(ids.window) > 1 or any(d for _, d in ids.window)) and WINDOW_IDS not in self.g.stated:
+            self.g.stated.append(WINDOW_IDS)
 
     @staticmethod
     def along(n, x: Value, dim: int, what: str) -> int:
@@ -8986,6 +9088,8 @@ class _Builder:
                     and all(item == slice(None) for item in items[:-1]) and len(items) <= len(container.axes) \
                     and container.axes[len(items) - 1].role == "feat":
                 return self.feature_index(n, container, n.args[0], len(items) - 1, self.literal(n, 1))
+            if container.window is not None:
+                return self.slice_ids(n, container)
             return self.index(n, container, index)
         if isinstance(container, tuple):
             if isinstance(index, int) and -len(container) <= index < len(container):

@@ -1,11 +1,14 @@
-"""torch.roll, torch.cumsum and torch.cumprod through the frontend (`primitives.scan`, `primitives.spatial_transform`):
-each traces with the graph-equals-model check and derives; a fixed permutation, and a scan over a fixed extent,
-derive as the model without them; what has no rule is refused."""
+"""torch.roll, torch.cumsum and torch.cumprod through the frontend (`primitives.scan`, `primitives.spatial_transform`),
+and token ids shifted or hashed over a fixed window: each traces with the graph-equals-model check and derives; a fixed
+permutation, a scan over a fixed extent and a lookup of window ids derive as the model without them; what has no rule
+is refused."""
 import pytest
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Graph, derive_for, format_table, parameterize
+from tensor_engine.assumptions import WINDOW_IDS
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
@@ -196,6 +199,70 @@ def test_twice_rolled_ids_compose():
 def test_rolled_ids_read_by_another_op_are_refused():
     with pytest.raises(FrontendError, match="rolled token ids are read only by an embedding lookup"):
         _rules(lambda width: _Pair(width, lambda t: torch.roll(t, -1, 1) + 0), TOKENS, {"tokens": "BT"})
+
+
+# ids computed from the tokens at a fixed window of positions: a shift (pad and slice) and n-gram hashes into the
+# 11-row table (multiply-add, XOR of products), as Qwen3.8-Flash-Next's n-gram embedding
+WINDOWS = {
+    "shift": lambda t: F.pad(t, (1, 0))[:, :-1],
+    "bigram": lambda t: (t * 7 + F.pad(t, (1, 0))[:, :-1] * 13) % 11,
+    "trigram": lambda t: (t * 3 ^ F.pad(t, (1, 0), value=1)[:, :-1] * 5 ^ F.pad(t, (2, 0), value=1)[:, :-2] * 7) % 11,
+}
+
+
+@pytest.mark.parametrize("window", WINDOWS.values(), ids=WINDOWS)
+def test_ids_from_a_window_of_tokens_derive_as_the_token_lookup(window):
+    """The lookup reads the computed ids as fresh one-hot ids over its table (`WINDOW_IDS`): its input is the computed
+    ids' node, its rules the token lookup's."""
+    traced, rules = _rules(lambda width: _Ids(width, window), TOKENS, {"tokens": "BT"})
+    assert WINDOW_IDS in traced.graph.stated
+    assert list(traced.integer_inputs.values()) != ["tokens"]
+    assert rules == _rules(lambda width: _Ids(width, lambda t: t), TOKENS, {"tokens": "BT"})[1]
+
+
+class _Hashed(nn.Module):
+    """A bigram hash with its multipliers in a buffer, read by ``lookup``."""
+
+    def __init__(self, width, lookup):
+        super().__init__()
+        self.lookup = lookup
+        self.register_buffer("multipliers", torch.tensor([7, 13]))
+        self.embedding = nn.Embedding(11, width)
+        self.out = nn.Linear(width, 11)
+
+    def forward(self, tokens):
+        shifted = F.pad(tokens, (1, 0))[:, :-1]
+        return self.out(self.lookup(self, (tokens * self.multipliers[0] + shifted * self.multipliers[1]) % 11))
+
+
+@pytest.mark.parametrize("lookup", [
+    lambda self, ids: self.embedding(ids),
+    lambda self, ids: F.embedding(ids, self.embedding.weight),
+    lambda self, ids: self.embedding.weight[ids],
+], ids=["module", "functional", "indexed"])
+def test_every_lookup_form_reads_window_ids(lookup):
+    traced, rules = _rules(lambda width: _Hashed(width, lookup), TOKENS, {"tokens": "BT"})
+    assert WINDOW_IDS in traced.graph.stated
+    assert rules == _rules(lambda width: _Ids(width, lambda t: t), TOKENS, {"tokens": "BT"})[1]
+
+
+def test_a_relabelling_of_each_positions_own_id_reads_no_window():
+    traced = trace(lambda width: _Ids(width, lambda t: (t * 3 + 1) % 11), TOKENS, (8, 16), {"tokens": "BT"})
+    assert WINDOW_IDS not in traced.graph.stated
+
+
+@pytest.mark.parametrize(("ids", "match"), [
+    (lambda t: F.pad(t, (t.shape[1] // 2, 0))[:, :t.shape[1]], "a pad of token ids by amounts computed from runtime"),
+    (lambda t: F.pad(t, (1, 0))[:, -5:], "a slice of window ids other than"),
+    (lambda t: F.pad(t, (1, 0))[:, :5], "a slice of window ids other than"),
+    (lambda t: F.pad(t, (1, 0)), "these ids' extents differ from the tokens'"),
+    (lambda t: (t + torch.arange(t.shape[1])) % 11, "ids depending on the absolute position"),
+    (lambda t: t.cumsum(1) % 11, "cumsum of a ids value is not supported"),
+], ids=["runtime_pad", "start_from_the_end", "fixed_stop", "unaligned", "absolute_position", "prefix"])
+def test_ids_from_a_growing_or_moving_window_are_refused(ids, match):
+    """A window that grows or moves with the sequence extent, or ids not aligned with the tokens' positions."""
+    with pytest.raises(FrontendError, match=match):
+        trace(lambda width: _Ids(width, ids), TOKENS, (8, 16), {"tokens": "BT"})
 
 
 @pytest.mark.parametrize(("body", "match"), [
