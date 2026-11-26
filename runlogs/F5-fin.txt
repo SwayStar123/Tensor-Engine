@@ -1,0 +1,2237 @@
+6a2a9f0acf7d1e086cd974231f2749dde0d0b390
+Thu Nov 26 13:14:51 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [5142 items]
+
+...EF...F..F.......................E...............EE..EEE.............. [  1%]
+...................E.................................................... [  2%]
+............E.................................F...........F............. [  4%]
+..............................................E................E...F.... [  5%]
+...................................F.................................... [  7%]
+...........F............................................................ [  8%]
+..............F......................................................... [  9%]
+........................................................................ [ 11%]
+...........F.......F.................................................... [ 12%]
+.......F........F..........................F.......F.................... [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+..................................................................FF..FF [ 18%]
+.................................................F.................F.... [ 19%]
+............................................................F........... [ 21%]
+......F................................................................. [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+.....................................................F.................. [ 26%]
+........................................................................ [ 28%]
+.........................................F.F..FF..............F......... [ 29%]
+........................................................................ [ 30%]
+..........F...............................F..................F.......F.. [ 32%]
+........................................................................ [ 33%]
+............F...........FF..........F.........F.....FF....F....F..F..... [ 35%]
+...........F..............FF....F......F.....................F..F...F... [ 36%]
+F.F...F.F...................................F........................... [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+.................................................................FF....F [ 43%]
+F....................................................................... [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+..............................................................x......... [ 53%]
+...............................................x........................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+....................................................................F... [ 61%]
+........................................................................ [ 63%]
+....................................................................x... [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 68%]
+................................F....................................... [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+..............................                                           [100%]
+==================================== ERRORS ====================================
+_ ERROR at setup of test_coord_judges_the_rows_in_one_family_with_the_conformance_checks _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path_factory = TempPathFactory(_given_basetemp=PosixPath('/tmp/pt-fin/popen-gw1'), _trace=<pluggy._tracing.TagTracerSub object at 0x7f5ed3f62ea0>, _basetemp=PosixPath('/tmp/pt-fin/popen-gw1'), _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def coord_run(tmp_path_factory):
+>       return _run_coord(tmp_path_factory.mktemp("coord"), ",".join(map(str, COORD_RUN_WIDTHS)), 2, COORD_RUN_SEEDS,
+                          engine_conformance=lambda cfg, **options: _CHECKS)
+
+tests/test_release_stage1_coord.py:19: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/release_coord.py:44: in _run_coord
+    code, out = _invoke_coord(tmp_path, widths, steps, seeding, **patches)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/release_coord.py:36: in _invoke_coord
+    return coord.main(), out
+           ^^^^^^^^^^^^
+experiments/release/coord.py:1527: in main
+    rows += criteria(arm, derivation, widths, rms, args.steps)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+arm = 'sp'
+derivation = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f5e7b0de8a0>, assumptions=Assumptions(update_alignment='align...=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={}, carried_reads={}, met={})
+widths = [128, 256, 512, 1024]
+rms = {128: {('forward', 'blocks.stream'): [0.01965266302658385, 0.019914579002118165, 0.019611782221904173, 0.0199848486510...ta', 'out.weight'): [1.6885963618358, 1.6423950266960006, 1.6643314488790302, 1.6231972270990824, 1.7091221461202528]}}
+steps = 2
+
+    def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
+        """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
+        (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
+        measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
+        row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative change after ``--steps``
+        steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps``
+        steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
+        `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`, `slope_check`):
+        none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it, at most that above e and, below, their
+        law fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its
+        null family, `mix_atoms`, one of several gaps undetermined) with its leading coefficient significantly positive
+        and the decay excluded (`judge_at`, `decay_exclusion`); raising it, the mirror (at least SLOPE_TOLERANCE plus its
+        margin below e; the law's power is negative). A quantity without a single derived exponent (missing, an Envelope,
+        Undetermined, its evaluation refused, resting on a rule requirement violated along width,
+        `Derivation.unsound_along`), measured across a
+        crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
+        one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
+        (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
+        reported (None only where the RMS is zero); ``seed_limited`` where more seeds can lift it (`law_fit`, a slope
+        without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
+        requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
+        SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
+        are reported, not gated: they bound nothing about the row. Every row with a derived exponent, reached or not,
+        carries its decay bounds (``decay_bounds``: side -> `decay_contrast`). ``passed`` is set by `judge`. ``derivation``:
+        `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with
+        it."""
+        ratios = tuple(width / widths[0] for width in widths)
+        keys = list(rms[widths[0]])
+        mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
+        reasons, comparable, violations, laws = {}, [], {}, {}
+        refused = isinstance(derivation, REFUSALS)
+        if refused:
+            unsound_along_width, reach, past, below = {}, {}, {}, {}
+        else:
+            unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
+            reach = {key: applying for key, found in derivation.crossover_reach("width").items()
+                     if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
+            past = derivation.crossed_along("width", ratios, step=steps)
+            below = {key: tuple(c for c in found if c.holds == "below")
+                     for key, found in derivation.crossovers_along("width", step=steps).items()}
+        for quantity, name in keys:
+            direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
+            if refused:
+                reasons[quantity, name] = str(derivation)
+                continue
+            exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
+            unsound = unsound_along_width.get((quantity, name))
+            if unsound:
+                violations[quantity, name] = _violations(unsound)
+                reasons[quantity, name] = _unsound_reason(quantity, unsound)
+            elif not isinstance(exponent, Mono):
+                reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
+            elif past.get((quantity, name)):
+                reasons[quantity, name] = ("it is measured across a crossover of its exponent: "
+                                           + "; ".join(map(str, past[quantity, name])))
+            elif undetermined:
+                reasons[quantity, name] = undetermined
+            else:
+                comparable.append((quantity, name))
+        data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
+        checks = {(check.quantity, check.name): check
+>                 for check in compare(derivation.graph, derivation, "width", ratios, data, executed=Executed(
+                      tuple(np.log(np.array(ratios, dtype=float))), ADAM if steps == 1 else None,  # AdamW, as `measure` runs
+                      steps=steps))     # width at a fixed depth: no pooled copy count varies
+                  } if comparable else {}
+E       TypeError: Executed.__init__() missing 1 required positional argument: 'first_pass'
+
+experiments/release/coord.py:1155: TypeError
+_ ERROR at setup of test_make_arm_builds_the_groups_from_the_parameters_on_the_device[sp] _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_make_arm_builds_the_groups_from_the_parameters_on_the_device[mup] _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_make_arm_builds_the_groups_from_the_parameters_on_the_device[engine] _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_a_single_run_writes_the_cpu_sweeps_record_through_the_same_train _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_main_runs_a_config_file_as_dumped_and_compares_protocols_as_parsed_json _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_a_stopped_slot_requeues_and_the_rerun_skips_finished_runs _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_every_job_carries_the_pinned_tree_and_the_workers_check_refuses_another _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_a_run_refuses_another_engine_tree_other_protocols_and_a_changed_protocol_file _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_the_requeue_gate_is_met_by_a_stopped_slot_and_its_rerun_on_the_cpu _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_a_probe_measures_a_step_and_logs_it_without_writing_a_run_file _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fac976cad50>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+=================================== FAILURES ===================================
+_____________ test_every_check_has_a_plant_and_every_plant_a_check _____________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_check_has_a_plant_and_every_plant_a_check():
+        checks = discovered().keys() - NOT_CHECKS.keys()
+>       assert not (missing := sorted(checks - PLANTS.keys())), f"{len(missing)} checks without a plant: {missing}"
+E       AssertionError: 71 checks without a plant: ['experiments.lr_power:excluded_reason', 'tensor_engine.assumptions:DataLaw.mse_targets', 'tensor_engine.calculus:Chain.step_entry', 'tensor_engine.calculus:Manifold.step_entry', 'tensor_engine.damped:Sizes.size', 'tensor_engine.damped:consumed', 'tensor_engine.dual:Dual._own_damping', 'tensor_engine.forward_check:check', 'tensor_engine.forward_check:links', 'tensor_engine.frontend:Traced._check_folds', 'tensor_engine.frontend:Traced.check_forward', 'tensor_engine.frontend:Traced.check_forward.<locals>.refuse', 'tensor_engine.frontend:_Builder.boundary_objective', 'tensor_engine.frontend:_Builder.check_reads', 'tensor_engine.frontend:_Builder.compare', 'tensor_engine.frontend:_Builder.continuation', 'tensor_engine.frontend:_Builder.law', 'tensor_engine.frontend:_Builder.objective_reduction', 'tensor_engine.frontend:_Builder.observed_extent', 'tensor_engine.frontend:_Builder.probe_law', 'tensor_engine.frontend:_Builder.refuse_other_feedback', 'tensor_engine.frontend:_canonical', 'tensor_engine.frontend:_check_stack_edges', 'tensor_engine.frontend:_engine_outputs', 'tensor_engine.frontend:_isolated', 'tensor_engine.frontend:_module_outputs', 'tensor_engine.frontend:_refuse_hooks', 'tensor_engine.frontend:_stream_leaves', 'tensor_engine.graph:Graph.loss', 'tensor_engine.linting:_size_scalars', 'tensor_engine.objectives:Objective.__post_init__', 'tensor_engine.objectives:_count', 'tensor_engine.objectives:at_shape', 'tensor_engine.objectives:batch_scale', 'tensor_engine.objectives:law', 'tensor_engine.primitives.stream_map:StreamMap.stream_map', 'tensor_engine.read_log:Reads.capturing', 'tensor_engine.roles:map_refusal', 'tensor_engine.roles:maps_stream', 'tensor_engine.roles:unmapped_composition', 'tensor_engine.sde:_objective_batch', 'tensor_engine.solve:_bypass', 'tensor_engine.solve:_check_admitted', 'tensor_engine.step_constants:population_gradient', 'tensor_engine.torch_ops:_pre_padded', 'tensor_engine.torch_optim:EngineOptimizer._keep_damped', 'tensor_engine.torch_optim:_polar', 'tensor_engine.tp.program:LimitModel._law_seed', 'tensor_engine.validate:_HeldObjective.__call__', 'tensor_engine.validate:_HeldObjective._draw', 'tensor_engine.validate:_ModuleRecorder.laid_out', 'tensor_engine.validate:_ModuleRecorder.loss', 'tensor_engine.validate:_by_ratio', 'tensor_engine.validate:_copies_pooled', 'tensor_engine.validate:_same_path', 'tensor_engine.validate:_same_path.<locals>.agrees', 'tensor_engine.validate:_seeded', 'tensor_engine.validate:_structural_zeros.<locals>.moves_loss', 'tensor_engine.validate:_structural_zeros.<locals>.moves_uses', 'tensor_engine.validate:_unit_rows', 'tensor_engine.validate:_update_checks', 'tensor_engine.validate:_zero_init_use', 'tensor_engine.validate:aligned_rows', 'tensor_engine.validate:damped_units', 'tensor_engine.validate:draw_targets', 'tensor_engine.validate:first_step_alignment', 'tensor_engine.validate:first_step_alignment.<locals>.inputs', 'tensor_engine.validate:first_step_reads_counts', 'tensor_engine.validate:first_step_rows', 'tensor_engine.validate:limiting_unit', 'tensor_engine.validate:states_first_step_alignment']
+E       assert not ['experiments.lr_power:excluded_reason', 'tensor_engine.assumptions:DataLaw.mse_targets', 'tensor_engine.calculus:Chai... 'tensor_engine.calculus:Manifold.step_entry', 'tensor_engine.damped:Sizes.size', 'tensor_engine.damped:consumed', ...]
+
+tests/test_plants.py:395: AssertionError
+______________ test_every_def_of_the_layer_states_its_return_type ______________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_def_of_the_layer_states_its_return_type():
+        """There a decision cannot hide in an unannotated bool or record."""
+        bare = sorted(found.key for found in defs() if found.module in LAYER and isinstance(found.node, ast.FunctionDef)
+                      and found.node.returns is None and found.qualname.rpartition(".")[2] != "__init__")
+>       assert not bare, f"{len(bare)} defs without a return annotation: {bare}"
+E       AssertionError: 7 defs without a return annotation: ['tensor_engine.validate:_HeldObjective.__call__', 'tensor_engine.validate:_first_gain.<locals>.gain', 'tensor_engine.validate:_rank_caps.<locals>.at', 'tensor_engine.validate:_retraction_share.<locals>.norms', 'tensor_engine.validate:damped_bounds.<locals>.at', 'tensor_engine.validate:first_step_alignment.<locals>.inputs', 'tensor_engine.validate:measure.<locals>.probe']
+E       assert not ['tensor_engine.validate:_HeldObjective.__call__', 'tensor_engine.validate:_first_gain.<locals>.gain', 'tensor_engine....'tensor_engine.validate:damped_bounds.<locals>.at', 'tensor_engine.validate:first_step_alignment.<locals>.inputs', ...]
+
+tests/test_plants.py:420: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[experiments.archfuzz.gate:_donor] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'experiments.archfuzz.gate:_donor'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'experiments.archfuzz.gate:_donor'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.calculus:Chain.lr] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.calculus:Chain.lr'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.calculus:Chain.lr'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.calculus:Manifold.lr] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.calculus:Manifold.lr'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.calculus:Manifold.lr'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.codegen:generate] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.codegen:generate'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check']
+E       assert not ['fault never called the check']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual._own_formed] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.dual:Dual._own_formed'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.dual:Dual._own_formed'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:Traced.apply_multipliers] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:Traced.apply_multipliers'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["fault raised FrontendError('fc1: torch parametrizations are not traced; check and set up a freshly built target'), n...'raises and asserts at lines [1265, 1272] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ["fault raised FrontendError('fc1: torch parametrizations are not traced; check and set up a freshly built target'), n...'raises and asserts at lines [1265, 1272] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.exponents] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_Builder.exponents'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.frontend:_Builder.exponents'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.reduction] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_Builder.reduction'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check']
+E       assert not ['fault never called the check']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.repeat] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_Builder.repeat'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault raised AttributeError("\'dict\' object has no attribute \'add\'"), not FrontendError', 'clean case raised Attr...'")', 'raises and asserts at lines [8393] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ['fault raised AttributeError("\'dict\' object has no attribute \'add\'"), not FrontendError', 'clean case raised Attr...'")', 'raises and asserts at lines [8393] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.visit_materialized] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_Builder.visit_materialized'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [4793] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ['raises and asserts at lines [4793] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_check_graph] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_check_graph'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'raises and asserts at lines [2278] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ['fault never called the check', 'raises and asserts at lines [2278] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:canonical_graph] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:canonical_graph'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.frontend:canonical_graph'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:trace] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:trace'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [1495] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ['raises and asserts at lines [1495] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat._features_first_step] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.concat:Concat._features_first_step'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve... and asserts at lines [387, 391] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve... and asserts at lines [387, 391] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat._features_first_step.<locals>.backward] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.concat:Concat._features_first_step.<locals>.backward'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [414] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [414] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat.limit] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.concat:Concat.limit'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'raises and asserts at lines [427] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+E       assert not ['fault never called the check', 'raises and asserts at lines [427] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat.validate_shape] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.concat:Concat.validate_shape'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault raised ValueError("W_out: its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or...aises and asserts at lines [274] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+E       assert not ['fault raised ValueError("W_out: its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or...aises and asserts at lines [274] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.mix:Mix.first_step] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.mix:Mix.first_step'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.pool:Pool.first_step.<locals>.backward] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.pool:Pool.first_step.<locals>.backward'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'raises and asserts at lines [372] of /home/user/Tensor-Engine/tensor_engine/primitives/pool.py have no planted fault']
+E       assert not ['fault never called the check', 'raises and asserts at lines [372] of /home/user/Tensor-Engine/tensor_engine/primitives/pool.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.sinkhorn:Sinkhorn.first_step] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.sinkhorn:Sinkhorn.first_step'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...nd asserts at lines [317, 332] of /home/user/Tensor-Engine/tensor_engine/primitives/sinkhorn.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...nd asserts at lines [317, 332] of /home/user/Tensor-Engine/tensor_engine/primitives/sinkhorn.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:_pretraining] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.solve:_pretraining'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault raised ValueError("W_out\'s feature entries grow as n: declare how its objective reduces them, Graph.loss(t, O... how its objective reduces them, Graph.loss(t, Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")', ...]
+E       assert not ['fault raised ValueError("W_out\'s feature entries grow as n: declare how its objective reduces them, Graph.loss(t, O... how its objective reduces them, Graph.loss(t, Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:StepContext.lookup_columns] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:StepContext.lookup_columns'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ses and asserts at lines [942, 950] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ses and asserts at lines [942, 950] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_compose] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:_compose'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'raises and asserts at lines [1768] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['fault never called the check', 'raises and asserts at lines [1768] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_input_positions] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:_input_positions'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [2053] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [2053] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_input_stat] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:_input_stat'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [2041] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [2041] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:step_constants] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:step_constants'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [1582] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['raises and asserts at lines [1582] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.torch_ops:convolution] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.torch_ops:convolution'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.torch_ops:convolution'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.kappa:_readout] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.tp.kappa:_readout'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault raised ValueError("tanh(W_out): its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=.....and asserts at lines [219, 224, 231, 234] of /home/user/Tensor-Engine/tensor_engine/tp/kappa.py have no planted fault']
+E       assert not ['fault raised ValueError("tanh(W_out): its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=.....and asserts at lines [219, 224, 231, 234] of /home/user/Tensor-Engine/tensor_engine/tp/kappa.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.program:LimitModel._cross_entropy_seed] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.tp.program:LimitModel._cross_entropy_seed'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.program:LimitModel.backward] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.tp.program:LimitModel.backward'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['clean case raised ValueError("W_out: its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=......w is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")', ...]
+E       assert not ['clean case raised ValueError("W_out: its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=......w is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:ConformanceCase.measure] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:ConformanceCase.measure'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0016707302818751687, se=0.0...w's gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradi"]
+E       assert not ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0016707302818751687, se=0.0...w's gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradi"]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:UserModule.surrogate] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:UserModule.surrogate'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault stayed silent: None']
+E       assert not ['fault stayed silent: None']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_ModuleRecorder.__init__] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_ModuleRecorder.__init__'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault did not raise UnsupportedMeasurementError', 'raises and asserts at lines [2093] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault did not raise UnsupportedMeasurementError', 'raises and asserts at lines [2093] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_ModuleRecorder.rows] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_ModuleRecorder.rows'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault did not raise UnsupportedMeasurementError', 'raises and asserts at lines [2108] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault did not raise UnsupportedMeasurementError', 'raises and asserts at lines [2108] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_checks] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_checks'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0016707302818751687, se=0.0...'raises and asserts at lines [1826, 1828] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0016707302818751687, se=0.0...'raises and asserts at lines [1826, 1828] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_eps_checks] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_eps_checks'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check']
+E       assert not ['fault never called the check', 'clean case never called the check']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_expected_objective] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_expected_objective'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ises and asserts at lines [815, 821, 823] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ises and asserts at lines [815, 821, 823] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_mean] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_mean'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [841] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [841] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_module_measure] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_module_measure'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [2389, 2596] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['raises and asserts at lines [2389, 2596] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_objective] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_objective'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ises and asserts at lines [730, 737, 742] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ises and asserts at lines [730, 737, 742] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:compare] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:compare'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0016707302818751687, se=0.0...w's gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradi"]
+E       assert not ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0016707302818751687, se=0.0...w's gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradi"]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:conformance] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:conformance'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0016707302818751687, se=0.0...w's gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradi"]
+E       assert not ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0016707302818751687, se=0.0...w's gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradi"]
+
+tests/test_plants.py:426: AssertionError
+_____________________ test_sweep_accounts_for_every_recipe _____________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+swept = (PosixPath('/tmp/pt-fin/popen-gw3/arch0'), [{'seed': 125, 'config': {'optimizers': ['adam'], 'axes': ['width'], 'ratio...inned values of sigma[N], sigma[N], sigma[N], sigma[N], sigma[N])"]', 'seed': 125, 'band': 0.14, 'seconds': 5.0, ...}])
+
+    def test_sweep_accounts_for_every_recipe(swept):
+        out, records, shrinks = swept
+        check_records(records, SEEDS, (ADAM,), ("width",))
+        statuses = {r["seed"]: r["outcomes"][0]["status"] for r in records}
+        assert statuses[125] == "rejected" and statuses[30] == "derived"
+>       assert any("stats" in x for r in records for x in r["runs"])
+E       assert False
+E        +  where False = any(<generator object test_sweep_accounts_for_every_recipe.<locals>.<genexpr> at 0x7fabd034b680>)
+
+tests/test_fuzz.py:90: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:counted_uses] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:counted_uses'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.validate:counted_uses'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:measure] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:measure'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [1154, 1227] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['raises and asserts at lines [1154, 1227] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_________ test_first_step_gradients_are_compared_with_the_init_reading _________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_first_step_gradients_are_compared_with_the_init_reading():
+        """Grouped keys and values start below their trained size, so the training reading of the q / k gradients sits
+        above the first step's (the zoo Llama's failed cell). At the default (init) reading the powered gradient and eps
+        checks agree, the eps two-sided; the same observations compared through the training reading fail."""
+>       _, derivation, rules = _grouped()
+                               ^^^^^^^^^^
+
+tests/test_conformance_coverage.py:588: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_conformance_coverage.py:572: in _grouped
+    traced = trace(GroupedQuery, GROUPED_EXAMPLE, (32, 64), {"tokens": "BT"})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fac97365090>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+__ test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly __
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly():
+        """Every check observes the init or the first step: an init or multiplier cell covers the init; an lr, eps or
+        decay cell is at best passed at its onset, saying its trained regime is unchecked; a gradient compared with the
+        training reading says that reading is not confirmed, and its multiplier cell is not plainly passed either."""
+>       traced, derivation, rules = _grouped()
+                                    ^^^^^^^^^^
+
+tests/test_conformance_coverage.py:611: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_conformance_coverage.py:572: in _grouped
+    traced = trace(GroupedQuery, GROUPED_EXAMPLE, (32, 64), {"tokens": "BT"})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fac973674d0>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+________________ test_rejudging_at_a_zero_band_changes_verdicts ________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+swept = (PosixPath('/tmp/pt-fin/popen-gw3/arch0'), [{'seed': 125, 'config': {'optimizers': ['adam'], 'axes': ['width'], 'ratio...inned values of sigma[N], sigma[N], sigma[N], sigma[N], sigma[N])"]', 'seed': 125, 'band': 0.14, 'seconds': 5.0, ...}])
+
+    def test_rejudging_at_a_zero_band_changes_verdicts(swept):
+        _, records, shrinks = swept
+        calibrated, zero = (run.summary(records, shrinks, j)["verdicts"] for j in (gate.CALIBRATED, gate.Gate(0.0)))
+>       assert calibrated != zero and sum(calibrated.values()) == sum(zero.values())
+E       AssertionError: assert ({'agree': 0, 'mismatch': 0, 'diverged': 0, 'unresolved': 0, ...} != {'agree': 0, 'mismatch': 0, 'diverged': 0, 'unresolved': 0, ...})
+
+tests/test_fuzz.py:178: AssertionError
+__ test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided __
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided():
+        """The zoo Llama's q eps is sized at the init gradient, which differs from the training reading along the width
+        only. Compared with the training reading its eps check is bounded along the width, but along the depth the two
+        gradients scale alike, so the eps is tested two-sided there: an emitted eps off by L^-2 fires (the side is read
+        from the eps law at the sizing gradient, not from the emitted eps, which would open the check on its own fault)."""
+>       traced = trace(lambda width, depth: zoo.Llama(width, n_layer=depth, block_size=8),
+                       lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                       axes={"width": (32, 64), "depth": (1, 2)})
+
+tests/test_conformance_coverage.py:641: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fac97367ed0>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_ test_a_planted_mutant_is_flagged_at_the_mutated_op_and_the_unmutated_run_is_clean _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_planted_mutant_is_flagged_at_the_mutated_op_and_the_unmutated_run_is_clean():
+        """A fuzz-generated recipe (seed 30) under Adam along width: the driver's judging path finds no mismatch; with
+        act's forward rule shifted by width^1/2 it finds one at the act op."""
+        recipe = MUTANT_RECIPE
+        mutant = mutants.Mutant("act", "forward", Fraction(1, 2))
+>       clean = [str(v) for v in gate.CALIBRATED.judge(run.stats(recipe, ADAM, "width")) if v.verdict in gate.FIRES]
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_fuzz.py:228: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/fuzz/run.py:91: in stats
+    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=RATIOS, gate=judge,
+experiments/fuzz/gate.py:260: in slopes
+    measured[step].append(_measure_block(graph, d, reached, optimizer, axis, ratios,
+experiments/fuzz/gate.py:199: in _measure_block
+    checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fabc85f23f0>
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7fabc85f23f0>, assumptions=Assumptions(update_alignment='align...=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={}, carried_reads={}, met={})
+rules = {'embed1': Rule(param='embed1', shape='d0 x in1', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_...decay equilibrium'), issues=(), misses=(), conformance=())}, step_share=1, decay_reading=None, decay_readings=()), ...}
+axis = 'width', ratios = (1, 2, 4, 8, 16)
+data = {1: {('forward', 'embed1'): (1.1790095206555526, 1.0039493404765012, 0.9089561865964257, 0.9773372724061321, 1.2202287...05462758795665065, 0.04761018765195518, 0.05740320969906785, 0.04951165458382293, 0.04475759697035715, ...), ...}, ...}
+gradient_scale = 'init'
+executed = Executed(x=(np.float64(0.0), np.float64(0.6931471805599453), np.float64(1.3862943611198906), np.float64(2.079441541679...ment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None), steps=1, unmeasured={})
+step = 1
+
+    def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
+        """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
+        torch executors), the first step's displacements too (`_update_checks`); each check carries the side on which the
+        derivation's exponent is only a bound (`bounds`).
+        ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
+        the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading`; the
+        gradient and parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first
+        draw)."""
+        keys = set(data[ratios[0]])
+        for ratio in ratios:
+            if set(data[ratio]) != keys:
+                raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
+                                 f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
+        grads, gradient_regimes = gradient_reading(d, gradient_scale, executed.first_pass)
+        first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
+        if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
+            first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
+                     else init_reading(d, d.assumptions.gradient_scale))     # a forward reads no gradient scale
+        derived, d = d, held_reading(d)
+        x = np.array(executed.x)
+        structural_zero = _structural_zeros(graph)
+        ray = {axis: Fraction(1)}
+        sources = ((first, ("forward",)), (d, ("delta",)), (grads, ("grad", "param")))
+        unsound = {k: v for source, kinds in sources for k, v in source.unsound_along(ray).items() if k[0] in kinds}
+        crossed = {key: found for source, kinds in ((first, ("forward",)), (d, ("delta",)), (grads, ("param",)))
+                   for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
+                   if key[0] in kinds}
+        one_sided = bounds(d, grads, axis, executed.first_step, executed.varying)
+        damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
+        if damped and optimizer is None:
+            raise ValueError(f"damped statistics {sorted(damped)} need the optimizer whose eps they check")
+        if optimizer is not None and set(damped) != set(eps_params(d, optimizer)):
+>           raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
+                             f"are {sorted(eps_params(d, optimizer))}")
+E           ValueError: damped statistics measured for [], but the parameters whose step has an eps are ['W6', 'W8', 'W_out11', 'embed1', 'ln_f10', 'pos_embed3']
+
+tensor_engine/validate.py:1828: ValueError
+________________________ test_the_probe_recipe_is_clean ________________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_the_probe_recipe_is_clean():
+        """No check of the recipe fires: `W_probe_out`'s change (-0.33 vs 0 under Adam / width, findings 2026-11-07) lies
+        within the range its lowering crossovers derive on the grid (`SlopeStat.shift`, findings 2026-11-24)."""
+>       stats = run.stats(PROBE_MISS_RECIPE, ADAM, "width")
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_fuzz.py:242: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/fuzz/run.py:91: in stats
+    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=RATIOS, gate=judge,
+experiments/fuzz/gate.py:260: in slopes
+    measured[step].append(_measure_block(graph, d, reached, optimizer, axis, ratios,
+experiments/fuzz/gate.py:199: in _measure_block
+    checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fabc85f2120>
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7fabc85f2120>, assumptions=Assumptions(update_alignment='align...=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={}, carried_reads={}, met={})
+rules = {'embed1': Rule(param='embed1', shape='d0 x in1', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_...decay equilibrium'), issues=(), misses=(), conformance=())}, step_share=1, decay_reading=None, decay_readings=()), ...}
+axis = 'width', ratios = (1, 2, 4, 8, 16)
+data = {1: {('forward', 'embed1'): (1.1413878998910187, 0.9590294390338903, 1.1736908213805044, 1.1152823680680883, 1.0312459....05776987631903713, 0.05615651600021099, 0.04534619628414419, 0.0564428011399458, 0.04759531144201573, ...), ...}, ...}
+gradient_scale = 'init'
+executed = Executed(x=(np.float64(0.0), np.float64(0.6931471805599453), np.float64(1.3862943611198906), np.float64(2.079441541679...ment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None), steps=1, unmeasured={})
+step = 1
+
+    def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
+        """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
+        torch executors), the first step's displacements too (`_update_checks`); each check carries the side on which the
+        derivation's exponent is only a bound (`bounds`).
+        ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
+        the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading`; the
+        gradient and parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first
+        draw)."""
+        keys = set(data[ratios[0]])
+        for ratio in ratios:
+            if set(data[ratio]) != keys:
+                raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
+                                 f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
+        grads, gradient_regimes = gradient_reading(d, gradient_scale, executed.first_pass)
+        first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
+        if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
+            first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
+                     else init_reading(d, d.assumptions.gradient_scale))     # a forward reads no gradient scale
+        derived, d = d, held_reading(d)
+        x = np.array(executed.x)
+        structural_zero = _structural_zeros(graph)
+        ray = {axis: Fraction(1)}
+        sources = ((first, ("forward",)), (d, ("delta",)), (grads, ("grad", "param")))
+        unsound = {k: v for source, kinds in sources for k, v in source.unsound_along(ray).items() if k[0] in kinds}
+        crossed = {key: found for source, kinds in ((first, ("forward",)), (d, ("delta",)), (grads, ("param",)))
+                   for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
+                   if key[0] in kinds}
+        one_sided = bounds(d, grads, axis, executed.first_step, executed.varying)
+        damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
+        if damped and optimizer is None:
+            raise ValueError(f"damped statistics {sorted(damped)} need the optimizer whose eps they check")
+        if optimizer is not None and set(damped) != set(eps_params(d, optimizer)):
+>           raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
+                             f"are {sorted(eps_params(d, optimizer))}")
+E           ValueError: damped statistics measured for [], but the parameters whose step has an eps are ['W15', 'W6', 'W8', 'W_out12', 'W_probe_out17', 'embed1', 'g9', 'ln_f11', 'pos_embed3']
+
+tensor_engine/validate.py:1828: ValueError
+____________ test_still_mismatches_rejects_a_fire_of_another_group _____________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fabd63c6890>
+
+    def test_still_mismatches_rejects_a_fire_of_another_group(monkeypatch):
+        """With the mutant's slopes fixed, the predicate holds for its own key and for none that differs in one field."""
+        recipe = MUTANT_RECIPE
+        with mutants.planted(mutants.Mutant("act", "forward", Fraction(1, 2))):
+>           measured = run.stats(recipe, ADAM, "width")
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_fuzz.py:267: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/fuzz/run.py:91: in stats
+    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=RATIOS, gate=judge,
+experiments/fuzz/gate.py:260: in slopes
+    measured[step].append(_measure_block(graph, d, reached, optimizer, axis, ratios,
+experiments/fuzz/gate.py:199: in _measure_block
+    checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fabc85f0f50>
+d = Derivation(graph=<tensor_engine.graph.Graph object at 0x7fabc85f0f50>, assumptions=Assumptions(update_alignment='align...=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={}, carried_reads={}, met={})
+rules = {'embed1': Rule(param='embed1', shape='d0 x in1', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_...decay equilibrium'), issues=(), misses=(), conformance=())}, step_share=1, decay_reading=None, decay_readings=()), ...}
+axis = 'width', ratios = (1, 2, 4, 8, 16)
+data = {1: {('forward', 'embed1'): (1.1790095206555526, 1.0039493404765012, 0.9089561865964257, 0.9773372724061321, 1.2202287...5032978048350768, 0.04568027687867549, 0.053576299777433285, 0.04811235468155065, 0.04317965745543135, ...), ...}, ...}
+gradient_scale = 'init'
+executed = Executed(x=(np.float64(0.0), np.float64(0.6931471805599453), np.float64(1.3862943611198906), np.float64(2.079441541679...ment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None), steps=1, unmeasured={})
+step = 1
+
+    def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
+        """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
+        torch executors), the first step's displacements too (`_update_checks`); each check carries the side on which the
+        derivation's exponent is only a bound (`bounds`).
+        ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
+        the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading`; the
+        gradient and parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first
+        draw)."""
+        keys = set(data[ratios[0]])
+        for ratio in ratios:
+            if set(data[ratio]) != keys:
+                raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
+                                 f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
+        grads, gradient_regimes = gradient_reading(d, gradient_scale, executed.first_pass)
+        first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
+        if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
+            first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
+                     else init_reading(d, d.assumptions.gradient_scale))     # a forward reads no gradient scale
+        derived, d = d, held_reading(d)
+        x = np.array(executed.x)
+        structural_zero = _structural_zeros(graph)
+        ray = {axis: Fraction(1)}
+        sources = ((first, ("forward",)), (d, ("delta",)), (grads, ("grad", "param")))
+        unsound = {k: v for source, kinds in sources for k, v in source.unsound_along(ray).items() if k[0] in kinds}
+        crossed = {key: found for source, kinds in ((first, ("forward",)), (d, ("delta",)), (grads, ("param",)))
+                   for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
+                   if key[0] in kinds}
+        one_sided = bounds(d, grads, axis, executed.first_step, executed.varying)
+        damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
+        if damped and optimizer is None:
+            raise ValueError(f"damped statistics {sorted(damped)} need the optimizer whose eps they check")
+        if optimizer is not None and set(damped) != set(eps_params(d, optimizer)):
+>           raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
+                             f"are {sorted(eps_params(d, optimizer))}")
+E           ValueError: damped statistics measured for [], but the parameters whose step has an eps are ['W6', 'W8', 'W_out11', 'embed1', 'ln_f10', 'pos_embed3']
+
+tensor_engine/validate.py:1828: ValueError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:module_conformance] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:module_conformance'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'fault never called the check', 'raises and asserts at lines [3003, 3023, 3068, 3075] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault never called the check', 'fault never called the check', 'raises and asserts at lines [3003, 3023, 3068, 3075] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+replica_tier = 'full'
+
+    def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles(replica_tier):
+>       llama = _llama()
+                ^^^^^^^^
+
+tests/test_frontier_replicas_deepseek_v41_adam.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontier_replicas_deepseek_v41_adam.py:26: in _llama
+    return trace(lambda width: Llama(width, block_size=8),
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fac8ebbfb10>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_________ test_non_corresponding_parameter_groups_have_different_roles _________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+replica_tier = 'full'
+
+    def test_non_corresponding_parameter_groups_have_different_roles(replica_tier):
+>       llama = parameter_roles(_llama().graph)
+                                ^^^^^^^^
+
+tests/test_frontier_replicas_deepseek_v41_adam.py:143: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontier_replicas_deepseek_v41_adam.py:26: in _llama
+    return trace(lambda width: Llama(width, block_size=8),
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fac8ebbdd10>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_ test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+replica_tier = 'full'
+
+    def test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors(replica_tier):
+>       llama = _llama()
+                ^^^^^^^^
+
+tests/test_frontier_replicas_deepseek_v41_adam.py:158: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontier_replicas_deepseek_v41_adam.py:26: in _llama
+    return trace(lambda width: Llama(width, block_size=8),
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fac8ebbdd10>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_ test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+replica_tier = 'full'
+
+    def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate(replica_tier):
+>       llama = _llama()
+                ^^^^^^^^
+
+tests/test_frontier_replicas_deepseek_v41_adam.py:188: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontier_replicas_deepseek_v41_adam.py:26: in _llama
+    return trace(lambda width: Llama(width, block_size=8),
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fac8ebbfed0>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+___________________________ test_fixed_seeds_screen ____________________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_fixed_seeds_screen():
+        """The understatement screen (`gate.slopes` with its gradient scales) runs on live recipes or refuses loudly."""
+        outcomes = {}
+        for seed in (1, 2, 3, 18, 19):
+            try:
+                understate.screen(random_ops_recipe(random.Random(seed)), ADAM, "width")
+                outcomes[seed] = "screened"
+            except REFUSALS as e:
+                outcomes[seed] = type(e).__name__
+>       assert outcomes == {1: "screened", 2: "screened", 3: "screened", 18: "Infeasible", 19: "DerivationError"}
+E       AssertionError: assert {1: 'ValueErr...easible', ...} == {1: 'screened...easible', ...}
+E         
+E         Omitting 2 identical items, use -vv to show
+E         Differing items:
+E         {1: 'ValueError'} != {1: 'screened'}
+E         {2: 'ValueError'} != {2: 'screened'}
+E         {3: 'ValueError'} != {3: 'screened'}
+E         Use -v to get more diff
+
+tests/test_fuzz_ops.py:75: AssertionError
+____ test_a_traced_mse_and_declared_reductions_transfer_to_the_same_update _____
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_traced_mse_and_declared_reductions_transfer_to_the_same_update():
+        """Trainer A means squared errors over the n features and the batch, traced in the module or declared (MSE);
+        trainer B sums them over the features and divides by the fixed n0. A's gradient is n0 / n times B's, so A's lr is
+        n / n0 times B's (B's n0 / n times A's) and one step moves both alike (exact chain rule)."""
+        traced = _derived(_SquaredError, _SquaredError)
+        declared = _derived(_Regressor, objective=MSE)
+        summed = _derived(_Regressor, objective=Objective("mse", "sum", "mean", "mean"))
+        (t,) = traced[0].graph.loss_inputs
+        assert traced[0].graph.objectives[t] == Objective("value", "mean", None, "mean")
+        assert UNIT_LOSS_GRADIENT in declared[1].stated and UNIT_LOSS_GRADIENT in summed[1].stated
+        for name, rule in traced[2].items():
+            mean, total = declared[2][name], summed[2][name]
+            assert (rule.init_std, rule.multiplier, rule.lr) == (mean.init_std, mean.multiplier, mean.lr), name
+            assert (rule.init_std, rule.multiplier) == (total.init_std, total.multiplier), name
+            assert rule.lr - total.lr == Mono.of(width=1), name
+        torch.manual_seed(0)
+        state = {k: v.double() for k, v in _Regressor(TARGET).state_dict().items()}
+        x, y = torch.randn(16, 8, dtype=torch.float64), torch.randn(16, TARGET, dtype=torch.float64)
+>       after_traced, lr_traced = _stepped(_SquaredError, *traced, state, lambda m, x, y: m(x, y), x, y)
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_objectives.py:98: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+module = <class 'tests.test_objectives._SquaredError'>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7fabbba666c0>, bases={'width': 4}, base_init={'fc1.weight': ('norm..._grad', (True, True, True), None), ('fc2.weight tied', ('fc2.weight', 'fc2.weight', 'fc2.weight'), None)), unscaled=())
+derivation = Derivation(graph=<tensor_engine.graph.Graph object at 0x7fabbba666c0>, assumptions=Assumptions(update_alignment='align...=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={}, carried_reads={}, met={})
+rules = {'fc1.weight': Rule(param='fc1.weight', shape='n4 x f8', multiplier=1, init_std=1, lr=n, eps=None, weight_decay=n^-1, ...y', 'decay equilibrium'), issues=(), misses=(), conformance=())}, step_share=1, decay_reading=None, decay_readings=())}
+state = {'fc1.weight': tensor([[-0.0026,  0.1897, -0.2910, -0.2602, -0.1362,  0.0948, -0.0070,  0.2803],
+        [-0.0314,  0....  0.0033,  0.0982],
+        [-0.1033,  0.0615, -0.0930,  ...,  0.1111, -0.0909,  0.1084]],
+       dtype=torch.float64)}
+loss = <function test_a_traced_mse_and_declared_reductions_transfer_to_the_same_update.<locals>.<lambda> at 0x7fabbde58180>
+x = tensor([[-0.3682, -0.3146,  2.2984, -2.1084,  0.4511, -0.7032, -1.1338, -2.1388],
+        [ 1.2706,  0.8702,  0.6805, ...0.6350],
+        [-1.2916,  0.1639, -1.1584, -1.1968,  0.5604,  0.2552, -0.9127, -0.4620]],
+       dtype=torch.float64)
+y = tensor([[-0.8669,  1.6785,  1.0799,  ..., -0.1614, -1.1453, -0.1869],
+        [ 0.8120,  1.0553,  0.8801,  ..., -0.959..., -0.3493, -0.6091],
+        [ 0.0309, -0.8331,  0.4007,  ...,  0.5883,  0.6823, -0.9459]],
+       dtype=torch.float64)
+
+    def _stepped(module, traced, derivation, rules, state, loss, x, y):
+        """The parameters after one float64 SGD step of ``loss`` from ``state`` at width TARGET, and its lr per group."""
+        model, scale = module(TARGET).double(), {"width": TARGET}
+        model.load_state_dict(state)
+        traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+>       groups = traced.param_groups(model, rules, scale, base_lr=0.1, base_eps=1e-8, base_betas=(0.9, 0.99),
+                                     optimizer=SGD)
+E       TypeError: Traced.param_groups() missing 1 required keyword-only argument: 'reference'
+
+tests/test_objectives.py:72: TypeError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc_latent.py: 8 warnings
+tests/test_plants.py: 2 warnings
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:109: RuntimeWarning: overflow encountered in square
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.damping_regime:registered_checks]
+  /home/user/Tensor-Engine/experiments/damping_regime.py:284: RuntimeWarning: divide by zero encountered in scalar divide
+    values.append(float(np.mean([sample[f"dg:{name}"][2] / sample[f"dg:{name}"][1]
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.tp_engine_check:check]
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+tests/test_library_api.py::test_readme_library_python_blocks_run
+tests/test_tp_claim_bridge.py::test_the_particle_fluctuation_contraction_is_applied_after_step_zero
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.softmax]
+  /usr/local/lib/python3.13/site-packages/torch/fx/interpreter.py:377: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return target(*args, **kwargs)
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.softmax]
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:2243: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    result = func(*args, **kwargs)
+
+tests/test_release_tools.py: 16 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1b3_accepts_the_trainers_stop_and_resume
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.structural:_Interpreter.__torch_dispatch__]
+  /home/user/Tensor-Engine/tensor_engine/structural.py:272: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+    out = func(*args, **(kwargs or {}))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 2
+=========================== short test summary info ============================
+FAILED tests/test_plants.py::test_every_check_has_a_plant_and_every_plant_a_check
+FAILED tests/test_plants.py::test_every_def_of_the_layer_states_its_return_type
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.archfuzz.gate:_donor]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.calculus:Chain.lr]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.calculus:Manifold.lr]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.codegen:generate]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual._own_formed]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:Traced.apply_multipliers]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.exponents]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.reduction]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.repeat]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.visit_materialized]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_check_graph]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:canonical_graph]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:trace]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat._features_first_step]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat._features_first_step.<locals>.backward]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat.limit]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat.validate_shape]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.mix:Mix.first_step]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.pool:Pool.first_step.<locals>.backward]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.sinkhorn:Sinkhorn.first_step]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:_pretraining]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:StepContext.lookup_columns]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_compose]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_input_positions]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_input_stat]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:step_constants]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.torch_ops:convolution]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.kappa:_readout]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.program:LimitModel._cross_entropy_seed]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.program:LimitModel.backward]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:ConformanceCase.measure]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:UserModule.surrogate]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_ModuleRecorder.__init__]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_ModuleRecorder.rows]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_checks]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_eps_checks]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_expected_objective]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_mean]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_module_measure]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_objective]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:compare]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:conformance]
+FAILED tests/test_fuzz.py::test_sweep_accounts_for_every_recipe - assert False
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:counted_uses]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:measure]
+FAILED tests/test_conformance_coverage.py::test_first_step_gradients_are_compared_with_the_init_reading
+FAILED tests/test_conformance_coverage.py::test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly
+FAILED tests/test_fuzz.py::test_rejudging_at_a_zero_band_changes_verdicts - A...
+FAILED tests/test_conformance_coverage.py::test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided
+FAILED tests/test_fuzz.py::test_a_planted_mutant_is_flagged_at_the_mutated_op_and_the_unmutated_run_is_clean
+FAILED tests/test_fuzz.py::test_the_probe_recipe_is_clean - ValueError: dampe...
+FAILED tests/test_fuzz.py::test_still_mismatches_rejects_a_fire_of_another_group
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:module_conformance]
+FAILED tests/test_frontier_replicas_deepseek_v41_adam.py::test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles
+FAILED tests/test_frontier_replicas_deepseek_v41_adam.py::test_non_corresponding_parameter_groups_have_different_roles
+FAILED tests/test_frontier_replicas_deepseek_v41_adam.py::test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors
+FAILED tests/test_frontier_replicas_deepseek_v41_adam.py::test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate
+FAILED tests/test_fuzz_ops.py::test_fixed_seeds_screen - AssertionError: asse...
+FAILED tests/test_objectives.py::test_a_traced_mse_and_declared_reductions_transfer_to_the_same_update
+ERROR tests/test_release_stage1_coord.py::test_coord_judges_the_rows_in_one_family_with_the_conformance_checks
+ERROR tests/test_hdit_jupiter.py::test_make_arm_builds_the_groups_from_the_parameters_on_the_device[sp]
+ERROR tests/test_hdit_jupiter.py::test_make_arm_builds_the_groups_from_the_parameters_on_the_device[mup]
+ERROR tests/test_hdit_jupiter.py::test_make_arm_builds_the_groups_from_the_parameters_on_the_device[engine]
+ERROR tests/test_hdit_jupiter.py::test_a_single_run_writes_the_cpu_sweeps_record_through_the_same_train
+ERROR tests/test_hdit_jupiter.py::test_main_runs_a_config_file_as_dumped_and_compares_protocols_as_parsed_json
+ERROR tests/test_hdit_jupiter.py::test_a_stopped_slot_requeues_and_the_rerun_skips_finished_runs
+ERROR tests/test_hdit_jupiter.py::test_every_job_carries_the_pinned_tree_and_the_workers_check_refuses_another
+ERROR tests/test_hdit_jupiter.py::test_a_run_refuses_another_engine_tree_other_protocols_and_a_changed_protocol_file
+ERROR tests/test_hdit_jupiter.py::test_the_requeue_gate_is_met_by_a_stopped_slot_and_its_rerun_on_the_cpu
+ERROR tests/test_hdit_jupiter.py::test_a_probe_measures_a_step_and_logs_it_without_writing_a_run_file
+= 62 failed, 5066 passed, 3 xfailed, 37 warnings, 11 errors in 1097.56s (0:18:17) =
+EXIT=1
+Thu Nov 26 13:33:51 UTC 2026
