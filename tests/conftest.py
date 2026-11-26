@@ -6,6 +6,7 @@ with one key run consecutively, for a `tests.cached.single` value); an unmarked 
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
   * ``corpus``: needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run.
+  * ``release``: the release tier, deselected unless ``--release`` (the release verification) selects it.
   * ``full_replica``: the test asserts the full frontier replicas' exact configuration (op names that depend on the
     layer count, exposure constants, the frozen snapshot); skipped under ``--replicas reduced``.
 
@@ -90,7 +91,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_archfuzz.py::test_the_referee_fires_on_a_planted_control_and_not_on_the_null",
     "test_archfuzz_synth.py::test_every_class_of_rewrite_is_established_as_the_same_function",
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
-    "test_conformance_coverage_replica.py::test_the_replica_fails_along_width_only_its_listed_cells",
+    "test_conformance_coverage_replica.py::test_a_parameter_fails_along_width_only_its_listed_cells",
+    "test_conformance_coverage_replica.py::test_the_tests_cover_every_parameter_and_every_listed_cell",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",
@@ -416,6 +418,11 @@ def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the
     (`tests.rulecheck_differential_shared`)."""
 
 
+@shared_build("tests.coverage_replica:prebuild", ("replica-conformance",))
+def replica_conformance():  # test-select: tests.coverage_replica (the builder it declares)
+    """Requested by the replica coverage tests that read their width conformance, measured once per run."""
+
+
 @shared_build("tests.cross_arch_gpt:build_gpt_setup", ("cross-arch-gpt",), on_demand=True)
 def cross_arch_gpt_setup():
     from tests.cross_arch_gpt import gpt_setup
@@ -431,6 +438,8 @@ def primcheck_replays():  # test-select: tests.primcheck_replay (the builder it 
 
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
+    parser.addoption("--release", action="store_true",
+                     help="also run the release tier (`release` marker; deselected otherwise)")
     parser.addoption("--write-file-times", action="store_true",
                      help="merge per-file durations and peak RSS into file_times.json and file_memory.json")
     parser.addoption("--memory-budget", type=float, metavar="GiB",
@@ -572,6 +581,7 @@ def pytest_configure(config):
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
+                 "release: runs only with --release (the release verification, README's Release)",
                  "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
@@ -962,6 +972,10 @@ def pytest_terminal_summary(terminalreporter):
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_collection_modifyitems(config, items):
+    if not config.getoption("release"):
+        release = [item for item in items if item.get_closest_marker("release")]
+        items[:] = [item for item in items if not item.get_closest_marker("release")]
+        config.hook.pytest_deselected(items=release)
     if config.getoption("shard") is not None:
         select_shard(config, items)
     for item in items:

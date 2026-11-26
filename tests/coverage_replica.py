@@ -1,0 +1,51 @@
+"""The DeepSeek-V4.1 replica's width conformance (`tests/test_conformance_coverage_replica.py`): its derivation, and
+its `module_conformance` measured once per run and shared by the per-parameter coverage tests (`replica_conformance`)."""
+import pickle
+
+import torch
+
+from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine.frontend import trace
+from tensor_engine.validate import module_conformance
+from tests import cached
+from tests.child_process import REPO
+from tests.disk_cache import default_sources, payload
+
+DEPTH = {"depth": (2, 4, 8)}     # the stacks held at 2 blocks while width is measured
+
+
+def _example(model):
+    from experiments.models.frontier import REPLICAS
+    return (torch.randint(0, 256, (2, REPLICAS["deepseek_v41"].seq)),)
+
+
+@cached.cache
+def derived():
+    """The replica's trace, derivation and rules (deterministic: every process derives the same)."""
+    from experiments.models.frontier import REPLICAS
+    replica = REPLICAS["deepseek_v41"]
+    traced = trace(replica.build, _example, None, {"idx": "BT"}, axes=replica.trace_axes)
+    derivation = derive_for(traced.graph, ADAM)
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+def build_conformance() -> bytes:
+    """The replica's width conformance at 8 seeds, pickled."""
+    from experiments.models.frontier import REPLICAS
+    traced, derivation, rules = derived()
+    return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, derivation, rules, ADAM,
+                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",)))
+
+
+def _payload():
+    sources = [*default_sources(), *(REPO / "experiments").rglob("*.py")]  # test-select: the builder's key
+    return payload("replica-conformance", "tests.coverage_replica:build_conformance", (), sources)
+
+
+def prebuild() -> None:
+    """Build (or read) the shared conformance: the run's background build (`tests.prebuild`)."""
+    _payload()
+
+
+def conformance():
+    return pickle.loads(_payload())
