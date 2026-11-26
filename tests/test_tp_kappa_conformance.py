@@ -140,20 +140,22 @@ def _normed_lookup() -> Graph:
 
 def test_decoupled_decay_behind_a_scale_invariant_norm_bends_the_line_by_minus_two_lambda_a():
     """Behind an eps-free norm the decayed line is L_lambda(c) = L_0(c / (1 - c lambda)): a unchanged, b_lambda =
-    b_0 - 2 lambda a, lambda = lr wd of the executed AdamW group (`param_groups`). The limit measures the decay's own
-    logit curvature (`kappa._replica`); on the same replicas its a and b hold that shift within their error estimates,
-    and its kappa holds the executed one at width ratio 16 with decay on, the step's and held-out ids overlapping in
-    every seed, while the undecayed curvature b_0 / a (the term dropped) is excluded."""
+    b_0 - 2 lambda a, lambda = lr wd of the executed AdamW group (`param_groups`), Adam at eps 0. The limit measures
+    the decay's own logit curvature (`kappa._replica`); on the same replicas its a and b hold that shift within their
+    error estimates, and its kappa holds the executed one at width ratio 16 with decay on, every id in every seed's step
+    batch (no zero-gradient row for the sign step; the held-out ids overlap them), while the undecayed curvature b_0 / a (the term dropped) is excluded. A decay past
+    kappa_0 / 2 leaves no quadratic optimum (b_lambda < 0): refused, saying so."""
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import DEFAULT_BETAS
-    base, run, seeds = {"vocab": 8, "classes": 8, "d_model": 16}, Run(weight_decay=0.5), range(64)
+    base, seeds = {"vocab": 4, "classes": 8, "d_model": 16}, range(64)
+    sign, run = Run(eps=0.0), Run(eps=0.0, weight_decay=0.5)    # a pure sign step: b_perp's sphere zero is derived
     model = _model(_normed_lookup(), ADAM, base)
     net = GraphModel(model.graph, model.derivation, model.rules, model.shape, model.base_init)
     (group,) = [g for g in param_groups(net, 1.0, run.eps, optimizer=ADAM, base_weight_decay=run.weight_decay,
                                         base_betas=DEFAULT_BETAS) if g["name"].startswith("embed")]
     lam = group["lr"] * group["weight_decay"]
     plain, found = (first_steps(model, ADAM, **{**PROBE, "run": r}, replicas=REPLICAS, groups={"embed"})["embed"]
-                    for r in (Run(), run))
+                    for r in (sign, run))
     assert isinstance(plain, FirstStep) and isinstance(found, FirstStep), (plain, found)
     assert abs(found.a - plain.a) <= found.a_error, (plain, found)
     assert abs(found.b - (plain.b - 2 * lam * plain.a)) <= found.b_error, (lam, plain, found)
@@ -161,7 +163,10 @@ def test_decoupled_decay_behind_a_scale_invariant_norm_bends_the_line_by_minus_t
         gen = torch.Generator().manual_seed(seed)
         step, held = (kappa.probe(model.graph, base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)[0]
                       for _ in range(2))
-        assert torch.isin(held, step).any(), seed
+        assert torch.isin(torch.arange(base["vocab"]), step).all() and torch.isin(held, step).all(), seed
     done = executed(_model(_normed_lookup(), ADAM, base, 16.0), ADAM, "embed", **{**PROBE, "run": run}, seeds=seeds)
     assert abs(done.kappa - found.kappa) - bands.z(2) * done.se <= found.error, (done, found)
     assert abs(done.kappa - plain.kappa) - bands.z(2) * done.se > plain.error, (done, plain)
+    past = Run(eps=0.0, weight_decay=2 * plain.kappa * run.weight_decay / lam)     # lambda = 2 kappa_0
+    beyond = first_steps(model, ADAM, **{**PROBE, "run": past}, replicas=2, virtual=8, groups={"embed"})["embed"]
+    assert beyond.reason.startswith("no quadratic optimum along its first step"), beyond
