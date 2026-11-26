@@ -711,7 +711,8 @@ secrets and local paths out of the tree at every commit.
 3. In the exported tree (`git init`, one commit), on Linux: the full suite
    (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`), the release
    tier trains leave out (`python -m pytest -n 3 --dist load --release -m release`: test by test, the replica coverage
-   tests sharing one ~70 min width measurement through the run's disk cache, ~27 min each, ~3 GB per worker),
+   tests sharing one ~70 min width measurement through the run's disk cache, then ~27 min and ~3 GB each: ~12.5 h on
+   one 4-core VM),
    `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
    venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
    never uploads), Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in

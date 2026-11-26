@@ -556,8 +556,9 @@ class FileTimes:
 
 
 def time_class(keywords):
-    """The class of a test: lean, else slow, else fast (`keywords` holds node names too: none may be named so)."""
-    return "lean" if "lean" in keywords else "slow" if "slow" in keywords else "fast"
+    """The class of a test: release, else lean, else slow, else fast (`keywords` holds node names too: none may be
+    named so)."""
+    return next((kind for kind in ("release", "lean", "slow") if kind in keywords), "fast")
 
 
 def merged_times(table, seconds, ran):
@@ -723,6 +724,16 @@ def file_weights(times, files, classes=None):
     return {file: known.get(file, default) for file in files}
 
 
+def shard_weights(times, files, release):
+    """`file_weights` for `--shard`: without ``release``, its tier's seconds left out and a file of only those
+    weighing nothing (its tests are deselected)."""
+    if release:
+        return file_weights(times, files)
+    rest = {file: {kind: seconds for kind, seconds in row.items() if kind != "release"} for file, row in times.items()}
+    weights = file_weights(rest, files)
+    return {file: 0.0 if times.get(file) and not rest[file] else weight for file, weight in weights.items()}
+
+
 def assign_shards(weights, count):
     """Unit -> 0-based shard by greedy longest-processing-time (ties: key, then lowest shard)."""
     loads = [0.0] * count
@@ -783,7 +794,8 @@ def select_shard(config, items):
                                 "shared build are unknown and the machines may split the suite differently")
     suite = set(suite_files())
     unit_of = reader_units(prebuild.readers(items))
-    shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite), unit_of), count)
+    weights = shard_weights(json.loads(FILE_TIMES.read_text()), suite, config.getoption("release"))
+    shard_of = assign_shards(shard_units(weights, unit_of), count)
     kept, dropped = [], []
     for item in items:
         file = file_of(item.nodeid)

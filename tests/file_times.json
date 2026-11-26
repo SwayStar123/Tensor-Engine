@@ -460,7 +460,7 @@
   "fast": 135.9
  },
  "tests/test_conformance_coverage_replica.py": {
-  "slow": 3060.0
+  "release": 3060.0
  },
  "tests/test_conformance_depth_stack.py": {
   "slow": 3457.9

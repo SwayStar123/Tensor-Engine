@@ -215,7 +215,7 @@ EDGE_JUMP = 4
 def test_an_edge_jump_settles_exactly_where_the_cells_refuse(refusal, monkeypatch):
     """The edge rule is exact (rational points, no LP), so it also settles equations the cell search refuses: with no
     LP work left (`WorkBudgetExceeded`), or with a coefficient of 10^400 the float LP cannot round back (`Inexact`).
-    The cells refuse; the edges give the `_Parametric` the cells give at an ordinary size."""
+    The cells refuse; the edges give the `_Parametric`."""
     if refusal == "work budget":
         scale, refused = _equation(EDGE_JUMP), WorkBudgetExceeded
         monkeypatch.setattr(_parametric_affine, "_work_budget", ContextVar("budget", default=[0, 0]))
