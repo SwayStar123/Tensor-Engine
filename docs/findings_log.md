@@ -10,8 +10,8 @@ the actual next tokens), eps 1e-8, wd 0.1, b_⊥ at (K−1)/K, three seed blocks
 (`results/pro_answers/kappa_trained_batch.md` §7–7b). Stratum weights are exact: the (n_bg, n_in) law under window
 sampling is enumerated from the stream (`tp.strata`, L1 radius 1.6e-14) for the circular window law; the batches'
 sampler excludes 33 of the 41.4M starts (L1 ≤ 4.1e-4 on the weights, κ moves ≤ 0.43%, below the se). The i.i.d.-bigram
-model was off by up to 5.8e-3 per cell. κ_out / κ_norm: dense 3.347 ± 0.025 / 3.639 ± 0.036, GDN 2.693 ± 0.013 / 3.358 ± 0.029, KDA
-2.693 ± 0.013 / 3.352 ± 0.027; paired dense / hybrid 1.242 ± 0.004 and 1.07 ± 0.003. The i.i.d. `DataLaw` gives 1.6–2.8×
+model was off by up to 5.8e-3 per cell. κ_out / κ_norm: dense 3.347 ± 0.025 / 3.639 ± 0.036, GDN 2.693 ± 0.013 /
+3.358 ± 0.029, KDA 2.693 ± 0.013 / 3.352 ± 0.027; paired dense / hybrid 1.242 ± 0.004 and 1.07 ± 0.003. The i.i.d. `DataLaw` gives 1.6–2.8×
 larger κ: the held target's link to its input (bigrams seen in the step batch) carries most of a. The hybrids' extra a
 sits in the no-coincidence stratum (a_out per token 6.0 dense against 19.2), their common mode.
 

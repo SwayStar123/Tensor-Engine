@@ -92,7 +92,8 @@ def kappa(bs, weights, role, key_a=None):
 
 def window_shift(bs, weights, role):
     """κ_role's range over stratum weights within L1 `WINDOW_L1` of ``weights`` (Σ Δw = 0), at the pooled stratum
-    means: numerator and denominator each move by at most WINDOW_L1 / 2 times their means' range."""
+    means: numerator and denominator each move by at most WINDOW_L1 / 2 times their means' range (a plug-in: the
+    means' own sampling error is not bracketed)."""
     cols = len(IN) - 1
     (num, mb, _), (den, ma, _) = (post(bs, weights, key=f"{x}_{role}", cols=cols) for x in "ba")
     dn, dd = (WINDOW_L1 / 2 * (np.nanmax(m) - np.nanmin(m)) for m in (mb, ma))

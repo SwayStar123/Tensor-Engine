@@ -173,7 +173,7 @@ strata's frequencies over 2000 sampled real batches (MC se ≤ 2e-4) differ from
   since burstiness clumps the counts;
 - up to 1.5e-3 on the bigram-count marginal (referee, 3000 batches).
 
-The model moves pooled κ by 0.2–0.3% (second referee, `kappa_text_strata_referee2.md`; the first measured ~0.5%).
+The model moves pooled κ by 0.2–0.3% (second referee, `kappa_text_strata_referee2.md`).
 
 **Exact weights are primary (P).** The engine's `tp.strata.weights` (#474) enumerates the strata's law under window
 sampling itself: the held pair at its circular bigram frequency, independent of the 256 step windows, each adding its
@@ -182,11 +182,11 @@ at a proved tail. On this stream (`exact_strata.py`, `logs/exact_strata.log`, 15
 is 1.6e-14. The exact weights meet the 2000 sampled real batches within 2.7e-4 per cell (their MC noise), and differ
 from the model by up to 5.8e-3. Sampled and model weights are reported as checks.
 
-**Exact for the circular window law, not the sampler's.** `run_batch.py` draws starts from the first N − 33 of the
-N = 41 408 972 circular starts (the 32 wrapping ones and the last non-wrapping one are excluded). A held token's stratum
-reads 256 step windows and its own, so the two laws are within TV 257 · 33 / N = 2.0e-4, L1 ≤ 4.1e-4 on the weights;
-the 1.6e-14 radius covers the circular law only. At the measured stratum means this moves pooled κ by at most 0.24% (κ_out)
-and 0.43% (κ_norm) for dense, 0.17% and 0.35% for GDN and KDA (N; `aggregate_text.py`'s `window_shift`), below the se. What stays an estimate: each
+**Exact for the circular window law, not the sampler's.** `run_batch.py` excludes 33 of the N = 41 408 972 circular
+starts (the 32 wrapping ones and the last non-wrapping one). A held token's stratum reads 257 windows, so the laws are
+within TV 257 · 33 / N = 2.0e-4 (L1 ≤ 4.1e-4 on the weights); the 1.6e-14 radius covers the circular law only. At the
+measured stratum means (a plug-in: their own se is not in the bracket) pooled κ moves by at most 0.24% / 0.43%
+(κ_out / κ_norm) dense and 0.17% / 0.35% GDN and KDA (`window_shift`), below the se. What stays an estimate: each
 stratum's conditional mean (a batch average, jackknife se).
 
 The model makes the four 1-D count laws identical: P(absent) = 0.31501 for each of n_in, n_tgt, n_ti and n_it. In
@@ -197,14 +197,15 @@ cell empty in a block has its weight moved to the nearest non-empty n_in cell of
 every dense block (9.6e-4 in the hybrids' block B). An n_bg row with weight and no sampled token is refused; none
 occurs, leave-one-batch-out replicates included.
 
-**Contributions** (pooled 20 batches; model weight; per-cell means and contributions in `runs/aggregate_text.log`):
+**Contributions** (pooled 21 batches; exact weights, the 1-D n_tgt row sampled weights; per-cell means and
+contributions in `runs/aggregate_text.log`):
 
 | stratum | weight | a_out | b_out | a_norm |
 |---|---|---|---|---|
-| bigram absent (n_bg = 0) | 0.8254 | 6.70 (22%) | 63.6 (62%) | 0.0054 (6%) |
-| bigram seen (n_bg ≥ 1) | 0.1746 | 23.90 (78%) | 38.6 (38%) | 0.0874 (94%) |
-| of which n_bg ≥ 16 | 0.0395 | 8.33 | 13.0 | 0.0686 |
-| held target absent from step targets (n_tgt = 0, 1-D) | 0.3150 | −0.54 | 39.1 | −3e-5 |
+| bigram absent (n_bg = 0) | 0.8267 | 6.71 (22%) | 63.7 (62%) | 0.0054 (6%) |
+| bigram seen (n_bg ≥ 1) | 0.1733 | 23.76 (78%) | 38.3 (38%) | 0.0871 (94%) |
+| of which n_bg ≥ 16 | 0.0393 | 8.30 | 12.9 | 0.0681 |
+| held target absent from step targets (n_tgt = 0, 1-D) | 0.3206 | −0.55 | 39.7 | −3e-5 |
 
 The held target must be among the step targets: n_tgt = 0 contributes ≈ 0 to a, since X is zero off C. Most of a
 comes from held positions whose own bigram occurs in the step batch.
