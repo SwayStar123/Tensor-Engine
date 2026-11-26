@@ -34,8 +34,9 @@ INV = "inv1"
 
 
 @pytest.fixture(autouse=True)
-def no_addopts(monkeypatch):
-    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+def no_inherited_options(monkeypatch):
+    for name in shard_run.INHERITED:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture
@@ -64,7 +65,8 @@ def fake_result(sha, index, count, collected, failures=(), tier="fast", ran=None
             "elapsed": 10.0 * index, "ran": collected if ran is None else ran, "root": "/co", "basetemp": "/bt",
             "junit_problem": None, "summary": f"{len(failures)} failed in {index}.00s", "lean_skips": "lean skips: 0",
             "exit_code": int(bool(failures)) if exit_code is None else exit_code, "failures": failures,
-            "skipped": list(skipped), "repeated": list(repeated), "uncalled": list(uncalled), "file_times": {}, "file_memory": {}}
+            "skipped": list(skipped), "repeated": list(repeated), "uncalled": list(uncalled),
+            "file_times": {}, "file_memory": {}}
 
 
 def store_results(store, sha, count, results, tier="fast", invocation=INV):
@@ -189,7 +191,8 @@ def test_collect_fails_a_shard_that_did_not_run_everything_or_exited_unexplained
     assert out.count("INCOMPLETE") == 2
 
 
-def test_a_skip_is_incomplete_unless_baselined_and_a_repeated_or_uncalled_id_always(tmp_path, monkeypatch, capsys, skips):
+def test_a_skip_is_incomplete_unless_baselined_and_a_repeated_or_uncalled_id_always(tmp_path, monkeypatch, capsys,
+                                                                                    skips):
     sha, store = head(), DirStore(tmp_path / "store")
     ids = ["t.py::a", "t.py::b"]
     store_results(store, sha, 1, [fake_result(sha, 1, 1, ids, skipped=["t.py::a"])])
@@ -345,7 +348,8 @@ def test_junit_outcomes_are_phase_aware(project, tmp_path):
     setup, both, skipped, xfailed, golden, notrun = PHASE_IDS
     failures, skipped_ids, repeated, uncalled = outcomes(records)
     assert code == 1 and set(records) == set(PHASE_IDS) and skipped_ids == [skipped] and repeated == []
-    assert uncalled == [notrun] and records[notrun] == [{"outcome": "xfailed", "called": False, "message": "[NOTRUN] "}]
+    assert uncalled == [notrun]
+    assert [(case["outcome"], case["called"]) for case in records[notrun]] == [("xfailed", False)]
     assert [(case["id"], case["phase"], case["crash"]) for case in failures] == [
         (setup, "setup", "tests/test_b.py:5: RuntimeError"), (both, "call", "tests/test_b.py:16: AssertionError"),
         (both, "teardown", "tests/test_b.py:10: OSError"), (golden, "call", "tests/test_b.py:27: Failed")]
@@ -358,7 +362,7 @@ def test_a_duplicated_junit_testcase_is_repeated(tmp_path):
     (tmp_path / "j.xml").write_text('<testsuite><testcase classname="tests.test_a" name="test_ok"/>'
                                     '<testcase classname="tests.test_a" name="test_ok"/></testsuite>')
     records = shard_run.parse_junit(tmp_path / "j.xml", [A])
-    assert outcomes(records) == ([], [], [A], [A])     # and no `called` property
+    assert outcomes(records) == ([], [], [A], [])
 
 
 def test_a_junit_testcase_of_no_collected_id_raises(project, tmp_path):
@@ -402,7 +406,8 @@ def fake_rerun(monkeypatch, records, code, calls=None):
         (files, ids))) or (code, records))
 
 
-PASSED, SKIPPED = [{"outcome": "passed", "called": True}], [{"outcome": "skipped", "called": False, "message": "later"}]
+PASSED = [{"outcome": "passed", "called": True}]
+SKIPPED = [{"outcome": "skipped", "called": False, "message": "later"}]
 NOTRUN = [{"outcome": "xfailed", "called": False, "message": "[NOTRUN] "}]
 
 
@@ -511,7 +516,8 @@ def test_the_result_holds_the_run_the_tables_the_machine_and_the_raw_lines(proje
                                          "uncalled", "file_times", "file_memory", "junit_problem", "basetemp")} == {
         "sha": "sha", "tier": "fast", "invocation": INV, "index": 2, "count": 5, "elapsed": 90.0, "exit_code": 1,
         "summary": "1 failed, 1 passed in 0.12s", "lean_skips": "lean skips: 3", "collected": ALL,
-        "ran": sorted(ALL), "skipped": [], "repeated": [], "uncalled": [], "file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0},
+        "ran": sorted(ALL), "skipped": [], "repeated": [], "uncalled": [], "file_times": {"f": {"fast": 1.0}},
+        "file_memory": {"f": 2.0},
         "junit_problem": None, "basetemp": str(tmp_path / "base")}
     assert {failure["id"] for failure in result["failures"]} == {B, C, "tests/test_a.py::test_odd[x::y]"}
     assert result["nproc"] >= 1 and result["mem_total_kb"] > 0

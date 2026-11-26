@@ -653,9 +653,9 @@ listed id that did not fail).
 A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
 collected and ran ids and table rows (full tier only: the fast tier's `-m` forbids `--write-file-times`). `collect`
 fails a shard where a collected id has no or more than one JUnit outcome, never ran its test function (an
-`xfail(run=False)`; the conftest's `called` property) or skips an id not in `tests/expected_skips.txt`, checks that the
-shards together are `--collect-only -q`'s without the ini `addopts`, each test once (`PYTEST_ADDOPTS` and
-`PYTEST_PLUGINS` are refused), classifies each failure against a complete
+`xfail(run=False)`: no `called` property) or skips an id not in `tests/expected_skips.txt`. It checks that the shards
+together are the inventory (`--collect-only -q` without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are
+refused), each test once. It classifies each failure against a complete
 base run, and `--write-times` (refused unless the run is complete, clean and every shard wrote tables) merges the rows.
 
 A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its

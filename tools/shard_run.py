@@ -125,7 +125,7 @@ def environment(tier, cwd=ROOT):
     """The run's env; ``cwd`` leads PYTHONPATH, so it wins over the editable install. Exits under an inherited
     pytest option."""
     if inherited := [name for name in INHERITED if os.environ.get(name)]:
-        sys.exit(f"refusing to run: {', '.join(inherited)} would select the tests of the inventory and the shards alike")
+        sys.exit(f"refusing to run: {', '.join(inherited)} would change the tests of the inventory and shards alike")
     return {**os.environ, "PYTHONHASHSEED": "0", "PYTHONPATH": os.pathsep.join([str(cwd), *filter(None, [os.environ.get("PYTHONPATH")])]),
             **({"TE_REQUIRE_LEAN": "1"} if tier == "full" else {})}
 
@@ -194,7 +194,7 @@ def outcomes(records):
             repeated.append(nodeid)
         if any(case["outcome"] == "skipped" for case in cases):
             skipped.append(nodeid)
-        elif not any(case["outcome"] == "failed" or case["called"] for case in cases):
+        elif nodeid not in repeated and not any(case["outcome"] == "failed" or case["called"] for case in cases):
             uncalled.append(nodeid)
         failures += [{"id": nodeid, **case} for case in cases if case["outcome"] == "failed"]
     return failures, sorted(skipped), sorted(repeated), sorted(uncalled)
@@ -248,7 +248,8 @@ def build_result(sha, tier, invocation, shard, argv, started, ended, code, outpu
             "output_tail": output[-TAIL:] if problem or code else "",
             "summary": summary[-1] if summary else None, "lean_skips": skips[-1] if skips else None,
             "failures": failures, "skipped": skipped, "repeated": repeated,
-            "uncalled": uncalled, "collected": ids, "ran": sorted(records), "root": str(ROOT), "basetemp": str(basetemp),
+            "uncalled": uncalled, "collected": ids, "ran": sorted(records), "root": str(ROOT),
+            "basetemp": str(basetemp),
             **table_rows(WRITTEN in output), **machine()}
 
 
@@ -290,13 +291,14 @@ def run_shard(args):
         return 1
     require_cores()
     sha, tier = git("rev-parse", "HEAD"), args.tier
+    env = environment(tier)     # refuses an inherited pytest option before any build
     if tier == "full" and (code := subprocess.run([sys.executable, "tools/lean_cache.py", "build"], cwd=ROOT).returncode):
         return code
     tmp = Path(tempfile.mkdtemp(prefix="shard-"))
     ids = collected_ids(tier, args.shard)
     argv = run_argv(tier, args.shard, tmp)
     started = datetime.now(timezone.utc)
-    code, output = stream(argv, environment(tier))
+    code, output = stream(argv, env)
     result = build_result(sha, tier, args.invocation, args.shard, argv, started, datetime.now(timezone.utc), code,
                           output, ids, tmp / "junit.xml", tmp / "base")
     key = result_key(sha, tier, args.invocation, *parse_shard(args.shard))
