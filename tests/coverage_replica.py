@@ -13,9 +13,11 @@ from tests.child_process import REPO
 from tests.disk_cache import default_sources, payload
 
 DEPTH = {"depth": (2, 4, 8)}     # the stacks held at 2 blocks while width is measured
-# the measurement's numerical configuration, set in its build process and keyed (with the CPU capability): its thread
-# counts and MKL's code path fix the float reductions whichever process or machine builds it
-NUMERICS = {"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "4", "MKL_CBWR": "COMPATIBLE"}
+# the measurement's numerical configuration, set in its build process, checked there and keyed with the CPU
+# capability (the package versions are in the source key): thread counts, MKL's code path and threading layer,
+# OpenBLAS's core type and oneDNN's instruction set fix its float reductions whichever process or machine builds it
+NUMERICS = {"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "4", "MKL_CBWR": "COMPATIBLE",
+            "MKL_THREADING_LAYER": "GNU", "OPENBLAS_CORETYPE": "HASWELL", "ONEDNN_MAX_CPU_ISA": "AVX2"}
 
 
 def _example(model):
@@ -37,8 +39,10 @@ def build_conformance(capability: str) -> bytes:
     """The replica's width conformance at 8 seeds, pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
     is keyed on."""
     from experiments.models.frontier import REPLICAS
-    found = torch.backends.cpu.get_cpu_capability(), torch.get_num_threads(), os.environ.get("MKL_CBWR")
-    if found != (capability, int(NUMERICS["OMP_NUM_THREADS"]), NUMERICS["MKL_CBWR"]):
+    torch.set_num_interop_threads(1)
+    found = (torch.backends.cpu.get_cpu_capability(), torch.get_num_threads(), torch.backends.mkldnn.enabled,
+             {name: os.environ.get(name) for name in NUMERICS})
+    if found != (capability, int(NUMERICS["OMP_NUM_THREADS"]), True, NUMERICS):
         raise RuntimeError(f"the build runs on {found}, not on its keyed configuration")
     traced, derivation, rules = derived()
     return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, derivation, rules, ADAM,
