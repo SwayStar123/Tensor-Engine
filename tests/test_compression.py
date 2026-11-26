@@ -1408,6 +1408,8 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     g = conformance_graph()
     assert [str(c) for c in correlated_operands(g)[0]] == [
         "far: keymask reads scores_far and selector as independent at init, but both read 'x' at the same coordinates",
+        "grouped: keymask reads scores_grouped and selector as independent at init, but both read 'x' at the same "
+        "coordinates",
         "attended: attend reads probs and values as independent at init, but both read 'W_kv', 'W_z', 'x' at the same "
         "coordinates"]
     d = derive_for(g, ADAM)

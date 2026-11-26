@@ -1762,8 +1762,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
-            if init_zero[t] and not change_terms_of.get(t):
-                continue                      # exactly zero at every step (a `zero` op's output): read at no scale
+            if init_zero[t] and not change_terms_of.get(t) and saturates and (t, what) not in required:
+                continue          # zero at every step and every size (a `zero` op's output): no ray where it vanishes
             forward_scale = [exact[t]] if exact[t] is not None else forward_terms_of[t]
             if t.name in ctx.bounded or any(v in weak_updates for term in forward_scale if isinstance(term, Affine) for v, _ in term.coeffs):
                 forward_scale = []

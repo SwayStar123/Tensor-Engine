@@ -1276,7 +1276,7 @@ def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
 
 def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     """An on-range activation's input the graph bounds above by 0 at every step (`primitives.base.entry_ceiling`) but
-    not in range; ``claims``: its claims on a nonpositive input (`Activation.nonpositive_claims`), which its rules
+    not in range; ``claims``: its claims on a nonpositive input (`Activation.nonpositive`), which its rules
     cite there."""
     return Stated(
         f"nonpositive input at {op}",

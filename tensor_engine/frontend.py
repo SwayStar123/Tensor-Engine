@@ -6816,7 +6816,7 @@ class _Builder:
             if any(size != 1 for shape in self.shapes(node) for size in shape):
                 raise FrontendError(f"{n.name}: integer arithmetic of token ids with a fixed table varying along "
                                     "the batch or positions; only a fixed integer combines with every id")
-        if len(set(ids)) == 1 and values[0].window is None:
+        if len(ids) == 1 and values[0].window is None:
             return values[0]        # a relabelling of each position's own id: still token ids
         window = frozenset().union(*(self.window_of(node, value) for node, value in zip(ids, values)))
         return replace(values[0], window=window)
@@ -6852,14 +6852,14 @@ class _Builder:
         return replace(ids, window=frozenset((source, d - (item.start or 0)) for source, d in ids.window))
 
     def window_lookup(self, n, ids: Value, node) -> None:
-        """A lookup of window ids (`Value.window`) reads one id per token position (each source's extents); one reaching
-        other positions or several sources states `WINDOW_IDS`."""
+        """A lookup of window ids (`Value.window`) reads one id per token position (each source's extents) and states
+        `WINDOW_IDS`."""
         if ids.window is None:
             return
         if any([tuple(r[source].shape) for r in self.records] != self.shapes(node) for source, _ in ids.window):
             raise FrontendError(f"{n.name}: a lookup of ids computed from a window of tokens reads one id per token "
                                 "position; these ids' extents differ from the tokens'")
-        if (len(ids.window) > 1 or any(d for _, d in ids.window)) and WINDOW_IDS not in self.g.stated:
+        if WINDOW_IDS not in self.g.stated:
             self.g.stated.append(WINDOW_IDS)
 
     @staticmethod
@@ -7935,7 +7935,7 @@ class _Builder:
             shape_args = shape_args[0]
         if unflattened is not None:
             dim, sizes = unflattened[0] % len(x.axes), unflattened[1]
-            if isinstance(sizes, fx.Node):      # read off a traced shape (``y.shape[-2:]``): features have no runtime extent
+            if isinstance(sizes, fx.Node):      # off a traced shape (``y.shape[-2:]``): features have no runtime extent
                 if x.axes[dim].role != "feat":
                     raise FrontendError(f"{n.name}: unflatten sizes read off a traced shape split a {x.axes[dim].role} "
                                         "axis; give them as ints")

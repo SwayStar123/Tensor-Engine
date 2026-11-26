@@ -182,16 +182,16 @@ class Keymask(Primitive):
                 queries: Mono | None = None, selector: Tensor | None = None, count: int | Dim | None = None,
                 block: Dim | None = None) -> Tensor:
         """Restrict the keys each query of ``scores`` (a pairwise tensor, e.g. a `Graph.contract`) sees. ``mode``:
-        "window" (the last ``count`` positions, causal), "blocks" (compressed entry i visible to query t iff
-        floor(t / r) > i, r the size of the ``block`` dim) or "topk" (the top ``count`` keys of ``selector``, a
-        pairwise tensor whose dims are a prefix of the scores': broadcast over the rest, e.g. one selection shared by
-        every head; with a ``block`` dim of size r, the top ``count`` groups of r keys, the selector having one key
-        per group). ``count``: an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible
-        count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
-        claims.KEYMASK_VISIBLE_COUNTS; a grouped top-k's count times r). ``queries``: how the number of queries seeing a key grows (default, from the
+        "window" (the last ``count`` positions, causal), "blocks" (compressed entry i visible to query t iff floor(t /
+        r) > i, r the size of the ``block`` dim) or "topk" (the top ``count`` keys of ``selector``, a pairwise tensor
+        whose dims are a prefix of the scores': broadcast over the rest, e.g. one selection shared by every head; with a
+        ``block`` dim of size r, the top ``count`` groups of r keys, the selector having one key per group). ``count``:
+        an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible count grows (default:
+        from ``count``, or for "blocks" the graph's ``seq`` over the block size, claims.KEYMASK_VISIBLE_COUNTS; a
+        grouped top-k's count times r). ``queries``: how the number of queries seeing a key grows (default, from the
         input's query count Q: a window's min(w, Q) and block causality's Q, claims.KEYMASK_ATTENDING_COUNTS; top-k's
-        max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). A read
-        of the output gives the contraction behind it these counts (`base.read_pairs`)."""
+        max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). A read of
+        the output gives the contraction behind it these counts (`base.read_pairs`)."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
         if (mode == "topk") != (selector is not None):
@@ -322,7 +322,8 @@ class Keymask(Primitive):
         """The visible scores' series (an entry-wise multiplication by a fixed 0 / 1 array: linear, so every order
         passes), the masked entries recorded as the node's mask. A window or block mask is a function of positions; a
         top-k mask ranks the selector's series in the limit's lexicographic order (`tp.select`), among its visible
-        entries (groups expanded to their member keys), held fixed over the pass; the selector gets no gradient (its input is not recorded)."""
+        entries (groups expanded to their member keys), held fixed over the pass; the selector gets no gradient (its
+        input is not recorded)."""
         from ..tp.select import TIED, refuse_untracked, topk_mask
         scores = xs[0]
         mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
