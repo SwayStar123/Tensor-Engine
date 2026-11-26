@@ -1715,10 +1715,10 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     rows = sc.loss_rows / sc.loss_seed
     if sc.law == "mse":
         sc.state(data.mse_targets())
-        raw = 4 * (logit_stat.rms ** 2 + data.target_rms ** 2)      # E (2 (y - t))^2 per entry
+        raw = 4 * (logit_stat.rms ** 2 + data.gaussian_target_rms ** 2)      # E (2 (y - t))^2 per entry
 
         def loss_stat(uses):
-            return _mse_stat(raw / rows ** 2, rows, logit_stat, data.target_rms, uses)
+            return _mse_stat(raw / rows ** 2, rows, logit_stat, data.gaussian_target_rms, uses)
     else:
         raw = constants.cross_entropy_gradient_ms(classes, logit_stat.rms)
 
@@ -1891,11 +1891,12 @@ def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_pr
                 kernel, positions=positions, loss_kernel=kernel)
 
 
-def _mse_stat(ms: float, rows: float, logits: Stat, target_rms: float, uses: Uses | None) -> Stat:
+def _mse_stat(ms: float, rows: float, logits: Stat, gaussian_target_rms: float, uses: Uses | None) -> Stat:
     """The mean squared error's gradient entries 2 (y - t) / rows (mean square ``ms``): the predictions' part follows
     the logits' correlation across uses (``uses``; None: independent, as for an i.i.d. loss gradient), the targets'
-    (zero-mean, RMS ``target_rms``, independent of the inputs) is independent; the kurtosis of that sum."""
-    follow, noise = logits.rms ** 2, target_rms ** 2
+    (Gaussian, RMS ``gaussian_target_rms``, independent of the inputs: `DataLaw.mse_targets`) is independent; the
+    kurtosis of that sum (the targets' 3), its mean absolute value read as a Gaussian's."""
+    follow, noise = logits.rms ** 2, gaussian_target_rms ** 2
     energy = follow + noise
     t = logits.positions
     within = equicorrelated(t, 0.0) if uses is None else np.asarray(uses.within)

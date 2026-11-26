@@ -71,6 +71,15 @@ def at_shape(graph, t, features: int, positions: int, batch: int) -> float:
             * (batch if objective.batch == "sum" else 1))
 
 
+def batch_scale(graph, t, batch: int) -> int:
+    """The executed loss's factor over a batch mean (an executor's seed, as `sde` reads the reduction): ``batch`` under
+    a batch sum, one under a mean; undeclared raises."""
+    reduction = graph.objectives[t].batch
+    if reduction is None:
+        raise ValueError(f"{t.name}: its objective's batch reduction is undeclared: an executed loss reads it")
+    return batch if reduction == "sum" else 1
+
+
 def _count(reduction: str | None, count: Mono | None, t, what: str) -> Mono:
     """The count a reduction reads (None: not derived, so no coefficient reads its growth): a growing one must be
     declared, and a sum over an underived one is refused."""

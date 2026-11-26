@@ -39,13 +39,13 @@ from scipy import stats
 
 from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .objectives import law as objective_law
-from .objectives import seed as objective_seed
+from .objectives import batch_scale, seed as objective_seed
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -119,8 +119,8 @@ class ModuleConformance(dict):
     """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed, the quantities it
     measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}), each stepped class's gradient
     over its float rounding (``signal``: {axis: {name: (outputs, loss)}}, `_gradient_signal`: the largest over the
-    seeds, the smallest over the sizes), and the parameters it checked
-    unchanged (``unstepped``)."""
+    seeds, the smallest over the sizes), the parameters it checked unchanged (``unstepped``) and the loss it read
+    (``loss``)."""
 
     def __init__(self):
         super().__init__()
@@ -132,6 +132,7 @@ class ModuleConformance(dict):
         self.level: float | None = None
         self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
         self.gradient_scale = GradientScale.INIT    # the reading the first-step gradients were compared with
+        self.loss: str | None = None    # the loss the gradients and updates read (`_loss_read`)
 
 
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
@@ -639,12 +640,12 @@ def _classes(graph, shape: Shape) -> int:
 
 def _objective(graph, t, y, targets, batch: int):
     """The loss of one loss input ``t`` (executed value ``y``) under its objective's law (`objectives.law`), summed over
-    its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature
-    dim) against ``targets`` (uniform random classes, drawn now if None; the first positions if ``y`` has fewer, e.g.
-    after a `pool`), or, for a pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores
-    (`keymask.objective`), over the keys against a uniform random visible (finite) key per row (rows without one are
-    left out); the squared error against real ``targets`` of its shape; the value itself; or a supplied cotangent
-    law's linear objective, whose gradient is that law."""
+    its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature dim)
+    against ``targets`` (uniform random classes, drawn now if None; the first positions if ``y`` has fewer, e.g. after a
+    `pool`), or, for a pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores
+    (`keymask.objective`), over the keys against ``targets``, a visible (finite) key per row (`_visible_rows`; a uniform
+    random one drawn now if None); the squared error against real ``targets`` of its shape; the value itself; or a
+    supplied cotangent law's linear objective, whose gradient is that law."""
     law = objective_law(graph, t)
     if callable(law):
         return (y * law(y, targets).detach()).sum() / batch
@@ -656,11 +657,8 @@ def _objective(graph, t, y, targets, batch: int):
                              f"expected its values' {tuple(y.shape)}")
         return (y - targets).square().sum() / batch
     if y.dim() == 3 + len(t.dims):
-        rows = y.movedim(2, -1).reshape(-1, y.shape[2])
-        finite = torch.isfinite(rows)
-        keep = finite.any(dim=1)
-        rows, finite = rows[keep], finite[keep]
-        chosen = torch.multinomial(finite.double(), 1).squeeze(1)
+        rows, finite = _visible_rows(y)
+        chosen = torch.multinomial(finite.double(), 1).squeeze(1) if targets is None else targets
         return F.cross_entropy(rows, chosen, reduction="sum") / batch
     if len(t.dims) != 1:
         raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
@@ -673,16 +671,66 @@ def _objective(graph, t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
+def _visible_rows(y) -> tuple[torch.Tensor, torch.Tensor]:
+    """A pairwise (batch, queries, keys, *dims) tensor's rows over its keys with at least one visible (finite) key,
+    and which keys are visible."""
+    rows = y.movedim(2, -1).reshape(-1, y.shape[2])
+    finite = torch.isfinite(rows)
+    keep = finite.any(dim=1)
+    return rows[keep], finite[keep]
+
+
+def _loss_read(graph, t) -> str:
+    """The loss `_HeldObjective` reads at boundary ``t``."""
+    law = graph.objectives[t].law
+    if law is None:
+        return f"{t.name}: no objective law declared: the outputs' sum, a probe, not the user's loss"
+    return f"{t.name}'s declared {getattr(law, '__name__', law)} objective"
+
+
+class _HeldObjective:
+    """Loss boundary ``t``'s declared objective (`_objective`, summed) times its ``seed`` (`objectives.seed`) and its
+    batch factor (`objectives.batch_scale`), on its laid-out value (`_ModuleRecorder.laid_out`). Its random targets
+    (uniform classes or visible keys for a cross-entropy, ``data``'s for a squared error) are drawn at the first pass
+    from generator seed ``draw`` and held, so every pass of a measurement reads one loss. With no law declared: the
+    outputs' sum times ``seed``, a probe (`_loss_read`)."""
+
+    def __init__(self, graph, t, seed: float, draw: int, data=None):
+        self.graph, self.t, self.seed, self.data = graph, t, seed, data
+        self.law = graph.objectives[t].law
+        self.generator = torch.Generator().manual_seed(draw)
+        self.targets, self.drawn = None, False
+
+    def __call__(self, y: torch.Tensor, features: int, batch: int):
+        if self.law is None:
+            return y.sum() * self.seed
+        if self.law == "cross_entropy" and features != len(self.t.dims):
+            raise UnsupportedMeasurementError(f"{self.t.name}: a cross-entropy over {len(self.t.dims)} feature dims "
+                                              f"returned with {features} feature axes")
+        if not self.drawn:
+            self.targets, self.drawn = self._draw(y), True
+        return _objective(self.graph, self.t, y, self.targets, 1) * self.seed * batch_scale(self.graph, self.t, batch)
+
+    def _draw(self, y: torch.Tensor) -> torch.Tensor | None:
+        if self.law == "mse":
+            if self.data is None:
+                raise ValueError("a squared error reads its targets' law: pass data_law=DataLaw(gaussian_target_rms=...)")
+            self.data.mse_targets()
+            return torch.randn(y.shape, generator=self.generator, dtype=y.dtype) * self.data.gaussian_target_rms
+        if self.law != "cross_entropy":
+            return None
+        if y.dim() == 3 + len(self.t.dims):
+            return torch.multinomial(_visible_rows(y)[1].double(), 1, generator=self.generator).squeeze(1)
+        return torch.randint(0, y.shape[-1], y.shape[:2], generator=self.generator)
+
+
 def _expected_objective(graph, t, y, law: torch.Tensor, batch: int):
     """`_objective` integrated exactly over its target, which the data law draws independently of the inputs: a class
     cross-entropy against ``law`` (over the first ``len(law)`` classes), a pairwise one against a uniform visible key."""
     if objective_law(graph, t) != "cross_entropy":
         raise UnsupportedMeasurementError(f"{t.name}: an expected loss integrates a cross-entropy's class targets")
     if y.dim() == 3 + len(t.dims):
-        rows = y.movedim(2, -1).reshape(-1, y.shape[2])
-        finite = torch.isfinite(rows)
-        keep = finite.any(dim=1)
-        rows, finite = rows[keep], finite[keep]
+        rows, finite = _visible_rows(y)
         logp = torch.log_softmax(rows, -1).where(finite, torch.zeros_like(rows))
         return -(logp.sum(1) / finite.sum(1)).sum() / batch
     if len(t.dims) != 1:
@@ -702,13 +750,14 @@ def _loss_positions(t, y, batch: int) -> int:
 def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | None):
     """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
     so the step averages each parameter's uses (`rules.param_activation`), each times its objective's seed
-    (`objectives.seed`) at axis ``ratios``. Loss inputs of different position counts raise: the T that rescales tensor
-    gradients to the summed loss's would be ambiguous."""
+    (`objectives.seed`) at axis ``ratios`` and its batch reduction's factor (`objectives.batch_scale`). Loss inputs of
+    different position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                           "the count rescaling tensor gradients to the summed loss is ambiguous")
-    total = sum(objective(t, y) * _seeded(graph, t, ratios) for t, y in zip(graph.loss_inputs, logits))
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                for t, y in zip(graph.loss_inputs, logits))
     return total / counts.pop()
 
 
@@ -1457,15 +1506,27 @@ class _ModuleRecorder(torch.fx.Interpreter):
                                               "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
-    def loss(self, roles_at, seed: float):
-        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the loss boundary, the
-        first returned value (`Graph.loss`), its entries' sum times its objective's ``seed`` (`objectives.seed`), plus
-        every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
-        inputs); a mask's -inf scores carry no loss."""
+    def loss(self, roles_at, objective: "_HeldObjective"):
+        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`): the loss boundary's declared
+        ``objective`` on the first returned value (`Graph.loss`, laid out by `laid_out`), plus every auxiliary
+        objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss inputs); a mask's
+        -inf scores carry no loss."""
         batch, positions = self.rows(roles_at)
-        total = (self.values[self.returned[0]].sum() * seed
+        total = (objective(*self.laid_out(roles_at), batch)
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
+
+    def laid_out(self, roles_at) -> tuple[torch.Tensor, int]:
+        """The first returned value laid out as `_objective` reads it, (batch, positions[, keys], *features): each
+        role's axes in order, its batch and position axes merged; and its feature axis count."""
+        name = self.returned[0]
+        x, roles = self.values[name], roles_at[self.positions[name]]
+        order = [k for role in ("batch", "pos", "key", "feat") for k, r in enumerate(roles) if r == role]
+        if len(order) != x.dim():
+            raise UnsupportedMeasurementError(f"{name}: axis roles {roles} beyond batch, positions, keys and features")
+        rows = [math.prod(size for size, r in zip(x.shape, roles) if r == role) for role in ("batch", "pos")]
+        kept = [x.shape[k] for k in order if roles[k] in ("key", "feat")]
+        return x.permute(order).reshape(*rows, *kept), roles.count("feat")
 
     def stream_nodes(self, prefix: str) -> list[str]:
         """The node of the stream value entering each block of stack ``prefix``, in execution order."""
@@ -1709,9 +1770,10 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
-                    init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
-    """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
-    `measure`'s data and `Executed`."""
+                    init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, data_law=None):
+    """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``,
+    under the loss boundary's declared objective (`_HeldObjective`, ``data_law`` its targets'): `measure`'s data and
+    `Executed`."""
     if traced.objective_reduction is not None:
         raise UnsupportedMeasurementError("the module returns its objective, a reduction over the batch: module "
                                           "conformance reads per-example values, return them")
@@ -1763,10 +1825,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     drawn = _rng_state()        # the after pass replays the first pass's random draws (dropout)
-                    loss_seed = _seeded(d.graph, boundary, traced.ratios(scale))
+                    objective = _HeldObjective(d.graph, boundary, _seeded(d.graph, boundary, traced.ratios(scale)),
+                                               seed, data_law)
                     recorder = _ModuleRecorder(graph, traced, reference_positions)
                     recorder.run(*inputs)
-                    recorder.loss(roles_at, loss_seed).backward()
+                    recorder.loss(roles_at, objective).backward()
                     batch, T = recorder.rows(roles_at)
                     rows.add(batch * T)
                     eps = base_eps / T if eps is None else eps
@@ -1792,7 +1855,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         traced.hold_modes(model.train())
                         stepper = _ModuleRecorder(train_graph, traced, reference_positions)
                         stepper.run(*inputs)
-                        stepper.loss(roles_at, loss_seed).backward()
+                        stepper.loss(roles_at, objective).backward()
                         if counted:
                             ratios_now, built = traced.ratios(scale), traced.built_sizes(model, scale)
 
@@ -1831,7 +1894,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 acc.setdefault(("param", name), []).append(float(np.mean(ms)))
                                 pooled.setdefault(("param", name), set()).add((ratio, len(ms)))
                             stepped = {n for n in layers if rules[n].lr is not None and not zero("param", n)}
-                            found_signal = _gradient_signal(graph, inputs, traced, roles_at, held, stepped)
+                            found_signal = _gradient_signal(graph, inputs, traced, roles_at, held, stepped,
+                                                            objective)
                             if found_signal is None:
                                 unmatched |= stepped
                             for name, found in (found_signal or {}).items():
@@ -1916,12 +1980,14 @@ def _same_rng_state(a: tuple, b: tuple) -> bool:
     return len(a[1]) == len(b[1]) and all(map(torch.equal, (a[0], *a[1]), (b[0], *b[1])))
 
 
-def _gradient_signal(graph, inputs, traced, roles_at, held, classes) -> dict[str, tuple[float, float]] | None:
+def _gradient_signal(graph, inputs, traced, roles_at, held, classes,
+                     objective: _HeldObjective) -> dict[str, tuple[float, float]] | None:
     """Per stepped parameter class (engine name), its float64 gradient's RMS over its float32 one's (same parameters,
     inputs, eval mode and held selections), under a random cotangent on the module's outputs and under the measured
-    loss (`_ModuleRecorder.loss`). A real gradient does not depend on the precision (about 1), rounding residue scales
-    with it (about eps64 / eps32): below `SIGNAL_FLOOR` the outputs, or that loss, do not depend on the class; zero
-    over zero is residue. None where a pass draws random numbers: the two precisions' draws need not agree."""
+    loss (`_ModuleRecorder.loss` under ``objective``). A real gradient does not depend on the precision (about 1),
+    rounding residue scales with it (about eps64 / eps32): below `SIGNAL_FLOOR` the outputs, or that loss, do not depend
+    on the class; zero over zero is residue. None where a pass draws random numbers: the two precisions' draws need not
+    agree."""
     grads, cotangents, state = {}, None, _rng_state()
     previous = torch.get_default_dtype()     # tensors the module creates itself take each pass's precision
     try:
@@ -1945,7 +2011,7 @@ def _gradient_signal(graph, inputs, traced, roles_at, held, classes) -> dict[str
             outputs = sum(torch.where(torch.isfinite(x), x * c.to(x), 0).sum() for x, c in zip(values, cotangents))
             grads[dtype] = [dict(zip(params, torch.autograd.grad(loss, list(params.values()), retain_graph=True,
                                                                  allow_unused=True)))
-                            for loss in (outputs, recorder.loss(roles_at, 1.0))]   # a seed: compared alike
+                            for loss in (outputs, recorder.loss(roles_at, objective))]
     finally:
         torch.set_default_dtype(previous)
     out = {}
@@ -2095,7 +2161,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        gradient_scale: GradientScale | str = GradientScale.INIT,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
-                       axes: Sequence[str] | None = None) -> ModuleConformance:
+                       axes: Sequence[str] | None = None, data_law: DataLaw | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -2116,7 +2182,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     compared with. They are measured at the first step, so the default is its init reading (CLT sums, activations at
     their init sizes), which `ParamResult.eps_gradient` sizes an onset eps at; the training reading (grown
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
-    (default: all).
+    (default: all). The gradients and updates are the loss boundary's declared objective's (`_HeldObjective`; its
+    random targets uniform classes, or ``data_law``'s for a squared error); with no law declared, a stated probe's
+    (``loss``).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -2152,6 +2220,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     result = ModuleConformance()
     result.unstepped = dict(derivation.unstepped)
     result.gradient_scale = GradientScale(gradient_scale)
+    result.loss = _loss_read(derivation.graph, derivation.graph.return_inputs[0])
     compared = gradient_reading(derivation, gradient_scale)[0].params       # the eps checks' reading
     for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
@@ -2159,7 +2228,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         data, executed, unchecked, result.signal[axis] = _module_measure(
             build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
-            stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len)
+            stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len, data_law=data_law)
         result.ratios[axis] = executed_ratios
         # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs
         # do not depend on it its finding fails; where only the measured loss (their sum) cancels it, it is unmeasured
@@ -2168,8 +2237,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         dropped = {(q, name) for name in residue | cancelled for q in ("param", *CLASS_QUANTITIES, "own")}
         for q, name in dropped:
             unchecked[q, name] = ("its gradient is float rounding residue (its `signal` finding fails)" if name in residue
-                                  else "its gradient under the measured loss (the outputs' sum) is rounding residue: "
-                                       "its outputs cancel under that sum, so no slope of it is measured")
+                                  else "its gradient under the measured loss is rounding residue: that loss cancels "
+                                       "its outputs, so no slope of it is measured")
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
@@ -2576,12 +2645,13 @@ class UserModule:
     undeclared = ShippedModel.undeclared
 
     def surrogate(self) -> str | None:
-        """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the boundary's, the first returned
-        value) is not the user's: a returned value with feature axes (logits, not a loss) or none located; None: it
-        is."""
-        if found := [node for node, roles in self.traced.loss_roles.items() if "feat" in roles]:
-            return f"the module returns {found[0]} with feature axes: the backward reads a surrogate, not its loss"
-        return None if self.traced.loss_roles else "no returned value is located: the backward reads no loss"
+        """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the first returned value's declared
+        objective) is not the user's: its law undeclared or no returned value located; None: it is."""
+        if not self.traced.loss_roles:
+            return "no returned value is located: the backward reads no loss"
+        boundary = self.traced.graph.return_inputs[0]
+        return None if self.traced.graph.objectives[boundary].law is not None else \
+            f"{boundary.name}: its objective's law is undeclared: the backward reads no loss"
 
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
@@ -2650,7 +2720,8 @@ class UserModule:
             if backward:
                 roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
                 try:
-                    loss = recorder.loss(roles_at, 1.0)     # at the bases, where every reduction count is one
+                    boundary = self.traced.graph.return_inputs[0]   # at the bases: its seed is one
+                    loss = recorder.loss(roles_at, _HeldObjective(self.traced.graph, boundary, 1.0, seed))
                 except (ValueError, NotImplementedError) as error:
                     return f"no loss located on the module: {error}"
                 loss.backward()
@@ -2700,8 +2771,8 @@ class UserModule:
         return out
 
     def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None) -> GradientPass:
-        """The `GradientPass` at ``seed`` (in ``dtype``; None: as built) on the module's mean loss over its returned
-        values (`_ModuleRecorder.loss`): a use reruns the FX nodes from its inputs' to its output's
+        """The `GradientPass` at ``seed`` (in ``dtype``; None: as built) on the module's mean loss under its declared
+        objective (`_ModuleRecorder.loss`): a use reruns the FX nodes from its inputs' to its output's
         (`_ModuleRecorder.rerun`); a parameter's stored copies are the module's parameters the trace maps to it
         (`Traced.engine_name`), one per block in a stack."""
         located = {op: self._located((*op.inputs, op.output)) for op in ops}
@@ -3548,9 +3619,9 @@ def draw_targets(graph, data, logits: torch.Tensor, batch: int, seq: int) -> tor
     law = objective_law(graph, t)
     if law == "mse":
         if data is None:
-            raise ValueError("a squared error reads its targets' law: pass a DataLaw(target_rms=...)")
+            raise ValueError("a squared error reads its targets' law: pass a DataLaw(gaussian_target_rms=...)")
         data.mse_targets()
-        return torch.randn(logits.shape, dtype=logits.dtype) * data.target_rms
+        return torch.randn(logits.shape, dtype=logits.dtype) * data.gaussian_target_rms
     if law == "value":
         return None
     if law != "cross_entropy":

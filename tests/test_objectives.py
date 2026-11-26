@@ -21,7 +21,7 @@ from tensor_engine.tp.program import LimitModel
 BASE, TARGET = 4, 64
 BASE_SIZES = {"in": 8, "hidden": 8}
 MATCHED = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
-TARGETS = DataLaw(target_rms=1.0)      # a squared error's real targets
+TARGETS = DataLaw(gaussian_target_rms=1.0)      # a squared error's real targets
 
 
 class _Regressor(nn.Module):
@@ -328,18 +328,19 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     (t,) = model.graph.loss_inputs
     predicted = constants["mean"].forward[t.name][0].rms ** 2
     law = 4 / (rows * v) ** 2
-    assert constants["mean"].loss_gradient_ms == pytest.approx(law * (predicted + TARGETS.target_rms ** 2), rel=1e-12)
+    assert constants["mean"].loss_gradient_ms == pytest.approx(law * (predicted + TARGETS.gaussian_target_rms ** 2),
+                                                               rel=1e-12)
     executed, values = [], []
     for seed in range(200):
         torch.manual_seed(seed)
         (y,), _ = model(None, inputs={"x": torch.randn(rows, 1, 8, dtype=torch.float32)})
         y.retain_grad()
-        nn.functional.mse_loss(y, torch.randn(y.shape) * TARGETS.target_rms).backward()
+        nn.functional.mse_loss(y, torch.randn(y.shape) * TARGETS.gaussian_target_rms).backward()
         executed.append(y.grad.double().square().mean().item())
         values.append(y.detach().double().square().mean().item())
     # the trainer's own gradient follows the law at its executed ms(y), within four standard errors of its mean
     band = 4 * np.std(executed, ddof=1) / np.sqrt(len(executed))
-    assert abs(np.mean(executed) - law * (np.mean(values) + TARGETS.target_rms ** 2)) <= band
+    assert abs(np.mean(executed) - law * (np.mean(values) + TARGETS.gaussian_target_rms ** 2)) <= band
     ce = step_constants(_models(CROSS_ENTROPY), SGD, betas=(0.9, 0.99), batch=4)
     assert ce.law == "cross_entropy" and ce.loss_gradient_ms != pytest.approx(constants["sum"].loss_gradient_ms)
     fixed = _hand_built(Objective("mse", None, "mean", "mean"), lambda g: g.dim("out"))     # derives undeclared
@@ -353,7 +354,7 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
 def test_first_step_constants_refuse_a_law_without_derived_moments_or_targets():
     with pytest.raises(FirstStepRefused, match="under law 'value'"):
         step_constants(_models(Objective("value", "sum", "mean", "mean")), SGD, betas=(0.9, 0.99))
-    with pytest.raises(ValueError, match="declare DataLaw\\(target_rms=...\\)"):
+    with pytest.raises(ValueError, match="declare DataLaw\\(gaussian_target_rms=...\\)"):
         step_constants(_models(MSE), SGD, betas=(0.9, 0.99))
 
 
@@ -405,8 +406,8 @@ def test_kappa_refuses_a_seed_other_than_one_on_any_axis():
                        Shape({**BASE_SIZES, "classes": 4}, AxisRatios({}), {"depth": 1}))
     steps = kappa.first_steps(model, SGD, betas=(0.9, 0.99), batch=2, seq_len=1, data=DataLaw.zipf(4))
     assert steps.keys() == {"W_in", "W_out"}
-    assert all("a cross-entropy's at seed one (here law 'cross_entropy', seed L^-1)" in step.reason
-               for step in steps.values()), steps
+    assert all("a batch-mean cross-entropy's at seed one (here law 'cross_entropy', seed L^-1, batch mean)"
+               in step.reason for step in steps.values()), steps
 
 
 def test_module_conformance_measures_the_declared_reduction():
@@ -414,7 +415,70 @@ def test_module_conformance_measures_the_declared_reduction():
     measured, not the sum's n^0."""
     traced, derivation, rules = _derived(_Regressor, objective=MSE)
     checks = validate.module_conformance(_Regressor, _Regressor.example, traced, derivation, rules, SGD,
-                                         ratios=(1, 4, 16), seeds=24, gradient_scale="init")["width"]
+                                         ratios=(1, 4, 16), seeds=24, gradient_scale="init", data_law=TARGETS)["width"]
     grads = {c.name: c.engine for c in checks if c.quantity == "grad"}
     assert grads == pytest.approx({"fc1.weight": -1, "tanh": -1, "fc2.weight": -1}), grads
     assert not validate.misses(checks, validate.SMALL_SIZES)
+
+
+def test_a_module_backward_reads_its_declared_objective_and_the_probe_only_where_none_is():
+    """`UserModule.gradients` (`_ModuleRecorder.loss`): under the declared cross-entropy the boundary's gradient rows
+    sum to zero over the classes, so a uniform shift of the logits gets none and the readout's gradient sums to zero
+    over its outputs; with no law declared, the stated probe (the outputs' sum) is not centred."""
+    for objective, centred in ((CROSS_ENTROPY, True), (Objective(None, "sum", "mean", "mean"), False)):
+        traced, derivation, rules = _derived(_Regressor, objective=objective, optimizer=ADAM)
+        found = validate.UserModule(_Regressor, _Regressor.example, traced, derivation, rules).gradients(
+            [], ["fc2.weight"], 0)
+        ((_, weight),) = found.stored["fc2.weight"]
+        outputs = weight.grad.sum(0)
+        assert (outputs.abs().max() < 1e-6 * weight.grad.abs().max()) == centred, outputs
+
+
+def test_module_conformance_steps_on_the_declared_objective(monkeypatch):
+    """Every pass `module_conformance` backpropagates (the measured pass, both steps, the signal probe) reads the
+    boundary's cross-entropy (torch's, times its seed) on targets held per seed, and its result states that loss."""
+    seen, original = [], validate._HeldObjective.__call__
+
+    def spy(self, y, features, batch):
+        loss = original(self, y, features, batch)
+        torch.testing.assert_close(loss, nn.functional.cross_entropy(
+            y.reshape(-1, y.shape[-1]), self.targets.reshape(-1), reduction="sum") * self.seed)
+        seen.append((self, self.targets))
+        return loss
+    monkeypatch.setattr(validate._HeldObjective, "__call__", spy)
+    traced, derivation, rules = _derived(_Regressor, objective=CROSS_ENTROPY, optimizer=ADAM)
+    result = validate.module_conformance(_Regressor, _Regressor.example, traced, derivation, rules, ADAM,
+                                         ratios=(1, 2, 4), seeds=1, steps=2)
+    (boundary,) = derivation.graph.return_inputs
+    assert result.loss == f"{boundary.name}'s declared cross_entropy objective"
+    held = {}
+    for objective, targets in seen:         # one held objective per seed and size, alive while ``seen`` holds it
+        held.setdefault(id(objective), []).append(targets)
+    assert len(held) == 3 and all(len(passes) >= 3 and all(t is passes[0] for t in passes) for passes in held.values())
+
+
+def test_the_executors_seed_a_batch_sum():
+    """A batch sum's executed loss is B times the mean's: `finite_trace`'s gradients (`validate.mean_loss`) and
+    `LimitModel.train`'s, the factor `sde` scales a batch sum's mean gradient and noise by (SGD's lr B^-1)."""
+    x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    batch = x.shape[0]
+    finite, limit_grads = {}, {}
+    for reduction in ("mean", "sum"):
+        graph = _hand_built(Objective("mse", "sum", "mean", reduction))
+        derivation = derive_for(graph, SGD)
+        rules = parameterize(derivation, SGD)
+        targets = torch.randn(batch, 1, 32, generator=torch.Generator().manual_seed(1))
+        finite[reduction] = finite_trace(graph, derivation, rules, SGD, BASE_SIZES, {"width": 4.0},
+                                         torch.zeros(batch, 1).long(), targets, 1, inputs={"x": x.float()})["grads"][0]
+        limit = LimitModel(graph, derivation, rules, SGD, BASE_SIZES, virtual=16)
+        (t,) = graph.loss_inputs
+        shape = limit.forward(torch.zeros(batch, 1).long(), inputs={"x": x})[(t.name, 0)].shape
+        limit_grads[reduction] = limit.train(torch.zeros(batch, 1).long(), torch.zeros(shape, dtype=torch.float64), 1,
+                                             inputs={"x": x}).grads[0]
+    assert finite["sum"] and limit_grads["sum"]
+    for key, total in finite["sum"].items():
+        torch.testing.assert_close(total, batch * finite["mean"][key])
+    for key, total in limit_grads["sum"].items():
+        assert set(total.terms) == set(limit_grads["mean"][key].terms), key
+        for e, term in total.terms.items():
+            torch.testing.assert_close(term.coef, batch * limit_grads["mean"][key].terms[e].coef)

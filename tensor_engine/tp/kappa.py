@@ -210,14 +210,16 @@ def _rms(x: torch.Tensor) -> float:
 
 def _readout(graph) -> Op:
     """The loss input's producer, refused unless it is the limit readout the estimator integrates (`KAPPA_LIMIT_READOUT`):
-    one loss input, a cross-entropy at seed one (`objectives.seed`, every axis), a plain linear map of an untied
-    parameter from growing to fixed dims, the classes one fixed dim."""
+    one loss input, a cross-entropy at seed one (`objectives.seed`, every axis) meaned over the batch, a plain linear
+    map of an untied parameter from growing to fixed dims, the classes one fixed dim."""
     if len(graph.loss_inputs) != 1:
         raise LimitRefusal(f"{len(graph.loss_inputs)} loss inputs: the limit readout reads one")
     (t,) = graph.loss_inputs
-    if objective_law(graph, t) != "cross_entropy" or objective_seed(graph, t) != ONE:
-        raise LimitRefusal(f"{t.name}: the limit readout's residual and Hessian are a cross-entropy's at seed one "
-                           f"(here law {objective_law(graph, t)!r}, seed {objective_seed(graph, t)})")
+    if (objective_law(graph, t) != "cross_entropy" or objective_seed(graph, t) != ONE
+            or graph.objectives[t].batch != "mean"):
+        raise LimitRefusal(f"{t.name}: the limit readout's residual and Hessian are a batch-mean cross-entropy's at "
+                           f"seed one (here law {objective_law(graph, t)!r}, seed {objective_seed(graph, t)}, batch "
+                           f"{graph.objectives[t].batch})")
     op = t.producer
     if op is None or op.param is None or not executes_plain_linear(op):
         raise LimitRefusal(f"the loss input {t.name} is not a plain linear readout's output: the class contractions of the "

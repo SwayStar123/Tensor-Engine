@@ -58,7 +58,7 @@ from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
 from ..exponents import is_envelope
 from ..objectives import law as objective_law
-from ..objectives import seed as objective_seed
+from ..objectives import batch_scale, seed as objective_seed
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
@@ -1181,8 +1181,9 @@ class LimitModel:
                     raise LimitRefusal(f"position weights on {t.name!r} under law {law!r}: they weight cross-entropies")
                 fn = self._law_seed(law, node, base, targets, counts)
             seed = series_smooth(fn, [node.value], [None], like=[base], all_orders=True, name=f"{t.name} loss gradient")
-            # times the objective's seed (`objectives.seed`), r^e in the limit
-            seeds.append((node, seed.times(to_scalar(objective_seed(self.graph, t), self.ratios))))
+            # times the objective's seed (`objectives.seed`), r^e in the limit, and its batch reduction's factor
+            seeds.append((node, seed.times(to_scalar(objective_seed(self.graph, t), self.ratios))
+                          .scale(batch_scale(self.graph, t, self._loss_rows(node)[0]))))
             node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:
             raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
