@@ -17,6 +17,7 @@ from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.tp import kappa
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
+from tests import bands
 
 BASE, TARGET = 4, 64
 BASE_SIZES = {"in": 8, "hidden": 8}
@@ -330,17 +331,15 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     law = 4 / (rows * v) ** 2
     assert constants["mean"].loss_gradient_ms == pytest.approx(law * (predicted + TARGETS.gaussian_target_rms ** 2),
                                                                rel=1e-12)
-    executed, values = [], []
+    misses = []         # per seed: the executed gradient's ms minus the law at the executed ms(y)
     for seed in range(200):
         torch.manual_seed(seed)
         (y,), _ = model(None, inputs={"x": torch.randn(rows, 1, 8, dtype=torch.float32)})
         y.retain_grad()
         nn.functional.mse_loss(y, torch.randn(y.shape) * TARGETS.gaussian_target_rms).backward()
-        executed.append(y.grad.double().square().mean().item())
-        values.append(y.detach().double().square().mean().item())
-    # the trainer's own gradient follows the law at its executed ms(y), within four standard errors of its mean
-    band = 4 * np.std(executed, ddof=1) / np.sqrt(len(executed))
-    assert abs(np.mean(executed) - law * (np.mean(values) + TARGETS.gaussian_target_rms ** 2)) <= band
+        ms_y = y.detach().double().square().mean().item()
+        misses.append(y.grad.double().square().mean().item() - law * (ms_y + TARGETS.gaussian_target_rms ** 2))
+    assert abs(np.mean(misses)) <= bands.mean(misses)
     ce = step_constants(_models(CROSS_ENTROPY), SGD, betas=(0.9, 0.99), batch=4)
     assert ce.law == "cross_entropy" and ce.loss_gradient_ms != pytest.approx(constants["sum"].loss_gradient_ms)
     fixed = _hand_built(Objective("mse", None, "mean", "mean"), lambda g: g.dim("out"))     # derives undeclared
