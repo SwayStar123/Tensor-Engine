@@ -6,7 +6,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-26 — Decoupled decay makes tok.weight's on-event loss curvature negative; κ's b is Gauss–Newton only
 
 On the dense proxy's B = 1 replica (held id = step id, wd 0.1), the loss curvature's second-order term
-Σ_c (π_c − 1/K) f̈_c, zero in expectation without decay, is 5.0e-4 with it (n = 128–1024, flat; 1.4–1.7 × 2λa), against
+Σ_c (π_c − 1/K) f̈_c, zero in expectation without decay, is 5.0e-4 with it (paired seeds, n = 128–1024, flat; 1.46–1.67 × 2λa), against
 the Gauss–Newton b = 2.4e-5: b_loss = −4.8e-4, no quadratic optimum (`results/pro_answers/kappa_tok_jvp.md` §2). The
 real-text κ_tok = 1.03e-3 is the Gauss–Newton κ. The engine fix (b_λ = b_0 − 2λa for scale-invariant readouts) is #463's.
 

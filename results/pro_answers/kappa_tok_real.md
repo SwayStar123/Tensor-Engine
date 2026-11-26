@@ -3,8 +3,8 @@
 **Gauss-Newton kappa_tok (dense proxy, FineWeb-Edu stream, actual next tokens as held targets) = 1.03e-3 +- 5.5% (6
 batches).** b is the engine's Gauss-Newton curvature, which assumes the decay's second-order term cancels. It does not:
 on a B = 1 replica that term is 21x b and of the opposite sign at wd 0.1 (`kappa_tok_jvp.md` §2). Real batches: not
-measured; if its measured ratio to 2 lam a (1.4-1.7) carries over, the full curvature is about -0.17 to -0.21 against b =
-6.4e-4 (a projection), so the decayed loss line would have no quadratic optimum.
+measured. A projection, assuming the replica's paired ratio to 2 lam a (1.46-1.67) carries from B = 1 to B = 256 and from
+its a = 1.8e-3 to real batches' a = 0.62: the full curvature would be about -0.17 to -0.21 against b = 6.4e-4.
 Each 256 x 32 batch with 32 held rows takes 20 min and 3.2 GB on one core; the per-id route took ~4 CPU-days per held
 row.
 
