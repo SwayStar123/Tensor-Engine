@@ -474,6 +474,22 @@ def test_a_later_optimizer_reuses_the_looks_its_init_time_suspects_already_have(
     assert len(calls) == 4 + 3
 
 
+def test_a_zero_row_is_never_confirmed_on_another_optimizers_looks():
+    """Equal zero rows at init on the same seeds: each optimizer measures its own confirmation."""
+    calls = []
+
+    def zero_at_init(*args, seeds, first_seed, scale=1):
+        calls.append((seeds, scale))
+        look = _checks(0.1, seeds=seeds)
+        look["width", "forward", "z"] = Finding("forward", "z", "RMS [0.0, 0.0]", "exactly zero", True)
+        return look
+    looks = []
+    verdicts = [gate.referee(None, None, None, None, None, band=0.25, earlier=looks, look=zero_at_init)
+                for _ in range(2)]
+    assert [v.kind for v in verdicts] == ["miss", "miss"]
+    assert calls == [(gate.PILOT, 1), (gate.CONFIRM, 1)] * 2
+
+
 def _identity(spec):
     """The rewrite that changes nothing: the same spec, every parameter its own counterpart."""
     def transfer(original, rewritten):

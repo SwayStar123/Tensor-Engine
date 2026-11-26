@@ -215,7 +215,10 @@ class Looks:
 def _donor(pilot: Mapping[Key, Check], keys: list[Key], earlier: list[Looks]) -> Looks | None:
     """The earlier looks taken to hold this run's later looks: its suspects are all measured at init (before any
     step) and their pilot checks equal the earlier run's exactly. Inferred, not verified: equal slopes and standard
-    errors on the same seeds are read as the same init and the same measurement."""
+    errors on the same seeds are read as the same init and the same measurement. Never with a zero row: equal zeros
+    establish no equal init or gradients."""
+    if failed(pilot, zero=True):
+        return None
     return next((looks for looks in earlier
                  if all(k[1] not in STEPPED and looks.pilot.get(k) == pilot[k] for k in keys)), None)
 
@@ -229,7 +232,7 @@ def referee(case, traced, derivation, rules, optimizer, *, band: float = BAND, f
                     scale=scale)
 
     looks = Looks(run(PILOT, 0))
-    donor = _donor(looks.pilot, suspects(looks.pilot, band) + failed(looks.pilot, zero=True), earlier or [])
+    donor = _donor(looks.pilot, suspects(looks.pilot, band), earlier or [])
 
     def confirm():
         looks.confirm = donor.confirm if donor and donor.confirm else run(CONFIRM, PILOT)

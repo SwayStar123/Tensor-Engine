@@ -2332,9 +2332,10 @@ def confirmed(build: Callable, example: Callable, traced, derivation: Derivation
     first = options.pop("first_seed", 0)
     pilot = module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=pilot_seeds,
                                first_seed=first, **options)
+    # a `Finding` has no spread to size: a failed one fails at any seed count
     seeds = max([pilot_seeds, *(c.seeds_for(DEPARTURE, POWER, pilot.level, max_seeds) or max_seeds
-                                for checks in pilot.values() for c in checks
-                                if c.quantity in IDENTIFYING and c.undetermined is None and math.isfinite(c.se))])
+                                for checks in pilot.values() for c in checks if not isinstance(c, Finding)
+                                and c.quantity in IDENTIFYING and c.undetermined is None and math.isfinite(c.se))])
     found = module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
                                first_seed=first + pilot_seeds, **options)
     found.level = pilot.level

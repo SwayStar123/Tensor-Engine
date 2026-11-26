@@ -17,7 +17,8 @@ from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICI
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS
-from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection,
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, Finding, HeldSelection,
                                     _eps_checks, _gradient_signal, _node_positions, engine_slope, fired,
                                     module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
@@ -482,6 +483,17 @@ def test_verify_sizes_a_fresh_confirmation_from_an_independent_pilot(monkeypatch
     assert verified.result.level == level == ERROR_RATE / tests
     assert ("forward", "planted") not in quantities(verified.result["width"])
     assert "frozen family" in verified.result.unchecked["width"]["forward", "planted"]
+
+
+def test_verify_records_a_step_that_moves_nothing_as_failed_cells(monkeypatch):
+    """Its exactly zero rows are failed `Finding`s: no spread to size the held-out run by, a failure at any count."""
+    import tensor_engine.validate as validate
+    monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
+    verified = validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, max_seeds=4)
+    zeros = {(c.quantity, c.name) for c in verified.result["width"] if isinstance(c, Finding) and c.unexpected_zero}
+    assert "delta" in {q for q, _ in zeros}
+    cell = verified.cells["fc2.weight"]["lr"]["width"]
+    assert cell.status is Outcome.FAILED and "exactly zero" in cell.reason, cell
 
 
 @pytest.mark.parametrize("pilot, cap", [(1, 12), (13, 12)])
