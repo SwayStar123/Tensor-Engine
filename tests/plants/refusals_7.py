@@ -34,7 +34,7 @@ from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
 from tensor_engine.intervals import I
 from tensor_engine.model_zoo import models as M
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang import X
 from tensor_engine.score_clip import clip_plan
@@ -269,11 +269,11 @@ VALIDATE = {
 
 
 # ----- tp.kappa -------------------------------------------------------------------------------------------------------
-def _sphere_mlp(tail: str = "sphere") -> Graph:
+def _sphere_mlp(tail: str = "sphere", objective: Objective = CROSS_ENTROPY) -> Graph:
     """`tp_kappa_helpers.mlp` with its readout input on a sphere ("sphere"), a tanh ("tanh"), a pooled tanh ("pooled"),
     a zero-initialised readout ("zero"),
     a norm of a zero-initialised map ("vanishing"); or readouts that are not the limit's: two loss inputs ("two"), an
-    activation ("act"), growing classes ("growing"), two class dims ("classes")."""
+    activation ("act"), growing classes ("growing"), two class dims ("classes"); each loss under ``objective``."""
     if tail in ("sphere", "tanh"):
         return kappa_mlp(sphere=tail == "sphere")
     if tail == "zero":
@@ -283,18 +283,18 @@ def _sphere_mlp(tail: str = "sphere") -> Graph:
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
     match tail:
         case "pooled":
-            g.loss(g.linear(g.position_reduce(h, "pooled"), out, "W_out"))
+            g.loss(g.linear(g.position_reduce(h, "pooled"), out, "W_out"), objective)
         case "vanishing":
-            g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), out, "W_out"))
+            g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), out, "W_out"), objective)
         case "two":
-            g.loss(g.linear(h, out, "W_out"))
-            g.loss(g.linear(h, out, "W_aux"))
+            g.loss(g.linear(h, out, "W_out"), objective)
+            g.loss(g.linear(h, out, "W_aux"), objective)
         case "act":
-            g.loss(g.act(g.linear(h, out, "W_out"), "tanh"))
+            g.loss(g.act(g.linear(h, out, "W_out"), "tanh"), objective)
         case "growing":
-            g.loss(g.linear(h, g.dim("wide", width=1), "W_out"))
+            g.loss(g.linear(h, g.dim("wide", width=1), "W_out"), objective)
         case "classes":
-            g.loss(g.linear(h, (out, g.dim("out2")), "W_out"))
+            g.loss(g.linear(h, (out, g.dim("out2")), "W_out"), objective)
     return g
 
 
@@ -404,8 +404,9 @@ KAPPA = {
     "tensor_engine.tp.kappa:_quadratic": guards(kappa._quadratic, (torch.ones(3, 4),), [(-torch.ones(3, 4),)],
                                                 LimitRefusal),
     "tensor_engine.tp.kappa:_radial": guards(_radial, ("W_out",), [("W_h",)], LimitRefusal),
-    "tensor_engine.tp.kappa:_readout": guards(lambda tail: kappa._readout(_sphere_mlp(tail)), ("sphere",),
-                                              [("two",), ("act",), ("growing",), ("classes",)], LimitRefusal),
+    "tensor_engine.tp.kappa:_readout": guards(
+        lambda tail, objective=CROSS_ENTROPY: kappa._readout(_sphere_mlp(tail, objective)), ("sphere",),
+        [("two",), ("pooled", MSE), ("act",), ("growing",), ("classes",)], LimitRefusal),
     "tensor_engine.tp.kappa:_replica": (
         Plant(lambda: kappa._replica(_fake_line(1.0, 0.5), 0.1, False), lambda: _kappa_run("W_out"),
               raises=LimitRefusal),
