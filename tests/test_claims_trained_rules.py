@@ -36,6 +36,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.calculus import Elementwise
 
 from tensor_engine.model_zoo.models import mlp
+from tests.slope_null import SEEDS_PER_SET, Mean, fresh
 
 D = torch.float64
 ETA, EPS0, BETAS = 0.3, 0.1, (0.9, 0.99)
@@ -166,17 +167,20 @@ def _loglog_slope(widths, vals):
     return float(np.polyfit(np.log(widths), np.log(vals), 1)[0])
 
 
-def test_trained_network_readout_attains_the_spectral_gain():
-    """After real Adam steps, the readout's init matrix acting on the hidden change dh2 (a vector built by backprop
-    through W_out itself) has gain ms(W0_out dh2)/ms(dh2) ~ sd^2 n^2 (spectral), bounded by 64 sd^2 (n + n^2) (Lean:
-    `trained_opnorm_gain`); the independent prediction sd^2 n is exceeded by a factor growing like the width, while at
-    init (dh2 replaced by a fresh random vector of the same size) the ratio is O(1). Square layer: both readings agree."""
-    widths = (32, 64, 128, 256)
+def _width_slopes(widths, curves, name) -> Mean:
+    """``name``'s log-log slope in the width over as many fresh seed sets as its band needs (`slope_null.fresh`);
+    ``curves(k)``: seed set k's curves, each a value per width (the mean over the set's seeds)."""
+    return fresh(lambda k: _loglog_slope(widths, curves(k)[name]), 0.0, None)
+
+
+def _readout_curves(widths, first_seed):
+    """One seed set's curves over ``widths`` (the means over its seeds): the changes of the hidden activations and output per
+    step, and the readout's, an independent input's and the square layer's gain ratios; every seed holds the Lean bound."""
     ratio_readout, ratio_init, ratio_square = [], [], []
     change_h1, change_h2, change_f = [], [], []
     for n in widths:
         rr, ri, rs, ch1, ch2, chf = [], [], [], [], [], []
-        for seed in range(3):
+        for seed in range(first_seed, first_seed + SEEDS_PER_SET):
             net = _Net(n, seed)
             snaps = net.train(3)
             with torch.no_grad():
@@ -205,14 +209,26 @@ def test_trained_network_readout_attains_the_spectral_gain():
         ratio_readout.append(np.mean(rr))
         ratio_init.append(np.mean(ri))
         ratio_square.append(np.mean(rs))
+    return {"dh1": change_h1, "dh2": change_h2, "df": change_f, "readout": ratio_readout, "init": ratio_init,
+            "square": ratio_square}
+
+
+def test_trained_network_readout_attains_the_spectral_gain():
+    """After real Adam steps, the readout's init matrix acting on the hidden change dh2 (a vector built by backprop
+    through W_out itself) has gain ms(W0_out dh2)/ms(dh2) ~ sd^2 n^2 (spectral), bounded by 64 sd^2 (n + n^2) (Lean:
+    `trained_opnorm_gain`); the independent prediction sd^2 n is exceeded by a factor growing like the width, while at
+    init (dh2 replaced by a fresh random vector of the same size) the ratio is O(1). Square layer: both readings agree."""
+    widths = (32, 64, 128, 256)
+    curves = functools.cache(lambda k: _readout_curves(widths, SEEDS_PER_SET * k))
+    ratio_readout, ratio_square = curves(0)["readout"], curves(0)["square"]
     # the engine's exponents (Mlp2.vals) for the per-step changes: hidden activations and the output change by
     # Theta(1) per step (width^0), so ms(change) has slope 0 in the width (and the Lean upper bound is attained)
-    for name, vals in (("dh1", change_h1), ("dh2", change_h2), ("df", change_f)):
-        assert abs(_loglog_slope(widths, vals)) < 0.5, (name, vals)
+    for name in ("dh1", "dh2", "df"):
+        assert _width_slopes(widths, curves, name).conforms(0.0), name
     # the readout's trained change correlates with its own init row: gain / independent grows with the width
     assert _loglog_slope(widths, ratio_readout) > 0.5, ratio_readout
     # an input independent of W: the ratio is O(1) (chi-square(1) noise, no growth)
-    assert abs(_loglog_slope(widths, ratio_init)) < 0.6, ratio_init
+    assert _width_slopes(widths, curves, "init").conforms(0.0)
     # the square hidden layer: no growth with the width (spectral = independent exponent); ratio stays bounded
     assert _loglog_slope(widths, ratio_square) < 0.5, ratio_square
 
@@ -246,16 +262,13 @@ def test_forward_at_a_grown_base_point_is_not_the_init_forward():
     assert grown[-1] > 10 * at_init[-1]
 
 
-def test_muon_trained_network_readout_attains_the_spectral_gain():
-    """The same under Muon (`rule_model_mlp2_muon_trained`): the engine's Muon rules for mlp(depth=2), matrices updated by
-    the shipped orthogonalised direction. The readout's init matrix acting on the hidden change has the spectral gain
-    (ratio to the independent prediction grows ~ width) and respects the operator-norm bound; the per-step hidden and
-    output changes are O(1) in width (Mlp2.vals is the same for Muon)."""
-    widths = (32, 64, 128, 256)
+def _muon_curves(widths, first_seed):
+    """One seed set's Muon curves over ``widths`` (the means over its seeds): the readout's gain ratio and the hidden and
+    output changes per step; every seed holds the operator-norm bound."""
     ratio, ch2, chf = [], [], []
     for n in widths:
         rr, c2, cf = [], [], []
-        for seed in range(3):
+        for seed in range(first_seed, first_seed + SEEDS_PER_SET):
             net = _Net(n, seed, opt="muon")
             snaps = net.train(3)
             with torch.no_grad():
@@ -271,9 +284,19 @@ def test_muon_trained_network_readout_attains_the_spectral_gain():
         ratio.append(np.mean(rr))
         ch2.append(np.mean(c2))
         chf.append(np.mean(cf))
-    assert _loglog_slope(widths, ratio) > 0.5, ratio
-    assert abs(_loglog_slope(widths, ch2)) < 0.5, ch2
-    assert abs(_loglog_slope(widths, chf)) < 0.5, chf
+    return {"ratio": ratio, "dh2": ch2, "df": chf}
+
+
+def test_muon_trained_network_readout_attains_the_spectral_gain():
+    """The same under Muon (`rule_model_mlp2_muon_trained`): the engine's Muon rules for mlp(depth=2), matrices updated by
+    the shipped orthogonalised direction. The readout's init matrix acting on the hidden change has the spectral gain
+    (ratio to the independent prediction grows ~ width) and respects the operator-norm bound; the per-step hidden and
+    output changes are O(1) in width (Mlp2.vals is the same for Muon)."""
+    widths = (32, 64, 128, 256)
+    curves = functools.cache(lambda k: _muon_curves(widths, SEEDS_PER_SET * k))
+    assert _loglog_slope(widths, curves(0)["ratio"]) > 0.5, curves(0)["ratio"]
+    assert _width_slopes(widths, curves, "dh2").conforms(0.0)
+    assert _width_slopes(widths, curves, "df").conforms(0.0)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -335,26 +358,20 @@ def test_witness_closed_form_gradient_is_the_backprop_gradient():
             assert all(float(g.abs().max()) > 0 for g in w.closed_form_grads())      # a nonzero gradient
 
 
-def test_witness_adam_history_scales_and_frozen_gradient():
-    """`histAdamE`: t steps of the shipped Adam direction on the frozen gradient, eta = c (W_in), c/N (W_h1, W_out). On a
-    constant gradient the executed direction is g / (|g| + eps) at every count (`adamDir_const`); the steps are bounded
-    by eta (adamBound), nonzero, and change the activations at the engine's scales (Theta(1) per step, `Mlp2.vals`)."""
-    c, eps, betas = 0.3, 1e-3, (0.9, 0.99)
-    w = _Witness.random(16, 0)
-    g = w.closed_form_grads()[0]
-    state = {}
-    for count in range(1, 6):
-        u = Elementwise().execute(g, state, count, betas, eps)
-        assert torch.allclose(u, g / (g.abs() + eps), atol=1e-12)
-    widths = (32, 64, 128, 256, 512)
+def _witness_adam_curves(widths, first_seed, c, eps, betas):
+    """One seed set's curves over ``widths`` (the means over its seeds) of the changes of the hidden activations and output
+    after one Adam step on the frozen gradient, its epsilon ``eps`` times the gradient's rms (epsilon tracks the quantity
+    it is added to: a fixed one passes W_in's ~1/N gradient near N = 1 / eps and shrinks the step); every seed's steps
+    are bounded by eta and nonzero."""
     d1, d2, df = [], [], []
     for N in widths:
         a, b, e = [], [], []
-        for seed in range(3):
+        for seed in range(first_seed, first_seed + SEEDS_PER_SET):
             w = _Witness.random(N, seed)
             grads = w.closed_form_grads()
             etas = (c, c / N, c / N)
-            W1 = [W - eta * Elementwise().execute(g_, {}, 1, betas, eps) for W, eta, g_ in zip(w.W, etas, grads)]
+            W1 = [W - eta * Elementwise().execute(g_, {}, 1, betas, eps * _ms(g_) ** 0.5)
+                  for W, eta, g_ in zip(w.W, etas, grads)]
             f0, _, h1_0, _, h2_0 = w.forward(w.W)
             f1, _, h1_1, _, h2_1 = w.forward(W1)
             a.append(_ms(h1_1 - h1_0))
@@ -366,24 +383,37 @@ def test_witness_adam_history_scales_and_frozen_gradient():
         d1.append(np.mean(a))
         d2.append(np.mean(b))
         df.append(np.mean(e))
-    for name, vals in (("dh1", d1), ("dh2", d2), ("df", df)):
-        assert abs(_loglog_slope(widths, vals)) < 0.6, (name, vals)               # Theta(1): width^0 (Mlp2.vals)
+    return {"dh1": d1, "dh2": d2, "df": df}
 
 
-def test_witness_muon_history_scales():
-    """`histMuonE`: plain Muon on the frozen gradient matrices, eta = c sqrt(N) (W_in), c (W_h1), c / sqrt(N) (W_out).
-    The executed direction has operator norm <= 1.21 and entries <= 1.21; the flat entry scale (1.21 eta)^2 min(n, m)/(m n)
-    bounds ms(step) (`upper_muon1/2/3`: the scales the theorem needs); W_in and W_out saturate it (their gradient is
-    rank 1 and so is the direction), while W_h1's gradient (a single input, a single output: rank 1) falls below the
-    model's full-rank scale by ~1/width. The activations change by O(1) per step."""
-    c = 0.3
-    widths = (32, 64, 128, 256)
+def test_witness_adam_history_scales_and_frozen_gradient():
+    """`histAdamE`: t steps of the shipped Adam direction on the frozen gradient, eta = c (W_in), c/N (W_h1, W_out). On a
+    constant gradient the executed direction is g / (|g| + eps) at every count (`adamDir_const`); the steps are bounded
+    by eta (adamBound), nonzero, and change the activations at the engine's scales (Theta(1) per step, `Mlp2.vals`). The
+    width curves scale epsilon with the gradient's rms (`_witness_adam_curves`), unlike `histAdamE`'s fixed epsilon."""
+    c, eps, betas = 0.3, 1e-3, (0.9, 0.99)
+    w = _Witness.random(16, 0)
+    g = w.closed_form_grads()[0]
+    state = {}
+    for count in range(1, 6):
+        u = Elementwise().execute(g, state, count, betas, eps)
+        assert torch.allclose(u, g / (g.abs() + eps), atol=1e-12)
+    widths = (32, 64, 128, 256, 512)
+    curves = functools.cache(lambda k: _witness_adam_curves(widths, SEEDS_PER_SET * k, c, eps, betas))
+    for name in ("dh1", "dh2", "df"):
+        assert _width_slopes(widths, curves, name).conforms(0.0), name               # Theta(1): width^0 (Mlp2.vals)
+
+
+def _witness_muon_curves(widths, first_seed, c):
+    """One seed set's curves over ``widths`` (the means over its seeds) of the three layers' step-to-bound ratios and of the
+    changes of the second hidden layer and output after one Muon step on the frozen gradients; every seed's steps hold the
+    bounds."""
     ratio = {0: [], 1: [], 2: []}
     d2, df = [], []
     for N in widths:
         rs = ([], [], [])
         b, e = [], []
-        for seed in range(3):
+        for seed in range(first_seed, first_seed + SEEDS_PER_SET):
             w = _Witness.random(N, seed)
             etas = (c * math.sqrt(N), c, c / math.sqrt(N))
             steps = [-eta * orthogonalise(g_, 5, 1e-7) for eta, g_ in zip(etas, w.closed_form_grads())]
@@ -403,10 +433,23 @@ def test_witness_muon_history_scales():
             ratio[k].append(np.mean(rs[k]))
         d2.append(np.mean(b))
         df.append(np.mean(e))
+    return {"ratio": ratio, "dh2": d2, "df": df}
+
+
+def test_witness_muon_history_scales():
+    """`histMuonE`: plain Muon on the frozen gradient matrices, eta = c sqrt(N) (W_in), c (W_h1), c / sqrt(N) (W_out).
+    The executed direction has operator norm <= 1.21 and entries <= 1.21; the flat entry scale (1.21 eta)^2 min(n, m)/(m n)
+    bounds ms(step) (`upper_muon1/2/3`: the scales the theorem needs); W_in and W_out saturate it (their gradient is
+    rank 1 and so is the direction), while W_h1's gradient (a single input, a single output: rank 1) falls below the
+    model's full-rank scale by ~1/width. The activations change by O(1) per step."""
+    c = 0.3
+    widths = (32, 64, 128, 256)
+    curves = functools.cache(lambda k: _witness_muon_curves(widths, SEEDS_PER_SET * k, c))
+    ratio = curves(0)["ratio"]
     assert min(ratio[0]) > 0.3 and min(ratio[2]) > 0.3, ratio                  # W_in, W_out: saturated (band 0.68 .. 1.21)
     assert -1.4 < _loglog_slope(widths, ratio[1]) < -0.6, ratio[1]              # W_h1: rank-1 gradient, ~1/width
-    assert abs(_loglog_slope(widths, d2)) < 0.8, d2
-    assert abs(_loglog_slope(widths, df)) < 0.8, df
+    assert _width_slopes(widths, curves, "dh2").conforms(0.0)
+    assert _width_slopes(widths, curves, "df").conforms(0.0)
 
 
 def test_witness_steps_are_nonzero_and_depend_on_the_readout_init():

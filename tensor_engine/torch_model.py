@@ -39,7 +39,7 @@ from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
-from .provenance import coherent_at_init, correlated_operands, init_provenance
+from .provenance import coherent_at_init, correlated_operands, init_provenance, zero_mean
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales
 from .torch_bridge import param_groups as bridge_param_groups
@@ -69,7 +69,7 @@ class Shape:
     def size(self, graph: Graph, dim_name: str) -> int:
         d = graph.dims[dim_name]
         d.validate_extent(self.base[dim_name])
-        return max(1, round(self.base[dim_name] * d.size.value(self.ratios)))
+        return max(1, d.size.count(self.ratios, self.base[dim_name]))
 
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
@@ -80,7 +80,7 @@ class Shape:
         ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
         start = graph.tensors[stream].producer
         depth = of(start).stream_depth(start)
-        return max(1, round(self.base_blocks(stream) * depth.value(self.ratios)))
+        return max(1, depth.count(self.ratios, self.base_blocks(stream)))
 
     def base_blocks(self, stream: str) -> int:
         if stream not in self.base_depth:
@@ -205,7 +205,12 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           init_growth=self.init_growth, zero_mean=self._zero_mean)
+
+    def _zero_mean(self, name: str) -> bool:
+        """Whether tensor ``name``'s entries have mean zero at init, by the derivation's parities
+        (`provenance.zero_mean`)."""
+        return zero_mean(name, init_provenance(self.graph, self.derivation_init))
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer

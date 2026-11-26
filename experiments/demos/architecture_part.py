@@ -67,10 +67,10 @@ def proxy(variant):
 
 def _parts(name, configure):
     a, b = configs = [configure(variant) for variant in plan.PAIRS[name]]
-    if (a.betas, a.batch_seqs, a.seq) != (b.betas, b.batch_seqs, b.seq):
-        raise ValueError(f"{name}: A and B differ in betas, batch or sequence")
+    if (a.betas, a.batch_seqs, a.seq, run(a)) != (b.betas, b.batch_seqs, b.seq, run(b)):
+        raise ValueError(f"{name}: A and B differ in betas, batch, sequence, eps or weight decay")
     models = [graph_model(cfg) for cfg in configs]
-    part = architecture_part(*models, ADAM, betas=tuple(b.betas), batch=KAPPA_BATCH, seq_len=b.seq,
+    part = architecture_part(*models, ADAM, betas=tuple(b.betas), batch=KAPPA_BATCH, seq_len=b.seq, run=run(b),
                              data=data_law(models[1]), kappa=False)
     return configs, models, part
 
@@ -91,11 +91,11 @@ def refusal(cfg):
 
 
 def _estimate(found):
-    """A match's κ_g/κ_h estimate at full precision (the tolerance reads it) with its standard error, or why it is
-    undetermined."""
+    """A match's κ_g/κ_h estimate at full precision (the tolerance reads it) with its standard error and estimated
+    rounding, or why it is undetermined."""
     if isinstance(found, Undetermined):
-        return {"ratio": None, "ratio_se": None, "ratio_why": found.reason}
-    return {"ratio": found.value, "ratio_se": found.se, "ratio_why": None}
+        return {"ratio": None, "ratio_se": None, "ratio_rounding": None, "ratio_why": found.reason}
+    return {"ratio": found.value, "ratio_se": found.se, "ratio_rounding": found.rounding, "ratio_why": None}
 
 
 def _exposure(model, group):

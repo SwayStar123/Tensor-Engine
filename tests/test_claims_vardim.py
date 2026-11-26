@@ -7,7 +7,6 @@ Both ordinary matrices and broadcast stacks with growing heads are covered.
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 import pytest
 import torch
@@ -16,13 +15,17 @@ from tensor_engine import Graph, SGD, derive_for, parameterize
 from tensor_engine import torch_ops
 from tensor_engine.claims import AXIOMS_DIR, GENERATED_DIR, AREAS, axioms_lean, generated_lean
 from tensor_engine.claims import vardim
+from tensor_engine.parameterization import MultiplierFree
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.series import Series
+from tests import bands
 from tests.cached import cache, copied
 
 
 pytestmark = pytest.mark.usefixtures("one_thread")
+
+GAUGE = MultiplierFree()
 
 
 def test_registered_claims_and_generated_statements_are_current():
@@ -59,7 +62,7 @@ def test_transpose_reuse_exact_mse_for_unrelated_dimensions(n, m):
         output = (weights.transpose(1, 2) @ hidden.unsqueeze(-1)).squeeze(-1) / math.sqrt(m)
         errors.extend((output.mean(-1) - n / m).square().tolist())
     # mean(z) = chi²(n)/m. Var((mean(z)-n/m)²) = (8n²+48n)/m⁴.
-    tolerance = 4 * math.sqrt((8 * n * n + 48 * n) / (m ** 4 * len(errors)))
+    tolerance = bands.gaussian_mean(len(errors), math.sqrt((8 * n * n + 48 * n) / m ** 4))
     assert sum(errors) / len(errors) == pytest.approx(2 * n / m ** 2, abs=tolerance)
 
 
@@ -73,7 +76,7 @@ def test_nonconstant_rectangular_rademacher_transpose_witness():
         output = (weights.transpose(1, 2) @ hidden.unsqueeze(-1)).squeeze(-1) / math.sqrt(m)
         assert hidden.var() > 0.5
         errors.extend((output.mean(-1) - d).tolist())
-    tolerance = 4 * math.sqrt(2 * d * (m - 1) / (m ** 2 * len(errors)))
+    tolerance = bands.gaussian_mean(len(errors), math.sqrt(2 * d * (m - 1) / m ** 2))
     assert sum(errors) / len(errors) == pytest.approx(0, abs=tolerance)
 
 
@@ -97,7 +100,7 @@ def _graph(expansion=None, *, heads=None, head_dim=None):
     out = graph.linear(post, width, "down")
     graph.loss(graph.linear(out, classes, "readout"))
     derivation = derive_for(graph, SGD)
-    return graph, base, derivation, parameterize(derivation, SGD)
+    return graph, base, derivation, parameterize(derivation, SGD, GAUGE)
 
 
 CASES = [pytest.param({"expansion": d}, id=f"mlp-{d}") for d in (1, 2, 4, 7)] + [
@@ -118,8 +121,10 @@ def test_rectangular_graph_fanin_and_dimension_ratios(case):
     for name, expected_ratio in (("up", ratio), ("down", 1 / ratio)):
         matrix = limit.params[f"{name}__0"]
         assert isinstance(matrix, GrownMatrix)
-        assert rules[name].init_std.get("width") == Fraction(-1, 2)
-        assert rules[name].multiplier.get("width") == 0
+        result = derivation.params[name]
+        multiplier = GAUGE.multiplier(result)
+        assert rules[name].multiplier == multiplier
+        assert rules[name].init_std == result.sigma - multiplier
         assert matrix.scale.coef == pytest.approx(1)
         assert matrix.scale.exp == 0
         assert matrix.gauss.rho == pytest.approx(expected_ratio)
@@ -189,7 +194,7 @@ def test_rectangular_relu_energy_matches_tp_and_executed_graph(case):
     # If A = mean(relu(N(0,1))²), E A = 1/2 and Var A = 5/(4 n_hidden).
     # Conditional output energy is A * chi²(n_out)/n_out, with an independent chi².
     variance = 1 / (2 * n_out) + 5 / (4 * n_hidden) + 5 / (2 * n_out * n_hidden)
-    tolerance = 4 * math.sqrt(variance / len(energies))
+    tolerance = bands.gaussian_mean(len(energies), math.sqrt(variance), tests=2)
     assert sum(finite_energies) / len(energies) == pytest.approx(0.5, abs=tolerance)
     assert sum(limit_energies) / len(energies) == pytest.approx(0.5, abs=tolerance)
 
@@ -202,7 +207,7 @@ def test_rectangular_relu_down_transpose_cotangent_matches_vardim(case):
     expansion = n_hidden / n_out
     # B has entry variance 1/n_hidden; Bᵀ1 has independent N(0, 1/expansion) entries.
     variance = 2 / (expansion ** 2 * n_hidden)
-    tolerance = 4 * math.sqrt(variance / len(energies))
+    tolerance = bands.gaussian_mean(len(energies), math.sqrt(variance), tests=2)
     assert sum(finite_energies) / len(energies) == pytest.approx(1 / expansion, abs=tolerance)
     assert sum(limit_energies) / len(energies) == pytest.approx(1 / expansion, abs=tolerance)
 
@@ -220,5 +225,5 @@ def test_nonlinear_silu_rademacher_transpose_witness(d):
         output = (weights.transpose(1, 2) @ activated.unsqueeze(-1)).squeeze(-1) / math.sqrt(m)
         means.extend(output.mean(-1).tolist())
     # Symmetry gives E[Z SiLU(Z)]=1/2 even at finite m. E[Z⁴]≤3 bounds Var(mean)≤3d/m.
-    tolerance = 4 * math.sqrt(3 * d / (m * len(means)))
+    tolerance = bands.gaussian_mean(len(means), math.sqrt(3 * d / m))
     assert sum(means) / len(means) == pytest.approx(d / 2, abs=tolerance)

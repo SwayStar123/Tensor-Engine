@@ -38,6 +38,7 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
+from tests import bands
 from tests import references as ref
 
 
@@ -207,10 +208,13 @@ def test_crossing_and_missing_ranges_are_undetermined():
 
 
 def test_fractional_power_corner_is_a_dominance_boundary():
-    fractional_boundary = TrainingScale(
-        Mono.of(batch="1/3"), axis_ranges=(("batch", 1, 1000),), mean_noise_ratio=0.1
-    )._dominant("x", Mono())
-    assert fractional_boundary == (None, "x: A and noise meet at a boundary of the stated axis ranges")
+    """1/10 1000^(1/3) = 1 exactly: a boundary; the float 0.1 is 1/10 + 5.6e-18, so its corner is past 1 and the
+    regimes cross inside the range (decided exactly, no log tolerance)."""
+    def dominant(ratio):
+        return TrainingScale(Mono.of(batch="1/3"), axis_ranges=(("batch", 1, 1000),),
+                             mean_noise_ratio=ratio)._dominant("x", Mono())
+    assert dominant(Fraction(1, 10)) == (None, "x: A and noise meet at a boundary of the stated axis ranges")
+    assert dominant(0.1) == (None, "x: A and noise cross inside the stated axis ranges")
 
 
 def test_dominance_uses_the_stated_relative_constant():
@@ -867,7 +871,7 @@ def test_innovations_exclude_a_skewed_stationary_response():
 
 
 DAMPED = [Elementwise(), Elementwise(power=2), Elementwise(moment="block"), Elementwise(power=2, moment="factored"),
-          Kronecker(0.25, 0.25), Kronecker(0.5, 0.5), Rotated(True, True), AdEMAMix(), Corrected()]
+          Kronecker("1/4", "1/4"), Kronecker("1/2", "1/2"), Rotated(True, True), AdEMAMix(), Corrected()]
 
 
 def _damped_records(transform):
@@ -1204,25 +1208,29 @@ DECLARED = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
 def test_first_moment_step_rms_executed(data, extra, power, mean, one_thread):
     # the shipped `execute` of the transform, run for the k = D/B steps of each (B, D) on gradients of mean `mean` D^-1/2 plus
     # noise of variance 1/B, first clock 1 - beta1 = (B/D)^power (0.1 when fixed). Its last step over lr is the
-    # transform output, whose exponent is update - lr. Tolerance 10%: the factor (1 + beta^k)/(1 - beta^k) moves the RMS
-    # by about 3.5% between k = 32 and 512 at beta = 0.9, 1/(1 + beta) by at most 4%, v's spread sqrt(2/k) biases
-    # 1/sqrt(v) by about (3/4)/k <= 2.5%, and N = 4000 coordinates give about 1% per point. Adam's beta2 is 1 - 1e-6,
-    # not the declared clock: any beta2 with k (1 - beta2) <= 1 keeps v at the mean of g^2, the scale b
+    # transform output, whose exponent is update - lr. Tolerance: the finite-k biases, all in one direction (the factor
+    # (1 + beta^k)/(1 - beta^k) moves the RMS by about 3.5% between k = 32 and 512 at beta = 0.9, 1/(1 + beta) by at
+    # most 4%, v's spread sqrt(2/k) biases 1/sqrt(v) by about (3/4)/k <= 2.5%), plus the sampling band of a ratio of two
+    # RMS over N coordinates (a Gaussian second moment's, halved, at most: each RMS is read to sqrt(2/N)/2 relative).
+    # Adam's beta2 is 1 - 1e-6, not the declared clock: any beta2 with k (1 - beta2) <= 1 keeps v at the mean of g^2,
+    # the scale b
     exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=mean,
                                         **extra))
     output = exps.update - exps.lr
     gen = torch.Generator().manual_seed(7)
-    rms = []
+    coordinates, rms = 40_000, []
     for batch, tokens in POINTS:
         transform = data.transform if isinstance(data, TransformRuleData) else data
         betas, state = (0.9 if power == 0 else 1 - (batch / tokens) ** float(power), 1 - 1e-6), {}
         for t in range(1, tokens // batch + 1):
-            g = mean / tokens ** 0.5 + torch.randn(4000, generator=gen, dtype=torch.float64) / batch ** 0.5
+            g = mean / tokens ** 0.5 + torch.randn(coordinates, generator=gen, dtype=torch.float64) / batch ** 0.5
             out = transform.execute(g, state, t, betas, 1e-12)
         rms.append(out.square().mean().sqrt().item())
+    bias = 0.035 + 0.04 + 0.025
+    sampling = math.sqrt(2) * bands.second_moment_rel(coordinates, 3, tests=len(POINTS) - 1) / 2
     for (batch, tokens), measured in zip(POINTS[1:], rms[1:]):
         predicted = output.value({"batch": batch / POINTS[0][0], "tokens": tokens / POINTS[0][1]})
-        assert measured / rms[0] == pytest.approx(predicted, rel=0.1), (batch, tokens)
+        assert measured / rms[0] == pytest.approx(predicted, rel=bias + sampling), (batch, tokens)
 
 
 def _heavy_ball_run(batch, tokens, init, base_weight_decay=None, ungained=False):

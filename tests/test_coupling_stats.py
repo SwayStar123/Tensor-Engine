@@ -7,6 +7,7 @@ from scipy import stats
 from experiments import coupling_stats as cs
 from experiments import verdicts
 from experiments.release import coord, seeds
+from tests import bands
 
 RATIOS = (1.0, 1.25, 1.5, 1.75, 2.0)
 R = np.asarray(RATIOS)
@@ -14,7 +15,6 @@ LAW = 1 + 2 / R**2    # RMS^2 = a + b r^-2: e 0, power 2, one drop of 1
 EXPONENTS = [0.0, -2.0]
 LEVEL = 0.05
 REPS = 2000
-MC = 3 * math.sqrt(LEVEL * (1 - LEVEL) / REPS)    # three Monte Carlo se of a rate at the nominal level
 AXIS = [8.0, 9.0, 10.0, 11.0]    # log2 widths 256..2048
 OFFSETS = [0.0, 0.25, -0.25, 0.5]
 TAU = 0.125
@@ -62,7 +62,7 @@ def test_low_side_t_holds_its_level_under_coupling():
         rms = np.sqrt(2 / R**2 * (1 + rng.multivariate_normal(np.zeros(5), ar1(0.9, 0.03, 5), size=6)))
         fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, rms)
         passes += fit["a"] / fit["se"] >= threshold
-    assert abs(passes / REPS - LEVEL) <= MC
+    assert abs(passes / REPS - LEVEL) <= bands.proportion(REPS, LEVEL)
 
 
 @pytest.mark.parametrize("sigma, slope, seed", [(ar1(0.9, 0.05, 4), TAU, 7), (ar1(0.9, 0.05, 4), -TAU, 9),
@@ -70,7 +70,7 @@ def test_low_side_t_holds_its_level_under_coupling():
 def test_drift_per_seed_tost_holds_its_level_on_smooth_and_rough_noise(sigma, slope, seed):
     """The per-seed slope's t is exact at any covariance across widths: its rate at the tolerance is the level."""
     rates = cs.drift_rates(sigma, AXIS, OFFSETS, slope, TAU, 8, LEVEL, REPS, np.random.default_rng(seed))
-    assert abs(rates["per_seed"][0] - LEVEL) <= MC
+    assert abs(rates["per_seed"][0] - LEVEL) <= bands.proportion(REPS, LEVEL)
 
 
 def test_t_count_is_the_power_crossing():
@@ -164,12 +164,12 @@ def _draw(rng, slope, n, curvature_sd=0.3):
 def test_the_plug_in_derivative_tost_is_liberal_at_a_noisy_curvature(slope):
     """At a true drift ±τ the derivative TOST divides by the seed-mean curvature, so its noise (sd 0.3 / √12 of κ = 2)
     costs level."""
-    reps = 4000    # the excess is small: this many draws to detect it at three Monte Carlo se
+    reps = 4000    # the excess is small: this many draws to detect it beyond the rate's band
     derivative = 0
     rng = np.random.default_rng(16)
     for _ in range(reps):
         derivative += cs.derivative_drift(*_draw(rng, slope, 12), Z, TAU, LEVEL)["fixed"]
-    assert derivative / reps > LEVEL + 3 * math.sqrt(LEVEL * (1 - LEVEL) / reps)
+    assert derivative / reps > LEVEL + bands.proportion(reps, LEVEL)
 
 
 @pytest.mark.parametrize("slope", [TAU, -TAU])
@@ -177,7 +177,7 @@ def test_derivative_tost_holds_level_at_a_precise_curvature(slope):
     """Curvature sd 0.05 / √12 of κ = 2: κ̂ ≈ κ, so U's t is (nearly) exact and holds its level at ±τ."""
     rng = np.random.default_rng(17)
     hits = sum(cs.derivative_drift(*_draw(rng, slope, 12, 0.05), Z, TAU, LEVEL)["fixed"] for _ in range(REPS))
-    assert abs(hits / REPS - LEVEL) <= MC
+    assert abs(hits / REPS - LEVEL) <= bands.proportion(REPS, LEVEL)
 
 
 def test_derivative_variance_is_eq_66():
@@ -188,7 +188,7 @@ def test_derivative_variance_is_eq_66():
     seeds = 20000
     test = cs.derivative_drift(*_draw(np.random.default_rng(18), 0.0, seeds, 0.05), Z, TAU, LEVEL)
     assert abs(test["variance"] - predicted) <= 4 * predicted * math.sqrt(2 / (seeds - 1)) + 1e-4 * predicted
-    assert abs(test["slope"]) <= 4 * math.sqrt(predicted / seeds)
+    assert abs(test["slope"]) <= bands.gaussian_mean(seeds, math.sqrt(predicted), tests=2)
 
 
 def test_derivative_count_is_the_exact_t_form_of_eq_67():

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 
+from .. import certified
 from ..errors import DerivationError
 from ..exponents import Mono, Scale, is_mono
 from ..sde import Undetermined
@@ -32,13 +34,15 @@ class Quantity:
         return self.base * self.exponent.value(ratios)
 
     def crossing(self, threshold: float, axis: str, base_size: float) -> float | None:
-        """The size along ``axis`` (other axes at their base) where the quantity reaches ``threshold``; None when it
-        does not scale along ``axis``, is open along it, is piecewise, or no base value was supplied."""
+        """The size along ``axis`` (other axes at their base) where the quantity reaches ``threshold``, rounded down
+        (`certified.bound`: a float size compares with it exactly); None when it does not scale along ``axis``, is
+        open along it, is piecewise, or no base value was supplied."""
         power = self.exponent.get(axis)
         if (self.base is None or power == 0 or not is_mono(self.exponent)
                 or (self.open and axis in self.open.axes)):
             return None
-        return base_size * (threshold / self.base) ** (1 / float(power))
+        return certified.bound([(Fraction(base_size), Fraction(1)),
+                                (Fraction(threshold) / Fraction(self.base), 1 / Fraction(power))], False)
 
 
 def monomial(scale: Scale | Undetermined, what: str) -> Mono | Undetermined:

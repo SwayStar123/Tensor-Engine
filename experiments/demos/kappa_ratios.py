@@ -10,6 +10,7 @@ Writes results/kappa_ratios/<variant>.json (gitignored) and prints the table.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pickle
 import subprocess
@@ -49,19 +50,21 @@ def _config(name: str, vocab: int | None):
     return cfg if vocab is None else replace(cfg, vocab=vocab)
 
 
-def _path(name: str, replicas: int, virtual: int, vocab: int | None, group: str) -> Path:
-    return OUT / "steps" / f"{name}-{replicas}-{virtual}{'' if vocab is None else f'-{vocab}'}-{group}.pkl"
+def _path(name: str, replicas: int, virtual: int, vocab: int | None, group: str, cfg, model) -> Path:
+    """The kept step's file, keyed by the law it ran (the run's eps and decay, the model's base init)."""
+    law = hashlib.sha256(repr((architecture_part.run(cfg), sorted(model.base_init.items()))).encode()).hexdigest()[:12]
+    return OUT / "steps" / f"{name}-{replicas}-{virtual}{'' if vocab is None else f'-{vocab}'}-{law}-{group}.pkl"
 
 
 def _steps(name: str, replicas: int, virtual: int, vocab: int | None, only=()) -> dict:
     """{group: its `FirstStep` or why undetermined}, each group run in its own process (a run's limit models are
     not all released between groups) and kept under `OUT` / steps."""
     cfg = _config(name, vocab)
-    found = {}
-    for group in groups(architecture_part.graph_model(cfg), cfg):
+    found, model = {}, architecture_part.graph_model(cfg)
+    for group in groups(model, cfg):
         if only and not group.startswith(tuple(only)):
             continue
-        path = _path(name, replicas, virtual, vocab, group)
+        path = _path(name, replicas, virtual, vocab, group, cfg, model)
         if not path.exists():
             subprocess.run([sys.executable, "-m", "experiments.demos.kappa_ratios", "--one", name, group,
                             "--replicas", str(replicas), "--virtual", str(virtual),
@@ -76,7 +79,7 @@ def _one(name: str, group: str, replicas: int, virtual: int, vocab: int | None) 
     (found,) = first_steps(model, ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq,
                            data=architecture_part.data_law(model), run=architecture_part.run(cfg), replicas=replicas,
                            virtual=virtual, groups={group}).values()
-    path = _path(name, replicas, virtual, vocab, group)
+    path = _path(name, replicas, virtual, vocab, group, cfg, model)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(pickle.dumps(found))
 

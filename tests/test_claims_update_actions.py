@@ -30,9 +30,11 @@ from tensor_engine.claims import (ADAM_ACTIONS, ADAM_DIRECTION_BOUND, BOUNDED_MA
 from tensor_engine.exponents import ONE
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.torch_optim import EngineOptimizer
+from tests import bands
 from tensor_engine.calculus import Elementwise, Identity
 
 D = torch.float64
+ROUNDOFF = np.finfo(np.float64).eps
 
 
 # ----- Python transcriptions of the Lean definitions (Proofs/UpdateActions/Adam.lean, Sgd.lean) ----------------------
@@ -168,7 +170,8 @@ def test_adam_sharp_bound_and_the_duration_finding():
             for s in _sequences(rng, 40):
                 for t in (1, 2, 5, 40):
                     if np.any(s[:t]):
-                        assert abs(adam_dir(b1, b2, eps, s, t)) <= adam_cs(b1, b2, t) * (1 + 1e-12)
+                        # rounding: both moments are t three-flop steps, then the sqrt, two divisions and the bound's own sum
+                        assert abs(adam_dir(b1, b2, eps, s, t)) <= adam_cs(b1, b2, t) * (1 + 10 * (t + 1) * ROUNDOFF)
     assert adam_cs(0.8, 0.5, 1) == pytest.approx(1.0)               # S_1 = 1
     for b in (0.5, 0.9, 0.999):                                      # b1 = b2: S_t = 1, attained by a constant gradient
         for t in (1, 3, 20):
@@ -381,7 +384,8 @@ def test_sign_row_action_against_the_gaussian_sign_model(P):
     empirical = float((sums ** 2).mean())                       # E (sum_j W_j x_j)^2
     mu2 = 2 / math.pi / P                                       # mu^2 = (2/pi) c^2 / (c^2 + v)
     exact = n ** 2 * mu2 + n * (1 - mu2)                        # claims.SIGN_UPDATE_COHERENCE
-    assert empirical == pytest.approx(exact, rel=0.05)
+    band = bands.mean_rel(sums ** 2, exact)                     # rows are independent
+    assert empirical == pytest.approx(exact, rel=band)
     # sign_row_action's hypotheses with b = 1: the coherence per coordinate, measured, and its conclusion
     ex2 = float((x ** 2).mean(0).sum())                         # sum_j E x_j^2
     coh = np.max((x * W).mean(0) ** 2 / (x ** 2).mean(0))       # max_j (E W_j x_j)^2 / E x_j^2  =: 1/P'
@@ -399,11 +403,13 @@ def test_sign_gaussian_model_is_a_case_of_the_coherence_lemma(c, v):
     n, rows = 48, 30000
     x = rng.standard_normal((rows, n))
     W = np.sign(c * x + rng.standard_normal((rows, n)) * math.sqrt(v))
-    empirical = float(((W * x).sum(1) ** 2).mean())
+    rows_sq = (W * x).sum(1) ** 2                                 # one per independent row
+    empirical = float(rows_sq.mean())
     P = math.pi / 2 * (c ** 2 + v) / c ** 2
     assert empirical <= (1 + n / P) * n * 1.02                    # sign_gaussian_row_action (b = 1)
     mu2 = 2 / math.pi * c ** 2 / (c ** 2 + v)                     # claims.SIGN_UPDATE_COHERENCE's exact value
-    assert empirical == pytest.approx(n ** 2 * mu2 + n * (1 - mu2), rel=0.05)
+    exact = n ** 2 * mu2 + n * (1 - mu2)
+    assert empirical == pytest.approx(exact, rel=bands.mean_rel(rows_sq, exact))
     assert mu2 == pytest.approx(1 / P)                            # (E W x)^2 / E x^2 = 1 / P exactly
 
 
@@ -453,15 +459,8 @@ def test_flat_product_does_not_depend_on_the_rank(rank, fi, fo):
     o = Orthogonal(rank=rank)
     entry = o.entry(ONE, fi, fo)
     gains = rules.update_gains(fi, fo, "flat", rank=o.cap)
-    entries = entry.terms if hasattr(entry, "terms") else (entry,)
     # the entry is the min over the readings (an Envelope when the rank cap is unordered with the fans); the gain's
     # terms are the max: pair each reading with its own gain
-    assert len(gains) >= 1
-    target = (fi - fo) / 2
-    cap = o.cap
-    full = fi.min(fo)
-    ranks = [full] if cap is None else ([cap] if cap.le(full) else [full] if full.le(cap) else [full, cap])
-    for r in ranks:
-        e = (r - fi - fo) / 2
-        g = fi - r / 2
-        assert e + g == target
+    entries = entry.terms if hasattr(entry, "terms") else (entry,)
+    assert len(entries) == len(gains) >= 1
+    assert all(e + g == (fi - fo) / 2 for e, g in zip(entries, gains, strict=True))
