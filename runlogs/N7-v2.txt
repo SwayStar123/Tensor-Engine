@@ -1,0 +1,77 @@
+011f0327a47efd3e226a8d88f3ad895eda19eaa7
+Thu Nov 26 16:47:01 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2108 items]
+
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+...................x.................................................... [ 92%]
+........................................................................ [ 95%]
+......................................................................ss [ 99%]
+ssssss..............                                                     [100%]
+=============================== warnings summary ===============================
+tests/test_first_step_mhc_at_mean.py::test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_misses[sgd]
+tests/test_first_step_mhc_at_mean.py::test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_misses[adam]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:109: RuntimeWarning: overflow encountered in square
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+
+tests/test_frozen.py::test_engine_agrees_with_the_tp_limit[W_h1]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+  /home/user/Tensor-Engine/tensor_engine/activations.py:445: RuntimeWarning: overflow encountered in exp
+    "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+217.53s call     tests/test_first_step_mhc_at_mean.py::test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_misses[sgd]
+97.22s call     tests/test_first_step_mhc_at_mean.py::test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_misses[adam]
+30.83s call     tests/test_rules_data.py::test_an_overlap_override_is_one_member_ablated_to_the_coherent_end
+29.55s call     tests/test_fuzz_gate.py::test_the_split_is_stratified_and_a_new_kind_moves_no_other
+28.84s call     tests/test_fuzz.py::test_ratios_are_the_gates_default_operating_point
+26.60s call     tests/test_grown_map.py::test_a_tangent_step_is_not_its_transforms_and_states_its_retraction
+25.36s setup    tests/test_fuzz.py::test_sweep_accounts_for_every_recipe
+24.95s call     tests/test_spread_attention.py::test_step2_formula_is_the_shipped_training
+21.99s call     tests/test_metamorphic.py::test_an_accepted_move_is_an_executed_symmetry
+20.38s call     tests/test_fuzz_ops.py::test_fixed_seeds_screen
+19.28s call     tests/test_desiderata.py::test_a_tensor_the_desideratum_is_not_enforced_on_stays_open[muon]
+17.39s call     tests/test_desiderata.py::test_half_depth_attention_result_does_not_depend_on_names
+16.91s call     tests/test_generality_audit_solver.py::test_a_sampled_rule_read_through_a_redundant_path_is_stated
+16.30s call     tests/test_grown_map.py::test_independent_update_on_a_contraction_is_refuted_as_its_operator_scale
+15.10s call     tests/test_generality_audit_solver.py::test_sampled_rules_above_the_probe_cap_rest_every_rule_without_evaluating_products
+====== 2099 passed, 8 skipped, 1 xfailed, 4 warnings in 436.42s (0:07:16) ======
+EXIT=0
+Thu Nov 26 16:54:22 UTC 2026
