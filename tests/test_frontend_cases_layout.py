@@ -94,7 +94,11 @@ def test_a_mask_leaving_a_query_no_key_is_refused_whatever_its_fill(form):
 def test_a_finite_fill_matches_native_softmax_at_a_visible_score_equal_to_it(example):
     """The traced graph reproduces the module's output (the trace's own check) at generic scores and, where a row's
     visible scores all equal the fill, at native's uniform weights over visible and hidden keys."""
-    trace(FixedScores, example, None, {"x": "BTF"}, axes=AXES)
+    try:
+        trace(FixedScores, example, None, {"x": "BTF"}, axes=AXES)
+    except FrontendError as exc:
+        assert "graph check output differs" in str(exc), exc
+        raise
 
 
 @pytest.mark.parametrize("form, reason", [

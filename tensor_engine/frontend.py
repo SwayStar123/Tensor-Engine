@@ -4693,13 +4693,15 @@ class _Builder:
 
     def selection_refusal(self, n1) -> FrontendError:
         """A sort (a data-dependent permutation) or a top-k off a linear map's output axis, named as expert-choice
-        routing where it selects over a token axis and its result gates or gathers expert computations
+        routing where it selects over a token axis (or one flattening tokens) and its result gates or gathers expert computations
         (`routes_experts`)."""
         key, source = op_key(n1), node_argument(n1, "input", 0)
         sort = (f"{key} gives " + ("the indices of " if key == "argsort" else "") + "a data-dependent permutation of "
                 "entries along an axis, which no primitive models")
         found = off_members(n1, self.records[0])
-        if found and self.values[source.name].axes[found[1]].role == "pos" and routes_experts(n1, found[0]):
+        axis = self.values[source.name].axes[found[1]] if found else None
+        tokens = axis is not None and "pos" in (p.role for p, _ in axis.merged or ((axis, None),))
+        if tokens and routes_experts(n1, found[0]):
             scores = "" if key == "topk" else f"{key} of a router's scores over the token axis per expert: "
             return FrontendError(f"{n1.name}: {scores}{EXPERT_CHOICE}" + ("" if key == "topk" else f"; {sort}"))
         if key == "topk":

@@ -253,8 +253,8 @@ class KMaxPooling(nn.Module):
 class TokenSelection(nn.Module):
     """A top-k over the tokens: a one-output scorer's, keeping the selected tokens of the scorer's input by indexing
     ("prune_index") or a gather ("prune_gather"), or a router's, its first member's selection gathering a projection's
-    tokens ("gather") or its values gating the projection through exp ("exp") or a softmax ("softmax"); a router's selection over the
-    batch axis ("batch") gating the projection through exp."""
+    tokens ("gather") or its values gating the projection through exp ("exp") or a softmax ("softmax"); a router's
+    selection over the batch axis ("batch") gating the projection through exp."""
     def __init__(self, width, form):
         super().__init__()
         self.form = form

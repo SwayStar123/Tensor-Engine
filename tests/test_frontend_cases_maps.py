@@ -10,8 +10,9 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import ONE
 from tests.cached import cache
 from tests.frontend_cases_maps import (AXES, NORMALISED_MISUSES, ClampedIds, Decay, Gated, LogVariance, Modulate,
-                                       Normalised, PrefixDecay, Stacked, TiedGated, growing_positions_example, ids_example,
-                                       modulate_example, out_of_range_ids_example, cancelling_example, tokens_example)
+                                       Normalised, PrefixDecay, Stacked, TiedGated, cancelling_example,
+                                       growing_positions_example, ids_example, modulate_example,
+                                       out_of_range_ids_example, tokens_example)
 from tests.test_frontend_cases import rendered
 
 TOKENS = {"x": "BTF"}
