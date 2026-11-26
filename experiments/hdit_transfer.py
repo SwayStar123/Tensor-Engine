@@ -299,16 +299,15 @@ def derive_engine(p: Protocol) -> Derived:
 
 
 def refusals(p: Protocol, setup: Setup) -> Refused:
-    """The engine's refusal (a `DerivationError` from `engine_groups`, on a meta-device build) at each condition of the
-    protocol's sweeps; a condition that moves an axis the engine did not trace is left to `engine_groups`' own error."""
+    """The engine's refusal (a `DerivationError` from `engine_groups`, on a CPU build: setup runs its forward) at each
+    condition of the protocol's sweeps; a condition that moves an axis the engine did not trace is left to
+    `engine_groups`' own error."""
     refused = {}
     for cond in dict.fromkeys(c for sweep in p.sweeps for c in conditions(p, sweep)):
         if untraced(p, setup.traced, cond):
             continue
-        with torch.device("meta"):
-            net = build_hdit(*cond)
         try:
-            engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+            engine_groups(replace(p, device="cpu"), setup, build_hdit(*cond), cond, 1.0)
         except DerivationError as error:
             refused[cond] = f"{type(error).__name__}: {error}"
     if p.proxy in refused:
