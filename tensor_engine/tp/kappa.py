@@ -272,6 +272,10 @@ def _radial(model, group: str, op: Op) -> str:
     if of(p).fixed_radius(p):
         gains = [] if p.param is None else [v for k, v in model.params.items() if k.rsplit("__", 1)[0] == p.param.name]
         if (p.param is None or p.param.name != group) and all(bool((v == v.reshape(-1)[0]).all()) for v in gains):
+            if mixed := _mixed(model, group, op):
+                raise LimitRefusal(f"its readout's input {z.name} is on a fixed sphere, but {mixed}: the sphere's zero "
+                                   "b_perp rests on each coordinate's tangent reading only its own readout column, up "
+                                   "to scale (`_perp`), not derived where coordinates mix")
             return "sphere"
     if p.param is not None and p.param.name == group and p.attrs.get("parameter_map") is None:
         stream = model.in_block.get(p)
@@ -282,6 +286,41 @@ def _radial(model, group: str, op: Op) -> str:
             return "affine"
     raise LimitRefusal(f"its readout's input {z.name} is neither on a fixed sphere along its step nor affine in it: "
                        "d^2/dc^2 ||z||^2, so the finite-vocabulary term b_perp (`KAPPA_LIMIT_READOUT`), is not derived")
+
+
+def _mixed(model, group: str, op: Op) -> str | None:
+    """How ``group``'s step reaches a coordinate z_j of the readout ``op``'s input through other coordinates (None where
+    it does not): from z's fixed-radius producer back to ``group``'s use, one input carries ``group`` at each op, every
+    op between is local along the readout's growing fan-in dims (`Primitive.local_along` True) or an RMS normaliser
+    (`Primitive.renormalises_output`: it mixes coordinates only through its mean square, whose dependence on one
+    readout column vanishes like 1/n, as at z's own sphere), and ``group``'s use, once and linear in it, keeps those
+    dims on its parameter's output side (z_j reads its slice j alone)."""
+    graph = model.graph
+    dims = [d for d in (op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims) if Layout.grows(d)]
+    node, top = op.inputs[0].producer, True
+    while True:
+        reached = [i for i, x in enumerate(node.inputs) if group in upstream_params([x])]
+        if len(reached) != 1:
+            return f"{node.output.name} reads {group} through {len(reached)} inputs"
+        (i,) = reached
+        if not (top or of(node).renormalises_output(node)
+                or all(of(node).local_along(node, d, i) is True for d in dims)):
+            return f"{node.output.name} mixes its input's coordinates along {', '.join(d.name for d in dims)}"
+        node, top = node.inputs[i].producer, False
+        if node is None:
+            return f"{group} reaches it through no recorded producer"
+        if node.param is not None and node.param.name == group:
+            break
+    linear = PARAM in of(node).linear_inputs(node) or bool(of(node).parameter_multiplied_inputs(node))
+    stream = model.in_block.get(node)
+    once = sum(o.param is node.param for o in graph.ops) == 1 and (
+        stream is None or model.shape.blocks(graph, stream) == 1)
+    if not once or not linear or group in upstream_params(list(node.inputs)):
+        return f"{group} enters {node.output.name} other than once and linearly in its own value"
+    kept = node.param.in_dims if node.attrs.get("transpose") else node.param.out_dims
+    if not all(d in kept and d in node.output.dims for d in dims):
+        return f"{node.output.name} sums {group}'s slices along {', '.join(d.name for d in dims)}"
+    return None
 
 
 def _damping(limit: LimitModel, group: str) -> str | None:

@@ -33,6 +33,8 @@ from tensor_engine.tp import kappa
 from tensor_engine.validate import _ratios_of
 from tests import bands
 
+from .tp_kappa_helpers import MLP_BASE, SIGN_PROBE, _model, mlp
+
 pytestmark = pytest.mark.torch_threads(1)
 
 WIDTH = 32
@@ -208,3 +210,28 @@ def test_every_b_perp_path_goes_through_the_sign_step_guard():
             kappa._perp(m, group, op, classes, SGD, None)
     assert kappa._perp(m, "out", op, classes, ADAM, "damped") == 0
     assert kappa._perp(m, "out", op, classes, SGD, None) == 0
+
+
+def test_a_sphere_reached_through_mixed_coordinates_refuses_b_perp():
+    """The sphere's zero rests on z_j's tangent reading the readout only through column j's backward, up to scale (a
+    sign step), so independent of that column's energy. An upstream gain behind a dense projection mixes the gain's
+    signed entries into every z_j (the tangent sgn(X + Y) + sgn(X - Y) squares to 1{|X| > |Y|}, correlated with X^2):
+    refused, naming the mixing op (here, and through `first_steps` on the shared MLP's W_in); the matrix behind the norm
+    through a map local along the width (W through tanh) keeps its derived zero."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
+    s = g.gain(h, "s", (n,))
+    z = g.norm(g.act(g.linear(s, n, "W"), "tanh", name="t"), "norm", gain=False, eps=0.0)
+    g.loss(g.linear(z, g.dim("out"), "out"))
+    derivation = derive_for(g, ADAM)
+    m = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                   Shape({"in": 8, "hidden": 1, "out": 64}, _ratios_of({"width": float(WIDTH)}), {}))
+    op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
+    for group in ("s", "W_in"):
+        with pytest.raises(kappa.LimitRefusal, match="but W mixes its input's coordinates along hidden"):
+            kappa._radial(m, group, op)
+    assert kappa._radial(m, "W", op) == "sphere"
+    found = kappa.first_steps(_model(mlp(), ADAM, MLP_BASE), ADAM, **SIGN_PROBE, replicas=2, virtual=8,
+                              groups={"W_in"})["W_in"]
+    assert "but W_h mixes its input's coordinates along hidden" in found.reason, found
