@@ -1,0 +1,31 @@
+038e4b1da78ee4cc2592be1de17348abac343838
+Thu Nov 26 15:14:03 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [303 items]
+
+........................................................................ [ 23%]
+..............................................................x......... [ 47%]
+..x.................................x................................... [ 71%]
+.........xx..................................................xx......... [ 95%]
+...............                                                          [100%]
+lean skips: 0
+============================= slowest 10 durations =============================
+138.34s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[depth_stack-forward-up]
+136.49s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[depth_push-forward-up]
+95.94s call     tests/test_conformance.py::test_primitive_case[hyper_residual-depth-adam]
+80.01s call     tests/test_conformance.py::test_primitive_case_deviations_are_seen[depth_read]
+71.68s call     tests/test_conformance.py::test_primitive_case_deviations_are_seen[depth_push]
+69.44s call     tests/test_conformance.py::test_primitive_case_deviations_are_seen[depth_stack]
+67.68s call     tests/test_conformance.py::test_mlp_width[soap-gaussian]
+67.55s call     tests/test_conformance.py::test_mlp_width[shampoo-gaussian]
+67.35s call     tests/test_conformance.py::test_primitive_case[depth_push-depth-adam]
+67.25s call     tests/test_conformance.py::test_primitive_case[hyper_residual-width-muon]
+================== 296 passed, 7 xfailed in 794.35s (0:13:14) ==================
+EXIT=0
+Thu Nov 26 15:27:23 UTC 2026
