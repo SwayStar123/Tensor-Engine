@@ -12,6 +12,7 @@ from tensor_engine.latent import Latent
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.step_constants import GAUSSIAN_ROWS, SCALED_ROWS, Stat, StepContext
 from tensor_engine.torch_model import GraphModel
+from tests import bands
 from tests.first_step_mhc_cases import BASE, BATCH, SEED_BLOCK, SEQ, _assert_listed_misses, _misses, _model, _predict
 from tests.step_constants_cases import hashed_seeds
 
@@ -59,29 +60,38 @@ def test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_mi
 
 def test_a_source_read_from_gaussian_rows_carries_their_chi2_scale():
     """`SCALED_ROWS`: W_post reads the embedding's i.i.d. Gaussian rows, so its outputs are Gaussian of a variance a
-    chi^2_d / d scales, kurtosis 3 (1 + 2 / d) = 3.19 at d = 32: the conditioned draws have it within 2%, as the
-    executed outputs over 64 seeds do; without the scale (mutant) they have a Gaussian's 3."""
+    chi^2_d / d scales, kurtosis 3 (1 + 2 / d) = 3.19 at d = 32: the conditioned draws have it within their sampling
+    band, as the executed outputs over 64 seeds do; without the scale (mutant) they have a Gaussian's 3."""
     model = _model("written_sharp", ADAM)
     op = model.graph.tensors["W_post"].producer
     sc = StepContext(model.ctx, batch=8, seq_len=16, tracked=frozenset())
     source, row = Stat(1.0, along=Along(0.0), row=SCALED_ROWS), Stat(1.0, row=GAUSSIAN_ROWS)
     normals = np.random.default_rng(0).standard_normal((20000, 5))
 
-    def kurtosis(stat):
-        values = np.concatenate([Latent({0: 0}, 4, {"e": 4}, z, np.zeros(4)).condition(0, op, [row], stat, sc,
-                                                                                         "e").value for z in normals])
-        return float(np.mean(values ** 4) / np.mean(values ** 2) ** 2)
-    executed = []
+    def kurtosis(fourth, second):
+        """The kurtosis of the pooled draws and its relative half-width over the independent units' own fourth and second
+        moments (the delta method: the draw of kurtosis - 1 is linear in them)."""
+        return fourth.mean() / second.mean() ** 2, bands.mean(fourth / fourth.mean() - 2 * second / second.mean(), tests=3)
+
+    def conditioned(stat):
+        values = [Latent({0: 0}, 4, {"e": 4}, z, np.zeros(4)).condition(0, op, [row], stat, sc, "e").value
+                  for z in normals]
+        return kurtosis(np.array([np.mean(v ** 4) for v in values]), np.array([np.mean(v ** 2) for v in values]))
+    fourths, seconds = [], []
     for seed in hashed_seeds(64, SEED_BLOCK):
         torch.manual_seed(seed)
         seeded = GraphModel(model.graph, model.derivation, model.rules, model.shape).double()
         _, recorded = seeded(torch.randint(0, BASE["vocab"], (8, 16)), record=True)
-        executed.append(recorded["W_post"][0].detach().numpy().ravel())
-    executed = np.concatenate(executed)
-    measured = float(np.mean(executed ** 4) / np.mean(executed ** 2) ** 2)
-    assert kurtosis(source) == pytest.approx(3 * (1 + 2 / BASE["d"]), rel=0.02)
-    assert measured == pytest.approx(3 * (1 + 2 / BASE["d"]), rel=0.02)
-    assert kurtosis(dataclasses.replace(source, row=GAUSSIAN_ROWS)) == pytest.approx(3.0, rel=0.02)
+        executed = recorded["W_post"][0].detach().numpy().ravel()
+        fourths.append(np.mean(executed ** 4))
+        seconds.append(np.mean(executed ** 2))
+    measured, measured_band = kurtosis(np.array(fourths), np.array(seconds))
+    chi2_kurtosis = 3 * (1 + 2 / BASE["d"])
+    latent, latent_band = conditioned(source)
+    assert latent == pytest.approx(chi2_kurtosis, rel=latent_band)
+    assert measured == pytest.approx(chi2_kurtosis, rel=measured_band)
+    gaussian, gaussian_band = conditioned(dataclasses.replace(source, row=GAUSSIAN_ROWS))
+    assert gaussian == pytest.approx(3.0, rel=gaussian_band)
 
 
 @pytest.mark.parametrize("case", ["norm_stack", "norm_stack_vocab4"])
