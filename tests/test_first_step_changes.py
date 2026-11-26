@@ -14,7 +14,7 @@ import pytest
 from tensor_engine import ADAFACTOR, ADAM, LION, SGD, derive, derive_for, parameterize, trace
 from tensor_engine.exponents import mono_max
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_step_reading, first_updates,
-                                    module_conformance, n_tests)
+                                    module_conformance, n_tests, own_change, param_uses)
 from tests.test_conformance import _TokenGate
 
 SEEDS = 32
@@ -68,12 +68,19 @@ def test_a_first_step_reads_the_bottlenecks_changes_at_their_step_one_updates():
         assert check.engine == engine_slope(loss, "width", ratios), check
 
 
-def test_a_later_step_reads_the_trained_changes():
-    """Past the first step (a cumulative change over two) the change rows are the derivation's."""
+def test_a_later_step_reads_the_trained_changes_and_its_class_probes_step_one():
+    """Past the first step (a cumulative change over two) the change rows are the derivation's; the class probes,
+    measured at step 1 in every run, read the step-1 updates (down's own change n^-1/2 below the trained one)."""
     derivation, result = _measured(steps=2, seeds=2)
     checks = {(c.quantity, c.name): c for c in result["width"]}
+    ratios = result.ratios["width"]
     for name in ("down.weight", "silu"):
-        assert checks["delta", name].engine == engine_slope(derivation.delta[name], "width", result.ratios["width"])
+        assert checks["delta", name].engine == engine_slope(derivation.delta[name], "width", ratios)
+    first = first_step_reading(derivation, SGD)[0]
+    uses = [op.output.name for op in param_uses(derivation.graph, "down.weight")]
+    step_one, trained = (engine_slope(own_change(derivation, "down.weight", "width", uses, scales), "width", ratios)
+                         for scales in (first, None))
+    assert checks["own", "down.weight"].engine == step_one < trained, checks["own", "down.weight"]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, LION], ids=["adam", "lion"])

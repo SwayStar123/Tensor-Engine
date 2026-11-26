@@ -1099,7 +1099,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     edit_rules=edit_rules, step=step, seed_offset=seed_offset, init_law=init_law)
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
-    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), optimizer if step == 1 else None)
+    stepped = optimizer if step == 1 else None
+    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), stepped, stepped)
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -1132,13 +1133,15 @@ class Executed:
     executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
     positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`), and the
     executed optimizer where it is step 1 at any counts (``stepped``: the step-1 orders are exponents in every count,
-    positions included, so they hold at each size's; None: a later step)."""
+    positions included, so they hold at each size's; None: a later step), and the one whose step 1 the class probes
+    (step, decay, own) read whatever the steps measured (``probed``)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
     nulls: NullCheck = field(default_factory=NullCheck)     # the blocks left out of pooled rows as null
     # the rows whose seed value pools a count of block copies that changes across the ratios (`seed_slopes`)
     varying: frozenset[tuple[str, str]] = frozenset()
     stepped: Optimizer | None = None
+    probed: Optimizer | None = None
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1324,18 +1327,29 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         except DerivationError as error:
             refused = f"its forward at init does not evaluate: {type(error).__name__}: {error}"
     derived, d = d, held_reading(d)
-    changes, unread = d, None
-    if executed.stepped is not None:
-        try:
-            changes = first_step_reading(derived, executed.stepped)[1]
-        except UNSOLVED as error:
-            unread = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
-    unsound = {k: v for source, kinds in ((d, ("forward",)), (changes, ("delta",)), (grads, ("grad", "param")))
+
+    def read(optimizer, through: int):
+        """(change rows, their delta-kind unsoundness and crossings, why unread): step 1's under ``optimizer``, else
+        ``d``'s, measured through step ``through``."""
+        reading, why = d, None
+        if optimizer is not None:
+            try:
+                reading = first_step_reading(derived, optimizer)[1]
+            except UNSOLVED as error:
+                why = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
+        return (reading, {k: v for k, v in reading.unsound_along(ray).items() if k[0] == "delta"},
+                {k: c for k, c in reading.crossed_along(axis, ratios, step=through, tolerance=SMALL_SIZES).items()
+                 if k[0] == "delta"}, why)
+
+    # the change rows measured through ``step``, and the class probes' (step 1 in every run)
+    readings = {False: read(executed.stepped, step), True: read(executed.probed, 1)}
+    changes = readings[False][0]
+    unsound = {k: v for source, kinds in ((d, ("forward",)), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
-    crossed = {key: found for source, kinds in ((d, ("forward",)), (changes, ("delta",)), (grads, ("param",)))
+    crossed = {key: found for source, kinds in ((d, ("forward",)), (grads, ("param",)))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
     one_sided = bounds(changes, grads, axis, executed.first_step, derived, executed.stepped)
@@ -1380,10 +1394,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity == "delta":
             m = changes.delta.get(name)
         elif quantity in CLASS_QUANTITIES:
-            m = mono_max([changes.delta[t.name] for t in graph.loss_inputs if changes.delta.get(t.name) is not None])
+            probes = readings[True][0]
+            m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
         elif quantity == "own":
             try:
-                m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step, executed.stepped)
+                m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step, executed.probed)
             except UNSOLVED as error:
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
                                     undetermined=f"its own change's derived exponent does not evaluate, or is "
@@ -1399,12 +1414,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
         rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
                 else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
-        if violated := [v.issue for k in rows for v in unsound.get(k, ())]:
+        _, delta_unsound, delta_crossed, unread = readings[quantity in STEP_QUANTITIES]
+        if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
                 f"{violated}")))
             continue
-        if crossings := [c for k in rows for c in crossed.get(k, ())]:
+        if crossings := [c for k in rows for c in (crossed | delta_crossed).get(k, ())]:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
                 f"{'; '.join(map(str, crossings))}")))
@@ -1996,7 +2012,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
     executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled),
-                        optimizer if steps == 1 else None)
+                        optimizer if steps == 1 else None, optimizer)
     return out, executed, unchecked, signal
 
 
@@ -2415,7 +2431,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
     executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, varying=frozenset(varying),
-                        stepped=first_step)
+                        stepped=first_step, probed=first_step)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step, forward_step=step)
 
