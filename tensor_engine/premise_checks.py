@@ -2309,11 +2309,14 @@ def _betting_p(x: np.ndarray, lower: np.ndarray, upper: np.ndarray, sides: int) 
 
 class MeanTest(NamedTuple):
     """An exact test that independent seeds' ``values``, each within its ``bounds`` about 0, have mean at most 0
-    (``sides`` 1) or 0 (2): p = sides over the capital of `STAKES` of the largest bet the bounds allow (Markov)."""
+    (``sides`` 1) or 0 (2): p = sides over the capital of `STAKES` of the largest bet the bounds allow (Markov). Its
+    alternative: ``deviations`` (None: the values' about their mean) sign-flipped at random, each shifted by its
+    ``shifts``."""
     values: tuple
     bounds: tuple
     shifts: tuple
     sides: int
+    deviations: tuple | None = None
 
     @property
     def units(self) -> int:
@@ -2327,16 +2330,18 @@ class MeanTest(NamedTuple):
     def power(self, level: float) -> float:
         lower, upper = np.asarray(self.bounds, dtype=np.float64).T
         v = np.asarray(self.values, dtype=np.float64)
-        drawn = _signs(np.random.default_rng(1), POWER_DRAWS, v.size) * (v - v.mean()) + np.asarray(self.shifts)
+        spread = v - v.mean() if self.deviations is None else np.asarray(self.deviations, dtype=np.float64)
+        drawn = _signs(np.random.default_rng(1), POWER_DRAWS, v.size) * spread + np.asarray(self.shifts)
         return float((_betting_p(drawn, lower, upper, self.sides) < level).mean())
 
 
-def mean_test(values, bounds, shifts, sides: int) -> MeanTest:
+def mean_test(values, bounds, shifts, sides: int, deviations=None) -> MeanTest:
     """`MeanTest` of ``values`` within ``bounds`` (a (lower, upper) per value, to float64 rounding)."""
     if any(not lo <= 0 <= hi or not lo - 1e-9 * (1 + abs(v)) <= v <= hi + 1e-9 * (1 + abs(v))
            for v, (lo, hi) in zip(values, bounds)):
         raise ValueError(f"seed statistics {values} outside their bounds {bounds} about 0")
-    return MeanTest(tuple(values), tuple(bounds), tuple(shifts), sides)
+    return MeanTest(tuple(values), tuple(bounds), tuple(shifts), sides,
+                    None if deviations is None else tuple(deviations))
 
 
 def _pattern(ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -3231,52 +3236,70 @@ def _sites(model: ShippedModel | UserModule, premises) -> tuple[dict, dict]:
     return sites, {op.output.name: why for op, why in unmeasured.items()}
 
 
-def _cross_share(found: GradientPass, op, slot, axes: tuple[int, ...]) -> tuple[float, int] | str:
-    """(-(sum_{i != j} mean u_i u_j) / (sum_i mean u_i^2) of ``op``'s K terms (`_executed_terms`), the means over every
-    execution's output entries (the output's mean square reads them so): within [-(K - 1), 1], since y^2 >= 0 and
-    (sum_i u_i)^2 <= K sum_i u_i^2 entrywise; K), or why none is read (every term zero)."""
+def _cross_moments(found: GradientPass, op, slot, axes: tuple[int, ...]) -> tuple[float, float, int] | str:
+    """(the negated summed cross moments -(sum_{i != j} mean u_i u_j), the terms' second moments sum_i mean u_i^2, K)
+    of ``op``'s K terms (`_executed_terms`), the means over every execution's output entries (the output's mean
+    square reads them so), or why none is read. The first lies within [-(K - 1), 1] times the second: y^2 >= 0 and
+    (sum_i u_i)^2 <= K sum_i u_i^2 entrywise."""
     if (why := _unexecuted(found, op, slot)) is not None:
         return why
     u = torch.cat([_executed_terms(found, op, use, slot, axes).double().flatten(1) for use in found.uses[op]], 1)
     gram = u @ u.T / u.shape[1]
     diagonal = float(gram.diagonal().sum())
-    return (-(float(gram.sum()) - diagonal) / diagonal, u.shape[0]) if diagonal > 0 else "every term zero at this seed"
+    return -(float(gram.sum()) - diagonal), diagonal, u.shape[0]
 
 
-NONNEGATIVE_SEEDS = 64      # a share bounded within [-3, 1] (four terms) needs about 64 to reach its alternative
+def cross_test(seeds: Sequence[tuple[float, float, int]]) -> MeanTest:
+    """The `mean_test` of seeds' (negated cross moments c, term second moments D > 0 at some seed, K)
+    (`_cross_moments`) weighted as the raw moments weigh them: each c over the seeds' largest D, M, within
+    [-(K - 1), 1], one-sided against a mean at most 0, one stake for every seed (a draw counts by its D; a stake per
+    seed's own bound would weigh a negligible draw like a dominant one). Exact given the D's: M is then fixed and the
+    seeds independent, each c of mean at most 0 given its own D under the premise. Its alternative, given the D's too:
+    E[c | D] = (1 - 1 / `ALTERNATIVE`) D (E y^2 = sum_i E u_i^2 / ALTERNATIVE), each seed's share c / D about their
+    mean times D / M its spread."""
+    c, energy, terms = (np.array(part, dtype=np.float64) for part in zip(*seeds))
+    weight, read = energy / energy.max(), energy > 0
+    share = np.divide(c, energy, out=np.zeros_like(c), where=read)
+    return mean_test(c / energy.max(), [(-(k - 1.0), 1.0) for k in terms], (1 - 1 / ALTERNATIVE) * weight, 1,
+                     (share - share[read].mean()) * weight)
+
+
+# a share within [-3, 1] (four terms) needs about 64 seeds to reach its alternative; weighted by D / M (2/3 to 1 on
+# mHC's mixes) the bet grows that much slower
+NONNEGATIVE_SEEDS = 96
 
 
 @checks(NONNEGATIVE_TERMS.check)
 def nonnegative_terms(model: ShippedModel | UserModule, *, seeds: int = NONNEGATIVE_SEEDS,
                       first_seed: int = 0) -> CheckReading:
-    """`primitives.mix.NONNEGATIVE_TERMS` checked at init: per op stating it (`_located_terms`), each seed's negated
-    cross share (`_cross_share`: the summed raw cross moments over the terms' second moments, within [-(K - 1), 1])
-    tested to have mean at most 0 (`mean_test`, exact under every law within those bounds): the premise holds given each
-    draw's term second moments, so the share's mean is non-negative under it; against a mean 1 - 1 / `ALTERNATIVE`
-    (E y^2 = s^2 sum_i E u_i^2 / ALTERNATIVE). A seed whose terms are all zero is not read; a site of one term has no
-    cross moment: unmeasured."""
+    """`primitives.mix.NONNEGATIVE_TERMS` checked at init: per op stating it (`_located_terms`), each seed's summed
+    raw cross moments and term second moments (`_cross_moments`), the negated cross moments tested to have mean at
+    most 0 weighted by the draws' second moments (`cross_test`): under the premise each draw's is at most 0 given its
+    second moments. A seed whose terms are all zero counts with weight 0; every seed so, or a site of one term (no
+    cross moment): unmeasured."""
     if seeds < 1:
         raise ValueError(f"nonnegative_terms reads at least 1 seed, not {seeds}")
     d = model.derivation
     premises = term_sites(d, NONNEGATIVE_TERMS.check)
     sites, unmeasured = _sites(model, premises)
     params = sorted({op.param.name for op, (slot, _) in sites.items() if slot == PARAM})
-    shares: dict = {op: [] for op in sites}
+    moments: dict = {op: [] for op in sites}
     for seed in _seeds(first_seed, seeds, sites):
         found = model.gradients(list(sites), params, seed, backward=False)
         for op, (slot, axes) in sites.items():
-            share = _cross_share(found, op, slot, axes)
-            if isinstance(share, str):
-                unmeasured.setdefault(op.output.name, share)
+            reading = _cross_moments(found, op, slot, axes)
+            if isinstance(reading, str):
+                unmeasured.setdefault(op.output.name, reading)
             else:
-                shares[op].append(share)
+                moments[op].append(reading)
     tests = {}
-    for op, found in shares.items():
-        if any(terms < 2 for _, terms in found):
+    for op, found in moments.items():
+        if any(terms < 2 for *_, terms in found):
             unmeasured.setdefault(op.output.name, "one term: no cross moment")
+        elif found and not any(energy for _, energy, _ in found):
+            unmeasured.setdefault(op.output.name, "every term zero at every seed read")
         elif found:
-            tests[op.output.name] = mean_test([x for x, _ in found], [(-(terms - 1), 1.0) for _, terms in found],
-                                              [1 - 1 / ALTERNATIVE] * len(found), 1)
+            tests[op.output.name] = cross_test(found)
     margins, inconclusive, reads = _by_site(*_tested(tests), {name: [name] for name in tests},
                                             {name: test.units for name, test in tests.items()})
     return CheckReading(NONNEGATIVE_TERMS.check, _named(premises), margins, unmeasured, tested=True,
@@ -3397,7 +3420,7 @@ def term_moments(model: ShippedModel | UserModule, *, seeds: int = 16, first_see
         margin, power = op_margin(base, widened, derived[op], level)
         margins[op.output.name] = (margin,)
         if margin >= 1 and power < POWER:
-            inconclusive[op.output.name] = _underpowered(power, level)
+            inconclusive[op.output.name] = low_power(power, level)
     return CheckReading(TERM_MOMENTS.check, _named(premises), margins, unmeasured, partial, tested=True,
                         inconclusive=inconclusive, reads={op.output.name: len(moments[op]) for op in read})
 

@@ -69,9 +69,9 @@ NONNEGATIVE_TERMS = Stated(
     "sum_i E[u_i^2 | draw], the expectation also over the rows and a uniformly drawn output entry, as the rule reads "
     "the output's mean square: e.g. copies read with positive weights), so unconditionally too and its second moment "
     "is at least the terms' sum s^2 sum_i E[u_i^2] (and at most n times it, for every joint law: "
-    "claims.WEIGHTED_SUM_NONNEGATIVE). Checked at init at the base build on the sampled rows: the cross moments over "
-    "the terms' second moments, each seed one draw, have mean at least 0 (`premise_checks.nonnegative_terms`, exact: "
-    "the share lies within [-1, n - 1])",
+    "claims.WEIGHTED_SUM_NONNEGATIVE). Checked at init at the base build on the sampled rows, each seed one draw: the "
+    "summed cross moments over the seeds' largest D (within [-1, n - 1]) have mean at least 0, each draw weighted by "
+    "its D as the raw moments weigh it (`premise_checks.nonnegative_terms`, exact given the draws' D)",
     check=Check("nonnegative_terms"), remainder=NONNEGATIVE_TERMS_BEYOND_SAMPLE)
 TERM_MOMENTS_BEYOND_WIDTHS = Stated(
     "mixed term second moments beyond the two widths",

@@ -9,13 +9,14 @@ import math
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine import ADAM, Graph, derive_for, parameterize, premise_checks
 from tensor_engine.assumptions import Rung
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.premise_checks import (CHECKS, POWER, WIDER, mean_slopes, op_margin, slope_margin, term_moments)
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import derived_factor
 from tensor_engine.primitives.mix import TERM_MOMENTS
-from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, Outcome, ShippedModel, UserModule
+from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, Outcome, ShippedModel, UserModule, engine_slope
 from tests.first_step_mhc_cases import BASE as MHC_BASE
 
 TRIALS = 400
@@ -161,6 +162,24 @@ def test_a_term_zero_at_both_widths_at_every_seed_is_not_read(monkeypatch):
     monkeypatch.setattr(linear, "init", zeroed)
     found = term_moments(ShippedModel(d, ADAM, BASE, {}, inputs_are_data=True))
     assert set(found.outcomes.values()) == {Outcome.PARTIAL} and "1 of 2 terms zero" in found.partial["mix"]
+
+
+def test_a_slope_not_rejected_at_no_spread_is_inconclusive(monkeypatch):
+    """Every seed reads the first seed's base moments, and at the wide build those times the derived slope's factor:
+    the slope error is 0, not rejected, and with no spread to read its power is 0: inconclusive, not a pass."""
+    d = derive_for(_graph(), ADAM)
+    (op,) = (op for op in d.graph.ops if op.kind == "mix")
+    derived = engine_slope(sum((d.forward[x.name] for x in op.inputs), derived_factor(op, d)), "width", (1, WIDER))
+    read, first, calls = premise_checks._term_moments, [], iter(range(2 * term_moments.__kwdefaults__["seeds"]))
+
+    def repeated(found, op, slot, axes):        # called base, then wide, per seed
+        if not first:
+            first.append(read(found, op, slot, axes))
+        return first[0] * (WIDER ** (2 * float(derived)) if next(calls) % 2 else 1.0)
+    monkeypatch.setattr(premise_checks, "_term_moments", repeated)
+    found = term_moments(ShippedModel(d, ADAM, BASE, {}, inputs_are_data=True))
+    assert found.outcomes == {"mix": Outcome.INCONCLUSIVE} and found.margins["mix"][0] >= 1
+    assert found.inconclusive["mix"].startswith("not rejected at power 0.00")
 
 
 def test_a_users_module_is_read_at_its_base_build_only():

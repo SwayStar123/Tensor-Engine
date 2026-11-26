@@ -13,9 +13,9 @@ steps, seed blocks 0 / 8 / 16):
   tests no premise. Every V4.1 mix sums bounded dims. `tools/release_rule_rows.py` (581 rows: value, level, gradient
   attainment) is byte-identical at #456's c12de64, at c12de64 with all 8 mixes read coherent, and on this branch: the
   release coefficients are insensitive to this substitution, which says nothing of release-wide correctness. A mix
-  over bounded summed dims (each dim, not their exponent sum) now states `non-negative mixed cross moments` (raw, so
-  (Z, Z, Z, Z, -4Z) refutes) and `mixed term second moments` (the uniform per-term scale the Lean sandwich
-  `claims.WEIGHTED_SUM_NONNEGATIVE` does not prove).
+  over bounded summed dims (each dim, not their exponent sum) now states `non-negative mixed cross moments` and
+  `mixed term second moments` (the uniform per-term scale the Lean sandwich `claims.WEIGHTED_SUM_NONNEGATIVE` does
+  not prove).
 - `uncorrelated selected members` was never refuted on a route (the old reach report gave a multi-premise check's
   verdict to each premise). Routes hold (margins 7-157) but one: an init block on bytes reads 0.3, a nominal rejection
   explained as a false positive: per-expert sign flips of `W_down` leave the init law invariant, so the sign-flip
@@ -33,14 +33,14 @@ steps, seed blocks 0 / 8 / 16):
   in test_conformance, e.g. `grad dec.W_A` -1.53 for -1, `grad xf` -0.69 for 0): the mixings contract the start's
   disagreement to one block's write (0.048 -> 0.011 at L 8 -> 32, `STREAM_CONSENSUS`), which the engine, reading no
   copy flow below a projection, carries unshrunk. A fix chooses which block's disagreement sets `W_B`'s init and lr.
-- The mix premises' checks (re-review of #473). The sign-flip null refuted a valid law (u = (1, v), v = -1 w.p. 0.9
-  else +9, E[u1 u2] = 0) at p = 1/256. No test of a raw mean is exact at finite seeds without a bound (Bahadur-Savage),
-  and the raw cross moment has none; its share of the terms' second moments lies in [-1, K - 1]. The premise is now
-  stated given each draw's term second moments (E[cross | D] >= 0, implying the unconditional sandwich) and its share
-  tested by #456's exact `mean_test`: exact under every law, so that law, whose conditional cross moment is -1 on most
-  draws, is refuted as a premise though its unconditional sandwich holds (stronger than needed, stated so). A bet
-  bounded by K - 1 = 3 needs about 64 seeds. `term_moments` reads the slope of the population mean squares with a
-  paired delta-method error (a seed-mean log read 0 where the means' slope is 1/2).
+- The mix premises' checks (re-review of #473). No test of a raw mean is exact at finite seeds without a bound
+  (Bahadur-Savage), and the raw cross moment has none. The premise is stated given each draw's term second moments D
+  (E[cross | D] >= 0, implying the unconditional sandwich); its check sums each seed's negated cross moments over the
+  seeds' largest D, a common stake for every seed (exact given the D's), so draws weigh as the raw moments weigh them.
+  A per-draw share (-cross / D) passed (1, -1) at one seed in 64 and (1/N, 1/N) elsewhere (p = 1, powered), where the
+  sum's second moment falls like N^-2; weighted, that is inconclusive and one seed in 8 refutes. `term_moments` reads
+  the slope of the population mean squares with a paired delta-method error (a seed-mean log read 0 where the means'
+  slope is 1/2).
 - At #456's 7bff0f45 merged: V4.1's 6 stream mixes powered and not rejected in each of three 64-seed blocks; zoo
   `multi_stream`'s 5 mixes powered and not rejected by both checks (term moments margins 3.1-8.1).
   `tools/release_rule_rows.py` exports each row's premises: at #456's head and this branch the value, level and
