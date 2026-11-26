@@ -1172,6 +1172,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     uses = _class_uses(d, rules)
     blocks, keyed, units_unread = slice_rows(d), set(), {}
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence (`_evidence`)
+    class_off: dict[tuple[str, str], set[str]] = {}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -1256,9 +1257,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             held.rewind()
                             with torch.no_grad():
                                 _, found = model(None, record=True, inputs=inputs)
-                            return None, {t: found[t] for ts in uses.values() for t in ts}
+                            return None, {t: found[t] for ts in uses.values() for t in ts}, found
                         engine = {id(p): key.rsplit("__", 1)[0] for key, p in model.params.items()}
-                        owns, skipped = _class_changes(model, engine, rules, groups, None, probe, uses)
+                        owns, skipped, probed = _class_changes(model, engine, rules, groups, None, probe, uses, graph)
+                        for key, found in probed.items():
+                            class_off.setdefault(key, set()).update(found)
                         unread.update(skipped)      # its own rows only: the graph path reads no loss inputs
                         for key, change in owns.items():
                             acc.setdefault(key, []).append(change)
@@ -1323,7 +1326,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                    row_keyed=frozenset(keyed), optimizer=optimizer, steps=step,
                                    unmeasured=_unmeasured(units_unread), dtype=torch.get_default_dtype(),
                                    on_branch=_floored(graph) - off - unread_divisors,
-                                   above_eps=_floored(graph) - below - unread_divisors, off_branch=frozenset(off))
+                                   above_eps=_floored(graph) - below - unread_divisors, off_branch=frozenset(off),
+                                   class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}))
 
 
 def _by_ratio(found: Mapping[str, Mapping[float, float]], ratios) -> Mapping[str, tuple[float, ...]]:
@@ -1598,6 +1602,9 @@ class Executed:
     on_branch: frozenset[str] = frozenset()
     above_eps: frozenset[str] = frozenset()     # the floored divisors whose every row stayed above its executed eps
     off_branch: frozenset[str] = frozenset()    # the floored divisors some run read off that side (`_evidence`)
+    # by class probe ((quantity, class), `_class_changes`), the floored divisors read off that side at its endpoints:
+    # an isolated class step can move a moment the full update leaves on its side
+    class_off: Mapping[tuple[str, str], frozenset[str]] = field(default_factory=lambda: MappingProxyType({}))
 
 
 
@@ -1933,6 +1940,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale, executed.first_pass)
     off_branch = _off_branch(d, axis, executed.dtype, executed.off_branch)
+
+    def class_branch(quantity: str, name: str) -> dict:
+        found = executed.class_off.get((quantity, name), frozenset())
+        return _off_branch(d, axis, executed.dtype, found) if found else {}
     first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
     if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
         first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
@@ -2044,7 +2055,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{violated}")))
             continue
         reads = rows + [("param", name)] * (quantity == "damped")    # its eps is sized on the gradient's row
-        if off := list(dict.fromkeys(why for k in reads for why in off_branch.get(k, ()))):
+        probed = class_branch(quantity, name)       # its own probe's endpoints (`Executed.class_off`)
+        if off := list(dict.fromkeys(why for k in reads for why in off_branch.get(k, ()) + probed.get(k, ()))):
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
                                 undetermined=f"not derived for this run: {'; '.join(off)}"))
             continue
@@ -2553,6 +2565,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     zero = _structural_zeros(d.graph)
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
+    class_off: dict[tuple[str, str], set[str]] = {}
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
     rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
     run = replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
@@ -2674,10 +2687,15 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                     found.run(*inputs)
                                 traced.hold_modes(model.train())
                                 return ([found.values[node] for node in found.returned + found.objectives],
-                                        {t: _recorded_values(found, t, *positions[t]) for t in observed_uses})
+                                        {t: _recorded_values(found, t, *positions[t]) for t in observed_uses},
+                                        {name: _recorded_values(found, name, position, role)
+                                         for name, (position, role) in positions.items()})
 
                             engine = {id(p): traced.engine_name(name) for name, p in model.named_parameters()}
-                            changes, skipped = _class_changes(model, engine, rules, groups, decayed, probe, uses)
+                            changes, skipped, probed = _class_changes(model, engine, rules, groups, decayed, probe,
+                                                                      uses, d.graph)
+                            for key, found in probed.items():
+                                class_off.setdefault(key, set()).update(found)
                             unchecked.update(skipped)
                             effective = _effective_parameters(model, traced)
                             for name in rules:
@@ -2780,7 +2798,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                           _by_ratio(retraction, ratios), MappingProxyType(unread), _alignment_by_ratio(alignment, ratios),
                           row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps,
                           unmeasured=_unmeasured(units_unread), on_branch=_floored(d.graph) - off - unread_divisors,
-                          above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off)),
+                          above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
+                          class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()})),
             unchecked, signal, unverified)
 
 
@@ -2886,13 +2905,15 @@ def _class_uses(d: Derivation, rules) -> dict[str, list[str]]:
 
 
 def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, probe: Callable,
-                   uses) -> tuple[dict, dict]:
+                   uses, graph) -> tuple[dict, dict, dict]:
     """Per stepped parameter class (``engine``: its name by torch parameter id), from its first step alone, the
     gradients held: the RMS change of its use outputs ("own", ``uses``: by class) and of the loss inputs ("step"), and
     the loss inputs' part its weight decay makes ("decay": the step with ``decayed``'s decay less the one without; None:
-    not read); then the quantities left unmeasured, with why. ``probe``: (loss values, None where the step is not read,
-    {use output: values}) of one pass; every reading takes the same path, from the same buffers and random state.
-    ``groups``: one per torch parameter."""
+    not read); then the quantities left unmeasured, with why; then per (quantity, class) the floored divisors of
+    ``graph`` read off their branch at its probe's endpoints (`_evidence`: the step alone, and for "decay" also the
+    decayed step). ``probe``: (loss values, None where the step is not read, {use output: values}, its recorded
+    tensors) of one pass; every reading takes the same path, from the same buffers and random state. ``groups``: one
+    per torch parameter."""
     params = [(p, p.detach().clone()) for p in model.parameters()]
     buffers = [(b, b.detach().clone()) for b in model.buffers()]
     state = _rng_state()
@@ -2913,10 +2934,12 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
         EngineOptimizer([g for g in chosen if engine[id(g["params"][0])] == cls]).step()
         return read()
 
-    before, before_uses = read()
-    changes, skipped = {}, {}
+    before, before_uses, _ = read()
+    changes, skipped, probed = {}, {}, {}
     for cls in dict.fromkeys(engine[id(g["params"][0])] for g in groups if g["lr"]):
-        stepped, stepped_uses = change(groups, cls)
+        stepped, stepped_uses, recorded = change(groups, cls)
+        off = _evidence(graph, recorded)[0]
+        probed["step", cls] = probed["own", cls] = off
         if before is not None:
             changes["step", cls] = _rms([_change(x, y) for x, y in zip(stepped, before)])
         if cls in uses:     # (an unstepped class's reason: `_unstepped_reasons`)
@@ -2931,8 +2954,10 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
         if not any(p.any() for p in model.parameters() if engine[id(p)] == cls):
             skipped["decay", cls] = "zero at init: the first step has no weight to decay"
             continue
-        changes["decay", cls] = _rms([_change(x, y) for x, y in zip(change(decayed, cls)[0], stepped)])
-    return changes, skipped
+        decayed_values, _, recorded = change(decayed, cls)
+        probed["decay", cls] = off | _evidence(graph, recorded)[0]
+        changes["decay", cls] = _rms([_change(x, y) for x, y in zip(decayed_values, stepped)])
+    return changes, skipped, probed
 
 
 def _init_unread(d: Derivation, traced, name: str) -> str | None:

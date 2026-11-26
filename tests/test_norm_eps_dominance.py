@@ -8,6 +8,7 @@ import math
 import statistics
 import sys
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -1764,6 +1765,53 @@ class _ClampedL2(nn.Module):
 
     def forward(self, x):
         return self.w_out(F.normalize(self.w_in(x), dim=-1, eps=6.0))
+
+
+def test_a_class_probe_reads_the_branch_at_its_own_endpoints(monkeypatch):
+    """An isolated class step can move a moment the full update leaves on its side: `_class_changes` reads each
+    probe's endpoints. A step doubling W_in keeps the norm's rows above eps; a decayed step zeroing it puts them on the
+    floor, so only the decay probe records the divisor off its branch."""
+    from tensor_engine import validate
+    d = derive_for(_scaled_mlp(ONE, 1.0), ADAM)
+    model, x = nn.Linear(16, 32, bias=False), torch.randn(8, 16)
+
+    class Step:     # a step doubles the weights, a decayed step zeroes them
+        def __init__(self, groups):
+            self.groups = groups
+
+        def step(self):
+            with torch.no_grad():
+                for group in self.groups:
+                    for p in group["params"]:
+                        p.mul_(0.0 if group["weight_decay"] else 2.0)
+    monkeypatch.setattr(validate, "EngineOptimizer", Step)
+
+    def probe():
+        with torch.no_grad():
+            h = model(x)
+        return [h], {}, {"scaled": [h]}
+    groups, decayed = ([{"params": [model.weight], "lr": 1e-3, "weight_decay": wd}] for wd in (0.0, 1.0))
+    _, _, probed = validate._class_changes(model, {id(model.weight): "W_in"}, parameterize(d, ADAM), groups,
+                                           decayed, probe, {}, d.graph)
+    assert probed["step", "W_in"] == probed["own", "W_in"] == set() and probed["decay", "W_in"] == {"norm"}
+
+
+def test_a_class_row_off_its_own_probes_branch_is_not_derived():
+    """`Executed.class_off`: the decay probe's endpoints read the norm off its branch, the full update did not; the
+    decay row is not derived for the run, the step row still compared."""
+    from dataclasses import replace
+    from tensor_engine import validate
+    d = derive_for(_scaled_mlp(ONE, 1.0), ADAM)
+    ratios, rng = (1, 2, 4), np.random.default_rng(0)
+    data = {r: {(q, "W_in"): tuple(r ** -1.0 * (1 + 0.01 * rng.standard_normal(8))) for q in ("decay", "step")}
+            for r in ratios}
+    floored = validate._floored(d.graph)
+    executed = validate.Executed(tuple(np.log(ratios)), None, True, on_branch=floored, above_eps=floored)
+    plain = {c.quantity: c for c in validate.compare(d.graph, d, "width", ratios, data, executed=executed)}
+    probed = {c.quantity: c for c in validate.compare(d.graph, d, "width", ratios, data, executed=replace(
+        executed, class_off={("decay", "W_in"): frozenset({"norm"})}))}
+    assert plain["decay"].undetermined is None and probed["step"].undetermined is None
+    assert "left the floored divisor's branch" in probed["decay"].undetermined
 
 
 OFF_BRANCH = r"at ratios \{'width': Fraction\(1, 4\)\}: .*below crossover at width ~0\.562x"
