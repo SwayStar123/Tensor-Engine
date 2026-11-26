@@ -19,6 +19,8 @@ text [model weights] kappa_norm: blocks against pooled chi^2 1.62 on 2 dof (pool
 text A: weight of empty strata collapsed onto a neighbour: 1.65e-05
 text B: weight of empty strata collapsed onto a neighbour: 1.65e-05
 text C: weight of empty strata collapsed onto a neighbour: 1.65e-05
+text: run_batch's window law vs the circular one (L1 <= 4.10e-04): kappa_out 3.3474 in [3.3393, 3.3555] (0.24% half-width)
+text: run_batch's window law vs the circular one (L1 <= 4.10e-04): kappa_norm 3.6385 in [3.6231, 3.6541] (0.43% half-width)
 text: 2-D strata (n_bg bin, n_in bin): exact weight, sampled weight, pooled mean a_out / b_out / a_norm, contribution (exact weight) to a_out / b_out / a_norm
 bg[0,1) in[0,1) 0.32084 0.32057  5.992 / 3.258 / 0.0103  1.922 / 1.045 / 0.003303
 bg[0,1) in[1,3) 0.14402 0.14407  6.054 / 3.909 / 0.009303  0.872 / 0.5629 / 0.00134
@@ -107,6 +109,8 @@ text/text_gdn [exact weights] kappa_norm ratio: pooled 1.071±0.0027 (17 paired 
 text_gdn A: weight of empty strata collapsed onto a neighbour: 1.65e-05
 text_gdn B: weight of empty strata collapsed onto a neighbour: 9.56e-04
 text_gdn C: weight of empty strata collapsed onto a neighbour: 1.65e-05
+text_gdn: run_batch's window law vs the circular one (L1 <= 4.10e-04): kappa_out 2.6934 in [2.6889, 2.6979] (0.17% half-width)
+text_gdn: run_batch's window law vs the circular one (L1 <= 4.10e-04): kappa_norm 3.3576 in [3.346, 3.3694] (0.35% half-width)
 text_gdn: 2-D strata (n_bg bin, n_in bin): exact weight, sampled weight, pooled mean a_out / b_out / a_norm, contribution (exact weight) to a_out / b_out / a_norm
 bg[0,1) in[0,1) 0.32084 0.32057  19.24 / 30.27 / 0.0379  6.172 / 9.712 / 0.01216
 bg[0,1) in[1,3) 0.14402 0.14407  18.9 / 31.21 / 0.03438  2.722 / 4.495 / 0.004951
@@ -195,6 +199,8 @@ text/text_kda [exact weights] kappa_norm ratio: pooled 1.074±0.0027 (17 paired 
 text_kda A: weight of empty strata collapsed onto a neighbour: 1.65e-05
 text_kda B: weight of empty strata collapsed onto a neighbour: 9.56e-04
 text_kda C: weight of empty strata collapsed onto a neighbour: 1.65e-05
+text_kda: run_batch's window law vs the circular one (L1 <= 4.10e-04): kappa_out 2.6927 in [2.6882, 2.6972] (0.17% half-width)
+text_kda: run_batch's window law vs the circular one (L1 <= 4.10e-04): kappa_norm 3.352 in [3.3404, 3.3637] (0.35% half-width)
 text_kda: 2-D strata (n_bg bin, n_in bin): exact weight, sampled weight, pooled mean a_out / b_out / a_norm, contribution (exact weight) to a_out / b_out / a_norm
 bg[0,1) in[0,1) 0.32084 0.32057  19.23 / 30.28 / 0.038  6.17 / 9.714 / 0.01219
 bg[0,1) in[1,3) 0.14402 0.14407  18.87 / 31.18 / 0.0344  2.717 / 4.491 / 0.004955

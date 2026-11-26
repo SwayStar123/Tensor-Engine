@@ -180,15 +180,22 @@ sampling itself: the held pair at its circular bigram frequency, independent of 
 (c_x, c_xy) at a uniform start, every start enumerated, the 256-fold convolution exact; rare bigrams' expansion is cut
 at a proved tail. On this stream (`exact_strata.py`, `logs/exact_strata.log`, 153 s, 3.3 GB) the L1 enclosure radius
 is 1.6e-14. The exact weights meet the 2000 sampled real batches within 2.7e-4 per cell (their MC noise), and differ
-from the model by up to 5.8e-3. Sampled and model weights are reported as checks. What stays an estimate: each
+from the model by up to 5.8e-3. Sampled and model weights are reported as checks.
+
+**Exact for the circular window law, not the sampler's.** `run_batch.py` draws starts from the first N − 33 of the
+N = 41 408 972 circular starts (the 32 wrapping ones and the last non-wrapping one are excluded). A held token's stratum
+reads 256 step windows and its own, so the two laws are within TV 257 · 33 / N = 2.0e-4, L1 ≤ 4.1e-4 on the weights;
+the 1.6e-14 radius covers the circular law only. At the measured stratum means this moves pooled κ by at most 0.24% (κ_out)
+and 0.43% (κ_norm) for dense, 0.17% and 0.35% for GDN and KDA (N; `aggregate_text.py`'s `window_shift`), below the se. What stays an estimate: each
 stratum's conditional mean (a batch average, jackknife se).
 
 The model makes the four 1-D count laws identical: P(absent) = 0.31501 for each of n_in, n_tgt, n_ti and n_it. In
 reality they differ only through the shift, by < 1e-4.
 
-Primary estimator: post-stratification on (n_bg, n_in), 6 × 6 cells (27 with weight), with the empirical weights. A
-cell empty in a block has its weight moved to the nearest non-empty n_in cell of its n_bg row: 1.5e-5 of weight in
-every block.
+Primary estimator: post-stratification on (n_bg, n_in), 6 × 6 cells (27 with weight), with the exact weights. A
+cell empty in a block has its weight moved to the nearest non-empty n_in cell of its n_bg row: 1.65e-5 of weight in
+every dense block (9.6e-4 in the hybrids' block B). An n_bg row with weight and no sampled token is refused; none
+occurs, leave-one-batch-out replicates included.
 
 **Contributions** (pooled 20 batches; model weight; per-cell means and contributions in `runs/aggregate_text.log`):
 
@@ -202,16 +209,17 @@ every block.
 The held target must be among the step targets: n_tgt = 0 contributes ≈ 0 to a, since X is zero off C. Most of a
 comes from held positions whose own bigram occurs in the step batch.
 
-**κ per block and pooled.** Weights are empirical. The pooled ± is the delete-one-batch jackknife. A block's ± is the
+**κ per block and pooled.** Weights are exact. The pooled ± is the delete-one-batch jackknife. A block's ± is the
 pooled se scaled by √(n_pooled / n_block): a 5-batch jackknife has 4 dof, and the referee found it understated block
 A's κ_out se threefold.
 
 | block (seeds) | batches | a_out | b_out | a_norm | κ_out | κ_norm |
 |---|---|---|---|---|---|---|
-| A (300–305) | 6 | 30.78 ± 0.18 | 101.5 ± 1.3 | 0.0946 ± 0.0017 | **3.296 ± 0.046** (1.4%) | **3.556 ± 0.068** (1.9%) |
-| B (310–319) | 10 | 30.44 ± 0.14 | 101.8 ± 1.0 | 0.0919 ± 0.0013 | **3.345 ± 0.036** (1.1%) | **3.662 ± 0.053** (1.4%) |
-| C (320–324) | 5 | 30.31 ± 0.20 | 103.0 ± 1.4 | 0.0921 ± 0.0019 | **3.400 ± 0.050** (1.5%) | **3.652 ± 0.075** (2.1%) |
-| pooled | 21 | 30.50 ± 0.10 | 102.0 ± 0.7 | 0.0927 ± 0.0009 | **3.344 ± 0.025** | **3.630 ± 0.036** |
+| A (300–305) | 6 | 30.74 ± 0.18 | 101.4 ± 1.3 | 0.0944 ± 0.0017 | **3.300 ± 0.046** (1.4%) | **3.565 ± 0.068** (1.9%) |
+| B (310–319) | 10 | 30.40 ± 0.14 | 101.8 ± 1.0 | 0.0917 ± 0.0013 | **3.348 ± 0.036** (1.1%) | **3.671 ± 0.053** (1.4%) |
+| C (320–324) | 5 | 30.27 ± 0.20 | 103.0 ± 1.4 | 0.0919 ± 0.0019 | **3.403 ± 0.050** (1.5%) | **3.661 ± 0.075** (2.1%) |
+| pooled | 21 | 30.46 ± 0.10 | 102.0 ± 0.7 | 0.0925 ± 0.0009 | **3.347 ± 0.025** | **3.639 ± 0.036** |
+| pooled, sampled weights | 21 | | | | 3.344 | 3.630 |
 | pooled, model weights | 21 | | | | 3.336 | 3.623 |
 | pooled, plain mean | 21 | | | | 3.353 ± 0.026 | 3.710 ± 0.037 |
 
@@ -224,7 +232,7 @@ b_norm = 0.33653 throughout (b_coh about 1.6e-5). κ_norm is finite-shape, as in
   barely cuts the se here.
 
 **Against the i.i.d. law (same estimator).** i.i.d. law (stratified, (K−1)/K b_perp): κ_out 5.26 ± 0.02, κ_norm
-10.16 ± 0.09. Real text: 3.34 ± 0.03 and 3.63 ± 0.04, ratios 0.63 and 0.36.
+10.16 ± 0.09. Real text: 3.35 ± 0.03 and 3.64 ± 0.04, ratios 0.64 and 0.36.
 - **b barely changes:** b_out 102.0 vs 99.7 (+2%, step-target structure), and b_norm is the same.
 - **a carries the whole difference:** a_out ×1.61, a_norm ×2.80.
 - **The target-variant decomposition** (`kappa_trained_batch_referee.md` §6) is one batch (seed 300). Not a finding

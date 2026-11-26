@@ -20,6 +20,10 @@ from text_strata import BG, IN
 HERE = Path(__file__).parent
 KEYS = ("a_out", "b_out", "a_norm", "b_norm")
 BLOCKS = {"A": range(300, 310), "B": range(310, 320), "C": range(320, 330)}
+# run_batch.py draws starts from TOKENS - 33 of the TOKENS circular starts `exact_strata.py` enumerates: a held token's
+# stratum reads 256 step windows and its own, so the two window laws are within TV 257 * 33 / TOKENS of each other
+TOKENS = json.loads((HERE / "data" / "meta.json").read_text())["tokens"]
+WINDOW_L1 = 2 * 257 * 33 / TOKENS
 
 
 def load(d):
@@ -37,8 +41,8 @@ def load(d):
 
 def post(batches, weights, field="cell", key="a_out", cols=None):
     """sum_j w_j mean_j over the batches' pooled tokens. An empty stratum's weight is collapsed onto the nearest
-    non-empty stratum of its row (``cols`` strata per row: same n_bg, nearest n_in); returns (estimate, stratum means,
-    the weight collapsed)."""
+    non-empty stratum of its row (``cols`` strata per row: same n_bg, nearest n_in); a row with positive weight and no
+    live stratum is refused. Returns (estimate, stratum means, the weight collapsed)."""
     w0 = np.asarray(weights, dtype=float).ravel()
     w = w0.copy()
     cols = cols or len(w)
@@ -49,11 +53,12 @@ def post(batches, weights, field="cell", key="a_out", cols=None):
     for j in np.flatnonzero(np.isnan(means) & (w > 0)):
         row = np.arange(j - j % cols, j - j % cols + cols)
         live = row[~np.isnan(means[row])]
-        if len(live):
-            target = live[np.argmin(np.abs(live - j) + 0.5 * (live < j))]
-            w[target] += w[j]
-            w[j] = 0.0
-            moved += float(w0[j])
+        if not len(live):
+            raise ValueError(f"{key}: stratum row {j // cols} has weight {w0[row].sum():.3g} and no sampled token")
+        target = live[np.argmin(np.abs(live - j) + 0.5 * (live < j))]
+        w[target] += w[j]
+        w[j] = 0.0
+        moved += float(w0[j])
     return float(np.nansum(w * means)), means, moved
 
 
@@ -83,6 +88,15 @@ ROLES = ("kappa_out", "kappa_norm")
 def kappa(bs, weights, role, key_a=None):
     cols = len(IN) - 1
     return post(bs, weights, key=f"b_{role}", cols=cols)[0] / post(bs, weights, key=key_a or f"a_{role}", cols=cols)[0]
+
+
+def window_shift(bs, weights, role):
+    """κ_role's range over stratum weights within L1 `WINDOW_L1` of ``weights`` (Σ Δw = 0), at the pooled stratum
+    means: numerator and denominator each move by at most WINDOW_L1 / 2 times their means' range."""
+    cols = len(IN) - 1
+    (num, mb, _), (den, ma, _) = (post(bs, weights, key=f"{x}_{role}", cols=cols) for x in "ba")
+    dn, dd = (WINDOW_L1 / 2 * (np.nanmax(m) - np.nanmin(m)) for m in (mb, ma))
+    return (num - dn) / (den + dd), (num + dn) / (den - dd)
 
 
 def summary(data, weights, label):
@@ -157,6 +171,12 @@ def main():
             moved = post([data[k] for k in BLOCKS[name] if k in data], s["w2_exact"], cols=len(IN) - 1)[2] \
                 if any(k in data for k in BLOCKS[name]) else 0.0
             print(f"{Path(d).name} {name}: weight of empty strata collapsed onto a neighbour: {moved:.2e}")
+        for role in ("out", "norm"):
+            lo, hi = window_shift(list(data.values()), s["w2_exact"], role)
+            k = kappa(list(data.values()), s["w2_exact"], role)
+            report[f"window_shift_{role}"] = [lo, hi]
+            print(f"{Path(d).name}: run_batch's window law vs the circular one (L1 <= {WINDOW_L1:.2e}): kappa_{role} "
+                  f"{k:.5g} in [{lo:.5g}, {hi:.5g}] ({(hi - lo) / 2 / k:.2%} half-width)")
         tables(data, s, Path(d).name)
         Path(d, "aggregate_text.json").write_text(json.dumps(report, indent=1))
 
