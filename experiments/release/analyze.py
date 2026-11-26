@@ -402,7 +402,7 @@ class RegretWalk(NamedTuple):
     found: dict | None     # `verdicts.regret_look`'s record at the deciding look, if evaluated
 
 
-def regret_walk(rows, arch):
+def regret_walk(rows, arch) -> RegretWalk:
     """Gate 2.1's Engine test: walk the registered looks (`verdicts.DRIFT_LOOKS`) of `verdicts.regret_look` at the
     architecture's Δ on the W target widths; PASS at the first look showing every regret below Δ, FAIL on an invalid
     curve or the last look, MISSING while Δ or the due look's runs are absent."""

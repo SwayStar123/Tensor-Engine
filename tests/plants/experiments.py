@@ -40,7 +40,7 @@ from tests.release_coord import MIXES, NOISE, _coord_args, _fit_on, _gram_mix, _
 from tests.test_fuzz_clocks import _rate
 from tests.test_fuzz_gate import slope, synthetic
 from tests.test_fuzz_understate import entry_of, reproducer_of, verdict
-from tests.release_fixtures import CURVATURE
+from tests.release_fixtures import CURVATURE, planted_optimum
 from tests.test_release_paired import (AXIS, ENDS, GRID, TAU, WIDTHS, X, drifting_seeds, landscape, read,
                                        regret_targets)
 from tests.test_release_tools import _data_records, _environment_payload, _passing_parity, _synthetic_small_run
@@ -739,6 +739,53 @@ def _w_256(row: dict) -> bool:
     return _engine_w(row) and row["width"] == 256
 
 
+def _beside_best(row: dict) -> bool:
+    """W d256 Engine's seed 2 at seed 1's best's neighbour -7.5: diverged, no later seed averages it back."""
+    return _w_256(row) and row["seed"] == 2 and row["log2_lr"] == -7.5
+
+
+def _x_waiting(**edit) -> list:
+    """`_stage2` with the exploratory arm's seed 2 missing (gate 2.5's input incomplete)."""
+    return collect._stage2([r for r in _runs(**edit) if not _own(r)], _ladder()[0], "small")
+
+
+def _gates(status: str, *numbers: str):
+    return lambda found: all(_gate_row(number, status)(found) for number in numbers)
+
+
+def _parity_log(**event) -> dict:
+    """A parity run's log: its test eval as `_passing_parity` writes it, changed by ``event``."""
+    path = _scratch()
+    record = {"kind": "eval", "step": 100, "split": "test", "loss": 1.5, "tokens": 4096, "data": "test split", **event}
+    (path / "log.jsonl").write_text(json.dumps(record) + "\n")
+    return {"path": path}
+
+
+def _p_spread(row: dict) -> bool:
+    return row["stage"] == "P" and row["arch"] == "llama"
+
+
+def _p_seed_3(row: dict) -> bool:
+    anchor = analyze.best_lr([r for r in _ladder()[1] if _picks(stage="P", arch="llama", arm="sp")(r)])
+    return _picks(stage="P", arch="llama", arm="sp", seed=3)(row) and row["log2_lr"] == anchor + 0.5
+
+
+def _carried(seed: int):
+    """Llama's Engine W run at the carried lr, its widest target width, ``seed``."""
+    rows = _ladder()[1]
+    return _picks(stage="W", arch="llama", arm="engine", width=analyze.target_widths("llama")[-1], seed=seed,
+                  log2_lr=analyze.carried_lr(rows, "llama"))
+
+
+def _reads(status: str):
+    """Reads a `RegretWalk`'s or `gates.Verdict`'s status as ``status``."""
+    return lambda found: found.status == status
+
+
+def _settled(*statuses: str, waiting: tuple = ()) -> gates.Verdict:
+    return gates._settle("2.5", [gates.Component(status, status, "") for status in statuses], waiting)
+
+
 STABILITY = "2.5"
 
 
@@ -1157,9 +1204,22 @@ PLANTS = {
               _stage2, fired=_gate_row("2.3", "FAIL"), silent=_gate_row("2.3", "PASS"), slow=True),
         Plant(lambda: _stage2(select=_target("beta control"), change=lambda row: {"test_loss": row["test_loss"] - 1}),
               _stage2, fired=_gate_row("2.4", "FLAG"), silent=_gate_row("2.4", "PASS"), slow=True),
-        Plant(lambda: collect._stage2([r for r in _runs(_w_256, _edge_average) if not _own(r)], _ladder()[0], "small"),
-              lambda: collect._stage2([r for r in _runs() if not _own(r)], _ladder()[0], "small"),
+        Plant(lambda: _stage2(select=_picks(stage="parity"), change=lambda row: _parity_log(tokens=2048)), _stage2,
+              fired=_gate_row("2.2", "FAIL"), silent=_gate_row("2.2", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=_picks(stage="parity"), change=lambda row: _parity_log(split="val")), _stage2,
+              fired=_gate_row("2.2", "FAIL"), silent=_gate_row("2.2", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=_picks(stage="parity"), change=lambda row: _parity_log(data=None)), _stage2,
+              fired=_gate_row("2.2", "FAIL"), silent=_gate_row("2.2", "PASS"), slow=True),
+        Plant(lambda: _stage2(select=_p_seed_3), _stage2, fired=_gates("MISSING", "2.3", "2.4"),
+              silent=_gates("PASS", "2.3", "2.4"), slow=True),
+        Plant(lambda: _stage2(select=_p_spread,
+                              change=lambda row: {"val_loss": 1 + 0.2 * (row["log2_lr"] - planted_optimum(row)) ** 2}),
+              _stage2, fired=_gates("FAIL", "2.3", "2.4"), silent=_gates("PASS", "2.3", "2.4"), slow=True),
+        Plant(lambda: _x_waiting(select=_beside_best, change=lambda row: DIVERGED), _x_waiting,
               fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "MISSING"), slow=True),
+        Plant(lambda: _x_waiting(select=_w_256, change=_edge_average),
+              lambda: _stage2(select=_w_256, change=_edge_average),
+              fired=_gate_row(STABILITY, "MISSING"), silent=_gate_row(STABILITY, "FAIL"), slow=True),
         Plant(lambda: _stage2(extra=[{**next(r for r in _ladder()[1] if _w_256(r)), "name": "duplicate"}]), _stage2,
               fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "PASS"), slow=True),
         Plant(lambda: _stage2(select=_scan), _stage2, fired=_gate_row(STABILITY, "MISSING"),
@@ -1175,9 +1235,23 @@ PLANTS = {
               silent=_gate_row(STABILITY, "PASS"), slow=True),
         Plant(lambda: _stage2(select=lambda row: _w_256(row) and row["seed"] == 1, change=lambda row: DIVERGED),
               _stage2, fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "PASS"), slow=True),
-        Plant(lambda: _stage2(select=lambda row: _w_256(row) and row["seed"] == 2 and row["log2_lr"] == -7.5,
-                              change=lambda row: DIVERGED),
+        Plant(lambda: _stage2(select=_beside_best, change=lambda row: DIVERGED),
               _stage2, fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "PASS"), slow=True)),
+    "experiments.release.analyze:regret_walk": (
+        Plant(lambda: analyze.regret_walk(_runs(_carried(1)), "llama"), lambda: analyze.regret_walk(_runs(), "llama"),
+              fired=_reads("MISSING"), silent=_reads("PASS"), slow=True),
+        Plant(lambda: analyze.regret_walk(_runs(extra=[{**next(r for r in _ladder()[1] if _carried(1)(r)),
+                                                        "name": "again"}]), "llama"),
+              lambda: analyze.regret_walk(_runs(), "llama"), fired=_reads("FAIL"), silent=_reads("PASS"), slow=True),
+        Plant(lambda: analyze.regret_walk(_runs(_carried(2), lambda row: DIVERGED), "llama"),
+              lambda: analyze.regret_walk(_runs(), "llama"), fired=_reads("FAIL"), silent=_reads("PASS"), slow=True)),
+    "experiments.release.gates:_settle": (
+        Plant(lambda: _settled("FAIL", waiting=("an input",)), lambda: _settled("PASS"), fired=_reads("MISSING"),
+              silent=_reads("PASS")),
+        Plant(lambda: _settled("FAIL", "MISSING"), lambda: _settled("PASS"), fired=_reads("MISSING"),
+              silent=_reads("PASS")),
+        Plant(lambda: _settled("FLAG", "FAIL"), lambda: _settled("PASS"), fired=_reads("FAIL"), silent=_reads("PASS")),
+        Plant(lambda: _settled("PASS", "FLAG"), lambda: _settled("PASS"), fired=_reads("FLAG"), silent=_reads("PASS"))),
     "experiments.verdicts:regret_look": (
         Plant(lambda: _regret_look(0.375), _regret_look, fired=lambda found: not found["shown"],
               silent=lambda found: found["shown"]),
