@@ -881,18 +881,20 @@ def test_both_executors_measure_the_layer_the_compared_reading_selects():
     """`validate.earliest_on`: an un-normed stack's block rows lead at their earliest layer along depth. The graph and
     module executors measure exactly the rows the compared reading selects at their earliest live copy (one copy, not
     a pool of the layers that would dilute it by L^1/2), and `_checks` refuses a measurement made under another
-    selection."""
+    selection. The module steps under SGD: its head query's eps (Adam's) has max branches moving apart along depth,
+    which `torch_bridge.param_groups` refuses to render."""
     from dataclasses import replace as replaced
     from tensor_engine import validate
+    from tensor_engine.calculus import SGD
     from tensor_engine.frontend import trace
     ratios = (2, 4, 8)
     traced = trace(lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), None,
                    {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
-    d = derive_for(traced.graph, ADAM)
+    d = derive_for(traced.graph, SGD)
     earliest = validate.earliest_on(validate.gradient_reading(d, "init", True)[0], "depth", ratios)
     data, executed, *_ = validate._module_measure(
         lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), traced, d,
-        parameterize(d, ADAM), ADAM, "depth", ratios, base_lr=1e-3, base_eps=validate.BASE_EPS,
+        parameterize(d, SGD), SGD, "depth", ratios, base_lr=1e-3, base_eps=validate.BASE_EPS,
         base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1, device="cpu", stack_sizes={"depth": 2},
         gradient_scale="init")
     assert executed.earliest == earliest and any(("param", name) in data[ratios[0]] for name in earliest), earliest
