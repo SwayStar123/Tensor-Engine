@@ -13,7 +13,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.rules import ParamScales
 from tensor_engine.rules import Assumptions
 from tensor_engine.solve import _EvalContext, Violation, derive_for, evaluate
-from tensor_engine.validate import Executed, _checks, compare
+from tensor_engine.validate import Executed, _checks, compare, earliest_on, gradient_reading
 
 n = Mono.of
 OUTGROWN = ("violated: branches of res1 summed over depth stay within the stream's scale at init (scale L^(1/2))")
@@ -146,8 +146,10 @@ def test_conformance_reports_a_parameter_row_resting_on_a_violation_undetermined
     g, scales = outgrown_stream()
     d = evaluate(g, scales)
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
+    earliest = earliest_on(gradient_reading(d, d.assumptions.gradient_scale, True)[0], "depth", (1, 2, 4))
+    executed = Executed(tuple(np.log([1.0, 2.0, 4.0])), None, True, earliest=earliest)
     (check,) = _checks(g, d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data,
-                       d.assumptions.gradient_scale, Executed(tuple(np.log([1.0, 2.0, 4.0])), None, True), step=1)
+                       d.assumptions.gradient_scale, executed, step=1)
     assert check.name == "W1" and check.undetermined.startswith("its derived exponent rests on rule requirements "
                                                                 "violated along depth")
 

@@ -3214,12 +3214,15 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     the derivation at its own gradient scale. The data must come from passes holding the measured step's selections
     (`HeldSelection`), as `_checks` reads the change rows held. ``executed``: what the measurement ran (`Executed`, as
     `measure` returns it: its fitted log sizes, first step, varying rows, and the damped rows' optimizer, row keys, steps
-    and unmeasured units); None: step 1 fitted over log ``ratios``, with none of the rest."""
+    and unmeasured units); None: step 1 fitted over log ``ratios``, the gradient rows at the layer the reading selects
+    (`earliest_on`), with none of the rest."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
     if executed is None:
-        executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True)
+        earliest = earliest_on(gradient_reading(derivation, derivation.assumptions.gradient_scale, True)[0], axis,
+                               ratios)
+        executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True, earliest=earliest)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=executed.steps)
 
