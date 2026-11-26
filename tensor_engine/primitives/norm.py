@@ -26,6 +26,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, SCALE, Accumulation, Dependence, OwnGains, GatedStatistic,
+                   couples_slots,
                    Primitive, per_entry_support, Sums, UnsupportedFirstStepError, backward_sum, constant_start,
                    gradient_formed, mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value,
                    weight_gradient, param_axes, same_axes, suffix_axes, use_positions)
