@@ -882,8 +882,8 @@ def test_a_row_slice_keeps_each_layers_reading_for_its_eps():
 def test_both_executors_measure_the_layer_the_compared_reading_selects():
     """`validate.earliest_on`: an un-normed stack's block rows lead at their earliest layer along depth. The graph and
     module executors measure exactly the rows the compared reading selects at their earliest live copy (one copy, not
-    a pool of the layers that would dilute it by L^1/2), and `_checks` refuses a measurement made under another
-    selection. The module steps under SGD: its head query's eps (Adam's) has max branches moving apart along depth,
+    a pool of the layers that would dilute it by L^1/2), the update rows at the same copy (`_update_checks` nets out
+    that gradient), and `_checks` refuses a measurement made under another selection. The module steps under SGD: its head query's eps (Adam's) has max branches moving apart along depth,
     which `torch_bridge.param_groups` refuses to render."""
     from dataclasses import replace as replaced
     from tensor_engine import validate
@@ -899,14 +899,17 @@ def test_both_executors_measure_the_layer_the_compared_reading_selects():
         parameterize(d, SGD), SGD, "depth", ratios, base_lr=1e-3, base_eps=validate.BASE_EPS,
         base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1, device="cpu", stack_sizes={"depth": 2},
         gradient_scale="init")
+    updated = {name for name in earliest if ("update", name) in data[ratios[0]]}
     assert executed.earliest == earliest and any(("param", name) in data[ratios[0]] for name in earliest), earliest
-    assert not {("param", name) for name in earliest} & executed.varying
+    assert updated, data[ratios[0]].keys()      # the update rows are read at the gradient rows' copy, one each
+    assert not {(quantity, name) for name in earliest for quantity in ("param", "update")} & executed.varying
     graph = _plain_stack(norm=False)
     g, rules_, measured, graph_executed = validate.measure(graph, ADAM, "depth", ratios, dict(ATTNRES_BASE),
                                                            {"stack": 2}, batch=2, seq=4, seeds=2,
                                                            gradient_scale="init")
     selected = validate.earliest_on(validate.gradient_reading(g, "init", True)[0], "depth", ratios)
     assert graph_executed.earliest == selected != frozenset()
+    assert not {(quantity, name) for name in selected for quantity in ("param", "update")} & graph_executed.varying
     with pytest.raises(ValueError, match="measured at the earliest layer"):
         validate._checks(g.graph, g, rules_, "depth", ratios, measured, "init",
                          replaced(graph_executed, earliest=frozenset()), step=1)
