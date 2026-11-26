@@ -178,6 +178,11 @@ class Crossover:
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property
+    def premised(self) -> bool:
+        """Whether its location rests on `assumptions.floor_rows_above_eps` (upstream floored rows above eps)."""
+        return any(s.check == "upstream_floor_rows" for s in self.under)
+
+    @property
     def stated(self) -> tuple[Stated, ...]:
         unit = self.span is None and (self.constant is None or self.unit)
         return self.under + ((UNIT_CROSSOVER_CONSTANT,) if unit else ())

@@ -146,9 +146,13 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         op = ops[name]
         moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
         return tuple((axis, moment.get(axis)) for axis in sorted(moment.axes))
+
     def premise(c: Crossover) -> tuple[str, ...]:
-        return tuple(o.output.name for o in floored_sources(ops[c.tensor])
-                     ) if any(s.check == "upstream_floor_rows" for s in c.under) else ()
+        if not c.premised:
+            return ()
+        sources = tuple(o.output.name for o in floored_sources(ops[c.tensor]))
+        assert sources, f"{c.tensor}: a premised location names no floored source"
+        return sources
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.holds == "below" and c.leading + c.dropped > 0 else "eps-dominated",
@@ -179,8 +183,9 @@ def require_factor_branch(d: Derivation, names, ratios: Mapping[str, float],
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
-    ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`validate.upstream_floor_rows`
-    at that build, `CheckReading.held`): only these confirm a premised location (`PastCrossover.premise`)."""
+    ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`CheckReading.held` of
+    `validate.upstream_floor_rows` on that build; the caller's obligation: a reading of another build confirms nothing
+    here): only these confirm a premised location (`PastCrossover.premise`)."""
     off = [str(p) for p in rule.past_crossover if p.excludes(ratios, confirmed) and set(p.fields) & set(fields)]
     if off:
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")

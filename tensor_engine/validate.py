@@ -1116,7 +1116,8 @@ def _evidence(graph, recorded: Mapping[str, list]) -> tuple[set[str], set[str], 
     """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (those whose rows are off the
     side of eps their rule reads, `floor_bound`, the mean moment against the executed eps as `floor_branch` compares
     it; those with a row at or below its executed or its traced eps, the larger, which a premised location was
-    placed against; those whose rows it cannot read, `_moments`)."""
+    placed against; those whose rows it cannot read, `_moments`: no evidence either way, so a derived location
+    stands for them while an underived or premised one stays unknown)."""
     off, below, unread = set(), set(), set()
     for op in graph.ops:
         if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
@@ -1153,7 +1154,7 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
     measured sizes."""
     refuted = {op.output.name for op, sources in premised_locations(d).items()
                if not {o.output.name for o in sources} <= executed.above_eps}
-    crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and _premised(c) else c for c in cs)
+    crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and c.premised else c for c in cs)
                   for key, cs in d.crossovers.items()}
     return _held_over(replace(d, crossovers=crossovers), executed.on_branch)
 
@@ -1165,7 +1166,7 @@ def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
         return d
     return replace(d, crossovers={key: tuple(
         replace(c, crossover=math.inf if c.holds == "below" else 0.0)
-        if c.claim == FLOORED_DIVISOR and c.crossover is None and c.tensor in on_branch and not _premised(c) else c
+        if c.claim == FLOORED_DIVISOR and c.crossover is None and c.tensor in on_branch and not c.premised else c
         for c in cs) for key, cs in d.crossovers.items()})
 
 
@@ -2399,16 +2400,15 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
             first_step: Optimizer | None, varying: frozenset, dtype: torch.dtype | None = None,
-            on_branch: frozenset[str] = frozenset(), above_eps: frozenset[str] = frozenset(),
-            off_branch: frozenset[str] = frozenset()) -> list[Check]:
+            on_branch: frozenset[str], above_eps: frozenset[str], off_branch: frozenset[str]) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
     the executed optimizer where the update compared is the first at the derivation's use counts, ``dtype`` the one
     the executor's default epsilons ran at, ``on_branch``, ``above_eps`` and ``off_branch`` what its runs showed of
-    the floored divisors (`Executed`; an executor reporting none leaves their underived and premised locations
-    unknown and checks no run against its branch);
+    the floored divisors (`Executed`, required: an executor that read no rows passes them as `measure` would, every
+    divisor unread);
     ``varying``: the rows whose seed value pools a copy count that changes across the ratios (`Executed.varying`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
@@ -3018,16 +3018,11 @@ def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed
 floor_branch.checks = CHECKS[floor_branch.__name__]
 
 
-def _premised(c) -> bool:
-    """Whether crossover ``c``'s location rests on `assumptions.floor_rows_above_eps`."""
-    return any(s.check == "upstream_floor_rows" for s in c.under)
-
-
 def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
     """The floored divisors whose crossover location rests on `assumptions.floor_rows_above_eps`, with the floored
     norms upstream it is about (`primitives.base.floored_sources`)."""
     ops = {op.output.name: op for op in d.graph.ops}
-    return {ops[c.tensor]: floored_sources(ops[c.tensor]) for cs in d.crossovers.values() for c in cs if _premised(c)}
+    return {ops[c.tensor]: floored_sources(ops[c.tensor]) for cs in d.crossovers.values() for c in cs if c.premised}
 
 
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
