@@ -258,7 +258,7 @@ def _lookup_net() -> Graph:
     g = Graph()
     vocab, classes, d = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", vocab), d, "embed"), "tanh", name="h")
-    g.loss(g.linear(g.linear(h, d, "W"), classes, "unembed"))
+    g.loss(g.linear(g.linear(h, d, "W"), classes, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -303,7 +303,7 @@ def _lookup_variant(grows: bool = False, reader: bool = False) -> Graph:
     h = g.act(g.linear(tokens, d, "embed"), "tanh", name="h")
     if reader:
         g.scale(tokens, None, name="again")
-    g.loss(g.linear(g.linear(h, d, "W"), g.dim("classes"), "unembed"))
+    g.loss(g.linear(g.linear(h, d, "W"), g.dim("classes"), "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -353,7 +353,7 @@ def _sphere_lookup_net() -> Graph:
     estimate: its b_perp is zero behind the sphere)."""
     g = Graph()
     h = g.act(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d_model", width=1), "embed"), "tanh", name="h")
-    g.loss(readout(g, h, g.dim("classes"), "unembed"))
+    g.loss(readout(g, h, g.dim("classes"), "unembed"), CROSS_ENTROPY)
     return g
 
 
