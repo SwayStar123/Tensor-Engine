@@ -1,0 +1,119 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:51 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [3148 items]
+
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+..........................................s............................. [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+...................................................x.................... [ 20%]
+...........ss..ss..ss..ss............................................... [ 22%]
+.........F.............................................................. [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+....................................................                     [100%]
+=================================== FAILURES ===================================
+_ test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/pt-v2/popen-gw1/test_the_hunt_confirms_exactly0')
+
+    def test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own(tmp_path):
+        """Ops seed 175 (a weight applied along a copy axis) on master, and again with the copy_axis_clt plant: the
+        confirmed set is `KNOWN_FAST`, and every row the plant adds is where its pattern places the bug."""
+        master = hunted_records(tmp_path / "master", (175,), "ops")
+>       assert KNOWN_FAST and standing(understate.confirmed(*master), KNOWN_FAST) == (set(), set())
+E       AssertionError: assert ({(175, 'delta', 'W11', 1, 'adam', 'width'): 'weight along copies', (175, 'delta', 'W11', 3, 'adam', 'width'): 'weight ...', 1, 'adam', 'width'): 'weight along copies', (175, 'delta', 'sum12', 3, 'adam', 'width'): 'weight along copies', ...} and (set(), {(175...m', 'width')}) == (set(), set())
+E         
+E         At index 1 diff: {(175, 'damped', 'W11', 1, 'adam', 'width')} != set()
+E         Use -v to get more diff)
+
+tests/test_fuzz_understate.py:551: AssertionError
+=============================== warnings summary ===============================
+tests/test_frontend.py::test_an_nn_softmax_module_without_a_dim_is_refused
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:539: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    out = super().run_node(n)
+
+tests/test_frontend.py::test_an_nn_softmax_module_without_a_dim_is_refused
+  /usr/local/lib/python3.13/site-packages/torch/nn/functional.py:2207: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return handle_torch_function(
+
+tests/test_constants.py::test_hardsigmoid_zero_and_piecewise_activation_moments
+  /home/user/Tensor-Engine/tests/test_constants.py:90: IntegrationWarning: The occurrence of roundoff error is detected, which prevents 
+    the requested tolerance from being achieved.  The error may be 
+    underestimated.
+    moment = quad(lambda z: float(f(r * z)) ** 2 * math.exp(-z * z / 2) / math.sqrt(2 * math.pi),
+
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_streaming_writer_has_bounded_writes
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=15315) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================= slowest 15 durations =============================
+108.70s call     tests/test_release_stage1_hotelling.py::test_coord_low_side_errs_at_its_level[<lambda>-pass-widths0-5]
+106.94s call     tests/test_release_stage1_hotelling.py::test_coord_low_side_errs_at_its_level[<lambda>-fail-widths0-5]
+55.01s call     tests/test_release_stage1_hotelling.py::test_coord_low_side_errs_at_its_level[<lambda>-fail-widths1-4]
+54.49s call     tests/test_release_stage1_hotelling.py::test_coord_low_side_errs_at_its_level[<lambda>-pass-widths1-4]
+39.23s call     tests/test_fuzz_understate.py::test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own
+29.35s setup    tests/test_fuzz_understate.py::test_a_hunt_writes_consistent_records_and_resumes
+27.72s call     tests/test_frontier_replicas_deepseek_v41_adam.py::test_every_layers_indexer_is_live_through_its_own_objective[deepseek_v41]
+22.97s call     tests/test_fuzz_understate.py::test_a_flagged_recipe_is_confirmed_minimised_and_reconfirmed_on_fresh_seeds
+21.06s call     tests/test_release_stage1_hotelling.py::test_coord_unmixed_low_side_is_hotellings_t2_at_its_level[correlated-llama]
+19.91s call     tests/test_release_stage1_hotelling.py::test_coord_unmixed_low_side_is_hotellings_t2_at_its_level[independent-llama]
+15.41s call     tests/test_frontier_replicas_deepseek_v41_adam.py::test_liveness_matches_the_replica_modules_gradients[deepseek_v41]
+15.15s call     tests/test_precision_accumulation.py::test_conformance_terms[softmax-weighted gradient]
+13.77s call     tests/test_formalization_map.py::test_every_intentionally_unconnected_flag_has_a_reason
+13.53s call     tests/test_mhc_depth.py::test_one_sided_coefficients_are_exactly_the_rule_fields_that_read_an_upper_bound_gradient[sgd-readout_stack]
+13.41s call     tests/test_depth.py::test_depth_coherence_recorded_reference_table_consistency
+=========================== short test summary info ============================
+FAILED tests/test_fuzz_understate.py::test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own
+= 1 failed, 3137 passed, 9 skipped, 1 xfailed, 8 warnings in 430.56s (0:07:10) =
+EXIT=1
+Thu Nov 26 14:22:04 UTC 2026
