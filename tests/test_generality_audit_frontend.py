@@ -76,12 +76,13 @@ def _body(how):
     return lambda width: _Body(width, how)
 
 
-def test_module_conformance_loss_is_not_rank_one_across_rows():
+@pytest.mark.parametrize("objective", [CROSS_ENTROPY, None], ids=["declared", "undeclared"])
+def test_module_conformance_loss_is_not_rank_one_across_rows(objective):
     """GA2-F-1: cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4;
-    the module recorder's loss (`_ModuleRecorder.loss`) reads the declared cross-entropy, not the returned values'
-    sum (rank 1)."""
+    the module recorder's loss (`_ModuleRecorder.loss`) reads the declared cross-entropy, or with none declared a
+    class-centred cotangent per entry (`validate._cotangent`), not the returned values' sum (rank 1)."""
     build = _body("none")
-    traced = trace(build, TOKENS, (16, 32), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    traced = trace(build, TOKENS, (16, 32), {"x": "BTF"}, objective=objective)
     model = build(16)
     inputs = (torch.randn(4, 8, 16),)
     graph = canonical_graph(model, inputs)[0]

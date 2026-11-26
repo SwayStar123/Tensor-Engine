@@ -100,9 +100,10 @@ log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
 bracketed, not derived. A fused parameter's one Adam eps is its smallest slice reading, so a slice the exchange moves
-above it (fused qkv's v, above q / k) is damped less, relative to its gradient, than as its own tensor. The delta
-rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is min(sequence, decay horizon, erasure
-horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
+above it (fused qkv's v, above q / k) is damped less, relative to its gradient, than as its own tensor. Fused qkv's
+rules are the separate ones moved along the v / out gauge: exactly under SGD and Lion, under Adam but for that eps,
+under Muon / Shampoo only given `parts.ROW_BLOCK_SPECTRA`. The delta rule's v is a q↔v gauge point; its erasure is
+derived Θ(1); its memory is min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
 fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
 by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width demo beyond KDA's decay chain, whose
 fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.size_eps`). Fixed-rank keys'
@@ -320,6 +321,7 @@ The engine reads a feature reduction's coherence for all summed dims at once: a 
 Normalised top-1 routing (k fixed at 1) gives the router an exactly zero gradient for any expert count: it is now held at its init like a frozen parameter (as is any parameter no gradient reaches, e.g. gpt's key biases); a reference k = 1 is an issue, refused where k is fixed on some axis; the zoo's `topk_moe` had this dead router and now uses unnormalised gates ([log](findings_log.md#2026-11-06--normalised-top-1-routing-gives-the-router-no-gradient-the-zoos-top-k-moe-had-a-dead-router)).
 Onset reads step k at theta_(k-1)'s forward (a zero-init parameter zero at step 1 as its limit), not the grown one ([log](findings_log.md#2026-11-06--onset-read-every-step-at-the-grown-forward-a-zero-init-parameter-is-zero-at-step-1)).
 Onset over-predicts layer 0's step-1 attention-score change (r^0 vs TP n^-1/2) but not layer 1's; no derived condition isolates it, so the aligned upper reading stays ([log](findings_log.md#2026-11-06--onsets-step-1-attention-score-change-a-layer-0-deficit-no-derived-condition-isolates)).
+Validation reads a first-step change downstream of an activation sum whose gradient is below its steady order as an upper bound floored at the independent reading, and each own change at its step-1 update ([log](findings_log.md#2026-11-25--the-fuzzers-attention-score-misses-were-the-first-step-compared-with-trained-readings)).
 Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 ([log](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)).
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
@@ -705,6 +707,10 @@ before they are relied on.
 - [Packed `nn.MultiheadAttention` takes timm's fused-qkv eps (correction)](findings_log.md#2026-11-24--packed-nnmultiheadattention-takes-timms-fused-qkv-eps-correction)
 - [Inits float on joint rays where a dim crosses the axes; the heads coordinates agree](findings_log.md#2026-11-24--inits-float-on-joint-rays-where-a-dim-crosses-the-axes-the-heads-coordinates-agree)
 - [Attention's rules depend on the coordinates of the heads axis](findings_log.md#2026-11-24--attentions-rules-depend-on-the-coordinates-of-the-heads-axis) (resolved above)
+- [#464's ReLU fixture: conformance read zero-init biases at their grown size at init](findings_log.md#2026-11-25--464s-relu-fixture-conformance-read-zero-init-biases-at-their-grown-size-at-init)
+- [#464's fixed-hidden GLU / fixed-rank bottleneck misses are crossovers and step-one readings](findings_log.md#2026-11-25--464s-fixed-hidden-glu--fixed-rank-bottleneck-misses-are-crossovers-and-step-one-readings)
+- [The fuzzer's attention-score misses were the first step compared with trained readings](findings_log.md#2026-11-25--the-fuzzers-attention-score-misses-were-the-first-step-compared-with-trained-readings)
+- [archfuzz's "unexpected zero RMS" crashes were the module loss's constant cotangent, not structural zeros](findings_log.md#2026-11-25--archfuzzs-unexpected-zero-rms-crashes-were-the-module-losss-constant-cotangent-not-structural-zeros)
 - [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)
 - [Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate](findings_log.md#2026-11-25--random-architecture-fuzzing-on-master-14-minimal-repros-counts-are-coverage-not-a-defect-rate)
 - [Float edge cases decided coefficients, crossovers and LP verdicts on master](findings_log.md#2026-11-24--float-edge-cases-decided-coefficients-crossovers-and-lp-verdicts-on-master)

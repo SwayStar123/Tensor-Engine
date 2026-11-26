@@ -246,7 +246,9 @@ def test_the_module_gate_fires_on_a_mutated_init():
         rules["fc2.weight"] = replace(rule, lr=rule.lr + Mono.of(width=1))
         return rules
 
-    assert any(f.startswith("own     fc2.weight ") for f in fired(_module_checks("uniform", 8, mutate), MODULE_SIZES))
+    # its own change's error (+0.82) has 80% power at 20 seeds under the random loss cotangent (`Check.seeds_for`)
+    found = fired(_module_checks("uniform", validate.powered_seeds(20), mutate), MODULE_SIZES)
+    assert any(f.startswith("own     fc2.weight ") for f in found)
 
 
 def test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law():

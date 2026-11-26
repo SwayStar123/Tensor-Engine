@@ -2159,6 +2159,20 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   admission checks the executed axes, the exact effective gain and its dtype floor, and one map between residual
   updates on the graph itself; `trace` checks each stack block's handed-on tensor through forward hooks.
 - **Finite-width sign crossover (2026-11-23, P300).** `effective_positions` gives a sign step's P_eff (uniform-id collisions exact or bracketed, declared, from init kernels, P300 (9)); `finite_width.declare` reads step one's sign crossover at it (`Transform.action_law`, `Crossover.span`) for lookup reads (the collision count, where the read's input is an odd position-wise map of one token lookup at its id count and T) and caller-supplied input laws, other reads undetermined; `finite_width.report` gives each read's conditional step-one side, lr drift, delivered step and onsets, or why it is undetermined. No rule changes.
+- **Forward at init (2026-11-25, #464 fixture).** Conformance compares forward rows measured at init downstream of a
+  zero-init parameter with `onset.init_forward` (it zero), not `Derivation.forward` (its grown size): a zero bias after
+  a readout-like `up` (fixed hidden width) read relu at n^0 against the measured n^-1/2; a referee artefact.
+- **Module loss cotangent (2026-11-25).** `_ModuleRecorder.loss` reads logits against a per-seed class-centred
+  Gaussian cotangent, not their sum, whose constant cotangent a BatchNorm before a linear readout cancelled (#464's
+  zero-RMS crashes, findings_log 2026-11-25); an unpredicted exact zero is a failing `Finding`.
+- **First-step reading (2026-11-25).** At a first step, a change downstream of a contraction read aligned through a
+  gradient below its steady step-1 order is an upper bound floored at the independent reading (`bounds`), unread
+  readings undetermined; own changes read the step-1 update (archfuzz attention buckets, findings_log 2026-11-25).
+- **Step-1 change rows (2026-11-25).** A first step's change rows read the step-1 updates (`first_step_reading`, the
+  executed eps); a step 1 at use counts differing across the sizes reads them too (exponents in every count).
+- **Multi-use slices (2026-11-25).** A parameter read through disjoint row slices of several uses
+  (nn.MultiheadAttention's in_proj) is split into a one-use fused projection; a slice whose parameter is used elsewhere
+  refuses.
 - **Lint v2, part A (2026-11-25).** `lint` adds `finite_width` (`scale=`: sign reads whose base or target may lie before
   their coherence crossover), `one_sided` (coefficients read from a gradient only bounded above), `rank_saturation`
   (`limit=`: a TP limit run's full Gaussian bases, with the `virtual` that clears them), `redundant` (entries dead only by

@@ -7,6 +7,7 @@ import re
 import weakref
 from dataclasses import replace
 from fractions import Fraction
+from functools import partial
 
 import numpy as np
 import pytest
@@ -1098,31 +1099,49 @@ def test_functional_layer_norm_and_position_selection_execute_exactly(selection)
 @pytest.mark.parametrize("batch_first", [False, True])
 def test_multihead_attention_need_weights_false(batch_first, widths):
     class Attention(nn.Module):
-        def __init__(self, width, batch, seq):
+        """``fused``: the same attention as one fused Linear (with bias), the output projection and SDPA."""
+
+        def __init__(self, width, batch, seq, fused=False):
             super().__init__()
-            self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
+            self.fused = fused
+            if fused:
+                self.qkv, self.out = nn.Linear(width, 3 * width), nn.Linear(width, width)
+            else:
+                self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
             self.read = nn.Linear(width, 3)
             self.batch = batch
             self.seq = seq
 
         def forward(self, x):
-            return self.read(self.attn(x, x, x, need_weights=False)[0])
+            if not self.fused:
+                return self.read(self.attn(x, x, x, need_weights=False)[0])
+            h = x if batch_first else x.transpose(0, 1)
+            b, t, c = h.shape
+            q, k, v = (z.view(b, t, 2, -1).transpose(1, 2) for z in self.qkv(h).chunk(3, -1))
+            a = self.out(F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, c))
+            return self.read(a if batch_first else a.transpose(0, 1))
 
     def example(model):
-        shape = ((model.batch, model.seq, model.attn.embed_dim) if batch_first else
-                 (model.seq, model.batch, model.attn.embed_dim))
-        return (torch.randn(shape),)
+        width = model.read.in_features
+        return (torch.randn((model.batch, model.seq, width) if batch_first else (model.seq, model.batch, width)),)
 
-    layout = "BTF" if batch_first else "TBF"
-    traced = trace(Attention, example, widths=None,
-                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout},
-                   objective=CROSS_ENTROPY)
+    def traced_as(fused):
+        return trace(partial(Attention, fused=fused), example, widths=None,
+                     axes={"width": widths, "batch": (2, 4), "seq": (3, 12)},
+                     layouts={"x": "BTF" if batch_first else "TBF"}, objective=CROSS_ENTROPY)
+
+    def issues(graph, names):
+        return sorted((type(i).__name__, tuple(names.get(p, p) for p in getattr(i, "params", ())))
+                      for i in derive(graph).issues)
+
+    traced = traced_as(False)
     # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound); the
-    # v slice of the packed in_proj, with no exchange past the read-out, sits below its own maximum
-    assert [issue.split(" across ")[0].split(" could ")[0] for issue in derive(traced.graph).issues] == [
-        "attn_attended: attend reads attn_probs and attn_v_heads",
-        "attn.in_proj_weight's one rule binds only some of its row slices: the slice attn_v_slice",
-        "attn.in_proj_bias's one rule binds only some of its row slices: the slice attn_v_slice"]
+    # packed projection is split by its slices, whose value slice its one rule starves: as the fused writing reports
+    names = {"attn.in_proj_weight": "qkv.weight", "attn.in_proj_bias": "qkv.bias"}
+    found = issues(traced.graph, names)
+    assert found == issues(traced_as(True).graph, {}) and len(found) == 3
+    assert "attn_attended: attend reads attn_probs and attn_v_heads" in [
+        str(issue).split(" across ")[0] for issue in derive(traced.graph).issues]
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)

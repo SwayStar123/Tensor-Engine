@@ -366,6 +366,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   break-it shows more carriers (a bias after the pool +0.51, W_in / W_v / W_out with random logits up to +0.4, the
   values' maps −0.47 at B T = 4096). Derive the offset from the derivation (the per-loss-position gradient's common
   part and P_eff) and gate every case by it.
+- **Validator eps degree** (findings 2026-11-25). The validator executes BASE_EPS/T for every optimizer; a degree-2 eps
+  (Adafactor, Kronecker) should use BASE_EPS^degree.
+- **Fixed position counts in crossovers** (findings 2026-11-25). A pool over P independent positions reads its init at
+  P^-1/2 and a coherent change at P^0; no row carries P, so a W0 dx term it lifts above dW x is not seen as a crossover
+  (#464's Muon GLU fixture, delta up).
+- **Init gradient reading** (findings 2026-11-25). The init gradient reading reads zero-init parameters at grown size;
+  onset step-1 grads are not yet a sound two-sided reference (hyper_residual): #464's ReLU fixture's param down.weight
+  stays open (−1.49 measured, −3/2 at step 1, −1 compared).
+- **Attnres depth-read query at init** (findings 2026-11-25). Its zero-init query's own forward row is skipped in
+  conformance: `init_forward` and `Derivation.forward` give L^-1, measured L^-1/2 (depth_push / depth_stack).
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
   and V4 open in task 81). Fuzzer calibration: at 36fae2e the bands re-select as stored on the gate's own code
   (0.16; the 0.49 / 0.54 of findings 2026-11-22 do not reproduce); with crossover ranges and null runs, (0.09, 0.09)
@@ -385,6 +395,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Switch `gate.measure` to `validate.verify` when #426 lands.
   - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and
     experts axes have no null. 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
+  - ReLU MLP and GLU at a fixed hidden width: their first-step delta rows missed (-0.4 vs 0); the engine now refuses
+    them along width alone (`OpenBranchConstants`, `tests/test_fuzz_open_misses.py`): re-read once that refusal lifts.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic

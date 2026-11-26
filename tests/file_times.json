@@ -714,6 +714,9 @@
   "fast": 6.0,
   "slow": 91.2
  },
+ "tests/test_first_step_changes.py": {
+  "fast": 6.6
+ },
  "tests/test_first_step_concat_slice.py": {
   "fast": 198.2
  },
@@ -735,6 +738,9 @@
  },
  "tests/test_first_step_pool.py": {
   "fast": 108.4
+ },
+ "tests/test_first_step_reading.py": {
+  "fast": 10.0
  },
  "tests/test_first_step_softmaxes.py": {
   "fast": 5.4,
@@ -886,7 +892,7 @@
  },
  "tests/test_fused_slices.py": {
   "fast": 203.2,
-  "slow": 53.0
+  "slow": 333.5
  },
  "tests/test_fuzz.py": {
   "fast": 78.2,
@@ -907,6 +913,9 @@
  "tests/test_fuzz_graphs.py": {
   "fast": 6.9,
   "slow": 65.4
+ },
+ "tests/test_fuzz_open_misses.py": {
+  "slow": 305.3
  },
  "tests/test_fuzz_ops.py": {
   "fast": 24.6

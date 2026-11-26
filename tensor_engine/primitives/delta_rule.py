@@ -691,7 +691,7 @@ class DeltaRule(Primitive):
         reason = "dq ~ S do, dk ~ G v: built from the state the scores read" if derived == Coherence.ALIGNED \
             else "q and k not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          assumptions.activation_alignment, reason)
+                                          rules.activation_alignment(op, assumptions), reason)
 
     def lipschitz(self, op, xs, weight, ctx):
         # Per head, in l2 / spectral norms, with |q|, |k|, |v| <= Q, K, V, |beta| <= b, |decay| <= a, e the erasure:
@@ -917,7 +917,7 @@ def _read_sum(what: str, length: Mono, init: Coherence, op, d, trained: tuple = 
     gain = rules.aligned_gain(length, init)
     if d.delta.get(op.output.name) is None:
         return Accumulation(what, length, gain, (UNCORRELATED_SCORES,))
-    change = rules.aligned_gain(length, d.assumptions.activation_alignment)
+    change = rules.aligned_gain(length, rules.activation_alignment(op, d.assumptions))
     aligned = (ACTIVATION_ALIGNMENT, *trained) if claim_registry.core.growing(length) else ()
     return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING, *aligned))
 
