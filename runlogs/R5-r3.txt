@@ -1,0 +1,29 @@
+038e4b1da78ee4cc2592be1de17348abac343838
+Thu Nov 26 15:13:54 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [125 items]
+
+........................................................................ [ 57%]
+.....................................................                    [100%]
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 10 durations =============================
+169.46s setup    tests/test_release_stage1_coord.py::test_coord_judges_the_rows_in_one_family_with_the_conformance_checks
+32.63s call     tests/test_fuzz_gate.py::test_the_split_is_stratified_and_a_new_kind_moves_no_other
+23.36s call     tests/test_fuzz_ops.py::test_fixed_seeds_screen
+15.47s call     tests/test_fuzz_ops.py::test_fixed_seeds_derive_but_the_known_refusals
+12.70s call     tests/test_trace_reference.py::test_param_groups_check_only_the_coefficients_they_read
+11.57s call     tests/test_fuzz_gate.py::test_a_fire_the_unmutated_run_already_has_is_no_evidence
+9.75s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[bias.delta-1/2@width]
+9.46s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[linear.delta+1/2@width]
+9.00s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[act.delta-1/2@width]
+8.91s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[act.forward+1/2@width]
+======================= 125 passed in 203.18s (0:03:23) ========================
+EXIT=0
+Thu Nov 26 15:17:22 UTC 2026
