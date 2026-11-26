@@ -337,13 +337,14 @@ def test_slices_written_from_tokens_trace_as_a_concatenation_at_every_length():
         _check_at(_Block(8, body), (torch.randn(2, positions, 8),), traced)
 
 
-def test_pooled_features_written_into_every_position_are_not_a_concatenation():
+@pytest.mark.parametrize("use_export", [False, True])
+def test_pooled_features_written_into_every_position_are_not_a_concatenation(use_export):
     """Two (batch, 1, width) features copied into a (batch, positions, 2 width) tensor pass the shape checks at one
     position; at more, copy_ broadcasts them over the positions where the concatenation stays one position long."""
     body = _halves(lambda y: (y.mean(1, keepdim=True), y.amax(1, keepdim=True)))
     one_position = lambda m: (torch.randn(2, 1, m.width),)  # noqa: E731
-    with pytest.raises(FrontendError, match="new_zeros: copy_ into a slice .* on axis 1 provably equals"):
-        trace(lambda width: _Block(width, body), one_position, (8, 16), {"x": "BTF"})
+    with pytest.raises(FrontendError, match="copy_ into a slice .* on axis 1 provably equals"):
+        trace(lambda width: _Block(width, body), one_position, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
 def test_one_element_buffer_is_a_scalar_constant():

@@ -68,8 +68,10 @@ def _unproven_axis(destination, source, skipped: int, record) -> int | None:
     """The first axis but ``skipped`` on which ``source`` and ``destination`` do not provably share an extent at every
     input shape (`extent_term`), or None: a size-1 source broadcasts where a longer destination is written."""
     for axis in range(record[destination.name].dim()):
+        if axis == skipped:
+            continue
         term = extent_term(destination, axis, record)
-        if axis != skipped and (term is None or term != extent_term(source, axis, record)):
+        if term is None or term != extent_term(source, axis, record):
             return axis
     return None
 
@@ -98,7 +100,7 @@ def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
                 if unproven is not None:
                     raise FrontendError(f"{fresh.name}: copy_ into a slice of a fresh tensor needs a source whose "
                                         f"extent on axis {unproven} provably equals the tensor's at every input "
-                                        "shape (a size-1 source broadcasts where a longer input's tensor is written)")
+                                        "shape (unproven here; a size-1 source broadcasts where a longer input's tensor is written)")
                 writes.append((cut, write))
             else:
                 reads.append(user)

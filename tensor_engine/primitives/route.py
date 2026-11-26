@@ -481,7 +481,8 @@ class Route(Primitive):
         """With eps > 0, the refusal where the selected scores' sum S (claims.ROUTE_NORMALIZER) vanishes on some ray,
         at init or trained: there w = s / (S + eps) leaves s / S for s / eps, which no rule reads, so the route's
         output scale the solve read is not derived. It names every parameter upstream of the route or of an op its
-        output reaches (those ops' own included): their rows read that scale. (Stable scores are O(1), so one selected
+        output reaches (those ops' own included): a superset of those whose rows read that scale, since one joining a
+        branch the route does not dominate may not. (Stable scores are O(1), so one selected
         member's S is Theta(1) wherever it does not vanish: its weight's change eps ds / (s + eps)^2 has the rules'
         exponent ds / S.)"""
         scores = op.inputs[0].name

@@ -126,11 +126,13 @@ def extent_term(node, axis: int, record):
     """``node``'s extent along ``axis`` as a term that is the same at every input shape wherever two extents have equal
     terms: the integer `fixed_extent` proves, the Dynamo symbol it carries, or the input extent it is read from through
     shape-keeping ops, linear maps (not their output features), broadcasting arithmetic and reductions; None where none
-    of these proves one."""
+    of these proves one (nor for a Dynamo node's extent of 0 or 1, which may be the traced input's)."""
     value = record[node.name]
     if not isinstance(value, torch.Tensor) or value.dim() == 0:
         return None
     axis %= value.dim()
+    if "example_value" in node.meta and value.shape[axis] <= 1:      # Dynamo specialises sizes 0 and 1
+        return None
     if fixed_extent(node, axis, record):
         return value.shape[axis]
     traced = _traced_extent(node.meta.get("example_value"), axis)
