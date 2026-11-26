@@ -13,16 +13,17 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, SGD, derive_for, parameterize, trace
+from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, trace
 from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, Coherence
 from tensor_engine.bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.onset import orders
 from tensor_engine.readings import reading
+from tensor_engine.sde import Undetermined
 from tensor_engine.validate import (CLASS_QUANTITIES, ERROR_RATE, SMALL_SIZES, _cotangent, _HeldObjective,
-                                    engine_slope, first_step_reading, first_updates, module_conformance, n_tests,
-                                    own_bounded, own_change, param_uses)
+                                    engine_slope, first_scales, first_step_reading, first_updates, module_conformance,
+                                    n_tests, own_bounded, own_change, param_uses)
 
 SEEDS = 12
 RATIOS = (4, 8, 16)    # widths 32 .. 128: below them the score change's slope is still steeper than its n^-1/2
@@ -149,10 +150,11 @@ def test_first_updates_reads_the_step_one_update_and_refuses_a_later_onset(optim
     first = first_updates(d, optimizer)
     for name in ("head.weight", "fc1.bias"):
         assert first[name] == d.scales[name], name
+    rules = parameterize(d, optimizer)
     for name in ("fc1.weight", "fc2.weight"):
         assert first[name].mu is None, name
-        with pytest.raises(DerivationError, match="no update at step 1"):
-            own_bounded(d, name, "width", (1, 2, 4), optimizer)
+        refused = first_scales(d, name, optimizer, rules[name].multiplier, None, Mono())
+        assert isinstance(refused, Undetermined) and "no update at step 1" in str(refused), refused
 
 
 @cache
@@ -198,7 +200,7 @@ def test_a_first_steps_unread_change_leaves_its_change_and_class_rows_undetermin
     monkeypatch.setattr(validate, "first_step_reading", refuse)
     d = _fresh()
     checks = validate._checks(d.graph, d, None, "width", (1, 2, 4), _rows(d), d.assumptions.gradient_scale,
-                              validate.Executed(tuple(np.log([1, 2, 4])), first_step, stepped=SGD, probed=SGD,
+                              validate.Executed(tuple(np.log([1, 2, 4])), first_step, True, stepped=SGD, probed=SGD,
                                                 probed_first=first_step),
                               step=1)
     assert checks and all(math.isnan(c.engine) and reason in c.undetermined for c in checks), checks

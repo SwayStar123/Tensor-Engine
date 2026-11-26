@@ -60,7 +60,7 @@ from .objectives import batch_scale, seed as objective_seed
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, null_blocks, onset,
+from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks, onset,
                     zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import Gauge, MultiplierFree, parameterize
@@ -2154,7 +2154,10 @@ def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mo
 def first_scales(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
                  gain: Mono) -> Mapping | Undetermined:
     """``d.scales`` with ``name``'s update at its first step's (`first_update`), moved by the action ``gain`` its
-    first step's rank adds (`_first_gain`): what its own change reads there."""
+    first step's rank adds (`_first_gain`): what its own change reads there. Undetermined where it takes no step at
+    step 1 (`first_updates`: its first gradient comes after another's first step)."""
+    if first_step_reading(d, optimizer)[0][name].mu is None:
+        return Undetermined(f"{name} has no update at step 1 (`onset`), so no first-step own change")
     u = first_update(d, name, optimizer, alpha, gradient)
     if isinstance(u, Undetermined):
         return u
@@ -3159,7 +3162,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             unchecked[q, name] = ("its gradient is float rounding residue (its `signal` finding fails)" if name in residue
                                   else "its gradient under the measured loss is rounding residue: that loss cancels "
                                        "its outputs, so no slope of it is measured")
-        dropped |= unverified.keys()
+        ignored = ({("grad", name) for name in loss_ignored(derivation.graph, zero_init_params(derivation))}
+                   & set(data[executed_ratios[0]]))
+        unchecked |= dict.fromkeys(ignored, f"the loss ignores it under {result.loss}: live under another objective")
+        dropped |= ignored | unverified.keys()
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)

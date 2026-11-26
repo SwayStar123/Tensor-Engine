@@ -4,6 +4,8 @@ from copy import copy
 from dataclasses import replace
 from functools import cache
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -20,8 +22,8 @@ from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, Finding, HeldSelection,
-                                    _eps_checks, _gradient_signal, _node_positions, engine_slope, fired,
-                                    module_conformance, n_tests, own_bounded, own_change, param_uses)
+                                    _HeldObjective, _eps_checks, _gradient_signal, _node_positions, engine_slope,
+                                    fired, module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests import bands
@@ -253,7 +255,8 @@ def _signal(body, w=1.0):
     returned = (returned[0] if isinstance(returned, (list, tuple)) else returned).name
     with HeldSelection() as held:
         found = _gradient_signal(graph, x, _Stub, {_node_positions(graph, {})[returned]: ("batch", "feat")}, held,
-                                 {"w"}, lambda y, features, batch: y.sum(), {})     # `_HeldObjective`'s probe: the sum
+                                 {"w"}, _HeldObjective(SimpleNamespace(objectives={"y": SimpleNamespace(law=None)}),
+                                                       "y", 1.0, 0), {})      # the probe of an undeclared objective
     return None if found is None else found["w"]
 
 
@@ -536,7 +539,13 @@ def test_verify_sizes_a_fresh_confirmation_from_an_independent_pilot(monkeypatch
 def test_verify_records_a_step_that_moves_nothing_as_failed_cells(monkeypatch):
     """Its exactly zero rows are failed `Finding`s: no spread to size the held-out run by, a failure at any count."""
     import tensor_engine.validate as validate
-    monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
+    real = EngineOptimizer.step
+
+    def still(self):        # the step runs (its eps statistics recorded) at lr 0: nothing moves
+        for group in self.param_groups:
+            group["lr"] = 0.0
+        return real(self)
+    monkeypatch.setattr(EngineOptimizer, "step", still)
     verified = validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, max_seeds=4)
     zeros = {(c.quantity, c.name) for c in verified.result["width"] if isinstance(c, Finding) and c.unexpected_zero}
     assert "delta" in {q for q, _ in zeros}
