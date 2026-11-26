@@ -13,6 +13,9 @@ from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.exponents import ONE, Affine, Envelope, Var
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_imposed_scale_derives_balanced_sum_of_64_writers"})
+
 Named = namedtuple("Named", "name")     # a tensor as `_forward_paths` reads it
 
 

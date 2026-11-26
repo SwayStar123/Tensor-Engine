@@ -21,6 +21,12 @@ from experiments.release.pack import commands, outcome
 from tests.release_fixtures import write_planted
 from tests.test_release_train import _records, _tiny_config, _write_data
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
+    "test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
+})
+
 ROOT = Path(__file__).parents[1]
 SLURM = ROOT / "experiments" / "release" / "slurm"
 

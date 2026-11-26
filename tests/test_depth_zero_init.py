@@ -14,6 +14,12 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import Change, Require, semantics
 from tests.patching import patch_claim, patch_depth_coherence
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_growing_stream_primitives_state_depth_coherence_only_with_an_init_map_term[hyper_residual]",
+    "test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not",
+})
+
 
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
 def test_zero_init_writer_obeys_one_step_depth_rules(alpha):

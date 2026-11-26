@@ -27,6 +27,9 @@ from tests.cached import copied
 from tests.known_misses import listed
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_mlp_width_noise_conformance"})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 

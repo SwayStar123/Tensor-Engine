@@ -13,6 +13,16 @@ from tests.cached import cache
 from tests.frontend_cases import (AXES, T5, T5_LAYOUTS, Carried, Mamba, NeoX, carried_example, mamba_example,
                                   neox_example, t5_example)
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream",  # 49 s: two T5s
+    "test_the_uniqueness_report_captures_only_the_final_solve",  # 28 s: neox derived twice
+    "test_the_uniqueness_report_of_the_case_reads_only_the_final_solve",  # 400 s: two reports
+    "test_neox_interleaved_fused_qkv_is_the_blocked_one_and_its_slices_cover_its_rows",  # 21 s
+    "test_a_product_of_two_broadcasting_operands_is_the_product_of_their_expansions",  # 19 s
+    "test_the_fused_qkv_rule_is_each_projections_rule_moved_by_the_optimizers_rescaling",  # 18 s
+})
+
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 

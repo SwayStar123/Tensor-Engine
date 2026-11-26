@@ -14,3 +14,6 @@ from tests.step_constants_cases import (
     test_muons_step_size_is_inside_the_proved_rank_cap_bracket,
 
 )
+
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_function_space_groups_aligned_part_matches_measurement"})

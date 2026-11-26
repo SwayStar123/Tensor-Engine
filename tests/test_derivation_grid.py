@@ -13,6 +13,12 @@ from tests.child_process import REPO, child_env
 from tests.derivation_grid import GRAPHS, OPTIMIZERS, DefaultCase, derived_case
 from tests.prebuild import default_derivation_case
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_shared_case_equals_a_fresh_derivation_in_another_process",
+    "test_deriving_the_optimizers_in_turn_on_one_graph_equals_fresh_graphs",
+})
+
 
 def _differing(case: DefaultCase, other: DefaultCase) -> list[str]:
     return [field for field in DefaultCase._fields if getattr(case, field) != getattr(other, field)]

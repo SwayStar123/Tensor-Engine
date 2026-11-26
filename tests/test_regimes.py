@@ -25,6 +25,12 @@ from tensor_engine.solve import evaluate
 from tensor_engine.validate import engine_slope, fired, measure, off
 from tests.slope_checks import slope_check
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer0]",
+    "test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer1]",
+})
+
 N, L = Mono.of(width=1), Mono.of(depth=1)
 
 

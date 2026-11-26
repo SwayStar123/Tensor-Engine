@@ -29,6 +29,16 @@ from tensor_engine.tp.series import UNDETERMINED
 from .tp_models import lerp_offset, shared_kv_attention
 from tensor_engine.errors import DerivationError, LimitRefusal
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",
+    "test_frozen_per_copy_parameter_has_no_update_readiness_dependency",
+    "test_hyper_residual_limit",
+    "test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term",
+    "test_ready_copy_deviation_orders_are_reported",
+    "test_residual_gate_transient_disagreements_are_reported",
+})
+
 pytestmark = pytest.mark.slow
 
 

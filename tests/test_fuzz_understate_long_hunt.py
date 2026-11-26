@@ -4,6 +4,9 @@ import pytest
 from experiments.fuzz import understate
 from tests.fuzz_understate_helpers import KNOWN_OPS, hunted_records, standing
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_a_longer_hunt_confirms_exactly_the_known_under_statements"})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 KNOWN_ARCH = {}         # the six smallest `arch` recipes confirm nothing

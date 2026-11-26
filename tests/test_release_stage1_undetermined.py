@@ -3,6 +3,9 @@ import math
 from experiments.release.arms import predicted
 from tests.release_coord import _CHECKS, _row, _run_coord
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_coord_fails_an_undetermined_prediction"})
+
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
     def without_logit_change(cfg):

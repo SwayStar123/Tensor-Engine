@@ -32,6 +32,9 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 
 from .rank_counts import with_base_counts
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_executed_statistics_scale_follows_the_derived_eps_past_the_crossover"})
+
 PRESETS = {"shampoo": SHAMPOO, "shampoo2": SHAMPOO2, "soap": SOAP}
 HIDDEN = ("W_q0", "W_o0", "W_up1", "W_down1")
 # a U V^T step (SOAP; Shampoo at e_left + e_right = 1/2) reads the spectrum for its eps only

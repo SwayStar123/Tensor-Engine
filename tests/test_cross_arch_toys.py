@@ -8,6 +8,9 @@ from experiments.cross_arch_toys import (adam_alpha, best, duration_alpha, expos
                                          exposure_law, exposure_ratio, gate_conversion, gate_toy, gated_optimum,
                                          lanczos_quadrature, phi, regret_ratio, spectral_probe)
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_gate_search_converges[0.1]"})
+
 # Gate toy (section C2'): `test_gate_search_converges` checks that refining the search from 6 to 12 points per decade
 # moves every loss by < 3e-5 and every constant by < 6% (one refined step at 12 points per decade is 4.9%); the pins
 # below are held to 1e-4 on losses and 6% on constants.

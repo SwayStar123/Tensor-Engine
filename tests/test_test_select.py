@@ -4,7 +4,7 @@ import textwrap
 
 import pytest
 
-import tests.conftest
+import tests.merge_train
 from tools.test_select import CONFTEST, MARKER, ROOT, Graph, marker_names, train_preflight
 
 LAZY_INIT = '''
@@ -151,8 +151,8 @@ def stubbed(monkeypatch):
 
         def select(self, changed):
             return sorted(changed)
-    monkeypatch.setattr(tests.conftest.test_select, "Graph", Stub)
-    monkeypatch.setattr(tests.conftest.test_select, "changed_since", lambda ref, root: {f"tests/test_{ref}.py"})
+    monkeypatch.setattr(tests.merge_train.test_select, "Graph", Stub)
+    monkeypatch.setattr(tests.merge_train.test_select, "changed_since", lambda ref, root: {f"tests/test_{ref}.py"})
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
 
     class Reports:

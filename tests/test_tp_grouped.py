@@ -9,6 +9,13 @@ from .tp_checks import (assert_converges, assert_engine_polar, assert_matches, a
                         limit_vs_finite, record_muon)
 from .tp_models import grouped_heads
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_grouped_heads_limit",
+    "test_moe_limit[adam]",
+    "test_moe_limit[muon]",
+})
+
 pytestmark = pytest.mark.slow
 
 

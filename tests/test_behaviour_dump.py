@@ -16,6 +16,18 @@ from tests.derivation_grid import GRAPHS
 from tests.prebuild import default_derivation_case
 from tools import behaviour_dump
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_derivation_behaviour_matches_golden[deep]",
+    "test_derivation_behaviour_matches_golden[deep_alpha_half]",
+    "test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",
+    "test_derivation_behaviour_matches_golden[hdit]",
+    "test_derivation_behaviour_matches_golden[moe]",
+    "test_derivation_behaviour_matches_golden[moe_unnormalized]",
+    "test_derivation_behaviour_matches_golden[readout_stack]",
+    "test_derivation_behaviour_matches_golden[transformer]",
+})
+
 
 def assert_matches_golden(path, dump):
     update = "execution --update" if path.parent == behaviour_dump.GOLDEN else f"derivation --update --only {path.stem}"

@@ -6,6 +6,9 @@ from tools import verify_power_lines_decay
 from tools.verify_power_lines_decay import (LOG_DECAY_BOUNDS, LOGIT_RATE_BOUNDS, engine_horizon_exponent,
                                             fixed_eta_horizons, joint_exposures, power_lines_exponent)
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_power_lines_recursion_checks_finite_duration_diagnostics"})
+
 
 @pytest.mark.slow
 def test_power_lines_recursion_checks_finite_duration_diagnostics():

@@ -17,6 +17,9 @@ from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_normuon_lr_given_depth_mup_branches"})
+
 HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
 VECTORS = ("ln_attn", "ln_mlp", "q_norm", "k_norm", "ln_f")
 ROLES = {"input": "embed", "hidden": "W_q", "output": "unembed"}

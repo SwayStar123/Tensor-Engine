@@ -1,6 +1,9 @@
 from tests.lean_runner import requires_lean
 from tests.primcheck_audit import GROUPS, _certificate_refusal, _coverage, coverage_build, replay_group
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_every_executable_op_has_primcheck_coverage"})
+
 
 @requires_lean
 def test_every_executable_op_has_primcheck_coverage(replay_group):

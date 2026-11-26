@@ -26,6 +26,9 @@ from tensor_engine.solve import QUALIFYING_KINDS
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 from tests.cached import cache
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_small_gpt_with_depth_and_weight_decay"})
+
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 

@@ -13,12 +13,15 @@ import pytest
 from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
-import tests.conftest
-from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, FileTimes, assign_shards, file_weights,
-                            merged_times, pytest_xdist_make_scheduler, reader_units, select_shard, shard_units,
-                            suite_files)
+import tests.merge_train
+from tests.merge_train import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, FileTimes, assign_shards,
+                               file_weights, merged_times, pytest_xdist_make_scheduler, reader_units, select_shard,
+                               shard_units, suite_files)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
+
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_shards_partition_the_collection_into_whole_files"})
 
 
 class Collector:
@@ -213,9 +216,9 @@ def test_the_memory_writer_keeps_all_skipped_files_and_prunes_deleted_files(tmp_
     memory.write_text(json.dumps({"tests/test_skipped.py": 8.0, "tests/test_deleted.py": 7.0}))
     times = tmp_path / "file_times.json"
     times.write_text("{}")
-    monkeypatch.setattr(tests.conftest, "FILE_TIMES", times)
-    monkeypatch.setattr(tests.conftest, "FILE_MEMORY", memory)
-    monkeypatch.setattr(tests.conftest, "suite_files", lambda: ["tests/test_skipped.py", "tests/test_ran.py"])
+    monkeypatch.setattr(tests.merge_train, "FILE_TIMES", times)
+    monkeypatch.setattr(tests.merge_train, "FILE_MEMORY", memory)
+    monkeypatch.setattr(tests.merge_train, "suite_files", lambda: ["tests/test_skipped.py", "tests/test_ran.py"])
     plugin = FileTimes([])
     skipped, ran = "tests/test_skipped.py::test_lean", "tests/test_ran.py::test_fast"
     plugin.pytest_xdist_node_collection_finished(None, [skipped, ran])
@@ -239,7 +242,7 @@ def scheduler_for(stash, workers=1, budget=100, reorder=True):
 @pytest.fixture
 def memory_table(tmp_path, monkeypatch):
     path = tmp_path / "file_memory.json"
-    monkeypatch.setattr(tests.conftest, "FILE_MEMORY", path)
+    monkeypatch.setattr(tests.merge_train, "FILE_MEMORY", path)
 
     def write(peaks):
         path.write_text(json.dumps({f"tests/{name}.py": peak for name, peak in peaks.items()}))
@@ -280,7 +283,7 @@ def test_heavy_goes_out_first_then_light_scopes_go_out_longest_first(tmp_path, m
     table = tmp_path / "file_times.json"
     table.write_text(json.dumps({f"tests/{file}.py": {"fast": seconds}
                                  for file, seconds in {"x": 60.0, "y": 10.0, "h1": 15.0, "h2": 20.0}.items()}))
-    monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
+    monkeypatch.setattr(tests.merge_train, "FILE_TIMES", table)
     memory_table({"h1": 5.0, "h2": 6.0})
     # The heavy scope is shorter than x and collected last; z.py gets the median of 17.5 s.
     counts = (("y", 5), ("z", 4), ("x", 3), ("h1", 1), ("h2", 1))
@@ -386,7 +389,7 @@ def test_a_crashed_workers_finished_scopes_are_not_handed_out_again(tmp_path, mo
                                                                         "d": 10.0}.items()}
     table = tmp_path / "file_times.json"
     table.write_text(json.dumps(times))
-    monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
+    monkeypatch.setattr(tests.merge_train, "FILE_TIMES", table)
     collection = [f"{file}::test_{index}" for file in times for index in range(3)]
     scheduler = scheduler_for({READERS: {}, CLASSES: {file: ["fast"] for file in times}}, workers=2)
     crashing, idle = FakeNode(), FakeNode()
@@ -422,13 +425,13 @@ TABLE_DRIVER = """
 import os, sys
 from pathlib import Path
 import pytest
-import tests.conftest as conftest
-conftest.FILE_TIMES = Path(os.environ["FILE_TIMES"])
-conftest.FILE_MEMORY = conftest.FILE_TIMES.with_name("file_memory.json")
+import tests.merge_train as merge_train
+merge_train.FILE_TIMES = Path(os.environ["FILE_TIMES"])
+merge_train.FILE_MEMORY = merge_train.FILE_TIMES.with_name("file_memory.json")
 """
 XDIST_DRIVER = TABLE_DRIVER + """
-suite_files = conftest.suite_files
-conftest.suite_files = lambda: suite_files() + [file.as_posix() for file in Path("t").glob("test_*.py")]
+suite_files = merge_train.suite_files
+merge_train.suite_files = lambda: suite_files() + [file.as_posix() for file in Path("t").glob("test_*.py")]
 sys.exit(pytest.main(sys.argv[1:]))
 """
 
@@ -597,11 +600,11 @@ def times_run(tmp_path, monkeypatch, capsys):
     """Return the exit code, times and output of an in-process run with RSS reset unavailable."""
     table = tmp_path / "file_times.json"
     table.write_text(json.dumps({"tests/other.py": {"fast": 7.0}}))
-    monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
+    monkeypatch.setattr(tests.merge_train, "FILE_TIMES", table)
     memory = table.with_name("file_memory.json")
     memory.write_text(json.dumps(OLD_PEAKS))
-    monkeypatch.setattr(tests.conftest, "FILE_MEMORY", memory)
-    monkeypatch.setattr(tests.conftest, "CLEAR_REFS", tmp_path / "missing" / "clear_refs")
+    monkeypatch.setattr(tests.merge_train, "FILE_MEMORY", memory)
+    monkeypatch.setattr(tests.merge_train, "CLEAR_REFS", tmp_path / "missing" / "clear_refs")
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
 
     def run(*args, source=FIXTURE_TESTS, plugins=()):
@@ -624,7 +627,7 @@ def test_the_table_is_written_when_the_failures_are_exactly_the_expected_ones(ti
     assert "expected failures: ['test_fixture.py::test_bad', 'test_fixture.py::test_worse']" in out
     warnings = [line for line in out.splitlines() if line.startswith("WARNING: --write-file-times")]
     if sys.platform == "linux":
-        assert warnings == [f"WARNING: --write-file-times could not write {tests.conftest.CLEAR_REFS} "
+        assert warnings == [f"WARNING: --write-file-times could not write {tests.merge_train.CLEAR_REFS} "
                             "(no peaks recorded for affected files)"]
     else:
         assert warnings == []
@@ -700,7 +703,7 @@ def scopes_in_order(tmp_path, monkeypatch, times, classes, build=()):
     ``times`` (file -> class -> s) whose classes are ``classes``; the tests of ``build`` read a shared build."""
     table = tmp_path / "file_times.json"
     table.write_text(json.dumps(times))
-    monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
+    monkeypatch.setattr(tests.merge_train, "FILE_TIMES", table)
     collection = [f"{file}::test_{index}" for file in times for index in range(2)]
     scheduler = scheduler_for({READERS: {"build": list(build)}, CLASSES: classes})
     node = FakeNode()
@@ -760,7 +763,7 @@ def on_demand_probe():
 
 SHARD_DRIVER = TABLE_DRIVER + """
 import json
-conftest.suite_files = lambda: list(json.loads(conftest.FILE_TIMES.read_text()))
+merge_train.suite_files = lambda: list(json.loads(merge_train.FILE_TIMES.read_text()))
 sys.exit(pytest.main(sys.argv[1:]))
 """
 

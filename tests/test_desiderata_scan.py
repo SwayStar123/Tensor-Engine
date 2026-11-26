@@ -3,6 +3,9 @@ import pytest
 
 from tools.desiderata_scan import scan
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_shipped_derivation_desiderata_outcomes_are_stable"})
+
 MODELS = (
     "attention_heads", "attention_head_dim", "attention_norm_unit", "attention_scaled", "cat_norm",
     "completep_transformer", "copy_sum", "copy_sum_frozen", "copy_sum_growing_slot", "deep_transformer",

@@ -16,6 +16,15 @@ from experiments import normalized_stream_sign_step as sign_step
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tests.normalized_stream_shared import derive_arm, shared_derivation  # noqa: F401
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_finite_width_offsets_match_the_tangent_rms_replacements",
+    "test_flip_curvature_matches_the_exact_in_lr_width_limit",
+    "test_flip_free_monte_carlo_matches_the_one_layer_closed_form",
+    "test_kink_coefficient_matches_a_finite_width_monte_carlo",
+    "test_output_identifies_base_learning_rate",
+})
+
 
 @pytest.mark.parametrize("arm", experiment.ARMS)
 def test_rules_are_asserted_for_each_arm(monkeypatch, arm):

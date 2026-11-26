@@ -13,6 +13,14 @@ from experiments.models.lora import add_lora, load_base
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.model_zoo.torch_models import GPT
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_traces_and_groups_cover_trainable_parameters[hyperp-lora]",
+    "test_traces_and_groups_cover_trainable_parameters[hyperp-vit]",
+    "test_traces_and_groups_cover_trainable_parameters[mup-lora]",
+    "test_traces_and_groups_cover_trainable_parameters[mup-vit]",
+})
+
 SIZES = {"vit": (64, 2), "resnet": (16, 2), "lora": (64, 2)}
 
 

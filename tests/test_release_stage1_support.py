@@ -31,6 +31,17 @@ from tests.release_coord import (
     _ratios,
 )
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_certified_distance_is_at_most_each_sides_exact_distance[cycle]",
+    "test_certified_distance_is_at_most_each_sides_exact_distance[two reaches]",
+    "test_family_slopes_bound_every_directions_support[tie]",
+    "test_family_slopes_bound_every_directions_support[two reaches]",
+    "test_polar_direction_is_polar_on_the_dense_grid[two reaches]",
+    "test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic",
+    "test_polar_support_bounds_the_dense_max",
+})
+
 
 def _interval(value):
     """An mpmath interval holding the rational ``value``."""

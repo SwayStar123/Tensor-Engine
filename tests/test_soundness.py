@@ -17,6 +17,15 @@ from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
 from tests.first_step_mhc_cases import _gated_mix
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_planted_wrong_declaration_is_refuted",
+    "test_every_primitive_and_every_probe_is_exercised",
+    "test_linearity_is_refuted_by_a_small_local_bend_only",
+    "test_no_declared_fact_is_refuted_on_execution",
+    "test_the_skipped_probes_are_the_listed_ones",
+})
+
 # graphs the oracle cannot execute, and why (reported, so no skip is silent)
 OMITTED = {"hdit": "its AdaNorm offset reads a buffer `GraphModel` does not execute"}
 

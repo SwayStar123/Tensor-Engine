@@ -87,6 +87,12 @@ from tensor_engine.tp.gaussian import GaussianMatrix
 
 from .gaussian_blocks import randn_blocks
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_attention_witness_matches_limit[4-0.7]",
+    "test_moe_topk_selection_frequency",
+})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,

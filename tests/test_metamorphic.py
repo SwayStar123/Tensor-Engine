@@ -24,6 +24,13 @@ from tensor_engine.rescaling import moved_rule
 from tests.metamorphic import (REWRITES, Case, _in_every_build, _prepared, _rewritten_build, compare, rules_of,
                                unchecked)
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_perturbed_rule_mismatches",
+    "test_another_model_mismatches",
+    "test_rewrite_keeps_rules_slow",
+})
+
 
 class NormMLP(torch.nn.Module):
     """A LayerNorm and an RMSNorm between projections, no residual stream."""

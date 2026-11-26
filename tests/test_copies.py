@@ -27,6 +27,9 @@ from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
 from tests.slope_null import SETS, Mean, log_slope
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_positive_epsilon_keeps_the_certified_init_gate_gradients"})
+
 INIT = "init"
 
 

@@ -22,6 +22,9 @@ from tensor_engine.model_zoo import models
 from tensor_engine.torch_model import MissingBaseDepth
 from tensor_engine.tp.reference import limit_reference
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_zoo_executor_and_limit_stages_refuse_with_a_reason"})
+
 REQUIRED = {"dropout_stack": {"alpha": 0}, "prenorm_tanh_stack": {"alpha": 0}, "topk_moe": {"growing_experts": True}}
 ZOO = {name: fn for name, fn in inspect.getmembers(models, inspect.isfunction) if fn.__module__ == models.__name__}
 FUZZ_SEEDS = range(40)

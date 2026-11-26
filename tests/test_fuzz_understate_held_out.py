@@ -9,6 +9,9 @@ from experiments.fuzz import gate, understate
 from experiments.fuzz.understate import CONFIRMATION
 from tensor_engine import validate
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_held_out_false_positive_rates_are_below_the_ceiling_and_planted_mis_statements_fire"})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 

@@ -9,6 +9,9 @@ from experiments import depth_coherence as dc
 from tensor_engine.torch_model import param_groups
 from tensor_engine.validate import BASE_EPS
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_the_statistic_fires_on_a_coherent_stack"})
+
 D = torch.float64
 
 

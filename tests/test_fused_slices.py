@@ -33,6 +33,11 @@ from tensor_engine.provenance import backward_regimes
 from tensor_engine.update_norms import Balanced, Clipped, SignOrthogonal
 from tensor_engine.validate import BASE_EPS
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_depth_stacked_fused_projection_is_checked_along_both_axes",  # 48 s: ray conflicts
+})
+
 T, V, HEADS = 4, 32, 2
 RATIOS = (2, 4, 8, 16)          # widths 16 to 128: the delta slopes' finite-width bias stays inside the band
 

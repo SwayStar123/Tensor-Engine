@@ -22,6 +22,9 @@ from tensor_engine import Graph, SGD, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_tp_limit_matches_finite_width_on_transpose_reuse"})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 N, DRAWS, SEEDS, VIRTUAL = 128, 600, 64, 200

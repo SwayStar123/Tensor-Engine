@@ -15,6 +15,9 @@ import pytest
 from experiments import coupled_optimum, verdicts
 from experiments.demos import plan, power, predictions, provenance, seed_design
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_seed_designs_block_is_current"})
+
 EQUAL = (Fraction(1, 4),) * 4    # equal shares over the four looks, written out (not read from seed_design)
 
 

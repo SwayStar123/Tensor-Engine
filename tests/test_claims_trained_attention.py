@@ -71,6 +71,9 @@ from .gaussian_blocks import randn_blocks
 from .lean_runner import requires_lean
 from .prenorm_scaffolding import loglog_slope, mean_square
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_value_independence_is_one_over_T"})
+
 D64 = torch.float64
 ETA, EPS0, BETAS = 0.3, 0.1, (0.9, 0.99)
 EPS_NORM = 1e-6

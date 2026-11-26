@@ -36,6 +36,13 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import copied
 from tests.patching import patch_claim, without_facts
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect",
+    "test_hyper_residual_derived_multiplier_and_depth_rules",
+    "test_hyper_residual_reports_the_executed_mixing",
+})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 L = Mono.of(depth=1)

@@ -15,7 +15,7 @@ import pytest
 
 import tests.prebuild
 from tests import disk_cache
-from tests.conftest import FILE_TIMES, ROOT, assign_shards, file_weights, reader_units, shard_units, suite_files
+from tests.merge_train import FILE_TIMES, ROOT, assign_shards, file_weights, reader_units, shard_units, suite_files
 from tests.prebuild import readers
 
 BUILDER = """import os, subprocess, sys, time

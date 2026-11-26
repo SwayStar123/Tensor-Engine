@@ -25,6 +25,13 @@ from tensor_engine.update_norms import UPDATE_CLIPPING, Clipped
 from tests.known_misses import listed
 from tests.slope_null import SEEDS_PER_SET, SETS, bounded, misses, windows
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_derive_and_execute_on_zoo_models[adafactor-deep_modern]",
+    "test_derive_and_execute_on_zoo_models[adafactor_relative_matrices-deep_modern]",
+    "test_derive_and_execute_on_zoo_models[adam_mini-deep_modern]",
+})
+
 BETAS = (0.9, 0.99)
 FACTORED = Elementwise(power=2, moment="factored")
 

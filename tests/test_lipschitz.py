@@ -40,6 +40,20 @@ from . import slope_null
 from .known_misses import listed
 from .slope_null import SETS, Mean
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_every_variant_with_a_finite_rule_is_checked",
+    "test_joint_ray_last_slopes_are_nearest_the_derived_exponents[branch_scale1-ray1-ratios1--3]",
+    "test_exactly_these_rules_are_unbounded",
+    "test_primitive_bounds_hold[conformance:depth_push]",
+    "test_primitive_bounds_hold[conformance:depth_read]",
+    "test_primitive_bounds_hold[conformance:depth_stack]",
+    "test_primitive_bounds_hold[conformance:hyper_residual]",
+    "test_primitive_bounds_hold[gpt]",
+    "test_primitive_bounds_hold[multi_stream]",
+    "test_primitive_bounds_hold[transformer]",
+})
+
 TOL = 1 + 1e-9
 
 

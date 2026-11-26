@@ -30,6 +30,12 @@ from tensor_engine.claims import (ADAM_RELU_NULL_H2, ADAM_RELU_OUTER_PAIR, ADAM_
 from .adam_programs import BETAS, D, EPS0, ETA, T, SingleInputMlp, adam_hist, o_instr
 from .tp_helpers import _limit_m
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_limit_has_no_atom_at_the_kinks",
+    "test_relu_adam_t_steps_limit",
+})
+
 PROGRAM = SingleInputMlp("relu")
 _prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps
 

@@ -30,6 +30,15 @@ from tests.release_coord import (
     _slope_holds,
 )
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family",
+    "test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale",
+    "test_coord_decay_exclusion_holds_its_level_and_rejects_the_undecayed_tie",
+    "test_coord_mixed_low_side_fails_an_update_vanishing_with_width",
+    "test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge",
+})
+
 
 def _mixed_fit(arch, rms, paths=2, lead=0):
     """The low-side fit of ``rms`` (per seed, the RMS at ``arch``'s widths) on a mix of ``paths`` paths

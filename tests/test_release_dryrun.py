@@ -7,6 +7,16 @@ import pytest
 
 from experiments.release import dryrun, preprocess, sweep
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_advance_plans_the_first_landscape_grid",
+    "test_collect_reports_every_gate_with_its_status",
+    "test_download_selects_files_and_tokenized_shards_verify",
+    "test_every_arm_and_architecture_finishes",
+    "test_hard_kill_resume_equals_the_uninterrupted_run",
+    "test_stop_resume_is_bitwise_and_passes_gate_1a3",
+})
+
 
 @pytest.fixture(scope="module")
 def dry(tmp_path_factory, one_thread):

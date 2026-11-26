@@ -49,6 +49,18 @@ from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
 from tests.cached import cache, copied
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_cls_token_is_an_embedding_of_one_constant_id",
+    "test_a_parameter_added_is_a_position_table_or_a_bias",
+    "test_combined_nanogpt_equivalent_corpus_matches_fx_and_export",
+    "test_depth_stacks_found_by_building_two_depths",
+    "test_flattening_position_axes_gives_one_position_axis",
+    "test_gpt_depth_from_plain_residual_code",
+    "test_param_groups_cover_every_block_of_a_deeper_model",
+    "test_shape_assert_uses_export_fallback_and_matches_fx_graph",
+})
+
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 

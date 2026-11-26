@@ -65,11 +65,12 @@ if __name__ == "__main__":
 from tests.child_process import cores  # noqa: E402
 from tools import dep_map_names, test_select  # noqa: E402
 
-# a change to these selects every test file: the map's recorder and reader, the pins, pytest's configuration, and the
-# suite's configuration with what it reaches only in a train (xdist, `--shard`, `--select-from-map`), not in a recording
+# a change to these selects every test file: the map's recorder and reader, the pins, pytest's configuration, and what
+# the suite reaches only in a train (xdist, `--shard`, `--select-from-map`), not in a recording
 EVERYTHING = frozenset({  # test-select: paths compared, not run
-    "tools/dep_map.py", "tools/dep_map_names.py", "tools/test_select.py", "tests/requirements-corpus.txt", "pyproject.toml",
-    "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "tests/conftest.py",
+    "tools/dep_map.py", "tools/dep_map_names.py", "tools/test_select.py", "tests/requirements-corpus.txt",
+    "pyproject.toml", "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg",
+    "tests/merge_train.py",
     "tests/prebuild.py", "tests/prebuild_watchdog.py", "tests/child_process.py", "tests/disk_cache.py"})
 FORMAT = 2     # the records' format (part of `environment`: a map of another format selects everything)
 MAX_BEHIND = 20     # first-parent commits from a map's commit to HEAD beyond which `map_select` selects everything

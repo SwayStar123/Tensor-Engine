@@ -11,6 +11,9 @@ from experiments.sde_post_filter import (
     validate,
 )
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_fixed_beta_transfer_prediction_and_measurements"})
+
 
 def test_paired_log_effect_uses_within_seed_ratios():
     assert paired_log_effect([1, 10, 100], [2, 20, 200]) == pytest.approx(2)

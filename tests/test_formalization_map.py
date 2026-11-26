@@ -11,6 +11,9 @@ from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
 from tools.solver_certificates import CERTIFIED
 import pytest
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_declared_certificate_bridges_exist_and_cover_every_certified_name"})
+
 NO_TOTAL = frozenset()
 
 

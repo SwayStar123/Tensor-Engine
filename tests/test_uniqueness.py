@@ -25,6 +25,12 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.cached import cache
 from tools.solver_certificates import CERTIFIED, analyses, certificates, derivations, uniqueness
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_every_witness_is_exact",
+    "test_the_gauge_fixed_corollary_holds_for_the_engines_solver[NgptAdam]",
+})
+
 F = Fraction
 
 

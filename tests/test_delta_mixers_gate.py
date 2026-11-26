@@ -23,6 +23,12 @@ from tensor_engine.solve import above_somewhere, evaluate_resolved
 from tests.cached import cache
 from tests.delta_mixer_helpers import coefficients
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit",
+    "test_eps_at_the_training_gradient_leaves_the_kda_decay_short",
+})
+
 BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 4, "hv": 16, "out": 8, "rank": 4}
 STEPS = 3
 DECAY_PATH = {"f_down", "f_up", "decay"}

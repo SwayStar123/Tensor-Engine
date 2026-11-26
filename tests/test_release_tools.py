@@ -35,6 +35,12 @@ from tests import release_fixtures
 from tests.release_fixtures import planted_optimum, write_planted
 from tests.test_release_train import _tiny_config, _write_data
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_gate_1a2_runs_the_real_collect_flow",
+    "test_stage2_analysis_dry_run_and_planted_drift",
+})
+
 pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op threads only add contention
 
 

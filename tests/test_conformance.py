@@ -50,6 +50,29 @@ from tests.conftest import is_slow
 from tests.known_misses import listed
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_mlp_width_tangent_step",
+    "test_primitive_case[feature_softmax-experts-adam]",
+    "test_primitive_case[feature_softmax-experts-muon]",
+    "test_primitive_case[feature_softmax-width-muon]",
+    "test_primitive_case[hyper_residual-depth-muon]",
+    "test_primitive_case[route-experts-adam]",
+    "test_primitive_case[route-experts-muon]",
+    "test_primitive_case[route-width-muon]",
+    "test_primitive_case_deviations_are_seen[feature_softmax]",
+    "test_primitive_case_deviations_are_seen[hyper_residual]",
+    "test_primitive_case_deviations_are_seen[route]",
+    # a mutant re-derives uncached
+    "test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[delta_rule-forward-up]",
+    "test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[depth_read-forward-up]",
+    "test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[grouped-forward-up]",
+    "test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[hyper_residual-forward-up]",
+    "test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[pool-forward-up]",
+    "test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[route-forward-up]",
+    "test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[score_bias-forward-up]",
+})
+
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
 MLP_SIZES = 0.15            # hidden widths 64-1024, fixed in / out: a one-hidden map's subleading 1/sqrt(n) terms
@@ -2128,8 +2151,8 @@ def _observable(kind, rule, graph) -> bool:
 
 
 def _run_is_slow(kind, run) -> bool:
-    """Whether the case's unmutated run is listed slow (`tests.conftest.SLOW`): a mutated one costs at least as much."""
-    return is_slow(f"tests/test_conformance.py::test_primitive_case[{kind}-{run[0]}-{run[1]}]")
+    """Whether the case's unmutated run is listed slow (`SLOW_TESTS`): a mutated one costs at least as much."""
+    return is_slow(SLOW_TESTS, f"test_primitive_case[{kind}-{run[0]}-{run[1]}]")
 
 
 def _cheapest_run(kind):
@@ -2140,7 +2163,7 @@ def _cheapest_run(kind):
 
 def _fast_ids():
     """One mutation per case kind: its first observable rule, up, in the cheapest run (a mutant re-derives uncached, so
-    some are listed slow in `tests.conftest.SLOW`)."""
+    some are listed slow in `SLOW_TESTS`)."""
     out = []
     for kind, case in sorted(_cases().items()):
         rule = next((r for r in _rules_of(kind, case.graph()) if _observable(kind, r, case.graph())), None)

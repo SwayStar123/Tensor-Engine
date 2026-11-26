@@ -23,6 +23,12 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
 from tensor_engine.validate import _ratios_of
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp",
+    "test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b",
+})
+
 pytestmark = pytest.mark.torch_threads(1)
 
 Z = 4.0

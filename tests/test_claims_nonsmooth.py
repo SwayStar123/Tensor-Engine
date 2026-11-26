@@ -27,6 +27,9 @@ from tensor_engine.claims import (NETSOR_GIA_DIAGONAL_LIMIT, NETSOR_PIECEWISE_MA
                                   NETSOR_PIECEWISE_MASTER_THEOREM, NETSOR_PIECEWISE_RANK_STABLE, NETSOR_RELU_MLP_INIT,
                                   NETSOR_RELU_MLP_T_STEPS, NONSMOOTH_NO_ATOM)
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_relu_mlp_init_limit_numeric"})
+
 DT = torch.float64
 
 

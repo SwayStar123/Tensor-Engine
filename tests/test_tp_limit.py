@@ -39,6 +39,18 @@ from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, growin
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
                         mlp_unequal_sides, mlp_zero_readout, unit)
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",
+    "test_limit_muon_spectrum_against_the_declared_structure",
+    "test_limit_runs_the_executors_network",
+    "test_muon_core_is_newton_schulz_on_the_span",
+    "test_step_one_changes_are_never_below_the_limit[adam-2]",
+    "test_step_one_changes_are_never_below_the_limit[sgd-2]",
+    "test_participation_slope_reads_the_flat_null",
+    "test_tied_head_logits_are_order_one_at_init",
+})
+
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}

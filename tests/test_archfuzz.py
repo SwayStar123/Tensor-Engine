@@ -16,6 +16,17 @@ from tensor_engine import Mono, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.validate import Check
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_module_compared_with_itself_has_equal_rules",
+    "test_a_null_unit_of_each_stratum_does_not_fire_at_the_stored_band",
+    "test_a_planted_rule_difference_fires_the_rewrite_comparison",
+    "test_a_rewrite_that_leaves_parameters_untransferred_is_the_generators_bug_not_a_finding",
+    "test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash",
+    "test_the_fixed_seed_subset_passes",
+    "test_the_referee_fires_on_a_planted_control_and_not_on_the_null",
+})
+
 # quick modules of the calibration run that pass under every judged optimizer and whose rewrites all agree
 SUBSET = (6, 13, 29, 76, 80, 112, 144, 146, 173, 182, 195, 210)
 def _checks(error: float, se: float = 0.01, seeds: int = gate.CONFIRM, name: str = "h") -> gate.Look:

@@ -49,7 +49,8 @@ def build_key(files, root: Path | None = REPO) -> str:
 def default_sources() -> list[Path]:  # test-select: read as the cache key, not run
     """What the rulecheck corpus reads: the engine package, the tests helpers and `test_rulecheck.py`."""
     package = [p for p in (REPO / "tensor_engine").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    helpers = [p for p in (REPO / "tests").glob("*.py") if not p.name.startswith("test_") and p.name != "conftest.py"]
+    helpers = [p for p in (REPO / "tests").glob("*.py")
+               if not p.name.startswith("test_") and p.name not in ("conftest.py", "merge_train.py")]
     return [*package, *helpers, REPO / "tests" / "test_rulecheck.py"]
 
 
