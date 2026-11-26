@@ -361,17 +361,17 @@ def _rows(found) -> tuple[torch.Tensor, ...]:
     return estimate.replicas, estimate.rounding, estimate.controls
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_the_kappa_first_step_at_the_present_ids_is_the_full_vocabulary_run(monkeypatch, optimizer):
+def test_the_kappa_first_step_at_the_present_ids_is_the_full_vocabulary_run(monkeypatch):
     """`kappa._stepped` runs at the two batches' ids (`torch.unique(tokens)`): with that call alone patched to all K ids
     the same replicas (same per-id streams) give the same first-step rows to the bit, the embedding's and the readout's
     replicas, rounding and controls, without decay and under decoupled weight decay 0.1, which changes the embedding's
-    rows (it shrinks every row the held-out batch reads)."""
-    base = {"vocab": 6, "classes": 4, "d_model": 4}
+    rows (it shrinks every row the held-out batch reads). Adam at eps 0, a pure sign step, where the sphere's zero
+    b_perp is derived (`kappa._perp`); SGD's compaction: `test_a_lookup_dim_runs_at_its_present_ids_alone_exactly`."""
+    base, optimizer = {"vocab": 6, "classes": 4, "d_model": 4}, ADAM
     g = _sphere_lookup_net()
     settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=2, data=DataLaw(targets=(0.7, 0.1, 0.1, 0.1)),
                     replicas=2, virtual=8, seed=1, groups={"embed", "unembed"})
-    runs = (kappa.Run(), kappa.Run(weight_decay=0.1))
+    runs = (kappa.Run(eps=0.0), kappa.Run(eps=0.0, weight_decay=0.1))
     compacted, built = [], LimitModel.__init__
 
     def record(self, *args, **kwargs):
