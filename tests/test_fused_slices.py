@@ -20,7 +20,7 @@ from tests.cached import cache, copied
 from tests.slope_null import Mean, slopes
 from tests.test_frontend_cases import rendered
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
-from tensor_engine.parameterization import validation_rules
+from tensor_engine.validate import _unrefused
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, Rotated, RowBlocks
@@ -966,7 +966,7 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, 
     traced, d, (a, z) = pooled(optimizer, tokens)
     rendered = parameterize(d, optimizer)
     assert any(rule.refused for rule in rendered.values()) == (optimizer is MUON)      # Muon's: measured though refused
-    found = slopes(Pooled, features(tokens), traced, d, validation_rules(rendered), optimizer, ratios=RATIOS,
+    found = slopes(Pooled, features(tokens), traced, d, _unrefused(rendered), optimizer, ratios=RATIOS,
                    seeds=seeds, base_eps=base_eps)
     engine, slope = found["delta", a]
     ends = {"ratio": engine + (d.grad[a] - d.grad[z]).get("width"), "fill": engine}

@@ -45,7 +45,7 @@ from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise,
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
-from tensor_engine.parameterization import Status, UnitInit, parameterize, validation_rules
+from tensor_engine.parameterization import Status, UnitInit, parameterize
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
@@ -78,8 +78,8 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
-                                     powered_seeds)
+from tensor_engine.validate import (SMALL_SIZES, Check, _unrefused, compare, expected_quantities, gate, held_reading,
+                                     measure, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -322,6 +322,36 @@ def test_a_normaliser_eps_keeps_the_router_trained_at_one_member_and_refuses_a_v
     assert not refused(derive_for(moe_block("softmax"), ADAM))
 
 
+def test_no_public_path_yields_an_applicable_refused_rule():
+    """The copies of refused rules a measurement executes stay inside it: no public name of any module reachable from
+    `tensor_engine.__all__` is bound to what makes them (`validate._unrefused`) or returns a model of them
+    (`validate._backward_pass`), and `measure` returns the rendered rules, refusals kept."""
+    import types
+    import tensor_engine
+    from tensor_engine import validate
+    private = {validate._unrefused, validate._backward_pass}
+    seen, stack, bound = {tensor_engine}, [tensor_engine], []
+    while stack:
+        module = stack.pop()
+        for name in getattr(module, "__all__", None) or [n for n in dir(module) if not n.startswith("_")]:
+            value = getattr(module, name, None)
+            if any(value is p for p in private):
+                bound.append(f"{module.__name__}.{name}")
+            if isinstance(value, types.ModuleType) and value.__name__.startswith("tensor_engine") and value not in seen:
+                seen.add(value)
+                stack.append(value)
+    assert bound == [] and validate in seen
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    scores = g.feature_softmax(g.input("logits", members, encoding="dense"), members, "scores")
+    values = g.input("values", (members, g.dim("hidden", width=1)), encoding="dense")
+    g.loss(g.linear(g.route(scores, values, members, g.dim("top", base_size=2), "routed", eps=0.5),
+                    g.dim("classes"), "W_out"))
+    _, rules, _, _ = measure(g, ADAM, "experts", (1, 2), {"members": 4, "hidden": 4, "classes": 2, "top": 2}, {},
+                             seeds=1, batch=2, seq=2)
+    assert rules["W_out"].refused
+
+
 def test_a_refusal_naming_no_rule_fails_the_rendering():
     """A refusal must reach a rule: one naming a parameter without one fails `parameterize` rather than vanishing."""
     d = derive_for(moe_block(eps=0.5), ADAM)
@@ -355,8 +385,8 @@ def test_a_vanishing_selected_mass_refuses_a_readout_of_input_scores_and_values(
     shape = Shape({"members": 4, "hidden": 4, "classes": 2, "top": 2}, {"width": 1, "experts": 1}, {})
     with pytest.raises(DerivationError, match=not_derived):          # the init and multipliers
         GraphModel(g, d, rules, shape)
-    assert validation_rules(rules) == {name: replace(rule, refused=()) for name, rule in rules.items()}
-    GraphModel(g, d, validation_rules(rules), shape)                 # validation alone executes it
+    assert _unrefused(rules) == {name: replace(rule, refused=()) for name, rule in rules.items()}
+    GraphModel(g, d, _unrefused(rules), shape)                 # validation alone executes it
 
 
 def test_a_selection_bias_without_a_buffer_derives_and_refuses_to_execute():

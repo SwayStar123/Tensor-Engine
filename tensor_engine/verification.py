@@ -32,6 +32,7 @@ class Outcome(Enum):
     """A coefficient's executed conformance along one axis on the model measured (`coverage.coverage`), worst first."""
     FAILED = "failed"               # a check reading it fails beyond its calibrated band
     UNDETERMINED = "undetermined"   # its coefficient, or a check reading it, has no exponent over the range
+    NOT_DERIVED = "not-derived"     # measured, but the derivation refuses its rule (`Rule.refused`): nothing credits it
     UNDERPOWERED = "underpowered"   # no failure, but an identifying check is too noisy to see a `DEPARTURE`
     CONSISTENT = "consistent"       # no check identifies it: its execution, or the law it follows, agrees
     BOUNDED = "bounded"             # identified on one side only: a departure on the other is not tested

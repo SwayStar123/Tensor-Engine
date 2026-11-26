@@ -190,7 +190,8 @@ def _at_regime(cell: Cell, stepped: bool, training: bool) -> Cell:
 def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes, refused: str = "") \
         -> dict[str, dict[str, dict[str, Cell]]]:
     """By parameter, coefficient with a value (`COEFFICIENTS`) and axis, its `Cell`. ``result``: None when conformance
-    refused the module (``refused``: why); an axis missing from it is refused with that reason too."""
+    refused the module (``refused``: why); an axis missing from it is refused with that reason too. A refused rule's
+    (`Rule.refused`) measured cell is `Outcome.NOT_DERIVED` unless it failed."""
     graph = derivation.graph
     zero = _structural_zeros(graph)
     structural = {}
@@ -226,7 +227,9 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                                  shifts[axis])
                     training = (result.gradient_scale is GradientScale.TRAINING
                                 and GRADIENT_CHECKS & {q for q, _ in keys})
-                    cells[axis] = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
+                    cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
+                    cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
+                        Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime)
     return out
 
 

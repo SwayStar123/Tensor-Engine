@@ -159,6 +159,26 @@ def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(
             assert (f"{name} {c} (depth)" in text) == (cell.status is not Outcome.PASSED or bool(cell.reason))
 
 
+def test_a_refused_rule_is_measured_but_never_credited(measured, post):
+    """A rule the derivation refuses (`Rule.refused`) keeps its measurement but no passing outcome: each cell that
+    passed (or passed at onset) is `Outcome.NOT_DERIVED` naming the refusal, and `conformed` writes that, not PASSED."""
+    _, traced, derivation, rules = _case(post)
+    credited = (Outcome.PASSED, Outcome.ONSET)
+    before = coverage(derivation, rules, measured, traced.build_axes)
+    name = next(n for n, by_coef in before.items() if any(c["depth"].status in credited for c in by_coef.values()))
+    refused = {**rules, name: replace(rules[name], refused=("coefficients not derived: a test refusal",))}
+    after = coverage(derivation, refused, measured, traced.build_axes)
+    for c, by_axis in before[name].items():
+        cell = after[name][c]["depth"]
+        if by_axis["depth"].status in credited:
+            assert (cell.status, cell.reason) == (Outcome.NOT_DERIVED, "measured, not derived: coefficients not "
+                                                  "derived: a test refusal")
+            assert cell.checks == by_axis["depth"].checks
+    statuses = {status for _, status, _ in sum((v.conformance for v in conformed(refused, after)[name]
+                                                .verification.values()), ())}
+    assert not statuses & set(credited)
+
+
 def test_a_refused_module_refuses_every_coefficient_with_the_reason():
     _, _, derivation, rules = _case(False)
     cells = coverage(derivation, rules, None, ("depth",), "UnsupportedMeasurementError: why")

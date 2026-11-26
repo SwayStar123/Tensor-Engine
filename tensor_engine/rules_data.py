@@ -590,6 +590,13 @@ def _load_conformance(notes, where: str) -> tuple:
         raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
 
 
+def _load_refused(value, name: str) -> tuple[str, ...]:
+    """A rule's refusals: a list of nonempty strings."""
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+        raise ValueError(f"{name}.refused: expected a list of nonempty strings, got {value!r}")
+    return tuple(value)
+
+
 def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:
     if not isinstance(links, Mapping) or set(links) != set(LINKS) or not all(
             isinstance(found, list) and all(isinstance(item, str) for item in found) for found in links.values()):
@@ -771,7 +778,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             qualified_by=kept,
                             status=rule_status, unit=unit,
                             verification=verification,
-                            refused=tuple(parameter["refused"]),
+                            refused=_load_refused(parameter["refused"], name),
                             step_share=_load_share(parameter["step_share"], f"{name}.step_share"),
                             decay_reading=(None if parameter["decay_reading"] is None
                                            else DecayReading(parameter["decay_reading"])),
