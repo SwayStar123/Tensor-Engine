@@ -754,10 +754,6 @@
   "slow": 43.0
  },
  "tests/test_frontend_cases.py": {
-  "fast": 6.4,
-  "slow": 431.1
- },
- "tests/test_frontend_cases.py": {
   "slow": 115.5,
   "fast": 34.7
  },
@@ -1440,6 +1436,9 @@
  "tests/test_references_completep.py": {
   "fast": 37.2,
   "slow": 11.6
+ },
+ "tests/test_refused_rules.py": {
+  "fast": 2.0
  },
  "tests/test_regen.py": {
   "fast": 0.4
