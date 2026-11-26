@@ -69,12 +69,25 @@ def test_a_mapped_stream_carries_nothing(make, monkeypatch):
     assert summary(derived) == summary(derive_for(graph, ADAM))
 
 
+def _norm_row_and_premise(d) -> tuple[int, list[str]]:
+    """The gainless norm's non-lazy row's alternatives, and the uncancelled readings stated of it."""
+    built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
+    (row,) = [r for r in built if r.family == "non_lazy" and r.why.startswith("pre'")]
+    uses = [use for s in d.stated if s.name == UNCANCELLED for use in s.statement.partition(":")[0].split("; ")]
+    return len(row.alternatives), [use for use in uses if use.startswith("pre ")]
+
+
 def test_an_identity_stream_carries_its_start_change(monkeypatch):
-    """The control: the plain stack's norm reads its start's change, and without it the derivation moves."""
+    """The control: the plain stack's norm reads its start's change, an extra alternative of its non-lazy row resting on
+    the blocks' writes not cancelling it (stated); without it the row reads the stream's own channels only. (The rules
+    agree: the row is slack at the derived point.)"""
     derived = derive_for(stream_graph("plain"), ADAM)
     monkeypatch.setattr(roles, "identity_streams", lambda graph: frozenset())
-    assert derived.carried_reads == {"pre": "stream"}
-    assert summary(derived) != summary(derive_for(stream_graph("plain"), ADAM))
+    plain = derive_for(stream_graph("plain"), ADAM)
+    assert derived.carried_reads == {"pre": "stream"} and plain.carried_reads == {}
+    (with_start, carried), (without, none) = _norm_row_and_premise(derived), _norm_row_and_premise(plain)
+    assert with_start == without + 1
+    assert carried == ["pre (non-lazy, its stream stream's start change)"] and none == []
 
 
 def archfuzz_stack(bias, gain, second, pooled):

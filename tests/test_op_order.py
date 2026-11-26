@@ -184,8 +184,9 @@ def test_a_tied_weight_is_derived_at_its_most_upstream_use(optimizer):
     expected = rules(graph, optimizer)
     assert not expected[2]
     assert rules(reordered, optimizer) == expected
-    owned = rules(two_reads(HeadFirst), optimizer)          # (statements name the parameter: not compared)
-    assert owned[0].pop("lm.weight") == expected[0].pop("emb.weight") and owned[:3] == expected[:3]
+    # statements name the tied weight's tensors (lm.weight or emb.weight, e.g. its attained non-lazy read): by name
+    owned, by_name = rules(two_reads(HeadFirst), optimizer, texts=False), rules(graph, optimizer, texts=False)
+    assert owned[0].pop("lm.weight") == by_name[0].pop("emb.weight") and owned[:3] == by_name[:3]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
