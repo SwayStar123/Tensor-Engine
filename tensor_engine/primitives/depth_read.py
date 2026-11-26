@@ -477,7 +477,8 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     the graph, so each measures part of it: depth_read width (Adam and Muon), depth_push depth (Adam), depth_stack
     depth (Muon). Expected deviations, measured and explained (`_deviations`): along depth, the pushed stack's
     recorded entries; along width, two the plain pre-norm transformer shows at the same settings. Its 2-8 blocks are
-    below the depths where the queries' eps reading holds (`EARLIEST_DEPTH`)."""
+    below the depth range of the queries' eps reading (`solve.EARLIEST_DEPTH`): their damped rows are undetermined
+    there, checked at 8-32 by `test_attnres_query_eps_holds_from_eight_blocks`."""
     from ..validate import ConformanceCase, Miss
     return ConformanceCase(graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
                            kwargs=ATTNRES_KWARGS,
@@ -485,11 +486,6 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
                            misses=(Miss("depth", _DEPTH_MISS),) if "depth" in axes else ())
 
 
-EARLIEST_DEPTH = ("the queries' eps is sized on their earliest layer's step-1 reading (`solve.earliest_layer`): an "
-                  "O(1) block against the representative's L, which 2-8 blocks do not separate. Their damped rows' "
-                  "limiting unit, block 2's copy, slopes -0.73, -1.39, -1.53, -0.96 there against -2 (`query_moments` "
-                  "models +0.36 to +0.82 for its first nonzero copy's RMS), and -2.15, -2.12, -1.88, -1.83 at 8-32 "
-                  "blocks, where they are checked (`test_attnres_query_eps_holds_from_eight_blocks`)")
 _ENTRIES = ("the executor records a depth stack as its entries side by side, not as the state (their sum) the engine's "
             "scale stands for: over n uncorrelated entries (`depth_push.UNCORRELATED`) their RMS is the state's over "
             "n^1/2")

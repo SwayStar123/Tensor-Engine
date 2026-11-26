@@ -32,8 +32,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
-from tensor_engine.primitives.depth_read import (ATTNRES_KWARGS, ATTNRES_SIZES, EARLIEST_DEPTH, HEAD_CHANGE,
-                                                 attnres_graph)
+from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
@@ -1806,14 +1805,14 @@ QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=
 SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
                   "-0.28, B=64 -0.45 vs 0)")
 ATTNRES_QUERIES = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
-# the AttnRes depth runs' finite-depth miss: the queries' damped rows (checked from 8 blocks,
-# `test_attnres_query_eps_holds_from_eight_blocks`) beside QUERY_UPDATE's own rows
-ATTNRES_DEPTH = LrMiss(QUERY_UPDATE.rows | {("damped", query) for query in ATTNRES_QUERIES},
-                       f"{QUERY_UPDATE.diagnosis}; finite depth: {EARLIEST_DEPTH}")
-# the diagnosed misses of `test_primitive_case`, by run
+# the damped rows `test_primitive_case`'s runs leave undetermined below their eps reading's depth range
+# (`solve.EARLIEST_DEPTH`; checked from 8 blocks by `test_attnres_query_eps_holds_from_eight_blocks`), by run
+SHALLOW = {run: {("damped", query) for query in ATTNRES_QUERIES}
+           for run in (("depth_push", "depth", "adam"), ("depth_stack", "depth", "muon"))}
+# the diagnosed first-step misses of `test_primitive_case`, by run
 CASE_MISSES = {
-    ("depth_push", "depth", "adam"): ATTNRES_DEPTH,
-    ("depth_stack", "depth", "muon"): ATTNRES_DEPTH,
+    ("depth_push", "depth", "adam"): QUERY_UPDATE,
+    ("depth_stack", "depth", "muon"): QUERY_UPDATE,
     ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
     ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
 }
@@ -1928,7 +1927,8 @@ def test_primitive_case(kind, axis, opt):
     first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
     refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
     the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
-    unattained claims, or across an eps crossover, its premise)."""
+    unattained claims, across an eps crossover, its premise, or on an earliest layer's reading measured below its depth
+    range: exactly those of `SHALLOW`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
     crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
@@ -1937,7 +1937,11 @@ def test_primitive_case(kind, axis, opt):
     assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
     unverified = first_step_unverified(d, _optimizer(opt), case.graph())
     damped = [c for c in checks if c.quantity == "damped" and c.undetermined is not None]
-    assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined for c in damped)
+    shallow = {(c.quantity, c.name) for c in damped
+               if c.undetermined.startswith("outside the asymptotic claim's depth range")}
+    assert shallow == SHALLOW.get((kind, axis, opt), set())
+    assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined
+               or (c.quantity, c.name) in shallow for c in damped)
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
         crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
     gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
@@ -2054,8 +2058,8 @@ SEEDS_FROM_EIGHT = 16      # the queries' damped rows within the allowance at 8-
 def test_attnres_query_eps_holds_from_eight_blocks():
     """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
     two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
-    L; the case's 2-8 blocks are a finite-depth miss (`depth_read.EARLIEST_DEPTH`). An eps exponent shifted by
-    L^(+-1/2) fails some row there: the rows detect a change of the eps's depth exponent itself."""
+    L (`solve.EARLIEST_DEPTH`); at the case's 2-8 blocks they are undetermined (`test_primitive_case`). An eps
+    exponent shifted by L^(+-1/2) fails some row there: the rows detect a change of the eps's depth exponent itself."""
     # the case's models (base 2 blocks) at 8-32 blocks
     kwargs = {**dict(ATTNRES_KWARGS), "ratios": (4, 8, 16), "seeds": SEEDS_FROM_EIGHT}
     checks = conformance(attnres_graph(), ADAM, "depth", **kwargs)

@@ -74,8 +74,8 @@ from .lineage import WHOLE
 from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined
-from .solve import (Derivation, EpsReading, derive_for, eps_params, evaluate, evaluate_resolved, executed_eps_readings,
-                    step_crossovers, unattained_reasons)
+from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate, evaluate_resolved,
+                    executed_eps_readings, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -1319,7 +1319,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     return d, rules, out, Executed(tuple(x), first, step == 1, checked, _varying(pooled), _by_ratio(retraction, ratios),
                                    MappingProxyType(unread), _alignment_by_ratio(alignment, ratios),
                                    row_keyed=frozenset(keyed), optimizer=optimizer, steps=step,
-                                   unmeasured=_unmeasured(units_unread), earliest=earliest)
+                                   unmeasured=_unmeasured(units_unread), earliest=earliest,
+                                   blocks=_fewest_blocks(graph, axis, ratios, base, base_depth))
 
 
 def _by_ratio(found: Mapping[str, Mapping[float, float]], ratios) -> Mapping[str, tuple[float, ...]]:
@@ -1531,6 +1532,13 @@ def _layer_name(key: str) -> str:
     return key.rsplit("__", 1)[0]
 
 
+def _fewest_blocks(graph, axis: str, ratios, base: dict, base_depth: dict) -> dict[str, int]:
+    """Per stream whose depth moves along ``axis``, the fewest blocks its ``ratios`` build."""
+    starts = {name: graph.tensors[name].producer for name in roles.blocks(graph)}
+    return {name: min(Shape(base, _ratios(axis, ratio), base_depth).blocks(graph, name) for ratio in ratios)
+            for name, start in starts.items() if of(start).stream_depth(start).get(axis)}
+
+
 def _varying(pooled: Mapping) -> frozenset:
     """The rows whose pooled copy count (``pooled``: row -> {(ratio, count)}) changes across the ratios."""
     return frozenset(key for key, counts in pooled.items() if len({count for _, count in counts}) > 1)
@@ -1588,6 +1596,8 @@ class Executed:
     steps: int = 1          # the steps the damped statistic is the smallest over
     unmeasured: Mapping[str, str] = field(default_factory=dict)     # a damped row's units not read (`Check.unmeasured`)
     earliest: frozenset[str] = frozenset()      # the gradient rows measured at their earliest live copy (`earliest_on`)
+    # per stream whose depth moves along the axis, the fewest blocks executed (`solve.EARLIEST_DEPTH`)
+    blocks: Mapping[str, int] = field(default_factory=dict)
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1741,8 +1751,9 @@ def _reading_label(reading: EpsReading) -> str:
 
 
 def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, axis, ratios) -> dict[str, tuple]:
-    """Each damped row's (bound, ceiling, incomplete) from the solver's readings at the executed row slices
-    (`solve.executed_eps_readings`). Two-sided where the rendered eps is not that sizing (it rests on readings the step
+    """Each damped row's (bound, ceiling, incomplete, earliest) from the solver's readings at the executed row slices
+    (`solve.executed_eps_readings`); ``earliest``: the rendered eps is an earliest layer's reading's sizing
+    (`solve.EARLIEST_LAYER`). Two-sided where the rendered eps is not that sizing (it rests on readings the step
     does not make), or where it is the reading of an onset step the run executes (``executed.steps`` from a fresh
     model, whatever gradient scale the rows compare with), both brackets alike there. Else LOWER, eps sized on a reading
     not executed (a gradient scale's state, a later step, one bracket only):
@@ -1756,12 +1767,13 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
             return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rules[name].multiplier), axis, ratios)
         if read is None or read[1][name] is None:
             found[name] = (Bound(LOWER, "eps is sized on no reading the solver derives"), None,
-                           "the solver derives no eps reading here")
+                           "the solver derives no eps reading here", False)
             continue
         readings, size = read[0][name], read[1][name]
         if abs(at(size) - slope) > 1e-9:
-            found[name] = (None, None, None)
+            found[name] = (None, None, None, False)
             continue
+        earliest = any(reading.earliest and abs(at(reading.gradient) - slope) <= 1e-9 for reading in readings)
         observed: dict[int, dict[str, list]] = {}       # per executed step, per bracket
         for reading in readings:
             # a step with an open init mean along the axis is no reading the run makes
@@ -1771,7 +1783,7 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
         step_eps = {k: [at(mono_min(grads)) for grads in by.values()] for k, by in observed.items()
                     if set(by) == {"aligned", "lower"}}
         if any(max(values) <= slope + 1e-9 for values in step_eps.values()):
-            found[name] = (None, None, None)
+            found[name] = (None, None, None, earliest)
             continue
         sizing = sorted({_reading_label(reading) for reading in readings if at(reading.gradient) <= slope + 1e-9})
         shrinking = next((r.open_mean for r in readings if r.open_mean is not None and r.open_mean.get(axis)), None)
@@ -1779,7 +1791,7 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
                        min((max(values) for values in step_eps.values()), default=None),
                        f"its init gradient's mean over positions shrinking as {shrinking} is not derived (the mean of "
                        "its terms against their noise, claims.SUM_OF_MEAN_PLUS_NOISE)" if shrinking is not None else
-                       f"its sizing reading ({'; '.join(sizing)}) is not one of steps 1..{executed.steps}")
+                       f"its sizing reading ({'; '.join(sizing)}) is not one of steps 1..{executed.steps}", earliest)
     return found
 
 
@@ -1837,6 +1849,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
                          f"are {sorted(eps_params(d, optimizer))}")
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
+    in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
+                 if op.param is not None}
     eps_crossed = {name: [c for c in optimizer.eps_crossovers(d.params[name].param, d.params[name].geometry)
                           if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
                    for name in damped}
@@ -1881,6 +1895,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             if isinstance(m, Undetermined):
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]),
                                     undetermined=f"its eps is undetermined: {m}"))
+                continue
+            if damped_rows[name][3] and (few := executed.blocks.get(in_stream.get(name))) is not None and \
+                    few < EARLIEST_DEPTH:
+                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
+                    "outside the asymptotic claim's depth range: its eps is sized on its earliest layer's reading "
+                    f"(`solve.EARLIEST_LAYER`), claimed from {EARLIEST_DEPTH} blocks (`solve.EARLIEST_DEPTH`), "
+                    f"measured from {few}")))
                 continue
         elif quantity in CLASS_QUANTITIES:
             m = mono_max([d.delta[t.name] for t in graph.loss_inputs if d.delta.get(t.name) is not None])
@@ -1942,7 +1963,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             bound = Bound(UPPER, "one class's own step, or its decay, moves the loss inputs at most as the whole step "
                                  "does (a change's exponent is the largest of its contributions)")
         if quantity == "damped":
-            bound, ceiling, incomplete = damped_rows[name]
+            bound, ceiling, incomplete, _ = damped_rows[name]
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
