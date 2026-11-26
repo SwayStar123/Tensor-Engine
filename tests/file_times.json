@@ -1534,6 +1534,9 @@
  "tests/test_release_tree.py": {
   "fast": 7.8
  },
+ "tests/test_replica_digests.py": {
+  "fast": 1.8
+ },
  "tests/test_require_lean.py": {
   "fast": 2.8
  },

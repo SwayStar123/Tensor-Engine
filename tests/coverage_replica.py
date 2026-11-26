@@ -1,5 +1,6 @@
 """The DeepSeek-V4.1 replica's width conformance (`tests/test_conformance_coverage_replica.py`): its derivation, and
 its `module_conformance` measured once per run and shared by the per-parameter coverage tests (`replica_conformance`)."""
+import hashlib
 import os
 import pickle
 
@@ -67,3 +68,10 @@ def prebuild() -> None:
 
 def conformance():
     return pickle.loads(_payload())
+
+
+DIGEST = "replica_conformance_sha256"   # its JUnit property: equal on every machine (`tools/replica_digests.py`)
+
+
+def digest() -> str:
+    return hashlib.sha256(_payload()).hexdigest()

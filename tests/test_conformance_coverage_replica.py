@@ -6,7 +6,7 @@ import pytest
 
 from tensor_engine.coverage import coverage
 from tensor_engine.verification import Outcome
-from tests.coverage_replica import conformance, derived
+from tests.coverage_replica import DIGEST, conformance, derived, digest
 from tests.known_misses import listed
 
 pytestmark = pytest.mark.release
@@ -21,8 +21,9 @@ def test_the_tests_cover_every_parameter_and_every_listed_cell():
 
 
 @pytest.mark.parametrize("index", range(PARAMETERS))
-def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conformance):
+def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conformance, record_property):
     result = conformance()     # first: a worker waiting on the run's measurement holds no derivation
+    record_property(DIGEST, digest())
     _, derivation, rules = derived()
     name = list(rules)[index]
     cells = coverage(derivation, {name: rules[name]}, result, ("width",))

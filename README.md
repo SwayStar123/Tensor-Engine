@@ -764,10 +764,10 @@ secrets and local paths out of the tree at every commit.
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
 3. In the exported tree (`git init`, one commit), on Linux: the full suite
-   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`), the release
-   tier trains leave out (`python -m pytest -n 3 --dist load --release -m release`: test by test, the replica coverage
-   tests sharing one ~70 min width measurement through the run's disk cache, then ~27 min and ~3 GB each: ~12.5 h on
-   one 4-core VM),
+   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`), and the release
+   tier trains leave out (`--release -m release`, `-n 3`) over ~8 VMs (`tools/shard_run.py`), each building its own
+   pinned ~70 min replica measurement (~2-3 h in all); `python tools/replica_digests.py --machines 8 <every VM's JUnit>`
+   must find the same one on all of them,
    `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
    venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
    never uploads), Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in
