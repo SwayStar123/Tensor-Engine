@@ -6973,8 +6973,9 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
             refined.attained_change, refined.unattained_change, refined.attained_own)
         ctx.weak_params, ctx.unattained = weak
-    layers, tensor_layers = _read_earliest(graph, scales, assumptions, factors, fwd, change, solved, seen, ctx, grad,
-                                           param_grads)
+    layers, tensor_layers, missing = _read_earliest(graph, scales, assumptions, factors, fwd, change, solved, seen,
+                                                    ctx, grad, param_grads)
+    ctx.issues.extend(missing)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
         if name not in param_grads and name not in read:
@@ -7045,7 +7046,8 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     ``change``, gradient ``grad`` (a floor: what the later copies send) and state reads ``seen`` (`read_states`), the
     streams at their solved gradients ``streams``: the
     blocks' tensors' gradients by name, each block's reading by parameter not shared by the layers, and a context with
-    the evaluations' issues. A block whose earliest layer does not settle gives no reading: an issue says so.
+    the evaluations' issues; a block whose earliest layer gives no reading (unsettled, or its forward refused) is
+    unsettled there.
     ``forward_at(assumptions, held)``: the forward scales by name at a state the rules do not propagate to (an onset
     step's, `onset._forward_at`), else propagated."""
     from .roles import blocks
@@ -7059,7 +7061,7 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         try:
             forward = None if forward_at is None else forward_at(a, {t: v for t, (v, _) in held.items()})
         except InvalidState as error:
-            out.issues.append(f"at the earliest layer of {block.stream.name}: {error}: no reading taken")
+            out.unsettle(f"at the earliest layer of {block.stream.name}: {error}: no reading taken")
             continue
         ctx, at_fwd, at_change, _ = _sweep(graph, scales, a, factors, forward=forward, held=held)
         acts = _activations(a, at_fwd, at_change)
@@ -7068,8 +7070,8 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         at_grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry, at=streams, floor=floor)
         out.issues.extend(f"at the earliest layer of {block.stream.name}: {issue}" for issue in ctx.issues)
         if ctx.unsettled:
-            out.issues.append(f"at the earliest layer of {block.stream.name}: not settled, no reading taken: "
-                              + "; ".join(ctx.unsettled))
+            out.unsettle(f"at the earliest layer of {block.stream.name}: not settled, no reading taken: "
+                         + "; ".join(ctx.unsettled))
             continue
         at_scales = DepthScales(a, {t.name: v for t, v in at_fwd.items()}, _changes(at_change), scales, factors,
                                 *_mean_scales(graph, at_fwd, scales, ctx))
@@ -7085,22 +7087,21 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
 
 def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    fwd: dict, change: dict, solved: dict | None, seen: dict, ctx: _EvalContext, grad: dict,
-                   param_grads: dict, forward_at=None) -> tuple[dict, dict]:
+                   param_grads: dict, forward_at=None) -> tuple[dict, dict, tuple[str, ...]]:
     """``grad`` and ``param_grads`` raised in place to their earliest layers' readings (`earliest_layer` at the
     streams' ``solved`` gradients and the state reads ``seen``), its issues added to ``ctx``: by parameter whose layers
-    read it differently, the representative's gradient then each differing earliest one; the same by tensor.
-    ``forward_at``: see `earliest_layer`."""
+    read it differently, the representative's gradient then each differing earliest one; the same by tensor (None: no
+    representative gradient); why a block gave no reading. ``forward_at``: see `earliest_layer`."""
     if solved is None:      # unsettled: nothing is read off it
-        return {}, {}
-    grads, params, found = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved, seen,
-                                          forward_at)
-    ctx.issues.extend(found.issues)
+        return {}, {}, ()
+    grads, params, evaluated = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved, seen,
+                                              forward_at)
+    ctx.issues.extend(evaluated.issues)
     tensor_layers = {}
     for t in grad:
         if (g := grads.get(t.name)) is None or grad[t] is not None and g.le(grad[t]) and grad[t].le(g):
             continue
-        if grad[t] is not None:
-            tensor_layers[t.name] = (grad[t], g)
+        tensor_layers[t.name] = (grad[t], g)
         grad[t] = g if grad[t] is None else mono_max([grad[t], g])
     layers = {}
     for name, found in params.items():
@@ -7111,7 +7112,7 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if name in param_grads and other:
             layers[name] = (param_grads[name], *other)
             param_grads[name] = mono_max(layers[name])
-    return layers, tensor_layers
+    return layers, tensor_layers, tuple(evaluated.unsettled)
 
 
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],
@@ -7174,11 +7175,11 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
           layers: bool = True, forward_at=None) -> tuple[dict, dict, dict, dict]:
     """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
     parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
-    parameter's that read differently (`_read_earliest`, whose issues the derivation reports; none without
-    ``layers``). ``scales``: each parameter's accumulated update as its grown part, the update being taken as mu (None:
-    none; a zero-init parameter with neither is exactly zero). ``forward``: the state's forward scales (default
-    ``d``'s; `onset.orders` passes each step's, `forward_scales`), ``forward_at`` the same at the earliest layer
-    (`earliest_layer`)."""
+    parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a
+    block's earliest layer gives no reading; none without ``layers``). ``scales``: each parameter's accumulated update
+    as its grown part, the update being taken as mu (None: none; a zero-init parameter with neither is exactly zero).
+    ``forward``: the state's forward scales (default ``d``'s; `onset.orders` passes each step's, `forward_scales`),
+    ``forward_at`` the same at the earliest layer (`earliest_layer`)."""
     forward = d.forward if forward is None else forward
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
     acts = _activations(a, fwd, change)
@@ -7188,8 +7189,12 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     param_grads = _param_grads(d.graph, grad, acts, ctx, seen)
     if ctx.issues:
         raise InvalidState("invalid training state: " + "; ".join(ctx.issues))
-    read = (_read_earliest(d.graph, scales, a, d.evaluated_factors, fwd, change, ctx.stream_gradients, seen, ctx, grad,
-                           param_grads, forward_at)[0] if layers else {})
+    read = {}
+    if layers:          # a step whose earliest layer gives no reading has no smallest reading: refused
+        read, _, missing = _read_earliest(d.graph, scales, a, d.evaluated_factors, fwd, change, ctx.stream_gradients,
+                                          seen, ctx, grad, param_grads, forward_at)
+        if missing:
+            raise InvalidState("invalid training state: " + "; ".join(missing))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
             {t.name: v for t, v in grad.items()}, param_grads, read)
 

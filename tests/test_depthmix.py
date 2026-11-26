@@ -804,29 +804,31 @@ def test_a_shared_input_reads_one_earliest_copy_beside_the_later_copies_sum(scal
     a = Assumptions(gradient_scale=scale)
     shared, own = (derive_for(_conditioned_stack(s), ADAM, a).params["W_c"] for s in (True, False))
     representative = shared.layer_grads[0] if shared.layer_grads else shared.grad
+    assert own.layer_grads, own         # the per-layer projection's earliest copy reads differently
     assert shared.grad == mono_max([representative, own.layer_grads[-1]]), (shared, own)
 
 
 class _FusedUpBlock(nn.Module):
-    """A block reading the stack with no norm after it into a fused projection split into two slices."""
+    """A block reading the stack with no norm after it into a fused projection split into two slices, summed (or
+    multiplied: ``product``)."""
 
-    def __init__(self, width: int):
+    def __init__(self, width: int, product: bool = False):
         super().__init__()
-        self.width = width
+        self.width, self.product = width, product
         self.q = nn.Parameter(torch.zeros(width))
         self.up = nn.Linear(width, 2 * width, bias=False)
         self.down = nn.Linear(width, width, bias=False)
 
     def forward(self, stack):
         a, b = self.up(depth_read(stack, self.q, None)).split(self.width, dim=2)
-        return depth_push(stack, self.down(F.gelu(a) + b))
+        return depth_push(stack, self.down(F.gelu(a) * b if self.product else F.gelu(a) + b))
 
 
 class _FusedUpStack(nn.Module):
-    def __init__(self, width: int, depth: int):
+    def __init__(self, width: int, depth: int, product: bool = False):
         super().__init__()
         self.wte = nn.Embedding(64, width)
-        self.blocks = nn.ModuleList([_FusedUpBlock(width) for _ in range(depth)])
+        self.blocks = nn.ModuleList([_FusedUpBlock(width, product) for _ in range(depth)])
         self.q_out = nn.Parameter(torch.zeros(width))
         self.ln_f = nn.RMSNorm(width)
         self.head = nn.Linear(width, 64, bias=False)
@@ -836,6 +838,23 @@ class _FusedUpStack(nn.Module):
         for block in self.blocks:
             stack = block(stack)
         return self.head(self.ln_f(depth_read(stack, self.q_out, None)))
+
+
+def test_an_earliest_layer_that_gives_no_reading_is_reported_and_refuses_its_steps():
+    """`solve.earliest_layer`: a block multiplying its own un-normed read has an earliest layer whose stream change
+    diverges (its maps sized against the representative's 1/L). The derivation reports that the layer gives no reading
+    (its representative readings stand), and an onset step there is refused (`solve.state`), not read at the
+    representative alone."""
+    from tensor_engine.frontend import trace
+    from tensor_engine.onset import orders
+    from tensor_engine.solve import DerivationError
+    traced = trace(lambda width, depth: _FusedUpStack(width, depth, product=True),
+                   lambda m: (torch.randint(0, 64, (2, 16)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    assert any("not settled, no reading taken" in issue for issue in d.issues), d.issues
+    with pytest.raises(DerivationError, match="no reading taken"):
+        orders(d, ADAM, damping=False)
 
 
 def test_a_row_slice_keeps_each_layers_reading_for_its_eps():

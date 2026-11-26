@@ -894,15 +894,15 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         replace(derivation.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def deficient_state(derived, scales, assumptions, forward=None):
+    def deficient_state(derived, scales, assumptions, forward=None, layers=True, forward_at=None):
         nonlocal calls
         calls += 1
-        change, tensor_grad, grads = real_state(derived, scales, assumptions, forward)
+        change, tensor_grad, grads, read = real_state(derived, scales, assumptions, forward, layers, forward_at)
         if calls > 1:       # past the start's training state
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
                 grads[param] = update - derivation.scales[param].mu + training[param].max(at_init[param])
-        return change, tensor_grad, grads
+        return change, tensor_grad, grads, read
 
     monkeypatch.setattr(module, "state", deficient_state)
     derivation.orders_memo.clear()      # derive read the real recurrence
@@ -1165,11 +1165,11 @@ def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
     at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def increasing_state(derivation, scales, assumptions, forward=None, layers=True):
+    def increasing_state(derivation, scales, assumptions, forward=None, layers=True, forward_at=None):
         nonlocal calls
         calls += 1
         assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
-        change, tensor_grad, grads, read = real_state(derivation, scales, assumptions, forward, layers)
+        change, tensor_grad, grads, read = real_state(derivation, scales, assumptions, forward, layers, forward_at)
         if calls == 1:       # the start's training state
             return change, tensor_grad, grads, read
         for p in training:

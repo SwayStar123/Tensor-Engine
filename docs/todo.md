@@ -164,11 +164,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it as an issue: the earliest layer's
     requirements are no constraints of the solve); behind a norm `logit_read` (the forward dual of
     the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
-    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the queries are read
-    at the representative and the earliest layer, the layers between bounded by the two (`EARLIEST_LAYER`); the
-    trained reading under depth coherence 1/2 (earliest query L^-3/4 below the representative) has no executed
-    check; the keys' mean
-    term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
+    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the earliest-layer
+    query reading under depth coherence 1/2 (L^-3/4 below the representative, trained) has no executed check; the
+    keys' mean term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
     sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; the fuzz gate
     leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
     ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients

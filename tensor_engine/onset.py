@@ -865,7 +865,8 @@ def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
     return bool(kept) and not normal(kept).le(ONE)
 
 
-def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: dict | None = None) -> dict[str, Scale]:
+def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: dict | None = None,
+                checked: bool = True) -> dict[str, Scale]:
     """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero, which no exponent is: each
     is read at its steady grown part times zeta^-1 on a fresh axis of its own, and every ``live`` tensor (nonzero at the
     state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's comparison is read on every ray, the
@@ -873,7 +874,8 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: 
     grown parts (zeta at rate 0), the bound the steady forward reads it at, where its requirements must hold as well:
     its own gradient and change rows are masked by its onset; a rule multiplying by it over-reads the step (orders stay
     above); one dividing by it (a norm of a zero input) is `Onset.eps_dominated`. ``held``: tensors read at a given
-    scale (`solve.forward_scales`)."""
+    scale (`solve.forward_scales`); without ``checked`` a failed requirement is not refused (an earliest layer's, which
+    the derivation reports, `solve.earliest_layer`)."""
     zetas = {p: f"zero[{p}]" for p in zero}
     axes = set(zetas.values())
     at = {p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
@@ -881,7 +883,7 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: 
     forward, violations = forward_scales(derivation, at, a, held)
     failed = [v.issue for v in violations if _exceeds_in_limit(v.excess, axes)
               or v.tensor not in live and not _at_rate_zero(v.excess, axes).le(ONE)]
-    if failed:
+    if failed and checked:
         raise InvalidState("invalid forward state: " + "; ".join(failed))
     out = {}
     for t, v in forward.items():
@@ -1089,7 +1091,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         forward = derivation.forward if plain else _forward_at(derivation, now, before, still_zero | dormant, nonzero)
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
-            return _forward_at(derivation, now, a, still_zero | dormant, nonzero, held)
+            return _forward_at(derivation, now, a, still_zero | dormant, nonzero, held, checked=False)
         _, tensor_grad, grads, layers = state(derivation, now, before, forward,
                                               forward_at=None if plain else forward_at)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
