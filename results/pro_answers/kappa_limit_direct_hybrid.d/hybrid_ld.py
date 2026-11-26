@@ -260,9 +260,11 @@ def pair_classes(ids):
 
 
 def proxy_gram_pairs(variant, ids, heads, groups, gen):
-    """N(K_8) over B x P ids from one 1-sequence recursion per distinct sequence pattern (diagonal blocks) and one
-    2-sequence recursion per distinct pair pattern (cross blocks): every map's (a, b) block reads only the sub-Gram on
-    sequences a and b, so this equals `proxy_gram` in law. Returns the Gram and the number of recursions run."""
+    """Entrywise estimates of N(K_8) over B x P ids from one 1-sequence recursion per distinct sequence pattern
+    (diagonal blocks) and one 2-sequence recursion per distinct pair pattern (cross blocks): every map's (a, b) block
+    reads only the sub-Gram on sequences a and b, so each block has `proxy_gram`'s law. The blocks are independent draws,
+    so the assembly is not a Gram: positions with equal prefixes (two sequences sharing their first token) get rows
+    that differ by Monte Carlo noise, and the matrix can be indefinite. Returns it and the number of recursions run."""
     B, P = ids.shape
     pairs, singles = pair_classes(ids)
     out = torch.zeros(B * P, B * P, dtype=torch.float64)

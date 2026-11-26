@@ -1,5 +1,5 @@
 """Run time of one forward Gram (the readout input's N(K_8)) at B x 32 positions, 2 threads, at a given number of heads /
-kv groups per layer; at B = 4 the direct recursion against the pair closure (`proxy_gram_pairs`, equal in law); at
+kv groups per layer; at B = 4 the direct recursion against the pair closure (`proxy_gram_pairs`, entrywise equal in law); at
 B = 256 the pair closure's class count on uniform ids over the 50304-id vocabulary, and the time of one recursion.
 
     python bench.py gdn|kda heads

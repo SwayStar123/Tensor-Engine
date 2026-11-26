@@ -23,7 +23,7 @@ Per block l = 0..3 (GDN / KDA: delta, delta, delta, attention):
 |  — KDA decay | f_down's init exponent is n^-1 (rules), so f_up(f_down z) has variance O(1/r): in the limit the logit is the constant −4, α_0 = exp(−5σ(−4)) = 0.913994 per channel | P (rule exponent read from the derivation, law.json) |
 |  — common mode | m_t = E[gate_t[c] ô_t[c]] = ½ E[ô_t[c]] (exact ½); recorded per t | P (factor), N (E ô) |
 | attention | c_o c_v E[(1/4) Σ_h A_h C A_h^T]: v integrated exactly (independent of A), A_h the causal softmax of a 4-query-head GQA group with QK RMS norm (c_q, c_k drop out; its eps dropped) and RoPE, sampled from the exact law | P (reduction), N (MC over kv groups) |
-| B sequences | pair closure: each map's (a, b) block reads only the sub-Gram on sequences a ∪ b (attention, conv and scan act per sequence; N, SwiGLU entrywise), so the B × 32 Gram is assembled from 1-sequence recursions per distinct sequence id-pattern and 2-sequence recursions per distinct pair id-pattern (`proxy_gram_pairs`) | P |
+| B sequences | pair closure: each map's (a, b) block reads only the sub-Gram on sequences a ∪ b (attention, conv and scan act per sequence; N, SwiGLU entrywise), so each block of the B × 32 Gram has the law of a 1-sequence recursion per distinct sequence id-pattern or a 2-sequence recursion per distinct pair id-pattern (`proxy_gram_pairs`). The blocks are independent draws: the assembly is entrywise estimates, not a Gram (rows of positions with equal prefixes, e.g. two sequences sharing their first token, differ by MC noise; it can be indefinite) | P per block; the assembled matrix is not PSD-constrained |
 
 Nothing is fitted. The Monte Carlo error of a recursion is measured by independent replicates (its spread carries the
 propagation through later layers). Not done here (open): an a-priori radius in the style of limit_direct's Theorem 1
@@ -102,10 +102,12 @@ for a larger box (`python check_limit_model.py <pkl> gdn V B P seeds`). What sta
 recursion against the real modules, which the LimitModel claims to represent; whether the LimitModel's order-0
 coefficients agree with this recursion at finite V is untested here.
 
-### 2d. Pair closure (P; check N)
+### 2d. Pair closure (P per block; check N)
 
 `bench.py` at B = 4 (2 + 2 replicates, 4000 heads): direct T = 128 recursion against the pair closure: difference rms
 3.5e-4 at the MC level, median |z| 0.84 (null for 2-replicate se ≈ 0.82; mean z² is meaningless with 2 replicates).
+This checks entrywise means only. The assembled matrix keeps no Gram constraint across blocks (equal-prefix rows,
+positive semidefiniteness), so a consumer that needs a Gram (a Cholesky, a quadratic form) must run the joint recursion.
 
 ## 3. Run time per forward Gram (2 threads, shared VM; N)
 

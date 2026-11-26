@@ -4,13 +4,15 @@ Per mixer layer: two-sided Maurer-Pontil on bounded summands (delta: psi = o^_s.
 by Cauchy-Schwarz + Gaussian chi^2: |E_C' f - E_C f| <= sqrt(E f^2) theta, theta^2 = exp(m a^2 / (2 (1 - a^2))) - 1,
 a = |e|_F / lambda_min(C^) (m Gaussian rows with covariance prop. to C: delta 194 (GDN) / 193 (KDA), attention 320),
 bounded crudely by sqrt(E f^2) <= 1; gate Lipschitz; normaliser box; SwiGLU Lipschitz.
-    python radius.py gdn|kda heads"""
+Variance: "projected" plugs the sample variance at `heads` into the radius at every N (a projection, not a bound);
+"bound" uses the a-priori bound sample variance <= N/(N - 1) rng^2/4 of summands of range rng (rigorous at every N).
+    python radius.py gdn|kda heads projected|bound"""
 import math, sys
 import torch
 sys.path.insert(0, ".")
 import hybrid_ld as H
 torch.set_num_threads(2)
-variant, heads = sys.argv[1], int(sys.argv[2])
+variant, heads, mode = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 gen = torch.Generator().manual_seed(7)
 ids = torch.randint(0, 50304, (1, 32), generator=gen)
 ids[0, 17] = ids[0, 9]
@@ -22,7 +24,9 @@ M = T * (T + 1) // 2
 
 
 def mp(var, rng, n, delta):
-    """two-sided Maurer-Pontil radius for the mean of n summands of range rng, variance var (per entry)."""
+    """two-sided Maurer-Pontil radius for the mean of n summands of range rng, sample variance var (per entry)."""
+    if mode == "bound":
+        var = torch.full_like(var, n / (n - 1) * rng * rng / 4)
     l = math.log(4 / delta)
     return (2 * var * l / n).sqrt() + 7 * rng * l / (3 * (n - 1))
 

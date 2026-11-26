@@ -11,6 +11,7 @@ for variant in ("gdn", "kda"):
     lim, R = rec["runs"], len(rec["runs"])
     limit, lse = lim.mean(0), lim.std(0) / math.sqrt(R)
     mask = torch.ones(P, P, dtype=torch.bool).triu(1)
+    mse = lim[:, mask].mean(1).std() / math.sqrt(R)     # the recursion's se of the off-diagonal mean
     byV = {}
     for f in sorted(glob.glob(f"logs/eng0_{variant}_V*_B1_P{P}_s*.pt")):
         d = torch.load(f)
@@ -30,5 +31,5 @@ for variant in ("gdn", "kda"):
             line += (f", fluct x sqrt(256V) {fl.pow(2).mean().sqrt() * math.sqrt(n):.3f}, bias rms {bias.pow(2).mean().sqrt():.2e}"
                      f" (se rms {bse.pow(2).mean().sqrt():.2e}), mean z^2 {z.pow(2).mean():.2f}, max|z| {z.abs().max():.2f}"
                      f" over {mask.sum()} entries; off-diag mean: engine {g[:, mask].mean():.5f}, recursion {limit[mask].mean():.5f}"
-                     f", diff {m.mean():+.2e} +- {m.std() / math.sqrt(S):.1e}")
+                     f", diff {m.mean():+.2e} +- {(m.var() / S + mse ** 2).sqrt():.1e} (recursion se {mse:.1e} included)")
         print(line)
