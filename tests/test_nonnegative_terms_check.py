@@ -2,9 +2,9 @@
 init, each draw's cross share (bounded) tested by the exact `mean_test`: it fires at most at its level, also under a
 skewed law with conditionally zero cross moments, on a negative summed cross moment and not on a positive one, also
 where unequal terms cancel with positive summed correlations, and on a cross moment zero only unconditionally (the
-stated premise is conditional); its power is high on many rows per seed and low on one; mHC's mixes state it in place of orthogonal terms and do
-not reject it (and have no predicted init RMS); a mix over a growing dim, or over dims whose powers only cancel in
-their product, keeps orthogonal terms."""
+stated premise is conditional); its power is high on many rows per seed and low on one; mHC's mixes state it in place of
+orthogonal terms and do not reject it (and have no predicted init RMS); a mix over a growing dim, or over dims whose
+powers only cancel in their product, keeps orthogonal terms."""
 import math
 
 import numpy as np
