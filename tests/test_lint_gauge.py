@@ -5,10 +5,6 @@ executed ops.
 Not fitted to the examples: the analysis knows only each primitive's rule (degrees and ties) and sweeps any graph the
 same way; each firing graph below has a silent twin differing by one op or the optimizer's manifold, and every rule is
 checked numerically on every executed op of every primitive (`test_rules_hold_on_the_executed_ops`)."""
-import os
-
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
-
 import math
 from dataclasses import replace
 

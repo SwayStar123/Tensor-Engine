@@ -110,6 +110,10 @@ ATOMS = frozenset({int, float, complex, str, bytes, bool, type(None), Fraction})
 # a global a test module's import may change without changing a result: `tests.cached`'s list of its caches (a file
 # boundary clears each; clearing one only makes it recompute)
 REGISTRIES = frozenset({("tests/cached.py", "_caches")})
+# attributes a repository value caches about itself, functions of what it holds, so filling one changes no result:
+# `exponents._cached_hash`'s hash, copyreg's `__slotnames__` of a class, and (`memo`) a frozen dataclass's
+# `functools.cached_property`
+MEMOS = frozenset({"_hash", "__slotnames__"})
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 # audit events changing a path (`os.replace` and `os.unlink` raise "os.rename" and "os.remove"): the positions of the
 # paths they change (a link's source is unchanged)
@@ -793,11 +797,18 @@ def deep(value, seen: dict, defined) -> int:
     elif isinstance(value, (set, frozenset)):
         found = hash((cls.__name__, frozenset(deep(item, seen, defined) for item in value)))
     elif defined(value if isinstance(value, type) else cls) and hasattr(value, "__dict__"):
-        found = hash((key, pairs(vars(value).items(), seen, defined)))    # (no temporary: `seen` keys on ids)
+        found = hash((key, pairs(((name, item) for name, item in vars(value).items() if not memo(cls, name)), seen,
+                                 defined)))    # (no temporary: `seen` keys on ids)
     else:
         found = key
     seen[key] = found
     return found
+
+
+def memo(cls, name: str) -> bool:
+    params = getattr(cls, "__dataclass_params__", None)
+    return name in MEMOS or (params is not None and params.frozen
+                             and isinstance(getattr(cls, name, None), functools.cached_property))
 
 
 def pairs(items, seen: dict, defined) -> frozenset:

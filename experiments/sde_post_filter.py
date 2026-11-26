@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import statistics
@@ -20,8 +21,6 @@ from tensor_engine.step_correlation import measured_map, step_gram
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
-GRAPH = mlp(biases=False)
-DERIVATION = derive_for(GRAPH, MUON)
 BASE = {"in": 16, "hidden": 16, "out": 16}
 BASE_BATCH = 4
 BASE_TOKENS = 512
@@ -52,21 +51,29 @@ class ExecutedCondition:
     optimizer: EngineOptimizer
 
 
+@functools.cache
+def _derived():
+    """The experiment's graph and its derivation (at first use, not at import)."""
+    graph = mlp(biases=False)
+    return graph, derive_for(graph, MUON)
+
+
 def _condition(batch: int, tokens: int, old_beta_rule: bool = False) -> ExecutedCondition:
     if tokens % batch:
         raise ValueError(f"tokens {tokens} must be divisible by batch {batch}")
-    rules = parameterize(DERIVATION, MUON, training=FIXED_SCALE)
+    graph, derivation = _derived()
+    rules = parameterize(derivation, MUON, training=FIXED_SCALE)
     shape = Shape(BASE, {"width": 1, "batch": batch / BASE_BATCH, "tokens": tokens / BASE_TOKENS}, {})
-    model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
+    model = GraphModel(graph, derivation, rules, shape).double()
     groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY,
                           base_betas=(0.9, 0.99))
     selected = []
     for group in groups:
         parameter = group["params"][0]
         source_name = group["name"].rsplit("__", 1)[0]   # param_groups' engine_name for a GraphModel key
-        if source_name not in GRAPH.params:
+        if source_name not in graph.params:
             raise ValueError(f"group {group['name']} does not name a graph parameter ({source_name})")
-        source = GRAPH.params[source_name]
+        source = graph.params[source_name]
         if (parameter.ndim == 2 and group["transform"].normalises_after_filter
                 and all(dimension.size != Mono() for dimension in source.shape)):
             selected.append(group)

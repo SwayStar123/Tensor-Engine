@@ -1,10 +1,6 @@
 """The architecture-lint demo (`experiments/lint_demo.py`) on real Hugging Face / timm / diffusers models: the README's
 claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters), or the exact
 `FrontendError` the frontend rejects it with; a dead finding's reason, and a pinned part of some others'."""
-import os
-
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
-
 import pytest
 import torch
 

@@ -8,10 +8,6 @@ set, a max's winner, a top-k), one point only bounds the prediction; the union o
 points must then equal it."""
 import copy
 import itertools
-import os
-
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
-
 from fractions import Fraction
 
 import pytest

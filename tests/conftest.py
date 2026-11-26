@@ -41,6 +41,7 @@ if "PYTEST_XDIST_WORKER" in os.environ:
     from tests.child_process import cores
     share = max(1, cores() // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
     os.environ.setdefault("OMP_NUM_THREADS", str(share))
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")     # the suite runs on the CPU unless the user picks devices
 
 import pytest
 import torch

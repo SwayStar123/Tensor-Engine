@@ -59,7 +59,10 @@ def _tokens(body):
     return _rules(lambda width: _Tokens(width, body), TOKENS, {"tokens": "BT"})
 
 
-IDENTITY = _tokens(lambda h: h)[1]
+@pytest.fixture(scope="module")
+def unrolled():
+    """The unrolled model's rules."""
+    return _tokens(lambda h: h)[1]
 
 
 @pytest.mark.parametrize("body", [
@@ -71,7 +74,7 @@ IDENTITY = _tokens(lambda h: h)[1]
     lambda h: torch.roll(h, 1, (1,)),
     lambda h: torch.roll(h, (1,), 1),
 ], ids=["function", "keywords", "method", "features", "two_axes", "int_shift_tuple_dims", "tuple_shift_int_dim"])
-def test_roll_derives_as_the_unrolled_model(body):
+def test_roll_derives_as_the_unrolled_model(body, unrolled):
     """A roll permutes entries along position or feature axes exactly, so the derivation is the unrolled model's; one
     along the features alone keeps every position's row (position-wise)."""
     traced, rules = _tokens(body)
@@ -79,7 +82,7 @@ def test_roll_derives_as_the_unrolled_model(body):
     _, shifts, dims = op.attrs["transform"]
     assert op.attrs["transform"][0] == "roll" and len(shifts) == len(dims)
     assert (of(op).position_map(op) == POSITION_WISE) == all(isinstance(op.attrs["input_shape"][d], Dim) for d in dims)
-    assert rules == IDENTITY
+    assert rules == unrolled
 
 
 def test_roll_of_the_batch_axis_is_refused_by_the_builder():

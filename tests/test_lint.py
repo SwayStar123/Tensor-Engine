@@ -1,9 +1,5 @@
 """`lint`: the engine's derived diagnostics as ranked findings, each naming its parameters, reason, scaling and fix."""
 import copy
-import os
-
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
-
 from fractions import Fraction
 
 import pytest

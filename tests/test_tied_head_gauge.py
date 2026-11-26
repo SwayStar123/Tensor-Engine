@@ -3,10 +3,6 @@ carried by the final norm's gain and bias instead, an exact rescaling of the los
 with the head's multiplier c). Expected values come from the derivation with the multiplier freed; the measurement
 runs the user's module (`validate.module_conformance`) under both rule sets."""
 import copy
-import os
-
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
-
 import numpy as np
 import pytest
 import torch
