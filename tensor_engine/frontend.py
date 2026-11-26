@@ -3657,8 +3657,9 @@ def _carried(n, key, block_of: Callable, leaves: Mapping, stream) -> list | None
         operands = [a for a in n.args[:2] if isinstance(a, fx.Node)]
         update = n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update"
         if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
+            # (a skip read through nn.Identity or a cast: its identity root is what the other operand reads)
             skips = [a for a in operands[:1 if op_key(n) in SUBTRACTIONS else 2]
-                     if any(a in _ancestors([b]) for b in operands if b is not a)]
+                     if any(identity_root(a) in _ancestors([b]) for b in operands if b is not a)]
             skips = skips or [a for a in operands if block_of(a) != key and stream in (None, a)
                               or _carried(a, key, block_of, leaves, stream)]
         elif update:
@@ -4543,7 +4544,8 @@ class _Builder:
         names of the nodes carrying it through the block (`carried_chains`)."""
         found = stream_inputs(nodes, self.block_of, self.traced.stream_carried)
         chains = carried_chains(nodes, self.block_of, found)
-        self.stream_input = {key[0]: chain[0].name for key, chain in chains.items()}
+        # keyed by its identity root, as `val` reads it: a stream entering through nn.Identity or a cast is the stream
+        self.stream_input = {key[0]: identity_root(chain[0]).name for key, chain in chains.items()}
         self.carried = {key[0]: {n.name for n in chain} for key, chain in chains.items()}
         missing = set(self.stacks) - set(self.stream_input)
         unread = sorted(missing - {self.stack_of(n) for n in nodes if any(self.stack_of(u) != self.stack_of(n)
@@ -4654,7 +4656,8 @@ class _Builder:
             return None
         entered = head is self.streams[prefix].tensor         # the head and its copies (a cast)
         held = [self.groups[name][0] for name, v in self.values.items() if name in self.groups
-                and (isinstance(v, Value) and v.tensor is head or entered and name == self.stream_input[prefix])]
+                and (isinstance(v, Value) and v.tensor is head
+                     or entered and identity_root(self.groups[name][0]).name == self.stream_input[prefix])]
         reads = [user for source in held for user in source.users
                  if user not in held and source in _value_inputs(user)]        # (not its shape's)
         if not held or any(user not in self.ancestors(m) for user in reads):

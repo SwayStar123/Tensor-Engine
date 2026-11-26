@@ -25,8 +25,8 @@ class StageBlock(nn.Module):
         self.conv = nn.Conv2d(cin, cout, 3, stride=stride, padding=1, bias=False)
         self.shortcut = None if cin == cout and stride == 1 else nn.Conv2d(cin, cout, 1, stride=stride, bias=False)
 
-    def forward(self, x):
-        return F.relu(self.conv(x) + (x if self.shortcut is None else self.shortcut(x)))
+    def forward(self, x):       # pre-activation: a rectified stream is no stream map (`roles.maps_stream`)
+        return self.conv(F.relu(x)) + (x if self.shortcut is None else self.shortcut(x))
 
 
 class Stage(nn.Module):

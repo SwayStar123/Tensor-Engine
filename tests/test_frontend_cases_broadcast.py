@@ -4,6 +4,7 @@ import pytest
 
 from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
+from tensor_engine.objectives import MSE
 from tests.cached import cache
 from tests.frontend_cases_broadcast import (ActivatedCopies, HeadWrite, Modulate, Outer, Pairwise, ReducedAgainstHeads,
                                             SelectWrite, SSD, TokenAttention, image_example, modulate_example,
@@ -13,20 +14,21 @@ from tests.test_frontend_cases import rendered
 WIDTHS = (32, 64)
 TOKENS = {"u": "BTF"}
 CASES = {
-    "outer": (Outer, tokens_example, TOKENS),
-    "head_write": (HeadWrite, tokens_example, TOKENS),
-    "select_write": (SelectWrite, tokens_example, TOKENS),
-    "ssd": (SSD, tokens_example, TOKENS),
-    "modulate": (Modulate, modulate_example, {"x": "BCHW", "c": "BF"}),
-    "pairwise": (Pairwise, pairwise_example, {"nodes": "BTF", "edges": "BTSF", "adj": "BTS"}),
-    "attention": (TokenAttention, image_example, {"x": "BCHW"}),
+    "outer": (Outer, tokens_example, TOKENS, None),
+    "head_write": (HeadWrite, tokens_example, TOKENS, None),
+    "select_write": (SelectWrite, tokens_example, TOKENS, None),
+    "ssd": (SSD, tokens_example, TOKENS, MSE),         # a width-wide regression output: its objective declared
+    "modulate": (Modulate, modulate_example, {"x": "BCHW", "c": "BF"}, MSE),
+    "pairwise": (Pairwise, pairwise_example, {"nodes": "BTF", "edges": "BTSF", "adj": "BTS"}, None),
+    "attention": (TokenAttention, image_example, {"x": "BCHW"}, None),
 }
 
 
 @cache
 def derived(case, form):
-    module, example, layouts = CASES[case]
-    return derive_for(trace(lambda width: module(width, form), example, WIDTHS, layouts).graph, ADAM)
+    module, example, layouts, objective = CASES[case]
+    return derive_for(trace(lambda width: module(width, form), example, WIDTHS, layouts, objective=objective).graph,
+                      ADAM)
 
 
 @pytest.mark.parametrize("form, explicit", [
