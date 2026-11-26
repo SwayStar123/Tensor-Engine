@@ -362,6 +362,26 @@ def test_tokens_written_into_fixed_length_slices_are_not_a_concatenation(use_exp
         trace(lambda width: _Block(width, body), two_positions, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
+@pytest.mark.parametrize("from_input", [False, True], ids=["literal_destination", "destination_from_the_input"])
+def test_a_token_axis_dynamo_keeps_static_is_not_proven_to_tile_the_slices(from_input):
+    """With the token axis static at T = 2, Dynamo records T (and a destination length written from it) as integers: a
+    specialisation of the traced input, not a literal of the module; at T = 1, copy_ broadcasts each source."""
+    def body(self, y):
+        tiles = y.new_zeros(y.shape[0], 2 * y.shape[1] if from_input else 4, y.shape[2])
+        tiles[:, :2].copy_(y)
+        tiles[:, 2:].copy_(2 * y)
+        return tiles.sum(1, keepdim=True) + y
+
+    def static_tokens(m):
+        tokens = torch.randn(2, 2, m.width)
+        torch._dynamo.mark_static(tokens, 1)
+        return (tokens,)
+
+    with pytest.raises(FrontendError, match="copy_ into a slice .* on axis 1 provably equals the tensor's \\(the "
+                                            "slice's"):
+        trace(lambda width: _Block(width, body), static_tokens, (8, 16), {"x": "BTF"}, use_export=True)
+
+
 def test_one_element_buffer_is_a_scalar_constant():
     """Gemma's embedding scale: a 0-d buffer sqrt(width)."""
     class Scaled(_Block):
