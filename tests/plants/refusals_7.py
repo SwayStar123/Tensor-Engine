@@ -52,6 +52,8 @@ from tests.plants.validate import AT
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
+from tests.plants.kappa_stack import _executed_stream as executed_stream, const_readout
+from tests.test_kappa_stream import _lookup_net as stream_net
 from tests.test_tp_kappa import _estimate as estimate
 from tests.test_update_norms import _concatenated_score as concatenated_score
 from tests.tp_kappa_helpers import CONSTANT_BASE, MLP_BASE as KAPPA_BASE, PROBE as KAPPA_PROBE, \
@@ -389,9 +391,10 @@ KAPPA = {
                                       *guards(kappa._pilot, (_moving,), [(_moving_at_one,)], LimitRefusal)),
     "tensor_engine.tp.kappa:_quadratic": guards(kappa._quadratic, (torch.ones(3, 4),), [(-torch.ones(3, 4),)],
                                                 LimitRefusal),
-    "tensor_engine.tp.kappa:_readout": guards(
+    "tensor_engine.tp.kappa:_readout": (*guards(
         lambda tail, objective=CROSS_ENTROPY: kappa._readout(_sphere_mlp(tail, objective)), ("sphere",),
         [("two",), ("pooled", MSE), ("act",), ("growing",), ("classes",)], LimitRefusal),
+        Plant(lambda: kappa._readout(const_readout()), lambda: kappa._readout(_sphere_mlp()), raises=LimitRefusal)),
     "tensor_engine.tp.kappa:_replica": (
         Plant(lambda: kappa._replica(_fake_line(1.0, 0.5), 0.1, None), lambda: _kappa_run("W_out"),
               raises=LimitRefusal),
@@ -404,7 +407,9 @@ KAPPA = {
     "tensor_engine.tp.kappa:executed": (
         Plant(lambda: _executed(tail="zero", data=DataLaw()), _executed, raises=UnsupportedMeasurementError),
         Plant(lambda: _executed("W_in", "zero"), _executed, raises=UnsupportedMeasurementError),
-        Plant(lambda: _executed(negated=True), _executed, raises=UnsupportedMeasurementError)),
+        Plant(lambda: _executed(negated=True), _executed, raises=UnsupportedMeasurementError),
+        Plant(lambda: executed_stream(stream_net(), "W", 2), lambda: executed_stream(stream_net(), "W"),
+              raises=UnsupportedMeasurementError, slow=True)),
     "tensor_engine.tp.kappa:first_steps": guards(lambda kw: _first_steps(**kw), ({},),
                                                  [({"replicas": 1},), ({"virtual": 3},)]),
     "tensor_engine.tp.kappa:probe.<locals>.draw": guards(_drawn_probe, (None,), [((0.5, 0.5),)]),

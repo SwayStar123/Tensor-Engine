@@ -364,15 +364,6 @@ class AdamRunning:
         self.top: Fraction | None = None
         self.m = self.v = None
 
-    def damping(self) -> str | None:
-        """Why eps enters the steps so far in the limit (held at the largest gradient's width exponent with a positive
-        coefficient, or above it); None where it vanishes against it or is zero: the step is m / sqrt(v)."""
-        eps = self.eps
-        if eps is None or eps.coef == 0 or eps.exp < self.top:
-            return None
-        kept = "is held at" if eps.exp == self.top else "dominates"
-        return f"Adam's eps (r^{eps.exp}) {kept} its gradient's width scale (r^{self.top}): the step is damped"
-
     def push(self, g: torch.Tensor | None, e) -> dict | None:
         b1, b2 = self.betas
         self.t += 1

@@ -389,11 +389,11 @@ def test_traced_constants_start_where_the_module_does_and_predict_reads_them():
 
 
 class _Shifted(nn.Module):
-    """A constant bias -4 on a zero-mean pre-activation and on a sigmoid's (positive-mean) output."""
-    def __init__(self, width, after_sigmoid: bool):
+    """A constant bias (-4) on a zero-mean pre-activation and on a sigmoid's (positive-mean) output."""
+    def __init__(self, width, after_sigmoid: bool, value: float = -4.0):
         super().__init__()
         self.inp, self.out, self.after_sigmoid = nn.Linear(8, width, bias=False), nn.Linear(width, 4), after_sigmoid
-        self.shift = nn.Parameter(torch.full((width,), -4.0))
+        self.shift = nn.Parameter(torch.full((width,), value))
 
     def forward(self, x):
         h = self.inp(x)

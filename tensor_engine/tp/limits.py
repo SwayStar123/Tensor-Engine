@@ -62,10 +62,6 @@ class LimitRule:
     def explicit_step(self, model, key: str, node, g: Series, t: int, h, state: dict) -> Series:
         raise NotImplementedError
 
-    def damping(self, state: dict) -> str | None:
-        """Why eps enters the explicit steps taken so far in the limit; None where it does not."""
-        return f"{type(self).__name__} declares no damping regime"
-
 
 class Linear(LimitRule):
     """SGD with its momentum filter: a finite-rank sum of the past gradients' outer products."""
@@ -204,10 +200,6 @@ class AdamEntrywise(LimitRule):
 
     def new_state(self):
         return {"adam": None, "par": None, "dependencies": Families(), "origin": None, "top": None, "unknown": None}
-
-    def damping(self, state):
-        adam = state["adam"]
-        return None if adam is None or adam.top is None else adam.damping()     # no gradient: the key never steps
 
     def explicit_step(self, model, key, node, g, t, h, state):
         """The gradients' unknown parts (``unknown``) give the steps a floor (`updates.step_order`)."""
