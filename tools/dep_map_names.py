@@ -203,7 +203,7 @@ class Module:
 
 def packages(rel: str) -> set[str]:
     """The `__init__` files of ``rel``'s packages (not ``rel``)."""
-    return {f"{parent}/__init__.py" for parent in Path(rel).parents if parent.parts} - {rel}
+    return {(parent / "__init__.py").as_posix() for parent in Path(rel).parents if parent.parts} - {rel}
 
 
 def base_name(node: ast.expr) -> str | None:
@@ -543,7 +543,8 @@ def flow(index: Index, files: list[str], delta: Delta):
             stars = {name.partition(":")[0] for name in names if name.endswith(":*")}
             if not (names & delta.names or attrs & delta.attrs or stars & whole):
                 continue
-            starred = {f"{module.rel}:{n.partition(':')[2]}" for n in delta.names if n.partition(":")[0] in stars}
+            starred = {f"{module.rel}:{name}" for found, _, name in map(lambda n: n.partition(":"), delta.names)
+                       if found in stars and (not name.startswith("_") or "__all__" in index.module(found).local)}
             new = {f"{module.rel}:{name}" for name in bound} | starred
             if not only and module.rel not in delta.effects:
                 delta.effects.add(module.rel)

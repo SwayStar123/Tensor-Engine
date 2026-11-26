@@ -601,8 +601,8 @@ class Recorder:
 
 def index(root: Path, read=None) -> dep_map_names.Index:
     """The repository's modules in ``root``'s tree (read from ``read``, else the files)."""
-    files = [path.relative_to(root).as_posix() for package in test_select.PACKAGES  # test-select: parsed, not run
-             for path in (root / package).rglob("*.py")]
+    files = git(root, "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.py").split("\n")
+    files = [rel for rel in files if rel and (root / rel).is_file()]
     return dep_map_names.Index(files, read or (lambda rel: (root / rel).read_text(encoding="utf-8")))
 
 
@@ -707,8 +707,8 @@ class Change:
                 entries[next(entry for entry in order if entry in cycle)].add(module)
         for entry, modules in entries.items():
             names = [test_select.module_name(file) for file in [entry, *sorted(modules - {entry})]]
-            done = subprocess.run([sys.executable, "-c", IMPORT_CHECK, *names], cwd=self.root, capture_output=True,
-                                  text=True)
+            done = subprocess.run([sys.executable, "-c", IMPORT_CHECK, *names],  # test-select: changed modules
+                                  cwd=self.root, capture_output=True, text=True)
             failed = set(done.stdout.split()) if done.returncode == 0 else set(names)
             self.delta.effects |= {file for file in [entry, *modules] if test_select.module_name(file) in failed}
 

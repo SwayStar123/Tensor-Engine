@@ -287,7 +287,7 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"pkg/names.py": NAMES.replace("side = 1", "side = 2")},
      {"tests/test_names_attr.py", "tests/test_names_dynamic.py"}),
     ({"pkg/names.py": NAMES.replace("def unused(self):", "def unused(self, x=0):")}, set()),
-    ({"pkg/names.py": NAMES.replace("Names read", "The names read")}, {"tests/test_names_star.py"}),
+    ({"pkg/names.py": NAMES.replace("Names read", "The names read")}, set()),     # a star import skips `__doc__`
     ({"pkg/names.py": NAMES.replace("READ = 1\nUNREAD", "READ = MISSING\nUNREAD")}, NAMES_IMPORTERS),
 ], ids=["read-and-probed-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file",
         "linecache-source", "session-fixture-and-getfixturevalue", "conftest-hook", "fixture-value", "module-level",
