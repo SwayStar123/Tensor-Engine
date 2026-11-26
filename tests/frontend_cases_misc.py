@@ -253,7 +253,8 @@ class KMaxPooling(nn.Module):
 class TokenSelection(nn.Module):
     """A top-k over the tokens: a one-output scorer's, keeping the selected tokens of the scorer's input by indexing
     ("prune_index") or a gather ("prune_gather"), or a router's, its first member's selection gathering a projection's
-    tokens ("gather") or its values gating the projection through exp ("exp") or a softmax ("softmax")."""
+    tokens ("gather") or its values gating the projection through exp ("exp") or a softmax ("softmax"); a router's selection over the
+    batch axis ("batch") gating the projection through exp."""
     def __init__(self, width, form):
         super().__init__()
         self.form = form
@@ -264,8 +265,10 @@ class TokenSelection(nn.Module):
 
     def forward(self, tokens):
         h = self.embed(tokens)
-        values, index = torch.topk(self.router(h), 2, dim=1)
-        if self.form == "prune_index":
+        values, index = torch.topk(self.router(h), 2, dim=0 if self.form == "batch" else 1)
+        if self.form == "batch":
+            kept = self.up(h)[:2] * values[..., :1].exp()
+        elif self.form == "prune_index":
             kept = h[torch.arange(h.shape[0])[:, None], index[..., 0]]
         elif self.form == "prune_gather":
             kept = torch.gather(h, 1, index[..., :1].expand(-1, -1, h.shape[-1]))

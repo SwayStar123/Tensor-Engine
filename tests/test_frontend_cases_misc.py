@@ -197,11 +197,12 @@ def test_a_selection_that_routes_nothing_is_not_called_expert_choice(form):
     assert str(error.value) == message
 
 
-@pytest.mark.parametrize("form", ["prune_index", "prune_gather", "gather", "exp", "softmax"])
+@pytest.mark.parametrize("form", ["prune_index", "prune_gather", "batch", "gather", "exp", "softmax"])
 def test_a_token_selection_is_expert_choice_exactly_when_it_routes_a_parameterised_map(form):
     """Pruning the scorer's own input is not recognised as routing whether it indexes or gathers; a router's selection
-    gathering, or gating through exp or a softmax, a projection of the tokens is expert choice in every spelling."""
-    expected = f"topk: {NOT_ROUTING if form.startswith('prune') else EXPERT_CHOICE_REFUSAL}"
+    gathering, or gating through exp or a softmax, a projection of the tokens is expert choice in every spelling; a
+    selection along the batch axis routes no tokens, however it gates."""
+    expected = f"topk: {NOT_ROUTING if form.startswith('prune') or form == 'batch' else EXPERT_CHOICE_REFUSAL}"
     with pytest.raises(FrontendError) as error:
         trace(lambda width: TokenSelection(width, form), lambda _m: (torch.randint(0, 32, (2, 4)),), (8, 16),
               {"tokens": "BT"})

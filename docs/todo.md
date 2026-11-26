@@ -523,6 +523,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and a stated dominance margin (findings 2026-11-23).
 - **gpt-6-pro.** Prompts only from the fuzzer's Q1 / Q2 and task 72's remaining AbsInt obligations, one lemma per
   message, dependency-ordered, prior results as givens.
+- **Finite-fill mask at a visible score equal to the dtype's lowest value** (frontend lead): native softmax ties it with
+  the hidden keys, the engine gives them zero mass; strict xfail in `tests/test_frontend_cases_layout.py`.
 
 ## Next: engine theory and correctness
 

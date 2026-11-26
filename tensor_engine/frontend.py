@@ -4699,7 +4699,7 @@ class _Builder:
         sort = (f"{key} gives " + ("the indices of " if key == "argsort" else "") + "a data-dependent permutation of "
                 "entries along an axis, which no primitive models")
         found = off_members(n1, self.records[0])
-        if found and self.values[source.name].axes[found[1]].role != "feat" and routes_experts(n1, found[0]):
+        if found and self.values[source.name].axes[found[1]].role == "pos" and routes_experts(n1, found[0]):
             scores = "" if key == "topk" else f"{key} of a router's scores over the token axis per expert: "
             return FrontendError(f"{n1.name}: {scores}{EXPERT_CHOICE}" + ("" if key == "topk" else f"; {sort}"))
         if key == "topk":
@@ -4973,7 +4973,8 @@ class _Builder:
         """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (the fill may be the
         dtype's lowest value: exp underflows to 0 as at -inf in a row keeping a key, and `attention_mask` refuses a row
         keeping none), read only by softmaxes over the last (key) axis: their attention mask (`softmax`), so ``x``
-        passes through unchanged to them."""
+        passes through unchanged to them. Contract limit: a visible score exactly equal to the lowest value ties
+        with the finite fill in native softmax, which the engine's zero mass for hidden keys does not follow."""
         lowest = torch.finfo(self.records[0][n.name].dtype).min
         readers = [user.name for user in n.users if op_key(user) != "softmax"
                    or not isinstance(dim := node_argument(user, "dim", 1), int) or dim % len(x.axes) != len(x.axes) - 1]
