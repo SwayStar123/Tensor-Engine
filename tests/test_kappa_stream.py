@@ -4,6 +4,7 @@ import math
 import pytest
 import torch
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Graph
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import UnsupportedMeasurementError
@@ -25,7 +26,7 @@ def _lookup_net() -> Graph:
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", vocab), d, "embed"), "tanh", name="h")
-    g.loss(readout(g, g.act(g.linear(h, d, "W"), "tanh", name="h1"), vocab, "unembed"))
+    g.loss(readout(g, g.act(g.linear(h, d, "W"), "tanh", name="h1"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -51,7 +52,7 @@ def test_a_stream_batch_is_windows_whose_targets_are_the_inputs_shifted():
     with pytest.raises(ValueError, match="not the probe's"):
         kappa.probe(_lookup_net(), {**BASE, "vocab": 16}, 2, 2, WALK, torch.Generator())
     with pytest.raises(UnsupportedMeasurementError, match="stream"):
-        draw_targets(WALK, 2, 2, 8)
+        draw_targets(_lookup_net(), WALK, torch.zeros(2, 2, 8), 2, 2)
 
 
 def test_windows_cross_the_seam_and_repeat_starts_as_the_direct_calculation_reads_them():

@@ -11,9 +11,9 @@ from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
-from .exponents import ONE
+from .exponents import ONE, Mono
 from .primitives import differs_at_init, of
-from .primitives.base import MOVES_COORDINATES, PARAM, Passes, sign_symmetric_draw
+from .primitives.base import MOVES_COORDINATES, PARAM, Passes, couples_slots, sign_symmetric_draw, unknown_value
 from .rulelang import Flag, walk
 
 
@@ -312,13 +312,19 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
                   lambda: _computed_block_means(graph, block, buffers_differ))
 
 
-def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
-    from .provenance import init_provenance, local_sources      # cycle: provenance reads the roles
-    found = init_provenance(graph)
+def _local_draws(graph: Graph, block: Block) -> tuple[set[str], set[str]]:
+    """The block's own sign-symmetric draws (a copy per layer, `provenance.local_sources`), and those no other op reads."""
+    from .provenance import local_sources      # cycle: provenance reads the roles
     reads = Counter(op.param.name for op in graph.ops if op.param is not None)
     local = {op.param.name for op in block.ops if op.param is not None and sign_symmetric_draw(op)} & local_sources(
         graph, block)
-    draws = {name for name in local if reads[name] == 1}
+    return local, {name for name in local if reads[name] == 1}
+
+
+def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
+    from .provenance import init_provenance      # cycle: provenance reads the roles
+    found = init_provenance(graph)
+    local, draws = _local_draws(graph, block)
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}
     for op in block.ops:
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
@@ -375,6 +381,127 @@ def buffered_parts(graph: Graph) -> list[str]:
                     and any(same.get(id(t), WHOLE) != differ.get(id(t), WHOLE) for t in op.inputs[1:])]
         return out
     return list(cached(("buffered parts",), graph, compute))
+
+
+def tied_gradient_means(graph: Graph) -> dict[str, tuple[_Mean, frozenset[str]]]:
+    """By use (output name) in a stream's block of a parameter shared across depth (`Graph.tie_depth`): the mean over
+    the L layers of its gradient contribution c_l, linear in J_l^T g_l: g_l the stream's cotangent at layer l's write
+    (read as sharing the part the identity path carries from the loss to every write), J_l the Jacobian from the use's
+    output to that write (`_jacobian_mean`); the inputs the gradient reads (`_gradient_reads`) as `_block_means`
+    reads them, per-layer buffers read as differing. WHOLE: c_l is the same in every layer (J and every read input
+    identical); ZERO_MEAN: odd in a layer's own sign-symmetric draws, or zero at init, returned with what makes it so
+    (J odd in a draw on the path, linear in the cotangent whatever the rule; or J identical and the gradient
+    multilinear in the read inputs, exactly one mean zero, `_odd_input`); else not derived (``rest`` says why)."""
+    from .provenance import cached, init_provenance      # cycle: provenance reads the roles
+
+    def compute():
+        out, found = {}, init_provenance(graph)
+        for block in blocks(graph).values():
+            means, (local, draws) = _block_means(graph, block, True), _local_draws(graph, block)
+            for op in block.ops:
+                if op.param is not None and op.param.name in graph.depth_tied:
+                    out[op.output.name] = _contribution_mean(graph, block, op, means, draws, local, found)
+        return out
+    return cached(("tied gradient means",), graph, compute)
+
+
+def _gradient_reads(op: Op) -> list[int]:
+    """The inputs ``op``'s parameter gradient reads: all but those the parameter is added to (`Rescaling` ties)."""
+    ties = of(op).rescaling(op).ties
+    return [i for i in range(len(op.inputs)) if not any(tie.get(PARAM) and tie.get(i) for tie in ties)]
+
+
+def _contribution_mean(graph: Graph, block: Block, use: Op, means: dict[int, _Mean], draws: set[str],
+                       local: set[str], found) -> tuple[_Mean, frozenset[str]]:
+    """`tied_gradient_means` of one use: its Jacobian's mean at the writes it reaches, then its contribution's."""
+    jac, at_writes = {id(use.output): (WHOLE, frozenset())}, []
+    for op in block.ops[block.ops.index(use) + 1:]:
+        path = [jac[id(t)] for t in op.inputs if id(t) in jac]
+        if not path:
+            continue
+        if op in block.updates:
+            writes = summed_writes(op)
+            weighs = [t for i, t in enumerate(op.inputs[1:], 1) if i not in writes]
+            summed = _same_in_every_block(op, graph) and all(
+                id(t) not in jac and means.get(id(t), WHOLE) == WHOLE for t in weighs)
+            at_writes += path if summed else [(_Mean(False, f"{op.kind} {op.output.name} does not sum the write it "
+                                                            "reads with a weight identical in every block"), frozenset())]
+        elif of(op).stream_role is not None:
+            at_writes.append((_Mean(False, f"{op.kind} {op.output.name} is a stream, which evolves with depth"),
+                              frozenset()))
+        else:
+            jac[id(op.output)] = _jacobian_mean(op, path, means, graph, draws)
+    if not at_writes:
+        return _Mean(False, f"{use.output.name} reaches no write of its block"), frozenset()
+    j = _Mean(any(m.carries for m, _ in at_writes), _worst(m.rest for m, _ in at_writes))
+    odd = frozenset().union(*(o for _, o in at_writes))
+    reads = _gradient_reads(use)
+    xs = [means.get(id(use.inputs[i]), WHOLE) for i in reads]
+    if j == ZERO_MEAN or (j == WHOLE and all(x == WHOLE for x in xs)):
+        return j, odd
+    linear = of(use).linear_inputs(use)
+    if j == WHOLE and "param" in linear and set(reads) <= set(linear) and sorted(
+            xs, key=lambda x: x == WHOLE) == [ZERO_MEAN] + [WHOLE] * (len(xs) - 1):
+        mean, sources = _odd_input(graph, block, next(use.inputs[i] for i, x in zip(reads, xs) if x == ZERO_MEAN),
+                                   local, found)
+        return mean, (sources | odd) if mean == ZERO_MEAN else sources
+    whys = [m.rest for m in (j, *xs) if m.rest not in (None, MEAN_ZERO)]
+    return _Mean(False, "; ".join(dict.fromkeys(whys)) or f"{use.kind} {use.output.name}: its gradient's mean over "
+                 "the blocks is not derived from its Jacobian's and its read inputs'"), frozenset()
+
+
+def _odd_input(graph: Graph, block: Block, x: Tensor, local: set[str], found) -> tuple[_Mean, frozenset[str]]:
+    """A read input mean zero at init (`_block_means`), with what makes it so: the layer's odd draws, its zero-init
+    parameters and every trainable parameter it is computed from (a common part once one of its own trains: an update
+    built from the shared cotangent is even in the layer's draws; a depth-tied one's, `provenance.depth_copy_sums`);
+    fresh noise alone (none: redrawn every step); else, zero only through frozen zero parameters, not derived."""
+    upstream, todo = set(), [x]
+    inside = {id(op.output): op for op in block.ops}
+    while todo:
+        op = inside.get(id(todo.pop()))
+        if op is not None and id(op) not in upstream:
+            upstream.add(id(op))
+            todo += op.inputs
+    ops = [op for op in block.ops if id(op) in upstream]
+    odd = {k for k in local if found.parity[x.name].get(k) == -1}
+    zeros = {op.param.name for op in ops if op.param is not None and op.param.name in found.zero - graph.depth_tied}
+    trained = {op.param.name for op in ops if op.param is not None and graph.params[op.param.name].trainable}
+    if odd or zeros & trained:
+        return ZERO_MEAN, frozenset(odd | zeros | trained)
+    if not zeros and any(of(op).noise_channel(op) is not None for op in ops):
+        return ZERO_MEAN, frozenset()
+    return _Mean(False, f"{x.name} is zero at init only through the frozen {', '.join(sorted(zeros)) or 'nothing'}: "
+                 "not shown mean zero"), frozenset()
+
+
+def _same_in_every_block(op: Op, graph: Graph) -> bool:
+    """Whether ``op`` reads nothing of its own per block at any step: no per-layer buffer, noise draw or parameter
+    copy that is trained or differs at init (a frozen constant is the same everywhere)."""
+    p = op.param
+    return not _per_block(op, graph, True) and (p is None or p.name in graph.depth_tied
+                                                or not (p.trainable or differs_at_init(op)))
+
+
+def _jacobian_mean(op: Op, path: list[tuple[_Mean, frozenset[str]]], means: dict[int, _Mean], graph: Graph,
+                   draws: set[str]) -> tuple[_Mean, frozenset[str]]:
+    """The mean over the blocks of the Jacobian from a use's output to ``op``'s, from its inputs' on the path
+    (``path``), with the draws it is odd in and the trained depth-tied factors on it: their sum carried by a factor
+    identical in every block (an affine op whose factor reads nothing of its own per block, or one reading only
+    identical operands); mean zero, odd in it too, where an affine op's factor is linear in a block's own
+    sign-symmetric draw no other op reads (``draws``); else not derived."""
+    mean = _Mean(any(m.carries for m, _ in path), _worst(m.rest for m, _ in path))
+    odd = frozenset().union(*(o for _, o in path))
+    p, fixed = op.param, "buffer" not in op.attrs and of(op).noise_channel(op) is None
+    summand = p is not None and of(op).rescaling(op).param_summand
+    # a trained depth-tied factor on the path is a source too, wherever it sits (`provenance.depth_copy_sums`)
+    tracked = odd | ({p.name} if p is not None and p.trainable and not summand else set())
+    if of(op).affine and fixed and (p is None or summand or _same_in_every_block(op, graph)):
+        return mean, tracked
+    if of(op).affine and fixed and p.name in draws:
+        return ZERO_MEAN, odd | {p.name}
+    if _same_in_every_block(op, graph) and all(means.get(id(t), WHOLE) == WHOLE for t in op.inputs):
+        return mean, tracked
+    return _Mean(False, f"{op.kind} {op.output.name}'s Jacobian reads values that differ per block"), frozenset()
 
 
 def unproved_writes(graph: Graph) -> dict[str, str]:
@@ -455,6 +582,186 @@ def depends_on(t: Tensor, source: Tensor) -> bool:
             seen.add(id(x))
             todo.extend(x.producer.inputs)
     return False
+
+
+IDENTITY, NORMALISER = "identity", "normaliser"      # `maps_stream`: what a stream's map is
+
+
+def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
+    """What ``value`` is as a map of ``stream`` in its own coordinates, applied in every block; None: no map
+    `stream_map.TRANSPORT` is stated for.
+
+    A chain of ops each reading only the stream so far and its own parameter (a second input would be written or
+    multiplied in at every block, a noise draw added over depth: none summed by the rule), all the identity at init
+    (`identity_at_init`: a bias at zero, a reshape keeping entries) but at most one, `NORMALISER`: a
+    normaliser over exactly the stream's feature dims (`Primitive.floored`; no statistic pooled over batch, positions
+    or feature groups) at an effective init gain g (`init_gain`) one value, positive and above its floor (g^2 > eps,
+    g > eps for a clamp), without which the stream's radius falls to zero. Not a rectifier: relu after a LayerNorm
+    fixes (1, 1, 0, 0), whose centred RMS is 1/2, and doubles (1, -1, 0, 0) there, 2^L over the blocks at a constant
+    scale. Nor a stream whose axes are copies of one vector (`copied_axes`): the normaliser's statistic then reads
+    the copies' deviations, which the blocks write."""
+    if copied_axes(graph, value):
+        return None
+    found, t = IDENTITY, value
+    while t is not stream:
+        op = t.producer
+        if op is None or len(op.inputs) != 1 or of(op).noise_channel(op) is not None or not of(op).carried(op):
+            return None
+        if not identity_at_init(op):
+            normaliser = of(op).floored(op) is not None and _normalises_vectors(op, value) and _above_floor(graph, op)
+            if not normaliser or found == NORMALISER:
+                return None
+            found = NORMALISER
+        t = op.inputs[0]
+    return found
+
+
+def identity_at_init(op: Op) -> bool:
+    """Whether the one-input ``op`` is the identity at init, forward and back: it returns that input's values
+    (`Primitive.value_preserving_inputs`) and passes it its gradient (`Primitive.backward_zero`: no stop-gradient), or
+    adds it a zero-init parameter (`Rescaling.param_summand`, as `solve.unstepped_graph` reads a zero parameter's
+    identity; trained: `stream_map.TRANSPORT`'s stated half)."""
+    primitive = of(op)
+    if 0 in primitive.value_preserving_inputs(op):
+        return not primitive.backward_zero(op, [False], None if op.param is None else op.param.zero_init)[0][0]
+    return op.param is not None and op.param.zero_init and op.inputs[0].dims == op.output.dims \
+        and primitive.rescaling(op).param_summand
+
+
+def _normalises_vectors(op: Op, value: Tensor) -> bool:
+    over = op.attrs["over"]
+    return not couples_slots(op) and over.groups == 1 and over.axes is None and over.extents == value.dims
+
+
+def init_gain(graph: Graph, op: Op) -> float | None:
+    """The normaliser ``op``'s effective gain at init where every entry holds exactly one value: its constant factor
+    times its parameter's init (a traced constant, `Graph.init_constants`; an untraced gain's ones) through its
+    parameter map; None: entries differing after the map, a drawn, kept or pretrained init (`unknown_value`), or a
+    constant law without its value."""
+    from .errors import DerivationError
+    from .primitives.base import mapped_parameter
+    gain = op.attrs.get("constant_gain", 1.0)
+    p = op.param
+    if p is None:
+        return gain
+    if unknown_value(op) is not None:
+        return None
+    value = 0.0 if p.zero_init else graph.init_constants.get(p.name) if p.init_law == "const" else 1.0
+    if value is None:
+        return None
+    if "parameter_map" in op.attrs:
+        try:
+            value, _ = mapped_parameter(op.attrs["parameter_map"], value, exact=True)
+        except DerivationError:
+            return None
+    return gain * value
+
+
+def _above_floor(graph: Graph, op: Op) -> bool:
+    """`init_gain` above the norm's floor at the eps it executes with: a dtype's machine eps (`default_eps`) at the
+    widest of the floating dtypes it may run in."""
+    import torch
+    from .primitives.norm import _eps
+    eps = _eps(op)
+    if op.attrs.get("default_eps"):
+        eps = max(eps, *(torch.finfo(t).eps for t in (torch.float16, torch.bfloat16, torch.float32, torch.float64)))
+    g = init_gain(graph, op)
+    return g is not None and g > 0 and (g if op.attrs.get("clamp") else g * g) > eps
+
+
+def copied_axes(graph: Graph, t: Tensor) -> frozenset[int]:
+    """The axes along which ``t`` carries copies of one vector: an op's `Primitive.copy_axes`, followed to every output
+    axis linked to one (`Primitive.axis_links`; a write added to copies deviates along them, as the blocks' do); a
+    contraction ends one."""
+    from .provenance import cached      # cycle: provenance reads the roles
+
+    def compute() -> dict[int, frozenset[int]]:
+        found: dict[int, frozenset[int]] = {}
+        for op in graph.ops:
+            ins = [found.get(id(x), frozenset()) for x in op.inputs]
+            out = set(of(op).copy_axes(op))
+            for group in of(op).axis_links(op) if any(ins) else ():
+                if any(slot[0] == "in" and slot[2] in ins[slot[1]] for slot in group):
+                    out.update(slot[1] for slot in group if slot[0] == "out")
+            if out:
+                found[id(op.output)] = frozenset(out)
+        return found
+    return cached(("copied axes",), graph, compute).get(id(t), frozenset())
+
+
+def map_refusal(graph: Graph, op: Op, zero: frozenset[str]) -> str | None:
+    """Why ``op``, a stream map (an update continuing its stream at another input's value,
+    `Primitive.value_preserving_inputs`), is not derived where it sits: not one map between residual updates as the
+    blocks repeat (`unmapped_composition`), or its normaliser's gain set to zero by the derivation's init (``zero``: the
+    parameters it overrides to zero). None: admitted, or no map."""
+    if of(op).stream_role != "update" or not any(of(op).value_preserving_inputs(op)):
+        return None
+    stream, value = op.inputs
+    before = set(Graph.upstream_ops((stream,)))
+    zeroed = sorted(o.param.name for o in Graph.upstream_ops((value,)) if o not in before
+                    and o.param is not None and o.param.name in zero and of(o).floored(o) is not None)
+    if zeroed:
+        return f"the derivation's init sets its normaliser's gain {zeroed[0]} to zero"
+    return unmapped_composition(graph, op)
+
+
+def unmapped_composition(graph: Graph, op: Op) -> str | None:
+    """Why the stream map ``op`` composes, as the blocks repeat its stream's block, to more than one map
+    (`maps_stream`): another map with no residual update between, either way round the block (one block's last
+    update before the next one's first; one map split over two calls), or no residual update in the block at all.
+    None: it meets residual updates on both sides."""
+    updates = blocks(graph)[graph.stream_of(op.output).name].updates
+    k = updates.index(op)
+    if all(of(u).kind == of(op).kind for u in updates):
+        return "its stream's block has no residual update"
+    for other in (updates[k - 1], updates[(k + 1) % len(updates)]):
+        if other is not op and of(other).kind == of(op).kind:
+            return f"it meets the map {other.output.name} with no residual update between"
+    return None
+
+
+def stream_maps(graph: Graph) -> dict[int, Mono]:
+    """The ops of the streams' maps, by id, with their stream's depth: on the path from a stream to the value its
+    update continues it at (an update whose output is another input's value, `Primitive.value_preserving_inputs`).
+    Each is its stream seen inside the block: the L blocks' own changes of it add over that depth
+    (`solve._own_budget`)."""
+    from .provenance import cached      # cycle: provenance reads the roles
+
+    def compute() -> dict[int, Mono]:
+        out: dict[int, Mono] = {}
+        for op in graph.ops:
+            if of(op).stream_role != "update":
+                continue
+            stream = op.inputs[0]
+            todo = [op.inputs[i] for i in of(op).value_preserving_inputs(op) if i]
+            while todo:
+                t = todo.pop()
+                if t is not stream and t.producer is not None and id(t.producer) not in out and depends_on(t, stream):
+                    out[id(t.producer)] = op.attrs["depth"]
+                    todo.extend(t.producer.inputs)
+        return out
+    return cached(("stream maps",), graph, compute)
+
+
+def keeps_stream(op: Op) -> bool:
+    """Whether the stream update ``op`` outputs its stream plus its writes (x + c f(x)): its `Rescaling` has the stream
+    (input 0) a summand, of degree one and tied equal to one write in each tie it is in, and it does not renormalise
+    (`Primitive.renormalises_output`: nGPT's). A mixing (a hyper-connection's bilinear tie) or a map (no stream
+    degree) is no summand."""
+    primitive = of(op)
+    rescaling = primitive.rescaling(op)
+    ties = [t for t in rescaling.ties if t.get(0)]
+    return rescaling.degrees.get(0) == 1 and bool(ties) and all(len(t) == 2 and sum(t.values()) == 0 for t in ties) \
+        and not primitive.renormalises_output(op)
+
+
+def identity_streams(graph: Graph) -> frozenset[Tensor]:
+    """The stream starts every update of whose stream keeps it (`keeps_stream`): each view of the stream is its start
+    plus the blocks' writes, with no map between."""
+    updates = [op for op in graph.ops if of(op).stream_role == "update"]
+    starts = [op.output for op in graph.ops if of(op).stream_role == "start"]
+    return frozenset(start for start in starts
+                     if all(keeps_stream(op) for op in updates if Graph.stream_of(op.output) is start))
 
 
 def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:

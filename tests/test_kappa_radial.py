@@ -28,6 +28,7 @@ import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
@@ -51,7 +52,7 @@ def graph() -> Graph:
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
     z = g.norm(g.linear(h, n, "W"), "norm", eps=0.0)
-    g.loss(g.linear(z, g.dim("out"), "out"))
+    g.loss(g.linear(z, g.dim("out"), "out"), CROSS_ENTROPY)
     return g
 
 
@@ -187,26 +188,28 @@ def test_a_gain_mixed_along_a_fixed_head_axis_before_the_sphere_matches_the_exec
     heads, channels, mixed = g.dim("heads", width=1), g.dim("channels"), g.dim("mixed")
     s = g.gain(g.linear(g.input("tokens", g.dim("vocab")), (heads, channels), "E"), "s", (heads, channels))
     z = g.norm(g.linear(s, mixed, "P", over=(channels,)), "norm", gain=False, eps=0.0)
-    g.loss(g.linear(z, g.dim("out"), "out"))
+    g.loss(g.linear(z, g.dim("out"), "out"), CROSS_ENTROPY)
     m = _built(g, {"vocab": 1, "heads": 1, "channels": 2, "mixed": 2, "out": 8})
     against_executed(m, "s", probe(8), 128, 1024, monkeypatch)
 
 
 def test_a_gain_behind_a_dense_mix_before_the_sphere_matches_the_executed_b(monkeypatch):
-    """A gain s, a dense n x n matrix, tanh and an eps-free norm, which mixes the coordinates: s's tangent at z_j reads its own column through the matrix's Z-dot term. One step row of two positions keeps the
-    run's Z-dot regressions few for V = 128 particles (its particle bias: `KAPPA_PARTICLE_BIAS`). K = 8."""
+    """A gain s, a dense n x n matrix, tanh and an eps-free norm, which mixes the coordinates: s's tangent at z_j
+    reads its own column through the matrix's Z-dot term. One step row of two positions keeps the run's Z-dot
+    regressions few for V = 128 particles (its particle bias: `KAPPA_PARTICLE_BIAS`). K = 8."""
     g = Graph()
     n = g.dim("hidden", width=1)
     s = g.gain(g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh"), "s", (n,))
     z = g.norm(g.act(g.linear(s, n, "W"), "tanh", name="t"), "norm", gain=False, eps=0.0)
-    g.loss(g.linear(z, g.dim("out"), "out"))
+    g.loss(g.linear(z, g.dim("out"), "out"), CROSS_ENTROPY)
     m = _built(g, {"in": 8, "hidden": 1, "out": 8})
     against_executed(m, "s", probe(8, batch=1, seq=2), 128, 2048, monkeypatch, virtual=128)
 
 
 def test_a_damped_gain_step_matches_the_executed_b():
-    """The norm gain at Adam's default eps (the damped step's zdot_j^2 reads |g_j|, so its readout column): the split's E[b] matches the executed one within `bands.z` standard errors. K = 8 (the mean
-    reading v (K - 1) / K lies within the band too: the in-span covariance is below its resolution here)."""
+    """The norm gain at Adam's default eps (the damped step's zdot_j^2 reads |g_j|, so its readout column): the
+    split's E[b] matches the executed one within `bands.z` standard errors. K = 8 (the mean reading v (K - 1) / K
+    lies within the band too: the in-span covariance is below its resolution here)."""
     m, settings = model(8), probe(8, kappa.Run())
     b, b_se = mean_se([r[0] for r in engine(m, "norm", settings, 256)])
     found = kappa.executed(m, ADAM, "norm", **settings, seeds=range(1024))

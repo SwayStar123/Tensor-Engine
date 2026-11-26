@@ -1,4 +1,5 @@
 """The plain and factorised query graphs shared by the architecture matching tests."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import pickle
 from dataclasses import replace
 
@@ -29,7 +30,7 @@ def _gpt(n_layers: int = 2, latent: bool = False) -> Graph:
         x = g.add(x, g.linear(g.reshape(o, (d,), f"merge{i}"), d, f"W_o{i}"), f"res_attn{i}")
         u = g.act(g.linear(g.norm(x, f"ln2_{i}"), d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
         x = g.add(x, g.linear(u, d, f"W_down{i}"), f"res_mlp{i}")
-    g.loss(g.linear(g.norm(x, "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(x, "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 

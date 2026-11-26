@@ -57,7 +57,7 @@ def tiny(variant, arm="engine", depth=None):
     c = plan.config(variant, arm, plan.PROXY, sweep.PROTOCOL["centres"]["llama"][arm], 1)
     tokens = 2 * 4 * 2 * llama.SCAN_CHUNK
     c.update(width=32, depth=depth or len(c["mixers"]), vocab=64, seq=2 * llama.SCAN_CHUNK, head_dim=8, batch_seqs=4,
-             micro_seqs=4, tokens=tokens, reference={"batch_seqs": 4, "tokens": tokens}, mup_base_width=32,
+             micro_seqs=4, tokens=tokens, reference={"width": 32, "batch_seqs": 4, "tokens": tokens}, mup_base_width=32,
              compile=False, trace_axes={**c["trace_axes"], "width": [32, 64]})
     return RunConfig(**c)
 

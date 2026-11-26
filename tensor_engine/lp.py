@@ -11,6 +11,8 @@ from math import lcm
 import highspy
 import numpy as np
 
+from .checks import Passed
+
 Row = tuple[dict[int, Fraction], Fraction]       # form . x <= bound
 DENOMINATOR = 1000
 TOL = 1e-7
@@ -431,6 +433,8 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
     if certificate.pin_values != expected_pins:
         problems.append("certificate pin values differ from the solve request")
     if certificate.infeasible:
+        if certificate.steps:
+            problems.append("infeasible certificate carries objective stages")
         combined = combination(certificate.rows, certificate.infeasible)
         if any(value < 0 for value in certificate.infeasible.values()):
             problems.append("infeasibility witness has a negative multiplier")
@@ -468,7 +472,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
     return problems
 
 
-def search_check(certificate: SearchCertificate) -> bool:
+def search_check(certificate: SearchCertificate) -> Passed:
     """Faithful Python transcription of Lean's ``Solver.searchCheck``."""
     pins = sorted(certificate.pin_values)
 

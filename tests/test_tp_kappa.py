@@ -1,4 +1,5 @@
 """Kappa's first-step estimates, refusal paths, and statistical controls."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import gc
 import math
 import sys
@@ -91,7 +92,7 @@ def test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_chang
     g = Graph()
     vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
-    g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+    g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
     tokens = torch.tensor([[3, 7], [7, 20]])
@@ -135,7 +136,7 @@ def test_a_pass_keeping_its_logits_resolves_a_deep_chain_without_recursion():
     y = xs[-1]
     for i, x in enumerate(reversed(xs[:-1])):
         y = g.add(y, x, name=f"skip{i}")
-    g.loss(g.linear(y, g.dim("classes"), "unembed"))
+    g.loss(g.linear(y, g.dim("classes"), "unembed"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"vocab": 8, "classes": 4, "d_model": 4}, virtual=4)
     tokens = torch.tensor([[1, 2]])
@@ -150,7 +151,8 @@ def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypa
     g = Graph()
     d_model = g.dim("d_model", width=1)
     h = g.shortconv(g.linear(g.input("tokens", g.dim("vocab")), d_model, "W_in"), g.dim("kernel"), "conv")
-    g.loss(g.linear(g.norm(g.act(h, "silu"), "norm", eps=0.0), g.dim("classes"), "out"))      # on a fixed sphere
+    # on a fixed sphere
+    g.loss(g.linear(g.norm(g.act(h, "silu"), "norm", eps=0.0), g.dim("classes"), "out"), CROSS_ENTROPY)
     m = _model(g, ADAM, {"vocab": 8, "d_model": 4, "kernel": 3, "classes": 8})
     group = "W_in"
     rules = {name: r if name == group else replace(r, lr=None) for name, r in m.rules.items()}
@@ -180,7 +182,7 @@ def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
     vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
     if mixer == "mlp":
-        g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"))
+        g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"), CROSS_ENTROPY)
         return g, {"vocab": 32, "classes": 8, "d_model": 8}
     heads, dk, dv, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("hv", width=1)
     q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
@@ -188,7 +190,7 @@ def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
     decay = g.act(g.linear(h, (heads,), "a_proj"), "bounded_decay", "decay")
     o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o")
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), classes, "unembed"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), classes, "unembed"), CROSS_ENTROPY)
     return g, {"vocab": 32, "classes": 8, "d_model": 8, "heads": 2, "dk": 8, "dv": 8, "hv": 16}
 
 
@@ -256,7 +258,7 @@ def _lookup_net() -> Graph:
     g = Graph()
     vocab, classes, d = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", vocab), d, "embed"), "tanh", name="h")
-    g.loss(g.linear(g.linear(h, d, "W"), classes, "unembed"))
+    g.loss(g.linear(g.linear(h, d, "W"), classes, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -301,7 +303,7 @@ def _lookup_variant(grows: bool = False, reader: bool = False) -> Graph:
     h = g.act(g.linear(tokens, d, "embed"), "tanh", name="h")
     if reader:
         g.scale(tokens, None, name="again")
-    g.loss(g.linear(g.linear(h, d, "W"), g.dim("classes"), "unembed"))
+    g.loss(g.linear(g.linear(h, d, "W"), g.dim("classes"), "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -351,7 +353,7 @@ def _sphere_lookup_net() -> Graph:
     estimate: its b_perp is its in-span part behind the sphere)."""
     g = Graph()
     h = g.act(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d_model", width=1), "embed"), "tanh", name="h")
-    g.loss(readout(g, h, g.dim("classes"), "unembed"))
+    g.loss(readout(g, h, g.dim("classes"), "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -493,7 +495,8 @@ def _embedding(zero_readout: bool) -> Graph:
     g = Graph()
     d_model = g.dim("d_model", width=1)
     h = g.act(g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed"), "tanh", name="h")
-    g.loss(g.linear(g.norm(h, "sphere", gain=False, eps=0.0), g.dim("classes"), "W", zero_init=zero_readout))
+    g.loss(g.linear(g.norm(h, "sphere", gain=False, eps=0.0), g.dim("classes"), "W", zero_init=zero_readout),
+           CROSS_ENTROPY)
     return g
 
 
@@ -583,7 +586,7 @@ def _cancelling(offset: float | None) -> Graph:
     u = g.linear(g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh", name="h"), n, "W")
     if offset is not None:
         u = g.offset(g.act(g.offset(u, "up", value=offset), "relu", name="r"), "down", value=-offset)
-    g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"))
+    g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"), CROSS_ENTROPY)
     return g
 
 
@@ -632,7 +635,7 @@ def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_re
         u = g.linear(g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh", name="h"), n, "W")
         if offset is not None:
             u = g.add(u, g.offset(g.act(g.offset(u, "up", value=offset), "relu", name="r"), "down", value=-offset), "s")
-        g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"))
+        g.loss(readout(g, g.act(u, "tanh", name="t"), g.dim("out"), "R"), CROSS_ENTROPY)
         return g
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data", "run")), 8, 0)
     clean, _, _ = kappa._seed_row(_model(skip(None), ADAM, MLP_BASE), "W", *probe, None)
@@ -670,7 +673,7 @@ def test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_r
         if offset is not None:
             q = g.offset(g.act(g.offset(z, "up", value=offset), "relu", name="r"), "down", value=-offset)
             z = g.add(z, g.stop_gradient(q, "q_detached"), "st")
-        g.loss(readout(g, g.add(g.linear(h, n, "W"), z, "sum"), g.dim("out"), "R"))
+        g.loss(readout(g, g.add(g.linear(h, n, "W"), z, "sum"), g.dim("out"), "R"), CROSS_ENTROPY)
         return g
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data", "run")), 8, 0)
     clean, _, _ = kappa._seed_row(_model(straight_through(None), ADAM, MLP_BASE), "Z", *probe, None)
@@ -778,7 +781,8 @@ def _regrouped(mixed: bool) -> Graph:
     p = g.reshape(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), (d,), "perm", order=(1, 0, 2))
     p = (g._op(Reshape.kind, (p,), (d,), "back", physical_shape=("batch", ("input", "tokens", 1), d),
                source_batch_axis=1) if mixed else g.reshape(p, (d,), "back", order=(1, 0, 2)))
-    g.loss(g.linear(g.norm(g.act(p, "tanh", name="h"), "sphere", gain=False, eps=0.0), g.dim("classes"), "W"))
+    g.loss(g.linear(g.norm(g.act(p, "tanh", name="h"), "sphere", gain=False, eps=0.0), g.dim("classes"), "W"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -881,7 +885,7 @@ def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
         h = g.act(g.linear(x, n, "W_in"), "tanh")
         if extra:
             h = g.add(h, g.linear(x, n, "E"), "plus")
-        g.loss(g.linear(h, g.dim("out"), "W_out"))
+        g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
         return g
 
     def draws(extra: bool, seed: int) -> dict:
@@ -916,7 +920,7 @@ def test_uniform_targets_with_an_input_dependent_init_prediction_reach_the_execu
     g = Graph()
     x, out = g.input("x", g.dim("in")), g.dim("out")
     h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "tanh")
-    g.loss(g.add(g.linear(h, out, "Z", zero_init=True), g.linear(x, out, "F"), "sum"))
+    g.loss(g.add(g.linear(h, out, "Z", zero_init=True), g.linear(x, out, "F"), "sum"), CROSS_ENTROPY)
     g.freeze("F")
     model = _model(g, SGD, MLP_BASE)
     found = first_steps(model, SGD, **PROBE, replicas=2)
@@ -965,7 +969,7 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh")
-    g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"))
+    g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, groups={"Z"})
     assert refused(found["Z"]) == ("nz@0: its mean square is zero at init (its input is exactly zero): along a step its "
                                    "singularity in c sits at the eps scale, below what the logits resolve, and the step "
@@ -1001,7 +1005,7 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
     s = g.linear(x, one, "S")
     e = g.scale(g.reshape(g.expand(s, (n, one), "copies", new=(0,)), (n,), "e"), Mono.of(), base_factor=1e6)
     g.loss(readout(g, g.add(g.linear(g.norm(e, "ln", gain=False, kind="layer", eps=1e-12), n, "W"),
-                            g.linear(s, n, "R"), "sum"), out, "W_out"))
+                            g.linear(s, n, "R"), "sum"), out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2, groups={"S"})["S"]
     assert isinstance(found, Undetermined) and found.reason.startswith("a step not linear in the gradient on a "
                                                                        "parameter of no growing dim"), found
@@ -1078,7 +1082,7 @@ def _delta_readout(eps: float = 1e-12) -> Graph:
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
     o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,),
                eps=eps)
-    g.loss(readout(g, g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    g.loss(readout(g, g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1231,7 +1235,7 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
                eps=0.0)
     h = g.residual(h, g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), d, "W_m"), "res",
                    scale=Mono.of(depth=-1))
-    g.loss(readout(g, h, g.dim("out"), "W_out"))
+    g.loss(readout(g, h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     base = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
     derivation = derive_for(g, ADAM)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, _ratios_of({"width": 1.0}),
@@ -1273,14 +1277,15 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     y = g.act(g.offset(g.linear(h, n, "Z", zero_init=True), "z3", value=3.0), "hardswish", name="y")
-    g.loss(readout(g, g.add(y, g.linear(h, n, "W_h"), "sum"), out, "W_out"))     # y reaches z coordinatewise
+    # y reaches z coordinatewise
+    g.loss(readout(g, g.add(y, g.linear(h, n, "W_h"), "sum"), out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **SIGN_PROBE, replicas=2, groups={"Z"})
     assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
     assert "the smooth region of y@0 (reach inf)" in found["Z"].reason, found["Z"]
     relu = Graph()
     d_in, n, d_out = relu.dim("in"), relu.dim("hidden", width=1), relu.dim("out")
     h = relu.act(relu.linear(relu.input("x", d_in), n, "W_in"), "relu", name="h0")
-    relu.loss(readout(relu, relu.act(relu.linear(h, n, "W_h"), "relu", name="h1"), d_out, "W_out"))
+    relu.loss(readout(relu, relu.act(relu.linear(h, n, "W_h"), "relu", name="h1"), d_out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(relu, ADAM, MLP_BASE), ADAM, **SIGN_PROBE, replicas=2, groups={"W_in", "W_h"})
     assert all(_not_crossing(f) for f in found.values()), found
 
@@ -1296,7 +1301,7 @@ def test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scor
     scores = g.act(g.linear(h, experts, "A"), "sigmoid", name="s")
     routed = g.route(scores, g.linear(x, (experts, n), "V"), experts, top, "routed")
     routed = g.scale(routed, Mono.of(), base_factor=0.01)
-    g.loss(readout(g, g.add(h, routed, "sum"), out, "W_out"))
+    g.loss(readout(g, g.add(h, routed, "sum"), out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM,
                         **{**CONSTANT_PROBE, "run": SIGN_PROBE["run"]}, replicas=2,
                         groups={"A", "V"})
@@ -1309,7 +1314,7 @@ def _tanh_norm(kind: str, eps: float, factor: float = 1.0, clamp: bool = False) 
     g = Graph()
     h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "tanh")
     h = h if factor == 1 else g.scale(h, Mono.of(), base_factor=factor)
-    g.loss(readout(g, g.norm(h, "n", gain=False, kind=kind, eps=eps, clamp=clamp), g.dim("out"), "W"))
+    g.loss(readout(g, g.norm(h, "n", gain=False, kind=kind, eps=eps, clamp=clamp), g.dim("out"), "W"), CROSS_ENTROPY)
     return g
 
 
@@ -1344,7 +1349,7 @@ def test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it():
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     d = g.add(g.rope(h, "r", over=n), g.scale(h, Mono.of(), base_factor=-1.0), "d")
     g.loss(readout(g, g.add(g.linear(g.norm(d, "n", gain=False, kind="l2"), n, "W"), g.linear(h, n, "W_h"), "sum"),
-                   out, "W_out"))
+                   out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **SIGN_PROBE, replicas=2)
     assert all(_not_crossing(f) for f in found.values()), found
 
@@ -1475,7 +1480,7 @@ def test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused():
         d_in = g.dim("in")
         hidden = g.dim("hidden", width=width)
         h = g.act(g.linear(g.gain(g.input("x", d_in), "A", (d_in,)), hidden, "W_in"), "tanh")
-        g.loss(readout(g, h, g.dim("out"), "W_out"))
+        g.loss(readout(g, h, g.dim("out"), "W_out"), CROSS_ENTROPY)
         return g
     g = graph(1)
     assert kappa._averaged(_model(g, ADAM, MLP_BASE), "A", ADAM)
@@ -1512,7 +1517,7 @@ def test_the_held_out_loss_integrates_its_target_exactly():
     assert torch.allclose(expected_loss(g, logits, law, 3), mixture)
     scores = Graph()
     pair = scores.input("s", scores.dim("keys"), encoding="dense")
-    scores.loss(pair)
+    scores.loss(pair, CROSS_ENTROPY)
     y = torch.randn(2, 3, 4, generator=gen, dtype=torch.float64).unsqueeze(-1)
     y[0, 1, 2] = -math.inf
     rows = y.squeeze(-1).reshape(-1, 4)
@@ -1573,7 +1578,7 @@ def test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff():
         g = Graph()
         h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=width), "W_in"), "tanh")
         logits = readout(g, h, g.dim("out"), "W_out")
-        g.loss(g.scale(logits, Mono.of(), base_factor=2.0) if scaled else logits)
+        g.loss(g.scale(logits, Mono.of(), base_factor=2.0) if scaled else logits, CROSS_ENTROPY)
         return g
 
     for classes in (8, 16):
@@ -1688,6 +1693,6 @@ def test_a_constant_growing_matrix_or_readout_is_refused_not_read_as_gaussian(co
     g.init_laws[constant] = "const"
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh"), n, "W_h"), "tanh")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, virtual=4, groups={"W_in"})["W_in"]
     assert constant in found.reason and "zero-mean draw" in found.reason, found

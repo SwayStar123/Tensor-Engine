@@ -18,8 +18,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP
+from tensor_engine.checks import Passed
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.validate import Check, Finding as Deterministic, module_conformance, n_tests, t_isf
+from tensor_engine import validate
+from tensor_engine.validate import Check, module_conformance, n_tests, t_isf
 
 ALPHA = 0.05        # the level of one run's test (a module under one optimizer, every axis)
 PILOT = 4
@@ -47,6 +49,14 @@ class ZeroRow(Exception):
     def __init__(self, quantity: str, name: str, axis: str, mean: bool):
         super().__init__(f"{quantity} {name}: exactly zero along {axis} ({'a seed mean' if mean else 'a seed'})")
         self.quantity, self.name, self.axis, self.mean = quantity, name, axis, mean
+
+
+class DeterministicMiss(Exception):
+    """A deterministic check (`validate.Finding`) that fails: a miss without a slope. ``first``: (axis, finding)."""
+
+    def __init__(self, failed: list[tuple[str, validate.Finding]]):
+        super().__init__("; ".join(f"{axis} {f}" for axis, f in failed))
+        self.first = failed[0]
 
 
 class Look(dict):
@@ -90,13 +100,13 @@ class Verdict:
 
 
 def gated(checks: Mapping[Key, Check]) -> dict[Key, Check]:
-    """The slope checks the gate judges; a deterministic `validate.Finding` (no slope) counts as ungated."""
-    return {k: c for k, c in checks.items() if not isinstance(c, Deterministic)
-            and c.undetermined is None and c.uncalibrated is None and k[0] in CALIBRATED_AXES}
+    return {k: c for k, c in checks.items()
+            if c.undetermined is None and c.uncalibrated is None and k[0] in CALIBRATED_AXES}
 
 
 def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_seed: int, scale: int = 1) -> Look:
-    """One `module_conformance` run at ``case.ratios`` times ``scale``; an exactly zero row raises `ZeroRow`."""
+    """One `module_conformance` run at ``case.ratios`` times ``scale``; an exactly zero row raises `ZeroRow`, a failed
+    deterministic check `DeterministicMiss`."""
     ratios = {axis: tuple(scale * r for r in rs) for axis, rs in case.ratios.items()}
     try:
         result = module_conformance(case.build, case.example, traced, derivation, rules, optimizer, ratios=ratios,
@@ -107,7 +117,10 @@ def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_see
             raise
         quantity, name, form, axis = zero.groups()
         raise ZeroRow(quantity, name, axis, form.startswith("unexpected")) from error
-    look = Look({(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks})
+    checks = [(axis, c) for axis, cs in result.items() for c in cs]
+    if failed := [(axis, c) for axis, c in checks if isinstance(c, validate.Finding) and c.failed]:
+        raise DeterministicMiss(failed)
+    look = Look({(axis, c.quantity, c.name): c for axis, c in checks if not isinstance(c, validate.Finding)})
     look.unobservable = tuple((u.axis, u.quantity, u.name) for u in result.unobservable)
     return look
 
@@ -126,7 +139,7 @@ def suspects(pilot: Mapping[Key, Check], band: float) -> list[Key]:
     return [k for k, c in gated(pilot).items() if excess(c) > band]
 
 
-def _powered(check: Check, band: float, level: float) -> bool:
+def _powered(check: Check, band: float, level: float) -> Passed:
     return math.isfinite(check.se) and check.seeds_needed(band, level) is None
 
 
@@ -171,42 +184,13 @@ def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Calla
     return Verdict(*counts, tuple(findings))
 
 
-@dataclass
-class Looks:
-    """One referee's measurements; the confirmation and scale-up stay None until read."""
-    pilot: Look
-    confirm: Look | None = None
-    scaled: Look | None = None
-
-
-def _donor(pilot: Mapping[Key, Check], keys: list[Key], earlier: list[Looks]) -> Looks | None:
-    """The earlier looks taken to hold this run's later looks: its suspects are all measured at init (before any
-    step) and their pilot checks equal the earlier run's exactly. Inferred, not verified: equal slopes and standard
-    errors on the same seeds are read as the same init and the same measurement."""
-    return next((looks for looks in earlier
-                 if all(k[1] != "delta" and looks.pilot.get(k) == pilot[k] for k in keys)), None)
-
-
 def referee(case, traced, derivation, rules, optimizer, *, band: float = BAND, first_seed: int = 0,
-            earlier: list[Looks] | None = None, look: Callable = measure) -> Verdict:
-    """`judge` a traced case under ``optimizer``'s ``rules``, each look measured (by ``look``) on its own seeds.
-    ``earlier``: the looks of the same module's other optimizers (`_donor`); this run's are appended."""
+            look: Callable = measure) -> Verdict:
+    """`judge` a traced case under ``optimizer``'s ``rules``, each look measured (by ``look``) on its own seeds. No
+    look is borrowed from another optimizer's run: each runs this optimizer's step and its deterministic checks
+    (`measure`), so equal init-time slopes are no evidence of one measurement."""
     def run(seeds: int, offset: int, scale: int = 1):
         return look(case, traced, derivation, rules, optimizer, seeds=seeds, first_seed=first_seed + offset,
                     scale=scale)
 
-    looks = Looks(run(PILOT, 0))
-    donor = _donor(looks.pilot, suspects(looks.pilot, band), earlier or [])
-
-    def confirm():
-        looks.confirm = donor.confirm if donor and donor.confirm else run(CONFIRM, PILOT)
-        return looks.confirm
-
-    def scaled():
-        looks.scaled = donor.scaled if donor and donor.scaled else run(CONFIRM, PILOT + CONFIRM, SCALE_UP)
-        return looks.scaled
-
-    verdict = judge(looks.pilot, confirm, scaled, band)
-    if earlier is not None:
-        earlier.append(looks)
-    return verdict
+    return judge(run(PILOT, 0), lambda: run(CONFIRM, PILOT), lambda: run(CONFIRM, PILOT + CONFIRM, SCALE_UP), band)

@@ -168,7 +168,7 @@ def block_table(rec_blocks: list[str], per_sub: list[dict]) -> dict:
 
 def build_at(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules, base_res_diag=0.0):
     """Use the transfer experiment's shipped build path, then apply the diagnostic-only base-res hook."""
-    net, opt, _ = build(model, arm, sizes, seed, lr, traced, rules)
+    net, opt, _ = build(model, arm, sizes, seed, lr, traced, rules, traced.bases)    # --lr states no build
     if base_res_diag:
         with torch.no_grad():
             for module in net.modules():

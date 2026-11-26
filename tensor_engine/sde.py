@@ -80,6 +80,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph, d.trained_uses)
+    summed = _objective_batch(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():
@@ -88,6 +89,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         if isinstance(training, Mapping) and name not in training:
             raise ValueError(f"{name}: missing batch/duration assumptions")
         group = training[name] if isinstance(training, Mapping) else training
+        if summed:
+            group = _summed(group)
         data = optimizer.rule_data_for(r.param, r.geometry)
         if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
             raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
@@ -125,6 +128,22 @@ UNREAD_DURATION_EXPONENT = (
     "an asserted duration exponent sets a joint drift-diffusion match's tokens power; a declared response or a "
     "mean-dominated drift-only rule takes its D power from its own statement instead (the whole schedule refused)"
 )
+
+
+def _objective_batch(graph) -> bool:
+    """Whether the objectives sum over the batch (a mean is the step's); undeclared, or differing between loss
+    inputs, raises."""
+    reductions = {graph.objectives[t].batch for t in graph.loss_inputs}
+    if None in reductions or len(reductions) != 1:
+        raise DerivationError(f"batch rules read the objectives' batch reduction, here {sorted(map(str, reductions))}: "
+                              "declare one, Graph.loss(t, Objective(batch=...)) or trace(objective=)")
+    return reductions == {"sum"}
+
+
+def _summed(scale: TrainingScale) -> TrainingScale:
+    """``scale`` under a batch-sum objective: every gradient, its mean A and its noise alike, times the global B. A
+    parameter seeing an exposed batch (an expert) has no iso-horizon family then: `schedule` leaves it undetermined."""
+    return replace(scale, mean_gradient=scale.mean_gradient + B, token_noise=scale.token_noise + B)
 
 
 def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
@@ -1179,8 +1198,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                  offset_certificate_status=offset_certificate_status, biased_drift=biased_drift, augmented_state=
                                  "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
 
-    if b is None or (a is None and memory is not MemoryClass.FIXED):
-        raise DerivationError(f"transform {name}: required moment scale was not resolved")
     grade = output.grade
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)

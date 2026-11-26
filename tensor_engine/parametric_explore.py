@@ -128,8 +128,6 @@ def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
             break
         factorization.add({variable: Fraction(1)},
                           (Fraction(point[variable]), (Fraction(0),) * len(parameter)))
-    if len(factorization.rows) != len(family.names):
-        raise ValueError(f"optimal face at {parameter} does not define a unique primal map")
     return factorization.solve(), tuple(stage_values)
 
 

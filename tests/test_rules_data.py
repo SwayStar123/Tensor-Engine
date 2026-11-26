@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 import torch
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
@@ -37,7 +38,7 @@ def _hand_graph(hidden=True):
     width = graph.dim("hidden", width=1) if hidden else fixed
     x = graph.input("x", fixed)
     h = graph.act(graph.linear(x, width, "in"), "relu")
-    graph.loss(graph.linear(h, fixed, "out"))
+    graph.loss(graph.linear(h, fixed, "out"), CROSS_ENTROPY)
     return graph
 
 
@@ -273,7 +274,8 @@ def test_a_dropped_loss_invariant_parameter_exports_a_zero_init_not_an_unreached
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
-    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"),
+               CROSS_ENTROPY)
     derivation = derive_for(graph, ADAM)
     assert "shift" in derivation.unstepped and "shift" not in derivation.unreached | derivation.graph.params.keys()
     rules = parameterize(derivation, ADAM)
@@ -294,7 +296,8 @@ def test_derive_for_prunes_the_graph_once(monkeypatch):
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
-    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"),
+               CROSS_ENTROPY)
     assert "shift" in derive_for(graph, ADAM).unstepped
     assert [args[0] is graph for args in calls] == [True]
 
@@ -774,7 +777,7 @@ def test_depth_read_structure_override_provenance():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stack = graph.depth_stack(graph.input("x", width), "stack", depth=Mono.of(depth=1))
-    graph.loss(graph.depth_read(stack, "read"))
+    graph.loss(graph.depth_read(stack, "read"), CROSS_ENTROPY)
     assumptions = Assumptions(update_alignment=Structure.INDEPENDENT,
                               structures=(("read", Structure.ALIGNED),))
     derivation = derive(graph, assumptions, init_independent_of=("depth",))
@@ -860,7 +863,7 @@ def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
     width = graph.dim("hidden", width=1)
     hidden = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
     branch = graph.linear(hidden, width, "block")
-    graph.loss(graph.residual(hidden, branch, "res", scale=None))
+    graph.loss(graph.residual(hidden, branch, "res", scale=None), CROSS_ENTROPY)
     assumptions = Assumptions(depth_tied=("res",))
     derivation = derive(graph, assumptions, init_independent_of=("depth",))
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
@@ -960,7 +963,7 @@ def test_depth_coherence_is_a_stated_item_of_the_export():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stream = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
-    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=None))
+    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=None), CROSS_ENTROPY)
     derivation = derive(graph, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
     assert rules["block"].eps == Mono.of(depth=-1)
@@ -972,7 +975,7 @@ def test_fixed_depth_graph_does_not_state_depth_coherence():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stream = graph.stream(graph.input("x", width), "stream", depth=Mono())
-    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()))
+    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()), CROSS_ENTROPY)
     derivation = derive(graph)
     assert DEPTH_COHERENCE not in derivation.stated
 

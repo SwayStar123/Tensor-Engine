@@ -38,12 +38,15 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
+from tensor_engine.objectives import Objective
 from tensor_engine import ADAM, EngineOptimizer, Graph, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import Elementwise
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from experiments.reporting import quadratic_optimum, slope
 from tests import references as ref
+
+SQUARED_ERROR = Objective("mse", "sum", "mean", "mean")     # `run`'s loss: summed over features, meaned over the batch
 
 WEAK = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 SCHEDULE = schedule(Elementwise(), WEAK)
@@ -167,7 +170,7 @@ class Task:
 
 def _linear_graph() -> Graph:
     g = Graph()
-    g.loss(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("out"), "W"))
+    g.loss(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("out"), "W"), SQUARED_ERROR)
     return g
 
 
@@ -191,7 +194,7 @@ def _linear_excess(model, teacher: torch.Tensor) -> float:
 def _mlp_graph() -> Graph:
     g = Graph()
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W1")
-    g.loss(g.linear(g.act(g.bias(h, "b1"), "relu", name="h"), g.dim("out"), "W2"))
+    g.loss(g.linear(g.act(g.bias(h, "b1"), "relu", name="h"), g.dim("out"), "W2"), SQUARED_ERROR)
     return g
 
 

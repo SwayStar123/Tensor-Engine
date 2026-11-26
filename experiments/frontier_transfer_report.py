@@ -1,7 +1,7 @@
 """Report of `frontier_transfer` runs: how the best learning rate moves along a scaling axis.
 
-Reads one or more JSONL files (glob patterns allowed) and, per (model, arm, axis, steps) (and the other sizes held
-fixed and the batch, when those differ), prints for every value of the swept axis:
+Reads one or more JSONL files (glob patterns allowed) and, per sweep (`sweep_key`: model, arm, axis, steps, batch rule
+and the tuning build off the axis, its batch included), prints for every value of the swept axis:
 * the mean validation loss per log2 lr over seeds (``inf``: some seed diverged);
 * the best log2 lr on validation, and the test loss (mean +- sample sd over seeds) at that lr;
 * the fitted optimum: the parabola through the best grid point and its two neighbours, in log2 lr (flagged ``edge`` when
@@ -9,8 +9,9 @@ fixed and the batch, when those differ), prints for every value of the swept axi
   not convex or a neighbour diverged: the grid point is reported).
 Then the drift of the optimum, in octaves of log2 lr per doubling of the axis value (least squares over the values with a
 fitted optimum; ``edge`` / ``flat`` values are skipped, and the grid-best drift over all values is given for reference),
-and the regret: validation loss at each value with the lr chosen at the smallest value, minus that value's best
-validation loss (the grid best), i.e. what is lost by not re-tuning.
+and the regret: validation loss at each value with the lr chosen at the recorded tuning build (``reference``, every base
+lr's build; one per sweep, records tuned elsewhere are refused), minus that value's best validation loss (the grid
+best), i.e. what is lost by not re-tuning.
 
     python -m experiments.frontier_transfer_report "results/frontier_transfer*.jsonl"
 """
@@ -30,8 +31,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from experiments.reporting import bootstrap_optimum, mean_spread, quadratic_optimum, regret
 
-SIZE_AXES = ("width", "depth", "experts")
-
 
 def load(patterns: list[str]) -> list[dict]:
     """Load all records from files matching ``patterns``."""
@@ -45,13 +44,20 @@ def load(patterns: list[str]) -> list[dict]:
     return rows
 
 
+def sweep_key(r: dict) -> tuple:
+    """A sweep's identity: what it runs and its tuning build off the swept axis (the other sizes and the batch)."""
+    fixed = tuple(sorted((k, v) for k, v in r["reference"].items() if k != r["axis"]))
+    return r["model"], r["arm"], r["axis"], r["steps"], r["peff_width"], fixed
+
+
+def run_key(r: dict) -> tuple:
+    """One run: its sweep, tuning size, value, lr and seed (its sizes and batch follow from these)."""
+    return *sweep_key(r), r["reference"][r["axis"]], r["value"], r["log2_lr"], r["seed"]
+
+
 def unique(rows: list[dict]) -> list[dict]:
     """The last record of each run (the same run in several files, or run twice, counts once)."""
-    last = {}
-    for r in rows:
-        last[(r["model"], r["arm"], r["axis"], r["value"], r.get("width"), r.get("depth"), r.get("experts"),
-              r["log2_lr"], r["seed"], r["steps"], r.get("batch"))] = r
-    return list(last.values())
+    return list({run_key(r): r for r in rows}.values())
 
 
 def mean_or_inf(xs: list[float]) -> float:
@@ -95,9 +101,13 @@ def fmt(x: float) -> str:
 
 
 def report_group(key: tuple, rows: list[dict]) -> None:
-    model, arm, axis, steps, fixed, batch = key
-    fixed_text = ", ".join(f"{a}={v}" for a, v in fixed)
-    print(f"== {model} {arm} axis={axis} steps={steps} batch={batch}" + (f" ({fixed_text})" if fixed_text else ""))
+    model, arm, axis, steps, peff_width, _ = key
+    references = {tuple(sorted(r["reference"].items())) for r in rows}
+    if len(references) != 1:
+        raise ValueError(f"{model} {arm} axis={axis} steps={steps}: records tuned at different builds {references}")
+    reference = dict(references.pop())
+    print(f"== {model} {arm} axis={axis} steps={steps} reference={reference}"
+          + (" (batch proportional to width)" if peff_width else ""))
     by_value = defaultdict(list)
     for r in rows:
         by_value[r["value"]].append(r)
@@ -135,7 +145,10 @@ def report_group(key: tuple, rows: list[dict]) -> None:
     g = slope([math.log2(v) for v in finite], [opt[v]["best"] for v in finite])
     if g is not None:
         print(f"    grid best (all values, incl. edges): {g:+.3f}")
-    base = values[0]
+    base = reference[axis]
+    if base not in opt:
+        print(f"  regret: n/a (the tuning build {axis}={base} was not run)\n")
+        return
     chosen = opt[base]["best"]
     print(f"  regret of the lr chosen at {axis}={base} (log2 lr {chosen:+.1f}"
           + (f", {opt[base]['flag']}" if opt[base]["flag"] else "") + "): val - best val at that value")
@@ -161,8 +174,7 @@ def main():
         if (args.model and r["model"] != args.model) or (args.arm and r["arm"] != args.arm) \
                 or (args.axis and r["axis"] != args.axis):
             continue
-        fixed = tuple((a, r[a]) for a in SIZE_AXES if a != r["axis"] and r.get(a) is not None)
-        groups[(r["model"], r["arm"], r["axis"], r["steps"], fixed, r.get("batch"))].append(r)
+        groups[sweep_key(r)].append(r)
     if not groups:
         print("no records")
     for key in sorted(groups, key=str):

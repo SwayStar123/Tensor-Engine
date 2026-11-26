@@ -8,7 +8,7 @@ assert at their defaults; Llama is left out: #426 reports a RoPE gradient miss o
 weight and its configurations equally likely. Design: stratified. Per family, a fixed number of configurations is
 drawn without replacement for a selection and a holdout stratum (`units`), each with its own seeds. The unit of
 inference is one architecture: the deployed procedure (`gate.referee` under every optimizer in the fuzzer's order,
-later looks conditional and shared as in `run.stages`) is replayed at each candidate band on cached looks, and its
+later looks conditional as in `run.stages`) is replayed at each candidate band on cached looks, and its
 outcome kept per candidate. A unit is eligible at a band if a calibrated optimizer's run is judged there, and fires
 if one of those runs is a miss (the fuzzer's own rules). The band is the least of `CANDIDATES` at which, and at every
 larger one, the selection strata's weighted fire rate is at most ALPHA: no monotone threshold is assumed. The
@@ -109,22 +109,23 @@ def unit(task: tuple[int, str, dict, str]) -> dict:
         if key not in cache:
             try:
                 cache[key] = gate.measure(case, traced, derivation, rules, optimizer, **window)
-            except (*run.REFUSALS, gate.ZeroRow) as error:
+            except (*run.REFUSALS, gate.ZeroRow, gate.DeterministicMiss) as error:
                 cache[key] = error
         if isinstance(cache[key], Exception):
             raise cache[key]
         return cache[key]
 
     for band in CANDIDATES:
-        looks = []
         for name, optimizer in gate.OPTIMIZERS.items():
             try:
                 if name not in rendered:
                     derivation = derive_for(traced.graph, optimizer)
                     rendered[name] = derivation, parameterize(derivation, optimizer)
-                verdict = gate.referee(case, traced, *rendered[name], optimizer, band=band, earlier=looks,
+                verdict = gate.referee(case, traced, *rendered[name], optimizer, band=band,
                                        first_seed=1000 * (index + 1), look=look)
                 kinds[name][str(band)] = verdict.kind
+            except gate.DeterministicMiss:
+                kinds[name][str(band)] = "miss"         # the referee's verdict (`run.optimizer_outcome`)
             except gate.ZeroRow as zero:
                 kinds[name][str(band)] = f"zero_row:{zero}"
             except run.REFUSALS as refusal:

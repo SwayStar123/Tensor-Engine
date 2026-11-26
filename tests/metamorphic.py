@@ -686,10 +686,10 @@ def _split(gauge, rule) -> Mono | None:
 
 
 def _gradient_free(derivation, model: nn.Module, inputs: tuple, traced) -> set[str]:
-    """The parameters (engine names) the loss is exactly invariant to by the engine's analysis
-    (`onset.invariant_params`), none of which an executed float64 move of the parameter disproves (the loss of
+    """The parameters (engine names) the loss is exactly invariant to under every change by the engine's analysis
+    (`onset.invariant_params` every), none of which an executed float64 move of the parameter disproves (the loss of
     ``model`` on ``inputs`` changes)."""
-    claimed = invariant_params(derivation.graph, finite=True)
+    claimed = invariant_params(derivation.graph, finite=True, every=True)
     model = copy.deepcopy(model).double()
     inputs = tuple(x.double() if x.is_floating_point() else x for x in inputs)
 
