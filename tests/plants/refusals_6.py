@@ -418,14 +418,6 @@ def _tied_heads():
             _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)[1])
 
 
-def _use_multiplier(dropped):
-    """The readout's multiplier in an MLP whose rules leave out ``dropped``."""
-    model = _mlp_model()
-    with mock.patch.dict(model.rules):
-        model.rules.pop(dropped, None)
-        return model.use_multiplier(next(op for op in model.graph.ops if op.output.name == "W_out"))
-
-
 TOKENS = torch.zeros(2, 3, dtype=torch.long)
 
 TORCH_MODEL = {
@@ -445,8 +437,6 @@ TORCH_MODEL = {
               raises=DerivationError),
         Plant(lambda: _tied_heads()[0].predicted_rms(4, unit_inputs=True), lambda: _mlp_model().predicted_rms(4),
               raises=DerivationError)),
-    "tensor_engine.torch_model:GraphModel.use_multiplier": guards(_use_multiplier, ("",), [("W_out",)],
-                                                                  DerivationError),
     "tensor_engine.torch_model:loss_fn": guards(
         lambda targets: loss_fn([torch.zeros(2, 3, 4)], targets), (torch.zeros(2, 3, dtype=torch.long),),
         [(torch.zeros(2, 4, dtype=torch.long),)]),

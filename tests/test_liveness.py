@@ -791,3 +791,17 @@ def test_two_concats_fixing_one_dim_to_different_extents_are_refused():
     with pytest.raises(Unexecuted, match="fixed to different extents"):
         executed(g)
     assert any("fixed to different extents" in str(f) for f in lint(g))
+
+
+def test_an_input_executed_layout_is_its_physical_layout_with_or_without_its_positions():
+    """``x`` laid out (batch, 3 positions, in): executed on all three axes or on (batch, in); any other executed
+    layout is refused, not guessed."""
+    from tensor_engine.liveness import Unexecuted
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    x.layout = ("batch", 3, x.dims[0])
+    g.loss(g.linear(g.linear(x, g.dim("d", width=1), "W"), g.dim("out"), "W_o"))
+    shapes = {layout: tuple(executed(g, layouts={"x": layout})[1]["x"].shape) for layout in ((0, 1, 2), (0, 1))}
+    assert shapes == {(0, 1, 2): (2, 3, 4), (0, 1): (2, 4)}
+    with pytest.raises(Unexecuted, match=r"input x: an executed layout of 4 axes is neither its physical layout"):
+        executed(g, layouts={"x": (0, 1, 2, 3)})
