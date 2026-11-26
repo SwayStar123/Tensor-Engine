@@ -4,6 +4,7 @@ operands and always at a planted slope, keeps a seed zero at both widths in its 
 power is low on one entry per seed and high on many, a planted product shrinking with width while its operands hold
 refutes, independent operands and mHC's mixes do not, and a user's module, read at its base build only, is
 unmeasured."""
+import itertools
 import math
 
 import numpy as np
@@ -170,7 +171,7 @@ def test_a_slope_not_rejected_at_no_spread_is_inconclusive(monkeypatch):
     d = derive_for(_graph(), ADAM)
     (op,) = (op for op in d.graph.ops if op.kind == "mix")
     derived = engine_slope(sum((d.forward[x.name] for x in op.inputs), derived_factor(op, d)), "width", (1, WIDER))
-    read, first, calls = premise_checks._term_moments, [], iter(range(2 * term_moments.__kwdefaults__["seeds"]))
+    read, first, calls = premise_checks._term_moments, [], itertools.count()
 
     def repeated(found, op, slot, axes):        # called base, then wide, per seed
         if not first:

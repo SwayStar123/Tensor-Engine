@@ -3269,8 +3269,8 @@ def cross_test(seeds: Sequence[tuple[float, float, int]]) -> MeanTest:
                      (share - share[read].mean()) * weight)
 
 
-# a share within [-3, 1] (four terms) needs about 64 seeds to reach its alternative; weighted by D / M (2/3 to 1 on
-# mHC's mixes) the bet grows that much slower
+# a share within [-3, 1] (four terms) needs about 64 seeds to reach its alternative at D / M = 1; the bet's exponent
+# scales with the draws' mean D / M, and 96 reach it down to a mean of 2/3
 NONNEGATIVE_SEEDS = 96
 
 
@@ -3280,8 +3280,9 @@ def nonnegative_terms(model: ShippedModel | UserModule, *, seeds: int = NONNEGAT
     """`primitives.mix.NONNEGATIVE_TERMS` checked at init: per op stating it (`_located_terms`), each seed's summed
     raw cross moments and term second moments (`_cross_moments`), the negated cross moments tested to have mean at
     most 0 weighted by the draws' second moments (`cross_test`): under the premise each draw's is at most 0 given its
-    second moments. A seed whose terms are all zero counts with weight 0; every seed so, or a site of one term (no
-    cross moment): unmeasured."""
+    second moments. It refutes the energy-weighted sum only: a violation on low-energy draws that high-energy ones
+    outweigh reads underpowered or not rejected. A seed whose terms are all zero counts with weight 0; every seed so, or
+    a site of one term (no cross moment): unmeasured."""
     if seeds < 1:
         raise ValueError(f"nonnegative_terms reads at least 1 seed, not {seeds}")
     d = model.derivation
@@ -3425,7 +3426,7 @@ def term_moments(model: ShippedModel | UserModule, *, seeds: int = 16, first_see
         margin, power = op_margin(base, widened, derived[op], level)
         margins[op.output.name] = (margin,)
         if margin >= 1 and power < POWER:
-            inconclusive[op.output.name] = low_power(power, level)
+            inconclusive[op.output.name] = _low_power(power, level)
     return CheckReading(TERM_MOMENTS.check, _named(premises), margins, unmeasured, partial, tested=True,
                         inconclusive=inconclusive, reads={op.output.name: len(moments[op]) for op in read})
 

@@ -66,9 +66,9 @@ NONNEGATIVE_TERMS = Stated(
     "non-negative mixed cross moments",
     "a weighted sum over bounded summed dims takes the raw cross moments of its terms u_i = w_i x_i non-negative in "
     "sum at init given each init draw's term second moments (sum over i != j of E[u_i u_j | D] >= 0, D = "
-    "sum_i E[u_i^2 | draw], the expectation also over the rows and a uniformly drawn output entry, as the rule reads "
-    "the output's mean square: e.g. copies read with positive weights), so unconditionally too and its second moment "
-    "is at least the terms' sum s^2 sum_i E[u_i^2] (and at most n times it, for every joint law: "
+    "sum_i E[u_i^2 | draw], the expectation also over the draw's sampled rows and a uniformly drawn output entry, as "
+    "the rule reads the output's mean square: e.g. copies read with positive weights), so unconditionally too and its "
+    "second moment is at least the terms' sum s^2 sum_i E[u_i^2] (and at most n times it, for every joint law: "
     "claims.WEIGHTED_SUM_NONNEGATIVE). Checked at init at the base build on the sampled rows, each seed one draw: the "
     "summed cross moments over the seeds' largest D (within [-1, n - 1]) have mean at least 0, each draw weighted by "
     "its D as the raw moments weigh it (`premise_checks.nonnegative_terms`, exact given the draws' D)",

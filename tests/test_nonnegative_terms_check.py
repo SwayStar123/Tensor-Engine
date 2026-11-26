@@ -1,10 +1,10 @@
 """`premise_checks.nonnegative_terms` checks a fixed-size mix's terms for a non-negative sum of raw cross moments at
 init, the draws weighted by their second moments (`cross_test`, exact given them): it fires at most at its level, also
-under a skewed law with conditionally zero cross moments and at the unconditional boundary, on a negative summed cross
-moment and not on a positive one, also where unequal terms cancel with positive summed correlations, and on rare
-dominant cancelling draws, which a per-draw share misses; its power is high on many rows per seed and low on one or on
-one dominant draw; mHC's mixes state it in place of orthogonal terms and do not reject it (and have no predicted init
-RMS); a mix over a growing dim, or over dims whose powers only cancel in their product, keeps orthogonal terms."""
+under a skewed law with conditionally zero cross moments, on a negative summed cross moment and not on a positive one,
+also where unequal terms cancel with positive summed correlations, and on rare dominant cancelling draws, which a
+per-draw share misses; a violation the weighting cancels reads underpowered; its power is high on many rows per seed
+and low on one or on one dominant draw; mHC's mixes state it in place of orthogonal terms and do not reject it (and
+have no predicted init RMS); a mix over a growing dim, or over dims whose powers only cancel in their product, keeps orthogonal terms."""
 import math
 
 import numpy as np
@@ -75,15 +75,22 @@ def _pair(v: np.ndarray) -> list:
     return _moments(np.stack([np.ones_like(v), v], -1)[:, None])
 
 
-def test_skewed_laws_at_the_boundary_are_not_refuted_beyond_the_level():
-    """One row per seed, u = (1, v). v = +-1 with probability 0.45 each and +-9 with 0.05 each: cross moment 0 given
-    the draw's second moments, the premise's boundary, its magnitude heavily skewed. v = -1 with probability 0.9 else
-    +9: E[u1 u2] = 0 only unconditionally (the conditional premise fails on most draws, the sandwich holds), its
-    energy-weighted reading the raw moments' boundary."""
+def test_a_skewed_law_with_conditionally_zero_cross_moments_is_not_refuted_beyond_the_level():
+    """One row per seed, u = (1, v), v = +-1 with probability 0.45 each and +-9 with 0.05 each: cross moment 0 given
+    the draw's second moments, the premise's boundary, its magnitude heavily skewed."""
     rng = np.random.default_rng(1)
-    for draw in (lambda: rng.choice((-9.0, -1.0, 1.0, 9.0), NONNEGATIVE_SEEDS, p=(0.05, 0.45, 0.45, 0.05)),
-                 lambda: np.where(rng.random(NONNEGATIVE_SEEDS) < 0.9, -1.0, 9.0)):
-        assert _within_level(sum(_refutes(_pair(draw())) for _ in range(TRIALS)))
+    laws = (rng.choice((-9.0, -1.0, 1.0, 9.0), NONNEGATIVE_SEEDS, p=(0.05, 0.45, 0.45, 0.05)) for _ in range(TRIALS))
+    assert _within_level(sum(_refutes(_pair(v)) for v in laws))
+
+
+def test_a_violation_the_energy_weighting_cancels_is_never_passed_as_powered():
+    """u = (1, v), v = -1 with probability 0.9 else +9: the conditional premise fails on the v = -1 draws (cross -2
+    given D = 2), but the v = 9 draws (D = 82) outweigh them and E[u1 u2] = 0. The check refutes the energy-weighted
+    sum only: it never refutes this law, and never reads it powered (inconclusive, not a pass)."""
+    rng = np.random.default_rng(2)
+    for _ in range(20):
+        test = cross_test(_pair(np.where(rng.random(NONNEGATIVE_SEEDS) < 0.9, -1.0, 9.0)))
+        assert test.p_value(ERROR_RATE) >= ERROR_RATE and test.power(ERROR_RATE) < POWER
 
 
 def _rare_cancelling(every: int, n: int = 1000) -> list:
