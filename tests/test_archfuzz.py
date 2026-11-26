@@ -39,14 +39,26 @@ def _zero(seeds: int, failed: str | None = "exactly zero", everywhere: bool = Tr
     return look
 
 
-def test_an_unexpected_zero_row_is_a_miss_only_if_it_is_zero_again_at_the_confirmation():
-    """No slope suspect needed; no scale-up read; a zero the held-out seeds do not repeat passes."""
+def _held_slope(error: float, seeds: int = gate.CONFIRM) -> gate.Look:
+    """A look whose zero suspect's row measures a slope of ``error`` (z's engine exponent 0)."""
+    look = _checks(0.1, seeds=seeds)
+    look["width", "delta", "z"] = Check("delta", "z", 0.0, error, 0.01, seeds)
+    return look
+
+
+def test_an_unexpected_zero_row_is_judged_by_its_held_out_row():
+    """Zero again at the held-out seeds: a miss, no scale-up read. Zero at some ratios only: a failed finding, not a
+    pass. A slope: judged as any suspect (a miss failing at both windows, a pass within the band). Unmeasured: not
+    judged."""
     verdict = gate.judge(_zero(gate.PILOT), lambda: _zero(gate.CONFIRM), _never, 0.25)
     assert verdict.kind == "miss" and [f.key for f in verdict.of("miss")] == [("width", "delta", "z")]
     assert (verdict.checks, verdict.ungated) == (2, 1)
-    assert gate.judge(_zero(gate.PILOT), lambda: _checks(0.1), _never, 0.25).kind == "pass"
     partly = _zero(gate.CONFIRM, "zero at ratios [2] only", everywhere=False)
-    assert gate.judge(_zero(gate.PILOT), lambda: partly, _never, 0.25).kind == "pass"
+    assert gate.judge(_zero(gate.PILOT), lambda: partly, _never, 0.25).kind == "finding"
+    missed = gate.judge(_zero(gate.PILOT), lambda: _held_slope(-0.6), lambda: _held_slope(-0.6), 0.25)
+    assert [(f.key, f.verdict) for f in missed.findings] == [(("width", "delta", "z"), "miss")]
+    assert gate.judge(_zero(gate.PILOT), lambda: _held_slope(0.05), _never, 0.25).kind == "pass"
+    assert gate.judge(_zero(gate.PILOT), lambda: _checks(0.1), _never, 0.25).kind == "underpowered"
     assert gate.judge(_zero(gate.PILOT, None, everywhere=False), _never, _never, 0.25).kind == "pass"
 
 

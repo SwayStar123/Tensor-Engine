@@ -596,6 +596,16 @@ def test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly()
     assert onset        # a step coefficient whose checks all pass two-sided: shown as onset, not passed
 
 
+def test_a_zero_gradient_row_leaves_its_eps_unread():
+    """A parameter's gradient row exactly zero (a float32 gradient whose square underflows while the float64 signal
+    check reads it live) is a failed `Finding`: its eps, which tracks that gradient, is unread with why, not a crash."""
+    _, derivation, rules = _mlp()
+    name = next(p for p, r in rules.items() if r.eps is not None and p.endswith("weight"))
+    zero = Finding("param", name, "RMS [0.0, 0.0, 0.0] along width", "exactly zero at every ratio", True)
+    eps, skipped = _eps_checks(derivation, rules, ADAM, "width", RATIOS, [zero], derivation.params)
+    assert eps == [] and "deterministic finding" in skipped["eps", name] and zero.failed
+
+
 def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided():
     """The zoo Llama's q eps is sized at the init gradient, which differs from the training reading along the width
     only. Compared with the training reading its eps check is bounded along the width, but along the depth the two

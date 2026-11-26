@@ -1103,7 +1103,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
     stepped = optimizer if step == 1 else None
-    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), stepped, stepped)
+    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), stepped, stepped, first)
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -1137,7 +1137,8 @@ class Executed:
     positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`), and the
     executed optimizer where it is step 1 at any counts (``stepped``: the step-1 orders are exponents in every count,
     positions included, so they hold at each size's; None: a later step), and the one whose step 1 the class probes
-    (step, decay, own) read whatever the steps measured (``probed``)."""
+    (step, decay, own) read whatever the steps measured (``probed``), at the derivation's use counts where its first
+    step's rank-one lifts hold (``probed_first``: ``first_step`` for its probes)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
     nulls: NullCheck = field(default_factory=NullCheck)     # the blocks left out of pooled rows as null
@@ -1145,6 +1146,7 @@ class Executed:
     varying: frozenset[tuple[str, str]] = frozenset()
     stepped: Optimizer | None = None
     probed: Optimizer | None = None
+    probed_first: Optimizer | None = None
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1401,7 +1403,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
         elif quantity == "own":
             try:
-                m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step, executed.probed)
+                m, own_bound = own_bounded(derived, name, axis, ratios, executed.probed_first, executed.probed)
             except UNSOLVED as error:
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
                                     undetermined=f"its own change's derived exponent does not evaluate, or is "
@@ -1853,7 +1855,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
             if rule.lr is not None and name not in d.unstepped}
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
-    counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+    # the class probes read step 1 in every run, so its rank-one lifts' use counts are checked at any step count
+    counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer))
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, unchecked, signal, unmatched = {}, set(), {}, {}, set()
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
@@ -2003,7 +2006,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
-    first = optimizer if steps == 1 and len(rows) == 1 else None
+    probed_first = optimizer if len(rows) == 1 else None
+    first = probed_first if steps == 1 else None
     # residue at some size: the smallest over the sizes (`module_conformance` measures at least three)
     signal = {name: tuple(map(min, *(by_name[name] for by_name in signal.values())))
               for name in set().union(*signal.values()) - unmatched}
@@ -2015,7 +2019,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
     executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled),
-                        optimizer if steps == 1 else None, optimizer)
+                        optimizer if steps == 1 else None, optimizer, probed_first)
     return out, executed, unchecked, signal
 
 
@@ -2177,6 +2181,9 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     for c in checks:
         rule = rules.get(c.name)
         if c.quantity != "param" or rule.eps is None or isinstance(rule.eps, Undetermined):
+            continue
+        if isinstance(c, Finding):      # the gradient row stays a finding; its eps has no slope to be read at
+            skipped["eps", c.name] = f"its gradient row is a deterministic finding: {c}"
             continue
         if c.undetermined is not None:
             skipped["eps", c.name] = f"its gradient has no exponent over the range: {c.undetermined}"
@@ -2434,7 +2441,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
     executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, varying=frozenset(varying),
-                        stepped=first_step, probed=first_step)
+                        stepped=first_step, probed=first_step, probed_first=first_step)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step, forward_step=step)
 

@@ -197,7 +197,8 @@ def test_a_first_steps_unread_change_leaves_its_change_and_class_rows_undetermin
     monkeypatch.setattr(validate, "first_step_reading", refuse)
     d = _fresh()
     checks = validate._checks(d.graph, d, None, "width", (1, 2, 4), _rows(d), d.assumptions.gradient_scale,
-                              validate.Executed(tuple(np.log([1, 2, 4])), first_step, stepped=SGD, probed=SGD),
+                              validate.Executed(tuple(np.log([1, 2, 4])), first_step, stepped=SGD, probed=SGD,
+                                                probed_first=first_step),
                               step=1, forward_step=1)
     assert checks and all(math.isnan(c.engine) and reason in c.undetermined for c in checks), checks
 

@@ -83,7 +83,7 @@ class Finding:
 
 @dataclass(frozen=True)
 class Failed:
-    """A failed `validate.Finding`'s verdict: a zero suspect's miss or pass, any other's finding."""
+    """A failed `validate.Finding`'s verdict: a zero suspect's by its held-out row (`judge`), any other's finding."""
     key: Key
     verdict: str
     reason: str             # the pilot's `validate.Finding.failed`
@@ -179,7 +179,8 @@ def _verdict(c: Check | None, s: Check | None, band: float, level: float) -> str
 def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Callable[[], Mapping[Key, Check]],
           band: float) -> Verdict:
     """The sequential procedure on its looks; ``confirm`` and ``scaled`` are measured only when read. The level splits
-    over the suspects' tests (`n_tests`: a floored check is two; a zero suspect is none)."""
+    over the suspects' tests (`n_tests`: a floored check is two). A zero suspect is judged by its held-out row: zero
+    again a miss, another failed finding a finding, a slope as any suspect (its test then counted), none unjudged."""
     live = gated(pilot)
     keys, zeros = suspects(pilot, band), failed(pilot, zero=True)
     counts = len(live), len(pilot) - len(live), len(pilot.unobservable)
@@ -187,12 +188,20 @@ def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Calla
     if not keys and not zeros:
         return Verdict(*counts, deterministic)
     seen = confirm()
-    again = failed(seen, zero=True)
-    deterministic += tuple(Failed(k, "miss" if k in again else "pass", pilot[k].failed, True) for k in zeros)
+    confirmed, held = gated(seen), []
+    for k in zeros:
+        c = seen.get(k)
+        if isinstance(c, Deterministic):
+            verdict = "pass" if c.failed is None else "miss" if c.unexpected_zero else "finding"
+            deterministic += (Failed(k, verdict, c.failed or pilot[k].failed, True),)
+        elif k in confirmed:
+            held.append(k)
+        else:
+            deterministic += (Failed(k, "underpowered", pilot[k].failed, True),)
+    keys += held
     if not keys:
         return Verdict(*counts, deterministic)
-    level = ALPHA / n_tests([pilot[k] for k in keys])
-    confirmed = gated(seen)
+    level = ALPHA / n_tests([seen[k] if k in held else pilot[k] for k in keys])
     failing = any(k in confirmed and confirmed[k].failure(band, level) is not None for k in keys)
     grown = gated(scaled()) if failing else {}
     findings = []
