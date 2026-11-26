@@ -10,12 +10,14 @@ import torch.nn.functional as F
 from tensor_engine import Graph
 from tensor_engine.primitives.norm import Orders
 from tensor_engine.torch_ops import delta_rule
+from tests import bands
 
 N, DK, DV = 400_000, 8, 8
 
 
 def order(norms: torch.Tensor, quantile: float, shrink: float) -> tuple[float, float]:
-    """(k, its standard error) from the counts below rho and rho / shrink, rho the norms' ``quantile``."""
+    """(k, its standard error) from the counts below rho and rho / shrink, rho the norms' ``quantile`` (so the outer
+    count is fixed and the inner one binomial: Var log = 1 / inner - 1 / outer)."""
     rho = norms.quantile(quantile).item()
     near, nearer = (norms <= rho).sum().item(), (norms <= rho / shrink).sum().item()
     return math.log(near / nearer) / math.log(shrink), math.sqrt(1 / nearer - 1 / near) / math.log(shrink)
@@ -37,7 +39,7 @@ def test_the_delta_rules_output_vanishes_with_its_declared_order():
     beta = torch.sigmoid(torch.randn(N, 1, 1, generator=gen, dtype=torch.float64))
     norms = delta_rule(q, k, v, None, beta)[:, 0, 0].norm(dim=-1)
     measured, se = order(norms, 1e-2, 4.0)
-    assert abs(measured - Orders(None).of(delta_op().output, DV)) <= 3 * se + 0.1, (measured, se)
+    assert abs(measured - Orders(None).of(delta_op().output, DV)) <= bands.z() * se, (measured, se)
 
 
 def test_a_gaussian_image_of_the_statistics_size_vanishes_with_order_above_four():
@@ -45,7 +47,7 @@ def test_a_gaussian_image_of_the_statistics_size_vanishes_with_order_above_four(
     delta rule's 1 and the tail guard's 4."""
     norms = torch.randn(N, DV, generator=torch.Generator().manual_seed(1), dtype=torch.float64).norm(dim=-1)
     measured, se = order(norms, 0.1, 2.0)
-    assert measured - 3 * se > 4, (measured, se)
+    assert measured - bands.z() * se > 4, (measured, se)
 
 
 def _sizes(dv: int):
@@ -71,7 +73,7 @@ def test_the_delta_rule_declares_exactly_its_order_one_positions_vanishing():
     norms = delta_rule(q, k, v, None, beta)[:, :, 0].norm(dim=-1)
     for t in range(rows + 1):
         measured, se = order(norms[:, t], 1e-2, 4.0)
-        assert abs(measured - min(t + 1, DK, DV)) <= 3 * se + 0.1, (t, measured, se)
+        assert abs(measured - min(t + 1, DK, DV)) <= bands.z(rows + 1) * se, (t, measured, se)
 
 
 

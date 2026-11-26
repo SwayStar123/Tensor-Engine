@@ -24,6 +24,7 @@ from tensor_engine.claims.streammix import (AREA, CLAIMS, COEFFICIENT_GRADIENT,
                                             WEIGHTED_SUM_NONNEGATIVE, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_ops import sinkhorn
+from tests import bands
 from tests.patching import patch_claim, without_facts
 
 F = Fraction
@@ -111,9 +112,9 @@ def test_weighted_sum_orthogonal_monte_carlo():
     z = torch.randn(M, 1, generator=g, dtype=DT)
     scale = torch.arange(1, n + 1, dtype=DT)
     u = signs * z * scale
-    got = (s * u.sum(1)).pow(2).mean().item()
+    squares = (s * u.sum(1)).pow(2)
     want = s ** 2 * scale.pow(2).sum().item()
-    assert abs(got - want) < 0.02 * want
+    assert abs(squares.mean().item() - want) < bands.mean(squares.numpy())
 
 
 def _moments(u):
@@ -145,9 +146,9 @@ def test_coefficient_gradient_monte_carlo():
     grad = torch.tensor([1.0, -2.0, 0.5, 3.0, -1.0, 0.25], dtype=DT)
     mu = torch.tensor([0.3, 0.1, -0.4, 0.2, 0.0, 1.0], dtype=DT)
     xi = torch.randn(M, K, generator=g, dtype=DT) * sigma
-    got = (s * (grad * (mu + xi)).sum(1)).pow(2).mean().item()
+    squares = (s * (grad * (mu + xi)).sum(1)).pow(2)
     want = s ** 2 * ((grad * mu).sum().item() ** 2 + grad.pow(2).sum().item() * sigma ** 2)
-    assert abs(got - want) < 0.02 * want
+    assert abs(squares.mean().item() - want) < bands.mean(squares.numpy())
 
 
 def test_weighted_sum_vjp_by_autograd():

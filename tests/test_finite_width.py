@@ -17,6 +17,7 @@ from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, coll
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.update_norms import Clipped, UnitRMS
+from tests import bands
 from tests.cached import cache
 
 C0 = 2 / math.pi
@@ -404,7 +405,7 @@ def test_a_p_eff_above_the_use_count_is_admitted_unless_its_law_bounds_it():
 def test_still_rows_scale_the_action_not_the_meeting():
     """P300 normalises by all m output rows: a row with d'Sd = 0 has a zero gradient and step. One moving and one
     still row: the executed sign step's A^2 = E ||U x_q||^2 / m (seeded draws) is the moving row's law times 1/2,
-    within 4 standard errors; without the share (the pooled law alone) it is rejected."""
+    within its t band; without the share (the pooled law alone) it is rejected."""
     s = np.array([[1.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 1.0]])     # uses 1 and 2 identical
     d = np.array([[1.0, 1.0], [0.5, -1.0], [0.7, 0.0]])                    # row 2 on the difference: still
     p = from_kernels(s, d)
@@ -416,9 +417,9 @@ def test_still_rows_scale_the_action_not_the_meeting():
     u = np.sign(np.einsum("tm,btn->bmn", d, x))
     per = np.einsum("bmn,btn->btm", u, x) ** 2                             # (U x_q)_i^2 for each tested use q
     sample = per.sum(2).mean(1) / 2
-    se = sample.std() / math.sqrt(draws)
+    se = sample.std(ddof=1) / math.sqrt(draws)
     a = fw.SignAction(p)
-    assert abs(sample.mean() - a.action_sq(n)) < 4 * se
+    assert abs(sample.mean() - a.action_sq(n)) < bands.mean(sample)
     assert abs(sample.mean() - a.action_sq(n) / p.moving) > 20 * se
     assert a.meeting == fw.SignAction(replace(p, moving=1.0)).meeting
 

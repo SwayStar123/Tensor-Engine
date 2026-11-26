@@ -4,7 +4,8 @@ under a skewed law with conditionally zero cross moments, on a negative summed c
 also where unequal terms cancel with positive summed correlations, and on rare dominant cancelling draws, which a
 per-draw share misses; a violation the weighting cancels reads underpowered; its power is high on many rows per seed
 and low on one or on one dominant draw; mHC's mixes state it in place of orthogonal terms and do not reject it (and
-have no predicted init RMS); a mix over a growing dim, or over dims whose powers only cancel in their product, keeps orthogonal terms."""
+have no predicted init RMS); a mix over a growing dim, or over dims whose powers only cancel in their product, keeps
+orthogonal terms."""
 import math
 
 import numpy as np

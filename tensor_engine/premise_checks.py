@@ -2736,8 +2736,9 @@ def pair_tests(correlations, live) -> dict:
     K, K): its mean over the seed's blocks where both are nonzero (``live``, per seed, block and coordinate), within
     [-1, 1]) against a mean of 0, two-sided, over the seeds reading it (`_unread_pairs` reports the rest; a pair read
     on few seeds is its own, possibly underpowered, test), the seed the unit (its blocks share its init); alternative:
-    a correlation `ALTERNATIVE` - 1, the pair's sum's second moment times ALTERNATIVE. The premise zeroes the cross moment, not the
-    correlation's mean: exact where the numerator's sign is independent of the norms (stated with the premise)."""
+    a correlation `ALTERNATIVE` - 1, the pair's sum's second moment times ALTERNATIVE. The premise zeroes the cross
+    moment, not the correlation's mean: exact where the numerator's sign is independent of the norms (stated with the
+    premise)."""
     c, live = np.asarray(correlations, dtype=np.float64), np.asarray(live)
     tests = {}
     for i, j in itertools.combinations(range(c.shape[-1]), 2):

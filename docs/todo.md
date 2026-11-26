@@ -487,6 +487,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
   `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
   test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
+  The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
+  5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
