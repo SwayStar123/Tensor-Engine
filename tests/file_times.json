@@ -82,6 +82,9 @@
  "tests/test_balanced_measured.py": {
   "fast": 2.2
  },
+ "tests/test_bands.py": {
+  "fast": 9.5
+ },
  "tests/test_batch_duration.py": {
   "fast": 11.1,
   "slow": 0.1
@@ -456,6 +459,9 @@
  "tests/test_conformance_coverage.py": {
   "fast": 135.9
  },
+ "tests/test_conformance_coverage_replica.py": {
+  "slow": 3060.0
+ },
  "tests/test_conformance_depth_stack.py": {
   "slow": 3457.9
  },
@@ -725,6 +731,9 @@
  },
  "tests/test_fixpoint.py": {
   "fast": 57.4
+ },
+ "tests/test_fixpoint_cells.py": {
+  "fast": 6.3
  },
  "tests/test_float_decisions_coefficients.py": {
   "fast": 1.0
@@ -1271,6 +1280,10 @@
   "fast": 76.2,
   "slow": 91.2
  },
+ "tests/test_plants.py": {
+  "fast": 270.9,
+  "slow": 156.6
+ },
  "tests/test_position_means.py": {
   "fast": 41.2
  },
@@ -1813,6 +1826,9 @@
  },
  "tests/test_tp_width.py": {
   "fast": 137.9
+ },
+ "tests/test_trace_reference.py": {
+  "fast": 7.4
  },
  "tests/test_transformer_width.py": {
   "fast": 13.1

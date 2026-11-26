@@ -21,6 +21,7 @@ from tensor_engine.assumptions import FIXED_EPS_PARTICLES, NORMALISER_TAIL
 from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives.rope import rotary
 
+from . import bands
 from .cached import cache
 from .tp_checks import assert_converges, assert_decided, assert_matches, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
@@ -1860,7 +1861,9 @@ def test_generated_frequency_family_joint_position_covariance():
             rotated.append(actual[0])
         # The two basis responses give the exact covariance of shared independent N(0,1) pair entries.
         covariance = sum(value @ value.T for value in rotated) / size
-        error_bound = 2 * position_scale * math.log(base) / (2 * (size // 2))
+        # a left Riemann sum over size // 2 cells of u in [0, 1] of cos(lag omega(u)), Lipschitz with (max lag) ln(base):
+        # off the integral by at most half of that per cell
+        error_bound = differences.abs().max().item() * math.log(base) / (size // 2) / 2
         torch.testing.assert_close(covariance, expected, atol=error_bound, rtol=0)
 
 
@@ -2303,6 +2306,10 @@ def test_feature_reduce_gradient_copies_the_true_sums():
         torch.testing.assert_close(series_at(hidden.grad, r), expected)
 
 
+FLUCTUATION_SEEDS = 64      # seeds of the full limit whose fluctuation's mean square is read (its entries are not independent):
+# the squares are skewed (~1.6-2.3), so their band is the bootstrap-t's, which needs 64 rows
+
+
 def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_carries_one_alike():
     """Without fluctuations in the series, the centred sums over width are exactly zero and record their CLT fluctuation:
     the order and RMS (over seeds) the full limit gives them. Carrying the input's own per-coordinate fluctuation
@@ -2321,13 +2328,15 @@ def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_car
     lln = model(False)
     values = lln.forward(tokens, inputs=inputs)
     hidden = values[("W_in", 0)].value
-    fulls = [model(True, seed).forward(tokens, inputs=inputs) for seed in range(8)]
+    fulls = [model(True, seed).forward(tokens, inputs=inputs) for seed in range(FLUCTUATION_SEEDS)]
     for name in ("mean", "sum"):
         assert values[(name, 0)].value.is_zero
         exponent, coef = lln.fluctuations[f"{name}@0"]
         full = [v[(name, 0)].value for v in fulls]
         assert {value.lead for value in full} == {exponent}
-        assert coef == pytest.approx((sum(value.rms()[exponent] ** 2 for value in full) / len(full)) ** 0.5, rel=0.2)
+        squares = [value.rms()[exponent] ** 2 for value in full]       # one seed is one replicate (entries share weights)
+        low, high = bands.ratio_bootstrap(squares, np.ones(FLUCTUATION_SEEDS), coef ** 2, tests=2)
+        assert low <= np.mean(squares) <= high, (name, np.mean(squares), coef ** 2)
         op = g.tensors[name].producer
         carried = of(op).limit_fluctuation(op, lln, 0, hidden.lead, hidden.rms()[hidden.lead])
         assert carried[0] == exponent
@@ -2358,10 +2367,11 @@ def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent
     assert carried.forward(tokens, inputs=inputs)[("mean", 0)].value.is_zero
     exponent, coef = carried.fluctuations["mean@0"]
     assert ("mean", INDEPENDENT_COORDINATES) in carried.stated
-    full = [model(True, seed).forward(tokens, inputs=inputs)[("mean", 0)].value for seed in range(8)]
+    full = [model(True, seed).forward(tokens, inputs=inputs)[("mean", 0)].value for seed in range(FLUCTUATION_SEEDS)]
     assert {value.lead for value in full} == {exponent}
-    rms = (sum(value.rms()[exponent] ** 2 for value in full) / len(full)) ** 0.5
-    assert coef == pytest.approx(rms, rel=0.2)
+    squares = [value.rms()[exponent] ** 2 for value in full]
+    low, high = bands.ratio_bootstrap(squares, np.ones(FLUCTUATION_SEEDS), coef ** 2)
+    assert low <= np.mean(squares) <= high, (np.mean(squares), coef ** 2)
 
 
 def test_feature_reduce_of_a_centred_normalised_tensor_is_exactly_zero():

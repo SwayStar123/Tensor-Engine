@@ -45,6 +45,7 @@ import hashlib
 import math
 from dataclasses import dataclass, field
 from fractions import Fraction
+from typing import NamedTuple
 
 import numpy
 import torch
@@ -81,6 +82,19 @@ from .updates import Hyper, take_unreached
 SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
              "their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles")
 DRAW_BLOCK = 1 << 24      # entries per block of a row-held parameter's draw (`LimitModel._held_draw`)
+
+
+class RankSaturation(NamedTuple):
+    """A Gaussian basis that came to span all of its side's particles (`SATURATED`)."""
+    param: str          # the parameter the matrix is of
+    matrix: str         # `GrownMatrix.key`
+    side: str           # "W x" (the input side's particles) or "W^T y" (the output side's)
+    basis: str          # "conditioning" or "regression"
+    step: int           # the first step by whose forward or backward pass it is full
+    rank: int           # the retained rank, equal to ``particles``
+    particles: int      # the side's coordinate count
+    bound: int          # the most the run's offered columns can span, repeats and the last product counted
+    clearing: int       # the smallest `virtual` (at the run's rounding, `Layout.space`) whose particles exceed ``bound``
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -183,6 +197,7 @@ class Trace:
     its loss gradient at step t. updates[t][param key]: (exponent, RMS coefficient) of the effective
     weight's change at update t+1. fluctuations[(tensor, layer)]: (exponent, RMS coefficient) of the
     init fluctuation of moments whose LLN limit is zero."""
+    source: Graph | None = None                    # the graph the run is of (as given, before `split`)
     values: list = field(default_factory=list)
     grads: list = field(default_factory=list)
     updates: list = field(default_factory=list)
@@ -198,6 +213,7 @@ class Trace:
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
     crossover: float | None = None                 # smallest reported impractical optimizer or norm-eps crossover
     fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
+    rank_saturated: dict = field(default_factory=dict)   # (matrix, side, basis) -> `RankSaturation`, the first step full
     zdot_raw_moment_standard_errors: dict = field(default_factory=dict)  # pre-whitening cross-product mean SEMs
 
     def movement_rms(self, key: tuple[str, int], start: int, end: int, width_ratio: float = 1.0) -> float:
@@ -212,12 +228,13 @@ class Trace:
 class GrownMatrix:
     """A weight whose two sides grow: Gaussian init (never materialised) plus a list of updates."""
 
-    def __init__(self, key: str, layout: Layout, out_dims, in_dims, columns, scale: Scalar | None, hyper: Hyper,
-                 gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
-        self.key, self.hyper, self.gen, self.sample, self.resolution = key, hyper, gen, sample, resolution
+    def __init__(self, param: str, key: str, layout: Layout, out_dims, in_dims, columns, scale: Scalar | None,
+                 hyper: Hyper, gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
+        self.param, self.key, self.hyper, self.gen, self.sample, self.resolution = param, key, hyper, gen, sample, resolution
         self.c_out, self.base_out, self.grow_out = layout.space(out_dims)
         self.c_in, self.base_in, self.grow_in = layout.space(in_dims)
         self.scale = scale
+        self.layout, self.dims = layout, {False: in_dims, True: out_dims}     # per side (transpose): its dims
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         self.sampled = False                      # whether the last `act` read a sampled moment
         self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (`act`)
@@ -280,6 +297,28 @@ class GrownMatrix:
         self.read = self.refused | conditioned | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
         return out.prune()
 
+    def saturations(self, t: int) -> list[RankSaturation]:
+        """The full bases of both sides, as of step ``t``. A conditioning basis holds at most the columns offered to it; a
+        regression basis at most its side's controls (conditioning directions) plus the other side's conditioning ones."""
+        if self.gauss is None:
+            return []
+        found = []
+        for transpose in (False, True):
+            offered = {side: self.gauss.side_bases(side, ("basis",))["basis"].offered
+                       for side in (transpose, not transpose)}
+            dims = self.dims[transpose]
+            for name, b in self.gauss.side_bases(transpose).items():
+                if b.size < b.cols.data.shape[0]:
+                    continue
+                bound = offered[transpose] + (offered[not transpose] if name == "regression" else 0)
+                virtual = self.layout.virtual
+                while self.layout.space(dims, virtual)[0] <= bound:
+                    virtual += 1
+                found.append(RankSaturation(self.param, self.key, "W^T y" if transpose else "W x",
+                                            "conditioning" if name == "basis" else name, t, b.size,
+                                            b.cols.data.shape[0], bound, virtual))
+        return found
+
     def discard(self) -> None:
         """Forget this step's gradient factors (a frozen weight is never updated)."""
         self.pairs, self.uses = [], []
@@ -307,11 +346,11 @@ class GroupedMatrix:
     `GrownMatrix` per member, each with its own Gaussian init, gradient factors and update (per-member Muon, per-member
     sphere). Members read the shared input (broadcast) or each its own slice of the input (batched)."""
 
-    def __init__(self, key: str, layout: Layout, group_dims, out_dims, in_dims, columns, scale: Scalar | None,
-                 hyper: Hyper, stream, dtype, sample: int, resolution: Resolution | None = None):
+    def __init__(self, param: str, key: str, layout: Layout, group_dims, out_dims, in_dims, columns,
+                 scale: Scalar | None, hyper: Hyper, stream, dtype, sample: int, resolution: Resolution | None = None):
         """``stream``: a member's key -> its random stream (`LimitModel.stream`)."""
         self.out_dims = out_dims
-        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, columns, scale, hyper,
+        self.members = [GrownMatrix(param, f"{key}[{g}]", layout, out_dims, in_dims, columns, scale, hyper,
                                     stream(f"{key}[{g}]"), dtype, sample, resolution)
                         for g in range(math.prod(layout.vsize(d) for d in group_dims))]
 
@@ -397,6 +436,7 @@ class LimitModel:
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
+        self.source = graph
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
@@ -517,10 +557,10 @@ class LimitModel:
                        for t in (*o.inputs, o.output) for d in t.dims if self.layout.grows(d)}
             columns = tuple(columns - set(out_dims) - set(p.in_dims))
             if group and not stacked:
-                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, columns, scale, h,
+                return GroupedMatrix(p.name, key, self.layout, group, p.out_dims, p.in_dims, columns, scale, h,
                                      lambda member: self.stream(f"param {member}"), self.dtype, self.sample,
                                      self.update_resolution)
-            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, columns, scale, h, self.stream(f"param {key}"),
+            matrix = GrownMatrix(p.name, key, self.layout, out_dims, p.in_dims, columns, scale, h, self.stream(f"param {key}"),
                                  self.dtype, self.sample, self.update_resolution)
             if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
                 matrix.members = math.prod(self.layout.vsize(d) for d in group)
@@ -945,8 +985,6 @@ class LimitModel:
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
-        if not primitive.executed:
-            raise LimitRefusal(f"op kind {op.kind!r} is not executed (its primitive has no `run`)")
         xs = [values[self._key(t, layer, block)] for t in op.inputs]
         for tensor, node in zip(op.inputs, xs):
             if tensor.physical_layout is not None:
@@ -1395,8 +1433,16 @@ class LimitModel:
     @_kept
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None,
               loss_grads: dict[str, torch.Tensor] | None = None) -> Trace:
-        trace = Trace()
+        trace = Trace(self.source)
         take_unreached()
+        matrices = [m for p in self.params.values()
+                    for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
+
+        def record(t: int) -> None:
+            for m in matrices:
+                for found in m.saturations(t):      # the first step full, the columns offered through the last record
+                    key = (found.matrix, found.side, found.basis)
+                    trace.rank_saturated[key] = found._replace(step=trace.rank_saturated.get(key, found).step)
         self.fluctuations = trace.fluctuations
         self.stated, self.tape.refusals = trace.stated, trace.refusals
         for t in range(steps + 1):
@@ -1406,6 +1452,7 @@ class LimitModel:
             except Saturated as e:       # the run left the regime of bounded maps: report it and stop
                 trace.saturated, trace.saturation, trace.saturation_refused = t, f"step {t}: {e}", e.refused
                 break
+            record(t)
             trace.values.append({k: v.value for k, v in values.items()})
             if t:
                 trace.refused.update({("delta", t, k): self.tape.refusal(f"{k[0]}@{k[1]} (change {t}): {UNDETERMINED}")
@@ -1416,6 +1463,7 @@ class LimitModel:
             if t == steps:
                 break
             self.backward(targets, loss_grads=loss_grads)
+            record(t)
             trace.grads.append({k: v.cotangent() for k, v in values.items() if v.cotangent() is not None})
             trace.refused.update({("grad", t, k): v.grad_refused for k, v in values.items() if v.grad_refused})
             trace.updates.append(self.step(t + 1))
@@ -1423,12 +1471,11 @@ class LimitModel:
                                   for k, p in self.params.items() if p.refused or k in self.update_refused})
             for v in values.values():
                 v.clear()
+        record(t)       # a run stopped by `Saturated`: its last update's products (a full run: a repeat, no change)
         self.tape.clear()
         trace.resolution = self.resolution
         unreached = take_unreached()
         trace.crossover = min(unreached, default=None)
-        matrices = [m for p in self.params.values()
-                    for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
         trace.fill = max((m.gauss.fill for m in matrices if m.gauss is not None), default=0.0)
         trace.zdot_raw_moment_standard_errors = {
             m.key: m.gauss.zdot_raw_moment_standard_errors for m in matrices

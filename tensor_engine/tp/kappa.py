@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import copy
 import functools
-import gc
 import math
 import sys
 from itertools import product
@@ -828,15 +827,16 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     so no two are alive at once."""
     gc.collect()        # a run is held in reference cycles (its context's bound methods) past its handled refusal
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
-    if line.unread:     # exact zeros, no step read: a later replica pilots
-        return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
-                        (0.0, 0.0), (0.0, 0.0))
-    forward, readout = line.forward, line.readout
-    step = _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step
-    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
-    replica = _replica(line, step, perp != 0)
-    del line
-    gc.collect()
+    try:
+        if line.unread:     # exact zeros, no step read: a later replica pilots
+            return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
+                            (0.0, 0.0), (0.0, 0.0))
+        readout = line.readout
+        step = _within(line, _pilot(lambda c: line.forward(c).mean(0))) if step is None else step
+        perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
+        replica = _replica(line, step, perp != 0)
+    finally:
+        line.limit.ctx = None       # its bound methods would keep the run in a cycle
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     replica.rounding = [x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
                         for i, x in enumerate(replica.rounding)]
