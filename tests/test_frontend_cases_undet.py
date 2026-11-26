@@ -1,9 +1,8 @@
 """`Derivation.undetermined` returns its report on the modules it raised on (`tests/frontend_cases_undet.py`)."""
 import pytest
 
-from tensor_engine import ADAM, MUON, derive_for, solve, trace, uniqueness
+from tensor_engine import ADAM, MUON, derive_for, trace
 from tensor_engine.claims import solver_certificates
-from tensor_engine.errors import CaseSplitLimitError
 from tensor_engine.parts import sliced
 from tests.cached import cache
 from tests.frontend_cases import AXES, Mamba, NeoX, mamba_example, neox_example
@@ -17,8 +16,10 @@ CASES = {
     "separate_qkv": (lambda width: Attention(width, fused=False), attention_example, {"x": "BTF"},
                      {"width": (32, 64)}, MUON),
 }
-MAMBA = {"mamba": (Mamba, mamba_example, {"tokens": "BT"}, AXES, ADAM)}       # a chunked in_proj
-SLICED = [name for name in CASES if name != "separate_qkv"] + list(MAMBA)
+MAMBA = {"mamba": (Mamba, mamba_example, {"tokens": "BT"}, AXES, ADAM),       # a chunked in_proj
+         "mamba_broadcast": (lambda width, depth: Mamba(width, depth, drive="broadcast"), mamba_example,
+                             {"tokens": "BT"}, AXES, ADAM)}
+SLICED = [name for name in CASES if name != "separate_qkv"] + ["mamba"]
 
 
 @cache
@@ -46,7 +47,7 @@ def test_the_report_of_a_graph_with_a_sliced_parameter_reads_the_solve_that_retu
     the copies' variables, were taken for the final solve's (`capture` raised on the variables they lack). Every
     analysed solve is over the derivation's own parameters, none over a slice's copy."""
     d, report = reported(name)
-    assert [s.param for s in sliced(d.graph) if s.reason is None]
+    assert [s.param for s in sliced(d.graph) if s.reason is None] and report.solves
     for s in report.solves:
         ruled = {v for v in s.call.variables if v.kind in ("sigma", "mu")}
         assert {v.owner for v in ruled} == set(d.graph.params)
@@ -56,20 +57,54 @@ def test_the_report_of_a_graph_with_a_sliced_parameter_reads_the_solve_that_retu
     assert {v.owner for v in named} <= set(d.graph.params) | {op.output.name for op in d.graph.free_scales}
 
 
+def test_the_report_of_mambas_chunked_in_proj_names_only_its_final_solve_and_both_forms_of_its_product_agree():
+    """Mamba's choices (`Derivation.undetermined` raised on the parts check's variables) name only the final solve's
+    variables, and the case's two equivalent forms of its product report the same choices."""
+    d, report = reported("mamba")
+    final = {v for s in report.solves for v in s.call.variables}
+    found = d.undetermined()
+    named = {v for t in found for v in (t.objective, t.partner, *t.competitors, *t.comoving)}
+    assert found and named <= final
+    assert sorted(map(str, found)) == sorted(map(str, reported("mamba_broadcast")[0].undetermined()))
+
+
+ATTENTION = {"fused_qkv": {"qkv"}, "fused_qkv_adam": {"qkv"}, "separate_qkv": {"q", "k", "v"}}     # its projections
+
+
+@pytest.mark.parametrize("name", ATTENTION)
+def test_the_attention_choice_at_the_input_projection_is_reported(name):
+    """Lowering the input projection's init is a choice (todo P0.10.3, wave 7 U) whose move reaches the attention
+    projections."""
+    _, report = reported(name)
+    found = report.undetermined()
+    at_input = [t for t in found if str(t.objective) == "sigma[inp.weight]"]
+    moved = {v.owner.split(".")[0] for t in at_input for v in (t.partner, *t.competitors, *t.comoving)}
+    assert at_input and moved & ATTENTION[name], [str(t) for t in found]
+
+
+@pytest.mark.parametrize("name", ["film", *ATTENTION])
+def test_what_the_report_calls_a_choice_is_one_by_its_certificate_and_says_when_its_witness_is_provisional(name):
+    """Each solve's uniqueness certificate passes the exact checker, and each reported choice has a witness that
+    lowers its pivot below the solve's point and raises its partner above it; the rendered choice says it is
+    provisional exactly when that witness is not shown exact (`exact_at`)."""
+    _, report = reported(name)
+    found = checked(report)
+    assert found
+    assert [str(t) for t in found if ("provisional" in str(t)) != (t.exact is not True)] == []
+
+
 INEXACT = pytest.mark.xfail(strict=True, raises=AssertionError, reason="the witness is a point of S, not exact: any "
                             "step along it leaves the softmax probs lazy (todo P0.10.3, wave 7 U)")
 
 
-@pytest.mark.parametrize("name", ["film", pytest.param("fused_qkv", marks=INEXACT),
-                                  pytest.param("fused_qkv_adam", marks=INEXACT),
-                                  pytest.param("separate_qkv", marks=INEXACT)])
-def test_what_the_report_calls_a_choice_is_one_by_its_certificate_and_its_exact_witness(name):
-    """Each solve's uniqueness certificate passes the exact checker, and each reported choice has a witness that
-    lowers its pivot below the solve's point and raises its partner above it, evaluated exactly (`exact_at`,
-    `effects_at`: not the LP)."""
+@pytest.mark.parametrize("name", ["film", *(pytest.param(name, marks=INEXACT) for name in ATTENTION)])
+def test_each_reported_choice_has_an_exact_witness(name):
+    """Each reported choice's witness is exact and moves something, evaluated exactly (`exact_at`, `effects_at`: not
+    the LP). An empty report fails outright (`pytest.fail`, not the xfail's AssertionError)."""
     _, report = reported(name)
-    found = checked(report)
-    assert found
+    found = report.undetermined()
+    if not found:
+        pytest.fail("no choice is reported")
     assert [str(t) for t in found if t.exact is not True or not t.effects] == []
 
 
@@ -84,30 +119,6 @@ def test_a_parameter_no_gradient_reaches_has_no_gradient_effect():
     for t in found:
         moved = {key[5:-1] for key in t.effects if key.startswith("grad[")}
         assert moved and not moved & dead
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="no case here has a bounded gain since q and k are taken "
-                   "at their exchange midpoint: the out-of-budget report has no instance (todo)")
-def test_a_gain_whose_case_split_runs_out_of_budget_is_reported_as_not_computed(monkeypatch):
-    """The partner's maximum over the union of the desiderata's alternatives is a budgeted search (`solve._enforce`):
-    out of budget, the choice is reported with the witness's rise as what is known, not raised. A partner unbounded
-    on the witness's own piece is unbounded without the search."""
-    _, report = reported("separate_qkv")
-    why = "the case split over the desiderata's alternatives is too large"
-
-    def out_of_budget(*args):
-        raise CaseSplitLimitError(why)
-
-    calls = [s.call for s in report.solves]
-    monkeypatch.setattr(solve, "_enforce", out_of_budget)
-    found = [t for call in calls for t in uniqueness.analyse(call).tradeoffs]
-    searched = report.undetermined()
-    assert {t.gain is None for t in searched} == {True, False}
-    for t, known in zip(found, searched, strict=True):
-        assert (t.objective, t.partner, t.alternative) == (known.objective, known.partner, known.alternative)
-        assert t.gain is None and t.gain_unchecked == ("" if known.gain is None else why)
-        if known.gain is not None:
-            assert f"rises (to {t.alternative[t.partner]} at least; maximum not computed: {why})" in str(t)
 
 
 def test_the_report_of_neox_returns():
