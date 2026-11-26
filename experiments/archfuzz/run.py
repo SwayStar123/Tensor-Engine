@@ -180,10 +180,8 @@ def stages(send: Callable, spec_json: str, optimizers: tuple[str, ...], referee:
     send((STAGE, "trace"))
     outcome, traced = model(synth.from_json(spec_json))
     send((None, outcome))
-    looks = []      # the looks the module's optimizers share (`gate.referee`)
     for name in optimizers if traced else ():
-        send((name, optimizer_outcome(*traced, name, earlier=looks, mark=lambda stage: send((STAGE, stage)),
-                                      **referee)))
+        send((name, optimizer_outcome(*traced, name, mark=lambda stage: send((STAGE, stage)), **referee)))
 
 
 def cut(ended: str, stage: str, limit: float = LIMIT) -> dict:

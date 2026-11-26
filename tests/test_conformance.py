@@ -1833,14 +1833,16 @@ def test_state_direction_bends_are_the_same_under_each_case_optimizer():
 def test_a_depth_reads_forward_is_a_lower_bound_along_the_stacks_depth_only():
     """A zero-query read at block l is the stack's state over l (L^-1 at the representative l = L); its copies pooled
     over the blocks are at least that (L^-1/2 measured): a lower bound along depth, stopped by the norm after it, and
-    two-sided along width, where the blocks' reads scale alike."""
+    two-sided along width, where the blocks' reads scale alike. The final read runs once, at l = L: two-sided, so a
+    final read missing its depth divisor fails."""
     from tensor_engine.bounds import bounds
     from tensor_engine.primitives.depth_read import attnres_graph
     d = derive_for(attnres_graph(), ADAM, init_independent_of=())
-    reads = {op.output.name for op in d.graph.ops if op.kind == "depth_read"}
+    reads = {op.output.name for op in d.graph.ops if op.kind == "depth_read"} - {"read_out"}
     forward = {axis: {name: b.side for (q, name), b in bounds(d, d, axis, None).items() if q == "forward"}
                for axis in ("depth", "width")}
     assert forward == {"depth": dict.fromkeys(reads, LOWER), "width": {}}
+    assert len(reads) == 4
 
 
 def test_an_early_reads_lower_bound_crosses_only_a_rising_slot():

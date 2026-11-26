@@ -15,8 +15,9 @@ places, all read from the derivation's structure:
     differs from its resolved gain it moves above or below its rule by that ratio; its output's change and every
     change downstream are lower or upper bounds respectively;
   * an early read: along an axis a depth stack grows on, a read of it at block l is its state over l, so the forward of
-    the read and of what carries its scale (up to a normaliser) is the representative block's (l = L) and the copies
-    pooled over the blocks are at least it: a lower bound (`depth_stack.EARLY_READS`).
+    a read in the stack's repeated block and of what carries its scale there (up to a normaliser) is the
+    representative block's (l = L) and the copies pooled over the blocks are at least it: a lower bound
+    (`depth_stack.EARLY_READS`). A read run once after the stack is two-sided.
 """
 from __future__ import annotations
 
@@ -138,15 +139,18 @@ def _depth_sums(d, axis: str) -> dict[tuple[str, str], Bound]:
 
 
 def _early_reads(graph, axis: str) -> dict[tuple[str, str], Bound]:
-    """The forward rows growing with a read of a depth stack growing along ``axis``: the read's output and every
-    tensor whose output rises with an input that does (`Primitive.rescaling`: the slot's degree, summed over the slots
-    a tie moves with it, is positive; a normaliser's 0 or a denominator's negative degree stops it). A sum's other
-    addend may lead: the row is then still at least the prediction, only less sharply checked."""
+    """The forward rows pooling a depth stack's early reads along ``axis``: a read of a stack growing along it inside
+    the stack's repeated block (`roles.blocks`), and every tensor of a repeated block whose output rises with an input
+    that does (`Primitive.rescaling`: the slot's degree, summed over the slots a tie moves with it, is positive; a
+    normaliser's 0 or a denominator's negative degree stops it). A read run once outside its block (a final read) has
+    no early copies: two-sided. A sum's other addend may lead: the row is then still at least the prediction, only less
+    sharply checked."""
+    pooled = roles.containing(graph)
     carried = {op.output.name for op, _, start in _history_reads(graph)
-               if primitives.of(start).stream_depth(start).get(axis) > 0}
+               if start.output.name in pooled.get(id(op), ()) and primitives.of(start).stream_depth(start).get(axis) > 0}
     for op in graph.ops:
         rule = primitives.of(op).rescaling(op)
-        if any(t.name in carried and _joint_degree(rule, i) > 0 for i, t in enumerate(op.inputs)):
+        if id(op) in pooled and any(t.name in carried and _joint_degree(rule, i) > 0 for i, t in enumerate(op.inputs)):
             carried.add(op.output.name)
     why = ("a read of a depth stack at block l is its state over l (`depth_stack.EARLY_READS`): the row is the "
            "representative block's, the copies pooled over the blocks at least it")

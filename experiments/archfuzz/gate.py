@@ -183,42 +183,13 @@ def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Calla
     return Verdict(*counts, tuple(findings))
 
 
-@dataclass
-class Looks:
-    """One referee's measurements; the confirmation and scale-up stay None until read."""
-    pilot: Look
-    confirm: Look | None = None
-    scaled: Look | None = None
-
-
-def _donor(pilot: Mapping[Key, Check], keys: list[Key], earlier: list[Looks]) -> Looks | None:
-    """The earlier looks taken to hold this run's later looks: its suspects are all measured at init (before any
-    step) and their pilot checks equal the earlier run's exactly. Inferred, not verified: equal slopes and standard
-    errors on the same seeds are read as the same init and the same measurement."""
-    return next((looks for looks in earlier
-                 if all(k[1] != "delta" and looks.pilot.get(k) == pilot[k] for k in keys)), None)
-
-
 def referee(case, traced, derivation, rules, optimizer, *, band: float = BAND, first_seed: int = 0,
-            earlier: list[Looks] | None = None, look: Callable = measure) -> Verdict:
-    """`judge` a traced case under ``optimizer``'s ``rules``, each look measured (by ``look``) on its own seeds.
-    ``earlier``: the looks of the same module's other optimizers (`_donor`); this run's are appended."""
+             look: Callable = measure) -> Verdict:
+    """`judge` a traced case under ``optimizer``'s ``rules``, each look measured (by ``look``) on its own seeds. No
+    look is borrowed from another optimizer's run: each runs this optimizer's step and its deterministic checks
+    (`measure`), so equal init-time slopes are no evidence of one measurement."""
     def run(seeds: int, offset: int, scale: int = 1):
         return look(case, traced, derivation, rules, optimizer, seeds=seeds, first_seed=first_seed + offset,
                     scale=scale)
 
-    looks = Looks(run(PILOT, 0))
-    donor = _donor(looks.pilot, suspects(looks.pilot, band), earlier or [])
-
-    def confirm():
-        looks.confirm = donor.confirm if donor and donor.confirm else run(CONFIRM, PILOT)
-        return looks.confirm
-
-    def scaled():
-        looks.scaled = donor.scaled if donor and donor.scaled else run(CONFIRM, PILOT + CONFIRM, SCALE_UP)
-        return looks.scaled
-
-    verdict = judge(looks.pilot, confirm, scaled, band)
-    if earlier is not None:
-        earlier.append(looks)
-    return verdict
+    return judge(run(PILOT, 0), lambda: run(CONFIRM, PILOT), lambda: run(CONFIRM, PILOT + CONFIRM, SCALE_UP), band)

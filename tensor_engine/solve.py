@@ -1224,11 +1224,12 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
-                       zero: set[str], seen: dict) -> tuple[set[str], set[Tensor]]:
+                       zero: set[str], seen: dict, limit: Callable | None) -> tuple[set[str], set[Tensor]]:
     """`unattained_gradients` refined at the evaluated scales: a gradient (a tensor's, a parameter's) counts as
     attained only where its attained paths alone (`unattained_paths`' edges and uses left out) reach its whole value
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
-    upper bound. Incomparable envelopes read unattained (the conservative side)."""
+    upper bound. Incomparable envelopes read unattained (the conservative side). ``limit``: the limit both are compared
+    in, the one the rows are read in (`onset.init_reading`'s zero-init limit; None vanishes)."""
     weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
     _, _, edges, cut = unattained_paths(graph, ctx.assumptions, zero)
     if not edges and not cut:           # every path attained: nothing to refine
@@ -1240,6 +1241,8 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
         ctx.unsettle(f"attained gradients: {why}")
 
     def reaches(part, whole) -> bool:       # a representation mismatch of equal scales errs unattained
+        if limit is not None:
+            part, whole = (None if v is None else limit(v) for v in (part, whole))
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scratch, seen)
     params = {name for name, by in uses.items()
@@ -6775,16 +6778,16 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
 
 
 def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-                      factors: dict[str, Mono], unsettled: bool = False) -> Derivation:
+                      factors: dict[str, Mono], unsettled: bool = False, limit: Callable | None = None) -> Derivation:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
-    ``unsettled``."""
+    ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
     with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):    # the zero inits the scales hold
-        return _resolved(graph, scales, assumptions, factors, unsettled)
+        return _resolved(graph, scales, assumptions, factors, unsettled, limit)
 
 
 def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-              unsettled: bool) -> Derivation:
+              unsettled: bool, limit: Callable | None) -> Derivation:
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
@@ -6835,7 +6838,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     crossovers.update(_param_crossovers(graph, ctx))
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry,
-                              {n for n, p in graph.params.items() if p.zero_init}, seen)
+                              {n for n, p in graph.params.items() if p.zero_init}, seen, limit)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
