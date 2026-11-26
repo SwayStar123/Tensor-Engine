@@ -210,7 +210,7 @@ def _eval_Each(node, env) -> list:
 
 
 def _eval_Attr(node, env) -> list:
-    return _terms(attr(env.op, node.name, env.a))
+    return _terms(attr(env, node.name))
 
 
 def _eval_Unit(node, env) -> list:

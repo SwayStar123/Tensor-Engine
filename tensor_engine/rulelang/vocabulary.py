@@ -93,10 +93,10 @@ def earliest(op, t, a) -> bool:
     return a is not None and op.output.name in a.earliest and Graph.stream_of(t).name in a.earliest
 
 
-def attr(op, name: str, a):
-    """An op's attribute as the evaluation reads it: a stream op's ``depth`` (its stream's blocks so far) is O(1) at its
-    block's earliest layer."""
-    return ONE if name == "depth" and earliest(op, op.output, a) else op.attrs.get(name)
+def attr(env, name: str):
+    """The op's attribute as the evaluation reads it: a stream op's ``depth`` (its stream's blocks so far) is O(1) at
+    its block's earliest layer."""
+    return ONE if name == "depth" and earliest(env.op, env.op.output, env.a) else env.op.attrs.get(name)
 
 
 def _stack_depth(env):
