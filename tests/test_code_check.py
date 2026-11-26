@@ -31,6 +31,18 @@ class Primitive:
     def positional(self, op, /):
         return ()
 
+    def top(self, op):
+        '''Top: claims nothing.'''
+        return ()
+
+    def probed(self, op):
+        '''Probed: `check_probed`.'''
+        return False
+
+    def mentions(self, op):
+        '''A line not starting Top: or Probed: names neither.'''
+        return False
+
     def traced(self):
         return ()
 
@@ -593,7 +605,8 @@ def test_numeric_in_derivation_names_the_path_from_the_rule_method():
 def test_constant_hooks_are_public_op_methods_of_primitive_with_a_constant_body():
     sources = {p: code_check.Source(p, textwrap.dedent(t)) for p, t in SUPPORT.items()}
     hooks = [v.scope for v in code_check.check(sources) if v.rule == "constant-hook"]
-    assert hooks == ["Primitive.hook", "Primitive.positional"]     # not `forward`, `traced` (self only), `run`
+    assert hooks == ["Primitive.hook", "Primitive.positional", "Primitive.mentions"]  # not `top`, `probed`, `forward`,
+    # `traced` (self only), `run`
 
 
 @pytest.mark.parametrize("variant", ["package", "standalone", "async", "tests"])

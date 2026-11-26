@@ -28,6 +28,9 @@ class Stream(Primitive):
     def position_map(self, op):
         return POSITION_WISE
 
+    def earliest_gradient(self, op, g, reads):
+        return None         # a residual stream: each block adds into it
+
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:
         """Start a residual stream that runs through ``depth`` repeated blocks (e.g. ``Mono.of(depth=1)``).

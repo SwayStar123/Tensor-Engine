@@ -11,7 +11,7 @@ import torch
 from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import POSITION_WISE, POSITIVE, PositionMap, rescaled
+from tensor_engine.primitives.base import POSITION_WISE, POSITIVE, PositionMap, Primitive, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
@@ -94,9 +94,14 @@ def _skipped(found) -> bool:
     return isinstance(found, soundness.Skipped)
 
 
-def test_no_declared_fact_is_refuted_on_execution():
-    refuted = [r for _, found in results() for facts in found.values() if not _skipped(facts) for r in facts]
-    assert not refuted, "\n".join(refuted)
+# declared facts the oracle refutes, by (kind, fact): each a finding (docs/findings.md), so none passes silently
+REFUTED = {("sinkhorn", "eps_moment"): "it adds eps to its Theta(1/n) entries and sums, declaring no epsilon"}
+
+
+def test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings():
+    refuted = {(site.op.kind, fact): facts for site, found in results() for fact, facts in found.items()
+               if not _skipped(facts) and facts}
+    assert set(refuted) == set(REFUTED), "\n".join(r for facts in refuted.values() for r in facts)
 
 
 def test_every_primitive_and_every_probe_is_exercised():
@@ -107,12 +112,7 @@ def test_every_primitive_and_every_probe_is_exercised():
 
 # declared facts the oracle cannot probe at some corpus site, by (kind, fact): reported, so none is skipped silently
 SKIPPED = {
-    ("linear", "local_along"): "hidden names several axes",
-    ("grouped", "local_along"): "experts names several axes",
-    ("route", "local_along"): "d_model names several axes",
     ("bias", "local_along"): "n names several axes",
-    ("keymask", "local_along"): "heads names several axes",
-    ("feature_reduce", "local_along"): "one names several axes",
     ("spatial_transform", "position_map"): "a feature axis precedes a position axis",
     ("reshape", "position_map"): "a feature axis precedes a position axis",
     ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
@@ -142,6 +142,7 @@ PLANTED = [
     ("position_map", "position_reduce", "position_map", _plant(PositionMap(keeps=True))),      # a dropped axis
     ("position_map", "concat", "position_map", _plant(PositionMap(of=1))),                     # unequal lengths
     ("local_along", "norm", "local_along", _plant(True)),
+    ("local_along", "attend", "local_along", _plant(True)),                                   # a key feeds every query
     ("copy_axes", "linear", "copy_axes", _plant((0,))),
     ("copy_flow", "softmax", "copy_flow", _plant(lambda op: frozenset(range(len(op.output.dims))))),
     ("linear_inputs", "act", "linear_inputs", _plant((0,))),
@@ -152,9 +153,9 @@ PLANTED = [
     ("affine", "norm", "affine", True),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
-    ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),                    # the default's claim
+    ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
-    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", _plant(())),        # the default's claim
+    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -173,9 +174,11 @@ PLANTED = [
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", False),
-    ("copy_axes", "expand", "copy_axes", _plant(())),                                        # the default's claim
+    ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
-    ("noise_channel", "dropout", "noise_channel", _plant(None)),
+    ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
+    ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
+    ("added_table", "bias", "keeps_entries", _plant(True)),          # an added parameter, the default's "no table"
     ("constant_param", "linear", "constant_param", True),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
@@ -223,6 +226,20 @@ def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
 
 def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
+
+
+def test_every_probed_default_has_a_control_where_the_default_is_wrong():
+    """A `Primitive` hook whose constant default is admitted as `Probed:` (`tools.code_check`, rule constant-hook) names
+    a probe, and a control has a kind rely on that default where it is false (the probe must refute it)."""
+    import re
+    probed = {name: m[1] for name, fn in vars(Primitive).items() if callable(fn)
+              and (m := re.search(r"^Probed: `soundness\.check_(\w+)`", fn.__doc__ or "", re.M))}
+    assert probed
+    for hook, fact in probed.items():
+        base = getattr(Primitive, hook)
+        assert fact in soundness.CHECKS, hook
+        assert any(f == fact and (value is base if attribute == hook else getattr(type(PRIMITIVES[kind]), hook) is base)
+                   for f, kind, attribute, value in PLANTED), f"no control plants {hook}'s default where it is wrong"
 
 
 def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):

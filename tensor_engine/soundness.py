@@ -19,6 +19,7 @@ from .errors import DerivationError
 from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
+from .exponents import ONE
 from .primitives.base import NONNEGATIVE, PARAM, entry_floor
 from .uniform_value import DTYPES, Uniform
 
@@ -231,13 +232,15 @@ def check_position_map(site: Site):
 
 
 def check_local_along(site: Site):
-    """`Primitive.local_along` True: an input entry at coordinate c of a dim moves only output entries at c."""
+    """`Primitive.local_along` True: an input entry at coordinate c of a dim moves only output entries at c, and (an
+    entry at the first position) a fixed window of positions: never every one of a position axis it does not broadcast
+    over, of more than two."""
     prim, op, out, found = of(site.op), site.op, site.run(), []
-    g, checked = torch.Generator().manual_seed(3), False
+    g, checked, p = torch.Generator().manual_seed(3), False, positions(site.op.output, out)
     for i in site.free:
         for dim in dict.fromkeys(op.output.dims):
             ins, outs = op.inputs[i].dims, op.output.dims
-            if prim.local_along(op, dim, i) is not True:
+            if dim not in ins or prim.local_along(op, dim, i) is not True:
                 continue
             if ins.count(dim) != 1 or outs.count(dim) != 1:
                 return Skipped(f"{dim.name} names several axes")
@@ -246,14 +249,20 @@ def check_local_along(site: Site):
             a_in, a_out = feature_axis(op.inputs[i], x, ins.index(dim)), feature_axis(op.output, out, outs.index(dim))
             for _ in range(DRAWS):
                 k = int(torch.randint(x.numel(), (1,), generator=g))
-                index = np.unravel_index(k, tuple(x.shape))
+                kept = [a for a in range(min(p or 0, positions(op.inputs[i], x) or 0)) if x.shape[a] > 1]
+                index = tuple(0 if a in kept else int(n) for a, n in enumerate(np.unravel_index(k, tuple(x.shape))))
                 bumped = x.clone()
                 bumped[index] += 1.0 + abs(bumped[index].item())
                 xs, w = site.with_slot(i, bumped)
-                coords = moved(site.run(xs, w), out).nonzero()[:, a_out]
+                hit = moved(site.run(xs, w), out).nonzero()
+                coords = hit[:, a_out]
                 if (coords != int(index[a_in])).any():
                     found.append(refute(site, "local_along", f"input {i} at {dim.name}={index[a_in]} moves output "
                                                              f"{dim.name}={sorted(set(coords.tolist()))[:4]}"))
+                every = [a for a in kept if out.shape[a] > 2 and len(set(hit[:, a].tolist())) == out.shape[a]]
+                if every:
+                    found.append(refute(site, "local_along", f"input {i} at position {index[:p]} moves every "
+                                                             f"position of output axis {every[0]}"))
     return found if checked else None
 
 
@@ -798,6 +807,35 @@ def check_changes(site: Site):
 
 
 # ----- the defaults' own claims ---------------------------------------------------------------------------------------
+def check_eps_moment(site: Site):
+    """`Primitive.eps_moment` None (the default's claim: the op adds no fixed epsilon): its output does not move with
+    its own numeric ``eps`` attribute."""
+    op = site.op
+    eps = op.attrs.get("eps")
+    if not isinstance(eps, (int, float)) or eps == 0 or of(op).eps_moment(op, [ONE] * len(op.inputs)) is not None:
+        return None
+    out = site.run()
+    op.attrs["eps"] = max(10 * eps, 0.1)
+    try:
+        bumped = site.run()
+    finally:
+        op.attrs["eps"] = eps
+    return [] if _finite_same(out, bumped) else [refute(site, "eps_moment", f"its output moves with its eps {eps}, "
+                                                                           "undeclared")]
+
+
+def check_added_table(site: Site):
+    """`Primitive.added_table` None, read of an op keeping entries in place (`keeps_entries`; the default's claim: it
+    adds no table): at zero inputs and a moved parameter its entries are one constant."""
+    op = site.op
+    if not of(op).keeps_entries(op) or of(op).added_table(op) is not None:
+        return None
+    w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(21))
+    out = site.run(tuple(torch.zeros_like(x) if i in site.free else x for i, x in enumerate(site.xs)), w)
+    return [] if same(out, out.flatten()[:1].expand_as(out.flatten()).reshape(out.shape)) else [
+        refute(site, "added_table", "at zero inputs its entries differ, an added table undeclared")]
+
+
 def check_noise_channel(site: Site):
     """`Primitive.noise_channel` None (deterministic): the output does not depend on the random state."""
     if of(site.op).noise_channel(site.op) is not None:
@@ -900,7 +938,7 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_fixed_radius,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
-    check_noise_channel, check_constant_param)}
+    check_noise_channel, check_constant_param, check_eps_moment, check_added_table)}
 
 
 def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:

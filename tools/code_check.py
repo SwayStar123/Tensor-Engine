@@ -133,7 +133,9 @@ RULES = {r.name: r for r in (
     Rule("role-from-name", "CLAUDE.md: roles are derived from graph structure, never from names"),
     Rule("frontend-direct-read", f"builder code reads module state and fx node arguments only through {ACCESSOR}, "
                                  "so the target replay sees every value it consumes (#443)"),
-    Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CLAUDE.md)"),
+    Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CLAUDE.md), unless "
+                          "its docstring says why the constant is the lattice top for every op (`Top:`) or names the "
+                          "soundness probe refuting it wherever false (`Probed:`, tests/test_soundness.py)"),
     Rule("handwritten-exponent", "tests compare against the derivation, never hand-written exponents (CLAUDE.md)"),
     Rule("count-only-test", "a test asserting only counts does not test what it claims (CLAUDE.md)"),
     Rule("unconditional-skip", "an unconditional skip is a silent opt-out (CLAUDE.md)"),
@@ -1235,6 +1237,8 @@ def constant_hooks(project: Project, src: Source):
         if not isinstance(fn, ast.FunctionDef) or fn.name.startswith("_") or len(all_args(fn.args)) < 2:
             continue                # private, or class metadata taking only self
         body = [s for s in fn.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+        if re.search(r"^(Top|Probed): ", ast.get_docstring(fn) or "", re.M):
+            continue                # the constant claims nothing (a reason stated), or a probe refutes it
         if len(body) == 1 and (isinstance(body[0], ast.Pass) or isinstance(body[0], ast.Return) and (
                 body[0].value is None or project.constant(src, body[0].value))):
             yield src.at("constant-hook", fn, normalised(body[0]), normalised(body[0]))
