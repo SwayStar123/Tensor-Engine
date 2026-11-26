@@ -1,0 +1,1168 @@
+472b5ce8e196bac4458d1ff44747bd73f6e38e65
+Thu Nov 26 12:48:52 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [3363 items]
+
+........................................................................ [  2%]
+............................EE.E.EEEEE....................EE............ [  4%]
+.................................................................F...... [  6%]
+........................................................................ [  8%]
+............F........................................................... [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+......................................................................FF [ 27%]
+F.F..................................................................... [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................FF...F....F..... [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+...................x.................................................... [ 85%]
+..............F....F.................................................... [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+...................................................                      [100%]
+==================================== ERRORS ====================================
+_ ERROR at setup of test_make_arm_builds_the_groups_from_the_parameters_on_the_device[sp] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_make_arm_builds_the_groups_from_the_parameters_on_the_device[mup] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_make_arm_builds_the_groups_from_the_parameters_on_the_device[engine] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_a_single_run_writes_the_cpu_sweeps_record_through_the_same_train _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_main_runs_a_config_file_as_dumped_and_compares_protocols_as_parsed_json _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_a_stopped_slot_requeues_and_the_rerun_skips_finished_runs _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_every_job_carries_the_pinned_tree_and_the_workers_check_refuses_another _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_a_run_refuses_another_engine_tree_other_protocols_and_a_changed_protocol_file _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_the_requeue_gate_is_met_by_a_stopped_slot_and_its_rerun_on_the_cpu _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+_ ERROR at setup of test_a_probe_measures_a_step_and_logs_it_without_writing_a_run_file _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def toy():
+        """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+        slow-marked)."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ht, "engine_bases", toy_bases)
+>           return ht.derive_engine(TOY)
+                   ^^^^^^^^^^^^^^^^^^^^^
+
+tests/experiment_helpers.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/hdit_transfer.py:289: in derive_engine
+    refused = refusals(p, Setup(traced, derivation.factors, rules))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+experiments/hdit_transfer.py:311: in refusals
+    engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+experiments/hdit_transfer.py:374: in engine_groups
+    traced.init_(net, rules, scale)
+/usr/local/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1084: in init_
+    plan = self.init_plan(model, rules, scale, init_law)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1115: in init_plan
+    built, ratios = self._check_built_at(model, scale, frozenset())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7f3381b3ea80>, bases={'width_outer': 32, 'width_mid': 64}, base_in...e_affine', (True, True, True, True, True), None), ('out_norm.eps', (None, None, None, None, None), None)), unscaled=())
+model = HDiT(
+  (patch_in): TokenMerge(
+    (proj): Linear(in_features=12, out_features=32, bias=False)
+  )
+  (fourier): Fouri...ementwise_affine=True)
+  (patch_out): TokenSplit(
+    (proj): Linear(in_features=32, out_features=12, bias=False)
+  )
+)
+scale = {'width_outer': 32, 'width_mid': 64}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+>           raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+E           tensor_engine.errors.FrontendError: the target has tensors on the meta device, where its forward cannot run and its entries cannot be verified: set it up where it holds its tensors
+
+tensor_engine/frontend.py:893: FrontendError
+=================================== FAILURES ===================================
+___ test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd] ____
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+        """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+        per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+        gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+        d = derive_for(scalar_gate(), optimizer)
+        rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+        found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+>       assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+E       AssertionError: assert {('grad', 'W_... 'scalar', 2)} <= {('grad', 'W_... 'W_gate', 2)}
+E         
+E         Extra items in the left set:
+E         ('grad', 'gate', 2)
+E         ('grad', 'W_gate', 2)
+E         ('grad', 'scalar', 2)
+
+tests/test_tp_reference.py:827: AssertionError
+_____________ test_every_test_file_has_a_positive_recorded_weight ______________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_test_file_has_a_positive_recorded_weight():
+        """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+        times = json.loads(FILE_TIMES.read_text())
+        unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+>       assert unweighed == [], f"no recorded weight: {unweighed}"
+E       AssertionError: no recorded weight: ['tests/test_frontend_postnorm.py', 'tests/test_identity_streams.py', 'tests/test_roundoff.py', 'tests/test_stream_map.py', 'tests/test_stream_map_decay.py', 'tests/test_stream_map_premises.py']
+E       assert ['tests/test_..._premises.py'] == []
+E         
+E         Left contains 6 more items, first extra item: 'tests/test_frontend_postnorm.py'
+E         Use -v to get more diff
+
+tests/test_shard.py:135: AssertionError
+_ test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+replica_tier = 'full'
+
+    def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles(replica_tier):
+>       llama = _llama()
+                ^^^^^^^^
+
+tests/test_frontier_replicas_deepseek_v41_adam.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontier_replicas_deepseek_v41_adam.py:26: in _llama
+    return trace(lambda width: Llama(width, block_size=8),
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7f3382b1dd10>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_________ test_non_corresponding_parameter_groups_have_different_roles _________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+replica_tier = 'full'
+
+    def test_non_corresponding_parameter_groups_have_different_roles(replica_tier):
+>       llama = parameter_roles(_llama().graph)
+                                ^^^^^^^^
+
+tests/test_frontier_replicas_deepseek_v41_adam.py:143: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontier_replicas_deepseek_v41_adam.py:26: in _llama
+    return trace(lambda width: Llama(width, block_size=8),
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7f3382ab0a50>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_ test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+replica_tier = 'full'
+
+    def test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors(replica_tier):
+>       llama = _llama()
+                ^^^^^^^^
+
+tests/test_frontier_replicas_deepseek_v41_adam.py:158: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontier_replicas_deepseek_v41_adam.py:26: in _llama
+    return trace(lambda width: Llama(width, block_size=8),
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7f3382ab0cd0>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_ test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+replica_tier = 'full'
+
+    def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate(replica_tier):
+>       llama = _llama()
+                ^^^^^^^^
+
+tests/test_frontier_replicas_deepseek_v41_adam.py:188: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontier_replicas_deepseek_v41_adam.py:26: in _llama
+    return trace(lambda width: Llama(width, block_size=8),
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7f3382ab1950>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_ test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step[1] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+steps = 1
+
+    @pytest.mark.parametrize("steps", [1, 2])
+    def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step(steps):
+        """`test_conformance`'s frozen stream input, on a module: the stream row pools every block's input, so at one block
+        it is the literal start alone, which no stepped parameter computes: exactly zero at every step, its delta row left
+        unchecked with why and out of the fit, every expected row measured."""
+>       derivation, rules, (data, executed, unchecked, _) = _stream_start_run(FrozenEmbeddingPreNormStack, (1, 2, 4), steps)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: too many values to unpack (expected 4)
+
+tests/test_module_conformance.py:1835: ValueError
+_ test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step[2] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+steps = 2
+
+    @pytest.mark.parametrize("steps", [1, 2])
+    def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step(steps):
+        """`test_conformance`'s frozen stream input, on a module: the stream row pools every block's input, so at one block
+        it is the literal start alone, which no stepped parameter computes: exactly zero at every step, its delta row left
+        unchecked with why and out of the fit, every expected row measured."""
+>       derivation, rules, (data, executed, unchecked, _) = _stream_start_run(FrozenEmbeddingPreNormStack, (1, 2, 4), steps)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: too many values to unpack (expected 4)
+
+tests/test_module_conformance.py:1835: ValueError
+_ test_a_stream_start_still_at_the_first_step_is_its_one_block_rows_exact_zero_at_one_step _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_stream_start_still_at_the_first_step_is_its_one_block_rows_exact_zero_at_one_step():
+>       data, _, unchecked, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 1)[2]
+        ^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: too many values to unpack (expected 4)
+
+tests/test_module_conformance.py:1859: ValueError
+_ test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two():
+>       data, _, unchecked, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 2)[2]
+        ^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: too many values to unpack (expected 4)
+
+tests/test_module_conformance.py:1865: ValueError
+_______________________ test_tensor_repeats_are_refused ________________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_tensor_repeats_are_refused():
+        def body(m, q, k):
+            heads = q.view(2, 5, 2, m.width // 2)
+            return heads.repeat_interleave(torch.tensor([1, 3]), dim=2).flatten(2)
+    
+        with pytest.raises(FrontendError, match="tensor of repeats"):
+>           _trace(body, check=False)
+
+tests/test_frontend_refusals.py:89: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontend_refusals.py:33: in _trace
+    return trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7f94be215950>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+____________ test_a_one_entry_tensor_of_repeats_traces_as_its_count ____________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_one_entry_tensor_of_repeats_traces_as_its_count():
+        def body(m, q, k, repeats):
+            heads = q.view(2, 5, 2, m.width // 2)
+            return heads.repeat_interleave(repeats, dim=2).flatten(2)
+    
+>       traced = _trace(lambda m, q, k: body(m, q, k, torch.tensor([3])))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_frontend_refusals.py:97: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_frontend_refusals.py:33: in _trace
+    return trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7f94bc3dec10>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+=============================== warnings summary ===============================
+tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+tests/test_normalized_stream_attention.py::test_token_tangent_projection
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
+  /home/user/Tensor-Engine/tests/test_position_means.py:82: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/fx/interpreter.py:377: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return target(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:2243: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    result = func(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/_dynamo/utils.py:4415: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return node.target(*args, **kwargs)  # type: ignore[operator]
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.1696:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.1701:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.1706:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 2
+=========================== short test summary info ============================
+FAILED tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]
+FAILED tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight
+FAILED tests/test_frontier_replicas_deepseek_v41_adam.py::test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles
+FAILED tests/test_frontier_replicas_deepseek_v41_adam.py::test_non_corresponding_parameter_groups_have_different_roles
+FAILED tests/test_frontier_replicas_deepseek_v41_adam.py::test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors
+FAILED tests/test_frontier_replicas_deepseek_v41_adam.py::test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate
+FAILED tests/test_module_conformance.py::test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step[1]
+FAILED tests/test_module_conformance.py::test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step[2]
+FAILED tests/test_module_conformance.py::test_a_stream_start_still_at_the_first_step_is_its_one_block_rows_exact_zero_at_one_step
+FAILED tests/test_module_conformance.py::test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two
+FAILED tests/test_frontend_refusals.py::test_tensor_repeats_are_refused - Att...
+FAILED tests/test_frontend_refusals.py::test_a_one_entry_tensor_of_repeats_traces_as_its_count
+ERROR tests/test_hdit_jupiter.py::test_make_arm_builds_the_groups_from_the_parameters_on_the_device[sp]
+ERROR tests/test_hdit_jupiter.py::test_make_arm_builds_the_groups_from_the_parameters_on_the_device[mup]
+ERROR tests/test_hdit_jupiter.py::test_make_arm_builds_the_groups_from_the_parameters_on_the_device[engine]
+ERROR tests/test_hdit_jupiter.py::test_a_single_run_writes_the_cpu_sweeps_record_through_the_same_train
+ERROR tests/test_hdit_jupiter.py::test_main_runs_a_config_file_as_dumped_and_compares_protocols_as_parsed_json
+ERROR tests/test_hdit_jupiter.py::test_a_stopped_slot_requeues_and_the_rerun_skips_finished_runs
+ERROR tests/test_hdit_jupiter.py::test_every_job_carries_the_pinned_tree_and_the_workers_check_refuses_another
+ERROR tests/test_hdit_jupiter.py::test_a_run_refuses_another_engine_tree_other_protocols_and_a_changed_protocol_file
+ERROR tests/test_hdit_jupiter.py::test_the_requeue_gate_is_met_by_a_stopped_slot_and_its_rerun_on_the_cpu
+ERROR tests/test_hdit_jupiter.py::test_a_probe_measures_a_step_and_logs_it_without_writing_a_run_file
+= 12 failed, 3340 passed, 1 xfailed, 11 warnings, 10 errors in 3048.10s (0:50:48) =
+EXIT=1
+Thu Nov 26 13:40:18 UTC 2026
