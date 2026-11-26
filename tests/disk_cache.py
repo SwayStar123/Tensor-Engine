@@ -115,7 +115,8 @@ def payload(name: str, builder: str, args: tuple = (), sources=None, env=None) -
     """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args``, ``env``
     and the ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It
     runs in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory.
-    ``env``: variables set in that interpreter over the caller's (a numerical configuration), which then builds even
+    ``env``: variables set in that interpreter over the caller's, None unsetting one (a numerical configuration),
+    which then builds even
     without a root (every call rebuilds without one). In a
     test run, only a test that requests the build declaring ``name`` reads it."""
     check_declared(name)
@@ -133,6 +134,12 @@ def payload(name: str, builder: str, args: tuple = (), sources=None, env=None) -
         with tempfile.TemporaryDirectory() as root:
             return bytes(_entry(Path(root), name, key, builder, args, sources, env))
     return _entry(ROOT, name, key, builder, args, sources, env)
+
+
+def _with(base: dict, env: dict) -> dict:
+    """``base`` with ``env``'s variables set, and those it maps to None unset."""
+    return {**{name: value for name, value in base.items() if name not in env},
+            **{name: value for name, value in env.items() if value is not None}}
 
 
 def _entry(root: Path, name: str, key: str, builder: str, args: tuple, sources: list, env: dict) -> memoryview | bytes:
@@ -154,7 +161,8 @@ def _entry(root: Path, name: str, key: str, builder: str, args: tuple, sources: 
                 done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
                                        builder, json.dumps(args), temp], cwd=REPO,
                                       stderr=subprocess.PIPE, text=True,
-                                      env=child_env(DISK_CACHE_ROOT=str(root), DISK_CACHE_SOURCES=str(listing), **env))
+                                      env=_with(child_env(DISK_CACHE_ROOT=str(root), DISK_CACHE_SOURCES=str(listing)),
+                                                env))
                 if done.returncode:
                     raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)

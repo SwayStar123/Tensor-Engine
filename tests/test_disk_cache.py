@@ -98,8 +98,9 @@ def _environment(name):
 
 
 def test_a_build_runs_in_its_env_which_keys_its_entry(root, monkeypatch):
-    """``env`` is set in the build's process over the caller's and keys its entry; with one, a build runs in its own
-    process even without a root (the caller's environment lacks the variable); it cannot set the cache's own."""
+    """``env`` is set in the build's process over the caller's (None unsets the caller's) and keys its entry; with
+    one, a build runs in its own process even without a root (the caller's environment lacks the variable); it cannot
+    set the cache's own."""
     builder, keyed = f"{__name__}:_environment", [*disk_cache.default_sources(), Path(__file__)]
 
     def build(value):
@@ -108,6 +109,8 @@ def test_a_build_runs_in_its_env_which_keys_its_entry(root, monkeypatch):
     monkeypatch.setenv("TE_PROBE", "caller")       # the build's env wins over the caller's
     assert [build("a"), build("b"), build("a")] == [b"a", b"b", b"a"]
     assert len(list((root / "disk_cache").glob("n-*.bin"))) == 2
+    unset = bytes(disk_cache.payload("n", builder, ("TE_PROBE",), keyed, {"TE_PROBE": None}))
+    assert unset == b"" and len(list((root / "disk_cache").glob("n-*.bin"))) == 3      # unset, and keyed so
     monkeypatch.delenv("TE_PROBE")
     monkeypatch.setattr(disk_cache, "ROOT", None)
     assert build("c") == b"c"

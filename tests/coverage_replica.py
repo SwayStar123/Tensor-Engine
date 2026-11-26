@@ -14,10 +14,14 @@ from tests.disk_cache import default_sources, payload
 
 DEPTH = {"depth": (2, 4, 8)}     # the stacks held at 2 blocks while width is measured
 # the measurement's numerical configuration, set in its build process, checked there and keyed with the CPU
-# capability (the package versions are in the source key): thread counts, MKL's code path and threading layer,
-# OpenBLAS's core type and oneDNN's instruction set fix its float reductions whichever process or machine builds it
-NUMERICS = {"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "4", "MKL_CBWR": "COMPATIBLE",
-            "MKL_THREADING_LAYER": "GNU", "OPENBLAS_CORETYPE": "HASWELL", "ONEDNN_MAX_CPU_ISA": "AVX2"}
+# capability (the package versions are in the source key): thread counts and limits, MKL's code path and threading
+# layer, OpenBLAS's core type and oneDNN's instruction set fix its float reductions whichever process or machine builds
+# it; every other inherited variable of these libraries (`THREADING`) is unset in the build and keyed as unset
+NUMERICS = {"OMP_NUM_THREADS": "4", "OMP_THREAD_LIMIT": "4", "OMP_DYNAMIC": "FALSE", "MKL_NUM_THREADS": "4",
+            "MKL_DOMAIN_NUM_THREADS": "MKL_DOMAIN_ALL=4", "MKL_DYNAMIC": "FALSE", "OPENBLAS_NUM_THREADS": "4",
+            "MKL_CBWR": "COMPATIBLE", "MKL_THREADING_LAYER": "GNU", "OPENBLAS_CORETYPE": "HASWELL",
+            "ONEDNN_MAX_CPU_ISA": "AVX2"}
+THREADING = ("OMP_", "GOMP_", "KMP_", "MKL_", "OPENBLAS_", "GOTO_", "ONEDNN_", "DNNL_")
 
 
 def _example(model):
@@ -41,7 +45,7 @@ def build_conformance(capability: str) -> bytes:
     from experiments.models.frontier import REPLICAS
     torch.set_num_interop_threads(1)
     found = (torch.backends.cpu.get_cpu_capability(), torch.get_num_threads(), torch.backends.mkldnn.enabled,
-             {name: os.environ.get(name) for name in NUMERICS})
+             {name: value for name, value in os.environ.items() if name.startswith(THREADING)})
     if found != (capability, int(NUMERICS["OMP_NUM_THREADS"]), True, NUMERICS):
         raise RuntimeError(f"the build runs on {found}, not on its keyed configuration")
     traced, derivation, rules = derived()
@@ -51,8 +55,9 @@ def build_conformance(capability: str) -> bytes:
 
 def _payload():
     sources = [*default_sources(), *(REPO / "experiments").rglob("*.py")]  # test-select: the builder's key
+    inherited = {name: None for name in os.environ if name.startswith(THREADING) and name not in NUMERICS}
     return payload("replica-conformance", "tests.coverage_replica:build_conformance",
-                   (torch.backends.cpu.get_cpu_capability(),), sources, NUMERICS)
+                   (torch.backends.cpu.get_cpu_capability(),), sources, {**NUMERICS, **inherited})
 
 
 def prebuild() -> None:
