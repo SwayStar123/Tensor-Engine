@@ -1,17 +1,22 @@
 """Run a merge train's test shards on cloud VMs and collect their results.
 
-    python tools/shard_run.py prompts --shards K --tier {fast,full} --ref BRANCH [--sha SHA]   # one prompt per VM
-    python tools/shard_run.py run I/K --tier T [--store DIR]                    # on a shard VM: run, report, upload
-    python tools/shard_run.py collect --sha SHA --tier T --shards K [--base BASE_SHA] [--write-times]
-    python tools/shard_run.py rerun --sha SHA --tier T --shards K [--at BASE_REF]   # the failed ids, here or on a base
+    python tools/shard_run.py prompts --shards K --tier {fast,full} --ref BRANCH [--sha SHA]   # mints the invocation
+    python tools/shard_run.py run I/K --tier T --invocation ID [--store DIR]    # on a shard VM: run, report, upload
+    python tools/shard_run.py collect --sha SHA --tier T --shards K --invocation ID [--base BASE_SHA BASE_ID] [--write-times]
+    python tools/shard_run.py rerun --sha SHA --tier T --shards K --invocation ID [--at BASE_REF]
 
 Merge-train bars: (a) every failure passes on rerun or fails identically on master (`rerun --at BASE_REF`); (b) the
-failed and affected tests pass on rerun (`rerun`: "passed on rerun (flaky in the shard)" or "failed again").
-Results go to the lean-cache bucket (R2_* variables) under `shard-runs/<sha>/<tier>/`, or under `--store DIR`.
-"Same on base" compares the JUnit failure message text. Failure messages are compared after normalising object addresses (` at 0x...`) and the run's basetemp and checkout
-roots only: float noise and other paths are not normalised. The fast tier runs without `--write-file-times` (conftest
-refuses it with `-m`), so it records no table rows. The full tier's collecting checkout must collect the same set as
-the shards (Lean installed: `TE_REQUIRE_LEAN=1` makes a missing `lake` abort the collection).
+failed and affected tests pass on rerun (`rerun`). Affected: every test collected in a failed id's file.
+Results go to the lean-cache bucket (R2_* variables) under `shard-runs/<sha>/<tier>/<invocation>/`, or under
+`--store DIR`; `collect` and `rerun` read one invocation only.
+A shard is complete when each collected id has exactly one JUnit outcome (pytest's call failure plus teardown error
+counts once) and it skips only ids listed in tests/expected_skips.txt.
+A failure's identity is its phase and crash line (`file:line: Type`, the last of its JUnit traceback) after normalising
+object addresses (` at 0x...`), the run's basetemp and checkout root; a failure without a crash line matches nothing.
+The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
+`-n 4` and refuse a machine of fewer cores. The fast tier runs without `--write-file-times` (conftest refuses it with
+`-m`), so it records no table rows. The full tier's collecting checkout must collect the same set as the shards (Lean
+installed: `TE_REQUIRE_LEAN=1` makes a missing `lake` abort the collection).
 """
 import argparse
 import json
@@ -20,6 +25,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import uuid
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime, timezone
@@ -30,11 +36,15 @@ sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
 from tests.conftest import WRITTEN, merged_shards, parse_shard  # noqa: E402
 TABLES = ("tests/file_times.json", "tests/file_memory.json")
 EXPECTED = "tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden"
+GOLDEN_MISMATCH = "Failed: execution.txt dump differs from its golden"   # EXPECTED's one excused failure
+EXPECTED_SKIPS = ROOT / "tests/expected_skips.txt"
 FAST = ["-m", "not slow and not lean"]
+WORKERS = 4             # the documented `-n 4`, so numerical-library threading matches
 SUMMARY = re.compile(r"^=+ (.+ in [\d.]+s.*?) =+$", re.M)
 LEAN_SKIPS = re.compile(r"^lean skips: \d+$", re.M)
 ADDRESS = re.compile(r" at 0x[0-9a-fA-F]+")
-SERIAL_LIMIT = 8        # more failed ids than this rerun on all cores
+CRASH = re.compile(r"^\S.*:\d+: \w+$", re.M)     # a traceback entry's `file:line: Type` line
+SERIAL_LIMIT = 8        # more affected ids than this rerun on WORKERS workers
 MARKER = Path("/tmp/shard_run.done")     # `run` writes its exit code here when it ends
 LOG = "/tmp/shard_run.log"
 TAIL = 3000             # characters of output kept when a run leaves no junit
@@ -80,8 +90,12 @@ def open_store(directory):
     return DirStore(directory) if directory else BucketStore()
 
 
-def result_key(sha, tier, index, count):
-    return f"shard-runs/{sha}/{tier}/{index}-of-{count}.json"
+def run_prefix(sha, tier, invocation):
+    return f"shard-runs/{sha}/{tier}/{invocation}/"
+
+
+def result_key(sha, tier, invocation, index, count):
+    return f"{run_prefix(sha, tier, invocation)}{index}-of-{count}.json"
 
 
 def git(*args, cwd=None):
@@ -90,6 +104,17 @@ def git(*args, cwd=None):
 
 def markers(tier):
     return FAST if tier == "fast" else []
+
+
+def require_cores():
+    if (cores := os.cpu_count()) < WORKERS:
+        sys.exit(f"refusing to run: this machine has {cores} cores, the documented run is `-n {WORKERS}`")
+
+
+def expected_skips():
+    """The node ids a run may skip: tests/expected_skips.txt without its comments."""
+    lines = (line.partition("#")[0].strip() for line in EXPECTED_SKIPS.read_text().splitlines())
+    return {line for line in lines if line}
 
 
 def environment(tier, cwd=ROOT):
@@ -109,6 +134,10 @@ def collected_ids(tier, shard=None, cwd=ROOT):
     return [line for line in listed.splitlines() if line.startswith("tests/") and "::" in line]
 
 
+def file_of(nodeid):
+    return nodeid.split("::", 1)[0]
+
+
 def junit_key(nodeid):
     """The (classname, name) JUnit gives a node id."""
     head, bracket, params = nodeid.partition("[")
@@ -117,23 +146,43 @@ def junit_key(nodeid):
     return classname, rest[-1] + bracket + params
 
 
-def parse_junit(path, ids, lenient=False):
-    """(failures: id -> message, ran ids) of a JUnit file; a testcase of no id raises ValueError,
-    or is skipped when ``lenient`` (a rerun that had to run whole test functions)."""
+def testcase(case):
+    """A JUnit testcase's outcome; a failure's phase, message and crash (its last `file:line: Type` line, or None)."""
+    for tag in ("failure", "error", "skipped"):
+        if (child := case.find(tag)) is not None:
+            break
+    else:
+        return {"outcome": "passed"}
+    message = child.get("message", "")
+    if tag == "skipped":
+        return {"outcome": "xfailed" if child.get("type") == "pytest.xfail" else "skipped", "message": message}
+    phase = "call" if tag == "failure" else "teardown" if message.startswith("failed on teardown") else "setup"
+    crashes = CRASH.findall(child.text or "")
+    return {"outcome": "failed", "phase": phase, "message": message, "crash": crashes[-1] if crashes else None}
+
+
+def parse_junit(path, ids):
+    """Id -> its JUnit testcases (`testcase`); a testcase of no id raises ValueError."""
     by_key = {junit_key(nodeid): nodeid for nodeid in ids}
-    failures, ran = {}, set()
+    records = {}
     for case in ET.parse(path).getroot().iter("testcase"):
-        key = (case.get("classname"), case.get("name"))
-        if key not in by_key and lenient:
-            continue
-        if key not in by_key:
+        if (key := (case.get("classname"), case.get("name"))) not in by_key:
             raise ValueError(f"JUnit testcase {key} is none of the collected ids (a collection error?)")
-        nodeid = by_key[key]
-        ran.add(nodeid)
-        bad = case.find("failure") if case.find("failure") is not None else case.find("error")
-        if bad is not None and nodeid not in failures:
-            failures[nodeid] = bad.get("message", "")
-    return failures, ran
+        records.setdefault(by_key[key], []).append(testcase(case))
+    return records
+
+
+def outcomes(records):
+    """(failures, skipped ids, repeated ids) of `parse_junit` records: an id has one testcase, or two for a call
+    failure and then its teardown error (pytest's one double report)."""
+    failures, skipped, repeated = [], [], []
+    for nodeid, cases in records.items():
+        if len(cases) > 1 and [case.get("phase") for case in cases] != ["call", "teardown"]:
+            repeated.append(nodeid)
+        if any(case["outcome"] == "skipped" for case in cases):
+            skipped.append(nodeid)
+        failures += [{"id": nodeid, **case} for case in cases if case["outcome"] == "failed"]
+    return failures, sorted(skipped), sorted(repeated)
 
 
 def changed_rows(before, after):
@@ -167,41 +216,44 @@ def stream(argv, env, cwd=ROOT):
     return process.wait(), "".join(lines)
 
 
-def build_result(sha, tier, shard, argv, started, ended, code, output, ids, junit, basetemp):
-    """The shard's result; a missing or unreadable junit (usage error, collection error, crash) leaves no failures
-    or ran ids, and the exit code (never 0 then) and output tail say why."""
+def build_result(sha, tier, invocation, shard, argv, started, ended, code, output, ids, junit, basetemp):
+    """The shard's result; a missing or unreadable junit (usage error, collection error, crash) leaves no outcomes,
+    and the exit code (never 0 then) and output tail say why."""
     try:
-        failures, ran = parse_junit(junit, ids) if junit.exists() else ({}, set())
+        records = parse_junit(junit, ids) if junit.exists() else {}
         problem = None if junit.exists() else "no junit.xml"
     except (ET.ParseError, ValueError) as error:
-        failures, ran, problem = {}, set(), f"junit unreadable: {error}"
+        records, problem = {}, f"junit unreadable: {error}"
+    failures, skipped, repeated = outcomes(records)
     summary, skips = SUMMARY.findall(output), LEAN_SKIPS.findall(output)
     index, count = parse_shard(shard)
-    return {"sha": sha, "tier": tier, "index": index, "count": count, "argv": argv,
+    return {"sha": sha, "tier": tier, "invocation": invocation, "index": index, "count": count, "argv": argv,
             "start": started.isoformat(), "end": ended.isoformat(), "elapsed": (ended - started).total_seconds(),
             "exit_code": code or int(problem is not None), "junit_problem": problem,
             "output_tail": output[-TAIL:] if problem or code else "",
             "summary": summary[-1] if summary else None, "lean_skips": skips[-1] if skips else None,
-            "failures": [{"id": nodeid, "message": message} for nodeid, message in failures.items()],
-            "collected": ids, "ran": sorted(ran), "root": str(ROOT), "basetemp": str(basetemp),
+            "failures": failures, "skipped": skipped, "repeated": repeated,
+            "collected": ids, "ran": sorted(records), "root": str(ROOT), "basetemp": str(basetemp),
             **table_rows(WRITTEN in output), **machine()}
 
 
 def format_report(result, key):
-    lines = [f"SHARD {result['index']}/{result['count']} {result['tier']} {result['sha']}",
+    lines = [f"SHARD {result['index']}/{result['count']} {result['tier']} {result['sha']} {result['invocation']}",
              f"summary: {result['summary']}", f"{result['lean_skips']}", f"elapsed: {result['elapsed']:.0f}s",
              f"exit code: {result['exit_code']}", f"ran {len(result['ran'])} of {len(result['collected'])} collected",
+             f"skipped: {len(result['skipped'])}, repeated: {len(result['repeated'])}",
              f"tables written: {result['tables_written']}", f"failures: {len(result['failures'])}"]
-    lines += [f"  FAILED {failure['id']} - {failure['message'][:200]}" for failure in result["failures"]]
+    lines += [f"  FAILED {failure['id']} ({failure['phase']}) - {failure['message'][:200]}"
+              for failure in result["failures"]]
     if result["junit_problem"]:
         lines += [f"JUNIT PROBLEM: {result['junit_problem']}", f"output tail:\n{result['output_tail']}"]
     return "\n".join([*lines, f"result: {key}"])
 
 
-def run_argv(tier, shard, cores, tmp):
+def run_argv(tier, shard, tmp):
     """A shard's pytest argv: the full tier records the tables (conftest refuses that with `-m`), the fast tier not."""
     tier_args = [*markers(tier)] if tier == "fast" else ["--write-file-times", "--expect-failure", EXPECTED]
-    return [sys.executable, "-m", "pytest", "--shard", shard, "-n", str(cores), "--dist", "loadfile",
+    return [sys.executable, "-m", "pytest", "--shard", shard, "-n", str(WORKERS), "--dist", "loadfile",
             f"--basetemp={tmp / 'base'}", f"--junitxml={tmp / 'junit.xml'}", *tier_args]
 
 
@@ -220,32 +272,37 @@ def run_shard(args):
     if dirty := git("status", "--porcelain"):
         print(f"refusing to run: the checkout is not clean:\n{dirty}")
         return 1
+    require_cores()
     sha, tier = git("rev-parse", "HEAD"), args.tier
     if tier == "full" and (code := subprocess.run([sys.executable, "tools/lean_cache.py", "build"], cwd=ROOT).returncode):
         return code
     tmp = Path(tempfile.mkdtemp(prefix="shard-"))
     ids = collected_ids(tier, args.shard)
-    argv = run_argv(tier, args.shard, os.cpu_count(), tmp)
+    argv = run_argv(tier, args.shard, tmp)
     started = datetime.now(timezone.utc)
     code, output = stream(argv, environment(tier))
-    result = build_result(sha, tier, args.shard, argv, started, datetime.now(timezone.utc), code, output, ids,
-                          tmp / "junit.xml", tmp / "base")
-    key = result_key(sha, tier, *parse_shard(args.shard))
+    result = build_result(sha, tier, args.invocation, args.shard, argv, started, datetime.now(timezone.utc), code,
+                          output, ids, tmp / "junit.xml", tmp / "base")
+    key = result_key(sha, tier, args.invocation, *parse_shard(args.shard))
     (tmp / "result.json").write_text(json.dumps(result))
     print(f"\n=== SHARD REPORT ===\n{format_report(result, key)}\nlocal copy: {tmp / 'result.json'}")
     open_store(args.store).put(key, json.dumps(result).encode())
     return result["exit_code"]
 
 
-def load_results(store, sha, tier, count):
-    """(index -> result, missing indices)."""
+def load_results(store, sha, tier, invocation, count):
+    """(index -> result, missing indices) of one invocation; a result naming another run exits."""
     found, missing = {}, []
     for index in range(1, count + 1):
-        data = store.get(result_key(sha, tier, index, count))
+        data = store.get(result_key(sha, tier, invocation, index, count))
         if data is None:
             missing.append(index)
-        else:
-            found[index] = json.loads(data)
+            continue
+        result = json.loads(data)
+        named = tuple(result[field] for field in ("sha", "tier", "invocation", "index", "count"))
+        if named != (sha, tier, invocation, index, count):
+            sys.exit(f"the result stored for shard {index}/{count} of {invocation} names another run: {named}")
+        found[index] = result
     return found, missing
 
 
@@ -270,27 +327,45 @@ def normalise(message, basetemp, root):
     return ADDRESS.sub(" at 0x?", message).replace(basetemp, "<tmp>").replace(root, "<root>")
 
 
-def classify(nodeid, message, base_failures, base_ids):
-    """`same on base`, `differs on base`, `passes on base` or `base not run` for a failure (messages normalised)."""
+def excused(result, failure):
+    """The full tier's execution golden failing in its call with the known golden mismatch, nothing else on it."""
+    return (result["tier"] == "full" and failure["id"] == EXPECTED and failure["phase"] == "call"
+            and failure["message"].startswith(GOLDEN_MISMATCH))
+
+
+def failure_map(results):
+    """Id -> its unexcused failures, each with its identity: (phase, normalised crash), None without a crash line."""
+    failures = {}
+    for result in results:
+        for failure in result["failures"]:
+            if not excused(result, failure):
+                crash = failure["crash"] and normalise(failure["crash"], result["basetemp"], result["root"])
+                failures.setdefault(failure["id"], []).append({**failure, "identity": crash and (failure["phase"], crash)})
+    return failures
+
+
+def classify(nodeid, failures, base_failures, base_ids):
+    """`same on base`, `differs on base`, `passes on base`, `base not run` or `unidentified` (no crash line) for a
+    failed id, by failure identity."""
     if nodeid not in base_ids:
         return "base not run"
     if nodeid not in base_failures:
         return "passes on base"
-    return "same on base" if base_failures[nodeid] == message else "differs on base"
-
-
-def failure_map(results):
-    """Id -> normalised message of the failures, but the expected one (the full tier's execution golden)."""
-    return {failure["id"]: normalise(failure["message"], result["basetemp"], result["root"])
-            for result in results for failure in result["failures"]
-            if not (result["tier"] == "full" and failure["id"] == EXPECTED)}
+    here, there = ([failure["identity"] for failure in found] for found in (failures, base_failures[nodeid]))
+    if None in here + there:
+        return "unidentified (no crash line)"
+    return "same on base" if sorted(here) == sorted(there) else "differs on base"
 
 
 def incomplete(result):
-    """Why a shard's result does not show every collected test passing or failing, if so."""
+    """Why a shard's result does not show every collected test with exactly one outcome, if so."""
     problems = []
     if missing := sorted(set(result["collected"]) - set(result["ran"])):
         problems.append(f"{len(missing)} collected ids did not run (first: {missing[0]})")
+    if result["repeated"]:
+        problems.append(f"{len(result['repeated'])} ids have more than one outcome (first: {result['repeated'][0]})")
+    if skips := sorted(set(result["skipped"]) - expected_skips()):
+        problems.append(f"{len(skips)} skips are not in {EXPECTED_SKIPS.name} (first: {skips[0]})")
     code = result["exit_code"]
     if code not in (0, 1) or (code and not result["failures"]):
         problems.append(f"exit code {code} " + ("is neither 0 nor 1" if code > 1 else "with no failure listed")
@@ -298,16 +373,16 @@ def incomplete(result):
     return problems
 
 
-def load_base(store, sha, tier):
+def load_base(store, sha, invocation, tier):
     """(failures, ran ids) of a complete base run; an incomplete one exits with the reason."""
-    found = [(int(index), int(count), key) for key in store.keys(f"shard-runs/{sha}/{tier}/")
+    found = [(int(index), int(count), key) for key in store.keys(run_prefix(sha, tier, invocation))
              if (match := re.search(r"/(\d+)-of-(\d+)\.json$", key)) for index, count in [match.groups()]]
     if not found:
-        sys.exit(f"no base results for {sha}")
+        sys.exit(f"no base results for {sha} {invocation}")
     counts = {count for _, count, _ in found}
     if len(counts) != 1 or {index for index, _, _ in found} != set(range(1, max(counts) + 1)):
         sys.exit(f"base {sha} has an incomplete or mixed set of shard results: {sorted(found)}")
-    results = [json.loads(store.get(key)) for *_, key in found]
+    results = load_results(store, sha, tier, invocation, max(counts))[0].values()
     if bad := {f"{result['index']}/{result['count']}": problem for result in results
                if (problem := incomplete(result))}:
         sys.exit(f"base {sha} is incomplete, so nothing can pass or fail the same on it: {bad}")
@@ -345,7 +420,7 @@ def require_checkout(sha):
 def collect(args):
     require_checkout(args.sha)
     store = open_store(args.store)
-    found, missing = load_results(store, args.sha, args.tier, args.shards)
+    found, missing = load_results(store, args.sha, args.tier, args.invocation, args.shards)
     if missing:
         print(f"MISSING shards: {', '.join(f'{index}/{args.shards}' for index in missing)}")
     expected = None if missing else collected_ids(args.tier)
@@ -359,14 +434,14 @@ def collect(args):
         print("".join(f"  INCOMPLETE: {problem}\n" for problem in unfinished.get(index, ())), end="")
     elapsed = [result["elapsed"] for result in found.values()]
     print(f"train wall time (max elapsed): {max(elapsed, default=0):.0f}s; summed: {sum(elapsed):.0f}s")
-    base_failures, base_ids = load_base(store, args.base, args.tier) if args.base else ({}, set())
+    base_failures, base_ids = load_base(store, *args.base, args.tier) if args.base else ({}, set())
     failures = failure_map(found.values())
     if args.tier == "full":
-        print(f"excluded from failures and base comparison: expected execution-golden failure ({EXPECTED})")
+        print(f"excused: {EXPECTED} failing in its call with {GOLDEN_MISMATCH!r}")
     print(f"failures: {len(failures)}")
-    for nodeid, message in failures.items():
-        label = f" [{classify(nodeid, message, base_failures, base_ids)}]" if args.base else ""
-        print(f"  FAILED {nodeid}{label} - {message[:200]}")
+    for nodeid, cases in failures.items():
+        label = f" [{classify(nodeid, cases, base_failures, base_ids)}]" if args.base else ""
+        print("".join(f"  FAILED {nodeid}{label} ({case['phase']}) - {case['message'][:200]}\n" for case in cases), end="")
     if args.write_times:
         if refusal := table_refusal(found, missing, problems, unfinished, failures):
             print(f"--write-times refused: {refusal}")
@@ -375,22 +450,55 @@ def collect(args):
     return int(bool(problems or missing or failures or unfinished))
 
 
-def pytest_run(tier, ids, cwd, tmp):
-    """Run ``ids`` once (on all cores, by file, when many); (failures with normalised messages, ran ids). pytest
-    splits a node id at every `::`, so a parameter id holding one runs its whole test function."""
-    whole = {nodeid.partition("[")[0] for nodeid in ids if "::" in nodeid.partition("[")[2]}
-    targets = dict.fromkeys(nodeid.partition("[")[0] if nodeid.partition("[")[0] in whole else nodeid for nodeid in ids)
-    argv = [sys.executable, "-m", "pytest", *targets, "-p", "no:cacheprovider", f"--basetemp={tmp / 'base'}",
-            f"--junitxml={tmp / 'junit.xml'}",
-            *(["-n", str(os.cpu_count()), "--dist", "loadfile"] if len(ids) > SERIAL_LIMIT else []), *markers(tier)]
-    stream(argv, environment(tier, cwd), cwd)
-    failures, ran = parse_junit(tmp / "junit.xml", ids, lenient=True)
-    return {nodeid: normalise(message, str(tmp / "base"), str(cwd)) for nodeid, message in failures.items()}, ran
+def pytest_run(tier, files, ids, cwd, tmp):
+    """Run ``files`` once (on WORKERS workers, by file, when they hold many of ``ids``, their collection at ``cwd``);
+    (pytest's exit code, `parse_junit` records)."""
+    parallel = len(ids) > SERIAL_LIMIT
+    if parallel:
+        require_cores()
+    argv = [sys.executable, "-m", "pytest", *files, "-p", "no:cacheprovider", f"--basetemp={tmp / 'base'}",
+            f"--junitxml={tmp / 'junit.xml'}", *(["-n", str(WORKERS), "--dist", "loadfile"] if parallel else []),
+            *markers(tier)]
+    code, _ = stream(argv, environment(tier, cwd), cwd)
+    if not (tmp / "junit.xml").exists():
+        sys.exit(f"the rerun left no junit.xml (pytest exit code {code})")
+    return code, parse_junit(tmp / "junit.xml", ids)
+
+
+def rerun_verdicts(ids, records, failed):
+    """Each affected id's rerun outcome. Passing: "passed", "xfailed", the "... on rerun (flaky in the shard)" of a
+    failed id, and "skipped (expected)" of an id that did not fail; anything else fails."""
+    failures, skipped, repeated = outcomes(records)
+    again, approved = {failure["id"] for failure in failures}, expected_skips()
+    verdicts = {}
+    for nodeid in ids:
+        if nodeid not in records:
+            verdicts[nodeid] = "not run"
+        elif nodeid in repeated:
+            verdicts[nodeid] = f"ran {len(records[nodeid])} times"
+        elif nodeid in again:
+            verdicts[nodeid] = "failed again" if nodeid in failed else "failed"
+        elif nodeid in skipped:
+            verdicts[nodeid] = "skipped (expected)" if nodeid in approved and nodeid not in failed else "skipped"
+        else:
+            outcome = records[nodeid][0]["outcome"]
+            verdicts[nodeid] = f"{outcome} on rerun (flaky in the shard)" if nodeid in failed else outcome
+    return verdicts
+
+
+def passing(verdict):
+    return verdict in ("passed", "xfailed", "skipped (expected)") or verdict.endswith("(flaky in the shard)")
+
+
+def affected(tier, files, cwd):
+    """The ids collected at ``cwd`` in ``files``, and the files among them."""
+    ids = [nodeid for nodeid in collected_ids(tier, cwd=cwd) if file_of(nodeid) in files]
+    return ids, sorted({file_of(nodeid) for nodeid in ids})
 
 
 def rerun(args):
     require_checkout(args.sha)
-    found, missing = load_results(open_store(args.store), args.sha, args.tier, args.shards)
+    found, missing = load_results(open_store(args.store), args.sha, args.tier, args.invocation, args.shards)
     if bad := {f"{index}/{args.shards}": problem for index, result in found.items() if (problem := incomplete(result))}:
         sys.exit(f"incomplete shards, so their failures are not the full picture: {bad}")
     if missing:
@@ -399,7 +507,7 @@ def rerun(args):
     if not failures:
         print("no failures to rerun")
         return int(bool(missing))
-    tmp, ids = Path(tempfile.mkdtemp(prefix="rerun-")), list(failures)
+    tmp, files = Path(tempfile.mkdtemp(prefix="rerun-")), {file_of(nodeid) for nodeid in failures}
     if args.at:
         git("fetch", "origin", args.at.removeprefix("origin/"))
         worktree = tmp / "worktree"
@@ -408,31 +516,37 @@ def rerun(args):
             if args.tier == "full" and (code := subprocess.run([sys.executable, "tools/lean_cache.py", "build"],
                                                               cwd=worktree).returncode):
                 sys.exit(f"the base's Lean build failed (exit {code})")
-            present = set(collected_ids(args.tier, cwd=worktree))
-            there = [nodeid for nodeid in ids if nodeid in present]
-            again, ran = pytest_run(args.tier, there, worktree, tmp) if there else ({}, set())
+            ids, there = affected(args.tier, files, worktree)
+            code, records = pytest_run(args.tier, there, ids, worktree, tmp) if there else (0, {})
         finally:
             git("worktree", "remove", "--force", str(worktree))
-        verdicts = {nodeid: classify(nodeid, failures[nodeid], again, ran) for nodeid in ids}
+        base_failures, skipped, repeated = outcomes(records)
+        base = failure_map([{"tier": args.tier, "failures": base_failures, "basetemp": str(tmp / "base"),
+                             "root": str(worktree)}])
+        ran = set(records) - set(skipped) - set(repeated)
+        verdicts = {nodeid: classify(nodeid, cases, base, ran) for nodeid, cases in failures.items()}
         bad = [nodeid for nodeid, verdict in verdicts.items() if verdict != "same on base"]
+        status = code if code > 1 else int(bool(bad or missing))
     else:
-        again, ran = pytest_run(args.tier, ids, ROOT, tmp)
-        verdicts = {nodeid: "failed again" if nodeid in again else "passed on rerun (flaky in the shard)"
-                    if nodeid in ran else "not run" for nodeid in ids}
-        bad = [nodeid for nodeid, verdict in verdicts.items() if not verdict.startswith("passed")]
-    print("\n=== RERUN REPORT ===")
+        ids, there = affected(args.tier, files, ROOT)
+        code, records = pytest_run(args.tier, there, ids, ROOT, tmp)
+        verdicts = rerun_verdicts(ids, records, failures)
+        bad = [nodeid for nodeid, verdict in verdicts.items() if not passing(verdict)]
+        status = code or int(bool(bad or missing))
+    print(f"\n=== RERUN REPORT ===\npytest exit code: {code}")
     print("\n".join(f"{verdict}: {nodeid}" for nodeid, verdict in verdicts.items()))
-    if flaky := [nodeid for nodeid, verdict in verdicts.items() if verdict.startswith("passed on rerun")]:
+    if flaky := [nodeid for nodeid, verdict in verdicts.items() if verdict.endswith("(flaky in the shard)")]:
         print("FLAKY in the shard (passed on rerun):\n" + "\n".join(f"  {nodeid}" for nodeid in flaky))
-    return int(bool(bad or missing))
+    return status
 
 
-def shard_prompt(index, args, sha):
+def shard_prompt(index, args, sha, invocation):
     bootstrap = "sh tools/bootstrap.sh" + (" --lean" if args.tier == "full" else "")
     return (f"You are shard {index}/{args.shards} of a {args.tier}-tier test run at commit {sha}. In the Tensor-Engine "
             f"checkout run in the foreground: git fetch origin {args.ref} && git checkout --detach {sha} && "
             f"{bootstrap}. Then start the run fully detached (a tool timeout must not kill it): rm -f {MARKER}; setsid nohup python "
-            f"tools/shard_run.py run {index}/{args.shards} --tier {args.tier} > {LOG} 2>&1 < /dev/null & "
+            f"tools/shard_run.py run {index}/{args.shards} --tier {args.tier} --invocation {invocation} > {LOG} 2>&1 "
+            f"< /dev/null & "
             f"Then wait with foreground calls of `timeout 240 sh -c 'until [ -f {MARKER} ] || ! pgrep -f \"[s]hard_run.py run\" "
             f">/dev/null; do sleep 10; done'`, repeating until {MARKER} exists (it holds the exit code); if the run process "
             f"is gone and there is no marker, it died: reply with the tail of {LOG} instead. "
@@ -442,12 +556,15 @@ def shard_prompt(index, args, sha):
 
 
 def prompts(args):
+    """The invocation id `collect` and `rerun` take, then one prompt per shard."""
     if args.sha:
         sha = args.sha
     else:
         git("fetch", "origin", args.ref)
         sha = git("rev-parse", f"origin/{args.ref}")
-    print("\n\n".join(shard_prompt(index, args, sha) for index in range(1, args.shards + 1)))
+    invocation = uuid.uuid4().hex
+    print("\n\n".join([f"invocation: {invocation}",
+                       *(shard_prompt(index, args, sha, invocation) for index in range(1, args.shards + 1))]))
     return 0
 
 
@@ -463,11 +580,12 @@ def main(argv=None):
             cmd.add_argument("--shards", type=int, required=True)
         if name != "prompts":
             cmd.add_argument("--store", metavar="DIR", help="a local directory instead of the bucket")
+            cmd.add_argument("--invocation", required=True, metavar="ID", help="the id `prompts` minted")
         if name == "prompts":
             cmd.add_argument("--ref", required=True)
         if name in ("prompts", "collect", "rerun"):
             cmd.add_argument("--sha", required=name != "prompts")
-    sub.choices["collect"].add_argument("--base")
+    sub.choices["collect"].add_argument("--base", nargs=2, metavar=("BASE_SHA", "BASE_ID"))
     sub.choices["collect"].add_argument("--write-times", action="store_true")
     sub.choices["rerun"].add_argument("--at", metavar="BASE_REF")
     args = ap.parse_args(argv)

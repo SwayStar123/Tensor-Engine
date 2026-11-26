@@ -8,16 +8,26 @@ import pytest
 
 import tests.conftest
 from tools import shard_run
-from tools.shard_run import DirStore, classify, normalise, partition_problems, result_key
+from tools.shard_run import DirStore, classify, normalise, outcomes, partition_problems, result_key
 
 SUITE = {"tests/test_a.py": "import pytest\n\n"
                       "def test_ok():\n    pass\n\n"
                       "@pytest.mark.parametrize('x', [1, 2])\ndef test_param(x):\n    assert x == 1, f'bad {x} at 0x7f3a'\n\n"
                       "class TestC:\n    def test_m(self):\n        raise ValueError('boom')\n\n"
                       "@pytest.mark.parametrize('x', ['a/b', 'x::y', 'é'])\ndef test_odd(x):\n    assert x != 'x::y'\n"}
+PHASES = ("import pytest\n\n"
+          "@pytest.fixture\ndef broken():\n    raise RuntimeError('no setup')\n\n"
+          "@pytest.fixture\ndef bad_teardown():\n    yield\n    raise OSError('no teardown')\n\n"
+          "def test_setup(broken):\n    pass\n\n"
+          "def test_both(bad_teardown):\n    assert 0\n\n"
+          "@pytest.mark.skipif(True, reason='never')\ndef test_skipped():\n    pass\n\n"
+          "@pytest.mark.xfail(strict=True)\ndef test_xfailed():\n    assert 0\n\n"
+          "def test_golden():\n    pytest.fail('execution.txt dump differs from its golden (3 lines)')\n")
 A, B, C, D = (f"tests/test_a.py::{name}" for name in ("test_ok", "test_param[2]", "TestC::test_m", "test_gone"))
 ALL = ["tests/test_a.py::test_ok", "tests/test_a.py::test_param[1]", B, C, "tests/test_a.py::test_odd[a/b]",
        "tests/test_a.py::test_odd[x::y]", "tests/test_a.py::test_odd[\\xe9]"]
+PHASE_IDS = [f"tests/test_b.py::test_{name}" for name in ("setup", "both", "skipped", "xfailed", "golden")]
+INV = "inv1"
 
 
 @pytest.fixture(autouse=True)
@@ -25,23 +35,37 @@ def no_addopts(monkeypatch):
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
 
 
+@pytest.fixture
+def skips(tmp_path, monkeypatch):
+    """An empty tests/expected_skips.txt; a test appends the ids it approves."""
+    monkeypatch.setattr(shard_run, "EXPECTED_SKIPS", tmp_path / "expected_skips.txt")
+    shard_run.EXPECTED_SKIPS.write_text("# approved\n")
+    return shard_run.EXPECTED_SKIPS
+
+
 def head():
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=shard_run.ROOT, capture_output=True, text=True,
                           check=True).stdout.strip()
 
 
-def fake_result(sha, index, count, collected, failures=(), tier="fast", ran=None, exit_code=None):
-    return {"sha": sha, "tier": tier, "index": index, "count": count, "collected": collected, "elapsed": 10.0 * index,
-            "ran": collected if ran is None else ran, "root": "/co", "basetemp": "/bt", "junit_problem": None,
-            "summary": f"{len(failures)} failed in {index}.00s", "lean_skips": "lean skips: 0",
-            "exit_code": int(bool(failures)) if exit_code is None else exit_code,
-            "failures": [{"id": nodeid, "message": message} for nodeid, message in failures],
-            "file_times": {}, "file_memory": {}}
+def failure(nodeid, message, crash="t.py:1: AssertionError", phase="call"):
+    return {"id": nodeid, "outcome": "failed", "phase": phase, "message": message, "crash": crash}
 
 
-def store_results(store, sha, count, results, tier="fast"):
+def fake_result(sha, index, count, collected, failures=(), tier="fast", ran=None, exit_code=None, invocation=INV,
+                skipped=(), repeated=()):
+    """``failures``: (id, message) pairs or `failure` dicts."""
+    failures = [case if isinstance(case, dict) else failure(*case) for case in failures]
+    return {"sha": sha, "tier": tier, "invocation": invocation, "index": index, "count": count, "collected": collected,
+            "elapsed": 10.0 * index, "ran": collected if ran is None else ran, "root": "/co", "basetemp": "/bt",
+            "junit_problem": None, "summary": f"{len(failures)} failed in {index}.00s", "lean_skips": "lean skips: 0",
+            "exit_code": int(bool(failures)) if exit_code is None else exit_code, "failures": failures,
+            "skipped": list(skipped), "repeated": list(repeated), "file_times": {}, "file_memory": {}}
+
+
+def store_results(store, sha, count, results, tier="fast", invocation=INV):
     for result in results:
-        store.put(result_key(sha, tier, result["index"], count), json.dumps(result).encode())
+        store.put(result_key(sha, tier, invocation, result["index"], count), json.dumps(result).encode())
 
 
 @pytest.fixture
@@ -79,37 +103,60 @@ def test_messages_normalise_object_addresses_the_basetemp_and_the_checkout_root_
     assert normalise("err 1.0000001", *rules) != normalise("err 1.0000002", *rules)
 
 
-def test_failures_are_classified_against_the_base():
-    base_failures = {"t::same": "boom", "t::differs": "other"}
-    base_ids = {"t::same", "t::differs", "t::passes"}
-    verdict = lambda nodeid: classify(nodeid, "boom", base_failures, base_ids)
-    assert [verdict(nodeid) for nodeid in ("t::same", "t::differs", "t::passes", "t::new")] == [
-        "same on base", "differs on base", "passes on base", "base not run"]
+def failures_of(*cases):
+    return shard_run.failure_map([fake_result("s", 1, 1, [], cases)])
 
 
-def collect_args(tmp_path, sha, shards, *extra):
+def test_failures_are_classified_against_the_base_by_phase_exception_and_location_not_message():
+    here = failures_of(failure("t::same", "boom 1", "t.py:3: ValueError"), failure("t::type", "boom", "t.py:3: KeyError"),
+                       failure("t::line", "boom", "t.py:4: ValueError"),
+                       failure("t::phase", "boom", "t.py:3: ValueError", "setup"),
+                       failure("t::bare", "boom", None), ("t::passes", "x"), ("t::new", "x"))
+    base = failures_of(*(failure(nodeid, "boom 2", "t.py:3: ValueError") for nodeid in
+                         ("t::same", "t::type", "t::line", "t::phase", "t::bare")))
+    base_ids = {"t::same", "t::type", "t::line", "t::phase", "t::bare", "t::passes"}
+    assert {nodeid: classify(nodeid, cases, base, base_ids) for nodeid, cases in here.items()} == {
+        "t::same": "same on base", "t::type": "differs on base", "t::line": "differs on base",
+        "t::phase": "differs on base", "t::bare": "unidentified (no crash line)", "t::passes": "passes on base",
+        "t::new": "base not run"}
+
+
+def collect_args(tmp_path, sha, shards, *extra, invocation=INV):
     return ["collect", "--sha", sha, "--tier", "fast", "--shards", str(shards), "--store", str(tmp_path / "store"),
-            *extra]
+            "--invocation", invocation, *extra]
 
 
-def test_collect_reports_a_missing_shard_failures_and_their_base_classes(tmp_path, monkeypatch, capsys):
+def test_collect_reports_a_missing_shard_failures_and_their_base_classes(tmp_path, monkeypatch, capsys, skips):
     sha, store = head(), DirStore(tmp_path / "store")
     ids = ["t.py::a", "t.py::b", "t.py::c"]
     store_results(store, sha, 3, [fake_result(sha, 1, 3, ids[:1], [("t.py::a", "boom")]),
                                   fake_result(sha, 2, 3, ids[1:2], [("t.py::b", "x")])])
-    store_results(store, "basesha", 1, [fake_result("basesha", 1, 1, ids, [("t.py::a", "boom")])])
+    store_results(store, "basesha", 1, [fake_result("basesha", 1, 1, ids, [("t.py::a", "boom")], invocation="b1")],
+                  invocation="b1")
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ids)
-    code = shard_run.main(collect_args(tmp_path, sha, 3, "--base", "basesha"))
+    code = shard_run.main(collect_args(tmp_path, sha, 3, "--base", "basesha", "b1"))
     out = capsys.readouterr().out
     assert code == 1
     assert "MISSING shards: 3/3" in out
     assert "shard 2/3: 1 failed in 2.00s | 20s" in out
     assert "train wall time (max elapsed): 20s; summed: 30s" in out
-    assert "FAILED t.py::a [same on base]" in out
-    assert "FAILED t.py::b [passes on base]" in out
+    assert "FAILED t.py::a [same on base] (call)" in out
+    assert "FAILED t.py::b [passes on base] (call)" in out
 
 
-def test_collect_with_every_shard_checks_the_partition_against_the_collection(tmp_path, monkeypatch, capsys):
+def test_collect_reads_only_its_invocation(tmp_path, monkeypatch, capsys, skips):
+    sha, store = head(), DirStore(tmp_path / "store")
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, ["t.py::a"], invocation="old")], invocation="old")
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a"])
+    assert shard_run.main(collect_args(tmp_path, sha, 1, invocation="new")) == 1
+    assert "MISSING shards: 1/1" in capsys.readouterr().out
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, ["t.py::a"], invocation="old")], invocation="new")
+    with pytest.raises(SystemExit, match="names another run"):
+        shard_run.main(collect_args(tmp_path, sha, 1, invocation="new"))
+    assert shard_run.main(collect_args(tmp_path, sha, 1, invocation="old")) == 0
+
+
+def test_collect_with_every_shard_checks_the_partition_against_the_collection(tmp_path, monkeypatch, capsys, skips):
     sha, store = head(), DirStore(tmp_path / "store")
     store_results(store, sha, 2, [fake_result(sha, 1, 2, ["t.py::a"]), fake_result(sha, 2, 2, ["t.py::b"])])
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a", "t.py::b"])
@@ -120,7 +167,7 @@ def test_collect_with_every_shard_checks_the_partition_against_the_collection(tm
     assert "in no shard: t.py::c" in capsys.readouterr().out
 
 
-def test_collect_fails_a_shard_that_did_not_run_everything_or_exited_unexplained(tmp_path, monkeypatch, capsys):
+def test_collect_fails_a_shard_that_did_not_run_everything_or_exited_unexplained(tmp_path, monkeypatch, capsys, skips):
     sha, store = head(), DirStore(tmp_path / "store")
     store_results(store, sha, 3, [fake_result(sha, 1, 3, ["t.py::a", "t.py::b"], ran=["t.py::a"]),
                                   fake_result(sha, 2, 3, ["t.py::c"], exit_code=2),
@@ -133,15 +180,45 @@ def test_collect_fails_a_shard_that_did_not_run_everything_or_exited_unexplained
     assert out.count("INCOMPLETE") == 2
 
 
-def test_the_full_tiers_expected_golden_failure_is_explained_and_not_reported(tmp_path, monkeypatch, capsys):
+def test_a_skip_is_incomplete_unless_baselined_and_a_repeated_id_always(tmp_path, monkeypatch, capsys, skips):
     sha, store = head(), DirStore(tmp_path / "store")
-    store_results(store, sha, 1, [fake_result(sha, 1, 1, [shard_run.EXPECTED], [(shard_run.EXPECTED, "golden")],
-                                              tier="full")], tier="full")
-    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: [shard_run.EXPECTED])
-    assert shard_run.main(["collect", "--sha", sha, "--tier", "full", "--shards", "1", "--store",
-                           str(tmp_path / "store")]) == 0
+    ids = ["t.py::a", "t.py::b"]
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, ids, skipped=["t.py::a"])])
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ids)
+    assert shard_run.main(collect_args(tmp_path, sha, 1)) == 1
+    assert "INCOMPLETE: 1 skips are not in expected_skips.txt (first: t.py::a)" in capsys.readouterr().out
+    skips.write_text("# approved\nt.py::a  # platform\n")
+    assert shard_run.main(collect_args(tmp_path, sha, 1)) == 0
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, ids, repeated=["t.py::b"])])
+    assert shard_run.main(collect_args(tmp_path, sha, 1)) == 1
+    assert "INCOMPLETE: 1 ids have more than one outcome (first: t.py::b)" in capsys.readouterr().out
+
+
+def test_the_committed_skip_baseline_lists_ids_only():
+    assert shard_run.expected_skips() and all("::" in nodeid and " " not in nodeid for nodeid in shard_run.expected_skips())
+
+
+def full_collect(tmp_path, sha, cases):
+    store = DirStore(tmp_path / "store")
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [shard_run.EXPECTED], cases, tier="full")], tier="full")
+    return shard_run.main(["collect", "--sha", sha, "--tier", "full", "--shards", "1", "--store",
+                           str(tmp_path / "store"), "--invocation", INV])
+
+
+def test_the_execution_golden_is_excused_only_for_its_call_phase_golden_mismatch(tmp_path, monkeypatch, capsys, skips):
+    sha, golden = head(), shard_run.EXPECTED
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: [golden])
+    mismatch = f"{shard_run.GOLDEN_MISMATCH} (3 lines); regenerate"
+    assert full_collect(tmp_path, sha, [failure(golden, mismatch, "tests/test_behaviour_dump.py:28: Failed")]) == 0
     out = capsys.readouterr().out
-    assert "failures: 0" in out and "excluded from failures and base comparison: expected execution-golden failure" in out
+    assert "failures: 0" in out and f"excused: {golden} failing in its call" in out
+    for case in (failure(golden, f'failed on setup with "{mismatch}"', "x.py:1: Failed", "setup"),
+                 failure(golden, "ImportError: no module", "x.py:1: ImportError"),
+                 failure(golden, "AssertionError: execution.txt dump records a failure", "x.py:1: AssertionError")):
+        assert full_collect(tmp_path, sha, [case]) == 1
+        assert f"FAILED {golden} ({case['phase']})" in capsys.readouterr().out
+    assert full_collect(tmp_path, sha, [failure(golden, mismatch), failure(golden, "teardown", phase="teardown")]) == 1
+    assert f"FAILED {golden} (teardown)" in capsys.readouterr().out
 
 
 def test_the_environment_prepends_the_checkout_to_an_existing_pythonpath(monkeypatch, tmp_path):
@@ -151,50 +228,57 @@ def test_the_environment_prepends_the_checkout_to_an_existing_pythonpath(monkeyp
     assert shard_run.environment("fast", tmp_path)["PYTHONPATH"] == str(tmp_path)
 
 
-def test_an_incomplete_base_is_refused_never_classified(tmp_path, monkeypatch, capsys):
+def test_an_incomplete_base_is_refused_never_classified(tmp_path, monkeypatch, capsys, skips):
     sha, store = head(), DirStore(tmp_path / "store")
     ids = ["t.py::a", "t.py::b"]
     store_results(store, sha, 1, [fake_result(sha, 1, 1, ids, [("t.py::a", "boom")])])
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ids)
     store_results(store, "halfbase", 2, [fake_result("halfbase", 1, 2, ids[:1])])
     with pytest.raises(SystemExit, match="incomplete or mixed"):
-        shard_run.main(collect_args(tmp_path, sha, 1, "--base", "halfbase"))
+        shard_run.main(collect_args(tmp_path, sha, 1, "--base", "halfbase", INV))
     store_results(store, "skippedbase", 1, [fake_result("skippedbase", 1, 1, ids, ran=ids[:1])])
     with pytest.raises(SystemExit, match="1 collected ids did not run"):
-        shard_run.main(collect_args(tmp_path, sha, 1, "--base", "skippedbase"))
+        shard_run.main(collect_args(tmp_path, sha, 1, "--base", "skippedbase", INV))
     with pytest.raises(SystemExit, match="no base results for emptybase"):
-        shard_run.main(collect_args(tmp_path, sha, 1, "--base", "emptybase"))
+        shard_run.main(collect_args(tmp_path, sha, 1, "--base", "emptybase", INV))
+    store_results(store, "otherbase", 1, [fake_result("otherbase", 1, 1, ids)], invocation="other")
+    with pytest.raises(SystemExit, match="no base results for otherbase"):
+        shard_run.main(collect_args(tmp_path, sha, 1, "--base", "otherbase", INV))
 
 
 def test_collect_refuses_a_checkout_at_another_sha(tmp_path):
     with pytest.raises(SystemExit, match="must be at deadbeef"):
-        shard_run.main(["collect", "--sha", "deadbeef", "--tier", "fast", "--shards", "1", "--store", str(tmp_path)])
+        shard_run.main(["collect", "--sha", "deadbeef", "--tier", "fast", "--shards", "1", "--store", str(tmp_path),
+                        "--invocation", INV])
 
 
-def test_prompts_name_the_sha_the_shard_and_the_tier_setup(capsys):
+def test_prompts_mint_an_invocation_and_name_it_the_sha_the_shard_and_the_tier_setup(capsys):
     assert shard_run.main(["prompts", "--shards", "3", "--tier", "full", "--ref", "train", "--sha", "abc123"]) == 0
-    prompts = capsys.readouterr().out.split("\n\n")
-    assert len(prompts) == 3
+    header, *prompts = capsys.readouterr().out.split("\n\n")
+    invocation = header.removeprefix("invocation: ")
+    assert len(prompts) == 3 and len(invocation) == 32
     for index, prompt in enumerate(prompts, 1):
         assert f"git fetch origin train && git checkout --detach abc123 && sh tools/bootstrap.sh --lean." in prompt
-        assert f"setsid nohup python tools/shard_run.py run {index}/3 --tier full > /tmp/shard_run.log 2>&1 " \
-               "< /dev/null &" in prompt
+        assert f"setsid nohup python tools/shard_run.py run {index}/3 --tier full --invocation {invocation} > " \
+               "/tmp/shard_run.log 2>&1 < /dev/null &" in prompt
         assert "until [ -f /tmp/shard_run.done ]" in prompt
         assert "never regenerate tests/golden/execution.txt" in prompt
     shard_run.main(["prompts", "--shards", "1", "--tier", "fast", "--ref", "train", "--sha", "abc123"])
-    assert "sh tools/bootstrap.sh." in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "sh tools/bootstrap.sh." in out and invocation not in out
 
 
 @pytest.mark.parametrize("tier", ["fast", "full"])
-def test_each_tiers_argv_is_accepted_by_the_repos_conftest(tmp_path, tier):
-    argv = [*shard_run.run_argv(tier, "1/1", 2, tmp_path), "--collect-only", "-q", "tests/test_shard_run.py"]
+def test_each_tiers_argv_is_accepted_by_the_repos_conftest_with_the_documented_four_workers(tmp_path, tier):
+    argv = [*shard_run.run_argv(tier, "1/1", tmp_path), "--collect-only", "-q", "tests/test_shard_run.py"]
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment(tier), capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert (shard_run.FAST[1] in argv) == (tier == "fast") and ("--write-file-times" in argv) == (tier == "full")
+    assert argv[argv.index("-n") + 1] == "4"
 
 
 def test_the_conftest_refuses_the_table_options_with_a_marker_expression(tmp_path):
-    argv = [*shard_run.run_argv("full", "1/1", 2, tmp_path), *shard_run.FAST, "--collect-only", "-q",
+    argv = [*shard_run.run_argv("full", "1/1", tmp_path), *shard_run.FAST, "--collect-only", "-q",
             "tests/test_shard_run.py"]
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment("full"), capture_output=True, text=True)
     assert done.returncode == pytest.ExitCode.USAGE_ERROR
@@ -207,111 +291,171 @@ def test_collected_ids_keep_the_test_node_ids_only(project):
     assert not any("outside" in nodeid for nodeid in ids)
 
 
-def test_junit_parse_maps_ids_failures_and_messages_for_special_characters(project, tmp_path):
-    failures, ran = shard_run.pytest_run("fast", ALL, project, tmp_path)
-    assert ran == set(ALL)
-    assert failures == {B: "AssertionError: bad 2 at 0x?\nassert 2 == 1", C: "ValueError: boom",
-                        "tests/test_a.py::test_odd[x::y]": "AssertionError: assert 'x::y' != 'x::y'"}
-    assert shard_run.parse_junit(tmp_path / "junit.xml", ALL)[1] == set(ALL)
+def test_junit_parse_maps_ids_failures_and_crash_lines_for_special_characters(project, tmp_path):
+    code, records = shard_run.pytest_run("fast", ["tests/test_a.py"], ALL, project, tmp_path)
+    assert code == 1 and set(records) == set(ALL)
+    failures = {case["id"]: (case["phase"], case["message"], case["crash"]) for case in outcomes(records)[0]}
+    assert failures == {B: ("call", "AssertionError: bad 2 at 0x7f3a\nassert 2 == 1", "tests/test_a.py:8: AssertionError"),
+                        C: ("call", "ValueError: boom", "tests/test_a.py:12: ValueError"),
+                        "tests/test_a.py::test_odd[x::y]": ("call", "AssertionError: assert 'x::y' != 'x::y'",
+                                                            "tests/test_a.py:16: AssertionError")}
+
+
+def test_junit_outcomes_are_phase_aware(project, tmp_path):
+    (project / "tests/test_b.py").write_text(PHASES)
+    code, records = shard_run.pytest_run("fast", ["tests/test_b.py"], PHASE_IDS, project, tmp_path)
+    setup, both, skipped, xfailed, golden = PHASE_IDS
+    failures, skipped_ids, repeated = outcomes(records)
+    assert code == 1 and set(records) == set(PHASE_IDS) and skipped_ids == [skipped] and repeated == []
+    assert [(case["id"], case["phase"], case["crash"]) for case in failures] == [
+        (setup, "setup", "tests/test_b.py:5: RuntimeError"), (both, "call", "tests/test_b.py:16: AssertionError"),
+        (both, "teardown", "tests/test_b.py:10: OSError"), (golden, "call", "tests/test_b.py:27: Failed")]
+    assert records[xfailed] == [{"outcome": "xfailed", "message": ""}]
+    assert shard_run.excused({"tier": "full"}, {**failures[-1], "id": shard_run.EXPECTED})
+    assert not shard_run.excused({"tier": "full"}, {**failures[0], "id": shard_run.EXPECTED})
+
+
+def test_a_duplicated_junit_testcase_is_repeated(tmp_path):
+    (tmp_path / "j.xml").write_text('<testsuite><testcase classname="tests.test_a" name="test_ok"/>'
+                                    '<testcase classname="tests.test_a" name="test_ok"/></testsuite>')
+    records = shard_run.parse_junit(tmp_path / "j.xml", [A])
+    assert outcomes(records) == ([], [], [A])
 
 
 def test_a_junit_testcase_of_no_collected_id_raises(project, tmp_path):
-    shard_run.pytest_run("fast", ALL, project, tmp_path)
+    shard_run.pytest_run("fast", ["tests/test_a.py"], ALL, project, tmp_path)
     with pytest.raises(ValueError, match="none of the collected ids"):
         shard_run.parse_junit(tmp_path / "junit.xml", ALL[:2])
 
 
-def test_rerun_classifies_what_a_base_run_does_with_each_failed_id(project, tmp_path):
-    ids = [A, B, C, D]
-    stored = {A: "was failing", B: "AssertionError: bad 2 at 0x?\nassert 2 == 1", C: "ValueError: other", D: "x"}
-    again, ran = shard_run.pytest_run("fast", ids[:3], project, tmp_path)
-    assert [classify(nodeid, stored[nodeid], again, ran) for nodeid in ids] == [
-        "passes on base", "same on base", "differs on base", "base not run"]
-
-
 @pytest.mark.parametrize("count, parallel", [(8, False), (9, True)])
-def test_many_failed_ids_rerun_on_all_cores_by_file(project, tmp_path, monkeypatch, count, parallel):
+def test_many_affected_ids_rerun_on_four_workers_by_file(project, tmp_path, monkeypatch, count, parallel):
     argvs = []
-    monkeypatch.setattr(shard_run, "stream", lambda argv, env, cwd: argvs.append(argv) or (0, ""))
-    monkeypatch.setattr(shard_run, "parse_junit", lambda *args, **kwargs: ({}, set()))
-    shard_run.pytest_run("fast", [f"tests/t.py::t{number}" for number in range(count)], project, tmp_path)
+    monkeypatch.setattr(shard_run, "stream", lambda argv, env, cwd: argvs.append(argv) or (tmp_path / "junit.xml").touch()
+                        or (0, ""))
+    monkeypatch.setattr(shard_run, "parse_junit", lambda *args: {})
+    monkeypatch.setattr(shard_run.os, "cpu_count", lambda: 4)
+    shard_run.pytest_run("fast", ["tests/t.py"], [f"tests/t.py::t{number}" for number in range(count)], project, tmp_path)
     assert ("--dist" in argvs[0] and argvs[0][argvs[0].index("--dist") + 1] == "loadfile") == parallel
-    assert ("-n" in argvs[0]) == parallel
+    assert (argvs[0][argvs[0].index("-n") + 1] == "4") if parallel else "-n" not in argvs[0]
 
 
-def test_a_rerun_lists_the_flaky_ids_and_fails_only_when_one_fails_again(tmp_path, monkeypatch, capsys):
-    sha, store = head(), DirStore(tmp_path / "store")
-    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B], [(A, "x"), (B, "y")])])
-    args = ["rerun", "--sha", sha, "--tier", "fast", "--shards", "1", "--store", str(tmp_path / "store")]
-    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, ids, cwd, tmp: ({}, {A, B}))
-    assert shard_run.main(args) == 0
-    out = capsys.readouterr().out
-    assert f"passed on rerun (flaky in the shard): {A}" in out and f"FLAKY in the shard (passed on rerun):\n  {A}\n  {B}" in out
-    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, ids, cwd, tmp: ({B: "y"}, {A, B}))
-    assert shard_run.main(args) == 1
-    assert f"failed again: {B}" in capsys.readouterr().out
+def test_fewer_than_four_cores_are_refused_never_run_on_fewer_workers(project, tmp_path, monkeypatch):
+    monkeypatch.setattr(shard_run.os, "cpu_count", lambda: 3)
+    monkeypatch.setattr(shard_run, "stream", lambda *args: pytest.fail("ran"))
+    with pytest.raises(SystemExit, match="3 cores, the documented run is `-n 4`"):
+        shard_run.pytest_run("fast", ["tests/t.py"], [f"tests/t.py::t{number}" for number in range(9)], project, tmp_path)
+    patch_run(monkeypatch, tmp_path, 0, "")
+    with pytest.raises(SystemExit, match="3 cores"):
+        shard_run.main(["run", "1/2", "--tier", "fast", "--invocation", INV, "--store", str(tmp_path / "store")])
+    assert shard_run.MARKER.read_text() == "1"
 
 
-def test_failed_ids_of_a_function_that_reruns_whole_are_dropped_from_the_targets(project, tmp_path, monkeypatch):
-    argvs = []
-    monkeypatch.setattr(shard_run, "stream", lambda argv, env, cwd: argvs.append(argv) or (0, ""))
-    monkeypatch.setattr(shard_run, "parse_junit", lambda *args, **kwargs: ({}, set()))
-    ids = ["tests/test_a.py::test_odd[x::y]", "tests/test_a.py::test_odd[a/b]", A]
-    shard_run.pytest_run("fast", ids, project, tmp_path)
-    assert [arg for arg in argvs[0] if arg.startswith("tests/")] == ["tests/test_a.py::test_odd", A]
+def rerun_args(tmp_path, sha, *extra, tier="fast"):
+    return ["rerun", "--sha", sha, "--tier", tier, "--shards", "1", "--store", str(tmp_path / "store"),
+            "--invocation", INV, *extra]
 
 
-def test_rerun_at_a_base_fetches_it_and_runs_only_the_ids_it_has(tmp_path, monkeypatch, capsys):
+def fake_rerun(monkeypatch, records, code, calls=None):
+    """`rerun` with a collection of A, B, C and a file elsewhere, and a pytest run returning ``records``."""
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier, cwd: [A, B, C, "tests/test_z.py::test_z"])
+    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp: (calls is not None and calls.append(
+        (files, ids))) or (code, records))
+
+
+PASSED, SKIPPED = [{"outcome": "passed"}], [{"outcome": "skipped", "message": "later"}]
+
+
+def test_a_rerun_runs_the_failed_ids_files_lists_the_flaky_ids_and_keeps_pytests_exit_code(tmp_path, monkeypatch,
+                                                                                          capsys, skips):
     sha, store, calls = head(), DirStore(tmp_path / "store"), []
-    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B, C, D], [(A, "x"), (B, "boom"), (D, "gone")])])
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B], [(A, "x"), (B, "y")])])
+    fake_rerun(monkeypatch, {A: PASSED, B: PASSED, C: PASSED}, 0, calls)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 0
+    out = capsys.readouterr().out
+    assert calls == [(["tests/test_a.py"], [A, B, C])]
+    assert f"passed on rerun (flaky in the shard): {A}" in out and f"passed: {C}" in out
+    assert f"FLAKY in the shard (passed on rerun):\n  {A}\n  {B}" in out
+    fake_rerun(monkeypatch, {A: PASSED, B: [failure(B, "y")], C: PASSED}, 1)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    assert f"failed again: {B}" in capsys.readouterr().out
+    fake_rerun(monkeypatch, {A: PASSED, B: PASSED, C: [failure(C, "z")]}, 1)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    assert f"failed: {C}" in capsys.readouterr().out
+    fake_rerun(monkeypatch, {A: PASSED}, 2)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 2
+    out = capsys.readouterr().out
+    assert "pytest exit code: 2" in out and f"not run: {B}" in out
 
+
+def test_a_skipped_rerun_target_is_not_passed(tmp_path, monkeypatch, capsys, skips):
+    sha, store = head(), DirStore(tmp_path / "store")
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B], [(A, "x")])])
+    skips.write_text(f"{A}\n{C}\n")
+    fake_rerun(monkeypatch, {A: SKIPPED, B: PASSED, C: SKIPPED}, 0)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    out = capsys.readouterr().out
+    assert f"skipped: {A}" in out and f"skipped (expected): {C}" in out and "FLAKY" not in out
+    fake_rerun(monkeypatch, {A: PASSED, B: SKIPPED, C: SKIPPED}, 0)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    assert f"skipped: {B}" in capsys.readouterr().out
+    fake_rerun(monkeypatch, {A: PASSED, B: PASSED + PASSED, C: SKIPPED}, 0)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    assert f"ran 2 times: {B}" in capsys.readouterr().out
+
+
+def fake_worktree_git(sha, calls):
     def fake_git(*args, cwd=None):
         calls.append(args)
         if args[:2] == ("worktree", "add"):
             os.mkdir(args[3])
         return sha if args[0] == "rev-parse" else ""
-    monkeypatch.setattr(shard_run, "git", fake_git)
-    monkeypatch.setattr(shard_run, "collected_ids", lambda tier, cwd: [A, B, C])
-    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, ids, cwd, tmp: calls.append(ids) or ({B: "boom"}, {A, B}))
-    code = shard_run.main(["rerun", "--sha", sha, "--tier", "fast", "--shards", "1", "--store", str(tmp_path / "store"),
-                           "--at", "origin/master"])
-    assert code == 1
-    assert ("fetch", "origin", "master") in calls and [A, B] in calls
+    return fake_git
+
+
+def test_rerun_at_a_base_fetches_it_and_matches_failure_identity(tmp_path, monkeypatch, capsys, skips):
+    sha, store, calls = head(), DirStore(tmp_path / "store"), []
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B, C, D], [
+        (A, "x"), failure(B, "boom", "tests/test_a.py:8: AssertionError"),
+        failure(C, "ValueError: boom", "tests/test_a.py:12: ValueError"), (D, "gone")])])
+    monkeypatch.setattr(shard_run, "git", fake_worktree_git(sha, calls))
+    fake_rerun(monkeypatch, {A: PASSED, B: [failure(B, "boom 2", "tests/test_a.py:8: AssertionError")],
+                             C: [failure(C, "ValueError: boom", "tests/test_a.py:12: KeyError")]}, 1, calls)
+    assert shard_run.main(rerun_args(tmp_path, sha, "--at", "origin/master")) == 1
+    assert ("fetch", "origin", "master") in calls and (["tests/test_a.py"], [A, B, C]) in calls
     assert any(call[:2] == ("worktree", "add") and call[-1] == "FETCH_HEAD" for call in calls)
-    assert capsys.readouterr().out.split("=== RERUN REPORT ===\n")[1].split("\n")[:3] == [
-        f"passes on base: {A}", f"same on base: {B}", f"base not run: {D}"]
+    assert capsys.readouterr().out.split("=== RERUN REPORT ===\n")[1].split("\n")[:5] == [
+        "pytest exit code: 1", f"passes on base: {A}", f"same on base: {B}", f"differs on base: {C}", f"base not run: {D}"]
 
 
-def test_a_full_tier_rerun_at_a_base_builds_lean_there_first(tmp_path, monkeypatch):
+def test_a_full_tier_rerun_at_a_base_builds_lean_there_first(tmp_path, monkeypatch, skips):
     sha, store, calls = head(), DirStore(tmp_path / "store"), []
     store_results(store, sha, 1, [fake_result(sha, 1, 1, [A], [(A, "x")], tier="full")], tier="full")
-    monkeypatch.setattr(shard_run, "git", lambda *args, cwd=None: os.mkdir(args[3]) if args[:2] == ("worktree", "add")
-                        else sha if args[0] == "rev-parse" else "")
+    monkeypatch.setattr(shard_run, "git", fake_worktree_git(sha, []))
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier, cwd: [A])
     monkeypatch.setattr(shard_run.subprocess, "run", lambda argv, cwd: calls.append((argv[1:], cwd.name)) or
                         subprocess.CompletedProcess(argv, 0))
-    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, ids, cwd, tmp: calls.append("pytest") or ({}, {A}))
-    shard_run.main(["rerun", "--sha", sha, "--tier", "full", "--shards", "1", "--store", str(tmp_path / "store"),
-                    "--at", "origin/master"])
+    monkeypatch.setattr(shard_run, "pytest_run", lambda *args: calls.append("pytest") or (0, {A: PASSED}))
+    shard_run.main(rerun_args(tmp_path, sha, "--at", "origin/master", tier="full"))
     assert calls == [(["tools/lean_cache.py", "build"], "worktree"), "pytest"]
 
 
 def test_the_result_holds_the_run_the_tables_the_machine_and_the_raw_lines(project, tmp_path, monkeypatch):
-    shard_run.pytest_run("fast", ALL, project, tmp_path)
+    shard_run.pytest_run("fast", ["tests/test_a.py"], ALL, project, tmp_path)
     monkeypatch.setattr(shard_run, "table_rows", lambda written: {"file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0},
                                                            "tables_written": True})
     stamp = datetime.fromisoformat
     output = "noise\n=== 1 failed, 1 passed in 0.12s ===\nlean skips: 3\n"
-    result = shard_run.build_result("sha", "fast", "2/5", ["pytest"], stamp("2026-01-01T00:00:00+00:00"),
+    result = shard_run.build_result("sha", "fast", INV, "2/5", ["pytest"], stamp("2026-01-01T00:00:00+00:00"),
                                     stamp("2026-01-01T00:01:30+00:00"), 1, output, ALL, tmp_path / "junit.xml",
                                     tmp_path / "base")
-    assert {key: result[key] for key in ("sha", "tier", "index", "count", "elapsed", "exit_code", "summary",
-                                         "lean_skips", "collected", "ran", "file_times", "file_memory",
-                                         "junit_problem", "basetemp")} == {
-        "sha": "sha", "tier": "fast", "index": 2, "count": 5, "elapsed": 90.0, "exit_code": 1,
+    assert {key: result[key] for key in ("sha", "tier", "invocation", "index", "count", "elapsed", "exit_code",
+                                         "summary", "lean_skips", "collected", "ran", "skipped", "repeated",
+                                         "file_times", "file_memory", "junit_problem", "basetemp")} == {
+        "sha": "sha", "tier": "fast", "invocation": INV, "index": 2, "count": 5, "elapsed": 90.0, "exit_code": 1,
         "summary": "1 failed, 1 passed in 0.12s", "lean_skips": "lean skips: 3", "collected": ALL,
-        "ran": sorted(ALL), "file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0}, "junit_problem": None,
-        "basetemp": str(tmp_path / "base")}
+        "ran": sorted(ALL), "skipped": [], "repeated": [], "file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0},
+        "junit_problem": None, "basetemp": str(tmp_path / "base")}
     assert {failure["id"] for failure in result["failures"]} == {B, C, "tests/test_a.py::test_odd[x::y]"}
     assert result["nproc"] >= 1 and result["mem_total_kb"] > 0
 
@@ -319,12 +463,12 @@ def test_the_result_holds_the_run_the_tables_the_machine_and_the_raw_lines(proje
 def test_a_run_without_usable_junit_still_yields_a_failing_result_with_the_output_tail(tmp_path, monkeypatch):
     monkeypatch.setattr(shard_run, "table_rows", lambda written: {"file_times": {}, "file_memory": {}, "tables_written": False})
     stamp = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
-    missing = shard_run.build_result("s", "fast", "1/2", [], stamp, stamp, 0, "x" * 5000 + "USAGE ERROR", ALL,
+    missing = shard_run.build_result("s", "fast", INV, "1/2", [], stamp, stamp, 0, "x" * 5000 + "USAGE ERROR", ALL,
                                      tmp_path / "none.xml", tmp_path)
     assert missing["exit_code"] == 1 and missing["junit_problem"] == "no junit.xml"
     assert missing["output_tail"].endswith("USAGE ERROR") and missing["failures"] == [] and missing["ran"] == []
     (tmp_path / "foreign.xml").write_text('<testsuite><testcase classname="" name="tests.test_x"/></testsuite>')
-    foreign = shard_run.build_result("s", "fast", "1/2", [], stamp, stamp, 2, "out", ALL, tmp_path / "foreign.xml",
+    foreign = shard_run.build_result("s", "fast", INV, "1/2", [], stamp, stamp, 2, "out", ALL, tmp_path / "foreign.xml",
                                      tmp_path)
     assert foreign["exit_code"] == 2 and "none of the collected ids" in foreign["junit_problem"]
 
@@ -340,27 +484,39 @@ def patch_run(monkeypatch, tmp_path, code, output):
     monkeypatch.setattr(shard_run.tempfile, "mkdtemp", lambda prefix: str(tmp_path / "tmp"))
 
 
-def test_run_uploads_a_failing_result_when_pytest_leaves_no_junit(tmp_path, monkeypatch, capsys):
+def run_args(tmp_path):
+    return ["run", "1/2", "--tier", "fast", "--invocation", INV, "--store", str(tmp_path / "store")]
+
+
+@pytest.fixture
+def four_cores(monkeypatch):
+    monkeypatch.setattr(shard_run.os, "cpu_count", lambda: 4)
+
+
+def test_run_uploads_a_failing_result_under_its_invocation_when_pytest_leaves_no_junit(tmp_path, monkeypatch, capsys,
+                                                                                       four_cores):
     patch_run(monkeypatch, tmp_path, 4, "ERROR: usage")
     assert not shard_run.MARKER.exists()
-    assert shard_run.main(["run", "1/2", "--tier", "fast", "--store", str(tmp_path / "store")]) == 4
-    key = shard_run.result_key(head(), "fast", 1, 2)
+    assert shard_run.main(run_args(tmp_path)) == 4
+    key = shard_run.result_key(head(), "fast", INV, 1, 2)
+    assert key.endswith(f"/fast/{INV}/1-of-2.json")
     uploaded = json.loads(DirStore(tmp_path / "store").get(key))
     assert uploaded["exit_code"] == 4 and "ERROR: usage" in uploaded["output_tail"] and uploaded["ran"] == []
+    assert uploaded["invocation"] == INV
     assert "JUNIT PROBLEM: no junit.xml" in capsys.readouterr().out
     assert shard_run.MARKER.read_text() == "4"
 
 
-def test_run_refuses_a_dirty_checkout_before_running(tmp_path, monkeypatch, capsys):
+def test_run_refuses_a_dirty_checkout_before_running(tmp_path, monkeypatch, capsys, four_cores):
     patch_run(monkeypatch, tmp_path, 0, "")
     monkeypatch.setattr(shard_run, "git", lambda *args, **kwargs: " M tests/conftest.py" if args[0] == "status" else "")
     monkeypatch.setattr(shard_run, "stream", lambda argv, env: pytest.fail("ran in a dirty checkout"))
-    assert shard_run.main(["run", "1/2", "--tier", "fast", "--store", str(tmp_path / "store")]) == 1
+    assert shard_run.main(run_args(tmp_path)) == 1
     assert "not clean" in capsys.readouterr().out
     assert shard_run.MARKER.read_text() == "1"
 
 
-def test_run_fails_when_the_upload_does(tmp_path, monkeypatch):
+def test_run_fails_when_the_upload_does(tmp_path, monkeypatch, four_cores):
     patch_run(monkeypatch, tmp_path, 0, "")
 
     class Broken:
@@ -368,38 +524,38 @@ def test_run_fails_when_the_upload_does(tmp_path, monkeypatch):
             raise OSError("bucket down")
     monkeypatch.setattr(shard_run, "open_store", lambda directory: Broken())
     with pytest.raises(OSError, match="bucket down"):
-        shard_run.main(["run", "1/2", "--tier", "fast"])
+        shard_run.main(["run", "1/2", "--tier", "fast", "--invocation", INV])
     assert shard_run.MARKER.read_text() == "1"
 
 
-def test_run_writes_a_zero_marker_after_a_successful_run(tmp_path, monkeypatch):
+def test_run_writes_a_zero_marker_after_a_successful_run(tmp_path, monkeypatch, four_cores):
     patch_run(monkeypatch, tmp_path, 0, "=== 1 passed in 0.1s ===")
     monkeypatch.setattr(shard_run, "build_result", lambda *args: {
-        **fake_result("s", 1, 2, ALL), "failures": [], "junit_problem": None, "output_tail": "", "tables_written": False,
-        "ran": ALL})
-    assert shard_run.main(["run", "1/2", "--tier", "fast", "--store", str(tmp_path / "store")]) == 0
+        **fake_result("s", 1, 2, ALL), "junit_problem": None, "output_tail": "", "tables_written": False})
+    assert shard_run.main(run_args(tmp_path)) == 0
     assert shard_run.MARKER.read_text() == "0"
 
 
-def test_an_exit_code_beyond_1_is_incomplete_even_when_only_the_expected_failure_is_listed(tmp_path, monkeypatch, capsys):
+def test_an_exit_code_beyond_1_is_incomplete_even_when_only_the_expected_failure_is_listed(tmp_path, monkeypatch, capsys,
+                                                                                           skips):
     sha, store = head(), DirStore(tmp_path / "store")
-    golden = fake_result(sha, 1, 1, [shard_run.EXPECTED], [(shard_run.EXPECTED, "golden")], tier="full", exit_code=2)
+    expected = failure(shard_run.EXPECTED, shard_run.GOLDEN_MISMATCH, "x.py:1: Failed")
+    golden = fake_result(sha, 1, 1, [shard_run.EXPECTED], [expected], tier="full", exit_code=2)
     assert "exit code 2 is neither 0 nor 1" in shard_run.incomplete(golden)[0]
     golden["exit_code"] = 1
     assert shard_run.incomplete(golden) == []
     golden["exit_code"], golden["failures"] = 1, []
     assert "exit code 1 with no failure listed" in shard_run.incomplete(golden)[0]
-    golden.update(exit_code=3, failures=[{"id": shard_run.EXPECTED, "message": "golden"}])
-    store_results(store, "basesha", 1, [golden], tier="full")
+    golden.update(exit_code=3, failures=[expected])
+    store_results(store, "basesha", 1, [{**golden, "sha": "basesha"}], tier="full")
     with pytest.raises(SystemExit, match="base basesha is incomplete"):
-        shard_run.load_base(store, "basesha", "full")
+        shard_run.load_base(store, "basesha", INV, "full")
     store_results(store, sha, 1, [golden], tier="full")
-    args = ["rerun", "--sha", sha, "--tier", "full", "--shards", "1", "--store", str(tmp_path / "store")]
     with pytest.raises(SystemExit, match="incomplete shards"):
-        shard_run.main(args)
+        shard_run.main(rerun_args(tmp_path, sha, tier="full"))
 
 
-def test_write_times_refuses_an_unfinished_shard_or_unexpected_failures(tmp_path, monkeypatch, capsys):
+def test_write_times_refuses_an_unfinished_shard_or_unexpected_failures(tmp_path, monkeypatch, capsys, skips):
     sha, store = head(), DirStore(tmp_path / "store")
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a"])
     monkeypatch.setattr(shard_run, "merge_tables", lambda results: pytest.fail("merged"))
@@ -408,13 +564,14 @@ def test_write_times_refuses_an_unfinished_shard_or_unexpected_failures(tmp_path
     store_results(store, sha, 1, [result])
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
     assert "refused: shards 1/1 are incomplete" in capsys.readouterr().out
-    result.update(ran=["t.py::a"], failures=[{"id": "t.py::a", "message": "x"}], exit_code=1)
+    result.update(ran=["t.py::a"], failures=[failure("t.py::a", "x")], exit_code=1)
     store_results(store, sha, 1, [result])
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
     assert "refused: 1 unexpected failures" in capsys.readouterr().out
 
 
-def test_write_times_refuses_an_incomplete_or_unclean_run_or_a_shard_without_tables(tmp_path, monkeypatch, capsys):
+def test_write_times_refuses_an_incomplete_or_unclean_run_or_a_shard_without_tables(tmp_path, monkeypatch, capsys,
+                                                                                    skips):
     sha, store = head(), DirStore(tmp_path / "store")
     one, two = fake_result(sha, 1, 2, ["t.py::a"]), fake_result(sha, 2, 2, ["t.py::b"])
     one["tables_written"], two["tables_written"] = True, False

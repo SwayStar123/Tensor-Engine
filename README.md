@@ -611,20 +611,21 @@ The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-ti
 An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`):
 
 ```bash
-python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # one prompt per fresh cloud session
-python tools/shard_run.py run I/12 --tier full                             # what each prompt runs: tests, upload
-python tools/shard_run.py collect --sha SHA --tier full --shards 12 --base MASTER_SHA [--write-times]
-python tools/shard_run.py rerun --sha SHA --tier full --shards 12 [--at origin/master]   # bar (b) / bar (a)
+python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per session
+python tools/shard_run.py run I/12 --tier full --invocation ID              # what each prompt runs: tests, upload
+python tools/shard_run.py collect --sha SHA --tier full --shards 12 --invocation ID --base MASTER_SHA MASTER_ID [--write-times]
+python tools/shard_run.py rerun --sha SHA --tier full --shards 12 --invocation ID [--at origin/master]   # bar (b) / bar (a)
 ```
 
-Bars: (a) every failure passes on rerun or fails identically on master (`rerun --at`); (b) the failed and affected
-tests pass on rerun (`rerun` lists each id as "passed on rerun (flaky in the shard)" or "failed again").
+Bars: (a) every failure passes on rerun or fails identically on master (`rerun --at`: same phase and crash
+`file:line: Type`); (b) the failed and affected tests (every test in a failed id's file) pass on rerun (`rerun`, which
+keeps pytest's exit code; an unrun target fails, a skip passes only for a listed id that did not fail).
 
 A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
 collected and ran ids and table rows (full tier only: the fast tier's `-m` forbids `--write-file-times`). `collect`
-fails a shard that left a collected id unrun, checks that the shards together are `--collect-only -q`'s, each test
-once, classifies each failure against a complete base run, and `--write-times` (refused unless the run is complete,
-clean and every shard wrote tables) merges the rows.
+fails a shard where a collected id has no or more than one JUnit outcome or skips an id not in `tests/expected_skips.txt`,
+checks that the shards together are `--collect-only -q`'s, each test once, classifies each failure against a complete
+base run, and `--write-times` (refused unless the run is complete, clean and every shard wrote tables) merges the rows.
 
 A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its
 heaviest pieces (a `shares` group, a test function, each test of a function above 300 s) peel off until the rest is
