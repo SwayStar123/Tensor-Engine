@@ -1,0 +1,28 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:15:24 UTC 2026
+BUILD=0
+Build completed successfully (6565 jobs).
+lean cache: uploaded 3 objects, 174 bytes (233s)
+lean cache: 3025 modules fetched, 3 objects uploaded
+Thu Nov 26 14:20:14 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 1/1 worker
+1 worker [96 items]
+
+........................................................................ [ 75%]
+........................                                                 [100%]
+=============================== warnings summary ===============================
+tests/test_lean_differential_attention.py::test_softmax_jacobian_vector_product
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+================== 96 passed, 1 warning in 1405.20s (0:23:25) ==================
+EXIT=0
+Thu Nov 26 14:43:43 UTC 2026
