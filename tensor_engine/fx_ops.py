@@ -93,6 +93,77 @@ def fixed_extent(node, axis: int, record) -> bool:
     return False
 
 
+def _traced_extent(value, axis: int):
+    """The extent of ``axis`` of Dynamo's symbolic shape ``value``: its symbol (as text), or an integer past 1 (Dynamo
+    specialises a size of 0 or 1 to the traced input, and sizes it keeps symbolic come from the inputs); else None."""
+    shape = getattr(value, "shape", None)
+    extent = None if shape is None else shape[axis]
+    if isinstance(extent, torch.SymInt):
+        return str(extent.node.expr)
+    return extent if type(extent) is int and extent > 1 else None
+
+
+def _scalar_extent(value, record):
+    """The `extent_term` of a size argument: a literal, a Dynamo symbol, or a read of a tensor's extent."""
+    if type(value) is int:
+        return value if value >= 0 else None
+    if not isinstance(value, fx.Node):
+        return None
+    if isinstance(value.meta.get("example_value"), torch.SymInt):
+        return str(value.meta["example_value"].node.expr)
+    key = op_key(value)
+    if key in SHAPE_READS and len(value.args) == 2:
+        tensor, axis = value.args
+    elif key == "getitem" and isinstance(value.args[0], fx.Node) and op_key(value.args[0]) == "getattr" \
+            and value.args[0].args[1] == "shape":
+        tensor, axis = value.args[0].args[0], value.args[1]
+    else:
+        return None
+    return extent_term(tensor, axis, record) if isinstance(tensor, fx.Node) and type(axis) is int else None
+
+
+def extent_term(node, axis: int, record):
+    """``node``'s extent along ``axis`` as a term that is the same at every input shape wherever two extents have equal
+    terms: the integer `fixed_extent` proves, the Dynamo symbol it carries, or the input extent it is read from through
+    shape-keeping ops, linear maps (not their output features), broadcasting arithmetic and reductions; None where none
+    of these proves one."""
+    value = record[node.name]
+    if not isinstance(value, torch.Tensor) or value.dim() == 0:
+        return None
+    axis %= value.dim()
+    if fixed_extent(node, axis, record):
+        return value.shape[axis]
+    traced = _traced_extent(node.meta.get("example_value"), axis)
+    if traced is not None:
+        return traced
+    if node.op == "placeholder":
+        return ("input", node.name, axis)
+    key, source = op_key(node), node_argument(node, "input", 0)
+    if key in ALLOCATIONS | RESHAPES:
+        first = 0 if node.op == "call_function" and key in ALLOCATIONS else 1
+        sizes = node_argument(node, "shape" if key in RESHAPES else "size", first)
+        sizes = sizes if isinstance(sizes, (tuple, list)) else node.args[first:]
+        return _scalar_extent(sizes[axis], record)
+    linear = key == "linear" or node.op == "call_module" and isinstance(
+        node.graph.owning_module.get_submodule(node.target), torch.nn.Linear)
+    if (key in SHAPE_KEEPING or linear and axis < value.dim() - 1) and isinstance(source, fx.Node):
+        return extent_term(source, axis, record)
+    if key in ARITHMETIC:
+        terms = set()
+        for operand in node.args[:2]:
+            held = record[operand.name] if isinstance(operand, fx.Node) else None
+            if isinstance(held, torch.Tensor) and held.dim() >= value.dim() - axis:       # reaches this axis
+                terms.add(extent_term(operand, axis - value.dim() + held.dim(), record))
+        terms.discard(1)
+        return None if None in terms or len(terms) > 1 else terms.pop() if terms else 1
+    if key in REDUCTIONS and isinstance(source, fx.Node):
+        dim, kept = node_argument(node, "dim", 1), node_argument(node, "keepdim", 2, False)
+        if type(dim) is int and type(kept) is bool:
+            dim %= record[source.name].dim()
+            return extent_term(source, axis if kept else axis + (axis >= dim), record)
+    return None
+
+
 def returns_input(module) -> bool:
     """Whether ``module`` returns its input unchanged: nn.Identity, or a dropout that drops nothing."""
     idle = isinstance(module, torch.nn.Dropout) and (module.p == 0 or not module.training)
