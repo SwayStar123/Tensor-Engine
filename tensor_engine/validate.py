@@ -1035,7 +1035,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
     return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), torch.get_default_dtype(),
-                                      _floored(graph) - off, _floored(graph) - below)
+                                      _floored(graph) - off, _floored(graph) - below, frozenset(off))
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -1078,6 +1078,7 @@ class Executed:
     # update, on the side of eps their rule reads (`_evidence`): over these runs their branch holds
     on_branch: frozenset[str] = frozenset()
     above_eps: frozenset[str] = frozenset()     # the floored divisors whose every row stayed above its executed eps
+    off_branch: frozenset[str] = frozenset()    # the floored divisors some run read off that side (`_evidence`)
 
 
 def executed_eps(op: Op, dtype: torch.dtype, eps: float) -> float:
@@ -1167,16 +1168,20 @@ def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
         for c in cs) for key, cs in d.crossovers.items()})
 
 
-def _off_branch(d: Derivation, axis: str, dtype) -> dict[tuple[str, str], tuple[str, ...]]:
-    """By row resting on it (`solve.rests_on`), why a run in ``dtype`` is off the branch of a floored divisor whose
-    moment moves along ``axis``: its default epsilon executes at another value than the branch was read against
-    (`other_eps`)."""
+def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> dict[tuple[str, str], tuple[str, ...]]:
+    """By row resting on it (`solve.rests_on`), why a run in ``dtype`` is off the branch of a floored divisor: its
+    rows were read off the side of eps its rule reads (``measured``, `Executed.off_branch`) at some measured size or
+    end of the update, wherever its crossover was located; or, its moment moving along ``axis``, its default epsilon
+    executes at another value than the branch was read against (`other_eps`)."""
     own = {}
     for op in d.graph.ops:
-        if branch_stated(op, d) in d.stated and (why := other_eps(op, d, dtype)) is not None:
+        name = op.output.name
+        if name in measured:
+            own["forward", name] = (f"{name}: its executed rows left the branch its rule reads",)
+        elif branch_stated(op, d) in d.stated and (why := other_eps(op, d, dtype)) is not None:
             moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
             if moment.get(axis) != 0:
-                own["forward", op.output.name] = (f"{op.output.name}: {why}",)
+                own["forward", name] = (f"{name}: {why}",)
     return rests_on(d.graph, own, d.assumptions, d.gradient_sized)
 
 
@@ -1199,7 +1204,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     Returns:
         A check for every measured tensor and parameter quantity; one measured across a crossover of its derived
         exponent (`Derivation.crossed_along`, at the measured ``step``) is undetermined (`Check.undetermined`), not
-        compared, as is one whose crossover location rests on a premise the measured runs refute (`Executed.refuted`).
+        compared, as is one resting on a floored divisor whose executed rows left its branch (`Executed.off_branch`)
+        or whose crossover location rests on a premise the measured runs refute (`Executed.above_eps`).
 
     Assumptions:
         Measurements execute :class:`torch_model.GraphModel`; comparison uses the
@@ -1346,7 +1352,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale)
-    off_branch = _off_branch(d, axis, executed.dtype)
+    off_branch = _off_branch(d, axis, executed.dtype, executed.off_branch)
     derived = _evidenced(d, executed)
     d = held_reading(derived)
     grads = _evidenced(grads, executed)
@@ -1990,7 +1996,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                            lambda: rerun()[1], None)
     floored = _floored(d.graph)
     return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled),
-                         on_branch=floored - off, above_eps=floored - below), unchecked, signal
+                         on_branch=floored - off, above_eps=floored - below, off_branch=frozenset(off)), unchecked, signal
 
 
 def _rng_state() -> tuple:
@@ -2390,20 +2396,22 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
             first_step: Optimizer | None, varying: frozenset, dtype: torch.dtype | None = None,
-            on_branch: frozenset[str] = frozenset(), above_eps: frozenset[str] = frozenset()) -> list[Check]:
+            on_branch: frozenset[str] = frozenset(), above_eps: frozenset[str] = frozenset(),
+            off_branch: frozenset[str] = frozenset()) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
     the executed optimizer where the update compared is the first at the derivation's use counts, ``dtype`` the one
-    the executor's default epsilons ran at, ``on_branch`` and ``above_eps`` what its runs showed of the floored
-    divisors (`Executed`; an executor reporting neither leaves their underived and premised locations unknown);
+    the executor's default epsilons ran at, ``on_branch``, ``above_eps`` and ``off_branch`` what its runs showed of
+    the floored divisors (`Executed`; an executor reporting none leaves their underived and premised locations
+    unknown and checks no run against its branch);
     ``varying``: the rows whose seed value pools a copy count that changes across the ratios (`Executed.varying`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
     executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, varying=frozenset(varying),
-                        dtype=dtype, on_branch=on_branch, above_eps=above_eps)
+                        dtype=dtype, on_branch=on_branch, above_eps=above_eps, off_branch=off_branch)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)
 

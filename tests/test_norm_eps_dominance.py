@@ -1598,17 +1598,41 @@ class _Crossing(nn.Module):
         return self.down(self.norm(self.up(x)))
 
 
+@pytest.mark.parametrize("executed_factor", [1.0, 0.07], ids=["on_branch", "off_branch"])
+def test_a_run_off_its_branch_is_not_compared_wherever_the_crossover_lies(executed_factor):
+    """B (crossover 100x, forward slope 0 on its branch) executed with its input 0.07x the RMS the rule reads: the
+    executed crossover is ~7x, so the 8x run is off the branch while the recorded location is outside the measured
+    sizes; its forward slope (~-0.19) would pass the allowance against 0. The measured violation, not the location,
+    makes every row resting on the norm undetermined, its delta included; at the read RMS they are compared."""
+    from tensor_engine.validate import _checks, measure
+    graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
+    base = {name: dim.base_size for name, dim in graph.dims.items()}
+    d = derive_for(graph, ADAM)
+    d.graph.tensors["scaled"].producer.attrs["base_factor"] = 1e-1 * executed_factor     # what executes, not read
+    d, rules, data, executed = measure(graph, ADAM, "width", WIDTHS, base, {}, seeds=SEEDS, derivation=d)
+    assert [c.crossover for c in d.crossovers["forward", "norm"]] == [pytest.approx(100.0)]
+    checks = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules, "width", WIDTHS, data,
+                                                        d.assumptions.gradient_scale, executed, step=1)}
+    off = executed_factor != 1.0
+    for key in (("forward", "norm"), ("delta", "norm"), ("forward", "W_out")):
+        assert (checks[key].undetermined is not None) is off, key
+        assert not off or "norm: its executed rows left the branch" in checks[key].undetermined, key
+
+
 @pytest.mark.parametrize("lr, stays", [(1e-6, True), (3.0, False)], ids=["stays", "crosses"])
 def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
     """A norm at eps 4 on rows of moment ~1 (eps/4, the floor-bound branch): an lr-3 Adam step moves the rows' RMS by
     ~3 (moment ~10, above eps) after the measured pass before it, where nothing moved: both executors read the
-    divisor off its branch only from the update's far end."""
-    from tensor_engine.validate import _module_measure, measure
+    divisor off its branch only from the update's far end, and its delta row is then undetermined, not compared."""
+    from tensor_engine.validate import _checks, _module_measure, measure, module_conformance
     graph = _crossing_update(4.0)
     base = {name: dim.base_size for name, dim in graph.dims.items()}
-    *_, executed = measure(graph, ADAM, "width", (1, 2, 4), base, {}, seeds=2, base_lr=lr)
+    d, rules, data, executed = measure(graph, ADAM, "width", (1, 2, 4), base, {}, seeds=2, base_lr=lr)
     assert floor_bound(_norm(derive_for(graph, ADAM), "norm"))
     assert ("norm" in executed.on_branch) is stays
+    delta = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules, "width", (1, 2, 4), data,
+                                                       d.assumptions.gradient_scale, executed, step=1)}["delta", "norm"]
+    assert (delta.undetermined is None) is stays
 
     def build(width):
         return _Crossing(width)
@@ -1623,6 +1647,10 @@ def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
                                 base_lr=lr, base_eps=1e-8, base_betas=(0.9, 0.95), seeds=2, steps=1, device="cpu",
                                 stack_sizes={})
     assert (name in module.on_branch) is stays
+    checks = module_conformance(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(1, 2, 4), seeds=2,
+                                base_lr=lr, base_eps=1e-8, base_betas=(0.9, 0.95))
+    (delta,) = [c for c in checks["width"] if (c.quantity, c.name) == ("delta", name)]
+    assert (delta.undetermined is None) is stays
 
 
 # ----- own break-it pass on bfe0a67c2 -----

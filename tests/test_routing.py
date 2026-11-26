@@ -2438,7 +2438,7 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                        assumptions=assumptions)
     checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step,
-                     on_branch=executed.on_branch, above_eps=executed.above_eps,
+                     on_branch=executed.on_branch, above_eps=executed.above_eps, off_branch=executed.off_branch,
                      varying=executed.varying)
     return d, _Measured(data, executed), {(c.quantity, c.name): c for c in checks}
 
@@ -2456,7 +2456,7 @@ def _row(graph, derivation, axis: str, ratios, data, key):
     batch x positions > 1 uses: not a first one-use step; one layer, so no pooled copies vary: the paired reading)."""
     (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
                        first_step=None, on_branch=data.executed.on_branch, above_eps=data.executed.above_eps,
-                       varying=frozenset())
+                       off_branch=data.executed.off_branch, varying=frozenset())
     return check
 
 
