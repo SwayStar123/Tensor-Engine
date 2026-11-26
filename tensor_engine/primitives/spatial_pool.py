@@ -122,6 +122,10 @@ class SpatialPool(Primitive):
     carries_copies = True                   # channel by channel: identical channels pool alike
     builders = ("spatial_pool",)
 
+    def index_map(self, op):
+        from ..index_maps import Map
+        return [Map()]          # each (batch, channel) slot pools its own spatial axes
+
     def axis_links(self, op):
         return same_axes(op, [0])
 

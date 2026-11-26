@@ -53,6 +53,10 @@ class Unfold(Gather, Primitive):
     def unfold(graph, x, dims, name, config):
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))
 
+    def index_map(self, op):
+        from ..index_maps import Map
+        return [Map("top")]     # a window of taps: which positions, not placed
+
     def axis_links(self, op):
         """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
         config = op.attrs["unfold"]

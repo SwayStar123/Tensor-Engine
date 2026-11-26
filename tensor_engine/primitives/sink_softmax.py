@@ -51,6 +51,10 @@ class SinkSoftmax(Primitive):
     carries_copies = True                   # normalises over key positions, alike for every slice
     layout_preserving = True
 
+    def index_map(self, op):
+        from ..index_maps import Map
+        return [Map()]          # over the keys of each query (a sink keeps every row live)
+
     def position_map(self, op):
         return PositionMap(keeps=True)        # over the keys of each query
 

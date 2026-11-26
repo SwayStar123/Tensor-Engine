@@ -89,6 +89,13 @@ class Scan(Primitive):
     def variant(self, op):
         return op.attrs["fn"]
 
+    def index_map(self, op):
+        # along the position axis each position reads those before it; along another, its own
+        from ..index_maps import Map
+        if op.attrs["over"] is not None:
+            return super().index_map(op)
+        return [Map("prefix" if op.attrs["axis"] == 1 else "identity")]
+
     def position_map(self, op):
         return PositionMap(keeps=True) if op.attrs["over"] is None else POSITION_WISE
 

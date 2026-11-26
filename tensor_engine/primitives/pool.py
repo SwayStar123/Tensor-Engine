@@ -105,6 +105,11 @@ class Pool(Primitive):
 
     sums = Sums.DECLARED
 
+    def index_map(self, op):
+        # whole blocks only (a last incomplete block is dropped): some positions, which not placed
+        from ..index_maps import Map
+        return [Map("some")] * len(op.inputs)
+
     def position_map(self, op):
         return PositionMap()
 

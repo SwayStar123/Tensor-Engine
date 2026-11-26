@@ -194,8 +194,8 @@ class Reshape(Gather, Primitive):
         taken = () if not select or len(x.dims) != len(op.output.dims) or any(
             x.dims[j] is not op.output.dims[j] for j in range(len(x.dims)) if j not in select) else tuple(
             ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items())
-        if positions is None and not taken:
-            return super().index_map(op)
+        if positions is None and not taken:     # a regroup, unbind or axis order: every entry kept, which not placed
+            return [Map("all")]
         return [Map(positions or "identity", features=taken)]
 
     def position_map(self, op):

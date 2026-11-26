@@ -59,6 +59,15 @@ class SpatialTransform(Gather, Primitive):
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 
+    def index_map(self, op):
+        # a roll of positions is a bijection (every position read, each by one); a pad or crop places none
+        from ..index_maps import Map
+        transform = op.attrs["transform"]
+        if transform[0] != "roll":
+            return [Map("top")]
+        features = all(isinstance(op.attrs["input_shape"][d], Dim) for d in transform[2])
+        return [Map(passes=True) if features else Map("all")]
+
     def position_map(self, op):
         transform = op.attrs["transform"]
         if transform[0] == "roll":      # a bijection of entries: of features within a position, or of positions

@@ -63,6 +63,10 @@ class Dropout(Primitive):
     elementwise = True
     layout_preserving = True
 
+    def index_map(self, op):
+        from ..index_maps import Map
+        return [Map(passes=True)]       # a fresh mask per entry
+
     def position_map(self, op):
         return PositionMap(keeps=True)        # a fresh mask per entry
 

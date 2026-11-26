@@ -90,6 +90,8 @@ def _corpus():
     yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
     yield "broadcast mean", _broadcast_mean, {"d": 8, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
+    pool = dict(conformance_cases()["pool"].kwargs)
+    yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
 
 
 @functools.cache
@@ -258,6 +260,16 @@ def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
     prefixes = {(kind, m[1]) for kind, *_, role in ATTAINS if (m := re.match(r"(\w+): ", role))}
     prefixed = {kind for kind, prefix in prefixes - operands}
     assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
+
+
+def test_a_pool_read_claimed_at_its_dropped_tail_is_refuted(monkeypatch):
+    """Five positions in blocks of two: the executed pool drops the fifth. A claim that every position is read (the
+    old `Map("all")` default) is refuted there by the every-position bound; the declared map is not."""
+    pools = [site for site in sites()["pool odd tail"] if site.op.kind == "pool"]
+    assert pools and not any(soundness.check_index_map(site) for site in pools)
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: [Map("all")] * len(op.inputs)))
+    found = [r for site in pools for r in soundness.check_index_map(site) or ()]
+    assert found and all("output position every misses input" in r and "[4]" in r for r in found), found
 
 
 def test_controls_cover_every_probe():

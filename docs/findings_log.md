@@ -23,6 +23,9 @@ an O(1) gradient (eps 0 against the measured -1.09). The plain `[..., :w]` case 
 fuses it away. A position pick now keeps its feature select, the sweep sends a feature-unread edge only its unread
 positions' gradient, and a parameter so reached at no part is reported, not given a rule. The probe's every-position
 lower bound refuted the "all" default for causal mixers: a partly read output now proves some input position only.
+The final review removed that default: an op that declares no map proves no read (`TOP`); twelve that relied on it
+now declare one (a pool, its whole blocks: a five-token pool in blocks of two drops its fifth). A feature concat's
+joined axis is recorded once by its builder (a repeated output dim made `dims.index` name the wrong one).
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's

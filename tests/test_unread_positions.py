@@ -238,3 +238,21 @@ def test_a_lag_drops_the_first_positions_and_another_reader_restores_them():
     assert _lagged(exactly(frozenset({0, 3})), 1, None) == exactly(frozenset({3}))
     assert join(every_but_first, exactly(frozenset({0}))) == ALL
     assert join(every_but_first, _lagged(ALL, 2, None)).missing == {0}
+
+
+def test_a_feature_concat_records_its_joined_axis_once_even_where_its_dim_repeats():
+    """(n, h1) and (n, h2) joined into (n, n): the builder records axis 1 (`dims.index(n)` would say 0), and the axis
+    links, the placement and the executor all read that one record."""
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import attr_axes
+    from tensor_engine.primitives.concat import _placed
+    g = Graph()
+    n, h1, h2 = g.dim("n", width=1, base_size=3), g.dim("h1", width=1, base_size=2), g.dim("h2", width=1, base_size=1)
+    parts = [g.input(name, (n, h), encoding="dense") for name, h in (("a", h1), ("b", h2))]
+    op = g.concat(parts, (n, n), "joined").producer
+    prim = of(op)
+    assert op.attrs["joined"] == 1 and attr_axes(prim, op, None, "axis") == (1,)
+    assert [relation[1:3] for relation in _placed(prim, op)] == [(n, h1), (n, h2)]
+    xs = [torch.zeros(2, 3, 2), torch.ones(2, 3, 1)]
+    assert torch.equal(prim.run(op, xs, None, None), torch.cat(xs, dim=2))

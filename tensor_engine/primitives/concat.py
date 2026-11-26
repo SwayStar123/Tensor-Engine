@@ -95,8 +95,7 @@ class Concat(Gather, Primitive):
     def axis_links(self, op):
         if op.attrs["along"] == "positions":
             return same_axes(op, list(range(len(op.inputs))))
-        dims = op.output.dims                             # every part has the output's dims but the joined axis
-        joined = next(k for k in range(len(dims)) if any(t.dims[k] != dims[k] for t in op.inputs))
+        dims, joined = op.output.dims, op.attrs["joined"]     # the joined axis, resolved once by the builder
         return [[("out", joined), ("attr", "axis", 0)]] + [
             [("out", k), *(("in", i, k) for i in range(len(op.inputs)))] for k in range(len(dims)) if k != joined]
 
@@ -188,7 +187,7 @@ class Concat(Gather, Primitive):
         if axis.size != (lead := leading(parts, f"concat {name}")):
             raise ValueError(f"concat {name}: {axis.name} scales as {axis.size}, but the sum of the parts' extents "
                              f"({', '.join(map(str, parts))}) as {lead}")
-        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis)
+        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis, joined=axes[0])
 
     def own_stated(self, op, assumptions=None):
         # the training backward's feature-slice term (`backward`); an init reading or a positions concat has none
@@ -388,8 +387,7 @@ class Concat(Gather, Primitive):
         coordinates of the gradient (`Stat.profile`)."""
         from ..step_constants import StepRule, with_profile
         from ..use_kernels import Uses
-        dims = op.output.dims
-        axis = dims.index(op.attrs["axis"])
+        dims, axis = op.output.dims, op.attrs["joined"]
         ms = [x.rms ** 2 for x in xs]
         if any(not math.isclose(m, ms[0], rel_tol=1e-9) for m in ms):
             raise UnsupportedFirstStepError(self.kind, op, f"feature parts of mean squares {ms}, not equal to rel_tol "

@@ -54,9 +54,9 @@ class Attend(Primitive):
         return PositionMap(of=0)        # at the queries (a pairwise input's are its queries')
 
     def index_map(self, op):
-        # the values at every key where no row hides one (`visible_keys`), else at some: a hidden key may be none's
+        # each query's row of weights; the values at every key where no row hides one (`visible_keys`), else at some
         from ..index_maps import Map
-        return [super().index_map(op)[0], Map("all" if visible_keys(op.inputs[0]) is None else "some")]
+        return [Map(), Map("all" if visible_keys(op.inputs[0]) is None else "some")]
 
     def axis_links(self, op):
         links = same_axes(op, [1])                       # the output has v's dims; probs prefix them

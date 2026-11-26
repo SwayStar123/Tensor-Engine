@@ -471,10 +471,11 @@ class Primitive:
     def index_map(self, op: Op) -> list:
         """Per input, how an output entry reads its positions and features (`index_maps.Map`; `index_maps.reads` pulls the
         loss's reads back through it). Default: a position-wise op's (`PositionMap.rows`) the same positions (each its
-        own feature coordinate where `elementwise`), any other op's every position."""
+        own feature coordinate where `elementwise`), any other op's nothing known (`index_maps.TOP`: it proves no read)."""
         from ..index_maps import Map
-        rows = self.position_map(op).rows is not None
-        return [Map("identity" if rows else "all", passes=rows and self.elementwise)] * len(op.inputs)
+        if self.position_map(op).rows is None:
+            return [Map("top")] * len(op.inputs)
+        return [Map(passes=self.elementwise)] * len(op.inputs)
 
     def position_count(self, op: Op, counts: list):
         """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs

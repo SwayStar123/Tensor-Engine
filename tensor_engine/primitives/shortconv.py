@@ -83,6 +83,10 @@ class ShortConv(Primitive):
     kind = "shortconv"
     affine = True
 
+    def index_map(self, op):
+        from ..index_maps import Map
+        return [Map("prefix")]          # a causal window per position
+
     def position_map(self, op):
         return PositionMap(keeps=True)        # a causal window per position
 
