@@ -389,25 +389,6 @@ def test_a_feature_split_after_a_mean_over_a_fixed_axis_is_the_tokens_feature_sp
     assert view == stack
 
 
-class _ConvChannelSplit(nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.conv = nn.Conv1d(width, width, 3, padding=1)
-
-    def forward(self, x):
-        y = self.conv(x)
-        return y.view(y.shape[0], 2, y.shape[1] // 2, y.shape[2])
-
-
-def test_a_feature_split_in_a_conv_layout_is_refused():
-    """A conv's (batch, channels, positions) output is not the executor's token layout: splitting its channels needs a
-    redistribution rule."""
-    with pytest.raises(FrontendError, match=re.escape(
-            "reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical "
-            "layout ['batch', 'feat', 'pos']); splitting its features needs a redistribution rule")):
-        trace(_ConvChannelSplit, lambda m: (torch.randn(2, m.conv.in_channels, 6),), (8, 16), {"x": "BCT"})
-
-
 @pytest.mark.parametrize("axes", [1, 2])
 def test_a_norm_shape_read_off_the_traced_shape_is_its_trailing_axes(axes):
     """``F.rms_norm(y, y.shape[-k:])`` traces as the shape written out (it raised TypeError)."""

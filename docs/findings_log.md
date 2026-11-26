@@ -12,9 +12,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   no longer needed. But the decay reaches 1 as z falls (exactly, in float32), so no rule gives a contraction gap: each
   delta rule's Theta(1) horizon (`EFFECTIVE_MEMORY`) is unresolved. This is the theory, not a gap to paper over.
   `bounded_decay`'s horizon is certified only because its gap is built in.
-- The n-gram layer traces (`WINDOW_IDS`). Its derivation stops at the heads' 4-way concat (binary attainment roles).
-  With one head per order, its gate (k . RMSNorm(R)) / sqrt(d) over the full width is infeasible with both norms'
-  gains pinned. Open: the engine's verdict against the source's scale.
+- The n-gram layer traces (`WINDOW_IDS`). Its gate (k . RMSNorm(R)) / sqrt(d) over the full width is infeasible
+  with both norms' gains pinned. Open: the engine's verdict against the source's scale.
 
 ## 2026-11-26 — Qwen3.8-Flash-Next: the dense replica derives cleanly; the source's AdamW group is not structural; QSA refuses
 

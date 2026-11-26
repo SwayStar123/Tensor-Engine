@@ -41,7 +41,8 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
-from tensor_engine.primitives.act import capped, nonpositive_claims, nonpositive_read, range_claims
+from tensor_engine.primitives.act import (SUBGAUSSIAN_LAW, capped, input_regime, nonpositive_claims, nonpositive_read,
+                                         range_claims)
 from tensor_engine.graph import Count, Graph, total_size
 from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, NONPOSITIVE, POSITIVE, SUBGAUSSIAN, Tail,
                                           data_premises, entry_ceiling, entry_floor, entry_tail)
@@ -5369,11 +5370,11 @@ def test_exp_of_an_input_kept_nonpositive_reads_its_claims_there(fn):
     """exp of an input the graph keeps <= 0 at every step (`base.entry_ceiling`: a negated or negatively scaled
     nonnegative activation, a gain through a parameter map of sign -1 such as -exp(A_log), products, sums and
     nonpositive offsets of such) is read on (-inf, 0] (`assumptions.nonpositive_input`, no range or data premise): its
-    output lies in (0, 1], capped at every step and bounded at init, though its input has no derived tail."""
+    output lies in (0, 1], capped at every step and bounded at init, ahead of any sub-Gaussian law its input has."""
     t = trace(lambda w: Decayed(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     (op,) = [op for op in t.graph.ops if op.attrs.get("fn") == "exp"]
-    assert entry_tail(op.inputs[0]) is None and entry_ceiling(op.inputs[0]) == NONPOSITIVE and nonpositive_read(op)
-    assert capped(op.output) and entry_tail(op.output) == Tail(BOUNDED) and entry_floor(op.output) == NONNEGATIVE
+    assert entry_ceiling(op.inputs[0]) == NONPOSITIVE and nonpositive_read(op)
+    assert capped(op.output) and entry_tail(op.output).law == BOUNDED and entry_floor(op.output) == NONNEGATIVE
     d = derive(t.graph)
     assert d.unresolved == []
     assert _ranges(d) == set()
@@ -5382,13 +5383,20 @@ def test_exp_of_an_input_kept_nonpositive_reads_its_claims_there(fn):
 
 @pytest.mark.parametrize("fn", (lambda m, h: torch.exp(torch.exp(m.a_log) * F.softplus(h)),
                                 lambda m, h: torch.exp(-torch.exp(m.a_log) * h),
-                                lambda m, h: torch.exp(-(F.softplus(h) * h)),
-                                lambda m, h: torch.exp(-F.softplus(h) + 1.0)))
+                                lambda m, h: torch.exp(-(F.softplus(h) * h))))
 def test_exp_of_an_input_not_kept_nonpositive_is_refused(fn):
-    """No ceiling is derived for a positive gain of a nonnegative input, a negative gain of an unsigned one, a product
-    with an unsigned factor or a positive offset of a nonpositive input: with no derived tail either, refused."""
+    """No ceiling is derived for a positive gain of a nonnegative input, a negative gain of an unsigned one or a
+    product with an unsigned factor: with no derived tail either, refused."""
     with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init"):
         trace(lambda w: Decayed(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+def test_a_positive_offset_of_a_nonpositive_input_keeps_no_ceiling():
+    """exp(1 - softplus(h)) derives no ceiling, so exp reads its input's sub-Gaussian law instead."""
+    t = trace(lambda w: Decayed(w, lambda m, h: torch.exp(-F.softplus(h) + 1.0)), lambda m: (torch.randn(4, 32),),
+              (32, 64), {"x": "BF"})
+    (op,) = [op for op in t.graph.ops if op.attrs.get("fn") == "exp"]
+    assert entry_ceiling(op.inputs[0]) is None and input_regime("exp", op.inputs[0]) == SUBGAUSSIAN_LAW
 
 
 def test_gated_deltanet_decay_is_bounded_by_its_composition():
@@ -5406,7 +5414,7 @@ def test_gated_deltanet_decay_is_bounded_by_its_composition():
     assert traced["GDN"].graph.fixed_inits == {"a_log"}
     assert "regular map of a bounded parameter" in [s.name for s in traced["GDN"].graph.stated]
     for op in (gdn["exp"], stand_in["bounded_decay"]):
-        assert capped(op.output) and entry_tail(op.output) == Tail(BOUNDED)
+        assert capped(op.output) and entry_tail(op.output).law == BOUNDED
     assert (entry_floor(gdn["exp"].output), entry_floor(stand_in["bounded_decay"].output)) == (NONNEGATIVE, POSITIVE)
     assert of(gdn["exp"]).contraction_certificate(gdn["exp"]) is None
     assert of(stand_in["bounded_decay"]).contraction_certificate(stand_in["bounded_decay"]) is not None

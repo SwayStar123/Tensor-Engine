@@ -13,7 +13,8 @@ from tensor_engine.geometry import BLOCK_UNIT_RMS
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.act import capped, nonpositive_read
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import FrontendError
+from tensor_engine.solve import Infeasible
 from tensor_engine.frontend import trace
 from tests.cached import cache
 from tests.propagation_prereg_shared import HELD_INIT_ISSUE, Issue
@@ -85,15 +86,15 @@ def _derived(name: str):
     return derive_for(_traced().graph, OPTIMIZERS[name])
 
 
-def test_ngram_replica_reads_its_hashed_ids_as_window_ids_and_stops_at_its_heads_concat():
+def test_ngram_replica_reads_its_hashed_ids_as_window_ids_and_its_gate_is_infeasible():
     """The bigram and trigram heads' hashes of the shifted ids are lookups of one table, each fed its computed ids
-    (`WINDOW_IDS`). The derivation stops at the heads' concat: concat's attainment roles cover two parts
-    (docs/todo.md P0.10.3)."""
+    (`WINDOW_IDS`). The derivation finds the gate (k . RMSNorm(R)) / sqrt(d) infeasible: both norms' gains are pinned
+    (findings 2026-11-26, docs/todo.md P0.10.3)."""
     traced = _trace(gdn_layers=1, ngram=True)
     assert WINDOW_IDS in traced.graph.stated
     assert len([node for node in traced.integer_inputs.values() if node != "idx"]) == (NGRAM - 1) * NGRAM_HEADS
-    with pytest.raises(DerivationError, match="concat forward term F\\[ngram_ngram_table_2\\] has no positivity "
-                                              "classification"):
+    with pytest.raises(Infeasible, match="sum_1's deviation is O\\(1\\), under the pinned values of "
+                                         "sigma\\[ngram.key_norm\\], sigma\\[ngram.query_norm\\]$"):
         derive_for(traced.graph, ADAM)
 
 
