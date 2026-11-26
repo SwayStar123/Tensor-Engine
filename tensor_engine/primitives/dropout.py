@@ -299,7 +299,7 @@ class Dropout(Primitive):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,          # 8 seeds needed: width-muon
                                kwargs=(("base", {"in": 16, "hidden": 64, "out": 8}), ("seq", 8), ("batch", 2),
-                                       ("seeds", powered_seeds(8))))
+                                       ("seeds", powered_seeds(11))))
 
 
 def conformance_graph() -> Graph:

@@ -113,7 +113,7 @@ def depth_checks():
 def test_executed_depth_slopes_are_the_derived_ones(depth_checks):
     """`GraphModel` over 2-16 blocks with every parameter stepping: both branches and the stream after each map."""
     graph = TRAINED()
-    assert measured(depth_checks) == expected_quantities(graph)
+    assert measured(depth_checks) == expected_quantities(graph, first_step=True)
     assert {("delta", f"map{k}") for k in (1, 2)} <= {(c.quantity, c.name) for c in depth_checks if c.bound}
     assert off(depth_checks, SMALL_SIZES) == []
 
@@ -133,7 +133,7 @@ def test_in_stream_parameters_alone_move_the_stream_at_the_derived_rate(gain):
     stepped = [name for name in graph.params if graph.params[name].trainable]
     assert stepped == (["ln1", "ln2"] if gain else ["b1", "b2"])        # nothing upstream of the maps steps
     checks = conformance(build(), ADAM, "depth", **DEPTH)
-    assert measured(checks) == expected_quantities(graph)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, SMALL_SIZES) == []
     assert not [c for c in checks if c.quantity == "delta" and c.bound]         # two-sided: the depth sum is attained
     for shift in (Fraction(1), Fraction(-1)):       # a branch-internal parameter's lr; one a depth factor too small

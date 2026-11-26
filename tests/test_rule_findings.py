@@ -35,7 +35,7 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.sde import matched_horizon, schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.validate import conformance, fired, off
+from tensor_engine.validate import conformance, fired, off, powered_seeds
 from tests import bands
 from tests import references as ref
 from tests.cached import copied
@@ -1114,7 +1114,7 @@ def test_adam_root_v_scales_with_batch_not_tokens():
 CONCAT_BASE = {"in": 16, "out": 16, "h": 32}
 CONCAT_RATIOS = (4, 16, 128)                                   # n = 128..4096
 CONCAT_SIZES = 0.1      # finite-size allowance (`validate.off`): n = 128..4096, the cat's n + k extent against its n^1
-CONCAT_SEEDS = 12       # seeds giving every check k se within the allowance (`validate.off`'s power rule)
+CONCAT_SEEDS = powered_seeds(13)     # the power rule's minimum (`validate.off`): the fixed part's damped W_c row
 
 
 class _SumShape(Shape):

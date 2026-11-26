@@ -1832,7 +1832,8 @@ def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step(st
     """`test_conformance`'s frozen stream input, on a module: the stream row pools every block's input, so at one block
     it is the literal start alone, which no stepped parameter computes: exactly zero at every step, its delta row left
     unchecked with why and out of the fit, every expected row measured."""
-    derivation, rules, (data, executed, unchecked, _) = _stream_start_run(FrozenEmbeddingPreNormStack, (1, 2, 4), steps)
+    derivation, rules, (data, executed, unchecked, *_) = _stream_start_run(FrozenEmbeddingPreNormStack, (1, 2, 4),
+                                                                           steps)
     assert all(("delta", STREAM) not in by_key for by_key in data.values())
     assert "no stepped parameter computes it" in unchecked["delta", STREAM]
     checks = _checks(derivation.graph, derivation, rules, "depth", (1, 2, 4), data, GradientScale.INIT, executed,
@@ -1856,13 +1857,13 @@ class ZeroHeadPreNormStack(FrozenEmbeddingPreNormStack):
 
 
 def test_a_stream_start_still_at_the_first_step_is_its_one_block_rows_exact_zero_at_one_step():
-    data, _, unchecked, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 1)[2]
+    data, _, unchecked, _, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 1)[2]
     assert all(("delta", STREAM) not in by_key for by_key in data.values())
     assert "onset predicts it at the first step" in unchecked["delta", STREAM]
 
 
 def test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two():
-    data, _, unchecked, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 2)[2]
+    data, _, unchecked, _, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 2)[2]
     assert ("delta", STREAM) not in unchecked
     assert all(by_key["delta", STREAM][0] > 0 for by_key in data.values())
 

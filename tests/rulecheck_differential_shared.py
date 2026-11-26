@@ -141,7 +141,7 @@ def random_bias_pool_graph() -> Graph:
     block = g.dim("block", compression=1)
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
     pooled = g.pool(h, g.linear(h, d, "W_logits", zero_init=True), block, "pooled", zero_init=False)
-    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 

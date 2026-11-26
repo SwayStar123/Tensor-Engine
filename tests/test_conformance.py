@@ -731,7 +731,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     graph = mlp(depth=1, act="exp")
     assert _exp_premises(graph) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
-    checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(27)})    # 27 needed
+    checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(35)})    # 35 needed
     assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, MLP_SIZES) == []
 

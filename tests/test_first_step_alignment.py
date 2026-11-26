@@ -13,6 +13,7 @@ from tensor_engine.assumptions import FIRST_STEP_ALIGNMENT
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import derive_for
 from tensor_engine import validate
 from tensor_engine.validate import ShippedModel, conformance, first_step_alignment
@@ -149,7 +150,8 @@ def _wide_input():
     """A dense input of the width itself through two matrices: their rows span the growing fan."""
     g = Graph()
     width = g.dim("d", width=1)
-    g.loss(g.linear(g.linear(g.input("x", width, encoding="dense"), width, "W"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.linear(g.input("x", width, encoding="dense"), width, "W"), g.dim("out"), "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -177,7 +179,7 @@ def _narrow_input():
     g = Graph()
     width = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
-    g.loss(g.linear(g.linear(h, width, "W"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.linear(h, width, "W"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
