@@ -1,0 +1,1371 @@
+472b5ce8e196bac4458d1ff44747bd73f6e38e65
+Thu Nov 26 12:48:51 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [3260 items]
+
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+.......................................................F................ [ 13%]
+........................................................................ [ 15%]
+...................................................................F.FF. [ 17%]
+........F............................................................... [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+.............................................xx......................... [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+.......F................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+.......................................F.......F........................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+..........................x............................................. [ 72%]
+........................................................................ [ 75%]
+............................FE..FF...................................... [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+.........................................................F.............. [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+.......................................................x.x.............. [ 99%]
+....................                                                     [100%]
+==================================== ERRORS ====================================
+________ ERROR at setup of test_executed_depth_slopes_hold_under_decay _________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.fixture(scope="module")
+    def decayed_depth_checks():
+        """`tests.test_stream_map.depth_checks` with every group decaying too, at base lr * wd = 1/10."""
+>       return conformance(TRAINED(), ADAM, "depth", **DEPTH, base_weight_decay=100.0)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_stream_map_decay.py:80: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1385: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1157: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fe13d070f50>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+=================================== FAILURES ===================================
+____ test_model_zoo_reads_correlated_operands_where_its_structure_has_them _____
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
+        """CompleteP's ReLU^2; the tied head on a stream holding its own columns (coherent); the depth-tied stacks'
+        branches, which the stream already carries; the attentions' weights and values of one token input; the multi-stream
+        graphs' reads and mixings over copied streams; the roundtrips' two maps of one W^T c, which share c's norm (a fixed
+        code), and the tied one's W on W^T c (coherent). Every other shipped graph and torch model: nothing found; RoPE's
+        rotated q, k (the zoo's and the torch llama's) state their head_dim coordinates uncorrelated."""
+        from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
+        found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
+        copies = {f"{op}{i}" for i in range(3) for op in ("read", "mixed")} | {"collapse"}
+        expected = {"completep_transformer": {"act_squared"}, "deep_transformer_tied": {"unembed"},
+                    "deep_transformer_tied_depth": {"res_attn", "res_mlp"},
+                    "deep_transformer_modern_tied_depth": {"res_attn", "res_mlp"},
+                    "multi_stream": copies, "multi_stream_sigmoid": copies,
+                    "tied_roundtrip": {"Wf", "logits"}, "untied_roundtrip": {"logits"}}
+        # an attention whose weights and values read one token input meets across the keys (`Dependence.across`)
+        expected.update({name: {"attn"} for name in ("attention_heads", "attention_head_dim", "attention_norm_unit",
+                                                     "attention_scaled", "dropout_attention", "dropout_attention_example")})
+        assert found == {name: expected.get(name, set()) for name in found}
+        stated = {name: [s.name for s in correlated_operands(build())[1]] for name, build in MODEL_ZOO.items()
+                  if name not in expected}
+        assert stated == {name: [UNCORRELATED_COORDINATES.name] * (name == "deep_transformer_modern") for name in stated}
+        for name in ("cnn", "gpt", "mlp"):
+            assert correlated_operands(_frontend_graph(name)) == ([], ())
+>       found, stated = correlated_operands(_frontend_graph("llama"))
+                                            ^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_lineage.py:1042: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/desiderata_scan.py:108: in _frontend_graph
+    return trace(builders[name], examples[name], (32, 64), layouts[name]).graph
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fd3fa00c190>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_ test_two_heads_of_one_repeated_group_read_one_entry[mul-1.7320508075688772-repeat_interleave] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+op = 'mul', factor = 1.7320508075688772, broadcast = False
+
+    @pytest.mark.parametrize("broadcast", [False, True], ids=["repeat_interleave", "expand"])
+    @pytest.mark.parametrize("op, factor", [("mul", math.sqrt(3)), ("add", math.sqrt(2))])
+    def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
+        """Unbound heads 0 and 1 of a repeated group are one tensor: they meet (the init moment rejects naming the source,
+        not read independent), executed rms sqrt(3) (k^2) or sqrt(2) (2 k) times that of heads of different groups,
+        whose moment is read independent."""
+>       same = _gqa_heads(0, 1, op, broadcast)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_lineage.py:1644: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_lineage.py:1617: in _gqa_heads
+    return _trace(body)
+           ^^^^^^^^^^^^
+tests/test_lineage.py:64: in _trace
+    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"}, **options,
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fd3f08265d0>, n = k_1
+path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363
+_ test_two_heads_of_one_repeated_group_read_one_entry[mul-1.7320508075688772-expand] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+op = 'mul', factor = 1.7320508075688772, broadcast = True
+
+    @pytest.mark.parametrize("broadcast", [False, True], ids=["repeat_interleave", "expand"])
+    @pytest.mark.parametrize("op, factor", [("mul", math.sqrt(3)), ("add", math.sqrt(2))])
+    def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
+        """Unbound heads 0 and 1 of a repeated group are one tensor: they meet (the init moment rejects naming the source,
+        not read independent), executed rms sqrt(3) (k^2) or sqrt(2) (2 k) times that of heads of different groups,
+        whose moment is read independent."""
+        same = _gqa_heads(0, 1, op, broadcast)
+        (found,) = correlated_operands(same.graph)[0]
+        assert "'packed.weight'" in str(found)
+        same_squares, model = _measured_gqa_rms(same, op)
+>       apart_squares = _distinct_gqa_rms(op)
+                        ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_lineage.py:1648: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/test_lineage.py:1631: in _distinct_gqa_rms
+    apart = _gqa_heads(0, 2, op)
+            ^^^^^^^^^^^^^^^^^^^^
+tests/test_lineage.py:1617: in _gqa_heads
+    return _trace(body)
+           ^^^^^^^^^^^^
+tests/test_lineage.py:64: in _trace
+    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"}, **options,
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fd3ebcbf390>, n = k_1
+path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363
+_ test_two_heads_of_one_repeated_group_read_one_entry[add-1.4142135623730951-repeat_interleave] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+op = 'add', factor = 1.4142135623730951, broadcast = False
+
+    @pytest.mark.parametrize("broadcast", [False, True], ids=["repeat_interleave", "expand"])
+    @pytest.mark.parametrize("op, factor", [("mul", math.sqrt(3)), ("add", math.sqrt(2))])
+    def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
+        """Unbound heads 0 and 1 of a repeated group are one tensor: they meet (the init moment rejects naming the source,
+        not read independent), executed rms sqrt(3) (k^2) or sqrt(2) (2 k) times that of heads of different groups,
+        whose moment is read independent."""
+>       same = _gqa_heads(0, 1, op, broadcast)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_lineage.py:1644: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_lineage.py:1617: in _gqa_heads
+    return _trace(body)
+           ^^^^^^^^^^^^
+tests/test_lineage.py:64: in _trace
+    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"}, **options,
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fd3ead4b890>, n = k_1
+path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363
+_ test_two_heads_of_one_repeated_group_read_one_entry[add-1.4142135623730951-expand] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+op = 'add', factor = 1.4142135623730951, broadcast = True
+
+    @pytest.mark.parametrize("broadcast", [False, True], ids=["repeat_interleave", "expand"])
+    @pytest.mark.parametrize("op, factor", [("mul", math.sqrt(3)), ("add", math.sqrt(2))])
+    def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
+        """Unbound heads 0 and 1 of a repeated group are one tensor: they meet (the init moment rejects naming the source,
+        not read independent), executed rms sqrt(3) (k^2) or sqrt(2) (2 k) times that of heads of different groups,
+        whose moment is read independent."""
+        same = _gqa_heads(0, 1, op, broadcast)
+        (found,) = correlated_operands(same.graph)[0]
+        assert "'packed.weight'" in str(found)
+        same_squares, model = _measured_gqa_rms(same, op)
+>       apart_squares = _distinct_gqa_rms(op)
+                        ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_lineage.py:1648: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/test_lineage.py:1631: in _distinct_gqa_rms
+    apart = _gqa_heads(0, 2, op)
+            ^^^^^^^^^^^^^^^^^^^^
+tests/test_lineage.py:1617: in _gqa_heads
+    return _trace(body)
+           ^^^^^^^^^^^^
+tests/test_lineage.py:64: in _trace
+    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"}, **options,
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fd3eb194690>, n = k_1
+path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:convert_frame.py:304 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:symbolic_shapes.py:5971 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:meta_utils.py:298 
+DEBUG    torch.__trace:meta_utils.py:537 
+DEBUG    torch.__trace:meta_utils.py:2385 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:output_graph.py:2942 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:guards.py:4769 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2363 
+DEBUG    torch.__trace:utils.py:2022 
+DEBUG    torch.__trace:utils.py:2363
+______________ test_allowlist_only_shrinks_against_the_merge_base ______________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_allowlist_only_shrinks_against_the_merge_base():
+        merge = git("merge-base", "HEAD", "origin/master")
+        assert merge.returncode == 0, f"no merge base with origin/master: run `git fetch origin master` ({merge.stderr})"
+        base = merge.stdout.strip()
+        listed = git("ls-tree", "--name-only", base, "--", ALLOWLIST)
+        assert listed.returncode == 0, f"cannot read the merge base {base}: fetch it ({listed.stderr})"
+        if not listed.stdout.strip():
+            return                  # the change introducing the allowlist: nothing to shrink against
+        shown = git("show", f"{base}:{ALLOWLIST}")
+        assert shown.returncode == 0, f"cannot read {ALLOWLIST} at {base}: {shown.stderr}"
+        namespace: dict = {}
+        exec(compile(shown.stdout, f"{base}:{ALLOWLIST}", "exec"), namespace)
+        grown = sorted(f"{title} {k}: {n} here, {before[k]} at the base"
+                       for title, sites in (("BENIGN", BENIGN), ("DEFECTS", DEFECTS))
+                       for before in [counts(namespace[title])] for k, n in counts(sites).items() if n > before[k])
+>       assert not grown, "allowlist entries absent from (or above) the merge base's tuple; fix the code instead:\n" + \
+            "\n".join(grown)
+E       AssertionError: allowlist entries absent from (or above) the merge base's tuple; fix the code instead:
+E         BENIGN ('numeric-in-derivation', 'tensor_engine/validate.py', 'measure', 'mean_loss(graph, logits, targets, batch, shape.ratios).backward'): 2 here, 0 at the base
+E       assert not ["BENIGN ('numeric-in-derivation', 'tensor_engine/validate.py', 'measure', 'mean_loss(graph, logits, targets, batch, shape.ratios).backward'): 2 here, 0 at the base"]
+
+tests/test_code_check.py:690: AssertionError
+____________ test_certificate_files_are_current[PrenormTanhHalfSgd] ____________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+name = 'PrenormTanhHalfSgd'
+
+    @pytest.mark.parametrize("name", CERTIFIED)
+    def test_certificate_files_are_current(name):
+        for path, text in lean_modules(name).items():
+            path = sc.CERT_DIR / path
+>           assert path.exists() and path.read_text(encoding="utf-8") == text, \
+                f"{path.name} is stale: run `python -m tensor_engine.claims.solver_certificates --write`"
+E           AssertionError: Solve0.lean is stale: run `python -m tensor_engine.claims.solver_certificates --write`
+E           assert (True and '/- GENERATED...TanhHalfSgd\n' == '/- GENERATED...TanhHalfSgd\n'
+E            +  where True = exists()
+E            +    where exists = PosixPath('/home/user/Tensor-Engine/formal/TensorEngine/Proofs/Solver/PrenormTanhHalfSgd/Solve0.lean').exists
+E             
+E             Skipping 8041 identical leading characters in diff, use -v to show
+E             - ], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(20, (-1))], 0⟩], [⟨[], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(19, (-1))], 0⟩], [⟨[(2, (-1))], 0⟩, ⟨[(6, (-1))], 0⟩, ⟨[(20, (-1))], 0⟩], [⟨[(24, (-1)), (27, 1)], 0⟩], [⟨[(25, (-1)), (28, 1)], 0⟩]]
+E             ?           ^^                 ^^          -----------        ^                 ^^            -  -              -------------------------------------
+E             + ], 0⟩, ⟨[(20, (-1))], 0⟩], [⟨[], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(19, (-1))], 0⟩], [⟨[(2, (-1))], 0⟩, ⟨[(20, (-1))], 0⟩], [⟨[(24, (-1)), (27, 1)], 0⟩], [...
+E             
+E             ...Full output truncated (104 lines hidden), use '-vv' to show)
+
+tests/test_claims_solver.py:46: AssertionError
+________________ test_dense_llama_rules_have_unit_data_exposure ________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_dense_llama_rules_have_unit_data_exposure():
+>       traced_llama = trace(Llama, lambda model: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"})
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_frontier_replicas.py:62: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7fe13c8b9810>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_ test_one_steps_executed_decay_and_update_of_an_in_stream_gain_scale_as_rendered _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_one_steps_executed_decay_and_update_of_an_in_stream_gain_scale_as_rendered():
+        """Executed on 2-16 blocks: the update's displacement falls exactly as lr and the decay's as lr * wd of the gain (at
+        "update" a depth factor above its update: findings 2026-11-23), also at a decay a depth factor off."""
+        graph = GAINS()
+        d = derive_for(graph, ADAM, init_independent_of=("depth",))
+        rules = parameterize(d, ADAM)
+        assert [name for name, p in graph.params.items() if p.trainable] == ["ln1", "ln2"]
+        for shift in (0, 1, -1):
+            edited = _shifted({(name, "weight_decay"): Fraction(shift) for name in ("ln1", "ln2")}, "depth")(dict(rules))
+            lr, wd = (dict(getattr(edited["ln1"], quantity).powers).get("depth", 0) for quantity in ("lr", "weight_decay"))
+>           update, decay = _slopes(edited, d)
+                            ^^^^^^^^^^^^^^^^^^
+
+tests/test_stream_map_decay.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_stream_map_decay.py:58: in _slopes
+    found = np.log([_displacements(rules, derivation, ratio) for ratio in RATIOS])
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_stream_map_decay.py:50: in _displacements
+    mean_loss(graph, logits, targets, DEPTH["batch"]).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fe13d070320>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_a_branchs_step_or_decay_a_depth_factor_too_large_fires[W_b1-weight_decay] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+name = 'W_b1', quantity = 'weight_decay'
+
+    @pytest.mark.parametrize("name, quantity", [("W_b1", "weight_decay"), ("W_b2", "lr")])
+    def test_a_branchs_step_or_decay_a_depth_factor_too_large_fires(name, quantity):
+        """At the branch's own output, whose checks hold in the unedited run (`decayed_depth_checks`)."""
+>       checks = conformance(TRAINED(), ADAM, "depth", **DEPTH, base_weight_decay=100.0,
+                             edit_rules=_shifted({(name, quantity): Fraction(1)}, "depth"))
+
+tests/test_stream_map_decay.py:90: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1385: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1157: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fe13d0708c0>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_____ test_a_branchs_step_or_decay_a_depth_factor_too_large_fires[W_b2-lr] _____
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+name = 'W_b2', quantity = 'lr'
+
+    @pytest.mark.parametrize("name, quantity", [("W_b1", "weight_decay"), ("W_b2", "lr")])
+    def test_a_branchs_step_or_decay_a_depth_factor_too_large_fires(name, quantity):
+        """At the branch's own output, whose checks hold in the unedited run (`decayed_depth_checks`)."""
+>       checks = conformance(TRAINED(), ADAM, "depth", **DEPTH, base_weight_decay=100.0,
+                             edit_rules=_shifted({(name, quantity): Fraction(1)}, "depth"))
+
+tests/test_stream_map_decay.py:90: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1385: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1157: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fe13de3d6d0>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_____________ test_derivation_behaviour_matches_golden[post_norm] ______________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+path = PosixPath('/home/user/Tensor-Engine/tests/golden/derivation/post_norm.txt')
+default_derivation_case = <function default_case at 0x7fc53d3371a0>
+
+    @pytest.mark.parametrize("path", DERIVATION, ids=lambda path: path.stem)
+    def test_derivation_behaviour_matches_golden(path, default_derivation_case):
+        dump = DERIVATION[path]
+        if path.stem in GRAPHS:     # the CLI's dump, its default-assumption cases from the run's clean shared build
+            dump = partial(dump, default_case=lambda graph, optimizer: default_derivation_case(graph, optimizer).text)
+>       assert_matches_golden(path, dump)
+
+tests/test_behaviour_dump.py:41: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_behaviour_dump.py:23: in assert_matches_golden
+    now = dump()
+          ^^^^^^
+tools/behaviour_dump.py:68: in _graph_dump
+    buf.append(default_case(name, optimizer))
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_behaviour_dump.py:40: in <lambda>
+    dump = partial(dump, default_case=lambda graph, optimizer: default_derivation_case(graph, optimizer).text)
+                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/derivation_grid.py:177: in default_case
+    return pickle.loads(payload("derivation-grid-default", "tests.derivation_grid:build_default_case",
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'derivation-grid-default'
+builder = 'tests.derivation_grid:build_default_case'
+args = ('post_norm', 'sgd')
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/cove...ser/Tensor-Engine/tensor_engine/channel_law.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/roundoff.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building derivation-grid-default with tests.derivation_grid:build_default_case failed:
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/derivation_grid.py", line 171, in build_default_case
+E                           return pickle.dumps(derived_case(GRAPHS[name](), name, optimizer))
+E                                               ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/derivation_grid.py", line 161, in derived_case
+E                           rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS]
+E                                    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/parameterization.py", line 231, in parameterize
+E                           rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
+E                         File "/home/user/Tensor-Engine/tensor_engine/parameterization.py", line 256, in _rendered
+E                           schedules = {} if training is None else parameter_schedules(
+E                                                                   ~~~~~~~~~~~~~~~~~~~^
+E                               d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/sde.py", line 83, in parameter_schedules
+E                           summed = _objective_batch(d.graph)
+E                         File "/home/user/Tensor-Engine/tensor_engine/sde.py", line 138, in _objective_batch
+E                           raise DerivationError(f"batch rules read the objectives' batch reduction, here {sorted(map(str, reductions))}: "
+E                                                 "declare one, Graph.loss(t, Objective(batch=...)) or trace(objective=)")
+E                       tensor_engine.errors.DerivationError: batch rules read the objectives' batch reduction, here ['None']: declare one, Graph.loss(t, Objective(batch=...)) or trace(objective=)
+
+tests/disk_cache.py:146: RuntimeError
+=============================== warnings summary ===============================
+tests/test_tp_kappa.py::test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing[False-mlp]
+tests/test_library_api.py::test_readme_library_python_blocks_run
+tests/test_muon_susceptibility.py::test_certificate_integrand_is_the_shipped_maps_response_along_the_noise_ray
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_rule_findings.py::test_direct_readers_decide_the_concat_slices[zero-sgd]
+  /home/user/Tensor-Engine/tests/slope_null.py:29: RuntimeWarning: divide by zero encountered in log
+    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
+
+tests/test_constants.py::test_hardsigmoid_zero_and_piecewise_activation_moments
+  /home/user/Tensor-Engine/tests/test_constants.py:90: IntegrationWarning: The occurrence of roundoff error is detected, which prevents 
+    the requested tolerance from being achieved.  The error may be 
+    underestimated.
+    moment = quad(lambda z: float(f(r * z)) ** 2 * math.exp(-z * z / 2) / math.sqrt(2 * math.pi),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_lineage.py::test_model_zoo_reads_correlated_operands_where_its_structure_has_them
+FAILED tests/test_lineage.py::test_two_heads_of_one_repeated_group_read_one_entry[mul-1.7320508075688772-repeat_interleave]
+FAILED tests/test_lineage.py::test_two_heads_of_one_repeated_group_read_one_entry[mul-1.7320508075688772-expand]
+FAILED tests/test_lineage.py::test_two_heads_of_one_repeated_group_read_one_entry[add-1.4142135623730951-repeat_interleave]
+FAILED tests/test_lineage.py::test_two_heads_of_one_repeated_group_read_one_entry[add-1.4142135623730951-expand]
+FAILED tests/test_code_check.py::test_allowlist_only_shrinks_against_the_merge_base
+FAILED tests/test_claims_solver.py::test_certificate_files_are_current[PrenormTanhHalfSgd]
+FAILED tests/test_frontier_replicas.py::test_dense_llama_rules_have_unit_data_exposure
+FAILED tests/test_stream_map_decay.py::test_one_steps_executed_decay_and_update_of_an_in_stream_gain_scale_as_rendered
+FAILED tests/test_stream_map_decay.py::test_a_branchs_step_or_decay_a_depth_factor_too_large_fires[W_b1-weight_decay]
+FAILED tests/test_stream_map_decay.py::test_a_branchs_step_or_decay_a_depth_factor_too_large_fires[W_b2-lr]
+FAILED tests/test_behaviour_dump.py::test_derivation_behaviour_matches_golden[post_norm]
+ERROR tests/test_stream_map_decay.py::test_executed_depth_slopes_hold_under_decay
+= 12 failed, 3242 passed, 5 xfailed, 5 warnings, 1 error in 1689.13s (0:28:09) =
+EXIT=1
+Thu Nov 26 13:17:38 UTC 2026
