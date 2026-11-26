@@ -2365,7 +2365,7 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
     digest, memo = hashlib.sha256(), {} if memo is None else memo
     for _, module in model.named_modules(remove_duplicate=False):    # encoded here: met again, only their index
         memo.setdefault(id(module), (len(memo), module))
-    encode = functools.partial(_encoded, memo=memo, contents=contents)
+    encode = functools.partial(_encoded, memo=memo, contents=contents, modules=True)
     for path, module in model.named_modules(remove_duplicate=False):
         if "parametrizations" in path.split("."):
             continue
@@ -2421,10 +2421,10 @@ def _state_of(value) -> tuple:
     return _encoded(value, contents=contents), tuple(contents)
 
 
-def _encoded(value, memo: dict | None = None, contents: list | None = None):
+def _encoded(value, memo: dict | None = None, contents: list | None = None, modules: bool = False):
     """``value`` as nested builtins equal for equal states (`_forward_state`; tensors and arrays by dtype and shape,
-    their entries' digests appended to ``contents``). An object met again in ``memo`` (one per state) is its index
-    there."""
+    their entries' digests appended to ``contents``; a module by class, or with ``modules`` by its whole state). An
+    object met again in ``memo`` (one per state) is its index there."""
     if value is None or isinstance(value, (bool, int, float, complex, str, bytes, enum.Enum, torch.dtype,
                                            torch.device)):
         return type(value).__qualname__, repr(value)
@@ -2432,7 +2432,7 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
     if id(value) in memo:
         return "seen", memo[id(value)][0]
     memo[id(value)] = (len(memo), value)       # holding the value keeps its id from being reused
-    encode = functools.partial(_encoded, memo=memo, contents=contents)
+    encode = functools.partial(_encoded, memo=memo, contents=contents, modules=modules)
     if isinstance(value, torch.Tensor):
         return "tensor", value.dtype, tuple(value.shape), _entries(value, contents)
     if isinstance(value, np.ndarray):
@@ -2440,8 +2440,8 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
             entries = repr(value.tolist()).encode() if value.dtype.hasobject else np.ascontiguousarray(value).tobytes()
             contents.append(hashlib.sha256(entries).hexdigest())
         return "array", value.dtype.str, value.shape
-    if isinstance(value, nn.Module):      # one ``memo``'s state does not register (e.g. a bound method's receiver)
-        return "module", _state(value, contents, memo)
+    if isinstance(value, nn.Module):      # with ``modules``, one outside the model's registry (a method's receiver)
+        return "module", _state(value, contents, memo) if modules else qualified(type(value))
     if isinstance(value, ModuleType):
         return "python module", value.__name__
     if isinstance(value, (staticmethod, classmethod)):
@@ -2451,8 +2451,8 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
     if isinstance(value, (tuple, list)):
         return type(value).__qualname__, tuple(map(encode, value))
     if isinstance(value, (set, frozenset)):      # in a canonical order: each item on its own
-        items = sorted(((repr(_encoded(item, contents=entries)), entries) for item in value for entries in [[]]),
-                       key=lambda item: item[0])
+        items = sorted(((repr(_encoded(item, contents=entries, modules=modules)), entries)
+                        for item in value for entries in [[]]), key=lambda item: item[0])
         if contents is not None:
             contents.extend(entry for _, entries in items for entry in entries)
         return type(value).__qualname__, tuple(item for item, _ in items)

@@ -666,6 +666,14 @@ def test_a_later_block_reads_the_output_the_deeper_build_carries(wiring, match):
         _refused_unchanged(traced, derivation, rules, model, scale, match)
 
 
+def test_a_declared_stack_with_two_outputs_read_after_it_and_no_deeper_build_is_refused_past_one_block():
+    traced = trace(lambda width: Carried(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
+                   stacks={"blocks": "depth"})
+    _refused_unchanged(traced, *_rules(traced), Carried(32, 4), {"width": 32, "depth": 4},
+                       r"stack 'blocks': no deeper build shows which of its traced block's outputs \[\d+, \d+\] a "
+                       r"later block reads; trace its depth axis")
+
+
 def test_a_weight_tied_across_blocks_is_refused():
     """Distinct modules in different blocks sharing one weight: each fold holds one block, so the whole target is
     checked; ALBERT-style sharing in every build is refused at the trace."""
