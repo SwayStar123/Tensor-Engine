@@ -6,6 +6,7 @@ The values and the logits are maps of independent inputs, or (``shared``) maps o
 map's gradient energy carries the derived factor F (`pool._shared_input`).
 """
 import functools
+import math
 
 import numpy as np
 import pytest
@@ -24,6 +25,7 @@ from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, 
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import measure_first_step, measure_signals_batched
+from tests import bands
 from tests.known_misses import listed
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
 
@@ -388,8 +390,8 @@ def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
     """`pool._slot_kurtoses` against explicit coefficient matrices per weight draw (output c = p sigma; logit factor of
     slot s c_k = p_s (delta_sk - p_k) sigma_k), read by claims.WEIGHTED_SUM_FOURTH_MOMENT at kurtosis 9, value
     variances (1, 4, 1/4, 1) assigned to the slots unsorted (the rule sorts them: the draws are exchangeable) and a fifth
-    key no row reads (its gradients exactly zero). The reference takes 400000 independent draws; the allowance is the
-    rule's 20000-draw tables' error (`softmax.RowLaw`), 1%."""
+    key no row reads (its gradients exactly zero). The reference takes 380000 independent draws; the allowance is the
+    rule's 20000-draw tables' error (`softmax.RowLaw`), read from the spread of the reference's 20000-draw blocks."""
     from tensor_engine.claims import WEIGHTED_SUM_FOURTH_MOMENT
     kappa, variances = 9.0, np.array([1.0, 4.0, 0.25, 1.0, 1.0])
     predicted_kurt = pool_module._slot_kurtoses(softmax.row_law([[True] * 4 + [False]], 1.0, 2), variances, kappa)
@@ -398,13 +400,18 @@ def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
 
     def moments(c):                                 # E x^2, E x^4 per draw of x = sum_k c_k v_k
         return (c ** 2).sum(-1), WEIGHTED_SUM_FOURTH_MOMENT.formula((c ** 2).sum(-1), (c ** 4).sum(-1), kappa)
-    out2, out4 = moments(p * sigma)
-    logit2, logit4 = moments(p[:, :, None] * (np.eye(4) - p[:, None, :]) * sigma)      # (draw, slot s, k)
-    keys = 5                                        # every key, the unread one's moments zero
-    expected = [out4.mean() / out2.mean() ** 2,
-                keys * (p ** 4).sum(-1).mean() / (p ** 2).sum(-1).mean() ** 2,
-                keys * logit4.sum(-1).mean() / logit2.sum(-1).mean() ** 2]
-    np.testing.assert_allclose(predicted_kurt, expected, rtol=0.01)
+
+    def kurtoses(draws):
+        out2, out4 = moments(draws * sigma)
+        logit2, logit4 = moments(draws[:, :, None] * (np.eye(4) - draws[:, None, :]) * sigma)      # (draw, slot s, k)
+        keys = 5                                    # every key, the unread one's moments zero
+        return np.array([out4.mean() / out2.mean() ** 2,
+                         keys * (draws ** 4).sum(-1).mean() / (draws ** 2).sum(-1).mean() ** 2,
+                         keys * logit4.sum(-1).mean() / logit2.sum(-1).mean() ** 2])
+    blocks = np.split(p, len(p) // softmax.SAMPLES)     # the rule's table is the stream's first block of the same size
+    spread = np.array([kurtoses(block) for block in blocks])
+    for predicted, expected, draws in zip(predicted_kurt, kurtoses(p), spread.T):
+        assert abs(predicted - expected) <= bands.mean(draws, tests=3) * math.sqrt(len(blocks) + 1)
     with pytest.raises(ValueError, match="constant keys"):
         pool_module._slot_kurtoses(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), kappa)
 

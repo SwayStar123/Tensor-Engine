@@ -45,6 +45,7 @@ from tensor_engine.update_norms import RANK_ONE_GRADIENT, UnitRMS
 from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
 from . import slope_null
+from . import bands
 from .known_misses import listed
 from .slope_null import SETS, Mean, log_slope
 from .tp_checks import GAIN, linear_cubic, linear_quintic
@@ -54,6 +55,7 @@ D = torch.float64
 AUTO = Chain(Orthogonal(rank="auto"), "muon")
 ONE_RANK = Chain(Orthogonal(rank="one"), "muon")
 SEEDS = (0, 1, 2)
+SWITCH_SEEDS = 8
 DELTA, LO, HI = (float(MUON_RANK_CAP.value(k)) for k in ("delta", "lo", "hi"))
 
 
@@ -303,15 +305,19 @@ def test_executed_direction_obeys_the_proved_rank_cap_and_band(n):
 def test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n(n):
     ks = [4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
     ks = [k for k in ks if k <= 16 * n]
-    r = {k: np.mean([_direction(n, k, s)[0] for s in SEEDS]) for k in ks}
+    per_seed = [{k: _direction(n, k, s)[0] for k in ks} for s in range(SWITCH_SEEDS)]
+    r = {k: np.mean([p[k] for p in per_seed]) for k in ks}
     for k in ks:
         assert 0.45 <= r[k] / min(k, n) <= 1.3, (k, r[k])               # r_eff ~ min(K, n) at every K / n
     plateau = np.mean([r[k] for k in ks if k >= 2 * n])
     assert all(abs(r[k] / plateau - 1) < 0.05 for k in ks if k >= 2 * n)     # saturated: independent of K
-    ratio_small = np.mean([r[k] / k for k in ks if 4 <= k <= n // 4])
-    assert abs(math.log(plateau / n / ratio_small)) < math.log(1.6)        # the two branches meet at K* = c2/c1 n
-    kstar = min(k for k in ks if r[k] >= 0.95 * plateau)
-    assert 0.5 <= kstar / n <= 1.0 + 1e-9, (kstar, n)                      # the switch: where K reaches the width
+    # r = min(c1 K, c2 n) meets at K* = c2/c1 n <= n (K cannot exceed the rank cap's width): per seed, c2 n / c1 over n
+    kstar = [np.mean([p[k] for k in ks if k >= 2 * n]) / n / np.mean([p[k] / k for k in ks if 4 <= k <= n // 4])
+             for p in per_seed]
+    band = bands.mean(kstar, tests=2)
+    assert np.mean(kstar) - band <= 1.0 and np.mean(kstar) + band >= 0.5, (np.mean(kstar), band)
+    assert min(k for k in ks if r[k] >= 0.95 * plateau) <= n               # the switch: where K reaches the width
+    assert band < (0.9 / 0.5 - 1) / 4        # power: the wrong law 0.5K below n, 0.9n above (K* = 1.8 n) sits > 4 bands out
 
 
 @functools.cache

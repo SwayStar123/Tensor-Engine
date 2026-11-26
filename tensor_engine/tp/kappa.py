@@ -7,7 +7,8 @@ independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) 
 
 The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish,
 so the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature
-term vanishes), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0
+term vanishes on theta0 + c u; decoupled decay's share r0^T (fddot - fddot_0) is measured, `_replica`), plus the
+finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0
 behind an eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c under a
 pure sign step, refused otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K,
 r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets are integrated over the data law. A run carries no K-sized
@@ -39,7 +40,6 @@ from __future__ import annotations
 
 import copy
 import functools
-import gc
 import math
 import sys
 from itertools import product
@@ -473,18 +473,20 @@ class _Line:
         self.keep = {limit._key(readout.op.inputs[0], readout.layer, None),
                      *((t.name, limit._final_layer(t)) for t in limit.graph.loss_inputs)}
 
-    def _at(self, c: float) -> None:
+    def _at(self, c: float, decayed: bool = True) -> None:
         for key in self.explicit:
-            init, decay = self.limit.param_init[key], self.decay.get(_name(key))
+            init, decay = self.limit.param_init[key], self.decay.get(_name(key)) if decayed else 0.0
             self.limit.params[key].value = with_init(init.scale(1 - c * decay) if decay else init,
                                                      self.limit.moves[key].scale(c))
         for m, updates in self.grown:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
         for m, scale, decay in self.decayed:
-            m.scale = Scalar(scale.coef * (1 - c * decay), scale.exp)
+            m.scale = Scalar(scale.coef * (1 - c * decay if decayed else 1), scale.exp)
 
-    def forward(self, c: float) -> torch.Tensor:
-        self._at(c)
+    def forward(self, c: float, decayed: bool = True) -> torch.Tensor:
+        """The held-out reduced logits per half at c (``decayed`` False: on theta0 + c u, the decay's curvature's
+        reference, `_replica`)."""
+        self._at(c, decayed)
         tokens, _, inputs = self.joint
         try:
             self.limit.forward(tokens, step=1, inputs=inputs, keep=self.keep)
@@ -818,6 +820,8 @@ class _Replica:
 def _replica(line: _Line, step: float, radial: bool) -> _Replica:
     """The run's a and b at h and h / 2: fdot by central differences of the reduced logits per half, a of the halves'
     mean, b of their product (`_Classes`), after checking that the forward at c = 0 gives the init (vanishing) logits;
+    under decoupled decay b adds the decay's own logit curvature r0^T (fddot - fddot_0) (`KAPPA_LIMIT_READOUT`;
+    fddot_0 on theta0 + c u, both by second differences: -2 lambda a behind a scale-invariant map, b_0 - 2 lambda a);
     ``radial``: b_perp reads 2 ||zdot||^2 / n (`_perp` nonzero; at 0 the stencil it scales is skipped). Each stencil's
     rounding is estimated (`KAPPA_ROUNDING_ESTIMATE`): per entry the larger of the final readout's share and
     sqrt(2) / 2c times the larger of the logits' ECnoise level (`_noise`) and their running error (`_Line.running`),
@@ -830,17 +834,24 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
     beta, beta_rounding = line.update_part()
+    decaying = any(line.decay.values())
     stencils, reach = [], 0.0
     for c in (step, step / 2):
         (plus, r_plus, e_plus, (z_plus, ez_plus)), (minus, r_minus, e_minus, (z_minus, ez_minus)) = [
             (*_admissible(line, s), line.resolution(), line.held_input() if radial else (0.0, 0.0)) for s in (c, -c)]
         if c == step:
             noise, noise_z = _noise(line, c, plus - minus, z_plus - z_minus if radial else None)
-        stencils.append((c, plus - minus, e_plus + e_minus, z_plus - z_minus, ez_plus + ez_minus))
+        bent, e_bent = plus + minus, e_plus + e_minus      # f(c) + f(-c), f(0) = 0: the second difference's
+        if decaying:
+            for s in (c, -c):
+                bent = bent - line.forward(s, decayed=False)
+                e_bent = e_bent + line.resolution()
+        stencils.append((c, plus - minus, e_plus + e_minus, z_plus - z_minus, ez_plus + ez_minus, bent, e_bent))
         reach = max(reach, r_plus, r_minus)
     noise = max(noise, line.running(step))
     row, rounding, radials, radial_rounding = [], [], [], []
-    for c, change, e, z_change, ez in stencils:       # each end's noise independent: sqrt(2) noise / 2c
+    zero = torch.zeros_like(beta.mean(0))
+    for c, change, e, z_change, ez, bent, e_bent in stencils:   # each end's noise independent: sqrt(2) noise / 2c
         f, e = change / (2 * c), torch.clamp(e / (2 * c), min=math.sqrt(2) * noise / (2 * c))
         _resolved(f, e, c, "logits")
         row += [classes.gain(f.mean(0), beta.mean(0)).item(), classes.curvature(f[0], f[1], beta[0], beta[1]).item()]
@@ -848,6 +859,10 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
             _first_order(lambda f, beta: classes.gain(f.mean(0), beta.mean(0)), (f, beta), (e, beta_rounding)),
             _first_order(lambda f, beta: classes.curvature(f[0], f[1], beta[0], beta[1]), (f, beta), (e, beta_rounding))
             + classes.cross(e[0], e[1], beta_rounding[0], beta_rounding[1]).item()]
+        if decaying:    # r0^T (fddot - fddot_0) = -gain: linear, so the halves' mean; four independent ends
+            bend, e_bend = bent / c ** 2, torch.clamp(e_bent / c ** 2, min=2 * noise / c ** 2)
+            row[-1] -= classes.gain(bend.mean(0), zero).item()
+            rounding[-1] += _first_order(lambda d: classes.gain(d.mean(0), zero), (bend,), (e_bend,))
         if radial:      # 2 ||zdot + d||^2 - 2 ||zdot||^2 = 4 <zdot, d> + 2 ||d||^2 over |d| <= e: exact, no difference
             zdot, ez = z_change / (2 * c), torch.clamp(ez / (2 * c), min=math.sqrt(2) * noise_z / (2 * c))
             _resolved(zdot, ez, c, "readout input")
@@ -901,17 +916,18 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step
     moved, `_unread`, without a step given): its run is released on return, so no two are alive at once."""
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches, run)
-    if line.unread:     # exact zeros, no step read: a later replica pilots
-        return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
-                        (0.0, 0.0), (0.0, 0.0))
-    forward, readout = line.forward, line.readout
-    step = _within(line, _pilot(lambda c: forward(c).mean(0))) if step is None else step
-    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes, optimizer,
-                 _damping(line.limit, group))
-    replica = _replica(line, step, perp != 0)
-    replica.perp = perp
-    del line
-    gc.collect()
+    try:
+        if line.unread:     # exact zeros, no step read: a later replica pilots
+            return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
+                            (0.0, 0.0), (0.0, 0.0))
+        readout = line.readout
+        step = _within(line, _pilot(lambda c: line.forward(c).mean(0))) if step is None else step
+        perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes, optimizer,
+                     _damping(line.limit, group))
+        replica = _replica(line, step, perp != 0)
+        replica.perp = perp
+    finally:
+        line.limit.ctx = None       # its bound methods would keep the run in a cycle
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     replica.rounding = [x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
                         for i, x in enumerate(replica.rounding)]

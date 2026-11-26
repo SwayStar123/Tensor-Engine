@@ -1,5 +1,6 @@
 from fractions import Fraction
 import math
+import statistics
 import time
 from collections import namedtuple
 from types import SimpleNamespace
@@ -12,11 +13,13 @@ from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.exponents import ONE, Affine, Envelope, Var
+from tests import bands
 
 Named = namedtuple("Named", "name")     # a tensor as `_forward_paths` reads it
 
 
 HALF = Mono.of(depth="-1/2")
+SEEDS = 24      # independent draws of the first block: its mean square over 16 outputs has a chi-square spread
 
 
 @pytest.mark.parametrize(
@@ -55,24 +58,29 @@ def test_imposed_half_scale_does_not_move_into_branch_init(build, writers, optim
 )
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(3, 4)])
 def test_executed_branch_mean_square_follows_imposed_scale(build, writer, base, dense, alpha):
-    """At fixed seed, only the imposed multiplier changes the first block's contribution."""
+    """Only the imposed multiplier changes the first block's contribution: its unscaled mean square has the same law at
+    every depth, so the log-ratio of the contributions over depth 1 and 4 averages, over independent seeds, to the
+    multiplier's -2 alpha."""
     graph = build(Mono.of(depth=-alpha))
     derivation = derive_for(graph, ADAM, Assumptions())
-    measurements = []
-    for depth in (1, 4):
-        torch.manual_seed(7)
-        shape = Shape(base, {"width": 1.0, "depth": float(depth)}, {"stream": 2})
-        model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape)
-        if dense:
-            inputs = {"x": torch.ones(3, 2, base["in"])}
-            _, recorded = model(None, inputs=inputs, record=True)
-        else:
-            _, recorded = model(torch.zeros(3, 2, dtype=torch.long), record=True)
-        branch = recorded[writer][0]
-        residual = next(op for op in graph.ops if op.kind == "residual" and op.inputs[1].name == writer)
-        measurements.append((branch * model.ctx.factor(residual)).square().mean().item())
-    measured_exponent = math.log(measurements[1] / measurements[0], 4)
-    assert measured_exponent == pytest.approx(-2 * float(alpha), abs=0.2)
+    exponents = []
+    for seed in range(7, 7 + SEEDS):
+        measurements = []
+        for depth in (1, 4):
+            torch.manual_seed(seed)
+            generator = torch.Generator().manual_seed(seed)
+            shape = Shape(base, {"width": 1.0, "depth": float(depth)}, {"stream": 2})
+            model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape)
+            if dense:
+                inputs = {"x": torch.randn(8, 8, base["in"], generator=generator)}
+                _, recorded = model(None, inputs=inputs, record=True)
+            else:
+                _, recorded = model(torch.randint(0, base["vocab"], (8, 8), generator=generator), record=True)
+            branch = recorded[writer][0]
+            residual = next(op for op in graph.ops if op.kind == "residual" and op.inputs[1].name == writer)
+            measurements.append((branch * model.ctx.factor(residual)).square().mean().item())
+        exponents.append(math.log(measurements[1] / measurements[0], 4))
+    assert statistics.fmean(exponents) == pytest.approx(-2 * float(alpha), abs=bands.mean(exponents))
 
 
 def _normalization_boundary_graph():

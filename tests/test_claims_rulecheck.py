@@ -5,6 +5,7 @@ coherent-sum bound of the contraction's change (LinkContract.lean, `sq_sum_le_ca
 import torch
 
 from tensor_engine import torch_ops
+from tests import bands
 
 torch.manual_seed(0)
 
@@ -93,7 +94,7 @@ def test_witness_network_scales():
         h = _ceil_size(n)
         s2, s3 = n ** -0.5, 1.0 / n
         samples = 400
-        ms = {"y1": 0.0, "h1": 0.0, "y2": 0.0, "h2": 0.0, "y3": 0.0}
+        ms = {"y1": [], "h1": [], "y2": [], "h2": [], "y3": []}
         for _ in range(samples):
             sign = lambda *shape: (torch.randint(0, 2, shape, generator=g, dtype=torch.int64) * 2 - 1).to(torch.float64)
             x = torch.ones(1, dtype=torch.float64)
@@ -103,12 +104,13 @@ def test_witness_network_scales():
             h2 = torch.relu(y2)
             y3 = s3 * sign(1, h) @ h2
             for key, v in (("y1", y1), ("h1", h1), ("y2", y2), ("h2", h2), ("y3", y3)):
-                ms[key] += v.pow(2).mean().item() / samples
-        assert abs(ms["y1"] - 1.0) < 1e-12
-        assert abs(ms["h1"] - 0.5) < 0.1
-        assert abs(ms["y2"] - 0.5) < 0.1
-        assert abs(ms["h2"] - 0.25) < 0.1
-        assert abs(ms["y3"] * n - 0.25) < 0.1
+                ms[key].append(v.pow(2).mean().item() * (n if key == "y3" else 1))
+        assert abs(sum(ms["y1"]) / samples - 1.0) < 1e-12
+        # the exact means at width h = n + 1: h1 is a fair coin's indicator, each y2 has second moment s_2^2 (the
+        # positive h1), h2 half of y2's (symmetric signs), and y3's is s_3^2 times the sum of h2^2
+        exact = {"h1": 0.5, "y2": h / (2 * n), "h2": h / (4 * n), "y3": h * h / (4 * n * n)}
+        for key, value in exact.items():
+            assert abs(sum(ms[key]) / samples - value) < bands.mean(ms[key], tests=3 * len(exact)), key
 
 
 def test_pretrained_head_witness():
@@ -127,7 +129,9 @@ def test_pretrained_head_witness():
         y = (w0 + 1.0 / big_n) @ x                               # (W0 + G) x
         exact = (n / big_n) ** 2 + n / big_n ** 2
         assert 1.0 <= exact <= 10.0
-        assert abs(y.pow(2).mean().item() / exact - 1.0) < 0.05
-        assert abs(y_random.pow(2).mean().item() / (n / big_n ** 2) - 1.0) < 0.05
+        # the rows are iid: one draw per sample, and E y^2 = exact, E y_random^2 = n / N^2 hold exactly
+        assert abs(y.pow(2).mean().item() / exact - 1.0) < bands.mean_rel(y.pow(2).numpy(), exact, tests=8)
+        random_rel = bands.mean_rel(y_random.pow(2).numpy(), n / big_n ** 2, tests=8)
+        assert abs(y_random.pow(2).mean().item() / (n / big_n ** 2) - 1.0) < random_rel
         assert n / big_n ** 2 <= 3.0 / big_n
         assert (y.pow(2).mean().item() - y_random.pow(2).mean().item()) > 0.9    # the grown part carries the Θ(1)
