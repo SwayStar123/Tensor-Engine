@@ -237,6 +237,18 @@ def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs):
         "init_independent_of", _MEASURE["init_independent_of"].default), **options)
 
 
+def step_reach(d, optimizer, axis: str, step: int) -> dict:
+    """The crossovers moving each row compared at ``step`` (`Derivation.crossover_reach`) of the reading `_checks`
+    compares it with: step 1's at its step-1 updates (`validate.first_step_reading`; none where that reading refuses,
+    as `_checks` then compares no change row), a later step's the trained held one."""
+    if step == 1:
+        try:
+            return validate.first_step_reading(d, optimizer)[1].crossover_reach(axis)
+        except validate.UNSOLVED:
+            return {}
+    return validate.held_reading(d).crossover_reach(axis)
+
+
 def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[float], looks: Sequence[int] = LOOKS,
            gate: Gate | None = None, steps: Sequence[int] = STEPS, base: dict | None = None,
            base_depth: dict | None = None, gradient_scale="training", seed_offset: int = 0,
@@ -249,13 +261,13 @@ def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[fl
     ratios = tuple(ratios)
     base, base_depth = base or {}, base_depth or {}
     graph, d = judged(graph_factory(), optimizer, base, base_depth, **measure_kwargs)
-    reached = validate.held_reading(d).crossover_reach(axis)     # the change rows `_checks` compares are held ones
+    reached = {step: step_reach(d, optimizer, axis, step) for step in steps}
     measure_kwargs = {**measure_kwargs, "base": base, "base_depth": base_depth}
     measured: dict[int, list[_Block]] = {step: [] for step in steps}
     for lo, hi in pairwise((0, *looks)):
         for step in steps:
             first = measured[step][0].nulls if measured[step] else None
-            measured[step].append(_measure_block(graph, d, reached, optimizer, axis, ratios,
+            measured[step].append(_measure_block(graph, d, reached[step], optimizer, axis, ratios,
                                                  range(seed_offset + lo, seed_offset + hi), step, gradient_scale,
                                                  measure_kwargs, first))
         stats = [s for step in steps for s in _stats(measured[step], step, ratios, axis, optimizer.name)]
