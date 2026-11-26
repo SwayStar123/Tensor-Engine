@@ -78,7 +78,7 @@ def _weights(stream, rows: int, seq_len: int, tolerance: float) -> tuple[np.ndar
             low = j[entries] < BIGRAMS[-1]
             pert = np.bincount(((at * (tall + 1) + i[entries]) * (wide + 1) + j[entries])[low],
                                weights=length[entries][low], minlength=len(members) * (tall + 1) * (wide + 1)
-                               ).reshape(len(members), tall + 1, wide + 1)
+                               ).astype(float).reshape(len(members), tall + 1, wide + 1)    # none low: int zeros
             touching = np.bincount(at * (seq_len + 1) + i[entries], weights=length[entries],
                                    minlength=len(members) * (seq_len + 1)).reshape(len(members), -1)
             if rare[members[0]]:
@@ -171,7 +171,7 @@ def _times(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     out = np.zeros((len(a), rows, cols))
     for i, j in zip(*np.nonzero(np.any(b, 0))):
         if j < cols:
-            w, kept, span = b[:, i, j, None, None], min(a.shape[1], rows - 1 - i), min(a.shape[2], cols - j)
+            w, kept, span = b[:, i, j, None, None], max(min(a.shape[1], rows - 1 - i), 0), min(a.shape[2], cols - j)
             out[:, i:i + kept, j:j + span] += w * a[:, :kept, :span]
             if kept < a.shape[1]:
                 out[:, rows - 1, j:j + span] += w[:, 0] * tail[:, kept, :span]

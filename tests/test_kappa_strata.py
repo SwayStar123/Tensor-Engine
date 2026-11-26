@@ -42,6 +42,25 @@ def test_the_weights_are_the_brute_force_law_of_window_sampling_over_every_place
     assert radius == 0.0
 
 
+def test_windows_longer_than_the_last_input_bin_keep_the_brute_force_law():
+    """seq_len 140: a window's c_x passes the saturation bin at 129 and a bigram's c_xy every n_bg bin."""
+    ids = tuple([0] * 120 + [1, 0, 2] * 10)
+    found, radius = strata.weights(DataLaw(stream=ids, vocab=3), 1, 140)
+    assert np.allclose(found, _placements(ids, 1, 140), rtol=0, atol=1e-12) and radius == 0.0
+
+
+def test_the_saturating_product_is_the_brute_force_convolution_with_mass_beyond_the_saturation_bin():
+    """`_times` of (c_x, c_xy) laws with mass up to c_x = 150 against the direct double sum, c_x saturated at 129 and
+    c_xy cut below 16."""
+    gen = np.random.default_rng(0)
+    a, b = gen.random((2, 151, 5)), gen.random((2, 140, 20))
+    expected = np.zeros((2, strata.INPUTS[-1] + 1, strata.BIGRAMS[-1]))
+    for i, j, k, m in itertools.product(range(151), range(5), range(140), range(20)):
+        if j + m < strata.BIGRAMS[-1]:
+            expected[:, min(i + k, strata.INPUTS[-1]), j + m] += a[:, i, j] * b[:, k, m]
+    assert np.allclose(strata._times(a, b), expected, rtol=1e-12, atol=0)
+
+
 def test_the_iid_bigram_model_misses_a_bursty_streams_law():
     """The old model (the R P step positions i.i.d. bigram draws: n_bg ~ Bin(RP, p_xy), the rest of n_in
     ~ Bin(RP - n_bg, (p_x - p_xy) / (1 - p_xy))) against the same placements the weights match."""
