@@ -1176,7 +1176,7 @@ def unattained_reasons(d: Derivation, name: str) -> tuple[str, ...]:
     parameters, as `_attained_by_order`): the unattained claims, or coherent copy sums, cutting its own use or an edge
     downstream of it. Empty where only the order refinement does (`_attained_by_order`)."""
     graph = d.graph
-    *_, why = unattained_paths(graph, d.assumptions, {n for n, p in graph.params.items() if p.zero_init})
+    *_, why = unattained_paths(graph, d.assumptions, {n for n in graph.params if _zero_init(d.scales.get(n))})
     ops = {id(op): op for op in graph.ops}
     own = [op for op in graph.ops if op.param is not None and op.param.name == name]
     below = {op.output for op in own}
@@ -1200,8 +1200,8 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     """(parameters and tensors no attained path reaches, the unattained edges (id(op), input index), the unattained uses
-    by output name, the edges a weight zero at init cuts, and what cuts each edge or use: its unattained claims' names,
-    a coherent copy sum or a weight zero at init). An edge (consumer, input) is unattained where the consumer's backward
+    by output name, the edges a weight zero at init cuts, and what cuts each edge or use: its unattained claims' names
+    or a coherent copy sum; a zero-init weight's grown-only edge names none). An edge (consumer, input) is unattained where the consumer's backward
     result for that input reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies
     read coherent as a bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation`
     reads either (a broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the
@@ -1242,10 +1242,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         if p is not None and p.sigma is None:       # a weight zero at init passes a gradient only once grown
             # a deliberate second backward call (grown=ONE), outside `claims_used`: its claims are not attributed
             grown = rules.backward(op, ones, ONE, replace(p, grown=ONE), ONE if op.has_factor else None, a)
-            only_grown = {i for i, (gx, gg) in enumerate(zip(gxs, grown)) if gx is None and gg is not None}
-            why |= {(id(op), i): (f"{op.param.name} zero at init (only its grown part passes a gradient)",)
-                    for i in only_grown - cut}
-            cut |= only_grown
+            cut |= {i for i, (gx, gg) in enumerate(zip(gxs, grown)) if gx is None and gg is not None}
         edges |= {(id(op), i) for i in cut}
         if op.param is not None and op.param.name in zero:
             zeroed |= {(id(op), i) for i, gx in enumerate(gxs) if gx is None}

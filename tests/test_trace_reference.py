@@ -114,8 +114,8 @@ def test_param_groups_check_only_the_coefficients_they_read():
             _groups(traced, read, C, A, base_weight_decay=0.1)
     frozen, frozen_d = _traced(**A, frozen=("merge", "W_b", "split"))     # the target's trainability is the trace's
     model = _hourglass(**C, frozen=("merge", "W_b", "split"))
-    assert _groups(frozen, parameterize(frozen_d, ADAM), C, B, model).keys() == {"W_in.weight", "W_a.weight",
-                                                                                "W_out.weight"}
+    unread = {**parameterize(frozen_d, ADAM), "W_b.weight": replace(rules["W_b.weight"], eps=Mono.of(batch=1))}
+    assert _groups(frozen, unread, C, B, model).keys() == {"W_in.weight", "W_a.weight", "W_out.weight"}
 
 
 def test_gauge_multipliers_move_from_the_traced_build():
