@@ -671,11 +671,11 @@ def module_boundary(config):
     cached.clear()
     freezing = config.stash[FREEZING]
     gc.collect()
-    if not freezing:
-        release_freed_memory()
-        return
-    gc.freeze()
+    if freezing:
+        gc.freeze()
     release_freed_memory()
+    if not freezing:
+        return
     rss = proc_gib("/proc/self/status", "VmRSS:") if sys.platform == "linux" else None
     if rss is not None and RESCANNED in config.stash and rss <= config.stash[RESCANNED] + RESCAN_GROWTH:
         config.stash[RESCANNED] = min(config.stash[RESCANNED], rss)

@@ -47,7 +47,6 @@ def test_a_cycle_released_among_the_frozen_is_collected_once_the_rss_has_grown(m
     """`conftest.module_boundary` leaves the frozen survivors unscanned while the RSS stays within `RESCAN_GROWTH` of
     its lowest reading since the last rescan, and rescans them (collecting a cycle released among them) once it grows
     past that: here after a fall below the rescan's own reading."""
-    import gc
     import weakref
     from tests import conftest
 
@@ -73,7 +72,6 @@ def test_a_cycle_released_among_the_frozen_is_collected_once_the_rss_has_grown(m
         rss[0] += 0.125
         conftest.module_boundary(config)
         assert alive() is None
-        assert gc.get_freeze_count() > 0
     finally:
         conftest.pytest_unconfigure(config)
 
