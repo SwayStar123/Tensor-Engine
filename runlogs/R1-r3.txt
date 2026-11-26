@@ -1,0 +1,27 @@
+038e4b1da78ee4cc2592be1de17348abac343838
+Thu Nov 26 15:13:55 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [30 items]
+
+..............................                                           [100%]
+lean skips: 0
+============================= slowest 10 durations =============================
+482.17s call     tests/test_release_stage1_rows.py::test_a_mix_of_five_reaches_leaves_the_decay_not_excluded_at_ten_seeds
+353.04s call     tests/test_release_stage1_rows.py::test_coord_compares_a_row_resting_on_crossovers_one_sided
+349.97s call     tests/test_release_stage1_rows.py::test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix
+343.78s call     tests/test_release_stage1_rows.py::test_coord_low_side_requires_the_crossover_laws_leading_term
+91.23s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[open]
+88.20s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[closed]
+6.44s call     tests/test_release_stage1_rows.py::test_a_look_fails_on_a_rejection_passes_when_every_row_passes_and_otherwise_continues_to_the_cap
+6.42s call     tests/test_release_stage1_rows.py::test_coord_compares_a_row_its_crossovers_raise_one_sided_below
+4.11s call     tests/test_release_stage1_rows.py::test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_minimum_width
+3.39s call     tests/test_release_stage1_rows.py::test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermined
+======================== 30 passed in 543.38s (0:09:03) ========================
+EXIT=0
+Thu Nov 26 15:23:02 UTC 2026
