@@ -131,7 +131,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_solver.py::test_retained_searches_correspond_to_the_solve_requests",
     "test_claims_trained_attention.py::test_value_independence_is_one_over_T",
     "test_codegen.py::test_small_gpt_with_depth_and_weight_decay",
-    "test_conformance.py::test_forward_at_init_reads_zero_init_biases_at_zero",
     "test_conformance.py::test_mlp_width_tangent_step",
     "test_conformance.py::test_primitive_case[feature_softmax-experts-adam]",
     "test_conformance.py::test_primitive_case[feature_softmax-experts-muon]",
