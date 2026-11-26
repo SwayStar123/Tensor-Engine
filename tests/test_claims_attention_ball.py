@@ -1,22 +1,34 @@
 """Claims and finite-dimensional numerical checks for attention-init backward small balls."""
 from __future__ import annotations
 
+import math
+
 import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.primitives.softmax import softmax
+from tests import bands
 
 
 def test_gaussian_rms_direction_and_projection_moments() -> None:
     torch.manual_seed(20261022)
     draws, d, gamma = 100_000, 4, 1.3
+    # y = gamma sqrt(d) u, u uniform on the sphere: E y_i y_j = gamma^2 delta_ij; u_i^2 ~ Beta(1/2, (d-1)/2) gives
+    # E y_i^4 = 3 d gamma^4 / (d + 2) and E y_i^2 y_j^2 = d gamma^4 / (d + 2), so the entries' draws have these spreads
+    diagonal_sd = gamma ** 2 * math.sqrt(2 * (d - 1) / (d + 2))
+    off_diagonal_sd = gamma ** 2 * math.sqrt(d / (d + 2))
+    tests = d * (d + 1) // 2 + 1                 # the second moment's distinct entries, and the projection's mean square
     z = torch.randn(draws, d, dtype=torch.float64)
     y = gamma * z / z.square().mean(-1, keepdim=True).sqrt()
     second = y.T @ y / draws
-    assert torch.allclose(second, gamma**2 * torch.eye(d, dtype=torch.float64), atol=0.015, rtol=0)
+    sd = torch.full((d, d), off_diagonal_sd, dtype=torch.float64).fill_diagonal_(diagonal_sd)
+    band = bands.z(tests) * sd / math.sqrt(draws)
+    assert ((second - gamma ** 2 * torch.eye(d, dtype=torch.float64)).abs() <= band).all()
     q = torch.tensor([1.0, -2.0, 0.5, 3.0], dtype=torch.float64)
     projected = y - (y @ q / q.square().sum()).unsqueeze(1) * q
-    assert abs(projected.square().sum(-1).mean().item() - (d - 1) * gamma**2) < 0.02
+    # |projected|^2 = d gamma^2 - (y . q / |q|)^2, the latter a draw of y_i^2's law
+    assert abs(projected.square().sum(-1).mean().item() - (d - 1) * gamma ** 2) < bands.gaussian_mean(
+        draws, diagonal_sd, tests)
 
 
 def test_scalar_gain_norm_vjp_is_tangent_projection() -> None:

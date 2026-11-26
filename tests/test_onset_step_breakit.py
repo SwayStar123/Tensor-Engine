@@ -18,6 +18,7 @@ from tensor_engine.sde import TrainingScale
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, mean_loss, _ratios, at_measurement
+from tests import bands
 
 MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
@@ -28,15 +29,16 @@ RATIOS, SEEDS, STEPS, BATCH, SEQ = (1, 2, 4, 8), 3, 4, 8, 16
 # an exponent gap of 1/2 against a seed sd of 0.03-0.1 per step: the detector fires at 0.3, and the W_v null below
 # (its gradient on no alignment) is calibrated not to
 GAP = 0.3
+PEAK_SEEDS = 16     # the peak's seed spread (sd ~0.1 per seed) brings the t-band on its mean to ~0.1
 
 
-def gradient_slopes(graph: Graph, optimizer, base: dict, lr: float) -> dict[str, np.ndarray]:
+def gradient_slopes(graph: Graph, optimizer, base: dict, lr: float, seeds: int = SEEDS) -> dict[str, np.ndarray]:
     """Per parameter, the [seed, step] width slopes of its stored gradient's RMS (NaN where it is exactly zero)."""
     d = derive_for(at_measurement(graph, base, {}, batch=BATCH, seq=SEQ), optimizer)
     rules = parameterize(d, optimizer)
     rms: dict[str, dict] = {}
     for ratio in RATIOS:
-        for seed in range(SEEDS):
+        for seed in range(seeds):
             torch.manual_seed(seed)
             shape = Shape(base, _ratios("width", ratio), {})
             model = GraphModel(d.graph, d, rules, shape)
@@ -57,7 +59,7 @@ def gradient_slopes(graph: Graph, optimizer, base: dict, lr: float) -> dict[str,
 
     def slope(values):
         return np.polyfit(x, [math.log(v) for v in values], 1)[0] if min(values) > 0 else math.nan
-    return {name: np.array([[slope([by[r][s][k] for r in RATIOS]) for k in range(STEPS)] for s in range(SEEDS)])
+    return {name: np.array([[slope([by[r][s][k] for r in RATIOS]) for k in range(STEPS)] for s in range(seeds)])
             for name, by in rms.items()}
 
 
@@ -124,11 +126,12 @@ def test_precision_range_rows_cover_the_runs_peak_gradient():
     reading (`grad_init`, n^1/2) gave it a row. Executed: W_r's stored step-2 gradient grows like n^1/2."""
     torch.set_num_threads(2)
     graph = normalised_projection_zero_readout()
-    measured = gradient_slopes(graph, SGD, PROJECTION, 0.05)["W_r"]
-    assert np.isnan(measured[:, 0]).all() and abs(measured[:, 1].mean() - 0.5) < GAP, measured
     d = derive_for(graph, SGD)
     peak = d.params["W_r"].grad_peak
     assert peak.get("width") == Fraction(1, 2)
+    measured = gradient_slopes(graph, SGD, PROJECTION, 0.05, seeds=PEAK_SEEDS)["W_r"]
+    assert np.isnan(measured[:, 0]).all()
+    assert abs(measured[:, 1].mean() - float(peak.get("width"))) < bands.mean(measured[:, 1]), measured
     rows = [t.rms for t in stored_tensors(d, SGD)[0] if t.kind == Kind.GRADIENT and t.name == "W_r"]
     assert peak in rows, rows
 

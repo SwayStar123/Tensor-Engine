@@ -6,9 +6,11 @@ import math
 from mpmath import iv
 import numpy as np
 import pytest
+from scipy import stats
 
 from experiments.release import coord
 from tensor_engine import crossover
+from tests import bands
 from tests.release_coord import (
     EACH_MODEL,
     FAMILIES,
@@ -292,7 +294,7 @@ def test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the
     growing on the closed), a lowered row (RMS^2), a raised one (RMS^-2) and a raised mix (RMS^2, the contrast negated,
     `coord.contrast_constant`; K the power law itself): moved at the registered rate to the side's null boundary it
     rejects at its level within
-    four binomial standard errors; twice as far it rejects no more; unmoved it rejects every time."""
+    the binomial band; twice as far it rejects no more; unmoved it rejects every time."""
     rng = np.random.default_rng(5)
     ratios = np.asarray(_ratios("llama"))
     e, level, draws = Fraction(1, 2), coord.pass_level(0), 4000
@@ -306,8 +308,8 @@ def test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the
         return np.mean([coord.decay_bound_rejects(
             coord.decay_contrast(direction, power, e, ratios.tolist(), seeds, side, end), level) for seeds in rms])
 
-    assert abs(rate(away, draws) - level) <= 4 * math.sqrt(level * (1 - level) / draws)
-    assert rate(2 * away, 400) <= level + 4 * math.sqrt(level * (1 - level) / 400)
+    assert abs(rate(away, draws) - level) <= bands.proportion(draws, level, tests=2)
+    assert round(rate(2 * away, 400) * 400) <= stats.binom.isf((1 - bands.LEVEL) / 4, 400, level)     # exact: n p = 5
     assert rate(0.0, 400) == 1.0
 
 

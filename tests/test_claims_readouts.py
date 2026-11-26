@@ -8,6 +8,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from tests import bands
+
 
 # ----- the aligned readout --------------------------------------------------------------------------------------
 
@@ -24,17 +26,17 @@ def test_aligned_change_grows_like_d_to_the_half_minus_a(seed, a):
         x = np.random.default_rng(1000 * seed + d).standard_normal(d)
         changes.append(abs(_readout_change(d, a, x, x)))
     slope = np.polyfit(np.log(ds), np.log(changes), 1)[0]
-    # Q_d = mean(x²) has standard deviation sqrt(2 / d); propagating the smallest-width fluctuation
-    # through the log-slope gives this six-standard-deviation bound.
-    slope_sd = np.sqrt(2 / ds[0]) / np.log(ds[-1] / ds[0])
-    assert slope == pytest.approx(0.5 - a, abs=6 * slope_sd)
+    # slope - (1/2 - a) = (log Q_hi - log Q_lo) / log(d_hi / d_lo), independent Q_d = mean(x²) with sd(log Q_d) = sqrt(2 / d)
+    z = bands.z(4)
+    slope_sd = np.sqrt(2 / ds[0] + 2 / ds[-1]) / np.log(ds[-1] / ds[0])
+    assert slope == pytest.approx(0.5 - a, abs=z * slope_sd)
     if a < 0.5:
         assert changes[0] < changes[1] < changes[2]
     elif a > 0.5:
         assert changes[0] > changes[1] > changes[2]
     else:
-        # at a = 1/2 the change is Q_d itself: within six standard deviations sqrt(2 / d) of 1 at the smallest width
-        assert max(abs(c - 1) for c in changes) <= 6 * np.sqrt(2 / ds[0])
+        # at a = 1/2 the change is Q_d itself, sd sqrt(2 / d) at each width
+        assert all(abs(c - 1) <= z * np.sqrt(2 / d) for c, d in zip(changes, ds))
 
 
 def test_unaligned_update_is_not_order_one_at_the_aligned_exponent():
