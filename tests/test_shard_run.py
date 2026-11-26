@@ -120,6 +120,11 @@ def test_messages_keep_bare_hex_values_operands_and_paths_that_only_share_a_pref
     workers = [f"/tmp/shard-1/base/popen-gw{index}/test_x0/f" for index in (0, 3)]
     assert {normalise(path, *rules) for path in workers} == {"<tmp>/<worker>/test_x0/f"}
     assert normalise("/tmp/shard-1/base/popen-gw3x/f", *rules) == "<tmp>/popen-gw3x/f"
+    for log in ("popen-gw2.log", "popen-gw7.log"):     # a worker log, not a worker directory
+        assert normalise(f"/tmp/shard-1/base/{log}", *rules) == f"<tmp>/{log}"
+    assert normalise("/tmp/shard-1/base/popen-gw2.", *rules) == "<tmp>/<worker>."
+    assert normalise("<status at 0x1>", *rules) != normalise("<status at 0x2>", *rules)
+    assert normalise("<function f at 0x1>", *rules) == "<function f at 0x1>"
     assert normalise("/mnt/tmp/shard-1/base/f", *rules) == "/mnt/tmp/shard-1/base/f"
     assert normalise("no '/tmp/shard-1/base'; not in /srv/vm/Tensor-Engine.", *rules) == "no '<tmp>'; not in <root>."
     assert normalise("/co/base/x and /co/x", "/co/base", "/co") == "<tmp>/x and <root>/x"    # basetemp in the root
@@ -130,12 +135,12 @@ def failures_of(*cases):
 
 
 def test_failures_are_classified_against_the_base_by_phase_exception_location_and_normalised_message():
-    here = failures_of(failure("t::same", "<A at 0x7f> boom", "t.py:3: ValueError"),
+    here = failures_of(failure("t::same", "<A object at 0x7f> boom", "t.py:3: ValueError"),
                        failure("t::message", "boom 1", "t.py:3: ValueError"),
                        failure("t::type", "boom", "t.py:3: KeyError"), failure("t::line", "boom", "t.py:4: ValueError"),
                        failure("t::phase", "boom", "t.py:3: ValueError", "setup"),
                        failure("t::bare", "boom", None), ("t::passes", "x"), ("t::new", "x"))
-    base = failures_of(failure("t::same", "<A at 0x55> boom", "t.py:3: ValueError"),
+    base = failures_of(failure("t::same", "<A object at 0x55> boom", "t.py:3: ValueError"),
                        failure("t::message", "boom 2", "t.py:3: ValueError"),
                        *(failure(nodeid, "boom", "t.py:3: ValueError") for nodeid in
                          ("t::type", "t::line", "t::phase", "t::bare")))

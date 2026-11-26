@@ -13,9 +13,10 @@ A shard is complete when each collected id has exactly one JUnit outcome (pytest
 counts once) and either ran its test function (the conftest's `called` property: an `xfail(run=False)` did not), failed,
 or is a skip listed in tests/expected_skips.txt.
 A failure's identity is its phase, crash line (`file:line: Type`, the last of its JUnit traceback) and message after
-normalising object reprs' addresses (`<... at 0x...>`) and the run's basetemp, worker directories and checkout root
-as path prefixes; one without a crash line matches nothing. The inventory collects without the ini `addopts`;
-`PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since they would select tests for the inventory and the shards alike.
+normalising object reprs' addresses (`<... object at 0x...>`) and the run's basetemp, worker directories and
+checkout root as path prefixes; one without a crash line matches nothing. The inventory collects without the ini
+`addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since they would select tests for the inventory and the
+shards alike.
 The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
 `-n 4` and refuse a machine of fewer cores. The fast tier runs without `--write-file-times` (conftest refuses it with
 `-m`), so it records no table rows. The full tier's collecting checkout must collect the same set as the shards (Lean
@@ -45,8 +46,8 @@ FAST = ["-m", "not slow and not lean"]
 WORKERS = 4             # the documented `-n 4`, so numerical-library threading matches
 SUMMARY = re.compile(r"^=+ (.+ in [\d.]+s.*?) =+$", re.M)
 LEAN_SKIPS = re.compile(r"^lean skips: \d+$", re.M)
-ADDRESS = re.compile(r"(<[^<>\n]* at )0x[0-9a-fA-F]+>")     # an object repr's address: `<Foo object at 0x7f..>`
-WORKER_DIR = re.compile(r"<tmp>([/\\])popen-gw\d+(?![\w-])")    # an xdist worker's basetemp subdirectory
+ADDRESS = re.compile(r"(<[^<>\n]* object at )0x[0-9a-fA-F]+>")     # an object repr's address: `<Foo object at 0x7f..>`
+WORKER_DIR = re.compile(r"<tmp>([/\\])popen-gw\d+(?![\w-]|\.\w)")    # an xdist worker's basetemp subdirectory
 CRASH = re.compile(r"^\S.*:\d+: \w+$", re.M)     # a traceback entry's `file:line: Type` line
 SERIAL_LIMIT = 8        # more affected ids than this rerun on WORKERS workers
 MARKER = Path("/tmp/shard_run.done")     # `run` writes its exit code here when it ends
