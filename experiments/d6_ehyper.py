@@ -60,15 +60,19 @@ def risk(a: float, seed: int, width: int, depth: int, steps: int, update: str, n
     embed, head, blocks = draws(seed, width, depth)
     params = [w.requires_grad_() for b in blocks for w in b]
     lr, eps = ETA / width, EPS0 / (width * depth)
-    m, v = [torch.zeros_like(p) for p in params], [torch.zeros_like(p) for p in params]
+    moments = [[torch.zeros_like(p) for p in params] for _ in range(2)] if steps > 1 else None
     for t in range(1, steps + 1):
         out, _ = forward(xt, embed, head, blocks, a)
         grads = torch.autograd.grad(0.5 * (out - yt).pow(2).mean(), params)
         with torch.no_grad():
-            for p, g, mi, vi in zip(params, grads, m, v):
-                mi.mul_(BETAS[0]).add_(g, alpha=1 - BETAS[0])
-                vi.mul_(BETAS[1]).addcmul_(g, g, value=1 - BETAS[1])
-                mh, vh = mi / (1 - BETAS[0] ** t), vi / (1 - BETAS[1] ** t)
+            for i, (p, g) in enumerate(zip(params, grads)):
+                if moments is None:         # one step: the bias-corrected moments are g and g^2 (no buffers)
+                    mh, vh = g, g * g
+                else:
+                    mi, vi = moments[0][i], moments[1][i]
+                    mi.mul_(BETAS[0]).add_(g, alpha=1 - BETAS[0])
+                    vi.mul_(BETAS[1]).addcmul_(g, g, value=1 - BETAS[1])
+                    mh, vh = mi / (1 - BETAS[0] ** t), vi / (1 - BETAS[1] ** t)
                 p.sub_(lr * (mh / (vh.sqrt() + eps) if update == "plain" else mh / (vh + eps * eps).sqrt()))
     with torch.no_grad():
         train, _ = forward(xt, embed, head, blocks, a)
