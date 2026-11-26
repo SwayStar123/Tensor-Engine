@@ -2196,7 +2196,7 @@ class ParameterOperation(nn.Module):
         elif self.operation == "floor": w = w.floor()
         elif self.operation == "sign": w = w.sign()
         elif self.operation == "round": w = w.round()
-        elif self.operation == "clamp": w = w.clamp(max=0.5)
+        elif self.operation == "clamp": w = w.clamp(max=-0.5)
         elif self.operation == "bool": w = w > 0
         return x * w if self.operation in {"sum", "mean", "norm", "max"} else x * w[0]
 
@@ -6127,9 +6127,9 @@ def test_parameter_map_callable_must_not_depend_on_a_scaling_axis_after_update()
             self.width = width
 
         def forward(self, x):
-            return x * self.gain.clamp(max=100 * self.width)
+            return x * self.gain.clamp(min=100 * self.width)
 
-    # the clamp traces as hi - relu(hi - x) (`fx_rewrites.canonical_maps`): the bound sits in its add
+    # the clamp traces as relu(x - lo) + lo (`fx_rewrites.canonical_maps`): the bound sits in its add
     with pytest.raises(FrontendError, match="parameter map add of parameter 'gain' has scaling-axis-dependent structure"):
         trace(Net, lambda m: (torch.ones(2, m.gain.numel()),), (4, 8), {"x": "BF"})
 
