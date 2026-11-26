@@ -161,8 +161,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
     change; AbsInt `depth_read_state`; why the derived gauge degenerates the
     AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); a read whose scale
-    the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it; the solve does not impose the earliest
-    layer's requirements); behind a norm `logit_read` (the forward dual of
+    the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it as an issue: the earliest layer's
+    requirements are no constraints of the solve); behind a norm `logit_read` (the forward dual of
     the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
     zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the early blocks'
     queries are read at the representative's writes, up to (L / l)^1/2 over (findings 2026-11-23); the keys' mean
