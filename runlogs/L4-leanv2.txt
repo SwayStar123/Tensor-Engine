@@ -1,0 +1,62 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:15:24 UTC 2026
+BUILD=0
+Build completed successfully (6565 jobs).
+lean cache: uploaded 2 objects, 116 bytes (211s)
+lean cache: 3025 modules fetched, 2 objects uploaded
+Thu Nov 26 14:20:08 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 1/1 worker
+1 worker [202 items]
+
+F....................................................................... [ 35%]
+........................................................................ [ 71%]
+..........................................................               [100%]
+=================================== FAILURES ===================================
+__________ test_every_attribute_witness_pair_is_consumed_by_protocol ___________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    @requires_lean
+    @READS
+    def test_every_attribute_witness_pair_is_consumed_by_protocol():
+        """The executable must preserve every attribute-only difference in Python's answers."""
+>       pairs = list(_attribute_witness_calls(_attribute_encoding_witnesses()))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3722: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+witnesses = {('linear', 'use_batch'): (({'forward': <function forward at 0x7fba38c107c0>, 'delta': <function delta at 0x7fba38c10e...se': False, 'factor': 1, 'free_axes': None, 'uses': 1, ...}, 'action_positions', (1, n), 'action_positions', ...), ...}
+
+    def _attribute_witness_calls(witnesses):
+        for key, (args, owner, attrs, attr, pair, field, encoded) in witnesses.items():
+            saved = owner.attrs.copy()
+            owner.attrs.clear()
+            owner.attrs.update(attrs)
+            calls = []
+            try:
+                for value in pair:
+                    owner.attrs[attr] = value
+                    calls.append(_call(*args))
+            finally:
+                owner.attrs.clear()
+                owner.attrs.update(saved)
+            assert calls[0][0] != calls[1][0], key
+            for (query, _), value in zip(calls, encoded):
+>               assert dict(token.split("=", 1) for token in query.split()[1:]).get(field) == value, key
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               AssertionError: ('linear', 'use_batch')
+
+tests/rulecheck_differential_shared.py:3306: AssertionError
+lean skips: 0
+=========================== short test summary info ============================
+FAILED tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_attribute_witness_pair_is_consumed_by_protocol
+================== 1 failed, 201 passed in 1640.05s (0:27:20) ==================
+EXIT=1
+Thu Nov 26 14:47:34 UTC 2026
