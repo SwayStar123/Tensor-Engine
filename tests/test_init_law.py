@@ -375,7 +375,8 @@ def test_traced_constants_start_where_the_module_does_and_predict_reads_them():
     """`Traced.engine_model` keeps the module's constant gain 0.1 and bias -4 (`Traced.base_values`), its draws at the
     trace's std, and `predict`'s gain value (`init_value`) is the executed one."""
     from tensor_engine.primitives.base import init_value
-    traced = trace(_Scaled, lambda m: (torch.randn(4, 8),), widths=(16, 32), layouts={"x": "BF"})
+    traced = trace(_Scaled, lambda m: (torch.randn(4, 8),), widths=(16, 32), layouts={"x": "BF"},
+                   objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     model = traced.engine_model(dict(traced.bases), rules, derivation)
@@ -408,7 +409,7 @@ def test_a_traced_constant_bias_is_predicted_on_a_zero_mean_input_and_refused_ot
     from tensor_engine.errors import DerivationError, FirstStepRefused
     from tensor_engine.step_constants import step_constants
     traced = trace(lambda w: _Shifted(w, after_sigmoid), lambda m: (torch.randn(4, 8),), widths=(16, 32),
-                   layouts={"x": "BF"})
+                   layouts={"x": "BF"}, objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     model = traced.engine_model(dict(traced.bases), rules, derivation)
