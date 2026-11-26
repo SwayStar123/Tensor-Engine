@@ -102,13 +102,16 @@ FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
     "local": "freeze it: a finite change of it changes {op}'s output (removing it changes the model)",
     "carried": "freeze it: a finite change of it reaches the loss through {op}, which passes it no gradient (removing "
                "it changes the model)",
+    "unproved": "check whether {op}'s forward reads it (the interpreter refused it); if it does, freeze it, else "
+                "remove it",
     "stops": "deliberate in {op}'s own definition (e.g. an embedding's padding_idx stops that row's lookup gradient; "
              "weight decay still moves a nonzero row): accept it, or drop that option to train those entries"}
 # how a `liveness.Cut.kind` leaves the gradient zero; a blocked, stopped or detached value still reaches the loss
 EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss", "parameter": "never reaches the loss",
            "blocks": "gets no gradient from the loss", "detached": "gets no gradient from the loss",
            "stops": "gets no gradient from the loss", "zeroed": "gets no gradient from the loss",
-           "local": "gets no gradient from the loss", "carried": "gets no gradient from the loss"}
+           "local": "gets no gradient from the loss", "carried": "gets no gradient from the loss",
+           "unproved": "gets no gradient from the loss"}
 SCHEDULED = ("lr", "eps", "weight_decay")     # the coefficients `sde.schedule` sets from B*E and D*E
 
 
@@ -172,7 +175,8 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         ordered = sorted(cuts[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in ordered))
         effects = [e for e in dict.fromkeys(EFFECTS.values()) if e in {EFFECTS[cut.kind] for cut in ordered}]
-        kinds = {cut.kind in ("local", "carried") for cut in ordered}   # a declared invariance's zero: up to rounding
+        # a declared invariance's zero is one up to rounding
+        kinds = {cut.kind in ("local", "carried", "unproved") for cut in ordered}
         why = " or ".join(w for w, k in (("an exact zero gradient by structure", False),
                                          ("a zero gradient by a declared invariance (up to rounding)", True))
                           if k in kinds)
@@ -434,8 +438,9 @@ def _starved(graph, rules, training) -> list[Finding]:
 def _finite_width(graph, derivation, ratios) -> list[Finding]:
     """Sign-like reads whose hard-count coherence crossover (`SignAction`) may lie past the base or the joint target
     (every axis in ``ratios`` scaled at once) in fan-in: before the meeting the derived lr exponent does not hold.
-    Only at a target. A meeting whose counts (its P_eff bound) move along another scaled axis is placed at the base
-    only: the target end is then at most "may"."""
+    Silent without a target (``ratios`` empty: `lint`'s ``scale`` unset), even where the base end alone would report;
+    a target whose every ratio is 1 reports the base ends. A meeting whose counts (its P_eff bound) move along another
+    scaled axis is placed at the base only: the target end is then at most "may"."""
     if not ratios:
         return []
     reads = {}

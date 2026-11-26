@@ -703,8 +703,8 @@ def reads(run, inputs: list, param_shape: tuple | None, slot: int, entries: torc
     read, whatever the backward does. No `_Guard`: it would make a custom `autograd.Function`'s output vary
     everywhere."""
     ip = _Interpreter()
-    shapes = [shape for shape, _ in inputs] + ([] if param_shape is None else [param_shape])
-    leaves = [generic(shape, inputs[k][1] if k < len(inputs) else None, k)[0] for k, shape in enumerate(shapes)]
+    operands = [*inputs, *([] if param_shape is None else [(param_shape, None)])]
+    leaves = [generic(shape, fixed, k)[0] for k, (shape, fixed) in enumerate(operands)]
     for k, leaf in enumerate(leaves):
         ip.set(leaf, entries if k == slot else torch.zeros(leaf.shape, dtype=torch.bool))
     with torch.no_grad(), ip:

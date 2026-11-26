@@ -690,6 +690,32 @@ def test_a_gain_before_a_norm_is_never_redundant(vector, eps):
         assert dead.reason.endswith("is invariant to its small changes only") == (eps == 0)
 
 
+def test_a_carried_cut_names_only_the_read_that_carries():
+    """One fused bias: its key part shifts the scores (exactly invariant), its routing part sits before normalised top-1
+    weights (invariant to small changes only), its last part is read out only through a stop-gradient. That
+    stop-gradient carries a finite change of the last part, not of the routing part, whose change matters through the
+    route already: the bias is dead by the route's local cut, with no ``carried`` cut."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    heads, head_dim, experts = g.dim("heads", width=1), g.dim("head_dim"), g.dim("experts", base_size=4)
+    fused = g.bias(g.linear(h, g.dim("fused", width=1), "W_fused"), "b_fused")
+
+    def part(i, dims, name):
+        return g.slice(fused, dims, name, select={0: (Fraction(i, 5), Fraction(i + 1, 5))})
+
+    q, k, v = (g.reshape(part(i, (d,), f"{x}_flat"), (heads, head_dim), x) for i, x in enumerate("qkv"))
+    attended = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"), v, "attended")
+    routed = g.route(part(3, (experts,), "router"), g.grouped(h, experts, d, "W_experts"), experts,
+                     g.dim("top", base_size=1), "routed", normalize=True)
+    g.loss(g.linear(g.add(g.reshape(attended, (d,), "merge"), routed, "both"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.stop_gradient(part(4, (d,), "probe_flat"), "probe_in"), g.dim("probe"), "W_probe"))
+    found = lint(g, sizes={"fused": 20, "d": 4, "heads": 2, "head_dim": 2, "experts": 4, "top": 1})
+    (dead,) = [f for f in found if f.params == ("b_fused",) and f.kind == "dead"]
+    assert "route 'routed'@0 is invariant to its small changes only" in dead.reason
+    assert "carries" not in dead.reason and "reaches the loss through" not in dead.fix
+
+
 def test_a_bias_before_a_top1_route_is_not_redundant():
     """A per-expert bias on the scores of normalised top-1 weights: its gradient is identically zero, but a finite
     change re-selects (`LOCAL`): liveness names it dead by that local cut, to be frozen, never redundant."""
@@ -776,15 +802,15 @@ class _Losses(nn.Module):
         return torch.cat([y.flatten() for y in self.model(None, inputs=dict(zip(self.names, xs)))[0]])
 
 
-@pytest.mark.parametrize("detached", [False, True])
-def test_a_finite_change_through_a_stop_gradient_is_not_redundant(detached):
+@pytest.mark.parametrize("readout", [False, True], ids=["no key readout", "detached key readout"])
+def test_a_finite_change_through_a_stop_gradient_is_not_redundant(readout):
     """The fused bias's key slice, its keys also read out through a stop-gradient: its gradient still cancels in the
     softmax, but a finite change reaches the loss through the detached read, so it is dead (freeze it), never
     redundant; without that read, redundant. Executed: a finite change of the slice moves the loss beyond rounding
     exactly where it is not redundant."""
-    graph = fused_attention_graph(key_readout=detached, detached=True)
+    graph = fused_attention_graph(key_readout=readout, detached=True)
     found = [(f.kind, f.reason, f.scaling, f.fix) for f in lint(graph, sizes=FUSED) if f.params == ("b_qkv",)]
-    if detached:
+    if readout:
         carrier = "stop_gradient 'k_detached'@0"
         assert found == [("dead", "gets no gradient from the loss (fused [4-7]): softmax 'probs'@0 is invariant to its "
                           f"changes, but {carrier} carries them to the loss with no gradient",
@@ -806,7 +832,7 @@ def test_a_finite_change_through_a_stop_gradient_is_not_redundant(detached):
             bias[4:8] += torch.randn(4, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
             changes.append(((losses(*xs) - reference).abs().max() / reference.abs().max()).item())
             bias.copy_(original)
-    assert all(c > live for c in changes) if detached else all(c < dead for c in changes), (changes, dead, live)
+    assert all(c > live for c in changes) if readout else all(c < dead for c in changes), (changes, dead, live)
 
 
 def test_parameters_the_forward_never_reads():
