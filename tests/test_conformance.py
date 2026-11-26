@@ -1772,7 +1772,8 @@ def _runs(case):
 
 
 QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=L; the last block conforms (-1.006), "
-                       "early blocks dominate the pooled mean square (≈ -0.56)")
+                       "early blocks dominate the pooled mean square (≈ -0.56)", ("own", "read_attn0"),
+                       ("own", "read_mlp0"))
 SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
                   "-0.28, B=64 -0.45 vs 0)")
 MEMBER_CHANGE = lr_miss("routed W_gate / W_up / W_down own rows ≈ -0.42 vs 0: routed pairs conform flat, unrouted "
@@ -1781,8 +1782,8 @@ MEMBER_CHANGE = lr_miss("routed W_gate / W_up / W_down own rows ≈ -0.42 vs 0: 
 CASE_MISSES = {
     ("depth_push", "depth", "adam"): QUERY_UPDATE,
     ("depth_stack", "depth", "muon"): QUERY_UPDATE,
-    ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL),
-    ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL),
+    ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
+    ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
     ("feature_softmax", "experts", "muon"): MEMBER_CHANGE,
     ("route", "experts", "muon"): MEMBER_CHANGE,
 }

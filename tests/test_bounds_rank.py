@@ -514,7 +514,7 @@ def test_measure_validates_the_counts_a_polar_rank_is_read_from(batch):
 def test_measure_validates_the_counts_a_first_step_rank_is_read_from():
     """Default (full-rank) polar Muon reads no count in its rules, but its first step's rank is read off the declared
     counts (`Optimizer.first_step_reads_counts`): its first-step rows rest on them, so an MLP derived at 8 rows per step
-    and executed at 64 is refused, not compared against the 8-row prediction."""
+    and executed at 64 is refused, not compared against the 8-row prediction; below the fans alone (`_rank_caps`)."""
     from tensor_engine.validate import counted_uses, measure
 
     base = {"in": 16, "hidden": 16, "out": 16}
@@ -525,6 +525,9 @@ def test_measure_validates_the_counts_a_first_step_rank_is_read_from():
                                          "declares 8"):
         measure(d.graph, MUON, "width", (1, 2), base, {}, batch=64, seq=1, seeds=1, derivation=d)
     measure(d.graph, MUON, "width", (1, 2), base, {}, batch=8, seq=1, seeds=1, derivation=d)
+    # declared 32 and executed 64 both reach the fans (16, 32 along width): one rank, so it runs
+    d = derive_for(at_measurement(mlp(), base, {}, batch=32, seq=1), MUON, init_independent_of=("depth",))
+    measure(d.graph, MUON, "width", (1, 2), base, {}, batch=64, seq=1, seeds=1, derivation=d)
 
 
 @pytest.mark.parametrize("batch", [1, 64])
@@ -1077,10 +1080,25 @@ def test_a_routed_members_count_is_not_verified_from_one_step():
     base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
     d = derive_for(at_measurement(g, base, {}, batch=2, seq=8), AUTO_MUON)
     assert d.params["W_up"].geometry.routed != (None,)
-    counted, unverified = counted_uses(d, AUTO_MUON, {}, first=False)
+    counted, unverified, _ = counted_uses(d, AUTO_MUON, {}, first=False)
     assert "W_up" in unverified and "W_up" not in counted
     with pytest.raises(UnsupportedMeasurementError, match="W_up: use-count: a routed member"):
         measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)
+
+
+def test_a_routed_members_first_step_count_leaves_its_rows_undetermined():
+    """Default Muon's rules read no count, only its first step's rank does (`counted_uses`' third value): a routed
+    member's first-step rows are unread with why (`Executed.unread`), the measurement runs."""
+    from tensor_engine.primitives.route import moe_block
+    from tensor_engine.validate import counted_uses, measure
+
+    g = moe_block()
+    base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
+    d = derive_for(at_measurement(g, base, {}, batch=2, seq=8), MUON)
+    _, unverified, capped = counted_uses(d, MUON, {}, first=True)
+    assert "W_up" in unverified and "W_up" in capped
+    executed = measure(d.graph, MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)[3]
+    assert "routing share" in executed.unread["own", "W_up"]
 
 
 def _overlapping_streams():

@@ -853,25 +853,28 @@ def _stored_lead(x, lead: tuple) -> tuple:
 
 
 def counted_uses(d: Derivation, optimizer, lifted, *, first: bool
-                 ) -> tuple[dict[str, ParamGeometry], dict[str, str]]:
+                 ) -> tuple[dict[str, ParamGeometry], dict[str, str], frozenset[str]]:
     """The parameters whose rules rest on their declared use count (`ParamGeometry.uses`): a first-step lift (one use,
     `bounds.rank_one_lifts`), a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
     full-rank premise's checks only the distinct-input cap), or with ``first`` (first-step rows compared) the first
-    step's rank (`Optimizer.first_step_reads_counts`). A routed member's count is its routing share, which no one
-    executed step reproduces: returned apart, with why, as unverifiable."""
+    step's rank (`Optimizer.first_step_reads_counts`), returned also as the third value where only that rank reads it
+    (it reads min(count, fans): `_rank_caps`). A routed member's count is its routing share, which no one executed
+    step reproduces: returned apart, with why, as unverifiable."""
     def reads_uses(r) -> bool:
         reading = optimizer.rank_reading(r.param, r.geometry)
         return reading is not None and any(term.input == "uses" for term in reading.terms)
 
     def first_reads(r) -> bool:
         return first and counts_declared(r.geometry) and optimizer.first_step_reads_counts(r.param, r.geometry)
-    out = {name: r.geometry for name, r in d.params.items()
-           if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
-                                 and (reads_uses(r) or first_reads(r)))}
+    declared = {name: r for name, r in d.params.items()
+                if r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None}
+    rules = {name for name, r in declared.items() if reads_uses(r)} | set(lifted)
+    out = {name: d.params[name].geometry for name in sorted(rules | {n for n, r in declared.items() if first_reads(r)})}
     unverifiable = {name: "a routed member's rank rests on its routing share of the step's uses, which one executed "
                           "step does not show"
                     for name, g in out.items() if any(share is not None for share in g.routed)}
-    return {name: g for name, g in out.items() if name not in unverifiable}, unverifiable
+    return ({name: g for name, g in out.items() if name not in unverifiable}, unverifiable,
+            frozenset(out.keys() - rules))
 
 
 def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple[str, str], str]:
@@ -894,6 +897,15 @@ def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float
     """Each counted parameter's declared outer-product terms per step at these axis ratios."""
     return {name: g.uses.count({axis: ratios.get(axis, 1) for axis in g.uses.axes}, g.base_uses)
             for name, g in counted.items()}
+
+
+def _rank_caps(counted: dict[str, ParamGeometry], capped, ratios: Mapping[str, float]) -> dict[str, int]:
+    """Per ``capped`` parameter (`counted_uses`' third value), the smaller of its read fans at these axis ratios: its
+    first step's rank reads its count only below them (`calculus.read_rank`)."""
+    def at(size, base):
+        return size.count({axis: ratios.get(axis, 1) for axis in size.axes}, base)
+    return {name: min(at(g.read_fan_in, g.base_read_fan_in), at(g.fan_out, g.base_fan_out))
+            for name, g in counted.items() if name in capped}
 
 
 def _repeats(value, seen) -> bool:
@@ -925,8 +937,10 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
     return len(distinct)
 
 
-def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool) -> frozenset[str]:
-    """Check each declared use count (`counted_uses`) against the gradient-contributing inputs and executions, copies
+def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool,
+                       caps: Mapping[str, int] = MappingProxyType({})) -> frozenset[str]:
+    """Check each declared use count (`counted_uses`; with a cap, ``caps``, each side's min with it, `_rank_caps`)
+    against the gradient-contributing inputs and executions, copies
     included (a windowed use counts one per output position, `input_set.use_terms`); a depth-tied use counts each
     distinct input its executions recorded (the same input at every layer sums to one layer's outer products). The count holds at every step (`roles.layer_varying`). Returns the parameters not
     compared: at the ``first`` step, a shortfall exactly explained by uses whose layers' inputs coincide at init
@@ -966,11 +980,12 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
             total += counts[0] * distinct
             explained += counts[0] * (executions if first and coincident and distinct == 1 else distinct)
-        if total != declared and explained == declared:
+        cap = caps.get(name, math.inf)
+        if min(total, cap) != min(declared, cap) and min(explained, cap) == min(declared, cap):
             uncounted.add(name)
-        elif total != declared:
+        elif min(total, cap) != min(declared, cap):
             raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
-                             f"declares {declared}")
+                             f"declares {declared}" + ("" if cap == math.inf else f" (both read below the fans' {cap})"))
     return frozenset(uncounted)
 
 
@@ -1008,9 +1023,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
     first = optimizer if first_step_rows(step, positions, axis) else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
-    counted, unverified = counted_uses(d, optimizer, lifted, first=first is not None)
-    if unverified:
-        raise UnsupportedMeasurementError("; ".join(f"{name}: use-count: {why}" for name, why in unverified.items()))
+    counted, unverified, capped = counted_uses(d, optimizer, lifted, first=first is not None)
+    if refused := {name: why for name, why in unverified.items() if name not in capped}:
+        raise UnsupportedMeasurementError("; ".join(f"{name}: use-count: {why}" for name, why in refused.items()))
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
@@ -1020,7 +1035,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         if rules.keys() != rendered:
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
-    out, executed, retraction, unread, alignment = {}, {}, {}, {}, {}
+    out, executed, retraction, alignment = {}, {}, {}, {}
+    unread = _unverified_rows(d, unverified)      # only first-step rows rest on these counts
     earliest = earliest_layer(graph)
     flags, residues, pooled = _null_flags(d, step), {}, {}
     uses = _class_uses(d, rules)
@@ -1056,7 +1072,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 mean_loss(graph, logits, targets, batch).backward()
                 if uncounted := _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
                                                    lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                                                   lambda dim: shape.size(graph, dim.name), first=step == 1):
+                                                   lambda dim: shape.size(graph, dim.name), first=step == 1,
+                                                   caps=_rank_caps(counted, capped, shape.ratios)):
                     raise UnsupportedMeasurementError(
                         f"{', '.join(sorted(uncounted))}: use-count: fewer executed outer-product terms at the first "
                         "step than declared for every step, the layers' inputs coinciding at init "
@@ -1931,8 +1948,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     uses = _class_uses(d, rules)        # where a node records them
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
-    counted, unverified = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {},
-                                       first=steps == 1)
+    counted, unverified, capped = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {},
+                                               first=steps == 1)
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment = {}, set(), {}, set(), {}, {}
     unverified = _unverified_rows(d, unverified)
@@ -2008,7 +2025,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
                             # traced modules tie no depth (`trace`), so no use's inputs coincide at init
                             _verify_use_counts(d.graph, _expected_uses(counted, traced.ratios(scale)), input_values,
-                                               size, first=False)
+                                               size, first=False, caps=_rank_caps(counted, capped, traced.ratios(scale)))
                         if step == 0:
                             # per engine parameter, its copies' executed stack blocks (None outside)
                             blocks: dict[str, dict] = {}
