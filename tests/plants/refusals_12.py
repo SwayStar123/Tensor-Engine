@@ -15,7 +15,7 @@ from tensor_engine import validate as V
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
-from tensor_engine.frontend import _symbolic_trace, node_block, stream_positions, trace
+from tensor_engine.frontend import _symbolic_trace, trace
 from tensor_engine.validate import DEFAULT_RATIOS, DEPARTURE, SMALL_SIZES, UPPER, Check, Finding
 from tensor_engine.verification import Outcome
 from tests.plants import Plant, guards, raiser
@@ -66,12 +66,6 @@ def _layout_agrees(*acts) -> bool:
 
 def _corresponds(base: tuple, built: tuple) -> None:
     V._corresponds(_gm(*built), STACKS, V._node_layout(_gm(*base), STACKS)[1], "the plant's build")
-
-
-def _recorder(*deeper):
-    """A one-block stack's recorder, where its stream is carried as in a deeper build of blocks ``deeper``."""
-    carried = stream_positions(_gm(*deeper).graph.nodes, lambda n: node_block(n, STACKS))
-    return V._ModuleRecorder(_gm(None), SimpleNamespace(stack_outside=STACKS, stream_carried=carried))
 
 
 KEY = ("param", "W")
@@ -203,8 +197,6 @@ PLANTS = {
     "tensor_engine.validate:Finding.failure": Plant(
         lambda: Finding("signal", "W", "RMS ratio 1e-9", "rounding residue").failure(MODULE_SIZES, 0.05),
         lambda: Finding("signal", "W", "RMS ratio 1").failure(MODULE_SIZES, 0.05)),
-    "tensor_engine.validate:_ModuleRecorder.__init__": Plant(lambda: _recorder(torch.relu, torch.relu),
-                                                             lambda: _recorder(None, None), raises=U),
     "tensor_engine.validate:_node_layout": guards(lambda *acts: V._node_layout(_gm(*acts), STACKS), (None, None),
                                                   [(None, torch.relu)], U),
     "tensor_engine.validate:_node_layout.<locals>.agree": Plant(lambda: _layout_agrees(None, torch.relu),

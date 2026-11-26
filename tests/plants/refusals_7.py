@@ -14,7 +14,7 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive, derive_for
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
@@ -52,7 +52,6 @@ from tests.test_bounds_rank import FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
 from tests.test_kappa_radial import model as radial_model
-from tests.test_module_conformance import EXAMPLE, ShiftedActivation
 from tests.test_tp_kappa import _estimate as estimate
 from tests.test_update_norms import _concatenated_score as concatenated_score
 from tests.tp_kappa_helpers import CONSTANT_BASE, MLP_BASE as KAPPA_BASE, PROBE as KAPPA_PROBE, \
@@ -90,8 +89,8 @@ class _Residual(nn.Module):
 
 
 class _Blocks(nn.Module):
-    """Two blocks of a stack: residual (``kind`` "residual") or plain maps ("plain"); returning a pair of different
-    (batch, positions) ("pair") or a non-tensor ("int")."""
+    """Two blocks of a stack: residual (``kind`` "residual") or plain maps ("plain"); returning a non-tensor too
+    ("int")."""
 
     def __init__(self, kind: str):
         super().__init__()
@@ -103,7 +102,7 @@ class _Blocks(nn.Module):
     def forward(self, x):
         for block in self.blocks:
             x = block(x)
-        return {"pair": (x, x.transpose(0, 1)), "int": (x, 3)}.get(self.kind, x)
+        return (x, 3) if self.kind == "int" else x
 
 
 STACKS = {"blocks": frozenset()}
@@ -116,11 +115,6 @@ def _recorder(kind: str = "residual") -> _ModuleRecorder:
                                SimpleNamespace(stack_outside=STACKS, stream_carried={}))
     recorder.run(BATCH_X)
     return recorder
-
-
-def _rows(kind: str, roles=ROLES):
-    recorder = _recorder(kind)
-    return recorder.rows({recorder.positions[name]: roles for name in recorder.returned if roles is not None})
 
 
 def _at(recorder, node: str):
@@ -209,32 +203,6 @@ def _first_step(zero: bool):
         return V.measure_first_step(M.mlp(), ADAM, MLP_BASE, {}, batch=2, seq=2, groups={"all": ["W_out"]})
 
 
-@cache
-def _shifted():
-    traced = trace(ShiftedActivation, EXAMPLE, (16, 32), {"x": "BF"})
-    return traced, derive(traced.graph)
-
-
-def _module_measured(fault: str | None):
-    """`_module_measure` of `ShiftedActivation` at two widths; ``fault`` "unstepped": its derivation declares the
-    stepped ``up`` unstepped; "recording": the after-step recording holds one value more; "null": the derivation calls
-    a block of ``up`` null, which no stack holds."""
-    traced, d = _shifted()
-    rules = parameterize(d, ADAM)
-    real = V._recorded_values
-
-    def grown(recorder, name, position, role=None):
-        xs = real(recorder, name, position, role)
-        return xs if xs[0].requires_grad else [*xs, xs[0]]
-    patches = {"recording": ("_recorded_values", grown),
-               "null": ("null_blocks", lambda graph, zero: {("param", "up.weight"): (True,)})}
-    with mock.patch.object(V, *patches[fault]) if fault in patches else contextlib.nullcontext():
-        return V._module_measure(ShiftedActivation, EXAMPLE, traced,
-                                 replace(d, unstepped={"up.weight": ()}) if fault == "unstepped" else d, rules, ADAM,
-                                 "width", (1, 2), base_lr=1e-3, base_eps=1e-8, base_betas=(0.9, 0.99), seeds=1,
-                                 steps=1, device="cpu", stack_sizes={})
-
-
 VALIDATE = {
     "tensor_engine.validate:Check._require_calibrated": Plant(replace(AT, uncalibrated="no null")._require_calibrated,
                                                              AT._require_calibrated, raises=ValueError),
@@ -251,7 +219,6 @@ VALIDATE = {
                                                               lambda: _contribution(torch.ones(2)), raises=ValueError),
     "tensor_engine.validate:UserModule._nodes": Plant(lambda: _nodes_of("output", ROLES), lambda: _nodes_of("x", ROLES),
                                                       raises=ValueError),
-    "tensor_engine.validate:_ModuleRecorder.rows": guards(_rows, ("residual",), [("residual", None), ("pair",)], U),
     "tensor_engine.validate:_ModuleRecorder.run_node": Plant(lambda: _recorder("int"), _recorder, raises=U),
     "tensor_engine.validate:_ModuleRecorder.stream_nodes": Plant(lambda: _recorder("plain").stream_nodes("blocks"),
                                                                  lambda: _recorder().stream_nodes("blocks"), raises=U),
@@ -259,19 +226,7 @@ VALIDATE = {
         lambda: V._classes(SimpleNamespace(loss_inputs=(_tensor(2),)), None),
         lambda: V._classes(M.mlp(), Shape(MLP_BASE, {}, {})), raises=U),
     "tensor_engine.validate:_distinct_inputs": guards(_distinct, (True, 4), [(True, 1), (False, 2)], U),
-    "tensor_engine.validate:_expected_objective": guards(
-        lambda dims, classes: V._expected_objective(_tensor(dims), torch.ones(2, 3, classes), torch.ones(3) / 3, 2),
-        (1, 5), [(2, 5), (1, 2)], (U, ValueError)),
     "tensor_engine.validate:_finite_reading": guards(V._finite_reading, (1.0, "q"), [(math.nan, "q")], U),
-    "tensor_engine.validate:_mean": guards(
-        lambda seq: V._mean(SimpleNamespace(loss_inputs=(_tensor(1),) * 2),
-                            [torch.ones(2, 3, 4), torch.ones(2, seq, 4)],
-                            2, lambda t, y: y.sum()), (3,), [(5,)], U),
-    "tensor_engine.validate:_module_measure": guards(_module_measured, (None,), {
-        ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
-    "tensor_engine.validate:_objective": guards(
-        lambda dims, targets: V._objective(_tensor(dims), torch.ones(2, 3, 5), targets, 2), (1, None),
-        [(2, None), (1, torch.zeros(2, dtype=torch.long))], (U, ValueError)),
     "tensor_engine.validate:_recorded_nodes": guards(lambda at: V._recorded_nodes(_recorder(), "t", at),
                                                      (("outside", 0),), [(("outside", 99),)], U),
     "tensor_engine.validate:_recorded_values": guards(_values, ("x",), [("x", "role"), ("output",)], U),

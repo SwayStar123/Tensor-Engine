@@ -772,7 +772,7 @@ class _HeldObjective:
         self.generator = torch.Generator().manual_seed(draw)
         self.targets, self.drawn = None, False
 
-    def __call__(self, y: torch.Tensor, features: int, batch: int):
+    def __call__(self, y: torch.Tensor, features: int, batch: int) -> torch.Tensor:
         if self.law is None:
             return y.sum() * self.seed
         if self.law == "cross_entropy" and features != len(self.t.dims):
