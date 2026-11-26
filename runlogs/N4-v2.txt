@@ -1,0 +1,32 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:49 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [61 items]
+
+.............................................................            [100%]
+lean skips: 0
+============================= slowest 15 durations =============================
+433.29s setup    tests/test_coupled_analysis.py::test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluation_seeds
+429.33s call     tests/test_release_stage1_width.py::test_coord_compares_a_quantity_whose_violations_hold_along_width
+426.22s setup    tests/test_coupled_analysis.py::test_optimum_controls_cut_the_counts_where_the_vertex_depends_on_them_and_not_otherwise
+408.59s setup    tests/test_coupled_analysis.py::test_optimum_control_features_are_refused_for_another_record_and_diverged_runs
+406.16s call     tests/test_coupled_analysis.py::test_optimum_too_few_interior_seeds_is_reported
+153.54s setup    tests/test_coupled_analysis.py::test_optimum_jackknife_is_exact_for_a_linear_statistic
+144.98s setup    tests/test_coupled_analysis.py::test_optimum_cut_is_the_variance_ratio_to_the_baseline
+77.32s call     tests/test_coupled_analysis.py::test_optimum_controls_cut_the_counts_where_the_vertex_depends_on_them_and_not_otherwise
+13.05s call     tests/test_coupled_analysis.py::test_calibrate_holds_the_level_at_the_null_cones_edges
+10.63s setup    tests/test_coupled_analysis.py::test_widths_skipped_rows_are_listed_with_reasons
+10.45s call     tests/test_coupled_analysis.py::test_init_features_are_centred_at_their_derived_variance[engine-coupled]
+9.99s setup    tests/test_coupled_analysis.py::test_widths_reductions_match_equicorrelation
+8.61s setup    tests/test_coupled_analysis.py::test_widths_without_controls_the_counts_are_on_all_seeds
+8.49s call     tests/test_coupled_analysis.py::test_operating_point_holds_the_level_and_the_decay_exclusion_has_its_exact_power
+8.46s call     tests/test_coupled_analysis.py::test_init_features_are_centred_at_their_derived_variance[engine-registered]
+======================== 61 passed in 912.58s (0:15:12) ========================
+EXIT=0
+Thu Nov 26 14:30:06 UTC 2026
